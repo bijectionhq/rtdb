@@ -2273,29 +2273,160 @@ rust/crates/fold-persisted/src/census/register.rs	register_mismatch	shell	gives 
 rust/crates/fold-persisted/src/census/timeline.rs	erase	shell	advances and then holds nothing
 rust/crates/fold-persisted/src/census/timeline.rs	same_versions	shell	compares the current version and the changes, and leaves the time out
 rust/crates/fold-persisted/src/census/timeline.rs	set_changes	shell	writes its arguments into the field that it names
+rust/crates/fold-persisted/src/durable_roots.rs	after_loss	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	apply_birth_family	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	apply_witnessed_floor	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	as_of	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	basis_chain	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	basis_kind_tag	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	birth_address	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	birth_copy_keys	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	birth_descent	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	birth_digest	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	birth_object	shell	gives back what `open_birth` answers for its own arguments and fields
 rust/crates/fold-persisted/src/durable_roots.rs	birth_object_path	shell	gives back what `birth_root` answers for its own arguments and fields
+rust/crates/fold-persisted/src/durable_roots.rs	birth_of	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	birth_terms	shell	hands both terms to their types and names the refusal of the statement
 rust/crates/fold-persisted/src/durable_roots.rs	birth_window	shell	refuses a window that `window_admitted` refuses; the two getters of the name give back the window of a birth
+rust/crates/fold-persisted/src/durable_roots.rs	born_object	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	borrowed_catalog	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	build_filtered_fork	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	carried_checkpoint	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	catalog	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	catalog_facts	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	catalog_owner	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	catalog_root	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	chain	shell	gives back what `basis_chain` answers for its own arguments and fields
+rust/crates/fold-persisted/src/durable_roots.rs	check	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	check_catalog	shell	gives back what `judge`, `catalog_facts` answer for its own arguments and fields
+rust/crates/fold-persisted/src/durable_roots.rs	check_owed	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	check_reference	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	checked_root	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	checkpoint_image	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	checkpoint_since	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	cold_root_time	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	cut	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	decode	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	decode_bare	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	decode_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	decode_body	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	decode_empty_bare	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	decode_marked	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	decode_non_fork_bare	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	decode_owing_bare	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	decoded_window	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	depth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	durable_point	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	empty	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	empty_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	encode	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	encode_bare	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	encode_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	encode_empty_bare	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	encode_fork_bare	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	exact	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	extract_owned_checkpoint	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	filtered_child	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	fork_basis_cut	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	fork_cut	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	genesis_cap_time	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	handed_on	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	held_root	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	image	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	imported	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	inherited_loss_version	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	inherits	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	is_owned_by	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	kind_tag	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	loss_cut	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	lost	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	malformed	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	manifest_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	matches_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	matches_checkpoint	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	misfiled_error	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	named_object	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	named_publication	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	named_root	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	names	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	names_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	newest_checkpoint	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	newest_cold	shell	gives back what `newest_readable` answers for its own arguments and fields
+rust/crates/fold-persisted/src/durable_roots.rs	newest_object	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	newest_object_through	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	newest_owned_checkpoint	shell	reads the newest owned root and passes it to checkpoint_since; open callees: checkpoint_since (this file)
 rust/crates/fold-persisted/src/durable_roots.rs	newest_owned_root	shell	reads the register and the lineage and passes both to owned_roots and newest_owned; open callees: owned_roots (this file)
+rust/crates/fold-persisted/src/durable_roots.rs	newest_readable	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	newest_replay_base	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	newest_root	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	object_at	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	object_format	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	object_keys_at	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	object_position	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	of	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	of_cold_head	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	of_end_head	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	open	shell	gives back what `decode` answers for its own arguments and fields
+rust/crates/fold-persisted/src/durable_roots.rs	open_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	opened	shell	gives back what `decode` answers for its own arguments and fields
+rust/crates/fold-persisted/src/durable_roots.rs	opened_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	owed	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	owned_roots	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	parked_check_err	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	parked_publication	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	position_prefix	shell	gives back what `new`, `roots_prefix_key` answer for its own arguments and fields
+rust/crates/fold-persisted/src/durable_roots.rs	predecessor	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	probe_admitted_keys	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	publication_prefix	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	put_owed	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	put_unflushed_loss_successor	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	read_cap	shell	one cap for each stored form
+rust/crates/fold-persisted/src/durable_roots.rs	read_listed	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	read_name	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	read_open_root	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	read_time	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	record_birth	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	register_woken_root	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	registered_empty_loss	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	registered_fork_version	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	registered_imported_loss	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	registered_inherited_loss	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	reload_missing_owned	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	require_birth_open	shell	gives back what `withdrawn`, `require_birth_open` answer for its own arguments and fields
+rust/crates/fold-persisted/src/durable_roots.rs	require_birth_source	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	require_format	shell	refuses every byte but the one of this format
+rust/crates/fold-persisted/src/durable_roots.rs	require_handed_on	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	require_owner	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	require_root_key	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	restore_birth_object	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	root_images	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	root_key	shell	gives back what `root_object`, `key` answer for its own arguments and fields
+rust/crates/fold-persisted/src/durable_roots.rs	root_key_identity	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	root_key_position	shell	gives back what `named_root` answers for its own arguments and fields
 rust/crates/fold-persisted/src/durable_roots.rs	root_keys	shell	gives back what `root_keys_listing`, `into_value` answer for its own arguments and fields
+rust/crates/fold-persisted/src/durable_roots.rs	root_keys_listing	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	root_keys_through	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	root_object	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	root_objects	shell	gives back what `root_images`, `decode` answer for its own arguments and fields
 rust/crates/fold-persisted/src/durable_roots.rs	roots_prefix_key	shell	gives back what `roots` answers for its own arguments and fields
+rust/crates/fold-persisted/src/durable_roots.rs	sealed	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	select_image	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	set_birth_custody_edep	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	stored	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	stored_bytes	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	stored_cap	shell	one stored form for each form of a cap
+rust/crates/fold-persisted/src/durable_roots.rs	stored_cut	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	strip_fold_encoder	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	take_owed	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	take_u8	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	terms	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	unread	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots.rs	unsound_catalog	shell	gives each reason of `Unsound` its text
 rust/crates/fold-persisted/src/durable_roots.rs	valid_time	shell	gives back what `exact` answers for its own arguments and fields
+rust/crates/fold-persisted/src/durable_roots.rs	version_line	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	window_micros	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	with_birth_custody_edep	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
+rust/crates/fold-persisted/src/durable_roots.rs	withdrawn	shell	thin orchestration shell delegating pure decisions to verified `roots_step` and sibling step modules
 rust/crates/fold-persisted/src/durable_roots/publication/files.rs	are	shell	gives back what `names_agree` answers for its own arguments and fields
 rust/crates/fold-persisted/src/durable_roots/retained.rs	check_fork_floor	shell	refuses the cut that `floor_above` names a floor for; both functions of the name
 rust/crates/fold-persisted/src/durable_roots/retained.rs	unregistered	shell	puts one fixed error code and its text together; its caller has already refused
@@ -2655,33 +2786,205 @@ rust/crates/fold-persisted/src/partition.rs	resolving_snapshot	shell	gives back 
 rust/crates/fold-persisted/src/partition.rs	snapshot	shell	2 functions of this name, each: gives back what `snapshot_with_live`, `read`, `snapshot` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/history.rs	basis_retired	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/open_basis.rs	trailing_data_time	shell	one time for each answer of `trailing_time`
+rust/crates/fold-persisted/src/persisted/page_reader.rs	absorb	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	add_builder_bound	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	admit_event_batch	shell	gives back what `admit_event_batch_with_order` answers for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/page_reader.rs	admit_event_batch_prepared	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	admit_event_batch_with_order	shell	gives back what `admit_event_batch_prepared`, `new` answer for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/page_reader.rs	admits	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	admits_cached_points	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	admits_points	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	block	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	build_cached_event_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	build_opened_keyed_trie	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	build_route_membership	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	cache_point_directory	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	cached_builder_bound	shell	gives back what `get` answers for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/page_reader.rs	check	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	check_directory_length	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	child	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	clear_layout	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	collect_page_versions	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	collect_puts_only_pages	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	compile_zone_map_query	shell	2 functions of this name, each: gives back what `directory`, `compile_zone_map_query` answer for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/page_reader.rs	current_until	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	damaged	shell	gives back what `damaged_file` answers and names its error; adds no argument
 rust/crates/fold-persisted/src/persisted/page_reader.rs	damaged_file	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/page_reader.rs	data_projection_fingerprint	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	data_told	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_and_cache_keyed_trie	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_and_cache_point_directory	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_and_publish_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_arrow_index	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_entry	shell	gives back what `decode_entry_prepared` answers and names its error; adds no argument
 rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_entry_prepared	shell	gives back what `load_entry` answers and names its error; adds no argument
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_erased_page_batch	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_event_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_event_page_uncached	shell	gives back what `load_event_page` answers and names its error; adds no argument
 rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_iid_page	shell	gives back what `load_iid_page` answers and names its error; adds no argument
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_keyed_metadata_file	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_narrow_scan_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_opened_event_batch	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_opened_event_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_or_fallback_projected	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_parquet_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_projected_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_scan_page	shell	gives back what `load_scan_page` answers and names its error; adds no argument
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decode_with_projection	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	decoded_page_size_bytes	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	default	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	deliver_routed_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	detect_format	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	digest_words	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	emptied_versions_of	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	ensure_open	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	ensure_parquet	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	erased_pages_of	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	estimated_page_bytes	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	evaluate_compiled_zone_map_query	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	evaluate_zone_map	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	event_batch_iids_sorted	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	event_page	shell	gives back what `event_page_with_order` answers for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/page_reader.rs	event_page_with_order	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	events	shell	gives back what `new` answers and names its error; adds no argument
+rust/crates/fold-persisted/src/persisted/page_reader.rs	every_page_of	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	extract_keyed_pages	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	fan	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	find_routes	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	finish_cached_keyed_trie	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	first_refused_in_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	first_refused_row	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	for_trie	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	from	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	held_version_matches	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	held_versions_of	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	invalid	shell	puts one fixed error code and its text together; its caller has already refused
 rust/crates/fold-persisted/src/persisted/page_reader.rs	invalidate_decoded	shell	gives back what `budget`, `invalidate_decoded_unit` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/page_reader.rs	invalidate_decoded_unit	shell	gives back what `budget`, `invalidate_decoded_unit` answer for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/page_reader.rs	is_parquet_data	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	is_unit_unreadable	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	kind	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	load_entry	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	load_event_file	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	load_event_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	load_feed_metadata	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	load_iid_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	load_index	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	load_point_directory	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	load_scan_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	load_where_it_fits	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	lookup_cached_membership	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	lookup_cached_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	lookup_point_directory	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	lost	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	may_take	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	may_want	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	membership_cache_fingerprint	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	membership_matches_selection	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	memory_bytes	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	memory_left	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	metadata_cache_fingerprint	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	metadata_told	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	new	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	next_prefetch_slot	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	no_path	shell	gives back what `path_too_long` answers for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/page_reader.rs	no_root	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	none	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	only_row	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	open	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	open_cached_keyed_trie	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	open_detected_parquet	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	open_erased_source	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	open_event_file	shell	gives back what `load_event_file` answers and names its error; adds no argument
+rust/crates/fold-persisted/src/persisted/page_reader.rs	open_layout	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	open_layout_held	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	open_route_sources	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	open_uncached_keyed_trie	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	opened_event_batch	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	opened_event_batch_prepared	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	opened_page_rows	shell	gives back what `read_range` answers and names its error; adds no argument
+rust/crates/fold-persisted/src/persisted/page_reader.rs	own_or_borrow_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	page_buffer	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	page_decode_bound	shell	gives back what `page_bound`, `with_builder_bound` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/page_reader.rs	page_decodes	shell	gives back what `budget`, `page_decodes` answer for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/page_reader.rs	page_holds_erased_row	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	page_rows	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	pages_of_puts	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	point_cancelled	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/page_reader.rs	point_directory_cache_fingerprint	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	probe_file_size	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	projection_fingerprint	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	prune_by_zone_map	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	publish_cached_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	publish_keyed_metadata	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	publish_membership_block	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	published_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	read_index	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	read_index_lease	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	read_keyed_metadata_lease	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	read_membership_range	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	read_metadata	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	read_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	read_parquet_routed_batch	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	read_point_directory	shell	gives back what `load_point_directory` answers and names its error; adds no argument
+rust/crates/fold-persisted/src/persisted/page_reader.rs	read_point_prefix_bytes	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	read_range	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	record_array_buffers	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	record_decision	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	record_decoded	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	record_unique_buffer	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	refuse_uncleared	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	require_every_row	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	require_leaf_per_page	shell	gives back what `require_leaf_per_page` answers and names its error; adds no argument
+rust/crates/fold-persisted/src/persisted/page_reader.rs	resident_data_lease	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	resident_meta_entry	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	resident_page_lease	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	resident_trie_leases	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	resolve_erased_routes	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	retain_feed_keys	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	retain_matching	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	retain_points	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	retain_selected_membership	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	root	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	route	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	route_erased_index	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	route_pages	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	route_point_dir	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	route_topology	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	routed_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	row_hidden_by_cap	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	scan_erased_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	selection_is_points	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	serial	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	show_at	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	skip_feed_keys	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	skip_refused_event	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	skip_units_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	told	shell	gives back what `data_told` answers and names its error; adds no argument
+rust/crates/fold-persisted/src/persisted/page_reader.rs	trie_events_in	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	trie_predecessor	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	trie_rows_in	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	try_detect_parquet_readable	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	unique_batch_memory_size	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	unrecognized_magic	shell	puts one fixed error code and its text together; its caller has already refused
+rust/crates/fold-persisted/src/persisted/page_reader.rs	verify_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	versions_where	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	visit_full_trie_events	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	visit_matching_rows	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	visit_opened_pages_prefetched	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	visit_parquet_routed_pages	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	visit_routed	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	visit_routed_pages	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	visit_routed_rows	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	visit_routed_with_zone_map_prefetch	shell	gives back what `visit_routed_rows`, `visit`, `read_event` answer for its own arguments and fields
+rust/crates/fold-persisted/src/persisted/page_reader.rs	visit_trie_events_as	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	walk_route_leaves	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	widen	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	with_builder_bound	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	with_every_page	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	with_metadata	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	with_page_directory	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
+rust/crates/fold-persisted/src/persisted/page_reader.rs	with_point_directory	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	zone_map	shell	gives back what `directory`, `zone_map` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/point_routes.rs	observe	shell	gives back what `record`, `route_fingerprint` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/read_demand.rs	basis_ahead	shell	puts one fixed error code and its text together; its caller has already refused
@@ -6080,8 +6383,122 @@ rust/crates/tx/src/record_effect.rs	is_erase	shell	asks the kind of the effect; 
 rust/crates/tx/src/record_effect.rs	is_tally	shell	asks the kind of the effect; open callees: kind (this file)
 rust/crates/tx/src/record_effect.rs	row_change	shell	asks the kind of the effect; open callees: kind (this file)
 rust/crates/tx/src/record_effect.rs	stages_row	shell	asks the kind of the effect; open callees: kind (this file)
+rust/crates/tx/src/replay.rs	admit_application_sections	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	admit_publication	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	advance	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	apply	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	apply_checked	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	apply_log	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	apply_with_version	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	assemble_over	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	birth_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	born	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	born_with_window	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	bound_section_schema	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	capture_basis	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	catalog_already_applied	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	catalog_dirty_since_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	census_kind_for	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	chain_seed	shell	asks the seed of the chain about the database
+rust/crates/tx/src/replay.rs	charge	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	check_entry	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	check_fence_enrollment	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	check_import	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	check_trust_batch	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	checkpoint_image	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	compaction_horizon	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	confirm	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/replay.rs	consumed	shell	passes its head to consumed_at; open callees: consumed_at (this file)
+rust/crates/tx/src/replay.rs	consumed_at	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	contains_root_publish	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	decides_nothing	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	digest	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	drop	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	extension	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	failed	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	finish_cold_fork	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	finish_read	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	floor_lsn	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	fold_fact	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	fold_witnesses	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	folded_cold_publish	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	folded_drop_sketches	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	folded_into_opened_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	forked	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	from_cold	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	from_cold_empty	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	from_cold_imported	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	from_cold_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	from_decision	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	from_root_object	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	hash_bound_prefix	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	holds_unrooted	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	holds_work_from	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	imported_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	index_frame	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	index_retained_batch	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	inherit_roots	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	install_edited_census	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	install_lineage_mask	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	install_publication	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	install_restore_census	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	into_anomaly	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	invalid	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	invalid_import	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	load_prepared_census	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	localize_materialized_fork	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	make_resident	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	matches	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	materialize	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	missing_census_snapshot	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	name_erase	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	names_newest_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	newest_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	next_admissions	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	no_retained_admission_basis	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	observed_roots	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	of	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	open_entry_batch	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	over	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	over_head_with_root	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	over_published	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	over_standing	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	prepare_census	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	prepare_lineage_mask_census	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	prepare_restore_census	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	publication_at	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	reach	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	read_back	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	read_head	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	read_stream	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	read_through	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	record_at	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	refused_at	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	releases_log	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	replay_scan_failure	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	replayed_anchor	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	require_base_entry	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	require_depth	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	require_fits	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	retained_entries	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	root_reader_pin	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	rooted_catalog	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	seal	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	seeded_chain	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	set	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	settle_erased_staging	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	shown	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	stand_on	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	stand_on_acknowledged	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	stand_on_restore	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	step_catalog	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	take_prepared_census	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	take_prepared_fold	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	through	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	trim_to	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	undecided_through_head	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	verify_branch_prefix	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
+rust/crates/tx/src/replay.rs	verify_unchanged_head	shell	thin orchestration shell delegating pure decisions to verified `replay_step` and sibling step modules
 rust/crates/tx/src/request.rs	held_copies_admission	shell	encodes its arguments, each in its own field
 rust/crates/tx/src/resolution.rs	fingerprint	shell	passes its operations and options to intent_fingerprint; open callees: intent_fingerprint (this file)
 rust/crates/tx/src/time_window.rs	check_not_before	shell	asks opening_wait about the two times
@@ -6091,6 +6508,104 @@ rust/crates/tx/src/transact/adapter_resolve/receipt_admission.rs	check_slot	shel
 rust/crates/tx/src/transact/adapter_resolve/replay.rs	owner_of	shell	asks client_write::owner about the table
 rust/crates/tx/src/transact/adapter_resolve/witness.rs	erase_position	shell	asks the head for the position of one erase; open callees: erase_on_history (fold-persisted/src/meta/fold_meta.rs)
 rust/crates/tx/src/transact/candidate.rs	authorize_labels	shell	admits the labels, then records them; open callees: admit_labels (this file), affect_labels (this file)
+rust/crates/tx/src/transact/db_writer.rs	addressed_event	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	admission	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	admits_text_erase	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	advanced	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	append	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	application_event_table	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	aside	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	aside_of	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	authenticate_kept_event	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	batch_names	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	batch_time	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	believed	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	bind	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	carriers	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	catalog_rows	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	cells	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	claim_read	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	claimed	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	clear_cells	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	columns	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	coordinates	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	count	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	count_key	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	coverage	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	deadline_identity	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	decision	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	effect_removed_typed_row	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	effect_table_end	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	ended_addresses	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	ended_tables	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	entity_iid	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	erased_after	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	erased_standing	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	erases_typed_row_whole	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	event_erased_after	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	events	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	folded_row	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	from_event	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	held	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	history	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	id	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	in_generation	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	is_erase_event	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	kept_event_forged	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	key_place	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	keyed_address_for_key	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	keyed_exact_erase_addresses	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	keyed_slice	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	keys	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	least_read	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	mark_in_ledger	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	matches_staged_cut	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	named_rows_erased_after	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	need_reads	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	needs_reads	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	new	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	newest_counted_put	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	note_keyed	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	note_placed	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	oversize_position	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	owes_an_address	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	place_rows	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	placed_iid	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	point	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	predecessor_coordinates	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	range	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	reaction_layout	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	receipt_at	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	renewed_tables	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	retained	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	row_coordinates	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	row_read	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	row_removals	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	seek	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	settled_pins	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	shown	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	shown_read	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	since	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	stage	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	stage_unsettled	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	standing	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	standing_events	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	standing_iid	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	table	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	table_end	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	table_erased_after	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	table_iids	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	taken_rows	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	tx_key	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	typed_iid	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	typed_put_key	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	typed_row	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	unmasked_router_models	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	vacated_iid	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	versions	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	visible	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	visible_event	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
+rust/crates/tx/src/transact/db_writer.rs	written	shell	thin orchestration shell delegating pure decisions to verified `writer_step` and sibling step modules
 rust/crates/tx/src/transact/entry.rs	entry	shell	passes the transaction and the sections to encode_tx_entry; open callees: encode_tx_entry (this file)
 rust/crates/tx/src/transact/receipts.rs	retry_receipt	shell	passes the anchor of the request to retry_receipt_at; open callees: retry_receipt_at (this file)
 rust/crates/tx/src/typed/routers.rs	router_row_id	shell	names the key that router_key answers

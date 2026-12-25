@@ -1,0 +1,1540 @@
+{
+  "summary": "Pure Verus-verified decision steps carved out of durable_roots, page_reader, replay, and db_writer: birth-class/mark/tag validation, cut-basis and parked-publication checks, format/cache/erasure/merge/row-count gates, replay admission/census/staged-group/control-frame checks, and writer valid-time/kept-event/pin/OID/deadline/text-publication decisions.",
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/durable_roots.rs",
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs",
+    "rust/crates/tx/src/replay.rs",
+    "rust/crates/tx/src/transact/db_writer.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::roots_step::empty_birth_class": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::mark_kind_valid": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::bare_tag_kind": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::needs_fold_encoder": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::owing_body_admitted": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::filtered_slice_bounds": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::root_position_valid": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::cold_root_time_valid": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::cut_basis_kind": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::parked_publication_valid": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::object_position_for": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::root_depth_for": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::key_within_through": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::admitted_key_action": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::birth_copy_candidate": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::birth_admit_rollback": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::birth_source_required": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::inherited_fork_obligations_match": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::unflushed_loss_custody": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::roots_step::birth_custody_allowed": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+    "proof::reader_step::normalized_lookahead": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::trie_inferred_arrow": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::format_probe_action": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::magic_prefix_len": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::parquet_ensure_action": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::directory_length_valid": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::page_cache_reusable": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::cache_owns_buffer": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::point_cache_admitted": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::keyed_metadata_cacheable": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::metadata_charge_bytes": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::erased_row_held": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::erased_route_mode": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::held_version_mode": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::merge_row_taken": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::refused_row_skip": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::selection_uses_membership": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::routed_row_count_matches": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::page_is_puts_only": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::projected_needs_rebind": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::unique_buffer_size": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::reader_step::requires_page_directory": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+    "proof::replay_step::resume_state_seeded": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::root_covered_at_or_above_floor": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::root_releases_log": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::fork_depth_matches": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::renews_staged_binding": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::fence_enrollment_valid": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::custody_edep_admits": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::publication_already_folded": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::publication_conflicts_existing": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::names_newest_root_state": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::publication_reusable_at": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::holds_non_upkeep_work": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::zero_offset_genesis_fixed": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::fork_materialization_ready": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::census_transition_kind": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::restore_marker_order": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::staged_group_precheck": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::staged_settlement_valid": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::standalone_root_observation_valid": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::edep_head_restore_valid": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::text_erase_carrier_valid": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::base_entry_coordinates_valid": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::replay_step::metadata_dirty_after_entry": "rust/crates/tx/src/replay/replay_step.rs",
+    "proof::writer_step::reads_all_valid_time": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::claim_read_kind": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::version_in_generation": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::receipt_admission_present": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::kept_event_target_valid": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::kept_event_section_valid": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::table_ended_at_cut": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::pins_settled_as_committed": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::stage_single_pass": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::count_read_kind": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::address_authoring_enabled": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::row_deadlines_table_needed": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::advance_mode": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::author_text_erases_planned": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::text_writes_restage_needed": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::expiry_fold_group_valid": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::census_table_applies": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::erased_after_metadata_hit": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::writer_step::removes_typed_row_deadlines": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+    "proof::laws::cut_basis_pairing_is_exclusive": "verification/verus/fold_tx_engine_steps/laws.rs",
+    "proof::laws::ledger_never_succeeds_loss": "verification/verus/fold_tx_engine_steps/laws.rs",
+    "proof::laws::format_probe_rejects_short_files": "verification/verus/fold_tx_engine_steps/laws.rs",
+    "proof::laws::erase_marker_is_never_held": "verification/verus/fold_tx_engine_steps/laws.rs",
+    "proof::laws::restore_marker_order_partitions": "verification/verus/fold_tx_engine_steps/laws.rs",
+    "proof::laws::census_transition_is_exclusive": "verification/verus/fold_tx_engine_steps/laws.rs",
+    "proof::laws::kept_event_requires_generation": "verification/verus/fold_tx_engine_steps/laws.rs",
+    "proof::laws::unflushed_custody_is_monotone": "verification/verus/fold_tx_engine_steps/laws.rs"
+  },
+  "controls": {
+    "empty_birth_class_allows_ledger_successor": {
+      "defect": "Ledger database with loss predecessor is classified as Ledger instead of InvalidLedgerSuccessor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "if is_ledger && has_lost {\n        EmptyBirthKind::InvalidLedgerSuccessor",
+          "replace": "if is_ledger && has_lost {\n        EmptyBirthKind::Ledger"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "empty_birth_class",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mark_kind_valid_ignores_custody_check": {
+      "defect": "Invalid custody mark on own root is accepted as Valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "if has_custody_edep && !custody_allowed {\n        MarkValidation::InvalidCustody",
+          "replace": "if has_custody_edep && !custody_allowed {\n        MarkValidation::Valid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "mark_kind_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bare_tag_kind_accepts_retired_as_empty": {
+      "defect": "Retired covered birth tag is classified as Empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "} else if tag == TAG_RETIRED_COVERED {\n        BareRootTag::RetiredCovered",
+          "replace": "} else if tag == TAG_RETIRED_COVERED {\n        BareRootTag::Empty"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "bare_tag_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "needs_fold_encoder_omits_fork": {
+      "defect": "Fork bare root omits fold encoder header requirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "{\n    tag == TAG_EMPTY || tag == TAG_FORK\n}",
+          "replace": "{\n    tag == TAG_EMPTY\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "needs_fold_encoder",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "owing_body_admitted_allows_empty_owed": {
+      "defect": "Owing root wrapper admits empty owed list.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "{\n    !owed_empty && next_format_ok && (next_tag == TAG_ROOT || next_tag == TAG_FORK)\n}",
+          "replace": "{\n    let _ = owed_empty; next_format_ok && (next_tag == TAG_ROOT || next_tag == TAG_FORK)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "owing_body_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "filtered_slice_bounds_allows_empty_nonloss": {
+      "defect": "Non-loss filtered fork admits zero-length sealed filter.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "{\n    (filter_len > 0 || is_declared_loss) && filter_len < bytes_len\n}",
+          "replace": "{\n    let _ = is_declared_loss; filter_len < bytes_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "filtered_slice_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "root_position_valid_allows_masking_past_through": {
+      "defect": "Root last_masking past through is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "{\n    last_masking <= through\n}",
+          "replace": "{\n    let _ = (last_masking, through); true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "root_position_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cold_root_time_valid_keeps_min_sentinel": {
+      "defect": "Timestamp::MIN sentinel is returned instead of None.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "if t == min_sentinel {\n                None\n            } else {\n                Some(t)\n            }",
+          "replace": "if t == min_sentinel {\n                Some(t)\n            } else {\n                Some(t)\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "cold_root_time_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cut_basis_kind_allows_own_on_empty": {
+      "defect": "Own root without checkpoint basis is treated as OwnedCheckpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "(RootKindTag::Own, _) => CutBasisDecision::OwnedNeedsCheckpoint,",
+          "replace": "(RootKindTag::Own, _) => CutBasisDecision::OwnedCheckpoint,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "cut_basis_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parked_publication_valid_ignores_position": {
+      "defect": "Parked publication at wrong physical position is accepted as Valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "} else if publish_through != image_through {\n        ParkedCheck::PositionMismatch",
+          "replace": "} else if publish_through != image_through {\n        ParkedCheck::Valid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "parked_publication_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "object_position_for_returns_zero_for_own": {
+      "defect": "Own root object position is zeroed instead of own_through.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "pub fn object_position_for(is_own: bool, own_through: u64) -> u64 {\n    if is_own {\n        own_through",
+          "replace": "pub fn object_position_for(is_own: bool, own_through: u64) -> u64 {\n    if is_own {\n        let _ = own_through;\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "object_position_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "root_depth_for_zeroes_depth": {
+      "defect": "Root depth is zeroed even when root carries depth.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "pub fn root_depth_for(carries_depth: bool, depth: u32) -> u32 {\n    if carries_depth {\n        depth",
+          "replace": "pub fn root_depth_for(carries_depth: bool, depth: u32) -> u32 {\n    if carries_depth {\n        let _ = depth;\n        0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "root_depth_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "key_within_through_admits_missing_pos": {
+      "defect": "Key with no parsed position is admitted under a through limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "Some(p) => p <= lim,\n            None => false,",
+          "replace": "Some(p) => p <= lim,\n            None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "key_within_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admitted_key_action_probes_listed": {
+      "defect": "Already-listed key still triggers fresh head probe.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "if matches_through && !already_listed {\n        AdmittedKeyAction::ProbeHead",
+          "replace": "if matches_through {\n        AdmittedKeyAction::ProbeHead"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "admitted_key_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_copy_candidate_includes_primary": {
+      "defect": "Primary birth object path is treated as secondary copy.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "{\n    is_birth_name && !same_as_primary\n}",
+          "replace": "{\n    let _ = same_as_primary; is_birth_name\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "birth_copy_candidate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_admit_rollback_ignores_unlinked": {
+      "defect": "Lineage-unlinked error fails to release borrowed reference.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "{\n    has_borrowed && (is_parent_conflict || is_lineage_unlinked)\n}",
+          "replace": "{\n    let _ = is_lineage_unlinked; has_borrowed && is_parent_conflict\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "birth_admit_rollback",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_source_required_runs_when_settled": {
+      "defect": "Settled retry re-runs birth source precheck.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "{\n    !settled && is_imported_or_empty_loss\n}",
+          "replace": "{\n    let _ = settled; is_imported_or_empty_loss\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "birth_source_required",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inherited_fork_obligations_ignores_frontier": {
+      "defect": "Mismatched fork frontier is accepted as Valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "} else if !frontier_eq {\n        ForkObligationCheck::FrontierMismatch",
+          "replace": "} else if !frontier_eq {\n        ForkObligationCheck::Valid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "inherited_fork_obligations_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unflushed_loss_custody_drops_larger": {
+      "defect": "Loss custody takes minimum instead of monotone maximum.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "if a >= b {\n                Some(a)\n            } else {\n                Some(b)\n            }",
+          "replace": "if a >= b {\n                Some(b)\n            } else {\n                Some(a)\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "unflushed_loss_custody",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_custody_allowed_admits_own": {
+      "defect": "Own published root is permitted to set birth custody dependency.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "find": "RootKindTag::Own => false,",
+          "replace": "RootKindTag::Own => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/durable_roots/roots_step.rs",
+          "function": "birth_custody_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "normalized_lookahead_keeps_zero": {
+      "defect": "Zero lookahead_pages is not clamped to 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "if lookahead_pages >= 1 {\n        lookahead_pages\n    } else {\n        1\n    }",
+          "replace": "if lookahead_pages >= 1 {\n        lookahead_pages\n    } else {\n        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "normalized_lookahead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trie_inferred_arrow_overrides_known": {
+      "defect": "Known format is overwritten with ArrowIpc on L0 tries.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "{\n    !has_known_format && (level == 0 || has_run_index)\n}",
+          "replace": "{\n    let _ = has_known_format; level == 0 || has_run_index\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "trie_inferred_arrow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "format_probe_action_peeks_short_file": {
+      "defect": "File shorter than 4 bytes peeks magic instead of refusing TooShort.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "} else if file_size < 4 {\n        FormatProbeAction::TooShort",
+          "replace": "} else if file_size < 4 {\n        FormatProbeAction::PeekMagic"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "format_probe_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "magic_prefix_len_drops_cap": {
+      "defect": "Prefix length ignores 6-byte upper cap.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "if file_size <= 6 {\n        file_size\n    } else {\n        6\n    }",
+          "replace": "if file_size <= 6 {\n        file_size\n    } else {\n        file_size\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "magic_prefix_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parquet_ensure_action_detects_opened_arrow": {
+      "defect": "Already-opened Arrow reader still triggers format detection.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "} else if has_opened {\n        ParquetEnsureAction::SkipArrow",
+          "replace": "} else if has_opened {\n        ParquetEnsureAction::Detect"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "parquet_ensure_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "directory_length_valid_ignores_mismatch": {
+      "defect": "Mismatched published size is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "Some(pub_sz) => pub_sz == file_size,",
+          "replace": "Some(pub_sz) => { let _ = (pub_sz, file_size); true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "directory_length_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_cache_reusable_without_object_digest": {
+      "defect": "Decoded page cache is reused without published object digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "{\n    has_page_digest && has_published_digest\n}",
+          "replace": "{\n    let _ = has_published_digest; has_page_digest\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "page_cache_reusable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_owns_buffer_without_lease": {
+      "defect": "Buffer is copied even without a decoded lease.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "{\n    reusable && has_lease\n}",
+          "replace": "{\n    let _ = has_lease; reusable\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "cache_owns_buffer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "point_cache_admitted_exceeds_limit": {
+      "defect": "Point directory larger than cache_limit is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "{\n    has_digest && has_lease && cache_limit > 0 && cache_bytes <= cache_limit\n}",
+          "replace": "{\n    let _ = cache_bytes; has_digest && has_lease && cache_limit > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "point_cache_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "keyed_metadata_cacheable_ignores_limit": {
+      "defect": "Metadata file larger than cache_limit uses cached path.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "{\n    cache_limit > 0 && length_bytes <= cache_limit\n}",
+          "replace": "{\n    let _ = length_bytes; cache_limit > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "keyed_metadata_cacheable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "metadata_charge_bytes_drops_pages": {
+      "defect": "Metadata charge ignores pages_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "if usize::MAX - base < pages_bytes {\n        usize::MAX\n    } else {\n        base + pages_bytes\n    }",
+          "replace": "if usize::MAX - base < pages_bytes {\n        usize::MAX\n    } else {\n        base\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "metadata_charge_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_row_held_ignores_evidence": {
+      "defect": "Delete tombstone holding evidence is not counted as held.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "EraseSlotKind::Tombstone => !op_is_erase && (!op_is_delete || holds_evidence),",
+          "replace": "EraseSlotKind::Tombstone => { let _ = holds_evidence; !op_is_erase && !op_is_delete }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "erased_row_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_route_mode_routes_parquet": {
+      "defect": "Parquet file attempts index routing instead of ParquetAll.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "if is_parquet {\n        ErasedRouteMode::ParquetAll",
+          "replace": "if is_parquet {\n        ErasedRouteMode::RoutedIndex"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "erased_route_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "held_version_mode_treats_held_as_posting": {
+      "defect": "Held-units table is treated as PostingId instead of UnitColumns.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "if is_units_index && !is_held_units {\n        HeldVersionMode::PostingId",
+          "replace": "if is_units_index {\n        HeldVersionMode::PostingId"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "held_version_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "merge_row_taken_ignores_prev_erased": {
+      "defect": "Row behind a newer erase of same IID is not dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "{\n    (same_iid && prev_erased) || (same_iid && prev_same_time) || valid_empty || at_max_time\n}",
+          "replace": "{\n    let _ = prev_erased; (same_iid && prev_same_time) || valid_empty || at_max_time\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "merge_row_taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refused_row_skip_ignores_mask": {
+      "defect": "Masked row is not skipped during first_refused_row scan.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "{\n    !indexed || cap_hides || below_drop || l0_taken || !mask_retains\n}",
+          "replace": "{\n    let _ = mask_retains; !indexed || cap_hides || below_drop || l0_taken\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "refused_row_skip",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "selection_uses_membership_without_points": {
+      "defect": "Full-table scan unnecessarily uses membership blocks.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "{\n    is_point_selection && has_membership\n}",
+          "replace": "{\n    let _ = is_point_selection; has_membership\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "selection_uses_membership",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "routed_row_count_matches_ignores_mismatch": {
+      "defect": "Mismatched actual_rows passes row count verification.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "Some(expected) => expected == actual_rows,",
+          "replace": "Some(expected) => { let _ = (expected, actual_rows); true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "routed_row_count_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_is_puts_only_admits_missing_sys": {
+      "defect": "Leaf missing _system_from count is treated as puts-only.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "    match (id_count, system_from_count) {\n        (Some(ids), Some(sys)) => ids == sys,\n        _ => false,\n    }",
+          "replace": "    match (id_count, system_from_count) {\n        (Some(ids), Some(sys)) => ids == sys,\n        _ => true,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "page_is_puts_only",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "projected_needs_rebind_ignores_charge": {
+      "defect": "Projected PutColumns always rebinds regardless of charge_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "{\n    is_put_columns && array_mem_bytes > charge_bytes\n}",
+          "replace": "{\n    let _ = (array_mem_bytes, charge_bytes); is_put_columns\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "projected_needs_rebind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unique_buffer_size_returns_min": {
+      "defect": "Unique buffer size returns minimum instead of maximum.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "if capacity >= len {\n        capacity\n    } else {\n        len\n    }",
+          "replace": "if capacity >= len {\n        len\n    } else {\n        capacity\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "unique_buffer_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "requires_page_directory_requires_parquet": {
+      "defect": "Parquet trie is required to carry an Arrow page directory.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "find": "{\n    has_metadata_size && !is_parquet\n}",
+          "replace": "{\n    let _ = is_parquet; has_metadata_size\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs",
+          "function": "requires_page_directory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "resume_state_seeded_ignores_root": {
+      "defect": "Cold-opened state with no records is dropped instead of resumed.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    !records_empty || has_root\n}",
+          "replace": "{\n    let _ = has_root; !records_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "resume_state_seeded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "root_covered_at_or_above_floor_strict": {
+      "defect": "RootCovered at exact floor position is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    publication >= floor\n}",
+          "replace": "{\n    publication > floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "root_covered_at_or_above_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "root_releases_log_releases_times_live": {
+      "defect": "TimesLive root releases log segments.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    !is_times_live\n}",
+          "replace": "{\n    let _ = is_times_live; true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "root_releases_log",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_depth_matches_always_true": {
+      "defect": "Mismatched fork depth is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    fold_depth == root_depth\n}",
+          "replace": "{\n    let _ = (fold_depth, root_depth); true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "fork_depth_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "renews_staged_binding_ignores_receipt": {
+      "defect": "Binding is renewed even when settlement altered receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    receipt_preserved && entry_matches\n}",
+          "replace": "{\n    let _ = receipt_preserved; entry_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "renews_staged_binding",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fence_enrollment_valid_ignores_epoch": {
+      "defect": "Fence enrollment accepts foreign writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    is_beacon && section_count == 1 && enrolled_epoch == entry_epoch\n}",
+          "replace": "{\n    let _ = (enrolled_epoch, entry_epoch); is_beacon && section_count == 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "fence_enrollment_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "custody_edep_admits_drops_restore": {
+      "defect": "CustodyEdep on Restored frame fails to admit schema.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    has_edep && (has_app_batch || has_restored || has_edep_restore)\n}",
+          "replace": "{\n    let _ = has_restored; has_edep && (has_app_batch || has_edep_restore)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "custody_edep_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_already_folded_skips_own_check": {
+      "defect": "Any publication before publish is treated as already folded.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    rooted_catalog || (opened_before_publish && matches_own_root)\n}",
+          "replace": "{\n    let _ = matches_own_root; rooted_catalog || opened_before_publish\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "publication_already_folded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_conflicts_existing_ignores_diff": {
+      "defect": "Identical re-publication of own root is flagged as conflict.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    (opened_before_publish || rooted_catalog) && matches_own_root && publish_differs\n}",
+          "replace": "{\n    let _ = publish_differs; (opened_before_publish || rooted_catalog) && matches_own_root\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "publication_conflicts_existing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "names_newest_root_state_ignores_dirty": {
+      "defect": "Dirty catalog still reports naming newest root.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    has_root_publishes && !has_pending_cut && !catalog_dirty && !has_uncheckpointed_meta\n}",
+          "replace": "{\n    let _ = catalog_dirty; has_root_publishes && !has_pending_cut && !has_uncheckpointed_meta\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "names_newest_root_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "publication_reusable_at_ignores_dirty": {
+      "defect": "Dirty catalog reuses stale installed publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    root_through == requested_through && !catalog_dirty\n}",
+          "replace": "{\n    let _ = catalog_dirty; root_through == requested_through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "publication_reusable_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "holds_non_upkeep_work_ignores_flush": {
+      "defect": "Flush upkeep beacon is counted as real work.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    !is_beacon || (!sections_empty && !is_flush_work)\n}",
+          "replace": "{\n    let _ = is_flush_work; !is_beacon || !sections_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "holds_non_upkeep_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_offset_genesis_fixed_ignores_fork": {
+      "defect": "Forked birth at floor 1 is treated as zero-offset genesis.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    floor_lsn == 1 && !has_root && !has_forked\n}",
+          "replace": "{\n    let _ = has_forked; floor_lsn == 1 && !has_root\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "zero_offset_genesis_fixed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fork_materialization_ready_ignores_caps": {
+      "defect": "Fork pages localize before all fork caps settle.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    edge_settled && caps_settled\n}",
+          "replace": "{\n    let _ = caps_settled; edge_settled\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "fork_materialization_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "census_transition_kind_allows_mask_with_tx": {
+      "defect": "LineageMask paired with TxBatch is accepted instead of Invalid.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "} else if !has_restore && !has_edit && has_mask && !has_tx_batch {\n        CensusTransitionKind::LineageMask",
+          "replace": "} else if !has_restore && !has_edit && has_mask {\n        CensusTransitionKind::LineageMask"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "census_transition_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "restore_marker_order_allows_moment_regression": {
+      "defect": "Restore marker below predecessor census moment is accepted as Valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "} else if marker_micros < census_moment_micros {\n        RestoreMarkerOrder::MomentRegressed",
+          "replace": "} else if marker_micros < census_moment_micros {\n        RestoreMarkerOrder::Valid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "restore_marker_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "staged_group_precheck_allows_multi_erase": {
+      "defect": "Multi-frame staged group containing an erase takes fast path.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    !has_prepared_census && stream_fixed && !multi_with_erase\n}",
+          "replace": "{\n    let _ = multi_with_erase; !has_prepared_census && stream_fixed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "staged_group_precheck",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "staged_settlement_valid_allows_unchanged": {
+      "defect": "No-op staging settlement passes fast-path check.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    !has_decision_time && predecessor_matches && root_changed\n}",
+          "replace": "{\n    let _ = root_changed; !has_decision_time && predecessor_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "staged_settlement_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "standalone_root_observation_allows_multi": {
+      "defect": "Root observation with extra sections is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    is_beacon && section_count == 1\n}",
+          "replace": "{\n    let _ = section_count; is_beacon\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "standalone_root_observation_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "edep_head_restore_allows_equal_cut": {
+      "defect": "Stamped restore Beacon at same version as its cut is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    is_beacon && marker_cut < frame_version\n}",
+          "replace": "{\n    is_beacon && marker_cut <= frame_version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "edep_head_restore_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "text_erase_carrier_ignores_mask": {
+      "defect": "TextEraseCorrections with LineageMask is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    carries_tx_batch || carries_lineage_mask\n}",
+          "replace": "{\n    let _ = carries_lineage_mask; carries_tx_batch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "text_erase_carrier_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "base_entry_coordinates_ignores_ordinal": {
+      "defect": "Non-zero ordinal passes base entry check.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    is_home_stream && ordinal == 0\n}",
+          "replace": "{\n    let _ = ordinal; is_home_stream\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "base_entry_coordinates_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "metadata_dirty_after_entry_marks_rooted": {
+      "defect": "Already-rooted record marks metadata dirty.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "find": "{\n    !rooted && (is_reservation || !all_keep_metadata)\n}",
+          "replace": "{\n    let _ = rooted; is_reservation || !all_keep_metadata\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/replay_step.rs",
+          "function": "metadata_dirty_after_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reads_all_valid_time_widens_bound_table": {
+      "defect": "Bound table widens valid-time read to Timestamp::MIN.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    is_typed_data && !is_bound_table\n}",
+          "replace": "{\n    let _ = is_bound_table; is_typed_data\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "reads_all_valid_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "claim_read_kind_swaps_history": {
+      "defect": "Non-standing claim uses ChangesSince instead of FullHistory.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "if standing {\n        ClaimReadKind::ChangesSince\n    } else {\n        ClaimReadKind::FullHistory\n    }",
+          "replace": "if standing {\n        ClaimReadKind::ChangesSince\n    } else {\n        ClaimReadKind::ChangesSince\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "claim_read_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "version_in_generation_drops_delete": {
+      "defect": "Delete version predating generation is filtered out.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    !has_cells || !predates_gen\n}",
+          "replace": "{\n    let _ = has_cells; !predates_gen\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "version_in_generation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "receipt_admission_present_allows_empty": {
+      "defect": "Empty binary admission column is reported present.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    is_binary && bytes_len > 0\n}",
+          "replace": "{\n    let _ = bytes_len; is_binary\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "receipt_admission_present",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_event_target_valid_ignores_version": {
+      "defect": "Kept event naming an un-erased version passes authentication.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    same_table && same_place && same_iid && version_ended\n}",
+          "replace": "{\n    let _ = version_ended; same_table && same_place && same_iid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "kept_event_target_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "kept_event_section_valid_admits_missing_gen": {
+      "defect": "Missing table generation passes kept-event section authentication.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "    let gen_matches = match table_generation {\n        Some(g) => g == event_generation,\n        None => false,\n    };",
+          "replace": "    let gen_matches = match table_generation {\n        Some(g) => g == event_generation,\n        None => true,\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "kept_event_section_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "table_ended_at_cut_ignores_redeclared": {
+      "defect": "Redeclared table at cut_position is not treated as ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    dropped || generation == cut_position\n}",
+          "replace": "{\n    let _ = (generation, cut_position); dropped\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "table_ended_at_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pins_settled_as_committed_ignores_adapter": {
+      "defect": "Alternative adapter arm settles pins as committed.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    outcome_is_then && adapter_applied_primary\n}",
+          "replace": "{\n    let _ = adapter_applied_primary; outcome_is_then\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "pins_settled_as_committed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stage_single_pass_skips_renewed": {
+      "defect": "Renewed tables take single-pass staging without OID estimation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    renewed_empty && all_addressed_known\n}",
+          "replace": "{\n    let _ = renewed_empty; all_addressed_known\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "stage_single_pass",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "count_read_kind_uses_present_for_bounded": {
+      "defect": "Bounded count range uses Present instead of KeyRange.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "if unbounded {\n        CountReadKind::Present\n    } else {\n        CountReadKind::KeyRange\n    }",
+          "replace": "if unbounded {\n        CountReadKind::Present\n    } else {\n        CountReadKind::Present\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "count_read_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "address_authoring_enabled_for_replay": {
+      "defect": "Replay re-authors row address slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    is_author && schema_admitted\n}",
+          "replace": "{\n    let _ = is_author; schema_admitted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "address_authoring_enabled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "row_deadlines_table_needed_ignores_removals": {
+      "defect": "Existing deadlines table skips staging removals when there are no new edits.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    has_edits || (table_exists && has_removals)\n}",
+          "replace": "{\n    let _ = (table_exists, has_removals); has_edits\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "row_deadlines_table_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "advance_mode_ignores_sweep": {
+      "defect": "Expiry sweep advances head as normal transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "if sweep {\n        AdvanceMode::Sweep\n    } else {\n        AdvanceMode::Normal\n    }",
+          "replace": "if sweep {\n        AdvanceMode::Normal\n    } else {\n        AdvanceMode::Normal\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "advance_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "author_text_erases_planned_ignores_admission": {
+      "defect": "Text erase planning runs before corrections schema is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    admits_corrections && has_erase_effect\n}",
+          "replace": "{\n    let _ = admits_corrections; has_erase_effect\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "author_text_erases_planned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "text_writes_restage_needed_loops_when_room": {
+      "defect": "Text writes restage even when leaves_room is true.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    due_counted && has_updates && !leaves_room\n}",
+          "replace": "{\n    let _ = leaves_room; due_counted && has_updates\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "text_writes_restage_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "expiry_fold_group_valid_allows_both": {
+      "defect": "Expiry-folded count accepts grouped contribution.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    is_expiry_folded_count != has_group\n}",
+          "replace": "{\n    let _ = (is_expiry_folded_count, has_group); true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "expiry_fold_group_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "census_table_applies_updates_dropped": {
+      "defect": "Dropped table still receives census index updates.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    included && !dropped\n}",
+          "replace": "{\n    let _ = dropped; included\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "census_table_applies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "erased_after_metadata_hit_ignores_closing": {
+      "defect": "Open closing erasure after cut is ignored.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    retired_after || closing_after || named_after\n}",
+          "replace": "{\n    let _ = closing_after; retired_after || named_after\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "erased_after_metadata_hit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "removes_typed_row_deadlines_removes_untyped": {
+      "defect": "Untyped table removal inserts row deadline removals.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "find": "{\n    is_typed_table && is_binary_key && removes_row\n}",
+          "replace": "{\n    let _ = is_typed_table; is_binary_key && removes_row\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/db_writer/writer_step.rs",
+          "function": "removes_typed_row_deadlines",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
