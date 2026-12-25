@@ -1,0 +1,138 @@
+{
+  "summary": "The rows of one side of a live join, a bag for each key. A change moves the copies of one row under one key and no other count. A key has an entry exactly while a row is held under it, so whether a row of the other side has a partner is whether its key has an entry. A refused change moves nothing. Both orders are a premise here. The law `a_live_join_holds_its_rows_soundly` of `join_key` meets it for the keys and tuples that ship. What `DeltaJoin::change` and `change_where` tell of the partners they find is NOT proved: they hand it to closures.",
+  "caller_sources": [
+    "rust/crates/typed/src/maintained.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::keyed_bags::the_bag_is": "rust/crates/typed/src/maintained/keyed_bags.rs",
+    "proof::keyed_bags::one_bag_moves": "rust/crates/typed/src/maintained/keyed_bags.rs",
+    "proof::keyed_bags::take": "rust/crates/typed/src/maintained/keyed_bags.rs",
+    "proof::laws::a_side_begins_empty": "verification/verus/keyed_bags/laws.rs",
+    "proof::laws::a_row_that_leaves_leaves_no_partner": "verification/verus/keyed_bags/laws.rs",
+    "proof::laws::a_change_tells_of_its_row": "verification/verus/keyed_bags/laws.rs"
+  },
+  "controls": {
+    "a_new_key_was_there": {
+      "defect": "A key is said to have had a partner always.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/keyed_bags.rs",
+          "find": "key: (known, keeps),",
+          "replace": "key: (true, keeps),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/keyed_bags.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_is_said_to_stay": {
+      "defect": "A key is said to have a partner after its last row left.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/keyed_bags.rs",
+          "find": "key: (known, keeps),",
+          "replace": "key: (known, true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/keyed_bags.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_row_was_there": {
+      "defect": "A row that comes is said to have been there.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/keyed_bags.rs",
+          "find": "!matches!(mutation, MapMutation::Inserted)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/keyed_bags.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_that_left_is_there": {
+      "defect": "A row that left is said to be there.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/keyed_bags.rs",
+          "find": "!matches!(mutation, MapMutation::Removed)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/keyed_bags.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_is_hidden": {
+      "defect": "A row that leaves more often than it came is no refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/keyed_bags.rs",
+          "find": "let mutation = adjusted?;",
+          "replace": "let mutation = match adjusted { Ok(mutation) => mutation, Err(_) => MapMutation::Unchanged };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/keyed_bags.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_counts_are_not_promised": {
+      "defect": "The contract is silent on the copies.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/keyed_bags.rs",
+          "find": "                    == copies_at(old(held)@, other, peer) + if same(key, other) && same(row, peer) { delta as int } else { 0 }\n                &&&",
+          "replace": "                    >= 0 || true\n                &&&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyed_bags/laws.rs",
+          "function": "a_row_that_leaves_leaves_no_partner",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_key_forgets_its_rows": {
+      "defect": "A change begins with an empty bag, so the other rows of the key are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/keyed_bags.rs",
+          "find": "        Some(rows) => rows,\n",
+          "replace": "        Some(_) => BTreeMap::new(),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/keyed_bags.rs",
+          "function": "take",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

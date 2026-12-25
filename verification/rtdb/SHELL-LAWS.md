@@ -390,7 +390,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`shard-total-clearance-transfer`](shells/shard-total-clearance-transfer.json) | 0 | 1 | - | `tx` |
 | [`sharded-serving`](shells/sharded-serving.json) | 3 | 0 | - | `fold-persisted`, `plan` |
 | [`share-row-addresses`](shells/share-row-addresses.json) | 3 | 0 | - | `tx` |
-| [`shared-reach`](shells/shared-reach.json) | 70 | 1 | - | `blob`, `erasure`, `reclaim-ledger`, `unit-store`, `writer` |
+| [`shared-reach`](shells/shared-reach.json) | 73 | 1 | - | `blob`, `erasure`, `reclaim-ledger`, `unit-store`, `writer` |
 | [`signed-slice-replacement`](shells/signed-slice-replacement.json) | 6 | 0 | - | `index`, `maintenance` |
 | [`slice-handoff`](shells/slice-handoff.json) | 1 | 1 | - | `tx` |
 | [`sort-cutoff`](shells/sort-cutoff.json) | 12 | 1 | - | `query-operators`, `sql-indexes`, `text` |

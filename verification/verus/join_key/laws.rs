@@ -1,8 +1,9 @@
 //! The key of a joined row: one rule for a live join and a fresh one, and a lawful order.
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, collections::BTreeMap};
 
 use crate::{
+    comparison::{comparison, same}, keyed_bags::{copies_at, sound, take}, lookup::stands, shown::{Shown, shown_are_ordered},
     join_key::*, join_runs::JoinStrategy, keyset::{a_chained_position, a_mirrored_position}, model::Value, page::reversed,
     position::lawful, run_laws::{every_way_gives_the_join, joined}, seek::term::ordered, value_laws,
     value_order::rank_of,
@@ -11,7 +12,7 @@ use vstd::{
     laws_cmp::{obeys_cmp, obeys_cmp_ord, obeys_cmp_partial_ord, obeys_partial_cmp_spec_properties},
     laws_eq::{obeys_eq, obeys_eq_spec_properties},
     prelude::*,
-    std_specs::cmp::{OrdSpec, PartialEqSpec, PartialOrdSpec},
+    std_specs::{btree::*, cmp::{OrdSpec, PartialEqSpec, PartialOrdSpec}},
 };
 
 verus! {
@@ -173,6 +174,29 @@ fn every_way_joins_by_keys(
 {
     proof { keys_are_ordered(); }
     every_way_gives_the_join(left, right, wanted, reached)
+}
+
+/// JOIN-KEY-5. The sides of a live join ask for lawful orders, and the keys and tuples that ship have them: a side that begins
+/// empty and takes one tuple holds its copies under its key.
+fn a_live_join_holds_its_rows_soundly<T>(key: JoinKey, row: Shown<T>, delta: i64) -> (out: BTreeMap<JoinKey, BTreeMap<Shown<T>, i64>>)
+    requires delta > 0,
+    ensures sound(&out), copies_at(out@, key, row) == delta,
+{
+    let ghost (given, wanted) = (key, row);
+    let mut out: BTreeMap<JoinKey, BTreeMap<Shown<T>, i64>> = BTreeMap::new();
+    proof {
+        keys_are_ordered();
+        shown_are_ordered::<T>();
+        comparison::<JoinKey>();
+        comparison::<Shown<T>>();
+        assert(stands(&out));
+        assert(sound(&out));
+        assert(copies_at(out@, given, wanted) == 0);
+        assert(same(given, given) && same(wanted, wanted));
+    }
+    let taken = take(&mut out, key, row, delta);
+    assert(taken is Ok);
+    out
 }
 
 }

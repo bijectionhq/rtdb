@@ -13553,3 +13553,22 @@ verification/verus/registry_reads/proof.rs	-	verus	keep	r-w4-query	REGISTRY-READ
 verification/verus/registry_reads/proof.rs	registry_reads	verus	keep	r-w4-query	REGISTRY-READS-1: a held answer notes just the registry ranges that its query names	design	active
 rust/crates/erasure/src/progress/closing_step.rs	swap_or_mark	verus	keep	r-w1-core	No swap of an erase job lands after its issuer's disposal ended the erases, and a relative that reads keeps it possible (swap_or_mark)	design	active
 rust/crates/erasure/src/progress.rs	swap_or_mark	verus	keep	r-w1-core	No swap of an erase job lands after its issuer's disposal ended the erases, and a relative that reads keeps it possible (swap_or_mark)	inferred	active
+rust/crates/value/src/comparison.rs	keyed_bags	verus	keep	r-w1-core	KEYED-BAGS-1..3: one side of a live join counts its rows under their keys, and a key has an entry exactly while it has a row (keyed_bags)	design	active
+rust/crates/value/src/lookup.rs	keyed_bags	verus	keep	r-w1-core	KEYED-BAGS-1..3: one side of a live join counts its rows under their keys, and a key has an entry exactly while it has a row (keyed_bags)	design	active
+rust/crates/typed/src/maintained/counts.rs	keyed_bags	verus	keep	r-w1-core	KEYED-BAGS-1..3: one side of a live join counts its rows under their keys, and a key has an entry exactly while it has a row (keyed_bags)	design	active
+rust/crates/typed/src/maintained/bags.rs	keyed_bags	verus	keep	r-w1-core	KEYED-BAGS-1..3: one side of a live join counts its rows under their keys, and a key has an entry exactly while it has a row (keyed_bags)	design	active
+rust/crates/typed/src/maintained/keyed_bags.rs	keyed_bags	verus	keep	r-w1-core	KEYED-BAGS-1..3: one side of a live join counts its rows under their keys, and a key has an entry exactly while it has a row (keyed_bags)	design	active
+rust/crates/typed/src/maintained.rs	keyed_bags	verus	keep	r-w1-core	KEYED-BAGS-1..3: one side of a live join counts its rows under their keys, and a key has an entry exactly while it has a row (keyed_bags)	inferred	active
+verification/verus/keyed_bags/area.json	-	verus	keep	r-w1-core	KEYED-BAGS-1..3: one side of a live join counts its rows under their keys, and a key has an entry exactly while it has a row (keyed_bags)	design	active
+verification/verus/keyed_bags/area.json	keyed_bags	verus	keep	r-w1-core	KEYED-BAGS-1..3: one side of a live join counts its rows under their keys, and a key has an entry exactly while it has a row (keyed_bags)	design	active
+verification/verus/keyed_bags/laws.rs	-	verus	keep	r-w1-core	KEYED-BAGS-1..3: one side of a live join counts its rows under their keys, and a key has an entry exactly while it has a row (keyed_bags)	design	active
+verification/verus/keyed_bags/laws.rs	keyed_bags	verus	keep	r-w1-core	KEYED-BAGS-1..3: one side of a live join counts its rows under their keys, and a key has an entry exactly while it has a row (keyed_bags)	design	active
+verification/verus/keyed_bags/proof.rs	-	verus	keep	r-w1-core	KEYED-BAGS-1..3: one side of a live join counts its rows under their keys, and a key has an entry exactly while it has a row (keyed_bags)	design	active
+verification/verus/keyed_bags/proof.rs	keyed_bags	verus	keep	r-w1-core	KEYED-BAGS-1..3: one side of a live join counts its rows under their keys, and a key has an entry exactly while it has a row (keyed_bags)	design	active
+rust/crates/value/src/comparison.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/value/src/lookup.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/maintained/counts.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/maintained/bags.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/maintained/shown.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/maintained/keyed_bags.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	design	active
+rust/crates/typed/src/maintained.rs	join_key	verus	keep	r-w1-core	One key for a row of a typed join, live and fresh, with a lawful order (join_key)	inferred	active

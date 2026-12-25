@@ -148,6 +148,19 @@ pub mod query { pub mod tuple_expr { pub use crate::value_order::{self, compare_
 
 #[path = "../../../rust/crates/typed/src/query/equijoin/join_key.rs"]
 pub mod join_key;
+#[path = "../../../rust/crates/value/src/comparison.rs"]
+pub mod comparison;
+#[path = "../../../rust/crates/value/src/lookup.rs"]
+pub mod lookup;
+#[path = "../../../rust/crates/typed/src/maintained/counts.rs"]
+pub mod counts;
+#[path = "../../../rust/crates/typed/src/maintained/bags.rs"]
+pub mod bags;
+#[path = "../../../rust/crates/typed/src/maintained/shown.rs"]
+pub mod shown;
+#[path = "../../../rust/crates/typed/src/maintained/keyed_bags.rs"]
+pub mod keyed_bags;
+
 #[path = "../../../rust/crates/typed/src/planning/join_runs.rs"]
 pub mod join_runs;
 #[path = "../join_runs/laws.rs"]

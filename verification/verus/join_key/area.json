@@ -4,7 +4,8 @@
     "rust/crates/typed/src/query/equijoin.rs",
     "rust/crates/typed/src/query/join_chain.rs",
     "rust/crates/typed/src/maintained/relational.rs",
-    "rust/crates/typed/src/query/tuple_expr.rs"
+    "rust/crates/typed/src/query/tuple_expr.rs",
+    "rust/crates/typed/src/maintained.rs"
   ],
   "flags": [
     "--edition",
@@ -35,7 +36,8 @@
     "proof::laws::two_keys": "verification/verus/join_key/laws.rs",
     "proof::laws::three_keys": "verification/verus/join_key/laws.rs",
     "proof::laws::keys_are_ordered": "verification/verus/join_key/laws.rs",
-    "proof::laws::every_way_joins_by_keys": "verification/verus/join_key/laws.rs"
+    "proof::laws::every_way_joins_by_keys": "verification/verus/join_key/laws.rs",
+    "proof::laws::a_live_join_holds_its_rows_soundly": "verification/verus/join_key/laws.rs"
   },
   "controls": {
     "a_failure_before_null_wins": {
@@ -239,6 +241,23 @@
           "file": "verification/verus/join_key/laws.rs",
           "function": "every_way_joins_by_keys",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_live_join_asks_with_unproved_keys": {
+      "defect": "The order of the keys of a live join is not shown to be lawful.",
+      "mutate": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "find": "        keys_are_ordered();\n        shown_are_ordered::<T>();",
+          "replace": "        shown_are_ordered::<T>();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_key/laws.rs",
+          "function": "a_live_join_holds_its_rows_soundly",
+          "category": "assertion failed"
         }
       ]
     }

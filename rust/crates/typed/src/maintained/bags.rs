@@ -122,7 +122,7 @@ proof fn one_entry_moves<T: Ord>(before: &BTreeMap<T, i64>, after: &BTreeMap<T, 
     }
 }
 
-proof fn nothing_is_held_below_zero<T: Ord>(bag: &BTreeMap<T, i64>, value: T)
+pub(super) proof fn nothing_is_held_below_zero<T: Ord>(bag: &BTreeMap<T, i64>, value: T)
     requires stands(bag), all_held(bag@),
     ensures copies(bag@, value) >= 0,
 {

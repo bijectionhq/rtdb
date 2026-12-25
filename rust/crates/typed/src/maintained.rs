@@ -18,6 +18,8 @@ mod failed_pairs;
 pub mod fused_top_k;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod join_change;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod keyed_bags;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod joined_buckets;
@@ -103,6 +105,7 @@ pub use vector_top_k::{
 use bags::{MapMutation, adjust, consolidate_entry, foreseen};
 use counts::{advance, checked_add_u64, checked_mul_u64, counted, next_count};
 use failed_pairs::FailedPairs;
+use keyed_bags::{KeyedBags, Taken, take};
 use number_sum::{NumberKind, NumberSum};
 use publication::{Move, Standing, Update, changes, staged};
 
@@ -117,7 +120,7 @@ impl std::fmt::Display for Refusal {
 
 impl std::error::Error for Refusal {}
 
-type Index<K, R> = BTreeMap<K, BTreeMap<R, i64>>;
+type Index<K, R> = KeyedBags<K, R>;
 
 pub struct DeltaJoin<K, R> {
     kind: Join,
@@ -324,14 +327,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
         };
         match side {
             Side::Left => {
-                let was_present = self.left.get(&key).is_some_and(|rows| rows.contains_key(row));
-                let rows = self.left.entry(key.clone()).or_default();
-                let adjusted = adjust(rows, row.clone(), delta);
-                let is_present = rows.contains_key(row);
-                if rows.is_empty() {
-                    self.left.remove(&key);
-                }
-                adjusted?;
+                let Taken { row: (was_present, is_present), .. } = take(&mut self.left, key.clone(), row.clone(), delta)?;
 
                 // The matches of a row that was there are counted. Only a join that shows pairs asks for them again.
                 let counts = kind.counts_matches();
@@ -378,12 +374,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
                 Ok(())
             },
             Side::Right => {
-                let rows = self.right.entry(key.clone()).or_default();
-                let adjusted = adjust(rows, row.clone(), delta);
-                if rows.is_empty() {
-                    self.right.remove(&key);
-                }
-                adjusted?;
+                take(&mut self.right, key.clone(), row.clone(), delta)?;
 
                 if let Some(left_rows) = self.left.get(&key) {
                     let counts = kind.counts_matches();
@@ -450,15 +441,8 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
             Side::Left => (&mut self.left, &self.right, Side::Right),
             Side::Right => (&mut self.right, &self.left, Side::Left),
         };
-        let before = own.contains_key(&key);
-        let rows = own.entry(key.clone()).or_default();
-        let adjusted = adjust(rows, row.clone(), delta);
-        let after = !rows.is_empty();
-        if !after {
-            own.remove(&key);
-        }
-        adjusted?;
         let matches = opposite.get(&key);
+        let Taken { key: (before, after), .. } = take(own, key, row.clone(), delta)?;
         if kind.single(side, matches.is_some()) {
             match side {
                 Side::Left => emit(Some(row), None, delta)?,
