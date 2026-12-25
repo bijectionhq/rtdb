@@ -1,0 +1,254 @@
+{
+  "summary": "What a provider's text says of a response: the range that a partial one holds, whether a body says where it ends, whether an entity tag names exact bytes, and what a page of children left unsaid. A text is refused or read as exactly what it says. Premises: the caller passes the header as it came and refuses a second one, and it asks from_provider_listing for the name of an entry.",
+  "caller_sources": [
+    "rust/crates/blob/src/object.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::provider_text::one_end": "rust/crates/blob/src/object/provider_text.rs",
+    "proof::provider_text::digit": "rust/crates/blob/src/object/provider_text.rs",
+    "proof::provider_text::letter": "rust/crates/blob/src/object/provider_text.rs",
+    "proof::provider_text::blank": "rust/crates/blob/src/object/provider_text.rs",
+    "proof::provider_text::number": "rust/crates/blob/src/object/provider_text.rs",
+    "proof::provider_text::stated_range": "rust/crates/blob/src/object/provider_text.rs",
+    "proof::provider_text::is_chunked": "rust/crates/blob/src/object/provider_text.rs",
+    "proof::provider_text::is_strong": "rust/crates/blob/src/object/provider_text.rs",
+    "proof::provider_text::Unsaid::object": "rust/crates/blob/src/object/provider_text.rs",
+    "proof::provider_text::Unsaid::directory": "rust/crates/blob/src/object/provider_text.rs",
+    "proof::read_back::answers_range": "rust/crates/blob/src/read_back.rs",
+    "proof::laws::a_part_is_taken_for_what_it_says": "verification/verus/provider_text/laws.rs",
+    "proof::laws::one_reading": "verification/verus/provider_text/laws.rs",
+    "proof::laws::a_silent_page_told_every_name": "verification/verus/provider_text/laws.rs",
+    "proof::laws::a_debt_of_a_page_stays": "verification/verus/provider_text/laws.rs",
+    "proof::laws::an_open_body_is_not_taken_as_whole": "verification/verus/provider_text/laws.rs"
+  },
+  "controls": {
+    "a_sign_is_a_digit": {
+      "defect": "A character beside the digits is read as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "48 <= byte && byte <= 57 }",
+          "replace": "47 <= byte && byte <= 57 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "function": "digit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_letter_passes": {
+      "defect": "The unit of a range is not compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "{ byte == lower || byte == lower - 32 }",
+          "replace": "{ byte >= lower || byte == lower - 32 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "function": "letter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_comma_is_blank": {
+      "defect": "The comma between two codings is skipped as a blank.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "byte == 12 || byte == 13 }\n\n/// The end",
+          "replace": "byte == 12 || byte == 13 || byte == 44 }\n\n/// The end"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "function": "blank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_beyond_the_range_is_read": {
+      "defect": "A position beyond 64 bits is read as another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "            _ => None,\n        };",
+          "replace": "            _ => Some(0),\n        };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "function": "number",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "no_digits_are_zero": {
+      "defect": "A missing number is read as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "if at == from { (at, None) }",
+          "replace": "if at == from { (at, value) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "function": "number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_byte_is_told_as_the_last": {
+      "defect": "The two ends of the stated range are swapped.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "        let range = StatedRange { first, last, total: None };",
+          "replace": "        let range = StatedRange { first: last, last: first, total: None };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "function": "stated_range",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "what_follows_the_total_is_ignored": {
+      "defect": "A header with text after its total is read as if it had none.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "    if end != text.len() {\n        return None;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "function": "stated_range",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_length_that_is_there_is_refused": {
+      "defect": "A header with a total is told as one that says nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "    Some(range)\n}\n\n/// Whether the last coding",
+          "replace": "    None\n}\n\n/// Whether the last coding"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "function": "stated_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "chunked_is_a_part_of_a_word": {
+      "defect": "A coding whose name ends in the word counts as chunked, and a cut body as whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "    let first = start == 0 || codings[start - 1] == b',';",
+          "replace": "    let first = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "function": "is_chunked",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_weak_tag_is_strong": {
+      "defect": "A weak tag is used to name the exact bytes of a version.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "letter(tag[0], b'w') && tag[1] == b'/')",
+          "replace": "letter(tag[0], b'w') && tag[1] == b'w')"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "function": "is_strong",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_given_twice_is_dropped_in_silence": {
+      "defect": "The page gives a name twice, and what stands in the place of another name is not told as missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "            Entry::Twice => self.missing = true,",
+          "replace": "            Entry::Twice => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "function": "object",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "names_beyond_the_page_are_whole": {
+      "defect": "The provider gives more entries than were asked, and the page counts as whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "        self.missing = self.missing || beyond;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "function": "object",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_directory_without_a_name_is_dropped_in_silence": {
+      "defect": "The name of a directory cannot be read, and the page counts as whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "find": "self.missing || beyond || !told;",
+          "replace": "self.missing || beyond;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/provider_text.rs",
+          "function": "directory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

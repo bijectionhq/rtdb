@@ -74,6 +74,8 @@ impl AbortOutcome {
 }
 
 mod delete_outcome;
+mod provider_text;
+use provider_text::{Entry, Unsaid, is_chunked, is_strong, stated_range};
 mod gathering;
 mod walked;
 mod listing;
@@ -172,35 +174,32 @@ impl ChildPage {
     ) -> Self {
         let directory = format!("{}/", prefix.as_str());
         let mut keys = Vec::new();
-        let mut unreadable = 0;
-        let mut missing_names = missing_names;
+        let mut unsaid = Unsaid { unreadable: 0, missing: missing_names };
         let mut observed_objects = BTreeSet::new();
         let mut observed_prefixes = BTreeSet::new();
         for (index, entry) in entries.into_iter().enumerate() {
-            missing_names |= index >= limit.get();
+            let beyond = index >= limit.get();
             match entry {
                 ProviderChild::Object(raw) => {
-                    if raw.is_some_and(|raw| !observed_objects.insert(raw)) {
-                        missing_names = true;
-                        continue;
-                    }
-                    match ObjectKey::from_provider_listing(raw, base, Some(physical_prefix), prefix) {
-                        Ok(Some(key)) if key.as_str().strip_prefix(&directory)
-                            .is_some_and(|name| !name.contains('/')) => keys.push(key),
-                        _ => unreadable += 1,
-                    }
+                    let twice = raw.is_some_and(|raw| !observed_objects.insert(raw));
+                    let child = ObjectKey::from_provider_listing(raw, base, Some(physical_prefix), prefix).ok().flatten()
+                        .filter(|key| key.as_str().strip_prefix(&directory).is_some_and(|name| !name.contains('/')));
+                    let seen = if twice { Entry::Twice } else if child.is_some() { Entry::Named } else { Entry::Unreadable };
+                    if unsaid.object(seen, beyond) { keys.extend(child); }
                 }
                 ProviderChild::Prefix(raw) => {
-                    let component = raw.and_then(|name| name.strip_prefix(physical_prefix))
-                        .and_then(|name| name.strip_suffix('/'));
-                    missing_names |= !component.is_some_and(|name| {
-                        ObjectKey::valid_component(name) && observed_prefixes.insert(name)
-                    });
+                    let name = raw.and_then(|name| name.strip_prefix(physical_prefix))
+                        .and_then(|name| name.strip_suffix('/')).filter(|name| ObjectKey::valid_component(name));
+                    let seen = match name {
+                        None => Entry::Unreadable,
+                        Some(name) => if observed_prefixes.insert(name) { Entry::Named } else { Entry::Twice },
+                    };
+                    unsaid.directory(seen, beyond);
                 }
             }
         }
         let child_prefixes = observed_prefixes.into_iter().map(str::to_owned).collect();
-        Self { keys, child_prefixes, unreadable, missing_names, tail }
+        Self { keys, child_prefixes, unreadable: unsaid.unreadable, missing_names: unsaid.missing, tail }
     }
 }
 
@@ -409,12 +408,9 @@ impl UploadOperationId {
         self.0.simple().to_string()
     }
 
+    /// The id that [`Self::as_hex`] writes as `raw`, and no other spelling of it.
     pub fn parse_hex(raw: &str) -> Option<Self> {
-        let trimmed = raw.trim();
-        (trimmed.len() == 32 && trimmed.bytes().all(|byte| byte.is_ascii_hexdigit()))
-            .then(|| uuid::Uuid::parse_str(trimmed).ok())
-            .flatten()
-            .map(Self)
+        rtdb_value::ordered_hex::parse_simple_uuid(raw).map(Self)
     }
 }
 
@@ -516,18 +512,13 @@ pub fn reader_sha256(file: &mut impl Read, path: &Path) -> Result<([u8; 32], u64
 
 pub fn strong_entity_tag(tag: Option<&str>) -> Option<String> {
     let trimmed = tag?.trim();
-    if trimmed.is_empty() || trimmed.starts_with("W/") || trimmed.starts_with("w/") {
-        return None;
-    }
-    Some(trimmed.to_string())
+    is_strong(trimmed.as_bytes()).then(|| trimmed.to_string())
 }
 
 /// Whether an HTTP/1.1 response says where its body ends, by its length or by its last chunk. The client then fails a body
 /// that was cut. A response without either ends where its connection does, and a cut one looks whole.
 pub fn names_its_end(content_length: Option<&[u8]>, transfer_encoding: Option<&[u8]>) -> bool {
-    content_length.is_some()
-        || transfer_encoding.and_then(|codings| codings.rsplit(|byte| *byte == b',').next())
-            .is_some_and(|last| last.trim_ascii().eq_ignore_ascii_case(b"chunked"))
+    content_length.is_some() || transfer_encoding.is_some_and(is_chunked)
 }
 
 /// A whole response has no Content-Range. A single range must cover the exact
@@ -539,26 +530,11 @@ pub fn matches_read_response<'a>(
     let Some(range) = requested else {
         return status == 200 && content_ranges.next().is_none() && names_end;
     };
-    if status != 206 || range.is_empty() {
+    if status != 206 {
         return false;
     }
-    let Some(value) = content_ranges.next().and_then(|bytes| std::str::from_utf8(bytes).ok()) else {
-        return false;
-    };
-    let Some((unit, bounds)) = value.split_once(' ') else { return false };
-    let Some((interval, size)) = bounds.split_once('/') else { return false };
-    let Some((first, last)) = interval.split_once('-') else { return false };
-    fn decimal(value: &str) -> Option<u64> {
-        value.bytes().all(|byte| byte.is_ascii_digit()).then(|| value.parse().ok()).flatten()
-    }
-    let (Some(first), Some(last)) = (decimal(first), decimal(last)) else { return false };
-    let total = if size == "*" { None } else {
-        let Some(total) = decimal(size) else { return false };
-        Some(total)
-    };
-    content_ranges.next().is_none()
-        && unit.eq_ignore_ascii_case("bytes")
-        && answers_range(range.start, range.end, first, last, total)
+    let Some(stated) = content_ranges.next().and_then(stated_range) else { return false };
+    content_ranges.next().is_none() && answers_range(range.start, range.end, stated.first, stated.last, stated.total)
 }
 
 #[cfg(test)]
@@ -570,6 +546,9 @@ mod tests {
         assert!(names_its_end(Some(b"0"), None));
         assert!(names_its_end(None, Some(b"chunked")) && names_its_end(None, Some(b"gzip, Chunked")));
         assert!(!names_its_end(None, None) && !names_its_end(None, Some(b"chunked, gzip")));
+        for (codings, ends) in [(" gzip ,\tCHUNKED ", true), ("notchunked", false), ("chunked,", false), ("", false), ("gzip chunked", false)] {
+            assert_eq!(names_its_end(None, Some(codings.as_bytes())), ends, "{codings}");
+        }
         assert!(matches_read_response(None, 200, std::iter::empty(), true));
         assert!(!matches_read_response(None, 200, std::iter::empty(), false));
         assert!(matches_read_response(Some(&(2..4)), 206, [b"bytes 2-3/9".as_slice()].into_iter(), false));
@@ -593,6 +572,7 @@ mod tests {
         assert_eq!(hex, "0123456789abcdeffedcba9876543210");
         assert_eq!(UploadOperationId::parse_hex(&hex), Some(id));
         assert_eq!(UploadOperationId::parse_hex("not-hex"), None);
+        assert_eq!(UploadOperationId::parse_hex(&hex.to_uppercase()), None);
         assert_eq!(UploadOperationId::parse_hex("01234567-89ab-cdef-fedc-ba9876543210"), None);
     }
 
@@ -610,7 +590,7 @@ mod tests {
         assert!(!matches_read_response(range, 206, [header, header].into_iter(), true));
         for invalid in [
             "bytes 0-1/4", "bytes 2-4/5", "bytes 2-3/3", "bytes +2-3/4", "bytes 2-3/+4",
-            "bytes 2-3/18446744073709551616", "items 2-3/4", "bytes */4", "bytes 2-3/4, bytes 2-3/4",
+            "bytes 2-3/18446744073709551616", "items 2-3/4", "bytes */4", "bytes 2-3/", "bytes 2-/4", "bytes 2-3/*4", "bytes 2-3", "bytes  2-3/4", "", "bytes 2-3/4, bytes 2-3/4",
         ] {
             assert!(!matches_read_response(range, 206, [invalid.as_bytes()].into_iter(), true), "{invalid}");
         }
