@@ -44,6 +44,7 @@ pub use control_family::{ControlFamily, CreateOnlyScope, MembershipHistory};
 mod control_members;
 pub use control_members::{ControlRoster, MemberStanding};
 mod admission_floor_step;
+pub(crate) mod bounds_step;
 mod authority_cut;
 mod cut_step;
 mod damaged;
@@ -55,6 +56,7 @@ mod receipt_write_step;
 mod replace_step;
 use replace_step::{KeyTime, NameState, NewerPark, before_end, key_time, may_follow, parking};
 mod roster_step;
+mod sweep_step;
 use receipt_write_step::{HeldReceipt, finishing, reserving};
 pub use authority_cut::AuthorityEpoch;
 mod claim_run;
@@ -630,12 +632,11 @@ impl TerminalSealEvidenceRecord {
             return Ok(());
         }
         let mut ids = BTreeSet::new();
-        let min_children = if self.split_source.is_some() { 1 } else { 2 };
-        if self.cut_version == Version(0)
-            || self.cut_time_micros.is_none()
-            || !(min_children..=logkeeper_contract::MAX_SPLIT_SUCCESSORS).contains(&self.split_children.len())
-            || self.split_children.iter().any(|(child, _)| *child == self.database || child.0.is_nil() || !ids.insert(*child))
-        {
+        let distinct = self.split_children.iter().all(|(child, _)| *child != self.database && !child.0.is_nil() && ids.insert(*child));
+        if !bounds_step::is_a_split(
+            self.cut_version.0, self.cut_time_micros.is_some(), distinct, self.split_source.is_some(),
+            self.split_children.len(), logkeeper_contract::MAX_SPLIT_SUCCESSORS,
+        ) {
             return Err(Anomaly::from_code(crate::errors::SEAL_TERMINAL, "A split requires a positive timed cut and bounded distinct filtered children"));
         }
         if self.split_source.is_some_and(|source| {

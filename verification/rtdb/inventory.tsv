@@ -14924,3 +14924,33 @@ verification/verus/commit_walk/laws.rs	-	verus	keep	r-w4-query	COMMIT-WALK-1: an
 verification/verus/commit_walk/laws.rs	commit_walk	verus	keep	r-w4-query	COMMIT-WALK-1: an answer that the judge leaves standing has none of the written keys in its ranges	design	active
 rust/crates/index-witness/src/count.rs	page_note	verus	keep	r-w4-query	PAGE-NOTE-1: a commit that takes away the first item that a page left, or changes an item before it, meets the note of the page	design	active
 rust/crates/index-witness/src/written.rs	page_note	verus	keep	r-w4-query	PAGE-NOTE-1: a commit that takes away the first item that a page left, or changes an item before it, meets the note of the page	design	active
+rust/crates/store/src/register/exchange.rs	census_disposal	verus	keep	r-w1-core	CENSUS-DISPOSAL-1..4: How the disposal of one member of a frozen census goes on (census_disposal)	design	active
+rust/crates/cell-records/src/fences/disposal_step.rs	census_disposal	verus	keep	r-w1-core	CENSUS-DISPOSAL-1..4: How the disposal of one member of a frozen census goes on (census_disposal)	design	active
+rust/crates/cell-records/src/fences/census.rs	census_disposal	verus	keep	r-w1-core	CENSUS-DISPOSAL-1..4: How the disposal of one member of a frozen census goes on (census_disposal)	inferred	active
+verification/verus/census_disposal/area.json	-	verus	keep	r-w1-core	CENSUS-DISPOSAL-1..4: How the disposal of one member of a frozen census goes on (census_disposal)	design	active
+verification/verus/census_disposal/area.json	census_disposal	verus	keep	r-w1-core	CENSUS-DISPOSAL-1..4: How the disposal of one member of a frozen census goes on (census_disposal)	design	active
+verification/verus/census_disposal/laws.rs	-	verus	keep	r-w1-core	CENSUS-DISPOSAL-1..4: How the disposal of one member of a frozen census goes on (census_disposal)	design	active
+verification/verus/census_disposal/laws.rs	census_disposal	verus	keep	r-w1-core	CENSUS-DISPOSAL-1..4: How the disposal of one member of a frozen census goes on (census_disposal)	design	active
+verification/verus/census_disposal/proof.rs	-	verus	keep	r-w1-core	CENSUS-DISPOSAL-1..4: How the disposal of one member of a frozen census goes on (census_disposal)	design	active
+verification/verus/census_disposal/proof.rs	census_disposal	verus	keep	r-w1-core	CENSUS-DISPOSAL-1..4: How the disposal of one member of a frozen census goes on (census_disposal)	design	active
+rust/crates/cell-records/src/records/sweep_step.rs	sweep_tenure	verus	keep	r-w1-core	SWEEP-TENURE-1..3: Who sweeps the expired receipts, and what a new sweeper goes on with (sweep_tenure)	design	active
+rust/crates/cell-records/src/records/receipt_reclamation.rs	sweep_tenure	verus	keep	r-w1-core	SWEEP-TENURE-1..3: Who sweeps the expired receipts, and what a new sweeper goes on with (sweep_tenure)	inferred	active
+rust/crates/cell-records/src/records/principal_receipt_births.rs	sweep_tenure	verus	keep	r-w1-core	SWEEP-TENURE-1..3: Who sweeps the expired receipts, and what a new sweeper goes on with (sweep_tenure)	inferred	active
+verification/verus/sweep_tenure/area.json	-	verus	keep	r-w1-core	SWEEP-TENURE-1..3: Who sweeps the expired receipts, and what a new sweeper goes on with (sweep_tenure)	design	active
+verification/verus/sweep_tenure/area.json	sweep_tenure	verus	keep	r-w1-core	SWEEP-TENURE-1..3: Who sweeps the expired receipts, and what a new sweeper goes on with (sweep_tenure)	design	active
+verification/verus/sweep_tenure/laws.rs	-	verus	keep	r-w1-core	SWEEP-TENURE-1..3: Who sweeps the expired receipts, and what a new sweeper goes on with (sweep_tenure)	design	active
+verification/verus/sweep_tenure/laws.rs	sweep_tenure	verus	keep	r-w1-core	SWEEP-TENURE-1..3: Who sweeps the expired receipts, and what a new sweeper goes on with (sweep_tenure)	design	active
+verification/verus/sweep_tenure/proof.rs	-	verus	keep	r-w1-core	SWEEP-TENURE-1..3: Who sweeps the expired receipts, and what a new sweeper goes on with (sweep_tenure)	design	active
+verification/verus/sweep_tenure/proof.rs	sweep_tenure	verus	keep	r-w1-core	SWEEP-TENURE-1..3: Who sweeps the expired receipts, and what a new sweeper goes on with (sweep_tenure)	design	active
+rust/crates/store/src/register/exchange.rs	record_bounds	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	design	active
+rust/crates/cell-records/src/records/bounds_step.rs	record_bounds	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	design	active
+rust/crates/cell-records/src/records.rs	record_bounds	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	inferred	active
+rust/crates/cell-records/src/records/routes.rs	record_bounds	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	inferred	active
+rust/crates/cell-records/src/records/reservation_limits.rs	record_bounds	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	inferred	active
+rust/crates/cell-records/src/records/terminal_principal_revocations.rs	record_bounds	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	inferred	active
+verification/verus/record_bounds/area.json	-	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	design	active
+verification/verus/record_bounds/area.json	record_bounds	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	design	active
+verification/verus/record_bounds/laws.rs	-	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	design	active
+verification/verus/record_bounds/laws.rs	record_bounds	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	design	active
+verification/verus/record_bounds/proof.rs	-	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	design	active
+verification/verus/record_bounds/proof.rs	record_bounds	verus	keep	r-w1-core	RECORD-BOUNDS-1..4: The bounds that a record of the cell has to keep before it is written (record_bounds)	design	active

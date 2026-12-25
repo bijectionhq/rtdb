@@ -40,6 +40,7 @@ use super::{
     CasOutcome, Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Db, Pool, Register, RegisterKey,
     Tag, Uuid,
 };
+use super::sweep_step::{is_swept, next_tenure};
 use crate::receipt_expiry_step::{advancing, pass_bound, swept_through};
 use crate::timing::{ForkTimeWitness, TargetClockPolicy, ValidatedClockBounds};
 
@@ -227,7 +228,7 @@ impl ReceiptBirthSweepLease {
     /// Whether a clean full pass at `floor` has not yet completed (either a durable pass cursor is
     /// mid-pass or `floor` has advanced past the last completed clean pass).
     pub fn has_work(&self) -> bool {
-        self.pass.is_some() || self.swept_through.is_none_or(|done| done < self.floor)
+        !is_swept(self.pass.is_some(), true, self.swept_through.map(WitnessedLower::as_micros), self.floor.as_micros())
     }
 
     fn as_identified(&self) -> Identified<ReceiptBirthFloorRow> {
@@ -443,36 +444,23 @@ impl ControlRecords {
                 floor.value.witnessed_lo_micros,
             ));
             let next_policy = floor.value.policy_floor;
-            let authority_changed = current.as_ref().is_some_and(|row| {
-                row.value.sweep.is_some_and(|sweep| sweep.authority != authority)
-            });
+            let same_authority = floor.value.sweep.is_none_or(|sweep| sweep.authority == authority);
             if !force_fresh_tenure
-                && !authority_changed
                 && let Some(existing) = &current
                 && existing.value.witnessed_lo_micros >= next_floor.as_micros()
-                && existing.value.pass.is_none()
-                && existing.value.swept_through_micros.is_some_and(|done| done >= existing.value.witnessed_lo_micros)
-                && existing.value.sweep.is_some_and(|sweep| sweep.owner == owner && sweep.authority == authority)
+                && existing.value.sweep.is_some_and(|sweep| sweep.owner == owner)
+                && is_swept(existing.value.pass.is_some(), same_authority, existing.value.swept_through_micros,
+                    existing.value.witnessed_lo_micros)
             {
                 return Ok(Some(ReceiptBirthSweepLease::from_identified(existing.clone())?));
             }
-            let next_epoch = current
-                .as_ref()
-                .and_then(|row| row.value.sweep.map(|sweep| sweep.epoch))
-                .unwrap_or(0)
-                .checked_add(1)
-                .ok_or_else(|| {
-                    Anomaly::from_code(rtdb_store::errors::STORE, "Receipt birth sweep tenure epoch overflowed")
-                })?;
-            let tenure = ReceiptBirthSweepTenure { epoch: next_epoch, owner, authority };
-            let (next_pass, next_swept_through) = if authority_changed {
-                (None, None)
-            } else {
-                (
-                    current.as_ref().and_then(|row| row.value.pass.clone()),
-                    current.as_ref().and_then(|row| row.value.swept_through_micros),
-                )
-            };
+            let next = next_tenure(floor.value.sweep.map(|sweep| sweep.epoch), same_authority).ok_or_else(|| {
+                Anomaly::from_code(rtdb_store::errors::STORE, "Receipt birth sweep tenure epoch overflowed")
+            })?;
+            let tenure = ReceiptBirthSweepTenure { epoch: next.epoch, owner, authority };
+            let before = Some(floor).filter(|_| next.goes_on);
+            let next_pass = before.and_then(|row| row.value.pass.clone());
+            let next_swept_through = before.and_then(|row| row.value.swept_through_micros);
             let next_row = ReceiptBirthFloorRow {
                 witnessed_lo_micros: next_floor.as_micros(),
                 sweep: Some(tenure),
@@ -718,9 +706,8 @@ impl ControlRecords {
                     }
                 };
                 if !would_advance_floor
-                    && existing.value.pass.is_none()
-                    && existing.value.swept_through_micros.is_some_and(|done| done >= existing.value.witnessed_lo_micros)
-                    && existing.value.sweep.is_some_and(|sweep| sweep.authority == authority)
+                    && is_swept(existing.value.pass.is_some(), existing.value.sweep.is_some_and(|sweep| sweep.authority == authority),
+                        existing.value.swept_through_micros, existing.value.witnessed_lo_micros)
                 {
                     return Ok(ReceiptBirthSweepOutcome::default());
                 }

@@ -1,0 +1,131 @@
+{
+  "summary": "The bounds that a record of the cell has to keep before it is written.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records.rs",
+    "rust/crates/cell-records/src/records/routes.rs",
+    "rust/crates/cell-records/src/records/reservation_limits.rs",
+    "rust/crates/cell-records/src/records/terminal_principal_revocations.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "bounds_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::bounds_step::within_birth": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::is_a_split": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::follows_in_page": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::kept_from": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::bounds_step::seeing": "rust/crates/cell-records/src/records/bounds_step.rs",
+    "proof::laws::positions_have_no_gap": "verification/verus/record_bounds/laws.rs",
+    "proof::laws::a_journal_keeps_its_tip": "verification/verus/record_bounds/laws.rs",
+    "proof::laws::a_seen_revocation_stays": "verification/verus/record_bounds/laws.rs",
+    "proof::laws::the_birth_is_the_ceiling": "verification/verus/record_bounds/laws.rs"
+  },
+  "controls": {
+    "more_stock_than_at_birth": {
+      "defect": "A database gets more in stock than it was born with.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": " && asked.stock_count <= born.stock_count && asked.stock_micros <= born.stock_micros\n}",
+          "replace": " && asked.stock_micros <= born.stock_micros\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "within_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_split_into_one": {
+      "defect": "A split without a source has one child.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "if from_source { 1 } else { 2 }",
+          "replace": "1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "is_a_split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_split_without_a_time": {
+      "defect": "A split is taken whose cut has no time, so no restore can name it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "    cut > 0 && timed && distinct && least <= children",
+          "replace": "    cut > 0 && distinct && least <= children"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "is_a_split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_with_a_gap": {
+      "defect": "A page leaves out a position, and a reader waits for it for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "position >= first && position - first == index",
+          "replace": "position >= first && position - first >= index"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "follows_in_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_journal_loses_its_tip": {
+      "defect": "The journal trims its last entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "    if tip > beyond { tip - beyond } else { 1 }\n}",
+          "replace": "    tip\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "kept_from",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_revocation_is_forgotten": {
+      "defect": "A list without a revocation that was seen is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "find": "        Ruling::Refuse(LostRevocation)\n",
+          "replace": "        Ruling::Write(())\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/bounds_step.rs",
+          "function": "seeing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

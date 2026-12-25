@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::standing::ReceiptKey;
+use super::bounds_step::{follows_in_page, kept_from};
 use super::{ControlFamily, ControlRecords, ForkDisposition, ForkPublication, HeldPoolSegments, LifecycleOutcome, RouteGeneration, RouteRecord, RouteStamp, Undecoded, damaged::{Indexed, indexed, told_apart}, move_claim::Place, undecoded};
 
 mod feed;
@@ -672,11 +673,11 @@ impl ControlRecords {
         }
         let first = next_position(observed)?.0;
         if page.following.len() >= ROUTE_PAGE_ENTRIES
-            || page.entries().enumerate().any(|(index, entry)| first.checked_add(index as u64) != Some(entry.position.0))
+            || page.entries().enumerate().any(|(index, entry)| !follows_in_page(first, index as u64, entry.position.0))
         {
             return Err(unavailable("Route journal page is oversized or has nonconsecutive positions"));
         }
-        let floor = RoutePosition(page.tip().0.saturating_sub(ROUTE_JOURNAL_RETAINED).saturating_add(1));
+        let floor = RoutePosition(kept_from(page.tip().0, ROUTE_JOURNAL_RETAINED - 1));
         let next = RouteJournalBounds { floor, page, tenure };
         let tag = observed.map(|bounds| &bounds.tag);
         match self.route_journal_bounds().cas(&self.route_bounds_key(cell, pool)?, tag, &next).await? {

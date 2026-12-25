@@ -30,7 +30,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "a split without an explicit source requires at least two children": "let\\s+min_children\\s+=\\s+if\\s+self\\.split_source\\.is_some\\(\\)\\s+\\{\\s+1\\s+\\}\\s+else\\s+\\{\\s+2\\s+\\};\\s*if\\s+self\\.cut_version\\s+==\\s+Version\\(0\\)\\s*\\|\\|\\s+self\\.cut_time_micros\\.is_none\\(\\)\\s*\\|\\|\\s+!\\(min_children\\.\\.=logkeeper_contract::MAX_SPLIT_SUCCESSORS\\)\\.contains\\(&self\\.split_children\\.len\\(\\)\\)"
+        "a split without an explicit source requires at least two children": "if !bounds_step::is_a_split\\(\\s*self\\.cut_version\\.0, self\\.cut_time_micros\\.is_some\\(\\), distinct, self\\.split_source\\.is_some\\(\\),\\s*self\\.split_children\\.len\\(\\), logkeeper_contract::MAX_SPLIT_SUCCESSORS,\\s*\\)"
       }
     },
     {

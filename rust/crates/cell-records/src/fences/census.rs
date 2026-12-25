@@ -15,7 +15,7 @@ use rtdb_value::{coord::{DatabaseId, Version}, error::{Anomaly, Result}};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{change, invalid_record, read_error, registers_unavailable, set_aside::{Place, disposable}};
+use super::{change, disposal_step::{Act, Blocked, Stage, disposing}, invalid_record, read_error, registers_unavailable, set_aside::{Place, disposable}};
 use crate::records::ControlFamily;
 
 const CENSUS: &str = "census";
@@ -140,6 +140,29 @@ pub enum MemberDisposal {
     /// The member is suspended and waits for the decision of the owner of its legal holds.
     Frozen(FrozenMember),
     Disposed(DisposalReceipt),
+}
+
+impl MemberDisposal {
+    /// The caller that the disposal is bound to.
+    fn caller_label(&self) -> Option<&[u8]> {
+        match self {
+            Self::Pending => None,
+            Self::Disposing { caller_label } | Self::Frozen(FrozenMember { caller_label, .. })
+                | Self::Disposed(DisposalReceipt { caller_label, .. }) => Some(caller_label),
+        }
+    }
+
+    /// `epoch` is the one that the caller names.
+    fn stage(&self, epoch: Option<u64>) -> Stage {
+        match self {
+            Self::Pending => Stage::Pending,
+            Self::Disposing { .. } => Stage::Disposing,
+            Self::Frozen(frozen) => {
+                Stage::Frozen { same_epoch: epoch == Some(frozen.writer_epoch), ordered: frozen.drop_issued_at_millis.is_some() }
+            }
+            Self::Disposed(_) => Stage::Disposed,
+        }
+    }
 }
 
 /// One certified member of a frozen census.
@@ -315,14 +338,26 @@ impl FenceCensus {
         self.member_key(rebuild, held.take, database)
     }
 
-    /// Advances the disposal of a member by the rule of `step`, and answers the member as it stands then.
+    /// Asks one act of the disposal of a member, and answers the member as it stands then. `epoch` is the frozen one that the
+    /// caller names, and `write` makes the disposal that the act leaves from the one that stands.
     async fn advance_disposal(
-        &self, rebuild: Uuid, database: DatabaseId, mut step: impl FnMut(&MemberStanding, &MemberDisposal) -> Ruling<MemberDisposal, Anomaly>,
+        &self, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], epoch: Option<u64>, act: Act,
+        write: impl Fn(&MemberDisposal) -> MemberDisposal,
     ) -> Result<CensusMember> {
         let key = self.frozen_member(rebuild, database).await?;
-        let member = change(&self.members, &key, Attempts::Unbounded, |held| match held {
-            None => Ruling::Refuse(rebuild_unknown()),
-            Some(held) => step(&held.standing, &held.disposal).map(|disposal| CensusMember { disposal, ..held.clone() }),
+        let member = change(&self.members, &key, Attempts::Unbounded, |held| {
+            let Some(held) = held else { return Ruling::Refuse(rebuild_unknown()) };
+            let own = held.disposal.caller_label().is_some_and(|bound| bound == caller_label);
+            match disposing(held.disposal.stage(epoch), own, disposable(held.standing.place()), act) {
+                Ruling::Keep => Ruling::Keep,
+                Ruling::Write(()) => Ruling::Write(CensusMember { disposal: write(&held.disposal), ..held.clone() }),
+                Ruling::Refuse(Blocked::Damaged) => Ruling::Refuse(damaged_member(database)),
+                Ruling::Refuse(Blocked::OtherCaller) => Ruling::Refuse(another_label()),
+                Ruling::Refuse(Blocked::NotFrozen) => Ruling::Refuse(census_unsettled(
+                    "The member is not frozen yet. Freeze it without a hold decision, and then look at its holds")),
+                Ruling::Refuse(Blocked::OtherEpoch) => Ruling::Refuse(rebuild_conflict(
+                    "The hold decision names another writer epoch than the one that is frozen")),
+            }
         }).await?;
         Ok(member.ok_or_else(rebuild_unknown)?.value)
     }
@@ -332,14 +367,8 @@ impl FenceCensus {
     pub async fn begin_disposal(
         &self, rebuild: Uuid, database: DatabaseId, caller_label: &[u8],
     ) -> Result<DisposalStep> {
-        let member = self.advance_disposal(rebuild, database, |standing, disposal| match disposal {
-            MemberDisposal::Disposed(DisposalReceipt { caller_label: bound, .. })
-            | MemberDisposal::Disposing { caller_label: bound }
-            | MemberDisposal::Frozen(FrozenMember { caller_label: bound, .. }) => {
-                if bound == caller_label { Ruling::Keep } else { Ruling::Refuse(another_label()) }
-            }
-            MemberDisposal::Pending if !disposable(standing.place()) => Ruling::Refuse(damaged_member(database)),
-            MemberDisposal::Pending => Ruling::Write(MemberDisposal::Disposing { caller_label: caller_label.to_vec() }),
+        let member = self.advance_disposal(rebuild, database, caller_label, None, Act::Begin, |_| {
+            MemberDisposal::Disposing { caller_label: caller_label.to_vec() }
         }).await?;
         Ok(match member.disposal {
             MemberDisposal::Disposed(_) => DisposalStep::Settled(member),
@@ -354,19 +383,10 @@ impl FenceCensus {
     pub async fn record_frozen(
         &self, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], writer_epoch: u64, fence_version: Version, now_millis: i64,
     ) -> Result<CensusMember> {
-        self.advance_disposal(rebuild, database, |_, disposal| match disposal {
-            MemberDisposal::Disposed(first) if first.caller_label == caller_label => Ruling::Keep,
-            MemberDisposal::Frozen(frozen) if frozen.caller_label == caller_label && frozen.writer_epoch == writer_epoch => Ruling::Keep,
-            MemberDisposal::Disposing { caller_label: bound } | MemberDisposal::Frozen(FrozenMember { caller_label: bound, .. })
-                if bound == caller_label =>
-            {
-                Ruling::Write(MemberDisposal::Frozen(FrozenMember {
-                    caller_label: caller_label.to_vec(), writer_epoch, fence_version, frozen_at_millis: now_millis, drop_issued_at_millis: None,
-                }))
-            }
-            MemberDisposal::Pending | MemberDisposal::Disposing { .. } | MemberDisposal::Frozen(_) | MemberDisposal::Disposed(_) => {
-                Ruling::Refuse(another_label())
-            }
+        self.advance_disposal(rebuild, database, caller_label, Some(writer_epoch), Act::Freeze, |_| {
+            MemberDisposal::Frozen(FrozenMember {
+                caller_label: caller_label.to_vec(), writer_epoch, fence_version, frozen_at_millis: now_millis, drop_issued_at_millis: None,
+            })
         }).await
     }
 
@@ -375,20 +395,11 @@ impl FenceCensus {
     pub async fn order_drop(
         &self, rebuild: Uuid, database: DatabaseId, caller_label: &[u8], writer_epoch: u64, now_millis: i64,
     ) -> Result<i64> {
-        let member = self.advance_disposal(rebuild, database, |_, disposal| {
-            let frozen = match disposal {
-                MemberDisposal::Frozen(frozen) if frozen.caller_label == caller_label => frozen,
-                MemberDisposal::Pending | MemberDisposal::Disposing { .. } => {
-                    return Ruling::Refuse(census_unsettled(
-                        "The member is not frozen yet. Freeze it without a hold decision, and then look at its holds"));
-                }
-                MemberDisposal::Frozen(_) | MemberDisposal::Disposed(_) => return Ruling::Refuse(another_label()),
-            };
-            if frozen.writer_epoch != writer_epoch {
-                return Ruling::Refuse(rebuild_conflict("The hold decision names another writer epoch than the one that is frozen"));
+        let member = self.advance_disposal(rebuild, database, caller_label, Some(writer_epoch), Act::OrderDrop, |held| match held {
+            MemberDisposal::Frozen(frozen) => {
+                MemberDisposal::Frozen(FrozenMember { drop_issued_at_millis: Some(now_millis), ..frozen.clone() })
             }
-            if frozen.drop_issued_at_millis.is_some() { return Ruling::Keep; }
-            Ruling::Write(MemberDisposal::Frozen(FrozenMember { drop_issued_at_millis: Some(now_millis), ..frozen.clone() }))
+            MemberDisposal::Pending | MemberDisposal::Disposing { .. } | MemberDisposal::Disposed(_) => held.clone(),
         }).await?;
         match member.disposal {
             MemberDisposal::Frozen(FrozenMember { drop_issued_at_millis: Some(issued), .. }) => Ok(issued),
@@ -400,14 +411,7 @@ impl FenceCensus {
 
     /// Records the first receipt of a bound disposal and returns the settled member.
     pub async fn settle_disposal(&self, rebuild: Uuid, database: DatabaseId, receipt: DisposalReceipt) -> Result<CensusMember> {
-        self.advance_disposal(rebuild, database, |_, disposal| match disposal {
-            MemberDisposal::Disposed(first) if first.caller_label == receipt.caller_label => Ruling::Keep,
-            MemberDisposal::Disposing { caller_label } | MemberDisposal::Frozen(FrozenMember { caller_label, .. })
-                if *caller_label == receipt.caller_label => Ruling::Write(MemberDisposal::Disposed(receipt.clone())),
-            MemberDisposal::Pending | MemberDisposal::Disposing { .. } | MemberDisposal::Frozen(_) | MemberDisposal::Disposed(_) => {
-                Ruling::Refuse(another_label())
-            }
-        }).await
+        self.advance_disposal(rebuild, database, &receipt.caller_label, None, Act::Settle, |_| MemberDisposal::Disposed(receipt.clone())).await
     }
 }
 

@@ -5,6 +5,7 @@ use std::num::NonZeroU64;
 use rtdb_typed::reservation::ChargingLimits;
 use serde::{Deserialize, Serialize};
 
+use super::bounds_step::{Charges, within_birth};
 use super::{Anomaly, Cell, ControlFamily, ControlRecords, Db, Register, RegisterKey, Result};
 use rtdb_store::register::NumberedEdit;
 
@@ -34,9 +35,7 @@ impl ControlRecords {
         if self.read_route(cell, db).await?.is_none() {
             return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "Reservation limits require a routed database"));
         }
-        if limits.is_some_and(|limits| limits.attempt_lease_micros > ceiling.attempt_lease_micros
-            || limits.stock.count > ceiling.stock.count || limits.stock.lease_micros > ceiling.stock.lease_micros)
-        {
+        if limits.is_some_and(|limits| !within_birth(charges(limits), charges(ceiling))) {
             return Err(Anomaly::from_code(crate::errors::CONFIGURATION, "Reservation limits exceed the birth provision"));
         }
         let key = key(cell, db)?;
@@ -48,6 +47,13 @@ impl ControlRecords {
             NumberedEdit::Recorded(record) => ReservationLimitEdit::Recorded(record),
             NumberedEdit::Moved(current) => ReservationLimitEdit::Conflict(current),
         })
+    }
+}
+
+fn charges(limits: ChargingLimits) -> Charges {
+    Charges {
+        attempt_micros: limits.attempt_lease_micros.get(), stock_count: limits.stock.count.get(),
+        stock_micros: limits.stock.lease_micros.get(),
     }
 }
 

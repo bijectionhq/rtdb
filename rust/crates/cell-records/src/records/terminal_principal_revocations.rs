@@ -12,6 +12,8 @@ use rtdb_domain::{
 };
 use uuid::Uuid;
 
+use rtdb_store::register::Ruling;
+use super::bounds_step::{LostRevocation, seeing};
 use super::{
     Cell, ControlFamily, ControlRecords, Register, RegisterKey, RegisterPrefix, SendOutcome,
     WriteSettlement,
@@ -37,11 +39,10 @@ impl AcceptedRevocations {
         let cell = self.cell(observed.cell());
         let mut held = cell.lock().await;
         if let Some(accepted) = held.as_ref() {
-            if !observed.covers(accepted) {
-                return Err(unavailable("The terminal revocation snapshot lost an accepted row"));
-            }
-            if accepted.rows().len() == observed.rows().len() {
-                return Ok(Arc::clone(accepted));
+            match seeing(observed.covers(accepted), accepted.rows().len() == observed.rows().len()) {
+                Ruling::Refuse(LostRevocation) => return Err(unavailable("The terminal revocation snapshot lost an accepted row")),
+                Ruling::Keep => return Ok(Arc::clone(accepted)),
+                Ruling::Write(()) => {}
             }
         }
         let observed = Arc::new(observed);

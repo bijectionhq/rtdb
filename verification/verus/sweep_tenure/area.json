@@ -1,0 +1,109 @@
+{
+  "summary": "Who sweeps the expired receipts, and what a new sweeper goes on with.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/records/receipt_reclamation.rs",
+    "rust/crates/cell-records/src/records/principal_receipt_births.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "sweep_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::sweep_step::next_tenure": "rust/crates/cell-records/src/records/sweep_step.rs",
+    "proof::sweep_step::is_swept": "rust/crates/cell-records/src/records/sweep_step.rs",
+    "proof::sweep_step::sweeps_again": "rust/crates/cell-records/src/records/sweep_step.rs",
+    "proof::laws::a_claim_replaces_the_one_before": "verification/verus/sweep_tenure/laws.rs",
+    "proof::laws::another_authority_spares_nothing": "verification/verus/sweep_tenure/laws.rs",
+    "proof::laws::a_higher_watermark_is_work": "verification/verus/sweep_tenure/laws.rs"
+  },
+  "controls": {
+    "a_claim_keeps_the_number": {
+      "defect": "A new sweeper has the number of the one before, and both delete.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/sweep_step.rs",
+          "find": "epoch: epoch + 1,",
+          "replace": "epoch: epoch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/sweep_step.rs",
+          "function": "next_tenure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_place_of_another_authority": {
+      "defect": "A sweep goes on where another authority stopped, and leaves the rows before that place.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/sweep_step.rs",
+          "find": "goes_on: same_authority })",
+          "replace": "goes_on: true })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/sweep_step.rs",
+          "function": "next_tenure",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pass_under_way_is_done": {
+      "defect": "A sweep that stopped halfway counts as finished.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/sweep_step.rs",
+          "find": "Some(done) => !passing && same_authority && done >= through,",
+          "replace": "Some(done) => same_authority && done >= through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/sweep_step.rs",
+          "function": "is_swept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_sweep_of_another_authority": {
+      "defect": "The finished sweep of another authority spares this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/sweep_step.rs",
+          "find": "Some(done) => !passing && same_authority && done >= through,",
+          "replace": "Some(done) => !passing && done >= through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/sweep_step.rs",
+          "function": "is_swept",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_left_unjudged": {
+      "defect": "A pass that left a row unjudged is not followed by another.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/sweep_step.rs",
+          "find": "    unjudged || through > bound\n}",
+          "replace": "    through > bound\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/sweep_step.rs",
+          "function": "sweeps_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

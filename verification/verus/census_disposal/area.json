@@ -1,0 +1,141 @@
+{
+  "summary": "How the disposal of one member of a frozen census goes on.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/fences/census.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--verify-module",
+    "disposal_step",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::disposal_step::disposing": "rust/crates/cell-records/src/fences/disposal_step.rs",
+    "proof::laws::the_first_receipt_stays": "verification/verus/census_disposal/laws.rs",
+    "proof::laws::a_damaged_member_is_never_disposed": "verification/verus/census_disposal/laws.rs",
+    "proof::laws::an_old_decision_orders_nothing": "verification/verus/census_disposal/laws.rs",
+    "proof::laws::a_repeated_order_keeps_its_time": "verification/verus/census_disposal/laws.rs"
+  },
+  "controls": {
+    "a_damaged_member_is_disposed": {
+      "defect": "A member whose holds nobody can read is bound to a disposal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/disposal_step.rs",
+          "find": "if sound { Ruling::Write(()) } else { Ruling::Refuse(Blocked::Damaged) }",
+          "replace": "Ruling::Write(())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/disposal_step.rs",
+          "function": "disposing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_caller_goes_on": {
+      "defect": "A caller goes on with the disposal of another.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/disposal_step.rs",
+          "find": "_ => if !own {",
+          "replace": "_ => if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/disposal_step.rs",
+          "function": "disposing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_order_before_the_freeze": {
+      "defect": "A Drop is ordered while the writer may still commit a hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/disposal_step.rs",
+          "find": "(Act::OrderDrop, Stage::Pending | Stage::Disposing) => Ruling::Refuse(Blocked::NotFrozen),",
+          "replace": "(Act::OrderDrop, Stage::Pending | Stage::Disposing) => Ruling::Write(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/disposal_step.rs",
+          "function": "disposing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_of_another_epoch": {
+      "defect": "A hold decision from before a resume orders the Drop.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/disposal_step.rs",
+          "find": "(Act::OrderDrop, Stage::Frozen { same_epoch: false, .. }) => Ruling::Refuse(Blocked::OtherEpoch),",
+          "replace": "(Act::OrderDrop, Stage::Frozen { same_epoch: false, .. }) => Ruling::Write(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/disposal_step.rs",
+          "function": "disposing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_repeat_orders_again": {
+      "defect": "A repeated order gets another time, and so another receipt.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/disposal_step.rs",
+          "find": "(Act::OrderDrop, Stage::Frozen { ordered: false, .. }) => Ruling::Write(()),",
+          "replace": "(Act::OrderDrop, Stage::Frozen { .. }) => Ruling::Write(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/disposal_step.rs",
+          "function": "disposing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_receipt": {
+      "defect": "A later receipt replaces the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/disposal_step.rs",
+          "find": "(Act::Settle, Stage::Disposing | Stage::Frozen { .. }) => Ruling::Write(()),",
+          "replace": "(Act::Settle, _) => Ruling::Write(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/disposal_step.rs",
+          "function": "disposing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_freeze_is_lost": {
+      "defect": "A freeze after a resume keeps the epoch of the freeze before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/fences/disposal_step.rs",
+          "find": "(Act::Freeze, Stage::Disposing | Stage::Frozen { same_epoch: false, .. }) => Ruling::Write(()),",
+          "replace": "(Act::Freeze, Stage::Disposing) => Ruling::Write(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/fences/disposal_step.rs",
+          "function": "disposing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -50,7 +50,7 @@
         "rust/crates/cell-records/src/records/terminal_principal_revocations.rs"
       ],
       "require": {
-        "a complete scan is accepted under the latest observation guard": "let cell = self\\.cell\\(observed\\.cell\\(\\)\\);\\s*let mut held = cell\\.lock\\(\\)\\.await;\\s*if let Some\\(accepted\\) = held\\.as_ref\\(\\) \\{\\s*if !observed\\.covers\\(accepted\\) \\{\\s*return Err\\(unavailable\\([^\\n]+\\)\\);[\\s\\S]+?\\*held = Some\\(Arc::clone\\(&observed\\)\\);[\\s\\S]+?self\\.revocation_observations\\.accept\\(rows\\)\\.await"
+        "a complete scan is accepted under the latest observation guard": "let cell = self\\.cell\\(observed\\.cell\\(\\)\\);\\s*let mut held = cell\\.lock\\(\\)\\.await;\\s*if let Some\\(accepted\\) = held\\.as_ref\\(\\) \\{\\s*match seeing\\(observed\\.covers\\(accepted\\), accepted\\.rows\\(\\)\\.len\\(\\) == observed\\.rows\\(\\)\\.len\\(\\)\\) \\{\\s*Ruling::Refuse\\(LostRevocation\\) => return Err\\(unavailable\\([^\\n]+\\)\\),[\\s\\S]+?\\*held = Some\\(Arc::clone\\(&observed\\)\\);[\\s\\S]+?self\\.revocation_observations\\.accept\\(rows\\)\\.await"
       }
     },
     {

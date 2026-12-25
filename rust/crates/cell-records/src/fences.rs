@@ -3,6 +3,7 @@
 pub mod census;
 pub mod rebuild;
 pub mod set_aside;
+mod disposal_step;
 mod mark_step;
 mod step;
 

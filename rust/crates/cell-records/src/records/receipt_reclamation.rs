@@ -23,6 +23,7 @@ use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
 
 use super::routes::RouteState;
+use super::sweep_step::{is_swept, next_tenure, sweeps_again};
 use super::{Disorder, KeyPage, ReceiptLeader, drop_row_run::{self, Act, Dropped, Tally, Told}, receipt_clock::Publication};
 use super::{
     Cell, ControlFamily, ControlRecords, DEFAULT_CAS_BUDGET, Duration, ForkDisposition,
@@ -101,8 +102,7 @@ impl PoolReceiptSweepLease {
 
     /// Whether a clean full pass at `watermark_millis` has not yet completed.
     pub fn has_work_at(&self, watermark_millis: i64) -> bool {
-        self.pass.is_some()
-            || self.swept_watermark_millis.is_none_or(|done| done < watermark_millis)
+        !is_swept(self.pass.is_some(), true, self.swept_watermark_millis, watermark_millis)
     }
 
     fn as_identified(&self) -> Identified<PoolReceiptSweepRow> {
@@ -506,25 +506,14 @@ impl ControlRecords {
                 ));
             }
             let current = sweeps.read_identified(&key).await?;
-            let authority_changed = current
-                .as_ref()
-                .is_some_and(|row| row.value.tenure.authority != authority);
-            let next_epoch = current
-                .as_ref()
-                .map_or(0, |row| row.value.tenure.epoch)
-                .checked_add(1)
-                .ok_or_else(|| {
-                    Anomaly::from_code(rtdb_store::errors::STORE, "Pool receipt sweep tenure epoch overflowed")
-                })?;
-            let tenure = ReceiptSweepTenure { epoch: next_epoch, owner: leader.instance(), authority };
-            let (next_pass, next_swept) = if authority_changed {
-                (None, None)
-            } else {
-                (
-                    current.as_ref().and_then(|row| row.value.pass.clone()),
-                    current.as_ref().and_then(|row| row.value.swept_watermark_millis),
-                )
-            };
+            let same_authority = current.as_ref().is_none_or(|row| row.value.tenure.authority == authority);
+            let next = next_tenure(current.as_ref().map(|row| row.value.tenure.epoch), same_authority).ok_or_else(|| {
+                Anomaly::from_code(rtdb_store::errors::STORE, "Pool receipt sweep tenure epoch overflowed")
+            })?;
+            let tenure = ReceiptSweepTenure { epoch: next.epoch, owner: leader.instance(), authority };
+            let before = current.as_ref().filter(|_| next.goes_on);
+            let next_pass = before.and_then(|row| row.value.pass.clone());
+            let next_swept = before.and_then(|row| row.value.swept_watermark_millis);
             let next_policy = current.as_ref().and_then(|row| row.value.policy_floor);
             let next_row = PoolReceiptSweepRow {
                 tenure,
@@ -681,7 +670,7 @@ impl ControlRecords {
             // advanced past pass_watermark_millis mid-pass. If only live-referenced rows remain at an
             // unchanged watermark, wait for the next idle interval (swept stays < watermark so the next
             // idle tick re-checks once those live ops finish).
-            let more = tally.incomplete || watermark.value > pass_watermark_millis;
+            let more = sweeps_again(tally.incomplete, pass_watermark_millis, watermark.value);
             (None, swept, more)
         } else {
             let cursor = walk.into_place();
@@ -842,9 +831,8 @@ impl ControlRecords {
                     existing.value.policy_floor.is_none_or(|cur| !cur.covers(req))
                 });
                 if !policy_widened
-                    && existing.value.pass.is_none()
-                    && existing.value.tenure.authority == authority
-                    && existing.value.swept_watermark_millis.is_some_and(|done| done >= watermark.value)
+                    && is_swept(existing.value.pass.is_some(), existing.value.tenure.authority == authority,
+                        existing.value.swept_watermark_millis, watermark.value)
                 {
                     return Ok(ReceiptReclaimOutcome::default());
                 }
