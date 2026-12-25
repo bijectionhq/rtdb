@@ -8,7 +8,7 @@ use std::{sync::Arc, time::Duration};
 use logkeeper_contract::{Head, Versioned};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{BaseHead, HeadExtension, catalog::{BoundedCatalog, PageCache}, history::DbHead};
-use rtdb_erase_ledger::{erase_ledger::{self, ActiveErases, MaskingMarks}, settled::NamedDeadlines};
+use rtdb_erase_ledger::{erase_ledger::{self, ActiveErases, MaskingMarks}, failed_read::FailedRead, settled::NamedDeadlines};
 use rtdb_keys::lineage::{ErasedPlaces, ErasedRows, LineageKeys, LineageSecrets, ObjectNameKey};
 use rtdb_log::{DatabaseLog, deadline::{CopyBasis, EndedCopies, ReviewedCopies}, restorable_floor::RestorableFloor};
 use rtdb_observe::IncidentSink;
@@ -227,7 +227,8 @@ impl ErasureStorage {
     /// The ledger is listed first: a sweep that deleted an entry before the listing began before these reads, and what they
     /// show of it lasts.
     pub(crate) async fn active_erases(&self, issuer: Uuid) -> Result<ActiveErases> {
-        let mut active = erase_ledger::active_erases(self.store.as_ref(), self.domain_name(), self.masking_marks(), issuer).await?;
+        let read = erase_ledger::active_erases(self.store.as_ref(), self.domain_name(), self.masking_marks(), issuer).await;
+        let mut active = self.told_of_ledger(issuer, read)?;
         if active.short.is_some() && ledger_sweep_begun(self.store.as_ref(), issuer).await? { active.short = None; }
         if let Some(refused) = &active.short {
             ErasureIncident::LedgerShort {
@@ -235,6 +236,17 @@ impl ErasureStorage {
             }.raise(self.incidents());
         }
         Ok(active)
+    }
+
+    /// Answers a `read` of the ledger of `issuer`, and raises [`ErasureIncident::LedgerShort`] where it met damage or an object
+    /// that this build does not understand. No retry of this build ends either, and the work that asked waits for it.
+    pub(crate) fn told_of_ledger<T>(&self, issuer: Uuid, read: Result<T>) -> Result<T> {
+        read.inspect_err(|error| {
+            if error.code != rtdb_erase_ledger::errors::ERASE_LEDGER && FailedRead::of(error) != FailedRead::Lost { return; }
+            ErasureIncident::LedgerShort {
+                issuer, code: error.code.name.to_owned(), refusal: error.message.clone().unwrap_or_default(),
+            }.raise(self.incidents());
+        })
     }
 
     /// Raises [`ErasureIncident::LedgerSilent`] while the loss that a writer of `issuer` stored over a ledger that read as

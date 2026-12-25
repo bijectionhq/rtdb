@@ -51,7 +51,8 @@ fn kept(reason: impl std::fmt::Display) -> Anomaly {
 async fn named_erases(storage: &crate::ErasureStorage, database: Uuid, published: u64) -> Result<Vec<NamedErase>> {
     let (store, domain) = (storage.store().as_ref(), storage.domain_name());
     let mut named = Vec::new();
-    for position in erase_ledger::listed(store, domain, database).await?.into_iter().filter(|&position| position > published) {
+    let listed = storage.told_of_ledger(database, erase_ledger::listed(store, domain, database).await)?;
+    for position in listed.into_iter().filter(|&position| position > published) {
         let (entry, subjects, unread) = match erase_ledger::subjects(store, domain, database, position).await {
             Ok((entry, subjects)) => (Some(entry), Some(subjects), None),
             Err(error) if lost_for_good(&error) => {
@@ -224,7 +225,7 @@ pub(super) async fn settle_lost_issuer(storage: &crate::ErasureStorage, lost: Lo
     if !lineage_secrets::has_birth(store, database).await? { return Ok(()); }
     let family = lineage_secrets::lineage_of(store, database).await?;
     let marks = storage.masking_marks().ok_or_else(|| kept(UnreadWait::MaskingMark))?;
-    let closed = match marks.standing(store, lost).await? {
+    let closed = match storage.told_of_ledger(database, marks.standing(store, lost).await)? {
         MarkStanding::Closed(closed) => closed,
         MarkStanding::Open(_) => {
             if !record_lost_erases(storage, lost).await? { return Ok(()); }

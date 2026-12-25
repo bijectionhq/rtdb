@@ -582,6 +582,7 @@ The error log names the database, one file and their number. Open the database, 
 
 |`rtdb_erasure_ledger_short_total`
 |A collection pass met an erase ledger that lacks an entry, or its masking mark, although no disposal sweeps it. An erase can be owed that nothing names.
+It is also raised where an entry or the journal of retired erases is damaged, or was written by a newer build. Then a disposal waits too. The error log has the code and the message of the fault.
 Every pass counts it again, and the files that the erase jobs of that database claimed are kept until it ends.
 The error log names the database as `issuer`. The link:../dev/architecture/erasure.md[erasure guide] says under "An erase ledger that lost an entry" what to do.
 |`RtdbErasureLedgerShort`

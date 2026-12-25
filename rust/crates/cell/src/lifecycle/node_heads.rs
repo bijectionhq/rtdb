@@ -98,7 +98,7 @@ impl NodeHeads {
 
 /// Whether an ordered Drop waits until the database owes no owner counter. The owner of the database can say that they are given
 /// up. Nobody is asked about a discarded fork or a database that no caller was told of, since none had one to write to.
-fn waits_for_counters(evidence: &super::acts::DropEvidence) -> bool {
+pub(super) fn waits_for_counters(evidence: &super::acts::DropEvidence) -> bool {
     match evidence {
         super::acts::DropEvidence::Named { record, .. } => !record.counters.abandoned,
         super::acts::DropEvidence::Unbound { .. } | super::acts::DropEvidence::ForkDiscard { .. } => false,
@@ -236,7 +236,7 @@ impl HeadAuthority for NodeHeads {
                             // ledger that lost an entry.
                             let held = self.seats.held(db).is_some();
                             let lasting = [rtdb_log::errors::LOG_EXHAUSTED, rtdb_erase_ledger::errors::ERASE_LEDGER].contains(&error.code);
-                            let ends_from_hot = self.heads.ends_from_hot(db, expected_version, ledgers).await.unwrap_or(false);
+                            let ends_from_hot = self.heads.ends_from_hot(db, expected_version, &evidence, ledgers).await.unwrap_or(false);
                             let writer = match place { Some(Place::Writer(writer)) => Some(writer), _ => None };
                             let permit = match (after_failed_park(held, lasting, ends_from_hot, writer.is_some()), writer) {
                                 // Another node's writer can park until its own advertisement proves it gone: the Drop goes to
@@ -308,7 +308,7 @@ impl HeadAuthority for NodeHeads {
     async fn resume_cut(&self, db: Db, expected_version: u64, fence: rtdb_cell_records::standing::SuspensionCut, fence_sealed: Option<&rtdb_cell_records::standing::KeptSeal>) -> Result<super::acts::ResumeCut> {
         // Only its seat finishes a Resume that has begun, so it does not begin over a ledger that no writer opens on.
         if let Some(committed) = self.heads.read(db).await?
-            && let Ok(Some(lost)) = LedgerReads::of(self.seats.opener()).lost_entry(db, &committed.head.value).await
+            && let Ok(Some(lost)) = LedgerReads::of(self.seats.opener()).refusal(db, &committed.head.value).await
         {
             return Err(lost);
         }

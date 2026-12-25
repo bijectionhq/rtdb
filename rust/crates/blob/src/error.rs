@@ -49,6 +49,8 @@ pub const KEY_HOME_UNSETTLED: Code =
     Code::new("rtdb.storage/key-home-unsettled", Kind::Unavailable(UnavailableKind::OutcomeUnknown));
 /// The code of [`Error::KeyHomeDamaged`]: the key home needs an operator, and the unit itself may be whole.
 pub const KEY_HOME_DAMAGED: Code = Code::new("rtdb.storage/key-home-damaged", Kind::Fault(FaultKind::CorruptObject));
+/// The code of [`Error::InvalidInventory`]: a listing broke off or answered a page that cannot be. It says nothing of any object.
+pub const INVALID_INVENTORY: Code = Code::new("rtdb.storage/invalid-inventory", Kind::Fault(FaultKind::CorruptObject));
 /// The code of [`Error::KeyHomeConflict`]: a key-home compare-and-swap lost to a concurrent write.
 pub const KEY_HOME_CONFLICT: Code = Code::new("rtdb.storage/key-home-conflict", Kind::Conflict(ConflictKind::Conflict));
 /// A held view reaches a key or object its database erased: the data the view names no longer exists.
@@ -221,7 +223,7 @@ impl From<Error> for rtdb_value::error::Anomaly {
             Error::Task(_) => (TASK, serde_json::json!({})),
             Error::ImmutableLength { key, length } => (IMMUTABLE_OBJECT_CONFLICT, serde_json::json!({"key": key, "length": length})),
             Error::RecoveryNotMounted { key, bucket } => (Kind::Incorrect(IncorrectKind::Invalid).code(), serde_json::json!({"key": key, "bucket": bucket})),
-            Error::InvalidInventory { key } => (Kind::Fault(FaultKind::CorruptObject).code(), serde_json::json!({"key": key})),
+            Error::InvalidInventory { key } => (INVALID_INVENTORY, serde_json::json!({"key": key})),
             Error::RegisterChanged { key } => (Kind::Conflict(ConflictKind::Conflict).code(), serde_json::json!({"key": key})),
             Error::KeyLeaseExpired { key } => (READ_LEASE_EXPIRED, serde_json::json!({"key": key})),
             Error::KeyHomeInvalid { key, .. } => (Kind::Incorrect(IncorrectKind::Invalid).code(), serde_json::json!({"key": key})),

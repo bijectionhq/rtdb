@@ -159,8 +159,8 @@ impl Seats {
                 let current = self.observe(db).await?.ok_or_else(no_head)?;
                 let ledgers = LedgerReads::of(self.databases.opener());
                 let buffers = self.databases.opener().buffers();
-                let (moving, lost_entry, kept_root) = logkeeper_contract::effects::join3(
-                    log.require_not_moving(&current.head), ledgers.lost_entry(db, &current.head.value),
+                let (moving, refusal, kept_root) = logkeeper_contract::effects::join3(
+                    log.require_not_moving(&current.head), ledgers.refusal(db, &current.head.value),
                     rtdb_writer::recovery::keep_parked_root(buffers.object_store(), log.database(), &current.head),
                 ).await;
                 moving.map_err(log_error)?;
@@ -168,8 +168,10 @@ impl Seats {
                     version: current.head.version.0,
                     standing: Standing::read_live(&log, &current.head).await? == *standing,
                     ended: matches!(decide::place(&current.head, self.me, &self.pool), Place::Ended { .. }),
-                    // Nothing else is decided by this read. The open judges every other state, and puts a lost mark back.
-                    lost: match lost_entry { Ok(lost) => lost, Err(_) => None },
+                    // An entry that cannot be read stops the seat too, for now or for good: the open would refuse over a head
+                    // that is `Hot` then. Nothing else is decided by this read. The open judges every other state, and puts a
+                    // lost mark back.
+                    lost: match refusal { Ok(refused) => refused, Err(_) => None },
                     over: self.seal_over(db, &current.head, permit),
                     unkept: kept_root.err(),
                 };

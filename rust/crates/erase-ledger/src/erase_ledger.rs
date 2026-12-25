@@ -568,10 +568,12 @@ impl MaskingMarks {
             Some(standing) => return Ok(standing),
         }
         let (retired, positions) = retained_positions(store, &self.domain, ended.database()).await?;
+        // A mark that was lost and opened again stands at no position too, and closing it there would hide the loss.
+        let told = retired.is_some() || self.had_a_mark(store, ended.database(), &positions).await?;
         // The first entry follows the register and the second its first raise, so the register is read once more.
         Ok(match registers.standing(&self.domain, ended).await? {
-            None if is_whole(None, positions.len(), retired.is_some()) => MarkStanding::Open(MaskingMark::default()),
-            Some(MarkStanding::Open(mark)) if !is_whole(Some(mark.erase), positions.len(), retired.is_some()) => MarkStanding::Lost,
+            None if is_whole(None, positions.len(), told) => MarkStanding::Open(MaskingMark::default()),
+            Some(MarkStanding::Open(mark)) if !is_whole(Some(mark.erase), positions.len(), told) => MarkStanding::Lost,
             standing => standing.unwrap_or(MarkStanding::Lost),
         })
     }
@@ -583,7 +585,10 @@ impl MaskingMarks {
     ) -> Result<super::masking_mark::ClosedMark> {
         let ended = ended.into();
         let (retired, positions) = retained_positions(store, &self.domain, ended.database()).await?;
-        if !positions.is_empty() || retired.is_some() { self.reread(ended.database(), positions.len(), retired.is_some()).await?; }
+        if self.read(ended.database()).await?.erase.is_none() {
+            let told = retired.is_some() || self.had_a_mark(store, ended.database(), &positions).await?;
+            self.reread(ended.database(), positions.len(), told).await?;
+        }
         MaskingMarkRegisters::new(self.registers.objects()).close(&self.domain, ended).await
     }
 
@@ -806,7 +811,8 @@ pub struct ActiveErases {
     pub listed: rtdb_blob::Listing<Vec<u64>>,
     /// The newest erase that the ledger retired. It and every erase below it have finished.
     pub retired: Option<u64>,
-    /// Why a reader refuses the ledger: it lacks an entry that its mark counts, or its mark was lost. Then an erase above
+    /// Why a reader refuses the ledger: it lacks an entry that its mark counts, its mark was lost, or its only entry is
+    /// damaged under a mark at no position, so that nobody can tell whether the mark was lost. Then an erase above
     /// the frontier that `listed` does not name can still be owed. Where this is `None`, such an erase has finished.
     pub short: Option<Anomaly>,
 }
@@ -833,7 +839,8 @@ pub async fn active_erases(
     };
     let short = match read {
         Ok(_) => None,
-        Err(error) if error.code.is_one_of(&[crate::errors::ERASE_LEDGER, crate::errors::MASKING_MARK_MISSING]) => Some(error),
+        Err(error) if error.code.is_one_of(&[crate::errors::ERASE_LEDGER, crate::errors::MASKING_MARK_MISSING])
+            || FailedRead::of(&error) == FailedRead::Lost => Some(error),
         Err(error) => return Err(error),
     };
     Ok(ActiveErases { listed, retired, short })
@@ -901,11 +908,11 @@ fn committed_prefix(mut positions: Vec<u64>, issuer: Uuid, mark: MaskingMark, re
     }
 }
 
-/// `refused` met the only entry of the ledger of `issuer`, under a mark at no position. It keeps its code, and tells an operator
+/// `refused` met an entry of the ledger of `issuer`, under a mark at no position. It keeps its code, and tells an operator
 /// what is not known and what to do.
 fn unnumbered(issuer: Uuid, position: u64, mut refused: Anomaly) -> Anomaly {
     refused.message = Some(format!(
-        "The only entry of the erase ledger of {issuer}, at {position}, cannot be read, and its masking mark is at no position. So nobody can \
+        "The entry at {position} of the erase ledger of {issuer} cannot be read, and its masking mark is at no position. So nobody can \
          say whether the mark was lost, and no reader of the ledger opens: {refused}. The section \"A first entry that cannot be read\" of \
          dev/architecture/erasure.md says what to do"
     ));
@@ -931,6 +938,23 @@ pub async fn lost_entry(store: &UnitStore, domain: &str, marks: &MaskingMarks, i
         Counted::Missing => Some(short_of(issuer, through)),
         Counted::First(_) | Counted::Retired => None,
     })
+}
+
+/// The refusal of every writer whose chain reaches `issuer`'s ledger where its mark is at no position and an entry that it lists
+/// cannot be read. Only the numbers of the entries tell whether the mark was lost, so no writer opens before they are read.
+/// [`FailedRead::of`] says of the refusal whether a later read can still end it. An error says that the mark or the listing was
+/// not read. The mark is read before the listing, and an entry that went after it was listed refuses nothing.
+pub async fn unread_entry(store: &UnitStore, domain: &str, marks: &MaskingMarks, issuer: Uuid) -> Result<Option<Anomaly>> {
+    if marks.read(issuer).await?.erase.is_some() { return Ok(None); }
+    let (_, positions) = retained_positions(store, domain, issuer).await?;
+    for position in positions {
+        match entry(store, domain, issuer, position).await {
+            Ok(_) => {}
+            Err(error) if FailedRead::of(&error) == FailedRead::Absent => {}
+            Err(error) => return Ok(Some(unnumbered(issuer, position, error))),
+        }
+    }
+    Ok(None)
 }
 
 /// What a reader without masking marks takes of a ledger: nothing of an empty one. It cannot tell which entries of any other
@@ -3704,10 +3728,19 @@ mod tests {
             probe.fail_next_read(&entry, error);
             let refused = marks.had_a_mark(&store, issuer, &[40]).await.unwrap_err();
             assert_eq!(refused.code, code);
+            probe.fail_next_read(&entry, match code {
+                rtdb_blob::error::CORRUPT_UNIT => Error::CorruptUnit { key: entry.clone(), reason: "test".into() },
+                _ => Error::Task("stopped".into()),
+            });
+            assert!(unread_entry(&store, "test", &marks, issuer).await.unwrap().is_some(), "no writer opens over it, for now or for good");
             assert!(refused.message.is_some_and(|text| text.contains("A first entry that cannot be read") && text.contains(&issuer.to_string())));
         }
         assert!(marks.had_a_mark(&store, issuer, &[40]).await.unwrap());
         assert!(!marks.had_a_mark(&store, issuer, &[41]).await.unwrap(), "an entry that is gone shows nothing");
+        assert!(unread_entry(&store, "test", &marks, issuer).await.unwrap().is_none(), "the entry opens again");
+        probe.fail_next_read(&entry, Error::CorruptUnit { key: entry.clone(), reason: "test".into() });
+        let short = active_erases(&store, "test", Some(&marks), issuer).await.unwrap().short.expect("a deletion holds, and is told why");
+        assert_eq!(short.code, rtdb_blob::error::CORRUPT_UNIT);
     }
 
     /// Entries with no mark are a lost mark, for the database itself and for its forks. The first entry follows an open mark,

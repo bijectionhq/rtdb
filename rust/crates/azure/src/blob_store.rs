@@ -557,10 +557,11 @@ fn azure_error_code<'a>(headers: &'a HeaderMap, body: &'a str) -> Option<&'a str
     (!code.is_empty()).then_some(code)
 }
 
+/// An archived blob exists and only cannot be read now, so it is not among these.
 fn is_missing_blob(headers: &HeaderMap, body: &str) -> bool {
     matches!(
         azure_error_code(headers, body),
-        None | Some("BlobNotFound" | "BlockNotFound" | "BlobArchived")
+        None | Some("BlobNotFound" | "BlockNotFound")
     )
 }
 

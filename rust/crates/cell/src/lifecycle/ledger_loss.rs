@@ -1,4 +1,4 @@
-//! Whether an erase ledger that lost an entry keeps every writer of a database from opening.
+//! Whether an erase ledger that lost an entry, or whose first entries cannot be read, keeps every writer of a database from opening.
 
 use logkeeper_contract::Head;
 use rtdb_erase_ledger::erase_ledger::{self, MaskingMarks};
@@ -27,11 +27,32 @@ impl<'a> LedgerReads<'a> {
     /// ledgers could not be judged, and never that an entry is lost.
     pub async fn lost_entry(self, db: Db, head: &Head) -> Result<Option<Anomaly>> {
         let Some(marks) = self.marks else { return Ok(None) };
+        // Asked first, so that a loss is told also where the birth records cannot be read.
         if let Some(lost) = erase_ledger::lost_entry(self.store, self.domain, marks, db.0).await? { return Ok(Some(lost)); }
         for ledger in self.inherited(db, head).await? {
             if let Some(lost) = erase_ledger::lost_entry(self.store, self.domain, marks, ledger).await? { return Ok(Some(lost)); }
         }
         Ok(None)
+    }
+
+    /// The refusal of every writer that opens `db` from `head`, if a ledger that such a writer reads lists an entry that cannot
+    /// be read under a mark at no position. [`FailedRead::of`](rtdb_erase_ledger::failed_read::FailedRead::of) says of it
+    /// whether a later read can still end it.
+    pub async fn unread_entry(self, db: Db, head: &Head) -> Result<Option<Anomaly>> {
+        let Some(marks) = self.marks else { return Ok(None) };
+        if let Some(unread) = erase_ledger::unread_entry(self.store, self.domain, marks, db.0).await? { return Ok(Some(unread)); }
+        for ledger in self.inherited(db, head).await? {
+            if let Some(unread) = erase_ledger::unread_entry(self.store, self.domain, marks, ledger).await? { return Ok(Some(unread)); }
+        }
+        Ok(None)
+    }
+
+    /// Why no writer opens `db` from `head` now, for good or not. A seal to `Hot` over it would leave a head that nobody can park.
+    pub async fn refusal(self, db: Db, head: &Head) -> Result<Option<Anomaly>> {
+        match self.lost_entry(db, head).await? {
+            None => self.unread_entry(db, head).await,
+            lost => Ok(lost),
+        }
     }
 
     /// The other ledgers that a writer opened from `head` reads. The root says how many ancestors its fold has, and the birth

@@ -24,6 +24,7 @@ use logkeeper_contract::{
 };
 use rtdb_cell_records::standing::errors::STANDING_STATE;
 use rtdb_effects::plan::{drive, lent};
+use rtdb_erase_ledger::failed_read::FailedRead;
 use rtdb_erasure::{drop_fence_step, drop_writer_step};
 use rtdb_log::scoped_head::HeadObservation;
 use rtdb_log::terminal_memo::TerminalMemo;
@@ -40,6 +41,7 @@ use super::ledger_loss::LedgerReads;
 use super::desk::DropScope;
 use super::end_run::{self, Settlement};
 use super::move_fence::MoveFence;
+use super::node_heads::waits_for_counters;
 use super::place_run::{self, At};
 use super::succession::{EndRoute, MoveStep, end_route};
 use crate::PoolLogs;
@@ -191,6 +193,8 @@ pub(super) enum PreparedTerminal {
 pub(super) enum Unfinishable {
     /// A ledger that every writer reads lost an erase entry.
     LostEraseEntry,
+    /// A ledger that every writer reads lists an entry that is damaged for good, under a mark at no position.
+    UnreadEraseEntry,
     /// The receipt that decides the restore of `retry` is proven unreadable.
     UnreadableReceipt { retry: [u8; 32] },
     /// The restore is a stamp with a receipt, and its segment lost its keepers under the operator's evidence.
@@ -346,13 +350,28 @@ enum Unparkable {
     LastVersions,
     /// An erase ledger that every writer of the database reads lost an entry ([`LedgerReads::lost_entry`]).
     LostEntry,
+    /// Such a ledger lists an entry that cannot be read under a mark at no position ([`LedgerReads::unread_entry`]). It is
+    /// damaged for good, or the order gives up what only a writer could still tell.
+    UnreadEntry,
 }
 
-/// Refuses where the ledgers cannot be judged: an outage does not end a head that a writer could still park.
-async fn unparkable(db: Db, committed: &Committed, ledgers: LedgerReads<'_>) -> Result<Option<Unparkable>> {
+impl Unparkable {
+    /// Whether an erase ledger keeps every writer from opening. Then the head takes no suspension either.
+    fn is_of_ledger(self) -> bool { matches!(self, Self::LostEntry | Self::UnreadEntry) }
+}
+
+/// Refuses where the ledgers cannot be judged: an outage does not end a head that a writer could still park. An entry that is
+/// only not read now is such an outage, unless the order in `evidence` gives the owed counters up. That statement is the way
+/// to the end of a database whose key home nobody can repair, and the refusal names it.
+async fn unparkable(db: Db, committed: &Committed, ledgers: LedgerReads<'_>, evidence: &DropEvidence) -> Result<Option<Unparkable>> {
     if !matches!(&committed.head.value, Head::Hot { .. }) || committed.standing.is_quarantined() { return Ok(None); }
     if only_ends(&committed.head) { return Ok(Some(Unparkable::LastVersions)); }
-    Ok(ledgers.lost_entry(db, &committed.head.value).await?.map(|_| Unparkable::LostEntry))
+    if ledgers.lost_entry(db, &committed.head.value).await?.is_some() { return Ok(Some(Unparkable::LostEntry)); }
+    match ledgers.unread_entry(db, &committed.head.value).await? {
+        None => Ok(None),
+        Some(refused) if FailedRead::of(&refused).is_final() || !waits_for_counters(evidence) => Ok(Some(Unparkable::UnreadEntry)),
+        Some(refused) => Err(super::seats::counters_unread(db, refused)),
+    }
 }
 
 /// Whether the order in `evidence` can have been issued before a commit of the writer epoch it names. Without a suspension
@@ -363,7 +382,7 @@ fn order_may_precede_commits(
 ) -> bool {
     let DropEvidence::Named { record, .. } = evidence else { return false };
     let read_holds = record.origin.scope_epoch.is_some() || record.holds.fence_told().is_some();
-    unparkable == Some(Unparkable::LostEntry) && read_holds
+    unparkable.is_some_and(Unparkable::is_of_ledger) && read_holds
         && matches!(committed.standing.writer_admission(), WriterAdmission::Serving { .. })
         && (tail.is_some() || committed.sealed_at != committed.writer_epoch)
 }
@@ -700,9 +719,9 @@ impl PoolHeads {
     }
 
     /// Whether a Drop of `db` at `version` must end its `Hot` head directly, because no writer can park it.
-    pub(super) async fn ends_from_hot(&self, db: Db, version: u64, ledgers: LedgerReads<'_>) -> Result<bool> {
+    pub(super) async fn ends_from_hot(&self, db: Db, version: u64, evidence: &DropEvidence, ledgers: LedgerReads<'_>) -> Result<bool> {
         let Some(committed) = self.read(db).await?.filter(|committed| committed.version() == version) else { return Ok(false) };
-        Ok(unparkable(db, &committed, ledgers).await?.is_some())
+        Ok(unparkable(db, &committed, ledgers, evidence).await?.is_some())
     }
 
     /// Whether no writer can open `db` from its head at `version`, parked or not, so that nobody can deliver an owner counter that
@@ -722,7 +741,7 @@ impl PoolHeads {
     /// no version left for a mark.
     pub(super) async fn rely_for_drop(&self, db: Db, version: u64, evidence: &DropEvidence, ledgers: LedgerReads<'_>) -> Result<(u64, Standing)> {
         let committed = self.expect(db, version).await?;
-        let unparkable = unparkable(db, &committed, ledgers).await?;
+        let unparkable = unparkable(db, &committed, ledgers, evidence).await?;
         self.judge_drop(db, version, &committed, unparkable, evidence)?;
         if committed.standing.is_quarantined() || only_ends(&committed.head) { return Ok((version, committed.standing)); }
         let next_version = next_u64(version, || log_error(Refusal::Exhausted))?;
@@ -753,10 +772,10 @@ impl PoolHeads {
         // A suspension that stands over a lost entry keeps its own epoch and fence, and an order names those.
         let barred = committed.standing.is_quarantined() || match unparkable {
             Some(Unparkable::LastVersions) => true,
-            Some(Unparkable::LostEntry) => suspended.is_none(),
+            Some(Unparkable::LostEntry | Unparkable::UnreadEntry) => suspended.is_none(),
             None => false,
         };
-        if unparkable == Some(Unparkable::LostEntry) && suspended.is_none()
+        if unparkable.is_some_and(Unparkable::is_of_ledger) && suspended.is_none()
             && (record.origin.scope_epoch.is_some_and(|named| named != committed.writer_epoch)
                 || record.holds.fence_told().is_some_and(|told| told.fence.is_some()))
         {
@@ -794,6 +813,8 @@ impl PoolHeads {
         standing.require_not_resuming()?;
         let why = if ledgers.lost_entry(db, &base.head.value).await?.is_some() {
             Unfinishable::LostEraseEntry
+        } else if ledgers.unread_entry(db, &base.head.value).await?.is_some_and(|unread| FailedRead::of(&unread).is_final()) {
+            Unfinishable::UnreadEraseEntry
         } else {
             match (rtdb_writer::HiddenReceipt::read(ledgers.store, ledgers.domain, &hidden).await?, lost) {
                 (rtdb_writer::HiddenReceipt::Unreadable, _) => Unfinishable::UnreadableReceipt { retry: hidden.retry },
@@ -871,8 +892,8 @@ impl PoolHeads {
     pub(super) async fn needs_empty_epoch(&self, db: Db, version: u64, evidence: &DropEvidence, ledgers: LedgerReads<'_>) -> Result<bool> {
         let committed = self.expect(db, version).await?;
         let Head::Hot { genesis, .. } = &committed.head.value else { return Ok(false) };
-        let unparkable = unparkable(db, &committed, ledgers).await?;
-        if unparkable != Some(Unparkable::LostEntry) { return Ok(false); }
+        let unparkable = unparkable(db, &committed, ledgers, evidence).await?;
+        if !unparkable.is_some_and(Unparkable::is_of_ledger) { return Ok(false); }
         let (_, tail) = fenced_tail(&self.log(db), db, &SegmentRef::new(genesis.clone())).await?;
         Ok(order_may_precede_commits(&committed, unparkable, evidence, tail.as_ref()))
     }
@@ -888,7 +909,7 @@ impl PoolHeads {
         &self, db: Db, version: u64, evidence: super::acts::DropEvidence, ledgers: LedgerReads<'_>,
     ) -> Result<SealOutcome> {
         let committed = self.expect(db, version).await?;
-        let unparkable = unparkable(db, &committed, ledgers).await?;
+        let unparkable = unparkable(db, &committed, ledgers, &evidence).await?;
         self.judge_drop(db, version, &committed, unparkable, &evidence)?;
         let selected = DropScope::observed(version, &committed.standing);
         let log = self.log(db);
@@ -1952,13 +1973,13 @@ mod tests {
             let registers = rtdb_log::terminal_register::Registers::in_memory();
             let (units, marks) = (rtdb_unit_store::memory::units(), marks(&registers));
             let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
-            assert!(!heads.ends_from_hot(db, hot.version(), ledgers).await.unwrap());
+            assert!(!heads.ends_from_hot(db, hot.version(), &order(hot.writer_epoch, None), ledgers).await.unwrap());
             let parkable = heads.drop_selected(db, hot.version(), order(hot.writer_epoch, None), ledgers).await.unwrap_err();
             assert_eq!(parkable.code, rtdb_writer::errors::WRITER_EPOCH_STALE, "a whole ledger leaves the head to a suspension");
             assert!(heads.rely_for_drop(db, hot.version(), &order(hot.writer_epoch, None), ledgers).await.is_err());
 
             crate::test_support::hosted_cell::lose_erase_entry(&registers, "test", db.0, 5).await;
-            assert!(heads.ends_from_hot(db, hot.version(), ledgers).await.unwrap());
+            assert!(heads.ends_from_hot(db, hot.version(), &order(hot.writer_epoch, None), ledgers).await.unwrap());
             for (epoch, fence) in [(hot.writer_epoch + 1, None), (hot.writer_epoch, Some(rtdb_value::coord::Version(0)))] {
                 let stale = heads.drop_selected(db, hot.version(), order(epoch, fence), ledgers).await.unwrap_err();
                 assert_eq!(stale.code, rtdb_writer::errors::WRITER_EPOCH_STALE);
@@ -2003,6 +2024,50 @@ mod tests {
             assert_eq!(told.context["writer-epoch"], fresh.writer_epoch);
             heads.drop_selected(db, fresh.version(), order(fresh.writer_epoch, None), ledgers).await.unwrap();
         }
+    }
+
+    /// Unrun. The only entry of the ledger stands under a mark at no position and does not decode, which a newer build could
+    /// still read. Nobody can open the head or park it. The Drop is refused with the way out, and the order that takes it ends the head.
+    #[tokio::test(start_paused = true)]
+    async fn a_drop_ends_a_hot_head_over_an_unread_first_entry_only_with_the_statement() {
+        let (store, db, log, cold, _) = delayed_end().await;
+        *store.armed.lock().unwrap() = None;
+        let registers = rtdb_log::terminal_register::Registers::in_memory();
+        let (units, marks) = (rtdb_unit_store::memory::writer(), marks(&registers));
+        let ledgers = LedgerReads { store: &units, domain: "test", marks: Some(&marks) };
+        rtdb_erase_ledger::masking_mark::MaskingMarkRegisters::new(registers.objects()).open_masking_mark("test", db).await.unwrap();
+        assert!(ledgers.refusal(db, &cold.value).await.unwrap().is_none());
+        let entry = rtdb_blob::ObjectKey::new(format!("data/test/erase-ledger/{}/{:016x}", db.0.simple(), 5)).unwrap();
+        rtdb_erase_ledger::erase_ledger::put_unit(&units, entry, Bytes::from_static(b"of a newer build")).await.unwrap();
+        assert!(ledgers.lost_entry(db, &cold.value).await.unwrap().is_none(), "nothing is counted, so nothing is lost");
+        assert!(ledgers.refusal(db, &cold.value).await.unwrap().is_some(), "no seat goes over the parked head");
+
+        let Sealed::Hot { writer, .. } = log.seal_hot_at(cold).await.unwrap() else { panic!() };
+        drop(writer);
+        let heads = PoolHeads::new(Cell::new("cell"), Pool::new("pool"), log.pool(), Arc::new(Local(log.pool())),
+            rtdb_cell_records::registers::Registers::in_memory().control_records());
+        let hot = heads.read(db).await.unwrap().unwrap();
+        tokio::time::sleep(std::time::Duration::from_secs(3)).await;
+        let order = |abandoned| {
+            let mut record = Disputed::drop_record(77);
+            record.origin.scope_epoch = Some(hot.writer_epoch);
+            record.counters = rtdb_cell_records::records::DropCounters::ordered(abandoned);
+            DropEvidence::Named {
+                name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
+            }
+        };
+        for refused in [
+            heads.rely_for_drop(db, hot.version(), &order(false), ledgers).await.map(|_| ()).unwrap_err(),
+            heads.ends_from_hot(db, hot.version(), &order(false), ledgers).await.map(|_| ()).unwrap_err(),
+            heads.drop_selected(db, hot.version(), order(false), ledgers).await.map(|_| ()).unwrap_err(),
+        ] {
+            assert_eq!(refused.code, rtdb_erase_ledger::errors::ERASE_LEDGER);
+            assert!(refused.message.is_some_and(|text| text.contains("owed_counters_abandoned")));
+        }
+        assert_eq!(log.head().await.unwrap().version.0, hot.version());
+        assert!(heads.ends_from_hot(db, hot.version(), &order(true), ledgers).await.unwrap());
+        heads.drop_selected(db, hot.version(), order(true), ledgers).await.unwrap();
+        assert_eq!(heads.selected_drop(db, hot.version() + 1).await.unwrap(), order(true));
     }
 
     /// A committed restore hides the head, and no writer can finish it over a lost entry. The Drop ends the parked base under
@@ -2285,13 +2350,13 @@ mod tests {
 
             let rollable = HeadVersion(u64::MAX - 3);
             advance_head(&store, &log, rollable).await;
-            assert!(!heads.ends_from_hot(db, rollable.0, unmarked()).await.unwrap());
+            assert!(!heads.ends_from_hot(db, rollable.0, &evidence, unmarked()).await.unwrap());
             let refused = heads.drop_selected(db, rollable.0, evidence.clone(), unmarked()).await.unwrap_err();
             assert_eq!(refused.code, rtdb_database::errors::DATABASE_NOT_HELD);
 
             let last = HeadVersion(u64::MAX - 2);
             advance_head(&store, &log, last).await;
-            assert!(heads.ends_from_hot(db, last.0, unmarked()).await.unwrap());
+            assert!(heads.ends_from_hot(db, last.0, &evidence, unmarked()).await.unwrap());
             let roll = log.seal(last, Next::Hot { checkpoint: None, last_allowed: None }).await;
             assert!(matches!(roll, Err(WriteError::Definite(Refusal::Exhausted))));
             heads.drop_selected(db, last.0, evidence.clone(), unmarked()).await.unwrap();

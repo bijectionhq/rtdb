@@ -15,13 +15,15 @@ pub enum FailedRead {
 
 impl FailedRead {
     pub fn of(error: &Anomaly) -> Self {
-        // The key home is damaged and not the thing. An operator can repair it, and the kind is that of a damaged object.
-        if error.code == rtdb_blob::error::KEY_HOME_DAMAGED { return Self::NotKnown; }
+        // Both have the kind of a damaged object, and neither says that the thing is damaged. An operator can repair a key home, and
+        // a listing that broke off can be asked for again.
+        if error.code.is_one_of(&[rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY]) { return Self::NotKnown; }
         match error.kind {
             Kind::NotFound(NotFoundKind::MissingObject) => Self::Absent,
-            Kind::Fault(FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::PlainCommitment | FaultKind::Regressed) => Self::Lost,
+            Kind::Fault(FaultKind::CorruptObject | FaultKind::KeyLost | FaultKind::PlainCommitment) => Self::Lost,
             // `Internal` too: an I/O task that stopped has that kind, and so has a refusal that keepers which are down can cause.
-            // So has every fault of an erase ledger, and that can be an object which a newer build reads.
+            // So has every fault of an erase ledger, and that can be an object which a newer build reads. `Regressed` compares only
+            // with what this process saw before, and another store or a later read can answer it.
             _ => Self::NotKnown,
         }
     }
@@ -42,7 +44,7 @@ mod tests {
     #[test]
     fn a_read_that_was_stopped_or_refused_says_nothing_of_the_thing() {
         for code in [
-            blob::TASK, blob::KEY_HOME_DAMAGED, blob::PERMISSION_DENIED, blob::READ_LEASE_EXPIRED, blob::READ_QUEUE_FULL, blob::IO, blob::CLOSED,
+            blob::TASK, blob::KEY_HOME_DAMAGED, blob::INVALID_INVENTORY, rtdb_log::errors::LOG_REGRESSED, blob::PERMISSION_DENIED, blob::READ_LEASE_EXPIRED, blob::READ_QUEUE_FULL, blob::IO, blob::CLOSED,
             blob::REMOTE, blob::KEY_HOME_BUSY, blob::UNIT_KEY_MISSING, rtdb_keys::errors::KEY_FILE_TASK, rtdb_keys::errors::KEY_HOME_FAULT,
             rtdb_log::errors::REFUSED_FAULT, rtdb_log::errors::REFUSED_NOT_FOUND,
             // What a segment key says whose state can't be read.

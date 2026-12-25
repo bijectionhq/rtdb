@@ -735,7 +735,9 @@ class LogShellTests(ShellCase):
 
     def test_a_failed_read_proves_nothing_unless_the_error_is_listed(self):
         for original, mutants in (
-            ("if error.code == rtdb_blob::error::KEY_HOME_DAMAGED { return Self::NotKnown; }", ("",)),
+            ("if error.code.is_one_of(&[rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY]) { return Self::NotKnown; }",
+             ("", "if error.code == rtdb_blob::error::KEY_HOME_DAMAGED { return Self::NotKnown; }")),
+            ("FaultKind::KeyLost | FaultKind::PlainCommitment) => Self::Lost,", ("FaultKind::KeyLost | FaultKind::PlainCommitment | FaultKind::Regressed) => Self::Lost,",)),
             ("_ => Self::NotKnown,", ("_ => Self::Lost,", "_ => Self::Absent,", "Kind::Fault(_) => Self::Lost,\n            _ => Self::NotKnown,")),
             ("Kind::NotFound(NotFoundKind::MissingObject) => Self::Absent,", ("Kind::NotFound(_) => Self::Absent,",)),
         ):

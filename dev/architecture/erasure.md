@@ -1213,7 +1213,9 @@ A ledger can hold one entry while its masking mark is at no position. Then one o
 - The mark was lost and was opened again at no position. The erase may be acknowledged, and a reader that takes the ledger as empty can show the erased rows.
 
 If the entry cannot be read, nobody knows which it is. So every reader of the ledger refuses with the code of the fault that the entry gave: the database, and each descendant that has it as an ancestor.
-A writer refuses here before it comes to the owed erase, so `RtdbOwedEraseRefused` is not raised. `RtdbOpenRefused` is, with a line that names the database, the position and this section.
+A wake refuses before it seals the head `Hot`, so a parked database stays parked, and the owed erase is not reached: `RtdbOwedEraseRefused` is not raised. `RtdbOpenRefused` is, with a line that names the database, the position and this section.
+Nobody opens the ledger, so the writer's record `lineage/<database>/lost-mark` and the alert `RtdbMaskingMarkLost` do not appear either, also if the mark was lost.
+A collection pass that meets a damaged entry raises `RtdbErasureLedgerShort` and keeps what an erase job of the database claimed.
 Nothing else is lost by it. The log, the files and the entry stay as they are, and a read that is answered again ends the refusal by itself.
 
 An operator does this, as read in the code and not tried:
@@ -1221,9 +1223,16 @@ An operator does this, as read in the code and not tried:
 1. Look at the fault in the line. A key home that is damaged, denied or down is repaired there, and the ledger opens again. The entry has no fault then.
 2. If the entry is damaged, put `data/<domain>/erase-ledger/<database>/<position>` back from a version of the bucket or from its recovery copy, under the same name and with the same bytes.
 3. If no copy exists, look for an older version of the masking mark that names a position, for the object `lineage/<database>/lost-mark`, and for an earlier alert `RtdbMaskingMarkLost` of this database.
-   If one of them is there, the mark was lost, and the section "When the writer cannot decide" applies.
-   If the bucket keeps no versions, nothing proves that the mark was never raised. Treat it as lost.
+   If one of them is there, the mark was lost. If the bucket keeps no versions, nothing proves that the mark was never raised. Treat it as lost.
+   A lost mark whose entry is gone too has no way back. Drop the database and each descendant that has it as an ancestor. Read their erases first, as step 6 says.
 4. Only if older versions show that the mark never named a position, keep a copy of the entry and remove it, as step 3 of the section above says. The next writer writes it again from the log.
+5. After step 2 or 4, wake the database itself. Only its own writer publishes the erase or puts the mark back. Its descendants refuse until it has, and nothing wakes it for them.
+6. To drop the database instead: a damaged entry ends it without more. If the entry can only not be read now, the drop is refused, and names `owed_counters_abandoned`. An order with that statement ends the database.
+   The disposal still reads the ledger. It waits, with its files, until the entry can be read or is removed. An entry that is removed hides its erase from the descendants for good. So repeat the erase in each of them that shows the rows before you remove it.
+
+If the database has ended already, nobody can wake it. Its disposal does the work of step 5: with the entry back it publishes the erase that the log owes, or flags the living relatives, and closes the mark. The descendants refuse until then.
+If the disposal finds that the mark was lost, it flags the relatives, and they refuse for good. Then they are dropped too.
+A restore that hides the head is the exception: a drop ends the database under it only if the entry is damaged. An entry that can only not be read now has to be repaired first.
 
 ## An erase ledger that lost an entry
 
@@ -1332,7 +1341,9 @@ So `Collector::settle_issuer` judges the log before it closes the mark, whatever
   `rtdb_erasure_owed_erase_total` counts it, and an operator repeats the erase on the flagged relatives.
   The record names every owed erase whose ledger entry was written: its erase ids, its row ids and the digests of its units, all without plaintext.
   An entry that is damaged for good names its erase by position, with the refusal in `unread`, and raises `RtdbErasureLedgerShort` for itself.
-  An entry that opens and that this build does not understand (`rtdb.multi/erase-ledger`) is no damage: a newer build can read it. The record is not written, the disposal waits, and the same alert is raised at each pass. A node of the build that wrote the entry ends it.
+  An object of the ledger that opens and does not decode (`rtdb.multi/erase-ledger`) is not told as lost. The record is not written, the disposal waits, and the same alert is raised at each pass.
+  For an entry the cause is a newer build, and a node of that build ends the wait. For the head of the retirement journal, which is stored in plain text, it can be damage: the message says that the journal is inconsistent.
+  Then put `lineage/<database>/erase-retirement/<domain>/head` back from the bucket, in the last version that was whole. An older one says that fewer erases were retired, and every reader refuses if one of their entries is gone.
   A declared loss records the unnamed range on every relative, but it raises the incident only if an erase is known to be lost.
   The mark names a version and the End of the lost log a log position, so the mark is translated by the version line of the newest root. Without a root that opens, the mark excuses nothing and the incident is raised.
   An owed erase without an entry cannot be described any more. Its caller got no answer, and its erase id would start with a position in the lost range.

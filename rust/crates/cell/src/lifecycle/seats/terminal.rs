@@ -214,7 +214,7 @@ mod tests {
 
         let passes = |code: Code| can_pass(&Anomaly::from_code(code, "read"));
         for kind in [Kind::Busy(BusyKind::Busy), Kind::Unavailable(UnavailableKind::LogUnavailable), Kind::Conflict(ConflictKind::HeadMoved),
-            Kind::Conflict(ConflictKind::Conflict), Kind::Fault(FaultKind::Internal)]
+            Kind::Conflict(ConflictKind::Conflict), Kind::Fault(FaultKind::Internal), Kind::Fault(FaultKind::Regressed)]
         {
             assert!(passes(kind.code()), "{kind:?}");
         }
@@ -222,13 +222,13 @@ mod tests {
         // the erase ledger can be an object of a newer build. A ledger that lost an entry is asked for before
         // (`PoolHeads::never_opens`).
         for refused in [rtdb_log::errors::REFUSED_CONFLICT, rtdb_log::errors::REFUSED_FORBIDDEN, rtdb_log::errors::REFUSED_NOT_FOUND,
-            rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::TASK, rtdb_erase_ledger::errors::ERASE_LEDGER]
+            rtdb_blob::error::KEY_HOME_DAMAGED, rtdb_blob::error::INVALID_INVENTORY, rtdb_blob::error::TASK, rtdb_erase_ledger::errors::ERASE_LEDGER]
         {
             assert!(passes(refused.clone()), "{refused:?}");
         }
         for lasts in [
             Kind::Fault(FaultKind::CorruptObject), Kind::Fault(FaultKind::KeyLost), Kind::Fault(FaultKind::PlainCommitment),
-            Kind::Fault(FaultKind::Regressed), Kind::NotFound(NotFoundKind::MissingObject),
+            Kind::NotFound(NotFoundKind::MissingObject),
         ] {
             assert!(!passes(lasts.code()), "{lasts:?}");
         }

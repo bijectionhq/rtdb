@@ -311,7 +311,7 @@ impl Collector {
         let Some(marks) = self.storage.masking_marks() else { return Err(self.keeps_open(ended.db(), UnreadWait::MaskingMark)) };
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
-        let mark = match marks.standing(store, ended).await? {
+        let mark = match self.storage.told_of_ledger(ended.db(), marks.standing(store, ended).await)? {
             MarkStanding::Closed(mark) => Some(mark),
             MarkStanding::Open(mark) => {
                 let admission = self.admit_close(marks, log, ended, order, mark.erase, false).await?;
@@ -346,7 +346,7 @@ impl Collector {
         let store = self.storage.store().as_ref();
         let told = OwedErase::of(store, ended.db()).await?.is_some_and(|record| !record.unreadable.is_empty());
         LostHolds::open(store, ended.db(), told).await?;
-        marks.close(store, ended).await
+        self.storage.told_of_ledger(ended.db(), marks.close(store, ended).await)
     }
 
     /// Raises [`ErasureIncident::LostRegionHeld`](super::erasure::ErasureIncident::LostRegionHeld) for the dropped

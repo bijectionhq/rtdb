@@ -36,7 +36,7 @@ pub struct Found<P, F> {
     /// The standing is the one that the grant was judged from.
     pub standing: bool,
     pub ended: bool,
-    /// An entry of its erase ledger is lost.
+    /// An entry of its erase ledger is lost, or cannot be read under a mark at no position, so that no writer opens over the head.
     pub lost: Option<F>,
     pub over: Result<P, F>,
     /// The root that only this head may hold could not be kept.
@@ -139,7 +139,8 @@ pub uninterp spec fn version_of<H>(head: H) -> u64;
 /// The head has the standing that the grant was judged from.
 pub uninterp spec fn stands<H>(head: H) -> bool;
 pub uninterp spec fn over_with<H>(head: H) -> bool;
-/// An entry of the erase ledger of the head is known to be lost.
+/// The erase ledger of the head is known to keep every writer from opening: an entry is lost, or cannot be read under a mark at
+/// no position.
 pub uninterp spec fn lost_entry<H>(head: H) -> bool;
 /// The root of the head lies in the store, or the head holds none that has to.
 pub uninterp spec fn root_kept<H>(head: H) -> bool;
