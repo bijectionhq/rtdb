@@ -213,6 +213,25 @@ impl<'a, T: Copy> Page<'a, T> {
         }
     }
 
+    /// The rows from `from` up to `to`, and `None` where they are not all there.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.well(),
+        ensures
+            (out is Some) == (from <= to <= self.rows().len()),
+            out matches Some(part) ==> part.well() && part.rows() == self.rows().subrange(from as int, to as int),
+    ))]
+    pub fn slice(self, from: usize, to: usize) -> Option<Self> {
+        if from > to || to > self.cells.len() { return None; }
+        let valid = match self.valid {
+            Some(valid) => Some(valid.slice(from, to)?),
+            None => None,
+        };
+        let out = Self { cells: &self.cells[from..to], valid };
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(out.rows() =~= self.rows().subrange(from as int, to as int)); }
+        Some(out)
+    }
+
     /// Writes the rows into the slots of a new array from the slot `at` on: `each` of a value, and its bit in `valid`. A
     /// null leaves its slot and its bit as they were, and `each` never sees it. Gives the count of the nulls.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

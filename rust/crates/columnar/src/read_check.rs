@@ -77,7 +77,7 @@ impl<'a> ColumnPresence<'a> {
 
 fn stored_alias(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> Result<Option<Field>> {
     if let Some(held) = crate::parts::held(field, array, row)? {
-        return stored_alias(&held_type(logical, &held)?, held.field, held.array, held.row);
+        return stored_alias(held_type(logical, &held)?.as_ref(), held.field, held.array, held.row);
     }
     let expected = to_field(field.name(), logical)?;
     Ok((expected.data_type() == field.data_type() && expected.metadata() != field.metadata()).then_some(expected))
@@ -90,7 +90,7 @@ fn present_as(logical: &LogicalType, field: &Field, array: &dyn Array, row: usiz
         return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
     }
     if let Some(held) = crate::parts::held(field, array, row)? {
-        return present_as(&held_type(logical, &held)?, held.field, held.array, held.row);
+        return present_as(held_type(logical, &held)?.as_ref(), held.field, held.array, held.row);
     }
     match field.data_type() {
         DataType::Null if array.is_null(row) || logical == &LogicalType::Null => return Ok((false, field.is_nullable())),

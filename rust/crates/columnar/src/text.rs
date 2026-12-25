@@ -20,7 +20,7 @@ pub fn text_cell<'a>(logical: &LogicalType, field: &Field, array: &'a dyn Array,
         ty => ty,
     };
     if let Some(held) = crate::parts::held(field, array, row).map_err(|_| invalid("Text cell has no union leg or run"))? {
-        return text_cell(&held_type(logical, &held)?, held.field, held.array, held.row);
+        return text_cell(held_type(logical, &held)?.as_ref(), held.field, held.array, held.row);
     }
     if array.is_null(row) { return Ok(TextCell::Missing); }
     match logical {

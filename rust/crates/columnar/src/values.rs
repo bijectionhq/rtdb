@@ -268,7 +268,7 @@ fn read_selected<'a, T>(
     if field.data_type() != array.data_type() { return Err(layout_error()); }
     if matches!(logical, LogicalType::Nothing) { return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read")); }
     if let Some(held) = crate::parts::held(field, array, row)? {
-        return read_selected(&held_type(logical, &held)?, held.field, held.array, held.row, read_leaf);
+        return read_selected(held_type(logical, &held)?.as_ref(), held.field, held.array, held.row, read_leaf);
     }
     if let LogicalType::Maybe(inner) = logical
         && array.is_valid(row)
