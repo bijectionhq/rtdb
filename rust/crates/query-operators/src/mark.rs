@@ -22,7 +22,7 @@ use crate::join_sides::BuildKeys;
 use crate::join_storage::HashIndex;
 use crate::mark_pairs::{Place, leaves_out};
 use crate::{
-    batch_join::{JoinWork, ProbeInput},
+    batch_join::{JoinWork, KeptRows, ProbeInput},
     expression_execution::ExpressionExecution,
     expressions::BatchRow,
     invalid,
@@ -461,6 +461,25 @@ async fn compare_row(
     Ok(())
 }
 
+/// Whether the row has each key. An equality with NULL is true for no pair, so a row without one is in no pair that counts.
+fn has_keys(batch: &ColumnBatch, row: usize, keys: &[usize], context: &dyn JoinWork) -> Result<bool> {
+    for &key in keys {
+        if BatchMembership::is_null(crate::column_at(batch, key)?, row, context)? { return Ok(false); }
+    }
+    Ok(true)
+}
+
+fn rows_with_keys(batch: ColumnBatch, keys: &[usize], context: &dyn JoinWork) -> Result<Option<ColumnBatch>> {
+    let mut kept = KeptRows::new();
+    for row in 0..batch.len {
+        context.check_cancelled_at(row)?;
+        if has_keys(&batch, row, keys, context)? { kept.keep(row, context)?; }
+    }
+    let width = batch.columns.len();
+    if kept.is_whole(&batch, width) { return Ok(Some(batch)); }
+    kept.gather(&batch, width, context)
+}
+
 /// Whether the rows read before decide the mark, so that no other one is compared.
 fn settled(mark: &Result<Option<bool>>) -> bool {
     matches!(mark, Ok(truth) if truth::absorbs(false, *truth))
@@ -550,10 +569,20 @@ struct MarkParts {
     build: Partitions,
     probe: Partitions,
     walk: Walk,
-    candidates: Option<CandidatePages>,
+    held: Option<HeldFrames>,
     /// The next frame of the probe part that is read.
     frame: usize,
 }
+
+/// Some frames of a build part: at least one, and no more than the row limit and an eighth of the memory limit let in. A part
+/// with more, such as that of one frequent key, is read in turns for each page of the probe side.
+struct HeldFrames {
+    candidates: CandidatePages,
+    frames: std::ops::Range<usize>,
+}
+
+/// What each row of a page has met so far.
+type Marks = PaidVec<Result<Option<bool>>>;
 
 impl Drop for SharedBatchMark {
     fn drop(&mut self) {
@@ -635,7 +664,7 @@ impl SharedBatchMark {
         let mut spill = None::<BlockWriter>;
         while let Some(batch) = input.next().await? {
             batch.validate_readable(context)?;
-            if batch.len == 0 { continue; }
+            let Some(batch) = rows_with_keys(batch, layout.left.key_positions(), context)? else { continue };
             rows = rows.checked_add(i64::try_from(batch.len).map_err(|_| mark_size())?).ok_or_else(mark_size)?;
             if spill.is_none() && rows > context.join_build_rows() {
                 let mut writer = BlockWriter::new(&layout.left.schema, context).await?;
@@ -685,7 +714,7 @@ impl SharedBatchMark {
         }
         let probe = writer.finish(context).await?
             .shuffle_keys(build.count(), context, layout.right.key_positions(), self.shapes.1, KeyHash::join(context.timezone()), None).await?;
-        Ok(MarkParts { walk: Walk::new(build.nesting(&probe)?), build, probe, candidates: None, frame: 0 })
+        Ok(MarkParts { walk: Walk::new(build.nesting(&probe)?), build, probe, held: None, frame: 0 })
     }
 
     async fn next_of_parts(&mut self, parts: &mut MarkParts) -> Result<Option<ColumnBatch>> {
@@ -695,7 +724,7 @@ impl SharedBatchMark {
             let partition = match parts.walk.step() {
                 Step::Done => return Ok(None),
                 Step::Close => {
-                    parts.candidates = None;
+                    parts.held = None;
                     parts.walk.advance();
                     continue;
                 }
@@ -706,61 +735,90 @@ impl SharedBatchMark {
                 parts.walk.advance();
                 continue;
             }
-            let candidates = match parts.candidates.take() {
-                Some(candidates) => candidates,
-                None => {
-                    let frames = parts.build.frames(part)?;
-                    let mut pages = PaidVec::with_capacity(self.work.memory(), frames)?;
-                    for frame in 0..frames {
-                        self.work.check_cancelled()?;
-                        pages.push(parts.build.read(part, frame).await?)?;
-                        if let Some(frames) = &mut self.candidate_replay_frames { *frames = frames.saturating_add(1); }
-                    }
-                    let places = self.places(&pages, self.shapes.0)?;
-                    CandidatePages::Memory { pages, places: Some(places) }
-                }
-            };
             let batch = parts.probe.read(partition, parts.frame).await?;
             parts.frame += 1;
-            let output = self.apply(batch, &candidates).await?;
-            parts.candidates = Some(candidates);
-            return Ok(Some(output));
+            let mut marks = self.no_marks(&batch)?;
+            let frames = parts.build.frames(part)?;
+            let mut next = 0;
+            loop {
+                // The frames of another turn go before those of this one are read.
+                if parts.held.as_ref().is_some_and(|held| held.frames.start != next) { parts.held = None; }
+                let held = match parts.held.take() {
+                    Some(held) => held,
+                    None => self.held_frames(&mut parts.build, part, next).await?,
+                };
+                self.compare(&batch, &held.candidates, &mut marks).await?;
+                next = held.frames.end;
+                parts.held = Some(held);
+                if next >= frames || marks.iter().all(settled) { break; }
+            }
+            return self.marked(batch, marks).map(Some);
         }
     }
 
-    async fn apply(&mut self, mut batch: ColumnBatch, candidates: &CandidatePages) -> Result<ColumnBatch> {
+    async fn held_frames(&mut self, build: &mut Partitions, part: usize, start: usize) -> Result<HeldFrames> {
+        let frames = build.frames(part)?;
+        let mut pages = PaidVec::new(self.work.memory());
+        let share = self.work.memory().limit_bytes() / 8;
+        let (mut rows, mut bytes) = (0i64, 0usize);
+        let mut end = start;
+        while end < frames && (end == start || rows < self.work.join_build_rows() && bytes < share) {
+            self.work.check_cancelled()?;
+            let page = build.read(part, end).await?;
+            rows = rows.checked_add(i64::try_from(page.len).map_err(|_| mark_size())?).ok_or_else(mark_size)?;
+            bytes = bytes.saturating_add(page.working_set_bytes(self.work.memory())?);
+            pages.push(page)?;
+            end += 1;
+            if let Some(frames) = &mut self.candidate_replay_frames { *frames = frames.saturating_add(1); }
+        }
+        let places = self.places(&pages, self.shapes.0)?;
+        Ok(HeldFrames { candidates: CandidatePages::Memory { pages, places: Some(places) }, frames: start..end })
+    }
+
+    fn no_marks(&self, batch: &ColumnBatch) -> Result<Marks> {
+        let mut marks = PaidVec::with_capacity(self.work.memory(), batch.len)?;
+        for _ in 0..batch.len { marks.push(Ok(Some(false)))?; }
+        Ok(marks)
+    }
+
+    async fn apply(&mut self, batch: ColumnBatch, candidates: &CandidatePages) -> Result<ColumnBatch> {
+        let mut marks = self.no_marks(&batch)?;
+        self.compare(&batch, candidates, &mut marks).await?;
+        self.marked(batch, marks)
+    }
+
+    /// Adds the comparisons of each row of `batch` with `candidates` to its mark.
+    async fn compare(&mut self, batch: &ColumnBatch, candidates: &CandidatePages, marks: &mut Marks) -> Result<()> {
         let context = self.work.as_ref();
         batch.validate_readable(context)?;
-        let memory = context.memory();
-        let reservation = memory.reserve(batch.len.checked_mul(2).and_then(|bytes| bytes.checked_add(256)).ok_or_else(mark_size)?)?;
         let keys = mark_keys(&self.schema, &self.comparison, batch.columns.len());
         let metadata = self.execution.scope()?;
         let invocation = self.execution.prepare_expression(&self.comparison, &self.schema, &metadata)?;
-        let mut marks = arrow_array::builder::BooleanBuilder::with_capacity(batch.len);
         let mut spill = match candidates {
             CandidatePages::Spill { file, .. } => Some(context.spill_reader(file).await?),
             _ => None,
         };
         let mut first_page = None;
-        for row in 0..batch.len {
+        for (row, mark) in marks.iter_mut().enumerate() {
             context.check_cancelled_at(row)?;
-            let probe = BatchRow { batch: &batch, row, admit_dates: true };
-            let mut mark = Ok(Some(false));
+            if settled(mark) { continue; }
+            let probe = BatchRow { batch, row, admit_dates: true };
             match candidates {
                 CandidatePages::Memory { pages, places: Some(places) } => {
                     let layout = self.keys.as_ref().ok_or_else(|| crate::broken("A mark without keys has no key layout"))?;
-                    let hash = hash_join_row(&batch, row, layout.right.key_positions(), self.shapes.1, KeyHash::join(context.timezone()), context)?;
+                    if !has_keys(batch, row, layout.right.key_positions(), context)? { continue; }
+                    let hash = hash_join_row(batch, row, layout.right.key_positions(), self.shapes.1, KeyHash::join(context.timezone()), context)?;
                     for (asked, candidate) in places.index.candidates(hash).enumerate() {
                         context.check_cancelled_at(asked)?;
                         let (page, offset) = crate::run_starts::place(&places.starts, candidate);
                         let page = pages.get(page).ok_or_else(|| crate::broken("A candidate of a mark has no page"))?;
-                        compare_row(&probe, page, offset, &invocation, &mut mark, keys, &self.execution).await?;
-                        if settled(&mark) { break; }
+                        compare_row(&probe, page, offset, &invocation, mark, keys, &self.execution).await?;
+                        if settled(mark) { break; }
                     }
                 }
                 CandidatePages::Memory { pages, places: None } => for page in pages {
-                    compare_page(&probe, &page, &invocation, &mut mark, keys, &self.execution).await?;
-                    if settled(&mark) { break; }
+                    compare_page(&probe, page, &invocation, mark, keys, &self.execution).await?;
+                    if settled(mark) { break; }
                 },
                 CandidatePages::Spill { width, multiple_pages, .. } => {
                     let reader = spill.as_mut().ok_or_else(|| crate::broken("Spilled candidates have no reader"))?;
@@ -770,13 +828,13 @@ impl SharedBatchMark {
                         first_page = read_mark_candidate(reader, *width, replay_frames).await?;
                     }
                     if let Some(page) = &first_page {
-                        compare_page(&probe, &page, &invocation, &mut mark, keys, &self.execution).await?;
-                        if !settled(&mark) {
+                        compare_page(&probe, page, &invocation, mark, keys, &self.execution).await?;
+                        if !settled(mark) {
                             if *multiple_pages {
                                 drop(first_page.take());
                                 while let Some(page) = read_mark_candidate(reader, *width, replay_frames).await? {
-                                    compare_page(&probe, &page, &invocation, &mut mark, keys, &self.execution).await?;
-                                    if settled(&mark) { break; }
+                                    compare_page(&probe, &page, &invocation, mark, keys, &self.execution).await?;
+                                    if settled(mark) { break; }
                                 }
                             } else if self.execution.context.cancellation().is_cancelled()
                                 || self.execution.context.owner_cancellation().is_cancelled()
@@ -787,9 +845,16 @@ impl SharedBatchMark {
                     }
                 }
             }
-            marks.append_option(mark?);
         }
-        drop(first_page);
+        Ok(())
+    }
+
+    /// The rows of `batch` beside their marks, without their keys. The first mark that is a failure is the failure of the query.
+    fn marked(&self, mut batch: ColumnBatch, found: Marks) -> Result<ColumnBatch> {
+        let memory = self.work.memory();
+        let reservation = memory.reserve(batch.len.checked_mul(2).and_then(|bytes| bytes.checked_add(256)).ok_or_else(mark_size)?)?;
+        let mut marks = arrow_array::builder::BooleanBuilder::with_capacity(batch.len);
+        for mark in found { marks.append_option(mark?); }
         if let Some(layout) = &self.keys && layout.right.original.len() < batch.columns.len() {
             let columns: Vec<usize> = (0..layout.right.original.len()).collect();
             batch = project_columns(&batch, &columns, SelectionCustody::Copy, memory)?;

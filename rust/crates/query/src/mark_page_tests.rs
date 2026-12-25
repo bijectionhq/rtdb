@@ -14,9 +14,12 @@ fn execution(batch_rows: usize) -> Execution {
     execution_threshold(batch_rows,100_000)
 }
 fn execution_threshold(batch_rows: usize,join_build_rows: i64) -> Execution {
+    execution_budget(batch_rows,join_build_rows,1 << 26)
+}
+fn execution_budget(batch_rows: usize,join_build_rows: i64,memory: usize) -> Execution {
     let database = DatabaseSnapshot::without_partitions(Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), crate::open_source);
     let catalog = CatalogSnapshot::new("xtdb",BTreeMap::from([("xtdb".into(),database)])).unwrap();
-    let context = QueryContext::new(catalog,MemoryBudget::new(1 << 26),Timestamp(0),"UTC", rtdb_value::labels::ReaderScope::Unrestricted,QueryOptions { batch_rows,join_build_rows,..Default::default() },&CancellationToken::new()).unwrap();
+    let context = QueryContext::new(catalog,MemoryBudget::new(memory),Timestamp(0),"UTC", rtdb_value::labels::ReaderScope::Unrestricted,QueryOptions { batch_rows,join_build_rows,..Default::default() },&CancellationToken::new()).unwrap();
     Execution { parameters: Arc::new(BoundParameters::infer(vec![],&context.memory).unwrap()),outer: OuterRows::empty(&context.memory).unwrap(),context,bindings: None,analysis: None }
 }
 fn field(id: u32,data_type: LogicalType) -> Field { Field { id: ColumnId(id),name: format!("c{id}"),qualifier: None,qualified_only: false,unnamed: false,data_type } }
@@ -290,6 +293,49 @@ async fn a_hashed_mark_is_the_mark_of_every_pair_in_memory_and_on_disk() {
             assert_eq!(answers[0], answers[1]);
         }
     }
+}
+
+/// All candidates with a key share it, so one part holds them, and it is larger than the memory of the query. It is read in
+/// turns, and a match in the last turn counts. The candidates without a key are not kept.
+#[tokio::test]
+async fn a_spilled_mark_reads_the_part_of_one_frequent_key_in_turns() {
+    const ROWS: i64 = 512;
+    let int = LogicalType::Scalar(ScalarType::I64).maybe();
+    let table = |fields: [Field; 2], rows: Vec<(Value, i64)>| Arc::new(Relation::new(Schema::new(fields.to_vec()).unwrap(), RelationNode::Values {
+        rows: rows.into_iter().map(|(key, value)| vec![Expr::Literal(key), literal(value)]).collect(),
+    }).unwrap());
+    // 64 copies of each value of the column `id` beside the key and the value, 64 times over.
+    let widened = |input: Arc<Relation>, id: u32, into: u32| {
+        let wide = Expr::List(vec![input.schema().get(ColumnId(id)).unwrap().expression(); 64]);
+        let kept = [3, 4].map(|id| input.schema().get(ColumnId(id)).unwrap().clone());
+        let expressions = kept.into_iter().map(|field| rtdb_plan::NamedExpr { expr: field.expression(), field })
+            .chain([rtdb_plan::NamedExpr { field: field(into, wide.data_type()), expr: wide }]).collect();
+        Arc::new(input.project(expressions).unwrap())
+    };
+    let [key, value, other_key, other] = [0, 1, 3, 4].map(|id| field(id, int.clone()));
+    let asked = [(Value::I64(7), 0, true), (Value::I64(7), ROWS - 1, true), (Value::I64(7), ROWS, false), (Value::I64(8), 0, false), (Value::Null, 0, false)];
+    let input = table([key.clone(), value.clone()], asked.iter().map(|(key, value, _)| (key.clone(), *value)).collect());
+    let candidates = (0..ROWS).flat_map(|value| [(Value::I64(7), value), (Value::Null, value)]).collect();
+    let dependent = widened(widened(table([other_key.clone(), other.clone()], candidates), 4, 6), 6, 7);
+    let output = field(5, LogicalType::Scalar(ScalarType::Bool).maybe());
+    let schema = input.schema().concat(&Schema::new(vec![output.clone()]).unwrap()).unwrap();
+    let relation = Arc::new(Relation::new(schema, RelationNode::Mark { input, dependent, arguments: vec![],
+        condition: Some(Expr::binary(BinaryOp::Eq, key.expression(), other_key.expression())),
+        comparison: Expr::binary(BinaryOp::Eq, value.expression(), other.expression()), output }).unwrap());
+    let execution = execution_budget(1, 3, 1 << 23);
+    assert!(ROWS as usize * 64 * 64 * size_of::<i64>() > execution.context.memory.limit_bytes());
+    let mut cursor = open(relation, &execution).await;
+    let mut marks = Vec::new();
+    while let Some(page) = cursor.next_batch().await.unwrap() {
+        assert!(execution.context.spill_bytes() > 0);
+        marks.extend(page_rows(page).into_iter().map(|row| format!("{row:?}")));
+    }
+    marks.sort();
+    let mut expected = asked.map(|(key, value, mark)| format!("{:?}", vec![key, Value::I64(value), Value::Bool(mark)]));
+    expected.sort();
+    assert_eq!(marks, expected);
+    drop(cursor);
+    crate::test_support::assert_spill_released(|| execution.context.spill_bytes()).await;
 }
 
 #[tokio::test]

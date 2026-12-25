@@ -508,6 +508,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_volatile_condition_counts_as_steady": {
+      "defect": "A join whose condition draws a random number meets fewer rows after a rule, and draws other numbers for them.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "        Some(on) => P::is_steady(on),\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "is_steady",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copied_condition_is_empty": {
+      "defect": "The copy of a condition accepts every pair of rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "find": "        Some(on) => Some(P::same_test(on)),\n",
+          "replace": "        Some(_) => None,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rule_shapes.rs",
+          "function": "same_condition",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

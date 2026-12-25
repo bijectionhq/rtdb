@@ -1248,16 +1248,16 @@ impl Spec {
 }
 
 /// The rows of a probe batch that a semi or anti join keeps, as one span while they are adjacent.
-struct KeptRows {
+pub(crate) struct KeptRows {
     span: Range<usize>,
     /// Every kept row, once two of them are not adjacent.
     picks: JoinPositions<(usize, usize)>,
 }
 
 impl KeptRows {
-    fn new() -> Self { Self { span: 0..0, picks: JoinPositions::new() } }
+    pub(crate) fn new() -> Self { Self { span: 0..0, picks: JoinPositions::new() } }
 
-    fn keep(&mut self, row: usize, work: &dyn BatchWork) -> Result<()> {
+    pub(crate) fn keep(&mut self, row: usize, work: &dyn BatchWork) -> Result<()> {
         if self.span.is_empty() {
             self.span = row..row + 1;
             return Ok(());
@@ -1281,12 +1281,12 @@ impl KeptRows {
     }
 
     /// Every row is kept and `width` columns are all that the probe batch has.
-    fn is_whole(&self, probe: &ColumnBatch, width: usize) -> bool {
+    pub(crate) fn is_whole(&self, probe: &ColumnBatch, width: usize) -> bool {
         !self.span.is_empty() && self.span == (0..probe.len) && width == probe.columns.len()
     }
 
     /// The first `width` columns of the kept rows, or `None` when there is no row.
-    fn gather(mut self, probe: &ColumnBatch, width: usize, work: &dyn BatchWork) -> Result<Option<ColumnBatch>> {
+    pub(crate) fn gather(mut self, probe: &ColumnBatch, width: usize, work: &dyn BatchWork) -> Result<Option<ColumnBatch>> {
         if self.span.is_empty() { return Ok(None); }
         let memory = work.memory();
         let _columns = memory.reserve(width.checked_mul(std::mem::size_of::<usize>()).ok_or_else(size_error)?)?;

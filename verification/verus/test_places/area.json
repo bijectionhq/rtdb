@@ -98,6 +98,23 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "the_tests_that_stay_are_lost": {
+      "defect": "A test that no input can answer is asked nowhere, and the query gives rows that it leaves out.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/test_places.rs",
+          "find": "Ok(Placed { left, right, above: tests.above })",
+          "replace": "Ok(Placed { left, right, above: Vec::new() })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/test_places.rs",
+          "function": "placed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
