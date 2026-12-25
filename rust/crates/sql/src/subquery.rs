@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_plan::{
     AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Expr, Field, Identifier, JoinKind, NamedExpr, Relation,
-    RelationNode, Schema, SetOperator, UnaryOp,
+    RelationNode, Schema, UnaryOp,
 };
 use rtdb_sql_syntax::ast;
 use rtdb_value::{
@@ -79,7 +79,9 @@ impl ExpressionInput<'_> {
         }
     }
 
-    pub(crate) fn attach(&mut self, attachment: ExpressionAttachment) -> Result<()> {
+    pub(crate) fn attach(&mut self, attachment: ExpressionAttachment, ids: &mut PlanIds) -> Result<()> {
+        ids.levels(1)?;
+        ids.columns(self.relational_schema()?.len() + 1)?;
         match self {
             Self::Scalar(_) => Err(error("Subqueries are not allowed in this context")),
             Self::Relational(input) | Self::Grouped { input, .. } => {
@@ -221,7 +223,7 @@ impl ExpressionBinder<'_, '_> {
                 document.maybe()
             })?;
             let expression = output.expression();
-            input.attach(ExpressionAttachment::Apply { dependent, arguments, kind, output })?;
+            input.attach(ExpressionAttachment::Apply { dependent, arguments, kind, output }, &mut self.state.ids)?;
             return Ok(expression);
         }
         let [field] = dependent.schema().fields() else {
@@ -264,13 +266,13 @@ impl ExpressionBinder<'_, '_> {
         };
         let output = self.hidden_field(data_type)?;
         let expression = output.expression();
-        input.attach(ExpressionAttachment::Apply { dependent, arguments, kind, output })?;
+        input.attach(ExpressionAttachment::Apply { dependent, arguments, kind, output }, &mut self.state.ids)?;
         Ok(expression)
     }
 
     fn materialize(&mut self, expression: Expr, input: &mut ExpressionInput<'_>) -> Result<Field> {
         let field = self.hidden_field(expression.data_type())?;
-        input.attach(ExpressionAttachment::Materialize(NamedExpr { field: field.clone(), expr: expression }))?;
+        input.attach(ExpressionAttachment::Materialize(NamedExpr { field: field.clone(), expr: expression }), &mut self.state.ids)?;
         Ok(field)
     }
 
@@ -324,8 +326,10 @@ impl ExpressionBinder<'_, '_> {
                 let value = constructor.unwrap_or(value);
                 let mut row = Arc::clone(&unit);
                 let mut source = ExpressionInput::Relational(&mut row);
-                let expr = self.projected_expr(value, &mut source, &Replacements::new())?;
-                Ok((row, expr))
+                let enclosing = self.state.ids.open_tree();
+                let expr = self.projected_expr(value, &mut source, &Replacements::new());
+                self.state.ids.close_tree(enclosing);
+                Ok((row, expr?))
             })
             .collect::<Result<Vec<_>>>();
         let arguments = self.state.columns.take_captures("IN correlation scope is unavailable")?;
@@ -356,20 +360,15 @@ impl ExpressionBinder<'_, '_> {
             Arc::new(Relation::new(schema, RelationNode::Values { rows })?)
         } else {
             // Construct each candidate in input order, including its owned effects.
-            let mut rows = rows.into_iter();
             let project = |(input, expr): (Arc<Relation>, Expr)| {
                 input.project(vec![NamedExpr { field: candidate.clone(), expr }]).map(Arc::new)
             };
-            let first = project(rows.next().ok_or_else(|| error("IN requires at least one candidate"))?)?;
-            rows.try_fold(first, |left, row| {
-                let right = project(row)?;
-                Relation::new(schema.clone(), RelationNode::Set { left, right, operator: SetOperator::Union, all: true })
-                    .map(Arc::new)
-            })?
+            let rows = rows.into_iter().map(project).collect::<Result<Vec<_>>>()?;
+            rtdb_xtql::union_all(&schema, rows)?.ok_or_else(|| error("IN requires at least one candidate"))?
         };
         let output = self.hidden_field(LogicalType::Scalar(ScalarType::Bool).maybe())?;
         let expression = output.expression();
-        input.attach(ExpressionAttachment::Mark { dependent, arguments, comparison, output })?;
+        input.attach(ExpressionAttachment::Mark { dependent, arguments, comparison, output }, &mut self.state.ids)?;
         Ok(expression)
     }
 
@@ -476,7 +475,7 @@ impl ExpressionBinder<'_, '_> {
         let comparison = crate::expression::compared(op, needle, candidate.expression())?;
         let output = self.hidden_field(LogicalType::Scalar(ScalarType::Bool).maybe())?;
         let result = output.expression();
-        input.attach(ExpressionAttachment::Mark { dependent, arguments, comparison, output })?;
+        input.attach(ExpressionAttachment::Mark { dependent, arguments, comparison, output }, &mut self.state.ids)?;
         Ok(if negate { Expr::unary(UnaryOp::Not, result) } else { result })
     }
 }

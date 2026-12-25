@@ -1,0 +1,193 @@
+{
+  "summary": "How tall and how large a tree may grow that is built from the text of a client. A chain that is read in a loop leaves a tree as tall as the chain is long, and dropping a tree calls itself once a level, so a level too many is refused before it is built. The height that is counted is the height of the tree: a build is admitted exactly where the tree has no more than the most levels, and trees side by side are as tall as the taller one. The columns of all relations of a statement are counted with every reading of a named query written out, and a count that is refused changes nothing. That each builder asks before each level is read and not proved.",
+  "caller_sources": [
+    "rust/crates/sql-syntax/src/budget.rs",
+    "rust/crates/sql/src/plan_ids.rs",
+    "rust/crates/xtql/src/bind.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::tree_size::TreeHeight::new": "rust/crates/budget/src/tree_size.rs",
+    "proof::tree_size::TreeHeight::grow": "rust/crates/budget/src/tree_size.rs",
+    "proof::tree_size::TreeHeight::open": "rust/crates/budget/src/tree_size.rs",
+    "proof::tree_size::TreeHeight::close": "rust/crates/budget/src/tree_size.rs",
+    "proof::tree_size::TreeSize::new": "rust/crates/budget/src/tree_size.rs",
+    "proof::tree_size::TreeSize::columns_so_far": "rust/crates/budget/src/tree_size.rs",
+    "proof::tree_size::TreeSize::add": "rust/crates/budget/src/tree_size.rs",
+    "proof::laws::build": "verification/verus/tree_size/laws.rs"
+  },
+  "controls": {
+    "one_level_too_many": {
+      "defect": "A tree gets one level more than the most.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "find": "if self.levels >= MOST_LEVELS { return false; }",
+          "replace": "if self.levels > MOST_LEVELS { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "function": "grow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_level_is_not_counted": {
+      "defect": "A level is admitted and not counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "find": "        self.levels += 1;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "function": "grow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_side_tree_stands_on_the_chain": {
+      "defect": "A tree beside the chain starts at the height of the chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "find": "        self.levels = 0;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "function": "open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_chain_is_forgotten": {
+      "defect": "After a tree beside it, the height of the chain is forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "find": "if self.levels < enclosing { self.levels = enclosing; }",
+          "replace": "{ let _ = enclosing; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "function": "close",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_tree_has_a_level": {
+      "defect": "A tree starts with a level.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "find": "Self { levels: 0 }",
+          "replace": "Self { levels: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_columns_so_far_are_none": {
+      "defect": "The count of columns is read as nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "find": "pub fn columns_so_far(&self) -> usize { self.columns }",
+          "replace": "pub fn columns_so_far(&self) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "function": "columns_so_far",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_column_too_few": {
+      "defect": "A statement that has exactly the most columns is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "find": "if columns > MOST_COLUMNS - self.columns { return false; }",
+          "replace": "if columns >= MOST_COLUMNS - self.columns { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refused_columns_are_counted": {
+      "defect": "Columns that are refused are counted all the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "find": "if columns > MOST_COLUMNS - self.columns { return false; }",
+          "replace": "if columns > MOST_COLUMNS - self.columns { self.columns = MOST_COLUMNS; return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "columns_start_at_one": {
+      "defect": "A statement starts with a column.",
+      "mutate": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "find": "Self { columns: 0 }",
+          "replace": "Self { columns: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/budget/src/tree_size.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_side_tree_is_not_closed": {
+      "defect": "The builder forgets to end the tree beside the chain.",
+      "mutate": [
+        {
+          "file": "verification/verus/tree_size/laws.rs",
+          "find": "            counted.close(enclosing);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/tree_size/laws.rs",
+          "function": "build",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

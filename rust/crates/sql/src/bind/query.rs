@@ -11,6 +11,7 @@ use rtdb_value::{
 
 use crate::column_bindings::HiddenColumn;
 use crate::expression::{BindQuery, ExpressionBinder, ExpressionState, ReplacementKey, Replacements, aggregate_type, expr_key};
+use crate::plan_ids::TreeMeasure;
 use crate::planning_diagnostic::PlanningDiagnostic;
 use crate::subquery::{DeferredExpressionInput, ExpressionAttachment, ExpressionInput, ExpressionScope};
 
@@ -72,7 +73,8 @@ pub(crate) fn ranks_stored_rows(name: &ast::ObjectName) -> bool {
 
 #[derive(Clone)]
 enum Cte {
-    Inline(Arc<Relation>),
+    /// Every reader gets the definition itself, and what it holds.
+    Inline(Arc<Relation>, TreeMeasure),
     Materialized(Arc<MaterializedBinding>),
 }
 
@@ -304,7 +306,19 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         Ok(Arc::new(Relation::new(Schema::new(fields)?, RelationNode::Values { rows })?))
     }
 
-    pub(super) fn query(&mut self, query: &ast::Query) -> Result<Arc<Relation>> {
+    pub(super) fn query(&mut self, query: &ast::Query) -> Result<Arc<Relation>> { Ok(self.measured_query(query)?.0) }
+
+    /// The relation of `query`, and what it holds. It stands beside the relation being bound.
+    fn measured_query(&mut self, query: &ast::Query) -> Result<(Arc<Relation>, TreeMeasure)> {
+        let before = self.expressions.ids.columns_so_far();
+        let enclosing = self.expressions.ids.open_tree();
+        let bound = self.query_tree(query);
+        let levels = self.expressions.ids.open_tree();
+        self.expressions.ids.close_tree(levels.max(enclosing));
+        Ok((bound?, TreeMeasure { levels, columns: self.expressions.ids.columns_so_far() - before }))
+    }
+
+    fn query_tree(&mut self, query: &ast::Query) -> Result<Arc<Relation>> {
         let old_ctes = self.queries.ctes.clone();
         let mut bindings = Vec::new();
         if let Some(with) = &query.with {
@@ -318,7 +332,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                 if cte.materialized == Some(false) {
                     return Err(grammar_rejected("AS NOT MATERIALIZED"));
                 }
-                let input = self.query(&cte.query)?;
+                let (input, measure) = self.measured_query(&cte.query)?;
                 let name = identifier(&cte.alias).normalized();
                 let symbol = self.expressions.ids.symbol(&name)?;
                 // A definition that draws a value draws it once, however often it is read.
@@ -328,7 +342,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                     bindings.push((asked, Arc::clone(&binding)));
                     Cte::Materialized(binding)
                 } else {
-                    Cte::Inline(input)
+                    Cte::Inline(input, measure)
                 };
                 self.queries.ctes.insert(name, cte);
             }
@@ -340,6 +354,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             ast::QueryBody::FromPipeline(pipeline) => self.from_pipeline(pipeline, order_by_opt)?,
             body => self.set_expr(body)?,
         };
+        // The order and the limits, and a level for each definition that is read once.
+        self.expressions.ids.levels(2 + bindings.len())?;
         if let Some(expressions) = order_by_opt.filter(|_| !integrated_order) {
             let fields = input.schema().fields().to_vec();
             let order = expressions
@@ -403,12 +419,14 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         let mut bound = Vec::new();
         for row in rows {
             let mut input = Arc::new(Relation::unit());
+            let enclosing = self.expressions.ids.open_tree();
             let expressions = row
                 .exprs()
                 .iter()
                 .map(|expr| self.expression_binder().relational_expr(expr, &mut input, &BTreeMap::new()))
-                .collect::<Result<Vec<_>>>()?;
-            bound.push((input, expressions));
+                .collect::<Result<Vec<_>>>();
+            self.expressions.ids.close_tree(enclosing);
+            bound.push((input, expressions?));
         }
         let width = bound.first().map_or(0, |(_, row)| row.len());
         if let Some((_, row)) = bound.iter().find(|(_, row)| row.len() != width) {
@@ -433,9 +451,10 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             let rows = bound.into_iter().map(|(_, row)| row).collect();
             return rename_source(Arc::new(Relation::new(schema, RelationNode::Values { rows })?), prefix);
         }
-        let mut result = None;
+        let mut projected = Vec::with_capacity(bound.len());
         for (input, row) in bound {
-            let projected = Arc::new(
+            self.expressions.ids.columns(width)?;
+            projected.push(Arc::new(
                 input.project(
                     fields
                         .iter()
@@ -444,15 +463,10 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                         .map(|(field, expr)| NamedExpr { field, expr })
                         .collect(),
                 )?,
-            );
-            result = Some(match result {
-                None => projected,
-                Some(left) => Arc::new(Relation::new(
-                    schema.clone(),
-                    RelationNode::Set { left, right: projected, operator: SetOperator::Union, all: true },
-                )?),
-            });
+            ));
         }
+        self.expressions.ids.levels(2 + projected.len().checked_ilog2().unwrap_or(0) as usize)?;
+        let result = rtdb_xtql::union_all(&schema, projected)?;
         rename_source(result.unwrap_or_else(|| Arc::new(Relation::empty(schema))), prefix)
     }
 
@@ -470,8 +484,14 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             ast::QueryBody::Records(records) => self.records_query(records),
             ast::QueryBody::Xtql(xtql) => self.inline_xtql(xtql),
             ast::QueryBody::SetOperation { left, op, all, right, .. } => {
-                let left = self.set_expr(left)?;
-                let right = self.set_expr(right)?;
+                // A chain of set operations nests to the left.
+                let left = stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || self.set_expr(left))?;
+                let enclosing = self.expressions.ids.open_tree();
+                let right = self.set_expr(right);
+                self.expressions.ids.close_tree(enclosing);
+                let right = right?;
+                self.expressions.ids.levels(1)?;
+                self.expressions.ids.columns(left.schema().len())?;
                 if left.schema().len() != right.schema().len() {
                     return Err(error("Set inputs have different column counts"));
                 }
@@ -574,6 +594,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             } else {
                 self.from_scope(input.schema().clone(), |context, start| context.joined_table(table, start))?
             };
+            self.expressions.ids.levels(1)?;
+            self.expressions.ids.columns(input.schema().len() + right.schema().len())?;
             input = if arguments.is_empty()
                 && input.schema().is_empty()
                 && matches!(input.node(), RelationNode::Values { rows } if rows == &vec![vec![]])
@@ -587,6 +609,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
     }
 
     fn bind_filter(&mut self, mut input: Arc<Relation>, predicate: &ast::Expr) -> Result<Arc<Relation>> {
+        self.expressions.ids.levels(1)?;
         let predicate = self.expression_binder().relational_expr(predicate, &mut input, &BTreeMap::new())?;
         Ok(Arc::new(input.filter(predicate)?))
     }
@@ -626,6 +649,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         select: SelectProjection<'_>,
         order_by: Option<&[ast::OrderByExpr]>,
     ) -> Result<Arc<Relation>> {
+        // The groups, the columns kept for the order, the order, the output and its distinct rows.
+        self.expressions.ids.levels(5)?;
         let projection = select.items;
         let groups = select.group_by;
         let empty_grouping_set = groups.iter().any(|group| matches!(&group.kind, ast::ExprKind::Tuple(elements) if elements.is_empty()));
@@ -810,9 +835,10 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         replacements: &mut Replacements,
     ) -> Result<(Vec<NamedExpr>, BTreeSet<String>)> {
         let projection = select.items;
+        self.expressions.ids.columns(input.relational_schema()?.len() + projection.len())?;
         if let Some(having) = select.having {
             let predicate = self.expression_binder().expr_bound(having, input, replacements)?;
-            input.attach(ExpressionAttachment::Filter(predicate))?;
+            input.attach(ExpressionAttachment::Filter(predicate), &mut self.expressions.ids)?;
         }
         let definitions = crate::window::NamedWindows::resolve(select.named_windows)?;
         let mut bound: Vec<crate::window::BoundWindow> = Vec::new();
@@ -830,7 +856,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             }
         }
         for window in bound {
-            input.attach(ExpressionAttachment::Window(window))?;
+            input.attach(ExpressionAttachment::Window(window), &mut self.expressions.ids)?;
         }
         let mut projected = Vec::new();
         for (index, item) in projection
@@ -898,6 +924,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         modifiers: &ast::WildcardModifiers,
         explicit_names: &BTreeSet<String>,
     ) -> Result<Vec<NamedExpr>> {
+        self.expressions.ids.columns(schema.len())?;
         let qualifier_name = match qualifier {
             Some(q) => {
                 let parts = identifiers(q);
@@ -944,7 +971,15 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             .collect()
     }
 
+    /// The tables of one item of FROM. They stand beside the items before it.
     fn joined_table(&mut self, table: &ast::TableWithJoins, lateral_start: usize) -> Result<Arc<Relation>> {
+        let enclosing = self.expressions.ids.open_tree();
+        let joined = self.join_tree(table, lateral_start);
+        self.expressions.ids.close_tree(enclosing);
+        joined
+    }
+
+    fn join_tree(&mut self, table: &ast::TableWithJoins, lateral_start: usize) -> Result<Arc<Relation>> {
         let mut left = self.table_for(&table.relation, TablePurpose::Query, lateral_start)?;
         for joined in &table.joins {
             let kind = match joined.kind {
@@ -961,6 +996,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             if !arguments.is_empty() && matches!(kind, JoinKind::Right | JoinKind::Full) {
                 return Err(unsupported("Correlated LATERAL in RIGHT or FULL OUTER JOIN"));
             }
+            self.expressions.ids.levels(1)?;
+            self.expressions.ids.columns(left.schema().len() + right.schema().len())?;
             let schema = left.schema().concat(right.schema())?;
             let common = if joined.natural {
                 let names = |input: &Relation| {
@@ -1046,6 +1083,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                         NamedExpr { field: output, expr: field.expression() }
                     })
                     .collect::<Vec<_>>();
+                self.expressions.ids.levels(1)?;
                 // A full join has no such side: the name is the first of both values that is not null.
                 for (name, left_id, right_id) in merged {
                     let sides = [left_id, right_id]
@@ -1067,6 +1105,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                         return Err(unsupported("Subqueries in FULL OUTER JOIN conditions"));
                     }
                     crate::expression::reject_ambiguous_columns(predicate, &schema)?;
+                    self.expressions.ids.levels(1)?;
                     let original_order = schema.fields().iter().map(|field| field.id).collect::<Vec<_>>();
                     let (outer, mut dependent) = if kind == JoinKind::Right { (right, left) } else { (left, right) };
                     let fields = dependent.schema().fields().to_vec();
@@ -1205,7 +1244,15 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         Ok(Some(expanded))
     }
 
+    /// One table of FROM. It stands beside the tables before it.
     fn table_for(&mut self, table: &ast::TableFactor, purpose: TablePurpose, lateral_start: usize) -> Result<Arc<Relation>> {
+        let enclosing = self.expressions.ids.open_tree();
+        let bound = self.table_tree(table, purpose, lateral_start);
+        self.expressions.ids.close_tree(enclosing);
+        bound
+    }
+
+    fn table_tree(&mut self, table: &ast::TableFactor, purpose: TablePurpose, lateral_start: usize) -> Result<Arc<Relation>> {
         match table {
             ast::TableFactor::Table { name, temporal, alias, .. } => {
                 if purpose != TablePurpose::Query && alias.as_ref().is_some_and(|a| !a.columns.is_empty()) {
@@ -1223,7 +1270,12 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
                             self.expressions.report.push(diagnostic);
                         }
                         let input = match cte {
-                            Cte::Inline(input) => input,
+                            // The definition is written out here, with all that it reads itself.
+                            Cte::Inline(input, measure) => {
+                                self.expressions.ids.close_tree(measure.levels);
+                                self.expressions.ids.columns(measure.columns)?;
+                                input
+                            }
                             Cte::Materialized(binding) => {
                                 self.queries.referenced.insert(binding.name.clone());
                                 Arc::new(Relation::new(binding.relation.schema().clone(), RelationNode::Reference { binding })?)
@@ -1399,6 +1451,7 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
             }
             output.push(field);
         }
+        self.expressions.ids.columns(output.len())?;
         let scan = Scan {
             table: binding,
             columns,
@@ -1887,6 +1940,8 @@ impl<'bind, 'input> QueryBinder<'bind, 'input> {
         qualifier: Option<String>,
         columns: Option<Vec<String>>,
     ) -> Result<Arc<Relation>> {
+        self.expressions.ids.levels(1)?;
+        self.expressions.ids.columns(input.schema().len() + 1)?;
         let prefix = self.expressions.ids.symbol(qualifier.as_deref().unwrap_or("_table"))?;
         let input = match input.node() {
             RelationNode::Rename { input: previous, expressions, .. }

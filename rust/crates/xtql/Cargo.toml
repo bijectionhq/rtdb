@@ -13,6 +13,7 @@ rtdb-lang.workspace = true
 rtdb-plan.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+stacker.workspace = true
 uuid.workspace = true
 bigdecimal.workspace = true
 num-bigint.workspace = true

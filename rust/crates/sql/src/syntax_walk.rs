@@ -157,7 +157,8 @@ fn read_query_body<R: SyntaxReader>(reader: &mut R, body: &ast::QueryBody) -> Re
             Ok(())
         }
         ast::QueryBody::SetOperation { left, right, .. } => {
-            read_query_body(reader, left)?;
+            // A chain of set operations nests to the left.
+            stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || read_query_body(reader, left))?;
             read_query_body(reader, right)
         }
         ast::QueryBody::Parenthesized(query) => read_query(reader, query),

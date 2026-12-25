@@ -631,7 +631,7 @@ impl ExpressionBinder<'_, '_> {
                             EffectDemand::Projection => {
                                 let output = self.internal_field("_sleep".to_owned(), result_type)?;
                                 let value = output.expression();
-                                input.attach(ExpressionAttachment::Effect { dispatch, args, output })?;
+                                input.attach(ExpressionAttachment::Effect { dispatch, args, output }, &mut self.state.ids)?;
                                 value
                             }
                             EffectDemand::NullOnly | EffectDemand::Coalesce if result_type == LogicalType::Null => Expr::Literal(Value::Null),

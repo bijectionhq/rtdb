@@ -344,6 +344,36 @@ fn xtdb_api_test_explain_plan_2383_from_projects_columns_in_binding_order() {
     assert_eq!(names, ["last_name", "age", "_valid_from", "first_name"]);
 }
 
+/// Runs on the smallest stack a caller has: what overflows here aborts a server, whoever sent the query.
+#[test]
+fn no_query_text_makes_a_plan_that_overflows_the_stack() {
+    const LONG: usize = 20_000;
+    let compile = |source: &str| rtdb_xtql::compile_in(source, &FixtureCatalog, &CompileOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 30));
+    let hostile = [
+        format!("(rel [{{:x (+ 1{})}}] [x])", " 1".repeat(LONG)),
+        format!("(-> (rel [{{:x 1}}] [x]){})", " (limit 1)".repeat(LONG)),
+        format!("(-> (rel [{{:x 1}}] [x]) (where{}))", " (= x 1)".repeat(LONG)),
+        format!("(rel [{{:x [{}]}}] [x])", "(q (rel [{:y 1}] [y])) ".repeat(LONG)),
+        format!("(union-all{})", " (rel [{:x 1}] [x])".repeat(LONG)),
+        format!("(unify (rel [{{:x 1}}] [x]){})", " (where (= x 1))".repeat(LONG)),
+    ];
+    let wide = [
+        format!("(rel [{{:x (and{})}}] [x])", " true".repeat(LONG)),
+        format!("(rel [{}] [x])", "{:x 1} ".repeat(LONG)),
+        format!("(rel [{{:x (+ 1{})}}] [x])", " 1".repeat(1_000)),
+    ];
+    std::thread::scope(|threads| {
+        std::thread::Builder::new().stack_size(2 << 20).spawn_scoped(threads, || {
+            for source in &hostile {
+                assert_eq!(compile(source).unwrap_err().code.name, "rtdb.plan/query-too-large", "{}", source.get(..40).unwrap_or(source));
+            }
+            for source in &wide {
+                if let Err(error) = compile(source) { panic!("{}: {error:?}", source.get(..40).unwrap_or(source)); }
+            }
+        }).unwrap().join().unwrap();
+    });
+}
+
 fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_xtql::compile_in(source, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }

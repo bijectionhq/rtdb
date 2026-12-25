@@ -1032,7 +1032,8 @@ impl OperandResolver<'_> {
                 Ok(())
             }
             ast::QueryBody::SetOperation { left, right, .. } => {
-                self.visit_query_body(left)?;
+                // A chain of set operations nests to the left.
+                stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || self.visit_query_body(left))?;
                 self.visit_query_body(right)
             }
             ast::QueryBody::Parenthesized(q) => self.visit_query(q),

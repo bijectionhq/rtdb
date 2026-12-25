@@ -29,6 +29,8 @@ impl Parser<'_> {
                 query: Box::new(query),
                 span: c_start.merge(self.prev_span()),
             });
+            // The definitions lie in a list here and nest in the plan, each around those after it.
+            self.budget.grow_tree()?;
             if !self.eat_punct(Punct::Comma) {
                 break;
             }
@@ -465,6 +467,8 @@ impl Parser<'_> {
         let mut tables = Vec::new();
         loop {
             tables.push(self.parse_table_with_joins()?);
+            // A comma is a join too.
+            self.budget.grow_tree()?;
             if !self.eat_punct(Punct::Comma) {
                 break;
             }

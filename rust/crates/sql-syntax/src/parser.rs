@@ -3278,6 +3278,8 @@ mod tests {
             format!("SELECT x{}", " IN (1)".repeat(LONG)),
             format!("SELECT 1{}", " UNION ALL SELECT 1".repeat(LONG)),
             format!("SELECT * FROM a{}", " CROSS JOIN a".repeat(LONG)),
+            format!("SELECT * FROM a{}", ", a".repeat(LONG)),
+            format!("WITH a AS (SELECT 1){} SELECT 1", ", a AS (SELECT 1)".repeat(LONG)),
             format!("{} SELECT 1", "EXPLAIN ".repeat(LONG)),
         ];
         std::thread::Builder::new().stack_size(2 << 20).spawn(move || {

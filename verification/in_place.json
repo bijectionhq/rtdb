@@ -9616,7 +9616,14 @@
         "rtdb_budget::traffic_lane::lanes::Lanes::take": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::Lanes::used": "rust/crates/budget/src/traffic_lane/lanes.rs",
         "rtdb_budget::traffic_lane::lanes::least": "rust/crates/budget/src/traffic_lane/lanes.rs",
-        "rtdb_budget::traffic_lane::lanes::part": "rust/crates/budget/src/traffic_lane/lanes.rs"
+        "rtdb_budget::traffic_lane::lanes::part": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::tree_size::TreeHeight::close": "rust/crates/budget/src/tree_size.rs",
+        "rtdb_budget::tree_size::TreeHeight::grow": "rust/crates/budget/src/tree_size.rs",
+        "rtdb_budget::tree_size::TreeHeight::new": "rust/crates/budget/src/tree_size.rs",
+        "rtdb_budget::tree_size::TreeHeight::open": "rust/crates/budget/src/tree_size.rs",
+        "rtdb_budget::tree_size::TreeSize::add": "rust/crates/budget/src/tree_size.rs",
+        "rtdb_budget::tree_size::TreeSize::columns_so_far": "rust/crates/budget/src/tree_size.rs",
+        "rtdb_budget::tree_size::TreeSize::new": "rust/crates/budget/src/tree_size.rs"
       },
       "controls": {}
     }

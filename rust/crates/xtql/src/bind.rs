@@ -2,7 +2,7 @@ use rtdb_value::ordered::StructFields;
 use rtdb_lang::{FunctionCatalog, Resolved, ScalarId, Selected};
 use crate::{Binding, Clause, Expr, From, Query, RelationInput, SubqueryKind, Tail, TemporalFilter, error};
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Binder, Catalog, Expr as PExpr, Field, JoinKind, NamedExpr, PreparedStatement, QualifiedTable, Relation, RelationNode, Scan, Schema, SetOperator, SortExpr, Statement, TableBinding, TemporalFilter as PTemporal, UnaryOp};
-use {rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_budget::memory::MemoryBudget};
+use {rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_budget::{memory::MemoryBudget, tree_size::{TreeHeight, TreeSize}}};
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 #[derive(Clone, Debug)]
@@ -30,7 +30,8 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
         next_parameter = next_parameter.max(parameter_after(*index)?);
     }
     let mut binder = Binder::default();
-    let mut compiler = Compiler { catalog, binder: &mut binder, next_parameter: &mut next_parameter, timezone: &options.default_timezone };
+    let mut compiler = Compiler { catalog, binder: &mut binder, next_parameter: &mut next_parameter, timezone: &options.default_timezone,
+        relations: TreeHeight::new(), operators: TreeHeight::new(), size: TreeSize::new() };
     let mut parameters = Parameters::default();
     for (name, (index, data_type)) in &options.named_parameters {
         parameters.named.insert(normal(name), compiler.binder.parameter(*index, data_type.clone()));
@@ -65,7 +66,7 @@ pub fn compile_query_in(query: &Query, catalog: &dyn Catalog, binder: &mut Binde
         }
         body.as_ref()
     } else { query };
-    let mut compiler = Compiler { catalog, binder, next_parameter, timezone };
+    let mut compiler = Compiler { catalog, binder, next_parameter, timezone, relations: TreeHeight::new(), operators: TreeHeight::new(), size: TreeSize::new() };
     Ok(compiler.query(body, &parameters)?.relation)
 }
 
@@ -90,6 +91,36 @@ struct Compiler<'a, 'b> {
     binder: &'b mut Binder,
     next_parameter: &'b mut usize,
     timezone: &'a str,
+    /// The height of the relation being bound. A pipeline, a chain of clauses and the subqueries of one step nest to the left.
+    relations: TreeHeight,
+    /// The height of the expression being bound. `(+ a b c)` nests to the left.
+    operators: TreeHeight,
+    size: TreeSize,
+}
+
+/// The rows of `inputs` in their order, as a tree no taller than it must be. `None` where there is no input.
+pub fn union_all(schema: &Schema, mut inputs: Vec<Arc<Relation>>) -> Result<Option<Arc<Relation>>> {
+    while inputs.len() > 1 {
+        let mut pairs = Vec::with_capacity(inputs.len().div_ceil(2));
+        let mut rest = inputs.into_iter();
+        while let Some(left) = rest.next() {
+            pairs.push(match rest.next() {
+                Some(right) => Arc::new(Relation::new(schema.clone(), RelationNode::Set { left, right, operator: SetOperator::Union, all: true })?),
+                None => left,
+            });
+        }
+        inputs = pairs;
+    }
+    Ok(inputs.pop())
+}
+
+/// One level more for each of `count`, or a refusal: a plan is dropped, compared and rewritten by functions that call
+/// themselves once a level.
+fn levels(height: &mut TreeHeight, count: usize) -> Result<()> {
+    for _ in 0..count {
+        if !height.grow() { return Err(error(rtdb_plan::errors::QUERY_TOO_LARGE, "The XTQL query chains too many steps, clauses or operands")); }
+    }
+    Ok(())
 }
 
 #[derive(Clone, Copy)]
@@ -117,7 +148,26 @@ impl Compiler<'_, '_> {
         Ok(index)
     }
 
+    /// Counts one relation with its columns, before it is put over the one being bound.
+    fn over(&mut self, columns: usize) -> Result<()> {
+        levels(&mut self.relations, 1)?;
+        self.columns(columns)
+    }
+
+    fn columns(&mut self, count: usize) -> Result<()> {
+        if self.size.add(count) { return Ok(()); }
+        Err(error(rtdb_plan::errors::QUERY_TOO_LARGE, "The relations of the XTQL query have too many columns together"))
+    }
+
+    /// The relation of `query`. It stands beside the relation being bound.
     fn query(&mut self, query: &Query, parameters: &Parameters) -> Result<Bound> {
+        let enclosing = self.relations.open();
+        let bound = stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || self.query_tree(query, parameters));
+        self.relations.close(enclosing);
+        bound
+    }
+
+    fn query_tree(&mut self, query: &Query, parameters: &Parameters) -> Result<Bound> {
         match query {
             Query::Function { parameters: names, body } => {
                 if names.iter().any(|name| parameters.xtql(name).is_none()) { return Err(error(crate::errors::FN_ARITY_ERROR, "Query function has unbound parameters")); }
@@ -135,6 +185,7 @@ impl Compiler<'_, '_> {
                 let mut plans = queries.iter().map(|query| self.query(query, parameters)).collect::<Result<Vec<_>>>()?;
                 let names: BTreeSet<_> = plans.iter().flat_map(|plan| plan.variables.keys().cloned()).collect();
                 for plan in &mut plans {
+                    self.columns(names.len())?;
                     let expressions = names.iter().map(|name| {
                         let expr = plan.variables.get(name).map_or(PExpr::Literal(Value::Null), Field::expression);
                         Ok(NamedExpr { field: self.binder.field(name, None, expr.data_type())?, expr })
@@ -144,6 +195,7 @@ impl Compiler<'_, '_> {
                 let mut plans = plans.into_iter();
                 let mut result = plans.next().ok_or_else(|| error(crate::errors::MALFORMED_UNION, "Union requires an input"))?;
                 for right in plans {
+                    self.over(names.len())?;
                     let fields = result.relation.schema().fields().iter().zip(right.relation.schema().fields()).map(|(left, right)| {
                         self.binder.field(&left.name, None, left.data_type.join(&right.data_type))
                     }).collect::<Result<_>>()?;
@@ -167,6 +219,7 @@ impl Compiler<'_, '_> {
         for (period, from, to) in [("_valid_time", "_valid_from", "_valid_to"), ("_system_time", "_system_from", "_system_to")] {
             if names.remove(period) { names.insert(from.into()); names.insert(to.into()); }
         }
+        self.columns(names.len())?;
         let valid_time = self.temporal(from.valid_time.as_ref(), parameters)?;
         let system_time = self.temporal(from.system_time.as_ref(), parameters)?;
         let columns = names.iter().map(|name| self.binder.field(name, None, table.shown_column_type(name, &system_time))).collect::<Result<Vec<_>>>()?;
@@ -243,6 +296,8 @@ impl Compiler<'_, '_> {
             let value = self.expr(&binding.expression, &mut bound, parameters)?;
             predicates.push(PExpr::binary(BinaryOp::Eq, source, value));
         }
+        levels(&mut self.relations, predicates.len())?;
+        self.over(output.len())?;
         for predicate in predicates { bound.relation = Arc::new(bound.relation.filter(predicate)?); }
         let mut projections: Vec<_> = order.iter().filter_map(|name| output.remove(name)).collect();
         projections.extend(output.into_values());
@@ -259,11 +314,16 @@ impl Compiler<'_, '_> {
                 for document in documents {
                     let document: BTreeMap<_, _> = document.iter().map(|(name, value)| (normal(name), value)).collect();
                     let mut row = Bound::unit();
-                    let mut values = Vec::new();
-                    for name in &names {
-                        let expr = document.get(name).map(|expr| self.expr(expr, &mut row, parameters)).transpose()?.unwrap_or(PExpr::Literal(Value::Null));
+                    self.columns(names.len())?;
+                    let enclosing = self.relations.open();
+                    let values = names.iter().map(|name| match document.get(name) {
+                        Some(expr) => self.expr(expr, &mut row, parameters),
+                        None => Ok(PExpr::Literal(Value::Null)),
+                    }).collect::<Result<Vec<_>>>();
+                    self.relations.close(enclosing);
+                    let values = values?;
+                    for (name, expr) in names.iter().zip(&values) {
                         types.entry(name.clone()).and_modify(|data_type| *data_type = data_type.join(&expr.data_type()));
-                        values.push(expr);
                     }
                     rows.push((row, values));
                 }
@@ -272,14 +332,11 @@ impl Compiler<'_, '_> {
                     self.binder.field(name, None, data_type)
                 }).collect::<Result<Vec<_>>>()?;
                 let schema = Schema::new(fields.clone())?;
-                let mut rows = rows.into_iter();
-                if let Some((row, expressions)) = rows.next() {
-                    let first = row.relation.project(fields.iter().cloned().zip(expressions).map(|(field, expr)| NamedExpr { field, expr }).collect())?;
-                    let mut relation = Arc::new(first);
-                    for (row, expressions) in rows {
-                        let right = Arc::new(row.relation.project(fields.iter().cloned().zip(expressions).map(|(field, expr)| NamedExpr { field, expr }).collect())?);
-                        relation = Arc::new(Relation::new(schema.clone(), RelationNode::Set { left: relation, right, operator: SetOperator::Union, all: true })?);
-                    }
+                let rows = rows.into_iter().map(|(row, expressions)| {
+                    Ok(Arc::new(row.relation.project(fields.iter().cloned().zip(expressions).map(|(field, expr)| NamedExpr { field, expr }).collect())?))
+                }).collect::<Result<Vec<_>>>()?;
+                levels(&mut self.relations, 2 + rows.len().checked_ilog2().unwrap_or(0) as usize)?;
+                if let Some(relation) = union_all(&schema, rows)? {
                     Bound { variables: fields.into_iter().map(|field| (field.name.clone(), field)).collect(), relation }
                 } else { Bound::from_relation(Relation::empty(schema)) }
             }
@@ -304,6 +361,7 @@ impl Compiler<'_, '_> {
         match tail {
             Tail::Where(predicates) => {
                 for predicate in predicates {
+                    levels(&mut self.relations, 1)?;
                     let predicate = self.expr(predicate, &mut bound, parameters)?;
                     bound.relation = Arc::new(bound.relation.filter(predicate)?);
                 }
@@ -322,10 +380,12 @@ impl Compiler<'_, '_> {
                 for order in order {
                     order_by.push(SortExpr { expr: self.expr(&order.expression, &mut bound, parameters)?, descending: order.descending, nulls_first: order.nulls_first.unwrap_or(order.descending) });
                 }
+                levels(&mut self.relations, 1)?;
                 bound.relation = Arc::new(bound.relation.sort(order_by)?);
                 self.visible(bound)
             }
             Tail::Limit(expr) | Tail::Offset(expr) => {
+                levels(&mut self.relations, 1)?;
                 let expression = self.expr(expr, &mut bound, parameters)?;
                 if !matches!(&expression, PExpr::Literal(Value::I64(value)) if *value >= 0) && !matches!(&expression, PExpr::Parameter { .. }) {
                     return Err(if matches!(tail, Tail::Limit(_)) { error(crate::errors::INVALID_LIMIT, "Limit must be a non-negative integer literal or parameter") }
@@ -337,7 +397,8 @@ impl Compiler<'_, '_> {
         }
     }
 
-    fn visible(&self, bound: Bound) -> Result<Bound> {
+    fn visible(&mut self, bound: Bound) -> Result<Bound> {
+        self.over(bound.variables.len())?;
         Ok(Bound::from_relation(bound.relation.clone().project(pass_through(&bound))?))
     }
 
@@ -358,6 +419,8 @@ impl Compiler<'_, '_> {
                 None => projections.push((name, NamedExpr { field, expr })),
             }
         }
+        levels(&mut self.relations, predicates.len())?;
+        self.over(projections.len())?;
         for predicate in predicates { bound.relation = Arc::new(bound.relation.filter(predicate)?); }
         Ok(Bound::from_relation(bound.relation.project(projections.into_iter().map(|(_, projection)| projection).collect())?))
     }
@@ -366,6 +429,8 @@ impl Compiler<'_, '_> {
         let expression = self.expr(&binding.expression, &mut bound, parameters)?;
         let name = normal(&binding.name);
         let element = self.binder.field(&name, None, list_element(&expression.data_type()))?;
+        levels(&mut self.relations, 1)?;
+        self.over(bound.relation.schema().len() + 1)?;
         let schema = bound.relation.schema().concat(&Schema::new(vec![element.clone()])?)?;
         bound.relation = Arc::new(Relation::new(schema, RelationNode::Unnest { input: bound.relation, expr: expression, element: element.clone(), ordinality: None, outer: false })?);
         if let Some(existing) = bound.variables.get(&name).filter(|_| unify) {
@@ -389,6 +454,8 @@ impl Compiler<'_, '_> {
                 clause => pending.push(clause.clone()),
             }
         }
+        // Each clause is a level of its own, and the search for the next one looks through those that are left.
+        if pending.len() > rtdb_budget::tree_size::MOST_LEVELS { levels(&mut self.relations, pending.len())?; }
         pending.sort_by_key(|clause| match clause { Clause::Where(_) => 0, Clause::With(_) => 1, Clause::Join { .. } => 2, Clause::Unnest(_) => 3, Clause::Source(_) => 4 });
         while !pending.is_empty() {
             let Some(index) = pending.iter().position(|clause| required_clause(clause, parameters).iter().all(|name| bound.variables.contains_key(name))) else {
@@ -414,7 +481,9 @@ impl Compiler<'_, '_> {
         // without arguments it is a left-outer join, which keeps the outer one.
         let dependent_wins = outer && apply.as_ref().is_some_and(|arguments| !arguments.is_empty());
         let shared: Vec<_> = left.variables.iter().filter_map(|(name, left)| right.variables.get(name).map(|right| (left.clone(), right.clone()))).collect();
+        self.over(left.relation.schema().len() + right.relation.schema().len())?;
         let relation = if let Some(mut arguments) = apply {
+            levels(&mut self.relations, shared.len())?;
             for (left, right_field) in &shared {
                 let index = self.parameter_index()?;
                 arguments.push((index, left.expression()));
@@ -463,7 +532,16 @@ impl Compiler<'_, '_> {
         self.expr_with_demand(expr, bound, parameters, ExpressionDemand::Value)
     }
 
+    /// The expression of `expr`. It stands beside the operands that were bound before it.
     fn expr_with_demand(&mut self, expr: &Expr, bound: &mut Bound, parameters: &Parameters, demand: ExpressionDemand) -> Result<PExpr> {
+        let enclosing = self.operators.open();
+        let made = levels(&mut self.operators, 1)
+            .and_then(|()| stacker::maybe_grow(256 * 1024, 2 * 1024 * 1024, || self.expr_tree(expr, bound, parameters, demand)));
+        self.operators.close(enclosing);
+        made
+    }
+
+    fn expr_tree(&mut self, expr: &Expr, bound: &mut Bound, parameters: &Parameters, demand: ExpressionDemand) -> Result<PExpr> {
         Ok(match expr {
             Expr::Literal(value) => PExpr::Literal(value.clone()),
             Expr::Cast { expr, target } => {
@@ -512,6 +590,7 @@ impl Compiler<'_, '_> {
                     SubqueryKind::PullMany => (ApplyKind::PullMany, LogicalType::list(document).maybe()),
                 };
                 let output = self.binder.field("xt$subquery", None, data_type)?;
+                self.over(bound.relation.schema().len() + 1)?;
                 let schema = bound.relation.schema().concat(&Schema::new(vec![output.clone()])?)?;
                 bound.relation = Arc::new(Relation::new(schema, RelationNode::Apply { input: bound.relation.clone(), dependent: dependent.relation, arguments, kind, output: Some(output.clone()) })?);
                 output.expression()
@@ -555,6 +634,7 @@ impl Compiler<'_, '_> {
             match demand {
                 D::Projection => {
                     let output = self.binder.field("xt$sleep", None, result_type)?;
+                    self.over(bound.relation.schema().len() + 1)?;
                     bound.relation = Arc::new(Arc::clone(&bound.relation).effect(dispatch, args, output.clone())?);
                     return Ok(output.expression());
                 }
@@ -562,6 +642,7 @@ impl Compiler<'_, '_> {
                 _ => {}
             }
         }
+        if matches!(function, "+" | "-" | "*" | "/") { levels(&mut self.operators, args.len())?; }
         rtdb_plan::bind_clock_timezone(scalar_call(function, args)?, Some(self.timezone))
     }
 
@@ -599,6 +680,7 @@ impl Compiler<'_, '_> {
         let mut variables: BTreeMap<_, _> = groups.iter().map(|(name, group)| (name.clone(), group.field.clone())).collect();
         variables.extend(aggregates.iter().map(|aggregate: &AggregateExpr| (aggregate.field.name.clone(), aggregate.field.clone())));
         let fields = groups.values().map(|group| group.field.clone()).chain(aggregates.iter().map(|aggregate| aggregate.field.clone())).collect();
+        self.over(groups.len() + aggregates.len())?;
         let relation = Relation::new(Schema::new(fields)?, RelationNode::Aggregate { input: bound.relation, groups: groups.into_values().collect(), aggregates })?;
         self.projection(Bound { relation: Arc::new(relation), variables }, &outputs, false, false, parameters)
     }
@@ -620,6 +702,7 @@ impl Compiler<'_, '_> {
                         let field = self.binder.field(format!("xt$aggregate$input${}", aggregates.len()), None, expr.data_type())?;
                         let mut projections = bound.relation.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect::<Vec<_>>();
                         projections.push(NamedExpr { field: field.clone(), expr });
+                        self.over(projections.len())?;
                         bound.relation = Arc::new(Arc::clone(&bound.relation).project(projections)?);
                         Some(field.expression())
                     }
@@ -668,8 +751,21 @@ fn list_element(logical: &LogicalType) -> LogicalType {
     if types.is_empty() { LogicalType::Null } else { LogicalType::join_all(&types) }
 }
 fn and(mut predicates: Vec<PExpr>) -> Option<PExpr> {
-    let first = predicates.pop()?;
-    Some(predicates.into_iter().fold(first, |left, right| PExpr::binary(BinaryOp::And, left, right)))
+    // The last one is asked first.
+    let last = predicates.pop()?;
+    predicates.insert(0, last);
+    joined(BinaryOp::And, predicates)
+}
+
+/// The operands joined by `op`, an AND or an OR, in their order, as a tree no taller than it must be.
+fn joined(op: BinaryOp, operands: Vec<PExpr>) -> Option<PExpr> {
+    fn build(op: BinaryOp, operands: &mut std::vec::IntoIter<PExpr>, count: usize) -> Option<PExpr> {
+        if count <= 1 { return operands.next(); }
+        let left = build(op, operands, count.div_ceil(2))?;
+        Some(PExpr::binary(op, left, build(op, operands, count / 2)?))
+    }
+    let count = operands.len();
+    build(op, &mut operands.into_iter(), count)
 }
 fn selects_payload(expr: &PExpr) -> bool {
     matches!(expr, PExpr::Case { .. } | PExpr::SimpleCase { .. } | PExpr::Coalesce(_) | PExpr::Between { .. } | PExpr::In { .. }
@@ -729,9 +825,10 @@ fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {
                 }
             }).collect::<Result<_>>()?;
         }
+        let no_operand = || error(crate::errors::MALFORMED_CALL, "Function requires an operand");
+        if matches!(op, BinaryOp::And | BinaryOp::Or) { return joined(op, args).ok_or_else(no_operand); }
         let mut args = args.into_iter();
-        let first = args.next().ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Function requires an operand"))?;
-        if matches!(op, BinaryOp::And | BinaryOp::Or) { return Ok(args.fold(first, |left, right| PExpr::binary(op, left, right))); }
+        let first = args.next().ok_or_else(no_operand)?;
         return args.try_fold(first, |left, right| {
             let rounds = meets_short_integer(&left, &right);
             as_planned_real(PExpr::operator(op, left, right)?, rounds)
