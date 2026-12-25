@@ -1,6 +1,6 @@
 //! Messages of which every field stands, each once and in the order of its number.
 //! A message with one field may also leave it out ([`write_maybe`]), hold text ([`write_text`]) or repeat a message of two
-//! fields ([`write_many`]).
+//! fields ([`write_many`]), which may also follow another field ([`write_headed`]).
 //!
 //! A section with such a message says which values its fields hold. That the message reads back, that two sections never share
 //! their bytes and that no other bytes are read is proved here once, for every kind of field ([`Field`]) and every count of
@@ -163,14 +163,20 @@ pub open spec fn bodies<A: Image, B: Image>(rows: Seq<(A, B)>) -> Seq<Seq<u8>> {
     rows.map_values(|row: (A, B)| two(row.0, row.1))
 }
 
-/// A message that repeats a message of two fields.
-pub open spec fn many<A: Image, B: Image>(rows: Seq<(A, B)>) -> Seq<u8> { rows_spec(bytes_key(1), bodies(rows)) }
+/// The field `number`, which repeats a message of two fields.
+pub open spec fn rows_at<A: Image, B: Image>(number: u8, rows: Seq<(A, B)>) -> Seq<u8> { rows_spec(bytes_key(number), bodies(rows)) }
 
-proof fn scanned<A: Image, B: Image>(rows: Seq<(A, B)>)
-    requires many(rows).len() <= u64::MAX,
-    ensures scan(bytes_key(1), many(rows), Seq::empty()) == Some((bodies(rows), Seq::<u8>::empty())),
+/// A message that repeats a message of two fields.
+pub open spec fn many<A: Image, B: Image>(rows: Seq<(A, B)>) -> Seq<u8> { rows_at(1, rows) }
+
+/// A message of one field, and of a second one that repeats a message of two fields.
+pub open spec fn headed<H: Image, A: Image, B: Image>(head: H, rows: Seq<(A, B)>) -> Seq<u8> { one(head) + rows_at(2, rows) }
+
+proof fn scanned<A: Image, B: Image>(number: u8, rows: Seq<(A, B)>)
+    requires rows_at(number, rows).len() <= u64::MAX,
+    ensures scan(bytes_key(number), rows_at(number, rows), Seq::empty()) == Some((bodies(rows), Seq::<u8>::empty())),
 {
-    let key = bytes_key(1);
+    let key = bytes_key(number);
     let all = bodies(rows);
     assert forall|i: int| 0 <= i < all.len() implies #[trigger] all[i].len() <= u64::MAX by {
         next_row(key, all, i);
@@ -179,15 +185,15 @@ proof fn scanned<A: Image, B: Image>(rows: Seq<(A, B)>)
     }
     let none = Seq::<u8>::empty();
     with_rows(key, all, none);
-    assert(rows_spec(key, all) + none =~= many(rows));
+    assert(rows_spec(key, all) + none =~= rows_at(number, rows));
 }
 
-pub proof fn many_form<A: Image, B: Image>(a: Seq<(A, B)>, b: Seq<(A, B)>)
-    requires many(a) == many(b), many(a).len() <= u64::MAX,
+pub proof fn rows_form<A: Image, B: Image>(number: u8, a: Seq<(A, B)>, b: Seq<(A, B)>)
+    requires rows_at(number, a) == rows_at(number, b), rows_at(number, a).len() <= u64::MAX,
     ensures a == b,
 {
-    scanned(a);
-    scanned(b);
+    scanned(number, a);
+    scanned(number, b);
     assert(bodies(a).len() == a.len() && bodies(b).len() == b.len());
     assert forall|i: int| 0 <= i < a.len() implies a[i] == b[i] by {
         assert(bodies(a)[i] == two(a[i].0, a[i].1));
@@ -195,6 +201,21 @@ pub proof fn many_form<A: Image, B: Image>(a: Seq<(A, B)>, b: Seq<(A, B)>)
         one_form((a[i].0, a[i].1, 0u64), (b[i].0, b[i].1, 0u64));
     }
     assert(a =~= b);
+}
+
+pub proof fn many_form<A: Image, B: Image>(a: Seq<(A, B)>, b: Seq<(A, B)>)
+    requires many(a) == many(b), many(a).len() <= u64::MAX,
+    ensures a == b,
+{
+    rows_form(1, a, b);
+}
+
+pub proof fn headed_form<H: Image, A: Image, B: Image>(a: (H, Seq<(A, B)>), b: (H, Seq<(A, B)>))
+    requires headed(a.0, a.1) == headed(b.0, b.1), headed(a.0, a.1).len() <= u64::MAX,
+    ensures a == b,
+{
+    H::splits(1, a.0, b.0, rows_at(2, a.1), rows_at(2, b.1));
+    rows_form(2, a.1, b.1);
 }
 
 }
@@ -526,25 +547,35 @@ pub fn read_text<F: Fn(&[u8]) -> Option<String>>(bytes: &[u8], decode: F) -> Res
     match text { Some(text) => Ok(text), None => Err(FieldError::Malformed(10)) }
 }
 
-/// The message that repeats the message of the fields of each row.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == many(rows@)))]
-pub fn write_many<A: Field + Copy, B: Field + Copy>(rows: &[(A, B)]) -> Vec<u8> {
-    let mut out = Vec::new();
+/// `head`, and after it the field `number`, which repeats the message of the fields of each row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 0 < number <= 15,
+    ensures out@ == head@ + rows_at(number, rows@),
+))]
+fn push_rows<A: Field + Copy, B: Field + Copy>(head: Vec<u8>, number: u8, rows: &[(A, B)]) -> Vec<u8> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost before = head@; }
+    let key = number * 8 + 2;
+    let mut out = head;
     let mut i = 0;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(bodies(rows@).take(0) =~= Seq::<Seq<u8>>::empty()); }
+    proof! {
+        assert(bodies(rows@).take(0) =~= Seq::<Seq<u8>>::empty());
+        assert(before + rows_spec(key, bodies(rows@).take(0)) =~= before);
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant i <= rows.len(), out@ == rows_spec(bytes_key(1), bodies(rows@).take(i as int)),
+        invariant i <= rows.len(), out@ == before + rows_spec(key, bodies(rows@).take(i as int)),
         decreases rows.len() - i,
     ))]
     while i < rows.len() {
         let (a, b) = rows[i];
         let body = write_two(a, b);
-        append(&mut out, 10, &body);
+        append(&mut out, key, &body);
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(bodies(rows@)[i as int] == two(a, b));
-            next_row(bytes_key(1), bodies(rows@), i as int);
+            next_row(key, bodies(rows@), i as int);
+            assert(out@ =~= before + rows_spec(key, bodies(rows@).take(i + 1)));
         }
         i += 1;
     }
@@ -553,29 +584,33 @@ pub fn write_many<A: Field + Copy, B: Field + Copy>(rows: &[(A, B)]) -> Vec<u8> 
     out
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Ok(rows) ==> bytes@ == many(rows@),
-    out is Err ==> forall|rows: Seq<(A, B)>| bytes@ != #[trigger] many(rows),
+/// The rows of the field `number`, which nothing follows.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires 0 < number <= 15,
+    ensures
+        out matches Ok(rows) ==> bytes@ == rows_at(number, rows@),
+        out is Err ==> forall|rows: Seq<(A, B)>| bytes@ != #[trigger] rows_at(number, rows),
 ))]
-pub fn read_many<A: Field, B: Field>(bytes: &[u8]) -> Result<Vec<(A, B)>, FieldError> {
-    let read = unpack(bytes, 10);
+fn last_rows<A: Field, B: Field>(bytes: &[u8], number: u8) -> Result<Vec<(A, B)>, FieldError> {
+    let key = number * 8 + 2;
+    let read = unpack(bytes, key);
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(vstd::slice::spec_slice_len(bytes) == bytes@.len());
-        assert forall|rows: Seq<(A, B)>| bytes@ == #[trigger] many(rows)
+        assert forall|rows: Seq<(A, B)>| bytes@ == #[trigger] rows_at(number, rows)
             implies (read matches Some((found, rest)) && borrowed(found@) == bodies(rows) && rest@.len() == 0) by {
-            scanned(rows);
+            scanned(number, rows);
         }
     }
-    let (found, rest) = match read { Some(read) => read, None => return Err(FieldError::Malformed(10)) };
+    let (found, rest) = match read { Some(read) => read, None => return Err(FieldError::Malformed(key)) };
     if let Err(error) = end(rest) { return Err(error); }
     let mut rows: Vec<(A, B)> = Vec::new();
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= found.len(), rows@.len() == i,
-            bytes@ == rows_spec(bytes_key(1), borrowed(found@)) + rest@, rest@.len() == 0,
-            forall|others: Seq<(A, B)>| bytes@ == #[trigger] many(others) ==> borrowed(found@) == bodies(others),
+            bytes@ == rows_spec(bytes_key(number), borrowed(found@)) + rest@, rest@.len() == 0,
+            forall|others: Seq<(A, B)>| bytes@ == #[trigger] rows_at(number, others) ==> borrowed(found@) == bodies(others),
             forall|j: int| 0 <= j < i ==> (#[trigger] found@[j])@ == two(rows@[j].0, rows@[j].1),
         decreases found.len() - i,
     ))]
@@ -585,8 +620,8 @@ pub fn read_many<A: Field, B: Field>(bytes: &[u8]) -> Result<Vec<(A, B)>, FieldE
             Err(error) => {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    assert forall|others: Seq<(A, B)>| bytes@ != #[trigger] many(others) by {
-                        if bytes@ == many(others) {
+                    assert forall|others: Seq<(A, B)>| bytes@ != #[trigger] rows_at(number, others) by {
+                        if bytes@ == rows_at(number, others) {
                             assert(borrowed(found@).len() == found@.len() && bodies(others).len() == others.len());
                             assert(borrowed(found@)[i as int] == found@[i as int]@);
                             assert(bodies(others)[i as int] == two(others[i as int].0, others[i as int].1));
@@ -601,9 +636,59 @@ pub fn read_many<A: Field, B: Field>(bytes: &[u8]) -> Result<Vec<(A, B)>, FieldE
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(borrowed(found@) =~= bodies(rows@));
-        assert(bytes@ =~= many(rows@));
+        assert(bytes@ =~= rows_at(number, rows@));
     }
     Ok(rows)
+}
+
+/// The message that repeats the message of the fields of each row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == many(rows@)))]
+pub fn write_many<A: Field + Copy, B: Field + Copy>(rows: &[(A, B)]) -> Vec<u8> {
+    let out = push_rows(Vec::new(), 1, rows);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(out@ =~= many(rows@)); }
+    out
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Ok(rows) ==> bytes@ == many(rows@),
+    out is Err ==> forall|rows: Seq<(A, B)>| bytes@ != #[trigger] many(rows),
+))]
+pub fn read_many<A: Field, B: Field>(bytes: &[u8]) -> Result<Vec<(A, B)>, FieldError> { last_rows(bytes, 1) }
+
+/// The message with the field `head`, which then repeats the message of the fields of each row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == headed(head, rows@)))]
+pub fn write_headed<H: Field, A: Field + Copy, B: Field + Copy>(head: H, rows: &[(A, B)]) -> Vec<u8> {
+    push_rows(write_one(head), 2, rows)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Ok((head, rows)) ==> bytes@ == headed(head, rows@),
+    out is Err ==> forall|head: H, rows: Seq<(A, B)>| bytes@ != #[trigger] headed(head, rows),
+))]
+pub fn read_headed<H: Field, A: Field, B: Field>(bytes: &[u8]) -> Result<(H, Vec<(A, B)>), FieldError> {
+    let (head, rest) = match H::take(bytes, 1) {
+        Ok(read) => read,
+        Err(error) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|other: H, rows: Seq<(A, B)>| bytes@ != #[trigger] headed(other, rows) by {
+                    assert(headed(other, rows) == other.image(1) + rows_at(2, rows));
+                }
+            }
+            return Err(error);
+        }
+    };
+    let rows = last_rows::<A, B>(rest, 2);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if rows is Err {
+            assert forall|other: H, others: Seq<(A, B)>| bytes@ != #[trigger] headed(other, others) by {
+                if bytes@ == headed(other, others) { H::splits(1, head, other, rest@, rows_at(2, others)); }
+            }
+        }
+    }
+    match rows { Ok(rows) => Ok((head, rows)), Err(error) => Err(error) }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
@@ -637,6 +722,14 @@ mod tests {
     }
 
     #[derive(Clone, PartialEq, Message)]
+    struct DeclaredHeaded {
+        #[prost(uint32, optional, tag = "1")]
+        head: Option<u32>,
+        #[prost(message, repeated, tag = "2")]
+        rows: Vec<DeclaredRow>,
+    }
+
+    #[derive(Clone, PartialEq, Message)]
     struct DeclaredText {
         #[prost(string, optional, tag = "1")]
         text: Option<String>,
@@ -650,8 +743,14 @@ mod tests {
             let bytes = write_many(&rows);
             let declared = rows.iter().map(|(number, signed)| DeclaredRow { number: Some(*number), signed: Some(*signed) }).collect();
             assert_eq!(bytes, DeclaredRows { rows: declared }.encode_to_vec());
-            assert_eq!(read_many(&bytes), Ok(rows));
+            assert_eq!(read_many(&bytes), Ok(rows.clone()));
+            let declared = rows.iter().map(|(number, signed)| DeclaredRow { number: Some(*number), signed: Some(*signed) }).collect();
+            let bytes = write_headed(7u32, &rows);
+            assert_eq!(bytes, DeclaredHeaded { head: Some(7), rows: declared }.encode_to_vec());
+            assert_eq!(read_headed(&bytes), Ok((7u32, rows)));
         }
+        assert_eq!(read_headed::<u32, u32, i64>(&[]), Err(FieldError::Absent(8)), "rows without their head");
+        assert_eq!(read_headed::<u32, u32, i64>(&[8, 7, 10, 4, 8, 1, 16, 2]), Err(FieldError::Trailing));
         assert_eq!(read_many::<u32, i64>(&[10, 2, 8, 1]), Err(FieldError::Absent(16)));
         assert_eq!(read_many::<u32, i64>(&[10, 3, 8, 1]), Err(FieldError::Malformed(10)));
         assert_eq!(read_many::<u32, i64>(&[10, 2, 8, 1, 8, 1]), Err(FieldError::Trailing));

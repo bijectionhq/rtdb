@@ -13,7 +13,7 @@ use root_fields::{RootFields, RootRow};
 
 use crate::{
     proto,
-    sections::{RootCovered, fields::{read_many, write_many}},
+    sections::{RootCovered, fields::{read_headed, read_many, write_headed, write_many}},
     schemas::{
         CATALOG_PUBLISH_ID, CATALOG_PUBLISH_NAME, FLUSH_CUT_ID, FLUSH_CUT_NAME,
         REMOVED_ID, REMOVED_NAME, ROOT_PUBLISH_ID, ROOT_PUBLISH_NAME,
@@ -188,24 +188,14 @@ impl Schema for Removed {
     const ID: SchemaId = REMOVED_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        let names = self.names.iter().map(|name| proto::RemovedObject {
-            database_id: Some(name.space.bytes().to_vec()), sequence: Some(name.seq),
-        }).collect();
-        Ok(proto::Removed { names, table_oid: Some(self.table_oid) }.encode_to_vec())
+        let names: Vec<_> = self.names.iter().map(|name| (name.space.bytes(), name.seq)).collect();
+        Ok(write_headed(self.table_oid, &names))
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let wire = proto::Removed::decode(bytes).map_err(|error| invalid(error.to_string()))?;
-        let table_oid = wire.table_oid.ok_or_else(|| invalid("A removal names no table"))?;
-        let names = wire.names.into_iter().map(|name| {
-            let space = name.database_id.and_then(|bytes| bytes.try_into().ok()).ok_or_else(|| invalid("A removed file lacks its space"))?;
-            let seq = name.sequence.ok_or_else(|| invalid("A removed file lacks its number"))?;
-            Ok(ObjectName { space: ObjectSpace::from_bytes(space), seq })
-        }).collect::<Result<_>>()?;
-        let removed = Self { table_oid, names };
-        // One form for each content, as the other sections have.
-        if removed.encode()? != bytes { return Err(invalid("A removal is not in its one form")); }
-        Ok(removed)
+        let (table_oid, names) = read_headed(bytes).map_err(unread)?;
+        let names = names.into_iter().map(|(space, seq)| ObjectName { space: ObjectSpace::from_bytes(space), seq }).collect();
+        Ok(Self { table_oid, names })
     }
 }
 
