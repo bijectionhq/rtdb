@@ -4,7 +4,7 @@ use arrow_array::{Array, ArrayRef, Float32Array, Float64Array, UnionArray};
 use arrow_schema::{DataType, Field, UnionMode};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
-use crate::{error::{Anomaly, Result}, scalar_list::ScalarList, logical::{LogicalType, ScalarType, TimeUnit}, value::Value, numeric_list::{self, NumericCell, NumericList, NumericListBuilder}};
+use crate::{error::{Anomaly, Result}, scalar_list::ScalarList, logical::{LogicalType, ScalarType, TimeUnit}, time_bins::{bins_over, covered}, value::Value, numeric_list::{self, NumericCell, NumericList, NumericListBuilder}};
 
 #[derive(Clone)]
 pub struct ListValue(Storage);
@@ -31,28 +31,36 @@ pub enum ListView<'a> {
     TimeBins(&'a TimeBins),
 }
 
-/// Fixed-width bins over a half-open range, expressed as UTC microseconds.
+/// Fixed-width bins over a half-open range of UTC instants. A bin starts and ends at a whole microsecond. A bound of the
+/// range is a microsecond and the nanoseconds past it.
 #[derive(Clone, Copy, Debug)]
 pub struct TimeBins {
     lower: i64,
     upper: i64,
     first: i64,
     width: i64,
-    length: usize,
+    length: u32,
+    past_lower: u16,
+    past_upper: u16,
 }
 
+const NANOS: i128 = 1_000;
+
 impl TimeBins {
-    fn new(lower: i64, upper: i64, width: i64, origin: i64) -> Result<Self> {
+    /// The bounds count nanoseconds and lie in the range of 64-bit microseconds. The width and the origin count microseconds.
+    fn new(lower: i128, upper: i128, width: i64, origin: i64) -> Result<Self> {
         let overflow = || Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Time bins exceed the timestamp or list bounds");
-        let delta = i128::from(lower) - i128::from(origin);
         let wide = i128::from(width);
-        let first = i128::from(origin) + delta.div_euclid(wide) * wide;
-        let length = (i128::from(upper) - first + wide - 1) / wide;
-        let end = first + length * wide;
-        i64::try_from(end).map_err(|_| overflow())?;
+        let (first, length) = bins_over(lower, upper, wide * NANOS, i128::from(origin) * NANOS);
+        let first = first / NANOS;
+        i64::try_from(first + length * wide).map_err(|_| overflow())?;
         let first = i64::try_from(first).map_err(|_| overflow())?;
-        let length = i32::try_from(length).map_err(|_| overflow())? as usize;
-        Ok(Self { lower, upper, first, width, length })
+        let length = i32::try_from(length).map_err(|_| overflow())? as u32;
+        let split = |bound: i128| Ok::<_, Anomaly>((
+            i64::try_from(bound.div_euclid(NANOS)).map_err(|_| overflow())?, bound.rem_euclid(NANOS) as u16,
+        ));
+        let ((lower, past_lower), (upper, past_upper)) = (split(lower)?, split(upper)?);
+        Ok(Self { lower, upper, first, width, length, past_lower, past_upper })
     }
 
     fn boundary(self, index: usize) -> i64 {
@@ -62,8 +70,12 @@ impl TimeBins {
     fn value(self, index: usize) -> Value {
         let from = self.boundary(index);
         let to = self.boundary(index + 1);
-        let overlap = i128::from(to.min(self.upper)) - i128::from(from.max(self.lower));
-        let duration = i128::from(self.upper) - i128::from(self.lower);
+        let nanos = |micros: i64, past: u16| i128::from(micros) * NANOS + i128::from(past);
+        let (lower, upper) = (nanos(self.lower, self.past_lower), nanos(self.upper, self.past_upper));
+        let (start, end) = covered(nanos(from, 0), nanos(to, 0), lower, upper);
+        // Whole microseconds are divided as such, which keeps every digit of the weight that they have had.
+        let unit = if self.past_lower == 0 && self.past_upper == 0 { NANOS } else { 1 };
+        let (overlap, duration) = ((end - start) / unit, (upper - lower) / unit);
         let time = |value| Value::instant(value, TimeUnit::Microsecond, "UTC");
         Value::Struct(crate::ordered::StructFields::from([
             ("_from".into(), time(from)),
@@ -141,7 +153,7 @@ impl<'a> ListView<'a> {
             Self::Union(values) => values.len(),
             Self::Numeric(values) => values.array().len(),
             Self::Scalars(values) => values.array().len(),
-            Self::TimeBins(bins) => bins.length,
+            Self::TimeBins(bins) => bins.length as usize,
         }
     }
 
@@ -273,10 +285,14 @@ impl<'a> ListView<'a> {
 }
 
 impl ListValue {
-    /// Retains only the interval geometry until a caller asks for a bin.
-    pub fn time_bins(lower: i64, upper: i64, width: i64, origin: i64) -> Result<Self> {
+    /// Retains only the interval geometry until a caller asks for a bin. The bounds count nanoseconds, the width and the
+    /// origin microseconds. A bound past the range of 64-bit microseconds is refused.
+    pub fn time_bins(lower: i128, upper: i128, width: i64, origin: i64) -> Result<Self> {
         if width <= 0 {
             return Err(Anomaly::from_code(crate::errors::INVALID_TEMPORAL_RANGE, "Time bin width must be positive"));
+        }
+        for bound in [lower, upper] {
+            i64::try_from(bound.div_euclid(NANOS)).map_err(|_| Anomaly::from_code(crate::errors::OVERFLOW_ERROR, "Time bins exceed the timestamp or list bounds"))?;
         }
         if lower >= upper {
             return Ok(Self(Storage::Values(Vec::new())));

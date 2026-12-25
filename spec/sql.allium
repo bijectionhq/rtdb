@@ -108,7 +108,8 @@
 -- A cast to an interval that ends in SECOND(n), alone or after another field, cuts at n digits toward zero, an interval as the text of one. SECOND(0) keeps no fraction.
 -- A cast to an interval that starts at DAY carries full days over to the days, for an interval and for a text. '1 30' as DAY TO HOUR is two days and six hours, and '-1 30' is the negative of that.
 -- An n above nine is refused when the statement is bound, whatever the source is. An XTQL cast applies n to a text alone.
--- A timestamp taken to a coarser unit, by a cast, a period, CONTAINS or RANGE_BINS, becomes the last tick that is not after it, before 1970 too.
+-- A timestamp taken to a coarser unit, by a cast, a period or CONTAINS, becomes the last tick that is not after it, before 1970 too.
+-- RANGE_BINS over two instants counts to the nanosecond, so a range that ends inside a microsecond has its last bin and its exact weights. The bins start and end at whole microseconds: a stride or an origin inside a microsecond is refused.
 -- A bound of a period and the instant that CONTAINS tests are placed in the session zone when they are a date or a local timestamp.
 -- A period predicate compares the bounds of its periods, an open start before every instant and an open end after every instant. It is unknown where a period is NULL.
 -- Timestamp arithmetic applies duration offsets to elapsed time.

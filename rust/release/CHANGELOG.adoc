@@ -587,8 +587,11 @@ The refusal of a retry says nothing about its first try: an earlier build may ha
 * `EXTRACT(DECADE FROM ...)` was one too high before year 0 unless the year ends a decade: year -5 is in decade -1, and was in decade 0.
 * `PERIOD` and `CONTAINS` read a local timestamp as UTC, and now place it in the session zone, as they place a date.
 With the zone `Asia/Tokyo`, `PERIOD(DATE '2020-01-01', DATE '2020-01-02') CONTAINS TIMESTAMP '2020-01-01 23:00:00'` is true, and was false.
-* A timestamp taken to a coarser unit was rounded up before 1970 in a cast between units, a period, `CONTAINS` and `RANGE_BINS`.
+* A timestamp taken to a coarser unit was rounded up before 1970 in a cast between units, a period and `CONTAINS`.
 It is now rounded down there too, so 1969-12-31T23:59:59.999999999Z in microseconds ends in `.999999`, and was 1970-01-01T00:00Z.
+* XTQL `range-bins` cut its two bounds to microseconds, so a range that ended inside a microsecond lost that part, or was empty.
+It now counts to the nanosecond: such a range has its last bin, and each `_weight` is the exact share.
+An origin that is not at a whole microsecond was cut too, in SQL and XTQL, and is now refused with `rtdb.lang/function-type-mismatch`, as such a stride is.
 
 A row keeps the value that was stored in it.
 Look for columns that a statement filled from one of these, and compute them again where the value matters.

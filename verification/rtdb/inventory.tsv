@@ -12191,3 +12191,10 @@ rust/crates/fold-persisted/src/history/lineage_mask.rs	told	verus	keep	r-w1-core
 rust/crates/fold-persisted/src/sections/catalog.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/history/src/lineage/restore.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
 rust/crates/tx/src/transact/entry.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/value/src/bin_start.rs	time_bins	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
+rust/crates/value/src/time_bins.rs	time_bins	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
+rust/crates/value/src/list_value.rs	time_bins	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
+verification/verus/time_bins/area.json	-	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
+verification/verus/time_bins/area.json	time_bins	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
+verification/verus/time_bins/proof.rs	-	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active
+verification/verus/time_bins/proof.rs	time_bins	verus	keep	r-w4-query	The bins of a range cover it to the nanosecond (time_bins)	design	active

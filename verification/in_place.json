@@ -865,6 +865,8 @@
         "rtdb_value::time::origin_bytes::source": "rust/crates/value/src/time/origin_bytes.rs",
         "rtdb_value::time::position_bytes::decode": "rust/crates/value/src/time/position_bytes.rs",
         "rtdb_value::time::position_bytes::encode": "rust/crates/value/src/time/position_bytes.rs",
+        "rtdb_value::time_bins::bins_over": "rust/crates/value/src/time_bins.rs",
+        "rtdb_value::time_bins::covered": "rust/crates/value/src/time_bins.rs",
         "rtdb_value::timestamp::Timestamp::after_at_the_latest": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::after_or_never": "rust/crates/value/src/timestamp.rs",
         "rtdb_value::timestamp::Timestamp::before_at_the_earliest": "rust/crates/value/src/timestamp.rs",

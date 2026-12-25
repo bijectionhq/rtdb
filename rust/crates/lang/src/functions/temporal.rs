@@ -543,6 +543,8 @@ fn eval_age(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     })
 }
 
+/// The bins of one width over a range, each with the share of the range that it holds, exact to the nanosecond. A bin
+/// starts and ends at a whole microsecond, so a stride or an origin inside one is refused.
 fn eval_range_bins(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     if args.iter().any(is_null) {
         return Ok(Value::Null);
@@ -564,24 +566,29 @@ fn eval_range_bins(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
     let stride = i64::try_from(nanos / 1_000).map_err(|_| overflow())?;
     let coordinate = |value: &Value| {
         if let Some(day) = value.date_days() {
-            return crate::cast::date_timestamp_ticks(day, TimeUnit::Microsecond, Some(&ctx.timezone));
+            return crate::cast::date_timestamp_ticks(day, TimeUnit::Microsecond, Some(&ctx.timezone))
+                .map(|micros| i128::from(micros) * 1_000);
         }
         let Value::Timestamp { value, unit, timezone, .. } = value else {
             return Err(time_err("RANGE_BINS bounds and origin must be dates or timestamps"));
         };
-        if timezone.is_some() {
-            return unit.timestamp_micros(*value).map(|time| time.0);
-        }
         let hz = unit.units_per_second();
+        if timezone.is_some() {
+            return Ok(i128::from(*value) * i128::from(1_000_000_000 / hz));
+        }
         let seconds = value.div_euclid(hz);
         let nanos = (value.rem_euclid(hz) * (1_000_000_000 / hz)) as u32;
         let local = CivilDateTime::from_epoch_second(seconds, nanos)?;
         let instant = ctx.timezone.resolve_local(local, None)?;
-        clock_ticks(instant.seconds(), instant.nanos(), 6).map(|(ticks, _)| ticks)
+        Ok(i128::from(instant.seconds()) * 1_000_000_000 + i128::from(instant.nanos()))
     };
     let from = coordinate(from)?;
     let to = coordinate(to)?;
     let origin = origin.map(coordinate).transpose()?.unwrap_or(0);
+    if origin % 1_000 != 0 {
+        return Err(time_err("RANGE_BINS requires an origin at a whole microsecond"));
+    }
+    let origin = i64::try_from(origin / 1_000).map_err(|_| overflow())?;
     rtdb_value::list_value::ListValue::time_bins(from, to, stride, origin).map(Value::List)
 }
 

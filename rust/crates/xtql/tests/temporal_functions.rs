@@ -34,6 +34,20 @@ async fn xtql_temporal_functions_share_scalar_units_and_lazy_bin_readers() {
     assert_eq!(project("(localtimestamp 0)","Europe/Paris").await.1,V::timestamp(3600, U::Second, None).unwrap());
 }
 
+/// The range ends one nanosecond past 40 microseconds, so a third bin holds that nanosecond.
+#[tokio::test]
+async fn xtql_range_bins_keep_the_end_of_a_range_inside_a_microsecond() {
+    let bins = |end: &str| format!("(range-bins #xt/interval \"PT0.000020S\" #xt/zoned-date-time \"1970-01-01T00:00Z\" (cast \"1970-01-01T00:00:{end}Z\" #xt/type [:timestamp-tz :nano \"UTC\"]))");
+    let (_, V::List(list)) = project(&bins("00.000040001"), "UTC").await else { panic!("a list") };
+    let weights = (0..list.len()).map(|index| match list.get(index).unwrap().as_ref() {
+        V::Struct(fields) => fields.get("_weight").cloned().unwrap(),
+        other => panic!("{other:?}"),
+    }).collect::<Vec<_>>();
+    assert_eq!(weights, [V::F64(20_000.0 / 40_001.0), V::F64(20_000.0 / 40_001.0), V::F64(1.0 / 40_001.0)]);
+    assert_eq!(project(&format!("(cardinality {})", bins("00.000000001")), "UTC").await.1, V::I32(1));
+    assert_eq!(project(&format!("(cardinality {})", bins("00.000040")), "UTC").await.1, V::I32(2));
+}
+
 #[test]
 fn xtql_temporal_fields_keep_case_and_literal_requirements() {
     for expression in ["(extract \"year\" #xt/date \"2024-01-01\")","(current-time 1.5)","(date-trunc \"DAY\" #xt/date \"2024-01-01\" \"UTC\")"] {

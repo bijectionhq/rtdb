@@ -1,0 +1,83 @@
+{
+  "summary": "The bins of RANGE_BINS cover the range to the nanosecond, none of them lies outside it, and the part of a bin that counts is what the range and the bin have in common.",
+  "caller_sources": [
+    "rust/crates/value/src/list_value.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::time_bins::bins_over": "rust/crates/value/src/time_bins.rs",
+    "proof::time_bins::covered": "rust/crates/value/src/time_bins.rs"
+  },
+  "controls": {
+    "the_end_of_a_range_inside_a_bin_is_lost": {
+      "defect": "A range from 0 to 40.001 microseconds has two bins of 20 microseconds, and its last nanosecond is in none.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time_bins.rs",
+          "find": "    (first, whole + 1)",
+          "replace": "    (first, if whole == 0 { 1 } else { whole })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time_bins.rs",
+          "function": "bins_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_that_ends_at_an_edge_has_an_empty_bin": {
+      "defect": "A range from 0 to 40 microseconds has a third bin of 20 microseconds, which holds nothing of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time_bins.rs",
+          "find": "(upper - 1 - first) as u128",
+          "replace": "(upper - first) as u128"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time_bins.rs",
+          "function": "bins_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bin_before_the_range_counts_whole": {
+      "defect": "The first bin counts from its own start, before the range begins.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time_bins.rs",
+          "find": "if from < lower { lower } else { from }",
+          "replace": "from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time_bins.rs",
+          "function": "covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_bin_counts_past_the_range": {
+      "defect": "The last bin counts to its own end, after the range has ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/time_bins.rs",
+          "find": "if to < upper { to } else { upper }",
+          "replace": "to"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/time_bins.rs",
+          "function": "covered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
