@@ -20,6 +20,7 @@ use rtdb_value::{
 };
 
 use crate::{
+    answer_rules::{Needs, entries_answer},
     derive::carries_valid_slices,
     encoding::{ColumnFidelity, DecodedOrderedEntry, decode_ordered_entry, ordered_entry_layout},
     projection::{KeyForm, Kind, Ordered, Projection},
@@ -248,25 +249,9 @@ impl IndexCoverageDescriptor {
 
     /// Returns every column that this index can evaluate losslessly on an entry.
     pub fn lossless_column_names(&self) -> BTreeSet<String> {
-        let mut names = BTreeSet::from([COL_ID.to_owned(), COL_PLACE.to_owned()]);
-        if !self.table_has_valid_time || self.carries_valid_slices {
-            names.insert(COL_VALID_FROM.to_owned());
-            names.insert(COL_VALID_TO.to_owned());
-        }
-        if !self.table_has_expires || self.carries_valid_slices {
-            names.insert(COL_EXPIRES.to_owned());
-        }
-        for col in self
-            .partitions
-            .iter()
-            .chain(&self.key_columns)
-            .chain(&self.filter_columns)
-        {
-            if col.fidelity.is_lossless() {
-                names.insert(col.name.clone());
-            }
-        }
-        names
+        [COL_ID, COL_PLACE, COL_VALID_FROM, COL_VALID_TO, COL_EXPIRES].into_iter()
+            .chain(self.partitions.iter().chain(&self.key_columns).chain(&self.filter_columns).map(|column| column.name.as_str()))
+            .filter(|name| self.resolve_covered(name).is_some()).map(str::to_owned).collect()
     }
 }
 
@@ -337,35 +322,30 @@ pub fn plan_index_coverage(
         output_columns: all_output_columns(),
     };
 
-    // Temporal/expiring tables require sliced entries so expiry and valid-time slices are exact in the section.
-    let temporal_exact = (!index.table_has_valid_time && !index.table_has_expires) || index.carries_valid_slices;
-
-    // Global soundness blockers: NEVER activate any IndexOnly* plan when any of these holds.
-    if !index.row_exact
-        || !temporal_exact
-        || request.has_unindexed_live_tail_or_overlay
-        || request.requires_unindexed_visibility
-        || request.requires_unindexed_erasure_units
-        || !residual_columns.is_empty()
-    {
-        return late_materialize();
-    }
-
+    let mut needs = Needs {
+        one_entry_a_row: index.row_exact,
+        // Temporal/expiring tables require sliced entries so expiry and valid-time slices are exact in the section.
+        timed: index.table_has_valid_time || index.table_has_expires,
+        entries_are_timed: index.carries_valid_slices,
+        unindexed_writes: request.has_unindexed_live_tail_or_overlay,
+        hidden_visibility: request.requires_unindexed_visibility,
+        units: request.requires_unindexed_erasure_units,
+        unheld_condition: !residual_columns.is_empty(),
+        unheld_column: false,
+        foreign_origin: false,
+    };
     match &request.shape {
-        CoverageQueryShape::Count => IndexCoveragePlan::IndexOnlyCount,
-        CoverageQueryShape::Exists => IndexCoveragePlan::IndexOnlyExists,
+        CoverageQueryShape::Count if entries_answer(needs) => IndexCoveragePlan::IndexOnlyCount,
+        CoverageQueryShape::Exists if entries_answer(needs) => IndexCoveragePlan::IndexOnlyExists,
+        CoverageQueryShape::Count | CoverageQueryShape::Exists => late_materialize(),
         CoverageQueryShape::Project { requested_columns } => {
-            if request.requires_base_origin_metadata {
-                return late_materialize();
+            let covered: Option<Vec<_>> = requested_columns.iter().map(|name| index.resolve_covered(name)).collect();
+            needs.unheld_column = covered.is_none();
+            needs.foreign_origin = request.requires_base_origin_metadata;
+            match covered {
+                Some(covered_columns) if entries_answer(needs) => IndexCoveragePlan::IndexOnlyProject { covered_columns },
+                _ => late_materialize(),
             }
-            let mut covered = Vec::with_capacity(requested_columns.len());
-            for col_name in requested_columns {
-                let Some(resolved) = index.resolve_covered(col_name) else {
-                    return late_materialize();
-                };
-                covered.push(resolved);
-            }
-            IndexCoveragePlan::IndexOnlyProject { covered_columns: covered }
         }
     }
 }

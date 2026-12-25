@@ -1211,7 +1211,9 @@ The table says what is registered. A run record says what passed.
 | [`implied_constants`](../verus/implied_constants/area.json) | 2 | 4 | `rust/crates/plan/src/implied_constants.rs` |
 | [`import_end`](../verus/import_end/area.json) | 4 | 4 | `rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs` |
 | [`import_run`](../verus/import_run/area.json) | 11 | 12 | `rust/crates/cell/src/lifecycle/region_recovery/import_run.rs` |
+| [`index_answer`](../verus/index_answer/area.json) | 4 | 6 | `rust/crates/index/src/answer_rules.rs` |
 | [`index_edit`](../verus/index_edit/area.json) | 8 | 10 | `rust/crates/fold-persisted/src/live/transaction/index_step.rs`, `rust/crates/tx/src/transact/index_change.rs` |
+| [`index_zone`](../verus/index_zone/area.json) | 4 | 6 | `rust/crates/index/src/zone_rules.rs` |
 | [`ingress_route`](../verus/ingress_route/area.json) | 13 | 10 | `rust/crates/adapter-server/src/protocol/verb/ingress_step.rs` |
 | [`int_step`](../verus/int_step/area.json) | 4 | 2 | `rust/crates/format/src/timeseries/int_step.rs` |
 | [`integer_result`](../verus/integer_result/area.json) | 3 | 6 | `rust/crates/lang/src/integer_result.rs` |

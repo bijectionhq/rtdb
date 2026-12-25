@@ -1,0 +1,120 @@
+{
+  "summary": "Which sections of an index a read passes over by their zone maps: a map takes the place and the valid time of every entry, and a section is skipped only where no entry of it counts for the places that the reader may see and for the window that it asks for.",
+  "caller_sources": [
+    "rust/crates/index/src/zone_map.rs",
+    "rust/crates/index/src/section.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::zone_rules::SectionZoneMap::empty": "rust/crates/index/src/zone_rules.rs",
+    "proof::zone_rules::SectionZoneMap::with": "rust/crates/index/src/zone_rules.rs",
+    "proof::zone_rules::SectionZoneMap::may_count": "rust/crates/index/src/zone_rules.rs",
+    "proof::laws::a_skipped_section_holds_nothing": "verification/verus/index_zone/laws.rs"
+  },
+  "controls": {
+    "a_map_of_nothing_holds_an_entry": {
+      "defect": "The map of no entry counts as the map of one whose place is not known.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/zone_rules.rs",
+          "find": "            is_empty: true,\n            has_unplaced_entry: false,",
+          "replace": "            is_empty: false,\n            has_unplaced_entry: true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/zone_rules.rs",
+          "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unplaced_entry_is_forgotten": {
+      "defect": "A section is skipped for its places although the place of an entry is not known.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/zone_rules.rs",
+          "find": "has_unplaced_entry: self.has_unplaced_entry || place.is_none(),",
+          "replace": "has_unplaced_entry: self.has_unplaced_entry,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/zone_rules.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_without_a_time_has_an_empty_one": {
+      "defect": "An entry that names no valid time leaves the window of its section as it was, so the section is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/zone_rules.rs",
+          "find": "            None => (i64::MIN, i64::MAX),",
+          "replace": "            None => (i64::MAX, i64::MIN),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/zone_rules.rs",
+          "function": "with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_instant_of_a_window_is_missed": {
+      "defect": "A section is skipped whose first entry starts at the last instant of the window.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/zone_rules.rs",
+          "find": "self.min_valid_from >= to ||",
+          "replace": "self.min_valid_from >= to - 1 ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/zone_rules.rs",
+          "function": "may_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_section_with_an_unknown_place_is_skipped": {
+      "defect": "A section is skipped by its places although one of them is not known.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/zone_rules.rs",
+          "find": "if !self.has_unplaced_entry && (bits & mask) == 0 {",
+          "replace": "if (bits & mask) == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/zone_rules.rs",
+          "function": "may_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_section_with_an_entry_that_counts_is_skipped": {
+      "defect": "A section is never read.",
+      "mutate": [
+        {
+          "file": "verification/verus/index_zone/laws.rs",
+          "find": "    map.may_count(clearance, window)\n",
+          "replace": "    map.may_count(clearance, window) && entries.len() > 1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/index_zone/laws.rs",
+          "function": "a_skipped_section_holds_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

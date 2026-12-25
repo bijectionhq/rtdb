@@ -29,97 +29,32 @@ where
         .fold(0u64, |acc, label| acc | section_label_bit(zone_map_salt, label.as_ref()))
 }
 
-/// Compact per-[`Section`](crate::section::Section) summary enabling O(1) skipping of unreadable or out-of-window index sections.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct SectionZoneMap {
-    pub place_bloom_or_bitset: u64,
-    pub min_valid_from: i64,
-    pub max_valid_to: i64,
-    pub is_empty: bool,
-    pub has_unplaced_entry: bool,
-}
+pub use crate::zone_rules::SectionZoneMap;
 
 impl SectionZoneMap {
-    pub const fn empty() -> Self {
-        Self {
-            place_bloom_or_bitset: 0,
-            min_valid_from: i64::MAX,
-            max_valid_to: i64::MIN,
-            is_empty: true,
-            has_unplaced_entry: false,
-        }
-    }
-
     /// Summarizes every one of `entries`, which are in key order, under `zone_map_salt`.
     pub fn from_entries(entries: &[SignedEntry], zone_map_salt: &[u8; 32]) -> Self {
-        if entries.is_empty() {
-            return Self::empty();
-        }
-        let mut place_bits = 0u64;
-        let mut min_valid_from = i64::MAX;
-        let mut max_valid_to = i64::MIN;
-        let mut has_unplaced_entry = false;
         // Entries are sorted by key (which begins with a prefix-free encoded place).
         // Avoid re-decoding and re-hashing the same place on consecutive entries.
-        let mut last_place_prefix: Option<&[u8]> = None;
-
-        for entry in entries {
-            if !last_place_prefix.is_some_and(|prefix| entry.key.starts_with(prefix)) {
-                match split_ordered_place(&entry.key) {
-                    Some((place, rest)) if !place.is_empty() => {
-                        place_bits |= section_label_bit(zone_map_salt, &place);
-                        last_place_prefix = entry.key.strip_suffix(rest);
-                    }
-                    _ => {
-                        has_unplaced_entry = true;
-                        last_place_prefix = None;
-                    }
-                }
-            }
-            if min_valid_from != i64::MIN || max_valid_to != i64::MAX {
-                match entry.temporal_bounds() {
-                    Some((slice, _)) => {
-                        min_valid_from = min_valid_from.min(slice.from);
-                        max_valid_to = max_valid_to.max(slice.to);
-                    }
-                    None => {
-                        min_valid_from = i64::MIN;
-                        max_valid_to = i64::MAX;
-                    }
-                }
-            }
-        }
-
-        Self {
-            place_bloom_or_bitset: place_bits,
-            min_valid_from,
-            max_valid_to,
-            is_empty: false,
-            has_unplaced_entry,
-        }
+        let mut last_place: Option<(&[u8], u64)> = None;
+        entries.iter().fold(Self::empty(), |map, entry| {
+            last_place = last_place.filter(|(prefix, _)| entry.key.starts_with(prefix)).or_else(|| {
+                let (place, rest) = split_ordered_place(&entry.key).filter(|(place, _)| !place.is_empty())?;
+                Some((entry.key.strip_suffix(rest)?, section_label_bit(zone_map_salt, &place)))
+            });
+            let slice = entry.temporal_bounds().map(|(slice, _)| (slice.from, slice.to));
+            map.with(last_place.map(|(_, bit)| bit), slice)
+        })
     }
 
     /// Returns `true` iff this section may contain entries matching `clearance_mask` and `valid_window`.
     ///
     /// Guarantees zero false negatives.
     pub fn may_match(&self, clearance_mask: Option<u64>, valid_window: Option<ValidSlice>) -> bool {
-        if self.is_empty {
-            return false;
-        }
-        if rtdb_effects::buggify!("index.zone_map.bypass_prune", 120_000) {
+        if !self.is_empty && rtdb_effects::buggify!("index.zone_map.bypass_prune", 120_000) {
             return true;
         }
-        if let Some(window) = valid_window {
-            if window.from >= window.to || self.min_valid_from >= window.to || window.from >= self.max_valid_to {
-                return false;
-            }
-        }
-        if let Some(mask) = clearance_mask {
-            if !self.has_unplaced_entry && (self.place_bloom_or_bitset & mask) == 0 {
-                return false;
-            }
-        }
-        true
+        self.may_count(clearance_mask, valid_window.map(|window| (window.from, window.to)))
     }
 }
 

@@ -10,6 +10,7 @@ use rtdb_text::Analyzer;
 use rtdb_value::{error::{Anomaly, Result}, time::RowVersion};
 use sha2::{Digest as _, Sha256};
 
+use super::answer_rules::{self, Operand, Posting};
 use super::encoding::hash_field;
 use super::section::{Sign, SignedEntry, Summary};
 use super::spatial::SpatialImage;
@@ -541,27 +542,28 @@ impl Projection {
                     }
                     VectorEncoding::SqlCosine => {
                         let Some(value) = row.sql_vector(column) else { return Derived::default() };
-                        match value {
-                            SqlVector::Numeric { exact, routing: point } if point.len() == usize::from(*dimensions) => {
+                        let operand = match &value {
+                            SqlVector::Null => Operand::Null,
+                            SqlVector::Residual => Operand::Other,
+                            SqlVector::Numeric { routing: point, .. } => Operand::Vector { components: point.len(), routable: routable(point) },
+                        };
+                        match (answer_rules::posting(operand, usize::from(*dimensions), routing.generation() == 0), value) {
+                            (Posting::Cell, SqlVector::Numeric { exact, routing: point }) => {
                                 payload.extend(exact.iter().flat_map(|component| component.to_be_bytes()));
                                 std::borrow::Cow::Owned(point)
                             }
-                            other => {
-                                if routing.generation() == 0 {
-                                    let mut body = SQL_VECTOR_EXCEPTIONS.to_be_bytes().to_vec();
-                                    body.push(if matches!(other, SqlVector::Null) { SQL_VECTOR_NULL } else { SQL_VECTOR_RESIDUAL });
-                                    entries.push((keyed(&prefix, &body, &id), payload, self.contribution(row, 0)));
-                                }
+                            (Posting::Flat, _) => return Derived { entries },
+                            (exception, _) => {
+                                let mut body = SQL_VECTOR_EXCEPTIONS.to_be_bytes().to_vec();
+                                body.push(if exception == Posting::Null { SQL_VECTOR_NULL } else { SQL_VECTOR_RESIDUAL });
+                                entries.push((keyed(&prefix, &body, &id), payload, self.contribution(row, 0)));
                                 return Derived { entries };
                             }
                         }
                     }
                 };
-                if vector.len() != usize::from(*dimensions) || vector.iter().any(|component| !component.is_finite())
-                    || vector.iter().all(|component| *component == 0.0)
-                {
-                    return Derived::default();
-                }
+                // A typed vector without a direction has no distance to any probe, so no search answers it.
+                if vector.len() != usize::from(*dimensions) || !routable(&vector) { return Derived::default(); }
                 let mut body = routing.generation().to_be_bytes().to_vec();
                 let path = routing.route(&vector);
                 append_cell_path(&mut body, &path);
@@ -632,6 +634,11 @@ impl Projection {
         }
         Ok(())
     }
+}
+
+/// Whether a router can place a vector: its components are finite and not all zero.
+fn routable(vector: &[f32]) -> bool {
+    vector.iter().all(|component| component.is_finite()) && vector.iter().any(|component| *component != 0.0)
 }
 
 /// The document length and term frequencies shared by stored and staged text versions.

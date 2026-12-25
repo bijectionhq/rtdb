@@ -14304,3 +14304,21 @@ verification/verus/exposed_pieces/laws.rs	-	verus	keep	r-w4-query	The boundary o
 verification/verus/exposed_pieces/laws.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
 verification/verus/exposed_pieces/proof.rs	-	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
 verification/verus/exposed_pieces/proof.rs	exposed_pieces	verus	keep	r-w4-query	The boundary of a union has each piece once (exposed_pieces)	design	active
+rust/crates/index/src/zone_rules.rs	index_zone	verus	keep	r-w4-query	INDEX-ZONE-1: a section skipped by its zone map holds no entry that counts (index_zone)	design	active
+rust/crates/index/src/zone_map.rs	index_zone	verus	keep	r-w4-query	INDEX-ZONE-1: a section skipped by its zone map holds no entry that counts (index_zone)	design	active
+rust/crates/index/src/section.rs	index_zone	verus	keep	r-w4-query	INDEX-ZONE-1: a section skipped by its zone map holds no entry that counts (index_zone)	design	active
+verification/verus/index_zone/area.json	-	verus	keep	r-w4-query	INDEX-ZONE-1: a section skipped by its zone map holds no entry that counts (index_zone)	design	active
+verification/verus/index_zone/area.json	index_zone	verus	keep	r-w4-query	INDEX-ZONE-1: a section skipped by its zone map holds no entry that counts (index_zone)	design	active
+verification/verus/index_zone/laws.rs	-	verus	keep	r-w4-query	INDEX-ZONE-1: a section skipped by its zone map holds no entry that counts (index_zone)	design	active
+verification/verus/index_zone/laws.rs	index_zone	verus	keep	r-w4-query	INDEX-ZONE-1: a section skipped by its zone map holds no entry that counts (index_zone)	design	active
+verification/verus/index_zone/proof.rs	-	verus	keep	r-w4-query	INDEX-ZONE-1: a section skipped by its zone map holds no entry that counts (index_zone)	design	active
+verification/verus/index_zone/proof.rs	index_zone	verus	keep	r-w4-query	INDEX-ZONE-1: a section skipped by its zone map holds no entry that counts (index_zone)	design	active
+rust/crates/index/src/answer_rules.rs	index_answer	verus	keep	r-w4-query	INDEX-ANSWER-1..2: each SQL row has an entry of a vector index, and entries answer alone only where they show all that is asked (index_answer)	design	active
+rust/crates/index/src/coverage.rs	index_answer	verus	keep	r-w4-query	INDEX-ANSWER-1..2: each SQL row has an entry of a vector index, and entries answer alone only where they show all that is asked (index_answer)	design	active
+rust/crates/index/src/projection.rs	index_answer	verus	keep	r-w4-query	INDEX-ANSWER-1..2: each SQL row has an entry of a vector index, and entries answer alone only where they show all that is asked (index_answer)	design	active
+verification/verus/index_answer/area.json	-	verus	keep	r-w4-query	INDEX-ANSWER-1..2: each SQL row has an entry of a vector index, and entries answer alone only where they show all that is asked (index_answer)	design	active
+verification/verus/index_answer/area.json	index_answer	verus	keep	r-w4-query	INDEX-ANSWER-1..2: each SQL row has an entry of a vector index, and entries answer alone only where they show all that is asked (index_answer)	design	active
+verification/verus/index_answer/laws.rs	-	verus	keep	r-w4-query	INDEX-ANSWER-1..2: each SQL row has an entry of a vector index, and entries answer alone only where they show all that is asked (index_answer)	design	active
+verification/verus/index_answer/laws.rs	index_answer	verus	keep	r-w4-query	INDEX-ANSWER-1..2: each SQL row has an entry of a vector index, and entries answer alone only where they show all that is asked (index_answer)	design	active
+verification/verus/index_answer/proof.rs	-	verus	keep	r-w4-query	INDEX-ANSWER-1..2: each SQL row has an entry of a vector index, and entries answer alone only where they show all that is asked (index_answer)	design	active
+verification/verus/index_answer/proof.rs	index_answer	verus	keep	r-w4-query	INDEX-ANSWER-1..2: each SQL row has an entry of a vector index, and entries answer alone only where they show all that is asked (index_answer)	design	active

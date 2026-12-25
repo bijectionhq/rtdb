@@ -1,0 +1,120 @@
+{
+  "summary": "Whether the entries of an index answer a query without its rows, which holds only where each row has one entry and each thing that the query asks for shows in it, and which entry stands for the vector of a SQL row: at the flat generation every row has one, a row without a usable vector among the exceptions.",
+  "caller_sources": [
+    "rust/crates/index/src/coverage.rs",
+    "rust/crates/index/src/projection.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::answer_rules::entries_answer": "rust/crates/index/src/answer_rules.rs",
+    "proof::answer_rules::posting": "rust/crates/index/src/answer_rules.rs",
+    "proof::laws::each_row_has_an_entry": "verification/verus/index_answer/laws.rs",
+    "proof::laws::less_is_answered_too": "verification/verus/index_answer/laws.rs"
+  },
+  "controls": {
+    "a_count_misses_writes": {
+      "defect": "A count by the entries is taken although a write is not in the index yet.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/answer_rules.rs",
+          "find": "needs.one_entry_a_row && !needs.unindexed_writes && ",
+          "replace": "needs.one_entry_a_row && "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/answer_rules.rs",
+          "function": "entries_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_expired_row_is_counted": {
+      "defect": "The entries answer for a table whose rows expire, although they name no expiry.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/answer_rules.rs",
+          "find": "(!needs.timed || needs.entries_are_timed)",
+          "replace": "(!needs.timed || !needs.entries_are_timed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/answer_rules.rs",
+          "function": "entries_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hidden_row_is_shown": {
+      "defect": "The entries answer although who may see a row does not show in them.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/answer_rules.rs",
+          "find": "!(needs.hidden_visibility || needs.units",
+          "replace": "!(needs.units"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/answer_rules.rs",
+          "function": "entries_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_without_a_vector_has_no_entry": {
+      "defect": "A row whose value is no vector has no entry in the flat generation, so no search finds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/answer_rules.rs",
+          "find": "        _ if !flat => Posting::Flat,\n        Operand::Null => Posting::Null,\n        _ => Posting::Residual,",
+          "replace": "        _ if !flat => Posting::Flat,\n        Operand::Null => Posting::Null,\n        _ => Posting::Flat,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/answer_rules.rs",
+          "function": "posting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_vector_of_another_length_has_a_cell": {
+      "defect": "A vector of another length is placed by the router.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/answer_rules.rs",
+          "find": "if components == dimensions && routable =>",
+          "replace": "if routable =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/answer_rules.rs",
+          "function": "posting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_query_for_units_is_answered": {
+      "defect": "The law asks for the units of the rows.",
+      "mutate": [
+        {
+          "file": "verification/verus/index_answer/laws.rs",
+          "find": "units: false, foreign_origin",
+          "replace": "units: true, foreign_origin"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/index_answer/laws.rs",
+          "function": "less_is_answered_too",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
