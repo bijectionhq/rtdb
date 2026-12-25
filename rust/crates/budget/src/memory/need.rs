@@ -66,7 +66,7 @@ pub fn end_of_write(error: Anomaly) -> Anomaly {
 pub fn end_of_read(error: Anomaly, sees_every_row: bool) -> Anomaly {
     let Some((needed, allowed)) = sizes(&error).filter(|_| error.code == MEMORY_BUDGET_EXCEEDED) else { return error };
     if !sees_every_row {
-        return Anomaly::from_code(READ_OVER_MEMORY, "The read needs more memory than this node gives to one read");
+        return Anomaly::from_code(READ_OVER_MEMORY, "The read needs more memory than this node gives to one read. Ask for less at once, such as a smaller page");
     }
     Anomaly::from_code(READ_OVER_MEMORY, format!("The read needs {needed} bytes of memory, and this node gives at most {allowed}"))
         .with_context(NEEDED, needed.into())

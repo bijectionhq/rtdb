@@ -708,7 +708,7 @@ pub async fn typed_read_page(
             typed_wire::columnar_answer_to_wire(answer, columnar, witness, resume, read.memory.memory())
         } else {
             typed_wire::sealed_answer_to_wire(answer, witness, resume)
-        }.map_err(|_| Reason::Unavailable(proto::Empty {}))?;
+        }.map_err(|status| unanswered(&status))?;
         set_witness_edep(&mut wire, edep_evidence.as_ref());
         answers.push(wire);
     }
@@ -736,6 +736,24 @@ pub async fn typed_read_page(
         signed_cut: None,
         order_time_micros: read.order_time.map(|time| time.as_micros()),
     })
+}
+
+/// Why a read has no page although its rows were read. An answer that needs more memory than the node ever gives to one read
+/// names that limit, so the caller asks for a smaller page. Every other failure may pass.
+fn unanswered(status: &tonic::Status) -> Reason {
+    rtdb_wire::grpc::decode_status_anomaly(status)
+        .filter(|error| error.is(&rtdb_budget::errors::READ_OVER_MEMORY.kind))
+        .map_or(Reason::Unavailable(proto::Empty {}), |error| crate::protocol::lifecycle::refusal(&error))
+}
+
+#[test]
+fn only_an_answer_that_never_fits_names_the_memory_limit() {
+    use rtdb_budget::errors::{MEMORY_BUDGET_EXCEEDED, READ_OVER_MEMORY};
+    let told = |code| unanswered(&rtdb_wire::grpc::anomaly(rtdb_value::error::Anomaly::from_code(code, "refused")));
+    let Reason::LimitExceeded(limit) = told(READ_OVER_MEMORY) else { panic!("a read that never fits names its limit") };
+    assert_eq!(limit.kind(), proto::refusal::LimitKind::MemoryBudget);
+    assert_eq!(told(MEMORY_BUDGET_EXCEEDED), Reason::Unavailable(proto::Empty {}));
+    assert_eq!(unanswered(&tonic::Status::internal("no rows")), Reason::Unavailable(proto::Empty {}));
 }
 
 /// Consume the completed page so callers cannot measure an earlier projection

@@ -1145,8 +1145,9 @@ mod tests {
         };
         let columnar = ColumnarRows { batch: batch.clone(), resume: resume.clone() };
 
+        let memory = MemoryBudget::new(1 << 20);
         let wire_row = sealed_answer_to_wire(&row_answer, FootprintWitness::PlaceWide, None).unwrap();
-        let wire_col = columnar_answer_to_wire(&empty_holder, &columnar, FootprintWitness::PlaceWide, None).unwrap();
+        let wire_col = columnar_answer_to_wire(&empty_holder, &columnar, FootprintWitness::PlaceWide, None, &memory).unwrap();
         assert_eq!(wire_col, wire_row, "columnar IPC bytes must match row path byte-for-byte");
 
         let decoded_row = answer(&def, &wire_row).unwrap();
@@ -1163,7 +1164,7 @@ mod tests {
         assert!(answer(&other, &wire_col).is_err());
 
         let vacant = ColumnarRows { batch: RecordBatch::new_empty(arrow_read_schema(&def)), resume: None };
-        let empty = columnar_answer_to_wire(&empty_holder, &vacant, FootprintWitness::PlaceWide, None).unwrap();
+        let empty = columnar_answer_to_wire(&empty_holder, &vacant, FootprintWitness::PlaceWide, None, &memory).unwrap();
         assert!(answer(&def, &empty).is_ok());
         assert!(answer(&other, &empty).is_err());
 
@@ -1181,6 +1182,7 @@ mod tests {
             &ColumnarRows { batch: sf_batch, resume: resume.clone() },
             FootprintWitness::PlaceWide,
             None,
+            &memory,
         ).unwrap();
         assert_eq!(sf_wire_col, sf_wire_row, "columnar _system_from IPC must match row path byte-for-byte");
         let sf_decoded = answer(&def, &sf_wire_col).unwrap();
@@ -1188,7 +1190,7 @@ mod tests {
         assert_eq!(answer_to_wire(&def, &sf_decoded).unwrap(), sf_wire_col);
 
         let sf_vacant = ColumnarRows { batch: RecordBatch::new_empty(sf_schema), resume: None };
-        let sf_empty = columnar_answer_to_wire(&empty_holder, &sf_vacant, FootprintWitness::PlaceWide, None).unwrap();
+        let sf_empty = columnar_answer_to_wire(&empty_holder, &sf_vacant, FootprintWitness::PlaceWide, None, &memory).unwrap();
         assert_eq!(answer(&def, &sf_empty).unwrap().row_system_from, Some(Vec::new()));
     }
 

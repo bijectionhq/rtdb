@@ -677,6 +677,8 @@ message Refusal {
     // Maximum encoded request bytes across all queries of a Read or SealedRead.
     LIMIT_KIND_READ_REQUEST_BYTES = 14;
     // Native admission classes survive a data reply as well as status metadata.
+    // The read or the decision needs more memory than the node ever gives to one. The same request is refused again: ask for
+    // a smaller page.
     LIMIT_KIND_MEMORY_BUDGET = 15;
     LIMIT_KIND_CONFIGURATION = 16;
     LIMIT_KIND_PROGRAM = 17;

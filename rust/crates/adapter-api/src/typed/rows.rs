@@ -286,9 +286,11 @@ fn encode_with_valid_from<'d, 'r>(
 }
 
 /// Stream an already-projected wire-schema `RecordBatch` directly into an Arrow IPC stream,
-/// avoiding per-row cloning and row-to-column transposition. `memory` pays for the copies that clear it.
+/// avoiding per-row cloning and row-to-column transposition. `memory`, the budget of the read, pays for the copies that clear it.
+/// A copy that this budget can never hold ends the read for good, and one that finds no room now can be asked for again.
 pub(super) fn encode_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
-    let (batch, _charges) = rtdb_columnar::rows_only_paid(batch, memory).map_err(rtdb_wire::grpc::anomaly)?;
+    let (batch, _charges) = rtdb_columnar::rows_only_paid(batch, memory)
+        .map_err(|error| rtdb_wire::grpc::anomaly(rtdb_budget::memory::end_of_read(error, false)))?;
     write_batch(&batch)
 }
 
@@ -547,4 +549,27 @@ fn untyped_layout(bytes: &[u8]) -> Result<TableDef, Status> {
 
 pub(super) fn column_type(field: &Field) -> Result<ColumnType, Status> {
     rtdb_typed::submit::columnar::column_type_from_field(field).map_err(invalid)
+}
+
+#[cfg(test)]
+mod tests {
+    use rtdb_budget::errors::{MEMORY_BUDGET_EXCEEDED, READ_OVER_MEMORY};
+
+    use super::*;
+
+    #[test]
+    fn a_copy_above_the_whole_budget_ends_the_read_and_one_without_room_now_does_not() {
+        let names: ArrayRef = Arc::new(StringArray::from(vec!["a".repeat(4096), "b".repeat(4096)]));
+        let row = RecordBatch::try_from_iter([("name", names)]).unwrap().slice(0, 1);
+        let refused = |memory: &Arc<MemoryBudget>| {
+            rtdb_wire::grpc::decode_status_anomaly(&encode_batch(&row, memory).unwrap_err()).unwrap().kind
+        };
+        let node = MemoryBudget::new(1 << 20);
+        assert_eq!(refused(&node.scope_of_read(64)), READ_OVER_MEMORY.kind);
+        let read = node.scope_of_read(1 << 20);
+        let others = node.reserve((1 << 20) - 64).unwrap();
+        assert_eq!(refused(&read), MEMORY_BUDGET_EXCEEDED.kind);
+        drop(others);
+        assert!(encode_batch(&row, &read).is_ok());
+    }
 }
