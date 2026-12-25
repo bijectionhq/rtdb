@@ -430,6 +430,10 @@ class ProtocolsShellTests(ShellCase):
             "pub fn open(reason: Reason) -> Self { Self { reason, open: true } }", ("pub fn open(reason: Reason) -> Self { Self { reason, open: false } }",))
 
     def test_a_write_that_nobody_judged_stays_open(self):
+        self.check_forbidden_replacements(
+            "adapter-controls", "a door of a write that sets by hand whether the write stands",
+            "self.restore_cut_proof(receipt, &cut.proof).await?",
+            ("self.restore_cut_proof(receipt, &cut.proof).await.map_err(Anomaly::with_prior_use_unknown)?",))
         self.check_rejected_replacements(
             "adapter-controls", "a submit whose key stays open says so from one constructor",
             "site: None, effect: RefusalEffect::MayHaveApplied", ("site: None, effect: RefusalEffect::NotApplied",))

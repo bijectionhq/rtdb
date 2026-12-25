@@ -822,7 +822,7 @@ impl LifecycleApi {
                                 }),
                                 source_through: cut.source_through.0,
                                 source_root: Bytes::copy_from_slice(&cut.source_root),
-                                proof: Some(self.restore_cut_proof(receipt, &cut.proof).await.map_err(Anomaly::with_prior_use_unknown)?),
+                                proof: Some(self.restore_cut_proof(receipt, &cut.proof).await?),
                                 exact_frame: match &cut.proof {
                                     rtdb_history::lineage::restore::RestoreCutProof::Exact(exact) => {
                                         let frame = rtdb_log::sealed_frame::FrameProof::decode(&exact.frame)?;
@@ -915,7 +915,7 @@ impl LifecycleApi {
                 || fork.open_import(genesis.base.0, birth.frame.opening.header.coordinates()?).is_none()
             {
                 return Err(Anomaly::from_code(rtdb_cell_records::errors::READ_ANSWER,
-                    "The imported opening does not belong to this restore").with_prior_use_unknown());
+                    "The imported opening does not belong to this restore"));
             }
             let proof = imports.restore_birth(fork, genesis.db.pool.name.as_str()).await?;
             return Ok(Proof::DeclaredLossBirth(rtdb_adapter_api::evidence::recovery_certificate::encode_birth(&proof)));

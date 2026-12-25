@@ -139,9 +139,7 @@ impl ControlPlane {
     /// Advances the same permit against a fresh observation before releasing a successful answer.
     async fn release_fence_operator<T>(&self, permit: &Permit, answer: Result<T>) -> Result<T> {
         let answer = answer?;
-        self.desk.records().claim_with_terminal_revocations(&self.control.cell, |current| {
-            permit.advance(current, self.wall.now())
-        }).await.map_err(|error| if permit.writes() { error.with_prior_use_unknown() } else { error })?;
+        behind_what_stands(permit.writes(), self.advance_operator(permit).await)?;
         Ok(answer)
     }
 

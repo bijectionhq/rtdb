@@ -30,7 +30,7 @@ use rtdb_identity::issuer_records::PoolDomainRecord;
 use rtdb_store::register::{Cell, Db, NodeId, Pool};
 use rtdb_trust::capability::PoolCeiling;
 use rtdb_tx::founder_authority::{FounderAuthority, StaleWorkBound};
-use rtdb_value::{error::{AfterApply, Anomaly, Kind, MayStand, NotFoundKind, Result, Retry}, retry_identity::BoundedIdentity};
+use rtdb_value::{error::{AfterApply, Anomaly, Kind, MayStand, NotFoundKind, Result, Retry, behind_what_stands}, retry_identity::BoundedIdentity};
 use rtdb_domain::{names::CellName, tenant::{TenantSelector, TenantSelectors}};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -939,9 +939,7 @@ impl ControlPlane {
         let operator = AdminCall::admit(permit);
         tracing::info!(target: "rtdb_multi::control", operator = %operator.caller.principal(), "Admin request");
         let answer = self.execute_admin(&operator, request, &DispatchBudget::standard(self.dialer.monotonic())).await;
-        self.advance_operator(&operator.permit).await.map_err(|error| {
-            if operator.permit.writes() { error.with_prior_use_unknown() } else { error }
-        })?;
+        behind_what_stands(operator.permit.writes(), self.advance_operator(&operator.permit).await)?;
         answer
     }
 

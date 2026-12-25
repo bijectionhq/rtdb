@@ -105,7 +105,7 @@ impl OperatorService {
                 let request = serde_json::from_slice(&r.into_inner().json).map_err(|_| invalid_request_status("Malformed administrative request"))?;
                 let reply = s.cell.plane.handle_admin(peer.actor, request).await.map_err(WriteStatus::edited)?;
                 serde_json::to_vec(&reply).map(|json| proto::AdminReply { json })
-                    .map_err(|e| internal_status(e.to_string(), RefusalEffect::MayHaveApplied))
+                    .map_err(|e| WriteStatus::unsettled(Status::internal(e.to_string())).into_status())
             }),
             path::REBUILD_FENCE_REGISTERS => unary!(RebuildFenceRegistersRequest, |s, r, peer|
                 s.cell.rebuild_fence_registers(peer.actor, r.into_inner()).await.map_err(WriteStatus::into_status)),

@@ -2,6 +2,23 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs",
+        "rust/crates/adapter-server/src/cell/lifecycle.rs",
+        "rust/crates/adapter-server/src/data/adapter/publication.rs",
+        "rust/crates/adapter-server/src/data/service/publication.rs",
+        "rust/crates/adapter-server/src/data/service/fences.rs",
+        "rust/crates/adapter-server/src/admin/mod.rs",
+        "rust/crates/adapter-server/src/admin/operator.rs",
+        "rust/crates/adapter-server/src/admin/grant_roots.rs",
+        "rust/crates/adapter-server/src/admin/maintenance.rs",
+        "rust/crates/adapter-server/src/admin/cell_operator.rs"
+      ],
+      "forbid": {
+        "a door of a write that sets by hand whether the write stands": "with_prior_use_unknown|RefusalEffect::MayHaveApplied"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/protocol/status.rs"
       ],
       "require": {
