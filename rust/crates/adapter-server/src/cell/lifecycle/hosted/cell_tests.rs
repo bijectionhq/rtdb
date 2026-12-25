@@ -1506,7 +1506,7 @@ async fn a_caller_that_only_copies_hears_its_own_fork_and_discard_after_the_pare
     assert_eq!(bound.fork(ordered.clone()).await.unwrap_err(), forked);
     assert_eq!(dispatcher.acts.lock().len(), 2, "a repeat orders nothing");
 
-    let forbidden = Refused::from(Reason::Forbidden(Empty {}));
+    let forbidden = Refused::before_order(Reason::Forbidden(Empty {}));
     assert_eq!(bound.discard_fork(fork(2)).await.unwrap_err(), forbidden, "a new order under a new key");
     assert_eq!(bound.fork(fork(2)).await.unwrap_err(), forbidden);
     assert_eq!(bound.discard_fork(DecodedFork { child: Db(Uuid::from_u128(9)), ..ordered.clone() }).await.unwrap_err(), forbidden);

@@ -476,7 +476,7 @@ fn an_order_is_not_applied_only_where_nothing_was_recorded_or_its_end_is_decided
             let told = |refused| Refusal::for_order(verb, refused);
             let applied = |refusal: &Refusal| refusal.effect() == Effect::MayHaveApplied;
 
-            let open = told(Refused::from(reason.clone()));
+            let open = told(Refused::open(reason.clone()));
             assert_eq!((applied(&open), open.appended_nothing), (!decided, false), "{verb:?} {reason:?}");
             let before = told(Refused::before_order(reason.clone()));
             assert_eq!((applied(&before), before.appended_nothing), (!decided, !decided), "{verb:?} {reason:?}");

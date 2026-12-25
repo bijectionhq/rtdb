@@ -23,7 +23,7 @@
       ],
       "require": {
         "the drop reply returns the recorded deadline": "LifecycleOutcome::Dropped\\s*\\{\\s*database, record, \\.\\.\\s*\\}\\s*=>\\s*\\{\\s*Done::Dropped\\(proto::Dropped\\s*\\{\\s*database_id:\\s*wire\\(\\*database\\),\\s*unreadable_by_micros:\\s*Some\\(record\\.unreadable_by_micros\\),\\s*caller_label:\\s*Some\\(Bytes::copy_from_slice\\(&record\\.origin\\.caller_label\\)\\),\\s*owner_counters_lost:\\s*record\\.counters\\.lost,\\s*\\}\\)",
-        "the drop records a checked keeper lower bound, stamped under the desk's configured legal erasure bound (K11)": "let\\s+lo_micros\\s*=\\s*self\\.fork_time_lower\\(caller\\)\\.await\\.map_err\\(\\|e\\|\\s*refusal\\(&e\\)\\)\\?;\\s*let\\s+record\\s*=\\s*self\\.desk\\.drop_record\\(lo_micros,"
+        "the drop records a checked keeper lower bound, stamped under the desk's configured legal erasure bound (K11)": "let\\s+lo_micros\\s*=\\s*self\\.fork_time_lower\\(caller\\)\\.await\\.map_err\\(\\|e\\|\\s*before\\(refusal\\(&e\\)\\)\\)\\?;\\s*let\\s+record\\s*=\\s*self\\.desk\\.drop_record\\(lo_micros,"
       }
     },
     {

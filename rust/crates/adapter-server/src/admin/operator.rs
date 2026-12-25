@@ -269,7 +269,7 @@ impl OperatorService {
             match state {
                 LifecycleOutcome::PoolRetired { pool, position } => Ok(Outcome::Retired(proto::PoolRetired { pool: pool.to_string(), position: position.0 })),
                 LifecycleOutcome::PoolDraining { pool, position } => Ok(Outcome::Draining(proto::PoolDraining { pool: pool.to_string(), position: position.0 })),
-                _ => Err(Reason::Unavailable(Empty {}).into()),
+                _ => Err(Refused::open(Reason::Unavailable(Empty {}))),
             }
         }.await;
         let outcome = result.unwrap_or_else(|refused| Outcome::Refusal(Refusal::for_order(Verb::RetirePool, refused)));

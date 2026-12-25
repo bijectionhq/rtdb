@@ -376,7 +376,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "the adapter renders every fresh or retained typed cell outcome for the requested verb": "LifecycleRequest::Suspend\\s*\\{[^}]*\\};\\s*self\\.require_reach_or_own_order\\([^;]*;\\s*match\\s+self\\.desk\\.admit\\(caller,\\s*&key,\\s*now,\\s*cell_req\\)\\.await\\s*\\{\\s*Ok\\(outcome\\)\\s*=>\\s*self\\.render_outcome\\(&outcome\\)\\.await\\.unwrap_or_else\\(\\|e\\|\\s*Err\\(refusal\\(&e\\)\\.into\\(\\)\\)\\),\\s*Err\\(refused\\)\\s*=>\\s*Err\\(desk_refusal\\(&refused\\)\\),"
+        "the adapter renders every fresh or retained typed cell outcome for the requested verb": "LifecycleRequest::Suspend\\s*\\{[^}]*\\};\\s*self\\.require_reach_or_own_order\\([^;]*;\\s*match\\s+self\\.desk\\.admit\\(caller,\\s*&key,\\s*now,\\s*cell_req\\)\\.await\\s*\\{\\s*Ok\\(outcome\\)\\s*=>\\s*self\\.render_outcome\\(&outcome\\)\\.await\\.unwrap_or_else\\(\\|e\\|\\s*Err\\(Refused::open\\(refusal\\(&e\\)\\)\\)\\),\\s*Err\\(refused\\)\\s*=>\\s*Err\\(desk_refusal\\(&refused\\)\\),"
       },
       "forbid": {
         "the adapter does not persist or decode wire-encoded retry receipts": "ReceiptFormat|WireReplies|encode_reply|decode_reply|\\bunhex\\("

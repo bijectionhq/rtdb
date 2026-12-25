@@ -21,7 +21,7 @@
         "rust/crates/adapter-server/src/**/*.rs"
       ],
       "forbid": {
-        "a refusal of a write that is made of a bare reason or a bare status": "impl From<(?:Reason|Status|Anomaly)> for Write(?:Refused|Status)\\b"
+        "a refusal of a write that is made of a bare reason or a bare status": "impl From<(?:Reason|Status|Anomaly)> for (?:WriteRefused|WriteStatus|Refused)\\b"
       }
     },
     {

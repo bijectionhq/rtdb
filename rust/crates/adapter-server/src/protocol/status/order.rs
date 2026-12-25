@@ -9,7 +9,7 @@ use rtdb_cell::lifecycle::desk::OrderRefused;
 
 use super::{Reason, Refusal, RefusalEffect, Verb, effect, outcome_unknown, told_of};
 
-/// The refusal of a lifecycle order. Any reason converts into one that leaves the order open.
+/// The refusal of a lifecycle order. No reason turns into one by itself: each place says what it knows of the order.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Refused {
     reason: Reason,
@@ -25,11 +25,10 @@ enum Known {
     Settled,
 }
 
-impl From<Reason> for Refused {
-    fn from(reason: Reason) -> Self { Self { reason, known: Known::Nothing } }
-}
-
 impl Refused {
+    /// This attempt or an earlier one can have done the order.
+    pub(crate) fn open(reason: Reason) -> Self { Self { reason, known: Known::Nothing } }
+
     /// Refused before this attempt ordered anything.
     pub(crate) fn before_order(reason: Reason) -> Self { Self { reason, known: Known::ThisOne } }
 
@@ -38,12 +37,12 @@ impl Refused {
 
     /// `reason` answers a question about the order, which changed nothing. A spent id is told of a fork that may have been born.
     pub(crate) fn replayed(reason: Reason) -> Self {
-        if matches!(reason, Reason::ForkIdSpent(_)) { reason.into() } else { Self::settled(reason) }
+        if matches!(reason, Reason::ForkIdSpent(_)) { Self::open(reason) } else { Self::settled(reason) }
     }
 
     /// `reason` tells the refusal of the desk or of Control.
     pub(crate) fn of(reason: Reason, refused: &OrderRefused) -> Self {
-        if refused.is_without_effect() { Self::settled(reason) } else { reason.into() }
+        if refused.is_without_effect() { Self::settled(reason) } else { Self::open(reason) }
     }
 
     pub fn reason(&self) -> &Reason { &self.reason }

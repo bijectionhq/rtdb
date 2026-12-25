@@ -259,7 +259,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "an installation delete checks its hold decision against the named database": "let holds = DropHolds::ordered\\(holds, db\\)\\.map_err\\(\\|e\\| refusal\\(&e\\)\\)\\?;\\s*let lo_micros"
+        "an installation delete checks its hold decision against the named database": "let holds = DropHolds::ordered\\(holds, db\\)\\.map_err\\(\\|e\\| before\\(refusal\\(&e\\)\\)\\)\\?;\\s*let lo_micros"
       }
     },
     {
@@ -327,7 +327,7 @@
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs"
       ],
       "require": {
-        "a delete answers gone only without a birth record, and follows the route of the name": "let db = self\\.installed\\(&name, holds\\.dropped\\)\\.await\\?;[\\s\\S]*?NamePlace::Bound \\{ db, route \\} \\| NamePlace::Dropped \\{ db, route \\} if route\\.pool == self\\.pool => Ok\\(db\\),[\\s\\S]*?NamePlace::Moving\\(_\\) => Err\\(unavailable\\(\\)\\),\\s*NamePlace::Unserved \\{ db, head, \\.\\. \\} => Err\\(self\\.reads\\.unserved\\(db, head, \\|_\\| true\\)\\.await\\),"
+        "a delete answers gone only without a birth record, and follows the route of the name": "let db = self\\.installed\\(&name, holds\\.dropped\\)\\.await\\.map_err\\(before\\)\\?;[\\s\\S]*?NamePlace::Bound \\{ db, route \\} \\| NamePlace::Dropped \\{ db, route \\} if route\\.pool == self\\.pool => Ok\\(db\\),[\\s\\S]*?NamePlace::Moving\\(_\\) => Err\\(unavailable\\(\\)\\),\\s*NamePlace::Unserved \\{ db, head, \\.\\. \\} => Err\\(self\\.reads\\.unserved\\(db, head, \\|_\\| true\\)\\.await\\),"
       }
     },
     {

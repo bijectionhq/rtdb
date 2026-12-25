@@ -150,7 +150,7 @@ impl BoundLifecycle {
     pub async fn create(&self, request: DecodedCreate) -> Ordered<proto::Created> {
         match self.run(Request::Create(request)).await? {
             Done::Created(created) => Ok(created),
-            _ => Err(unavailable().into()),
+            _ => Err(Refused::open(unavailable())),
         }
     }
 
@@ -164,56 +164,56 @@ impl BoundLifecycle {
     pub async fn drop_database(&self, request: DecodedDrop) -> Ordered<proto::Dropped> {
         match self.run(Request::Drop(request)).await? {
             Done::Dropped(dropped) => Ok(dropped),
-            _ => Err(unavailable().into()),
+            _ => Err(Refused::open(unavailable())),
         }
     }
 
     pub async fn fork(&self, request: DecodedFork) -> Ordered<ForkedChild> {
         match self.run(Request::Fork(request)).await? {
             Done::Forked(forked) => Ok(forked),
-            _ => Err(unavailable().into()),
+            _ => Err(Refused::open(unavailable())),
         }
     }
 
     pub async fn discard_fork(&self, request: DecodedFork) -> Ordered<proto::ForkDiscarded> {
         match self.run(Request::DiscardFork(request)).await? {
             Done::ForkDiscarded(discarded) => Ok(discarded),
-            _ => Err(unavailable().into()),
+            _ => Err(Refused::open(unavailable())),
         }
     }
 
     pub async fn attach(&self, request: DecodedAttach) -> Ordered<proto::Created> {
         match self.run(Request::Attach(request)).await? {
             Done::Created(created) => Ok(created),
-            _ => Err(unavailable().into()),
+            _ => Err(Refused::open(unavailable())),
         }
     }
 
     pub async fn restore(&self, request: DecodedRestore) -> Ordered<proto::RestoreDone> {
         match self.run(Request::Restore(request)).await? {
             Done::Restored(done) => Ok(done),
-            _ => Err(unavailable().into()),
+            _ => Err(Refused::open(unavailable())),
         }
     }
 
     pub async fn seal_terminal(&self, request: DecodedSealTerminal) -> Ordered<proto::TerminalSealed> {
         match self.run(Request::SealTerminal(request)).await? {
             Done::TerminalSealed(sealed) => Ok(sealed),
-            _ => Err(unavailable().into()),
+            _ => Err(Refused::open(unavailable())),
         }
     }
 
     pub async fn suspend(&self, request: DecodedSuspend) -> Ordered<proto::SuspensionReceipt> {
         match self.run(Request::Suspend(request)).await? {
             Done::Suspended(receipt) => Ok(receipt),
-            _ => Err(unavailable().into()),
+            _ => Err(Refused::open(unavailable())),
         }
     }
 
     pub async fn resume(&self, request: DecodedResume) -> Ordered<proto::ResumptionReceipt> {
         match self.run(Request::Resume(request)).await? {
             Done::Resumed(receipt) => Ok(receipt),
-            _ => Err(unavailable().into()),
+            _ => Err(Refused::open(unavailable())),
         }
     }
 }

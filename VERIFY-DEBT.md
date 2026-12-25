@@ -4028,6 +4028,8 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes Verus `compaction_step` (7 new functions, 2 new controls), the Lean build of `RTDB.Repr.Account` and `RTDB` with a new census, and link `--area compaction_step` (`link_in_merge_order`, `link_kept_count`, 2 new controls).
   By reading: that `merge.rs` takes its rows in merge order, asks them as the walk does and writes each kept row, in every output file.
   Already passed on these inputs: `lean/RTDB.Repr.Account`, `lean/RTDB`.
+- refactor(adapter-server)!: the refusal of a lifecycle order is made of a bare reason nowhere (`Refused::{open, before_order, settled, of}` in `protocol/status/order.rs`), and one before the order says `appended_nothing`. Nothing was compiled, proved or run.
+  Owes the build and the tests of `rtdb-adapter-server` (`cell/lifecycle/hosted/cell_tests.rs`, `protocol/status/tests.rs`), and the shell gates `lifecycle-receipts`, `adapter-controls`, `suspension`, `disposal-tombstone`, `drop-deadline`, `fork-discard-fence` and `route-journal` with their mutants.
 - fix(cell): an operator's Move that found the database quarantined, or this node without its writer, is refused and not told as completed. Nothing was compiled, proved or run.
   Owes the build and the tests of `rtdb-cell`, the tests of Moves and drains in `rust/crates/host/tests/cell.rs`, and the shell gates `membership` and `operator-authority` with their mutants. No test drives a Move over a writer that equivocated.
 - fix(writer, cell): a move that fails before its fence keeps the writer and the seat (`seat/occupancy.rs` `move_keeps_writer`). Nothing was compiled, proved, elaborated or run.

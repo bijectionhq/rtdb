@@ -65,7 +65,7 @@ fn caller_proof(capability: Option<&AdmittedCapability>, creator: Option<&Tenant
     // An account has a principal of its own, under which no birth and no attach was ever recorded.
     let capability = capability.ok_or_else(|| Refused::settled(Reason::LifecycleCapabilityRequired(Empty {})))?;
     Ok(CallerProof {
-        actor: creator.cloned().ok_or(Reason::Forbidden(Empty {}))?,
+        actor: creator.cloned().ok_or_else(|| Refused::before_order(Reason::Forbidden(Empty {})))?,
         subject_key: capability.subject_key(),
         signed_chain: capability.signed_chain().to_vec(),
     })
@@ -98,7 +98,7 @@ fn seal_refusal(db: Db, asked: TerminalCut, refused: &OrderRefused) -> Refused {
 
 /// The refusal of a question about an order. The question changed nothing, and its answer is what the head and the receipts say.
 fn replay_refusal(error: &Anomaly) -> Refused {
-    if error.effect() == OutcomeEffect::NotApplied { Refused::replayed(refusal(error)) } else { refusal(error).into() }
+    if error.effect() == OutcomeEffect::NotApplied { Refused::replayed(refusal(error)) } else { Refused::open(refusal(error)) }
 }
 
 impl LifecycleApi {
@@ -170,21 +170,22 @@ impl LifecycleApi {
         request: &admin::CreateInstallationRequest,
         actor: &rtdb_domain::tenant::TenantSelector,
     ) -> Ordered<Done> {
-        let name = DatabaseName::parse(&request.installation).map_err(|e| refusal(&e))?;
+        let before = Refused::before_order;
+        let name = DatabaseName::parse(&request.installation).map_err(|e| before(refusal(&e)))?;
         let planned = match request.database_id.as_deref() {
-            Some(bytes) => chosen_id(bytes).map_err(|e| refusal(&e))?,
+            Some(bytes) => chosen_id(bytes).map_err(|e| before(refusal(&e)))?,
             None => Db(uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes())),
         };
-        let statement = rtdb_history::lineage::BirthStatement::from_slice(&request.statement).ok_or_else(|| refusal(&Anomaly::from_code(
+        let statement = rtdb_history::lineage::BirthStatement::from_slice(&request.statement).ok_or_else(|| before(refusal(&Anomaly::from_code(
             rtdb_cell_records::errors::CONFIGURATION, "An installation's birth statement is exactly 32 bytes, not all zero",
-        )))?;
+        ))))?;
         let (_, key) = self.fresh_receipt_key(caller);
         let req = InstallationCreate {
             name, database: planned, id_chosen: request.database_id.is_some(), actor: actor.clone(), statement,
         };
         match self.placement.create_installation(&key, req).await {
-            Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e).into())),
-            Err(error) => Err(refusal(&error).into()),
+            Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
+            Err(error) => Err(Refused::open(refusal(&error))),
         }
     }
 
@@ -194,10 +195,11 @@ impl LifecycleApi {
         request: &admin::DeleteInstallationRequest,
         holds: HoldStatement,
     ) -> Ordered<Done> {
-        let name = DatabaseName::parse(&request.installation).map_err(|e| refusal(&e))?;
-        let db = self.installed(&name, holds.dropped).await?;
-        let holds = DropHolds::ordered(holds, db).map_err(|e| refusal(&e))?;
-        let lo_micros = self.fork_time_lower(caller).await.map_err(|e| refusal(&e))?;
+        let before = Refused::before_order;
+        let name = DatabaseName::parse(&request.installation).map_err(|e| before(refusal(&e)))?;
+        let db = self.installed(&name, holds.dropped).await.map_err(before)?;
+        let holds = DropHolds::ordered(holds, db).map_err(|e| before(refusal(&e)))?;
+        let lo_micros = self.fork_time_lower(caller).await.map_err(|e| before(refusal(&e)))?;
         let record = self.desk.drop_record(lo_micros, DropOrigin {
             caller_label: caller.principal().as_bytes().to_vec(), retry: None, scope_epoch: Some(request.writer_epoch),
         }, holds, rtdb_cell_records::records::DropCounters::ordered(request.owed_counters_abandoned));
@@ -211,8 +213,8 @@ impl LifecycleApi {
             lost: None,
         };
         match self.desk.admit(caller, &key, now, req).await {
-            Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e).into())),
-            Err(error) => Err(refusal(&error).into()),
+            Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
+            Err(error) => Err(Refused::open(refusal(&error))),
         }
     }
 
@@ -311,7 +313,7 @@ impl LifecycleApi {
         match (birth_told(holder.as_ref().map(|reached| reached.is_ok())), holder) {
             (BirthTold::IdTaken, _) => Refused::of(Reason::DatabaseIdTaken(Empty {}), refused),
             // It says no more than the refusal of the grant does.
-            (BirthTold::Unreached, Some(Err(reason))) => reason.into(),
+            (BirthTold::Unreached, Some(Err(reason))) => Refused::open(reason),
             (BirthTold::Cause | BirthTold::Unreached, _) => Refused::of(placement_refusal(refused), refused),
         }
     }
@@ -441,6 +443,7 @@ impl LifecycleApi {
         &self, caller: &CallerScope, creator: Option<&rtdb_domain::tenant::TenantSelector>,
         capability: Option<&rtdb_trust::trust_roots::AdmittedCapability>, request: Request,
     ) -> Ordered<Done> {
+        let before = Refused::before_order;
         let audience = |additional| {
             let creator = creator.cloned().ok_or_else(|| Anomaly::from_code(
                 rtdb_cell_records::errors::ACCESS_DENIED, "Publication requires an authenticated creator",
@@ -450,32 +453,32 @@ impl LifecycleApi {
         match request {
             Request::Create(req) => {
                 let proof = caller_proof(capability, creator)?;
-                Self::require_own_birth(capability, req.placement.database, &req.placement.feed_key)?;
-                Self::require_own_name(capability, Some(&req.placement.name))?;
-                let (_, key) = self.receipt_key(caller, &req.retry_key)?;
+                Self::require_own_birth(capability, req.placement.database, &req.placement.feed_key).map_err(before)?;
+                Self::require_own_name(capability, Some(&req.placement.name)).map_err(before)?;
+                let (_, key) = self.receipt_key(caller, &req.retry_key).map_err(before)?;
                 let database = req.placement.database;
-                let placement = req.placement.map_audience(audience).map_err(|error| refusal(&error))?;
+                let placement = req.placement.map_audience(audience).map_err(|error| before(refusal(&error)))?;
                 match self.placement.create(&key, placement, proof).await {
-                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e).into())),
+                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
                     Err(refused) => Err(self.refused_birth(capability, creator, database, &refused).await),
                 }
             }
             Request::Drop(req) => {
-                let (now, key) = self.receipt_key(caller, &req.retry_key)?;
+                let (now, key) = self.receipt_key(caller, &req.retry_key).map_err(before)?;
                 let database = req.scope.database_id;
-                self.require_reach_or_own_order(capability, creator, database, &key, OwnOrder::Drop(database)).await?;
+                self.require_reach_or_own_order(capability, creator, database, &key, OwnOrder::Drop(database)).await.map_err(before)?;
                 match self.desk.admit_scoped_drop(
                     caller, &key, now, self.pool.clone(), database,
                     req.scope.writer_epoch, req.caller_label.to_vec(), req.holds, req.owed_counters_abandoned,
                 ).await {
-                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e).into())),
+                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
                     Err(refused) => Err(desk_refusal(&refused)),
                 }
             }
             Request::Fork(req) => {
                 let child = req.child;
                 let parent_db = req.parent;
-                let mode = req.mode.ok_or_else(|| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
+                let mode = req.mode.ok_or_else(|| before(Reason::Unsupported(Unsupported { feature: "mode".into() })))?;
                 let now = self.now_millis();
                 let key = req.retry_key.receipt_key(caller.principal());
                 let cell_req = LifecycleRequest::PrepareFork {
@@ -493,30 +496,30 @@ impl LifecycleApi {
                     audience: req.audience,
                     purpose: req.purpose,
                 };
-                self.require_copy_parent(Verb::Fork, capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await?;
-                self.require_reach_or_own_order(capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await?;
+                self.require_copy_parent(Verb::Fork, capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
+                self.require_reach_or_own_order(capability, creator, parent_db, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
                 if mode == proto::LifecycleMode::ReplayOnly {
-                    let recorded = self.recorded_source(capability, child, parent_db, req.cut).await?;
+                    let recorded = self.recorded_source(capability, child, parent_db, req.cut).await.map_err(before)?;
                     let log_cut = (parent_db, req.cut, req.evidence);
                     return match self.desk.replay_fork(caller, &key, now, &self.pool, child, log_cut).await {
                         Ok(LifecycleReadAnswer::ForkBirth(Some(bytes))) => {
-                            let birth = SealedBirth::decode_with_replication(&bytes, self.replication).map_err(|e| refusal(&e))?;
-                            let forked = birth.forked(self.frame_facts).map_err(|e| refusal(&e))?;
+                            let birth = SealedBirth::decode_with_replication(&bytes, self.replication).map_err(|e| before(refusal(&e)))?;
+                            let forked = birth.forked(self.frame_facts).map_err(|e| before(refusal(&e)))?;
                             // The birth record is written after the birth. Until then only the signed birth names the parent.
                             if capability.is_some() && recorded.is_none()
                                 && forked.and_then(|born| born.point()).is_none_or(|point| point.cut.basis.database.0 != parent_db.0.into_bytes())
                             {
-                                return Err(Reason::Forbidden(Empty {}).into());
+                                return Err(before(Reason::Forbidden(Empty {})));
                             }
                             let terms = forked.map(|born| born.terms());
                             // The birth record is written after the birth. Until then its seed follows from the parent's. Without
                             // either no audience can be compared, and the order itself says whether the birth is its own.
-                            let seed = match self.birth_seed(child).await.map_err(|e| refusal(&e))? {
+                            let seed = match self.birth_seed(child).await.map_err(|e| before(refusal(&e)))? {
                                 Some(seed) => Some(seed),
-                                None => self.birth_seed(parent_db).await.map_err(|e| refusal(&e))?.map(|seed| seed.of_fork(child.0.into())),
+                                None => self.birth_seed(parent_db).await.map_err(|e| before(refusal(&e)))?.map(|seed| seed.of_fork(child.0.into())),
                             };
                             let salt = seed.map(rtdb_history::lineage::AudienceSeed::salt);
-                            if req.audience.is_some() && salt.is_none() { return Err(unavailable().into()); }
+                            if req.audience.is_some() && salt.is_none() { return Err(Refused::open(unavailable())); }
                             if req.statement.is_some_and(|sent| terms.is_none_or(|signed| signed.statement != sent))
                                 || req.audience.zip(salt).is_some_and(|(sent, salt)| terms.is_none_or(|signed| !signed.admits(sent, salt)))
                             {
@@ -525,7 +528,7 @@ impl LifecycleApi {
                                     "The child id already belongs to a birth with another statement or audience",
                                 ))).await);
                             }
-                            let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|e| refusal(&e))?;
+                            let birth = crate::protocol::seal_evidence::fork_birth(&birth).map_err(|e| before(refusal(&e)))?;
                             let scope = ServingScope {
                                 r#ref: ScopeRef { database_id: child, writer_epoch: 1 },
                                 pool: self.pool.clone(),
@@ -536,27 +539,27 @@ impl LifecycleApi {
                         Ok(LifecycleReadAnswer::ForkBirth(None)) => Err(Refused::settled(Reason::NoDecision(Empty {}))),
                         Ok(LifecycleReadAnswer::ForkEnded { end, birth, unread }) => {
                             let ours = capability.is_none() || recorded.is_some()
-                                || self.ended_fork_of(&key, (parent_db, child), birth.as_deref()).await?;
+                                || self.ended_fork_of(&key, (parent_db, child), birth.as_deref()).await.map_err(before)?;
                             Err(match end {
                                 end if ours => Refused::replayed(told_end(child, &end)),
                                 // The birth that could not be read may name this parent, and a spent id is told for good.
                                 DatabaseEnd::Dropped | DatabaseEnd::Ended if !unread => Refused::replayed(Reason::ForkIdSpent(Empty {})),
                                 // A child was born, so there is a decision, and nothing says whether it was the caller's.
-                                _ => unavailable().into(),
+                                _ => Refused::open(unavailable()),
                             })
                         }
-                        Ok(_) => Err(unavailable().into()),
+                        Ok(_) => Err(Refused::open(unavailable())),
                         Err(error) => Err(replay_refusal(&error)),
                     };
                 }
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e).into())),
+                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
                     Err(refused) => Err(self.refused_birth(capability, creator, child, &refused).await),
                 }
             }
             Request::DiscardFork(req) => {
                 let child = req.child;
-                let child_name = DatabaseName::parse(&child.to_string()).map_err(|e| refusal(&e))?;
+                let child_name = DatabaseName::parse(&child.to_string()).map_err(|e| before(refusal(&e)))?;
                 let now = self.now_millis();
                 let key = req.retry_key.discard_receipt_key(caller.principal());
                 let (parent, cut) = (req.parent, req.cut);
@@ -575,11 +578,11 @@ impl LifecycleApi {
                     order,
                     target,
                 };
-                self.require_copy_parent(Verb::DiscardFork, capability, creator, parent, &key, OwnOrder::Request(&cell_req)).await?;
-                self.require_reach_or_own_order(capability, creator, parent, &key, OwnOrder::Request(&cell_req)).await?;
-                self.recorded_source(capability, child, parent, cut).await?;
+                self.require_copy_parent(Verb::DiscardFork, capability, creator, parent, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
+                self.require_reach_or_own_order(capability, creator, parent, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
+                self.recorded_source(capability, child, parent, cut).await.map_err(before)?;
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_discard(&outcome, &req.feed_key, order).await.unwrap_or_else(|e| Err(refusal(&e).into())),
+                    Ok(outcome) => self.render_discard(&outcome, &req.feed_key, order).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
                     Err(refused) if refused.is(&Kind::Conflict(ConflictKind::ForkIdSpent)) => {
                         let told = self.discard_of_ended(caller, capability, child, &named).await.unwrap_or_else(|error| refusal(&error));
                         Err(Refused::of(told, &refused))
@@ -593,7 +596,7 @@ impl LifecycleApi {
                 use rtdb_cell::lifecycle::copy_export::CopyExportProof;
 
                 let proof = caller_proof(capability, creator)?;
-                Self::require_own_name(capability, req.name.as_ref())?;
+                Self::require_own_name(capability, req.name.as_ref()).map_err(before)?;
                 let reservation = req.fork_retry_key.receipt_key(caller.principal());
                 // The order names no parent. A grant over one database attaches only a fork of that database.
                 if let Some(capability) = capability
@@ -601,18 +604,18 @@ impl LifecycleApi {
                 {
                     let parent = Db(uuid::Uuid::from_bytes(*id));
                     let fork = OwnOrder::Fork { parent, child: req.child };
-                    let prepared = self.desk.records().named(self.desk.cell(), req.child).await.map_err(|error| refusal(&error))?
+                    let prepared = self.desk.records().named(self.desk.cell(), req.child).await.map_err(|error| before(refusal(&error)))?
                         .and_then(|record| record.value.fork_source);
                     if prepared.is_some_and(|source| source.parent == parent) {
-                        self.require_reach_or_own_order(Some(capability), creator, parent, &reservation, fork).await?;
+                        self.require_reach_or_own_order(Some(capability), creator, parent, &reservation, fork).await.map_err(before)?;
                     } else {
                         // The caller's own fork, which disposal has deleted, or a child of somebody else.
-                        self.require_own_order(&reservation, fork).await?;
+                        self.require_own_order(&reservation, fork).await.map_err(before)?;
                     }
                 }
                 let audience = match req.audience {
                     AttachAudience::Inherited(additional) => PlacedAttachAudience::Inherited {
-                        audience: audience(additional).map_err(|error| refusal(&error))?, proof,
+                        audience: audience(additional).map_err(|error| before(refusal(&error)))?, proof,
                     },
                     AttachAudience::Fresh { audience, consent } => {
                         PlacedAttachAudience::Fresh { audience, proof: CopyExportProof {
@@ -629,14 +632,14 @@ impl LifecycleApi {
                     ceilings: req.ceilings,
                 };
                 match self.placement.attach(request).await {
-                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e).into())),
+                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
                     Err(refused) => Err(Refused::of(placement_refusal(&refused), &refused)),
                 }
             }
             Request::Restore(req) => {
-                let mode = req.mode.ok_or_else(|| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
-                Self::require_own_name(capability, req.keep_name.as_ref())?;
-                let (now, key) = self.receipt_key(caller, &req.retry_key)?;
+                let mode = req.mode.ok_or_else(|| before(Reason::Unsupported(Unsupported { feature: "mode".into() })))?;
+                Self::require_own_name(capability, req.keep_name.as_ref()).map_err(before)?;
+                let (now, key) = self.receipt_key(caller, &req.retry_key).map_err(before)?;
                 let cell_req = LifecycleRequest::Restore {
                     name: None,
                     pool: self.pool.clone(),
@@ -648,33 +651,33 @@ impl LifecycleApi {
                     keep_as: req.keep_name,
                     history_window: None,
                 };
-                self.require_reach_or_own_order(capability, creator, req.scope.database_id, &key, OwnOrder::Request(&cell_req)).await?;
+                self.require_reach_or_own_order(capability, creator, req.scope.database_id, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
                 if mode == proto::LifecycleMode::ReplayOnly {
                     return match self.desk.replay_restore(caller, &key, &cell_req).await {
-                        Ok(Some(outcome)) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e).into())),
+                        Ok(Some(outcome)) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
                         Ok(None) => Err(Refused::settled(Reason::NoDecision(Empty {}))),
                         Err(error) => Err(replay_refusal(&error)),
                     };
                 }
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e).into())),
+                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
                     Err(refused) => Err(desk_refusal(&refused)),
                 }
             }
             Request::SealTerminal(req) => {
                 let db = req.evidence.database;
-                let mode = req.mode.ok_or_else(|| Reason::Unsupported(Unsupported { feature: "mode".into() }))?;
+                let mode = req.mode.ok_or_else(|| before(Reason::Unsupported(Unsupported { feature: "mode".into() })))?;
                 let requested_digest = req.evidence.digest();
                 let source = req.evidence.split_source;
                 let asked = TerminalCut { position: req.evidence.cut_version.0, time_micros: req.evidence.cut_time_micros };
-                let (now, key) = self.receipt_key(caller, &req.retry_key)?;
+                let (now, key) = self.receipt_key(caller, &req.retry_key).map_err(before)?;
                 let cell_req = LifecycleRequest::SealTerminal {
                     pool: self.pool.clone(),
                     db,
                     evidence: req.evidence,
                 };
-                self.require_reach_or_own_order(capability, creator, db, &key, OwnOrder::Request(&cell_req)).await?;
-                self.require_split_source(capability, creator, db, source, &key, OwnOrder::Request(&cell_req)).await?;
+                self.require_reach_or_own_order(capability, creator, db, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
+                self.require_split_source(capability, creator, db, source, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
                 if mode == proto::LifecycleMode::ReplayOnly {
                     let read_req = LifecycleReadRequest {
                         pool: self.pool.clone(),
@@ -684,14 +687,14 @@ impl LifecycleApi {
                         Ok(LifecycleReadAnswer::Terminal(TerminalReplay::Ended(decision))) => Err(Refused::settled(self.reads.decided_end(db, &decision).await)),
                         Ok(LifecycleReadAnswer::Terminal(TerminalReplay::Gone)) => Err(Refused::settled(self.reads.unserved(db, HeadSeen::Absent, |_| true).await)),
                         Ok(LifecycleReadAnswer::Terminal(replay)) => {
-                            render_terminal_replay(db, &replay).unwrap_or_else(|e| Err(refusal(&e).into()))
+                            render_terminal_replay(db, &replay).unwrap_or_else(|e| Err(Refused::open(refusal(&e))))
                         }
-                        Ok(_) => Err(unavailable().into()),
+                        Ok(_) => Err(Refused::open(unavailable())),
                         Err(error) => Err(replay_refusal(&error)),
                     };
                 }
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_terminal_outcome(db, &outcome, requested_digest).await.unwrap_or_else(|e| Err(refusal(&e).into())),
+                    Ok(outcome) => self.render_terminal_outcome(db, &outcome, requested_digest).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
                     Err(refused) => Err(seal_refusal(db, asked, &refused)),
                 }
             }
@@ -703,17 +706,17 @@ impl LifecycleApi {
                     retry_key: req.retry_key.to_vec(),
                     began_by: sender(caller, capability),
                 };
-                let (now, key) = self.receipt_key(caller, &req.retry_key)?;
+                let (now, key) = self.receipt_key(caller, &req.retry_key).map_err(before)?;
                 let cell_req = LifecycleRequest::Suspend { pool: self.pool.clone(), db: scope.database_id, identity };
-                self.require_reach_or_own_order(capability, creator, scope.database_id, &key, OwnOrder::Request(&cell_req)).await?;
+                self.require_reach_or_own_order(capability, creator, scope.database_id, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e).into())),
+                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
                     Err(refused) => Err(desk_refusal(&refused)),
                 }
             }
             Request::Resume(req) => {
                 let scope = req.scope;
-                let (now, key) = self.receipt_key(caller, &req.retry_key)?;
+                let (now, key) = self.receipt_key(caller, &req.retry_key).map_err(before)?;
                 let cell_req = LifecycleRequest::Resume {
                     pool: self.pool.clone(),
                     db: scope.database_id,
@@ -725,9 +728,9 @@ impl LifecycleApi {
                     expected_cut: req.expected,
                     retry_key: req.retry_key.to_vec(),
                 };
-                self.require_reach_or_own_order(capability, creator, scope.database_id, &key, OwnOrder::Request(&cell_req)).await?;
+                self.require_reach_or_own_order(capability, creator, scope.database_id, &key, OwnOrder::Request(&cell_req)).await.map_err(before)?;
                 match self.desk.admit(caller, &key, now, cell_req).await {
-                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(refusal(&e).into())),
+                    Ok(outcome) => self.render_outcome(&outcome).await.unwrap_or_else(|e| Err(Refused::open(refusal(&e)))),
                     Err(refused) => Err(desk_refusal(&refused)),
                 }
             }
@@ -877,7 +880,7 @@ impl LifecycleApi {
                 let recorded = Anomaly::from_code(kind.code(), message.clone()).with_context("recorded-code", code.clone().into());
                 return Ok(Err(Refused::settled(refusal(&recorded))));
             }
-            _ => return Ok(Err(unavailable().into())),
+            _ => return Ok(Err(Refused::open(unavailable()))),
         }))
     }
 
@@ -928,7 +931,7 @@ impl LifecycleApi {
     ) -> Result<Ordered<Done>> {
         use proto::{discarded_fork_head::Birth, fork_discarded::Fence};
         let LifecycleOutcome::ForkDiscarded { child, pool, fence } = outcome else {
-            return Ok(Err(unavailable().into()));
+            return Ok(Err(Refused::open(unavailable())));
         };
         let fence = match fence {
             ForkDiscardFence::Born { head_version, position, unreadable_by_micros, birth } => {
@@ -969,7 +972,7 @@ impl LifecycleApi {
             LifecycleOutcome::TerminalSealed { end_version, .. } | LifecycleOutcome::TerminalSplit { end_version, .. } => {
                 *end_version
             }
-            _ => return Ok(Err(unavailable().into())),
+            _ => return Ok(Err(Refused::open(unavailable()))),
         };
         let evidence = self.desk.records().read_terminal_evidence(self.desk.cell(), db, end_version).await?;
         if evidence.digest() != requested_digest {
@@ -1107,7 +1110,7 @@ fn render_terminal_replay(db: Db, replay: &TerminalReplay) -> Result<Ordered<Don
         }
         TerminalReplay::Ended(decision) => Ok(Err(Refused::settled(told_end(db, &DatabaseEnd::decided(decision, None))))),
         // Only the birth record tells whether an absent head is an end (`LifecycleApi::unserved`).
-        TerminalReplay::Gone => Ok(Err(unavailable().into())),
+        TerminalReplay::Gone => Ok(Err(Refused::open(unavailable()))),
     }
 }
 
