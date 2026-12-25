@@ -1,5 +1,5 @@
 {
-  "summary": "The leaf of a square names that square and no other, every leaf is that of a square, and the cell one level up is the square around it. So a position has one cell at each level, and every cell that holds its leaf holds the square it lies in. An id from storage is read as a cell exactly when it names one.",
+  "summary": "Every leaf under a cell lies in the cell's square, so the test of a square finds every row that is stored under the cell. The leaf of a square names that square and no other, every leaf is that of a square, and the cell one level up is the square around it. So a position has one cell at each level, and every cell that holds its leaf holds the square it lies in. An id from storage is read as a cell exactly when it names one.",
   "caller_sources": [
     "rust/crates/geometry/src/cells.rs",
     "rust/crates/geometry/src/spatial_index.rs",
@@ -25,11 +25,14 @@
     "proof::cell_curve::there_and_back": "rust/crates/geometry/src/cells/curve.rs",
     "proof::cell_curve::halved": "rust/crates/geometry/src/cells/curve.rs",
     "proof::cell_curve::entry": "rust/crates/geometry/src/cells/curve.rs",
+    "proof::cell_curve::in_square": "rust/crates/geometry/src/cells/curve.rs",
     "proof::laws::a_leaf_is_read_back": "verification/verus/cell_curve/laws.rs",
     "proof::laws::a_coarser_cell_is_the_square_around": "verification/verus/cell_curve/laws.rs",
     "proof::laws::steps_stay_in": "verification/verus/cell_curve/laws.rs",
     "proof::laws::every_position_has_its_square": "verification/verus/cell_curve/laws.rs",
     "proof::laws::a_leaf_is_that_of_its_square": "verification/verus/cell_curve/laws.rs",
+    "proof::laws::a_square_seen_from_above": "verification/verus/cell_curve/laws.rs",
+    "proof::laws::a_leaf_under_a_cell_is_in_its_square": "verification/verus/cell_curve/laws.rs",
     "proof::laws::an_ancestor_is_the_cell_around": "verification/verus/cell_curve/laws.rs"
   },
   "controls": {
@@ -216,6 +219,40 @@
         {
           "file": "rust/crates/geometry/src/cells/curve.rs",
           "function": "parent",
+          "category": "requires not satisfied"
+        }
+      ]
+    },
+    "every_square_is_a_face": {
+      "defect": "A cell of every level is taken for a whole face.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "    let up = 27 - around.1 as u64;",
+          "replace": "    let up = 27u64;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "function": "in_square",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leaf_beside_the_cell_is_in_its_square": {
+      "defect": "The law no longer asks that the leaf is under the cell.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_curve/laws.rs",
+          "find": "low(leaf.id()) == 1, crate::cell_id::over(id.id(), leaf.id()),",
+          "replace": "low(leaf.id()) == 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_curve/laws.rs",
+          "function": "a_leaf_under_a_cell_is_in_its_square",
           "category": "requires not satisfied"
         }
       ]

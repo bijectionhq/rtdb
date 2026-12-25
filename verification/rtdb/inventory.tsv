@@ -13250,17 +13250,6 @@ verification/verus/bear_run/laws.rs	-	verus	keep	r-w1-core	An attempt bears a da
 verification/verus/bear_run/laws.rs	bear_run	verus	keep	r-w1-core	An attempt bears a database behind an open edge on its parent, which closes only over a head that stands or an attempt that was given up, and a prepared fork takes its id before anything of it is stored (bear_run) (bear_run)	design	active
 verification/verus/bear_run/proof.rs	-	verus	keep	r-w1-core	An attempt bears a database behind an open edge on its parent, which closes only over a head that stands or an attempt that was given up, and a prepared fork takes its id before anything of it is stored (bear_run) (bear_run)	design	active
 verification/verus/bear_run/proof.rs	bear_run	verus	keep	r-w1-core	An attempt bears a database behind an open edge on its parent, which closes only over a head that stands or an attempt that was given up, and a prepared fork takes its id before anything of it is stored (bear_run) (bear_run)	design	active
-rust/crates/geometry/src/cells/curve.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
-rust/crates/geometry/src/cells/id.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
-rust/crates/geometry/src/cells.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
-rust/crates/geometry/src/spatial_index.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
-rust/crates/geometry/src/spatial_key.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
-verification/verus/cell_curve/area.json	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
-verification/verus/cell_curve/area.json	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
-verification/verus/cell_curve/laws.rs	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
-verification/verus/cell_curve/laws.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
-verification/verus/cell_curve/proof.rs	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
-verification/verus/cell_curve/proof.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
 rust/crates/geometry/src/predicates/box_sides.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
 rust/crates/geometry/src/float.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
 rust/crates/geometry/src/boxes.rs	box_sides	verus	keep	r-w4-query	An edge on a side of a box is in the box (box_sides)	design	active
@@ -13702,3 +13691,21 @@ verification/verus/lease_join/proof.rs	-	verus	keep	r-w1-core	LEASE-JOIN-1/2: a 
 verification/verus/lease_join/proof.rs	lease_join	verus	keep	r-w1-core	LEASE-JOIN-1/2: a joined lease ends no later than either of its two leases	design	active
 rust/crates/blob/src/read_lease/join.rs	lease_join	verus	keep	r-w1-core	LEASE-JOIN-1/2: a joined lease ends no later than either of its two leases	design	active
 rust/crates/blob/src/read_lease.rs	lease_join	verus	keep	r-w1-core	LEASE-JOIN-1/2: a joined lease ends no later than either of its two leases	design	active
+rust/crates/geometry/src/cells/curve.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+rust/crates/geometry/src/cells/id.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+rust/crates/geometry/src/cells.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
+rust/crates/geometry/src/spatial_index.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
+rust/crates/geometry/src/spatial_key.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	inferred	active
+verification/verus/cell_curve/area.json	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/area.json	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/laws.rs	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/laws.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/proof.rs	-	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+verification/verus/cell_curve/proof.rs	cell_curve	verus	keep	r-w4-query	The leaf of a square names it, and a coarser cell is the square around (cell_curve)	design	active
+rust/crates/geometry/src/cells/faces.rs	cell_faces	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	design	active
+rust/crates/geometry/src/float.rs	cell_faces	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	design	active
+rust/crates/geometry/src/cells.rs	cell_faces	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	inferred	active
+verification/verus/cell_faces/area.json	-	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	design	active
+verification/verus/cell_faces/area.json	cell_faces	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	design	active
+verification/verus/cell_faces/proof.rs	-	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	design	active
+verification/verus/cell_faces/proof.rs	cell_faces	verus	keep	r-w4-query	A direction belongs to the face of its longest component (cell_faces)	design	active

@@ -7185,8 +7185,12 @@
         "rtdb_geometry::cells::curve::a_step_is_read_back": "rust/crates/geometry/src/cells/curve.rs",
         "rtdb_geometry::cells::curve::entry": "rust/crates/geometry/src/cells/curve.rs",
         "rtdb_geometry::cells::curve::halved": "rust/crates/geometry/src/cells/curve.rs",
+        "rtdb_geometry::cells::curve::in_square": "rust/crates/geometry/src/cells/curve.rs",
         "rtdb_geometry::cells::curve::the_order_is_that_of_s2": "rust/crates/geometry/src/cells/curve.rs",
         "rtdb_geometry::cells::curve::there_and_back": "rust/crates/geometry/src/cells/curve.rs",
+        "rtdb_geometry::cells::faces::face_of": "rust/crates/geometry/src/cells/faces.rs",
+        "rtdb_geometry::cells::faces::is_above": "rust/crates/geometry/src/cells/faces.rs",
+        "rtdb_geometry::cells::faces::without_sign": "rust/crates/geometry/src/cells/faces.rs",
         "rtdb_geometry::cells::id::CellId::children": "rust/crates/geometry/src/cells/id.rs",
         "rtdb_geometry::cells::id::CellId::coarser": "rust/crates/geometry/src/cells/id.rs",
         "rtdb_geometry::cells::id::CellId::contains": "rust/crates/geometry/src/cells/id.rs",
@@ -7435,6 +7439,12 @@
           "file": "rust/crates/geometry/src/topology/poles.rs",
           "find": "    (north == reaches) != on_the_left",
           "replace": "    reaches != on_the_left"
+        },
+        "a_direction_is_on_the_opposite_face": {
+          "function": "rtdb_geometry::cells::faces::face_of",
+          "file": "rust/crates/geometry/src/cells/faces.rs",
+          "find": "    if is_above(0.0, v[axis]) {",
+          "replace": "    if is_above(v[axis], 0.0) {"
         }
       }
     },

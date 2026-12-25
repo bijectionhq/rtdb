@@ -37,9 +37,13 @@ mod cover;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod curve;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod faces;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod id;
 use cover::{Relates, refine};
 pub use cover::CellRelation;
+use curve::in_square;
+use faces::face_of;
 use id::POS_BITS;
 pub use id::{CellId, ID_BITS, MAX_LEVEL};
 #[cfg(verus_keep_ghost)]
@@ -57,24 +61,6 @@ const CELL_SPARE_DEGREES: f64 = 1e-9;
 /// Within this many radians of a padded cell's edge a direction counts as in
 /// the cell for distance bounds: the padding is narrower than this.
 const NEAR: f64 = 1e-9;
-
-/// The face of a direction: its largest component's axis, 3 more when
-/// negative (S2's numbering).
-fn face_of(v: Vector) -> u8 {
-    let a = v.map(f64::abs);
-    let axis = if a[0] > a[1] {
-        if a[0] > a[2] { 0 } else { 2 }
-    } else if a[1] > a[2] {
-        1
-    } else {
-        2
-    };
-    if v[axis] < 0.0 {
-        axis as u8 + 3
-    } else {
-        axis as u8
-    }
-}
 
 /// A direction's (u, v) on a face; S2's `ValidFaceXYZtoUV`.
 pub(crate) fn face_uv(face: u8, p: Vector) -> (f64, f64) {
@@ -119,13 +105,19 @@ fn st_to_uv(s: f64) -> f64 {
     }
 }
 
-/// The leaf holding a direction of the auxiliary sphere.
-pub fn leaf(p: Vector) -> CellId {
+/// The face of a direction and its leaf's square there.
+fn square_of(p: Vector) -> (u8, u32, u32) {
     let face = face_of(p);
     let (u, v) = face_uv(face, p);
     let side = (1u64 << MAX_LEVEL) as f64;
     let index = |x: f64| (uv_to_st(x) * side).floor().clamp(0.0, side - 1.0) as u32;
-    CellId::from_face_ij(face, index(u), index(v))
+    (face, index(u), index(v))
+}
+
+/// The leaf holding a direction of the auxiliary sphere.
+pub fn leaf(p: Vector) -> CellId {
+    let (face, i, j) = square_of(p);
+    CellId::from_face_ij(face, i, j)
 }
 
 /// The leaf holding a WGS84 position. Positions at ±180 and every longitude
@@ -185,11 +177,12 @@ fn face_st(face: u8, p: Vector) -> Option<(f64, f64)> {
     })
 }
 
-/// A cell prepared for tests: its face, its padded ranges of s and t, the
+/// A cell prepared for tests: its square, its padded ranges of s and t, the
 /// corners they meet at and a longitude/latitude box holding it.
 pub struct Cell {
     id: CellId,
-    face: u8,
+    /// The face, the level and the place there.
+    square: (u8, u32, u32, u32),
     s: [f64; 2],
     t: [f64; 2],
     corners: [Vector; 4],
@@ -199,7 +192,8 @@ pub struct Cell {
 impl Cell {
     pub fn new(id: CellId, work: &mut GeometryWork) -> Result<Self, GeometryRefusal> {
         work.charge(16)?;
-        let (face, level, i, j) = id.face_ij();
+        let square = id.face_ij();
+        let (_, level, i, j) = square;
         let size = 1.0 / (1u64 << level) as f64;
         let range = |k: u32| [f64::from(k) * size - PAD, f64::from(k + 1) * size + PAD];
         let corners = corners(id);
@@ -209,7 +203,7 @@ impl Cell {
         let (west, east) = arcs::covering(sides.iter().map(|b| (b[0], b[2])));
         let mut cell = Self {
             id,
-            face,
+            square,
             s: range(i),
             t: range(j),
             corners,
@@ -224,10 +218,13 @@ impl Cell {
         Ok(cell)
     }
 
+    /// Whether a direction is in the padded cell. One whose leaf is under the
+    /// cell always is, whatever the rounding of its place: a row is stored by
+    /// that leaf.
     fn holds_direction(&self, p: Vector) -> bool {
-        face_st(self.face, p).is_some_and(|(s, t)| {
+        face_st(self.square.0, p).is_some_and(|(s, t)| {
             self.s[0] <= s && s <= self.s[1] && self.t[0] <= t && t <= self.t[1]
-        })
+        }) || in_square(self.square, square_of(p))
     }
 
     pub fn id(&self) -> CellId {

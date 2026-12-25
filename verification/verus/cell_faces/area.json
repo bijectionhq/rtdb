@@ -1,0 +1,88 @@
+{
+  "summary": "A direction belongs to the cube face of its longest component, on the side to which that points. So the other two components divided by it are never above one, and each direction has one face, under which its row is stored. Premise: the machine compares as IEEE 754 says (`ieee`).",
+  "caller_sources": [
+    "rust/crates/geometry/src/cells.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::faces::is_above": "rust/crates/geometry/src/cells/faces.rs",
+    "proof::faces::without_sign": "rust/crates/geometry/src/cells/faces.rs",
+    "proof::faces::face_of": "rust/crates/geometry/src/cells/faces.rs"
+  },
+  "controls": {
+    "an_equal_number_is_above": {
+      "defect": "A number is above one that it equals.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/faces.rs",
+          "find": "{ at_most(y, x) && !at_most(x, y) }",
+          "replace": "{ at_most(y, x) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/faces.rs",
+          "function": "is_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_length_keeps_its_sign": {
+      "defect": "A component below zero is taken for a short one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/faces.rs",
+          "find": "{ if is_above(0.0, x) { lowered(0.0, x) } else { x } }",
+          "replace": "{ x }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/faces.rs",
+          "function": "without_sign",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_axis_is_not_compared": {
+      "defect": "The second component is taken where it is above the first, whatever the third.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/faces.rs",
+          "find": "    } else if is_above(m[1], m[2]) {",
+          "replace": "    } else if is_above(m[1], m[0]) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/faces.rs",
+          "function": "face_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_opposite_face_is_named": {
+      "defect": "A direction belongs to the face on the other side of the cube.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/faces.rs",
+          "find": "    if is_above(0.0, v[axis]) {",
+          "replace": "    if is_above(v[axis], 0.0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/faces.rs",
+          "function": "face_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

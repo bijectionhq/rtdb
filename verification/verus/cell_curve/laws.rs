@@ -1,4 +1,4 @@
-use crate::cell_curve::{a_step_is_read_back, bit_of, position_of, side, square, there_and_back, walked};
+use crate::cell_curve::{a_step_is_read_back, bit_of, in_square, lies_in, position_of, side, square, there_and_back, walked};
 use crate::cell_id::{CellId, agrees, cell, low};
 use vstd::prelude::*;
 
@@ -115,6 +115,58 @@ fn a_leaf_is_that_of_its_square(leaf: CellId)
     }
     let again = CellId::from_face_ij(face, i, j);
     assert(again.id() == leaf.id());
+}
+
+/// The square of a position, seen `n` levels up, is the square of the position there.
+proof fn a_square_seen_from_above(face: nat, position: u64, i: u64, j: u64, n: u64)
+    requires n <= 27, square(face, 27, position as nat).1 == i, square(face, 27, position as nat).2 == j,
+    ensures
+        square(face, (27 - n) as nat, (position >> mul(2, n)) as nat).1 == i >> n,
+        square(face, (27 - n) as nat, (position >> mul(2, n)) as nat).2 == j >> n,
+    decreases n,
+{
+    if n == 0 {
+        assert(position >> mul(2, n) == position && i >> n == i && j >> n == j) by (bit_vector) requires n == 0;
+    } else {
+        let below = sub(n, 1);
+        a_square_seen_from_above(face, position, i, j, below);
+        let at = position >> mul(2, below);
+        assert(position >> mul(2, n) == at / 4 && i >> n == (i >> below) / 2 && j >> n == (j >> below) / 2) by (bit_vector)
+            requires 0 < n, n <= 27, below == sub(n, 1), at == position >> mul(2, below);
+        let level = (27 - below) as nat;
+        let (orientation, a, b) = square(face, (level - 1) as nat, (at / 4) as nat);
+        steps_stay_in(face, (level - 1) as nat, (at / 4) as nat);
+        a_step_is_read_back(orientation, at % 4);
+        let quadrant = crate::cell_curve::quadrant_of(orientation, at % 4);
+        assert(quadrant / 2 <= 1 && quadrant % 2 <= 1);
+        assert(square(face, level, at as nat).1 == 2 * a + (quadrant / 2) as nat);
+        assert(square(face, level, at as nat).2 == 2 * b + (quadrant % 2) as nat);
+    }
+}
+
+/// A leaf under a cell lies in the cell's square. So a test that asks the square finds every row that is stored under the cell.
+fn a_leaf_under_a_cell_is_in_its_square(id: CellId, leaf: CellId)
+    requires cell(id.id()), cell(leaf.id()), low(leaf.id()) == 1, crate::cell_id::over(id.id(), leaf.id()),
+{
+    let around = id.face_ij();
+    let (face, finest, i, j) = leaf.face_ij();
+    proof {
+        let (raw, under) = (id.id(), leaf.id());
+        let (l, m) = (around.1 as u64, finest as u64);
+        assert(m == 27) by (bit_vector) requires m <= 27, 1u64 << sub(54, mul(2, m)) == 1;
+        agrees(raw, under);
+        let bit = low(raw);
+        let position = position_of(under, 27);
+        assert(raw >> 55 == under >> 55
+            && (raw >> sub(55, mul(2, l))) & sub(1u64 << mul(2, l), 1) == position >> mul(2, sub(27, l))) by (bit_vector)
+            requires
+                l <= 27, bit == 1u64 << sub(54, mul(2, l)), (raw ^ under) < add(bit, bit),
+                position == (under >> sub(55, mul(2, 27))) & sub(1u64 << mul(2, 27), 1);
+        a_square_seen_from_above(face as nat, position, i as u64, j as u64, sub(27, l));
+        assert(27 - sub(27, l) == l);
+    }
+    let found = in_square(around, (face, i, j));
+    assert(found);
 }
 
 /// The ancestor at a level is the one cell of that level which holds the cell, so it is the one that `coarser` climbs to.

@@ -59,6 +59,12 @@ pub open spec fn square(face: nat, level: nat, position: nat) -> (u64, nat, nat)
     }
 }
 
+/// The leaf at (i, j) of a face lies in the square that a cell has: its face, its level and its place there.
+pub open spec fn lies_in(around: (u8, u32, u32, u32), leaf: (u8, u32, u32)) -> bool {
+    let up = sub(27, around.1 as u64);
+    around.0 == leaf.0 && around.2 as u64 == (leaf.1 as u64) >> up && around.3 as u64 == (leaf.2 as u64) >> up
+}
+
 /// The squares along a side of a face.
 pub open spec fn side(level: nat) -> nat
     decreases level,
@@ -147,6 +153,13 @@ fn entry(table: u64, row: u64, column: u64) -> u64 {
     #[cfg(verus_keep_ghost)]
     proof! { assert((table >> add(mul(8, row), mul(2, column))) & 3 < 4) by (bit_vector); }
     (table >> (8 * row + 2 * column)) & 3
+}
+
+/// Whether the leaf at a place of a face is under the cell that has a square. A test takes this without making the leaf's id.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires around.1 <= 27, ensures out == lies_in(around, leaf)))]
+pub(super) fn in_square(around: (u8, u32, u32, u32), leaf: (u8, u32, u32)) -> bool {
+    let up = 27 - around.1 as u64;
+    around.0 == leaf.0 && around.2 as u64 == leaf.1 as u64 >> up && around.3 as u64 == leaf.2 as u64 >> up
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
