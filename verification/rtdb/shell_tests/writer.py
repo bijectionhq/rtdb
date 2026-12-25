@@ -261,7 +261,7 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'the due of a restore ends only after the head is shown and no mark can land',
              'self.log.database(db.0).withdraw_unmarked_restores().await.map_err(log_error)?;', ('',)),
             ('hold-private-rewind', 'the commits are judged again on the parked head that the restore replaces, because the writer committed until its park',
-             'Told::Covered(admitted.covers(db.0.as_u128(), ends, self.last_commit.0))', ('Told::Covered(true)',)),
+             'covered: admitted.covers(db.0.as_u128(), ends, self.last_commit.0), last', ('covered: true, last',)),
             ('hold-private-rewind', 'the restored head ends the suspension that admitted it, and every finisher derives that from the parked base alone',
              'restored_standing(&self.log, &base.head, base.writer_epoch).await?;', ('None;',)),
             ('hold-private-rewind', 'a suspended parent keeps its undone head only for the restore that its suspension admitted',

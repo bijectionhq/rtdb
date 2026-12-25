@@ -17,7 +17,7 @@ struct Ordered {
     target: TerminalCut,
     admitted: AdmittedRestore,
     retry_digest: [u8; 32],
-    kept: Option<Db>,
+    kept: Option<KeptCopy>,
     custody_edep: Option<u64>,
 }
 
@@ -72,7 +72,7 @@ impl SettlePort<'_> {
                 let ends = self.standing.as_ref().ok_or_else(astray)?.next.is_some();
                 // The writer committed until its park, so the commits are judged again on the head that the restore replaces.
                 self.last_commit = seats.restore_frontier(db, HeadVersion(version)).await?.last_commit;
-                Told::Covered(admitted.covers(db.0.as_u128(), ends, self.last_commit.0))
+                Told::Commits { covered: admitted.covers(db.0.as_u128(), ends, self.last_commit.0), last: self.last_commit.0 }
             }
             Ask::Time => {
                 let position = self.order()?.target.position;
@@ -114,7 +114,7 @@ impl SettlePort<'_> {
             cell: seats.cell.to_string(),
             cut_time_micros: None,
             proof: None,
-            kept_database: kept.map(|k| k.0.into_bytes()),
+            kept_database: kept.map(|copy| copy.database.0.into_bytes()),
         };
         let reader = seats.databases.reader_database(DatabaseId::from(db.0)).await?;
         // The writer does not say whether its record landed. Only the word that the restore was given up settles that.
@@ -223,11 +223,11 @@ impl Seats {
         target: TerminalCut,
         admitted: AdmittedRestore,
         retry_digest: [u8; 32],
-        kept: Option<Db>,
+        kept: Option<KeptCopy>,
         custody_edep: Option<u64>,
     ) -> Result<SealOutcome> {
         // The writer compares a named time with the recorded one before it writes the restore record.
-        let job = Job::New { expected: version, ends: admitted.ends_suspension(), timed: target.time_micros.is_some() };
+        let job = Job::New { expected: version, ends: admitted.ends_suspension(), timed: target.time_micros.is_some(), kept: kept.map(|copy| copy.through.0) };
         let order = Ordered { version, target, admitted, retry_digest, kept, custody_edep };
         let (head, writer_epoch) = self.settle(db, job, Some(order)).await?.ok_or_else(astray)?;
         Ok(SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch: writer_epoch.0 })
@@ -253,6 +253,13 @@ impl Seats {
             }
             Err(Unsettled::OtherStanding) => head_moved(db, "the standing that admitted the restore changed"),
             Err(Unsettled::LaterCommit) => later_commit(db, port.last_commit),
+            Err(Unsettled::ShortCopy { through }) => {
+                let copy = port.order()?.kept.ok_or_else(astray)?.database;
+                Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_BOUND, format!(
+                    "{copy} keeps {db} through version {through}, and the last commit is {}. The copy stays as it is, and nothing was \
+                     undone. Restore under a new key, with another id for the copy", port.last_commit,
+                ))
+            }
             Err(Unsettled::Stray) => astray(),
         })
     }

@@ -1,5 +1,5 @@
 {
-  "summary": "How a restore ends on the parked head that a node holds. A new one goes to the writer only over the head that its order was judged on: the same version, parked, under the suspension that the order names, with no commit that it did not see. One that another caller left is decided by the writer. Either is told as done only when a restored head has its timers.",
+  "summary": "How a restore ends on the parked head that a node holds. A new one goes to the writer only over the head that its order was judged on: the same version, parked, under the suspension that the order names, with no commit that it did not see and none that the kept copy of the undone state lacks. One that another caller left is decided by the writer. Either is told as done only when a restored head has its timers.",
   "flags": [
     "--edition",
     "2024",
@@ -15,7 +15,8 @@
     "proof::settle_run::close": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
     "proof::settle_run::SettleRun::step": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
     "proof::laws::an_ended_restore_has_its_timers": "verification/verus/settle_run/laws.rs",
-    "proof::laws::a_new_restore_replaces_the_judged_head": "verification/verus/settle_run/laws.rs"
+    "proof::laws::a_new_restore_replaces_the_judged_head": "verification/verus/settle_run/laws.rs",
+    "proof::settle_run::short_of": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs"
   },
   "controls": {
     "a_new_order_settles_only": {
@@ -125,8 +126,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
-          "find": "Next::Ask(Ask::Time, SettleRun { job, stage: Stage::Time }),",
-          "replace": "Next::Ask(Ask::Write, SettleRun { job, stage: Stage::Write }),"
+          "find": "None => Next::Ask(Ask::Time, SettleRun { job, stage: Stage::Time }),",
+          "replace": "None => Next::Ask(Ask::Write, SettleRun { job, stage: Stage::Write }),"
         }
       ],
       "expect": [
@@ -210,8 +211,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
-          "find": "head_is(expected, true) && standing_is(true, ends) && covered(),\n        Job::Left",
-          "replace": "head_is(expected, true) && standing_is(true, ends),\n        Job::Left"
+          "find": "standing_is(true, ends) && covered() && copied(kept),\n        Job::Left",
+          "replace": "standing_is(true, ends) && copied(kept),\n        Job::Left"
         }
       ],
       "expect": [
@@ -235,6 +236,57 @@
         {
           "file": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
           "function": "close",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_copy_passes": {
+      "defect": "A kept copy that lacks a commit passes for a whole one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
+          "find": "Some(through) if last > through => Some(through),",
+          "replace": "Some(through) if last > through && through == 0 => Some(through),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
+          "function": "short_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_copy_is_not_refused": {
+      "defect": "The restore goes on though the kept copy lacks a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
+          "find": "Some(through) => Next::Done(Err(Refusal::ShortCopy { through })),",
+          "replace": "Some(_) => Next::Ask(Ask::Time, SettleRun { job, stage: Stage::Time }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_says_nothing_of_the_copy": {
+      "defect": "The word that a new restore has ended no longer says that the kept copy is whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/restore/settle_run.rs",
+          "find": "covered() && copied(kept),\n        Job::Left",
+          "replace": "covered(),\n        Job::Left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settle_run/laws.rs",
+          "function": "a_new_restore_replaces_the_judged_head",
           "category": "postcondition not satisfied"
         }
       ]

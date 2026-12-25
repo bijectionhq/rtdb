@@ -74,7 +74,7 @@ mod look_tests;
 mod staging_tests;
 mod wake;
 pub use wake::KeptLook;
-use super::acts::{Handed, RestoreFrontier, SealOutcome, VerifiedDiscardBirth, WriterSeat};
+use super::acts::{Handed, KeptCopy, RestoreFrontier, SealOutcome, VerifiedDiscardBirth, WriterSeat};
 use super::{move_fence::MoveFence, own_write};
 use super::succession::{Landing, MoveStep};
 use rtdb_cell_records::restore_points::{ReadableFloor, RestorableRange, RestorePoints};

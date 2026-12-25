@@ -54,7 +54,8 @@ impl OrderPort<'_> {
             Ask::Keep => {
                 let Judged { recorded: RestoreFrontier { version: frontier, .. }, admitted, .. } = *self.judged()?;
                 let (name, kept) = self.order.keep_as.as_ref().ok_or_else(astray)?;
-                acts.fork_kept_by(db, *kept, name, frontier.0, None, self.order.window, None, Some(admitted)).await?;
+                acts.fork_kept_by(db, *kept, name, frontier.0, None, self.order.window, None, Some(admitted)).await
+                    .map_err(|error| other_copy(db, *kept, frontier, error))?;
                 Told::Done
             }
             Ask::Again => {
@@ -106,7 +107,7 @@ impl OrderPort<'_> {
 
     async fn seal(&mut self) -> Result<Told<LifecycleOutcome, Restored, Anomaly>> {
         let Self { acts, db, tenancy, .. } = *self;
-        let Judged { version, admitted, source, .. } = self.judged.take().ok_or_else(astray)?;
+        let Judged { version, recorded, admitted, source, .. } = self.judged.take().ok_or_else(astray)?;
         let RestoreOrder { target, retry_digest, custody_edep, ref keep_as, .. } = self.order;
         let standing = acts.heads.derive(db, acts.standing_disposition(db)).await?;
         let after = acts.heads.derive(db, Disposition::Parked).await?;
@@ -114,7 +115,7 @@ impl OrderPort<'_> {
             cover: Some(standing.join(&after)),
             seal: SealOp::Restore {
                 expected_version: version, target_position: Version(target.position), target_time: target.time_micros, admitted,
-                retry_digest, kept: keep_as.as_ref().map(|(_, kept)| *kept), custody_edep, source,
+                retry_digest, kept: keep_as.as_ref().map(|(_, kept)| KeptCopy { database: *kept, through: recorded.version }), custody_edep, source,
             },
             exact: after,
             successor_version: version + 1,
@@ -131,6 +132,16 @@ impl OrderPort<'_> {
             Err(error) => Told::Failed(error),
         })
     }
+}
+
+/// An earlier attempt can have left a copy at another version under the id. Nothing removes that copy here, so the state of now
+/// is kept only under another id.
+fn other_copy(db: Db, kept: Db, frontier: Version, refused: Anomaly) -> Anomaly {
+    if refused.code != rtdb_cell_records::errors::CLAIMED_ID_BOUND { return refused; }
+    Anomaly::from_code(refused.code, format!(
+        "{kept} is another database than the copy of {db} at version {frontier}. It can be the copy that an earlier attempt made at \
+         another version. It stays as it is, and nothing was undone. Restore under a new key, with another id for the copy",
+    ))
 }
 
 /// A step of an order met another step's answer. The contract of [`restore_run`] rules it out.

@@ -243,7 +243,7 @@ impl HeadAuthority for FakeHeads {
                     }),
                     marker_home_lsn: None,
                 };
-                self.restores.lock().insert((db, retry_digest), (kept, receipt));
+                self.restores.lock().insert((db, retry_digest), (kept.map(|copy| copy.database), receipt));
             }
             SealOp::RecordQuarantine { mark } => {
                 entry.0 += 1;

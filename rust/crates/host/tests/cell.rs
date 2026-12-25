@@ -4178,6 +4178,59 @@ async fn a_fork_and_the_copy_a_restore_keeps_take_the_window_of_their_parent() {
     node.kill().await;
 }
 
+/// A copy of the undone state that was made too early stays, and the restore undoes nothing. Another id keeps every commit. The
+/// commits after the copy came over an ordinary roll of the same writer, or from a second node that took the database over.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restore_undoes_nothing_that_its_kept_copy_lacks() {
+    for taken_over in [false, true] {
+        let cell = Cell::new();
+        let first = cell.start_node().await.unwrap();
+        let second = cell.start_node().await.unwrap();
+        let parent = cell.create("parent", &first).await.unwrap();
+        let (at, _) = first.put_recorded(parent, &[(1, "kept")]).await.unwrap();
+        let copy = Db(uuid::Uuid::new_v4());
+        first.acts().fork(parent, copy, &DatabaseName::parse("before").unwrap(), at, None, None, None).await.unwrap();
+        first.put(parent, &[(2, "after the copy")]).await.unwrap();
+
+        let node = if taken_over {
+            first.kill().await;
+            tokio::time::timeout(Duration::from_secs(60), async {
+                while second.put(parent, &[(3, "last")]).await.is_err() { tokio::time::sleep(Duration::from_millis(200)).await; }
+            }).await.expect("the second node takes over");
+            second
+        } else {
+            first.park(parent).await.unwrap();
+            first.put(parent, &[(3, "last")]).await.unwrap();
+            second.kill().await;
+            first
+        };
+        let all = docs(&[(1, "kept"), (2, "after the copy"), (3, "last")]);
+        let last_commit = node.last_commit(parent).await.unwrap();
+        let order = |name: &str, kept: Db, retry: u8| rtdb_cell::lifecycle::acts::RestoreOrder {
+            target: rtdb_value::coord::TerminalCut { position: at, time_micros: None },
+            statement: rtdb_cell_records::records::RestoreStatement {
+                restored: parent, basis: rtdb_cell_records::records::RestoreBasis::NoInstallation { last_commit },
+            },
+            sender: rtdb_cell_records::standing::SuspensionParty::operator("operator"),
+            keep_as: Some((DatabaseName::parse(name).unwrap(), kept)),
+            window: None,
+            retry_digest: [retry; 32],
+            custody_edep: None,
+        };
+
+        let refused = node.acts().restore(parent, order("before", copy, 7)).await.unwrap_err();
+        assert_eq!(refused.code, rtdb_cell_records::errors::CLAIMED_ID_BOUND, "taken over: {taken_over}");
+        assert_eq!(node.session(parent).await.unwrap().docs(None).await.unwrap(), all, "nothing was undone");
+        assert_eq!(node.session(copy).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "kept")]), "the copy stays");
+
+        let whole = Db(uuid::Uuid::new_v4());
+        node.acts().restore(parent, order("before-again", whole, 8)).await.unwrap();
+        assert_eq!(node.session(whole).await.unwrap().docs(None).await.unwrap(), all);
+        assert_eq!(node.session(parent).await.unwrap().docs(None).await.unwrap(), docs(&[(1, "kept")]));
+        node.kill().await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn discard_of_an_unsigned_fork_fences_the_child_root_lsn() {
     use rtdb_cell::lifecycle::acts::{BirthAdmission, BirthPlan, VerifiedDiscardBirth};

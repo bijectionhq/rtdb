@@ -150,7 +150,7 @@ pub enum SealOp {
         target_time: Option<i64>,
         admitted: AdmittedRestore,
         retry_digest: [u8; 32],
-        kept: Option<Db>,
+        kept: Option<KeptCopy>,
         custody_edep: Option<u64>,
         source: Rebuildable,
     },
@@ -206,6 +206,14 @@ pub struct PreparedFork {
 impl PreparedFork {
     /// What the child's birth signs.
     pub fn terms(&self) -> rtdb_history::lineage::BirthTerms { self.admitted.signed(self.seed.salt()) }
+}
+
+/// The fork that keeps the state that a restore undoes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeptCopy {
+    pub database: Db,
+    /// The version of the parent that it was forked at.
+    pub through: Version,
 }
 
 /// The recorded head that a restore is judged over.
