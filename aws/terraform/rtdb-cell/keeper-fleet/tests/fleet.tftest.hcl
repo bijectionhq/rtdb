@@ -159,7 +159,9 @@ run "keeper_hints_and_directories_stay_in_the_cell_and_storage_domain" {
     condition = (
       aws_iam_role_policy.keeper_registers.role == aws_iam_role.keeper.name &&
       toset(jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement[*].Sid) ==
-      toset(["KeeperHints", "KeeperAdvanceDirectory", "FindKeeperPoolBindings", "ReadKeeperPoolBindings"]) &&
+      toset(["KeeperHints", "KeeperWritesAreConditional", "KeeperAdvanceDirectory", "FindKeeperPoolBindings", "ReadKeeperPoolBindings"]) &&
+      one([for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
+      [grant.Effect, grant.Action, grant.Condition.Null["s3:if-none-match"], grant.Condition.Null["s3:if-match"]] if grant.Sid == "KeeperWritesAreConditional"]) == ["Deny", "s3:PutObject", "true", "true"] &&
       one([for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :
       grant.Resource if grant.Sid == "KeeperHints"]) == "arn:aws:s3:::cell.registers/hint/c1/*" &&
       one([for grant in jsondecode(aws_iam_role_policy.keeper_registers.policy).Statement :

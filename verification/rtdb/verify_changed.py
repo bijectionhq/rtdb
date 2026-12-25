@@ -41,6 +41,8 @@ RUNNERS = {
     "verification/run.py": "verification/run.py --selftest-verus-coverage",
     "verification/scaffold_estate.py": "verification/test_scaffold_estate.py",
     "verification/scaffold_link.py": "verification/scaffold_selftest.py",
+    "verification/storage_rights.py": "verification/storage_rights_selftest.py",
+    "verification/terraform_text.py": "verification/storage_rights_selftest.py",
     "verification/vacuity_audit.py": "verification/vacuity_audit_selftest.py",
     "verification/rtdb/stand_ins.py": "verification/rtdb/test_stand_ins.py",
     "verification/verify_queue.py": "verification/verify_queue_selftest.py",

@@ -1,5 +1,6 @@
 """Evaluates the Terraform text that grants rights, without Terraform: locals, resources and policy documents."""
 
+from itertools import product
 import json
 import re
 from pathlib import Path
@@ -319,6 +320,7 @@ FUNCTIONS = {
     "jsondecode": json.loads, "jsonencode": encoded, "keys": lambda value: sorted(value), "length": len,
     "lower": str.lower, "max": max, "merge": merged, "min": min, "one": lambda values: values[0] if values else None,
     "range": lambda *values: list(range(*values)), "replace": lambda text, old, new: text.replace(old, new),
+    "setproduct": lambda *values: [list(item) for item in product(*values)],
     "setunion": lambda *values: sorted(distinct([item for value in values for item in value])), "slice": lambda values, start, end: values[start:end],
     "sort": sorted, "split": lambda between, text: text.split(between) if between else list(text), "startswith": lambda text, start: text.startswith(start),
     "strcontains": lambda text, part: part in text, "sum": sum, "title": title, "tolist": list, "tomap": dict,

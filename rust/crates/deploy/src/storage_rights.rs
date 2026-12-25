@@ -6,7 +6,8 @@
 //! - `verification/storage_rights.py` reads this file and the Terraform text. An act without a grant is an error, because it
 //!   fails for ever. A grant without an act is an error too, because it is more right than the process needs. A difference
 //!   that stays has its reason in that script.
-//! - The registers bucket is not here. [`crate::iam`] is its table, and its policies are rendered from it.
+//! - The registers bucket is here for a keeper only. For every other role [`crate::iam`] is its table, and the policies are
+//!   rendered from it.
 //! - S3 uses the domain key for every object that it writes or reads in these buckets. The script derives those two rights.
 //!
 //! The script reads the text, so keep one row on one line.
@@ -30,6 +31,8 @@ pub enum Role {
     RecoveryControl,
     /// The session that a recovery node assumes to read the lost cell's history.
     LossReader,
+    /// A keeper of the cell's fleet: Logkeeper's `logkeeper-server`, and `keeper-fleet/keeper.sh` beside it.
+    Keeper,
 }
 
 /// What the act reaches. The script holds the path of each.
@@ -81,6 +84,14 @@ pub enum Place {
     SourceWitnessCell,
     /// The restore exposures of the source cell in its witness.
     SourceWitnessExposures,
+    /// `hint/<cell>/...` in the registers bucket: a keeper's own hints, its zone's directory and the cell's admission.
+    KeeperHints,
+    /// `dir/<cell>/<domain>/<pool>/...` in the registers bucket.
+    KeeperDirectories,
+    /// The names of the cell's pools in the registers bucket, which `keeper.sh` lists.
+    PoolNames,
+    /// The domain binding of a pool, which `keeper.sh` looks for and reads.
+    PoolBindings,
 }
 
 /// What `open_probed` asks before a process serves.
@@ -101,6 +112,8 @@ const READ: &[Act] = &[Act::GetObject];
 const CREATE: &[Act] = &[Act::GetObject, Act::CreateObject];
 /// A replacement also retires a key, by a tombstone over the version read.
 const REPLACE: &[Act] = &[Act::GetObject, Act::CreateObject, Act::ReplaceObject];
+/// A keeper reads the label by which a node retired the segment's key, and never the object.
+const LABEL: &[Act] = &[Act::HeadObject];
 const DESCRIBE: &[Act] = &[Act::DescribeKey];
 const UNWRAP: &[Act] = &[Act::Decrypt];
 const WRAP: &[Act] = &[Act::Encrypt, Act::Decrypt];
@@ -173,4 +186,10 @@ pub const TABLE: &[(Role, Place, &[Act])] = &[
     (Role::RecoveryControl, Place::SourceWitnessCell, WITNESS_WRITE),
     (Role::LossReader, Place::History, LIST),
     (Role::LossReader, Place::History, READ),
+    (Role::Keeper, Place::KeeperHints, REPLACE),
+    (Role::Keeper, Place::KeeperDirectories, REPLACE),
+    (Role::Keeper, Place::PoolNames, LIST),
+    (Role::Keeper, Place::PoolBindings, LIST),
+    (Role::Keeper, Place::PoolBindings, READ),
+    (Role::Keeper, Place::SegmentKeys, LABEL),
 ];

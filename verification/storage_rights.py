@@ -249,7 +249,7 @@ def judge(request, principal, held, resource_policy, owner):
     for statement in held:
         if applies(statement, request):
             if statement["Effect"] == "Deny":
-                return False, statement["Sid"]
+                return False, statement.get("Sid", "a statement without a name")
             identity = True
     if principal["account"] != owner:
         return identity and (direct or delegated), None
@@ -287,7 +287,14 @@ def world(root):
         module.memo["units"] = {role: {"role_name": f"rtdb.{cell.contract['cell']}.{name}.{role}"} for role in ("node", "worker", "follower")}
         return role_policies(module)
 
+    storage = lambda name: of("resource", "aws_s3_bucket", name).get("bucket")
+    fleet = Module(root / "aws/terraform/rtdb-cell/keeper-fleet", {
+        **names, "registers_bucket_name": storage("registers"), "storage_domain": "main", "image_repository_name": "keeper", "metrics": None,
+        "issuer": {"function_arn": f"arn:aws:lambda:{SERVING}:{HOME}:function:issuer"},
+        "key_buckets": {"primary": storage("primary_keys"), "secondary": storage("replica_keys"), "secondary_region": RECOVERY},
+    }, computed(HOME, SERVING, RECOVERY))
     held = {
+        "keepers": role_policies(fleet),
         "home": {**role_policies(source.module), **pool(source, HOME, "app")},
         "member": pool(source, MEMBER, f"m-{MEMBER}-app"),
         "partner": {**role_policies(partner.module), **pool(partner, PARTNER, "recovery")},
@@ -309,6 +316,7 @@ def world(root):
         principals.append((role, f"m-{MEMBER}-app", principal(MEMBER, f"rtdb.cell-a.m-{MEMBER}-app.{role.lower()}", f"m-{MEMBER}-app", "member")))
     principals += [
         ("Control", "app", principal(HOME, "rtdb.cell-a.control", None, "home")),
+        ("Keeper", "app", principal(HOME, "src-keeper", None, "keepers")),
         ("LossReader", "", principal(HOME, "rtdb-loss/cell-a", None, "home")),
         ("RecoveryNode", "", principal(PARTNER, "rtdb.cell-b.recovery.node", "recovery", "partner")),
         ("RecoveryControl", "", principal(PARTNER, "rtdb.cell-b.control", None, "partner")),
@@ -321,6 +329,7 @@ def places(source, pool):
     of = lambda kind, name: source.module.instances("resource", kind, name)
     data, keys, replica, history = (of("aws_s3_bucket", name).get("bucket") for name in ("data", "primary_keys", "replica_keys", "recovery_history"))
     serving = of("aws_s3_bucket", "recovery_serving")[0].get("bucket")
+    registers = of("aws_s3_bucket", "registers").get("bucket")
     domain_keys = source.module.local("domain_keys")
     tables = source.module.local("witness_tables")
     home = lambda path: [(bucket, f"keys/main/{path}") for bucket in (keys, replica)]
@@ -339,6 +348,10 @@ def places(source, pool):
         "SourceRecoveryKeys": lost("recovery/" + "c" * 64 + "/00000000000000000001"), "SourceDomainKey": [(domain_keys[1], None)],
         "SourceHistory": [(history, "family/main/one")], "SourceWitnessCell": [(tables[1], source.module.local("witness_cell_key"))],
         "SourceWitnessExposures": [(tables[1], exposure)],
+        "KeeperHints": [(registers, f"hint/cell-a/{name}") for name in ("_admission", "_clocks/one", "_keepers/one", "zone/b/_members")],
+        "KeeperDirectories": [(registers, f"dir/cell-a/main/app/{name}") for name in ("head", "v/1")],
+        "PoolNames": [(registers, "registers/rtdb/pool/")],
+        "PoolBindings": [(registers, "registers/rtdb/pool/app/pool-create/rtdb-cell/pool-domain/domain")],
     }
 
 
@@ -359,11 +372,14 @@ def requests(role, act, right, target, principal, regions):
             context["s3:if-match"] = '"tag"'
         if act in ("ListObjects", "ListObjectVersions"):
             context["s3:prefix"] = name
+            if role == "Keeper":
+                context["s3:delimiter"] = "/"
         yield {"action": right, "resource": bucket_arn(where) + (f"/{name}" if act in OBJECT_ACTS else ""), "context": context}
         # HEAD asks for no checksum, so S3 opens nothing for it.
         opens = {"s3:PutObject": ("kms:GenerateDataKey", "kms:Decrypt"), "s3:GetObject": () if act == "HeadObject" else ("kms:Decrypt",)}
-        region, key = regions[where]
-        for use in opens.get(right, ()):
+        region, key = regions.get(where, (None, None))
+        # The registers bucket has no domain key.
+        for use in opens.get(right, ()) if key else ():
             yield {"action": use, "resource": key, "context": {
                 **principal["context"], "kms:ViaService": f"s3.{region}.amazonaws.com", "kms:EncryptionContext:aws:s3:arn": bucket_arn(where),
             }}
@@ -391,13 +407,14 @@ def right_faults(root, rights, rows):
     serving = of("aws_s3_bucket", "recovery_serving")[0].get("bucket")
     policies[bucket_arn(serving)] = json.loads(of("aws_s3_bucket_policy", "recovery_serving")[0].get("policy"))["Statement"]
     regions[serving] = (SERVING, domain_keys[0])
+    policies[of("aws_s3_bucket", "registers").get("arn")] = json.loads(of("aws_s3_bucket_policy", "registers").get("policy"))["Statement"]
     for key, resource in zip(domain_keys, (of("aws_kms_key", "domain"), of("aws_kms_replica_key", "domain"))):
         policies[key] = json.loads(resource.get("policy"))["Statement"]
     for table, policy in zip(source.module.local("witness_tables"), source.module.local("witness_policy")):
         policies[table] = json.loads(policy)["Statement"]
     registers = {statement["Sid"] for name in ("node", "worker", "follower", "member_node", "member_worker", "member_follower", "control")
                  for statement in source.module.local("registers_policy").get(name, [])}
-    registers |= {statement["Sid"] for name in ("rtdb-pool",) for statement in pool_registers(root)}
+    registers |= {statement["Sid"] for statement in [*pool_registers(root), *policies[of("aws_s3_bucket", "registers").get("arn")]]}
 
     object_rights = {rights[act] for act in OBJECT_ACTS} | {"s3:GetObjectVersion"}
     faults = {}
@@ -414,6 +431,7 @@ def right_faults(root, rights, rows):
                     if not allowed:
                         why = f"denied by {denied}" if denied else "no grant"
                         faults.setdefault((role, act, place), set()).add(f"{request['action']} on {request['resource']}: {why}")
+        blind_writes(role, principal, policies, sent, faults)
         excess(role, principal, policies, sent, registers, object_rights, faults)
     return faults
 
@@ -425,13 +443,33 @@ def pool_registers(root):
     return [statement for statements in module.local("registers_policy").values() for statement in statements]
 
 
+def blind_writes(role, principal, policies, sent, faults):
+    """A role that sends only conditional writes to a name must be refused one without a condition.
+
+    The data bucket is passed over: a part of an upload carries no condition, and it needs the same right.
+    """
+    conditions = ("s3:if-none-match", "s3:if-match")
+    writes = {}
+    for request in sent:
+        if request["action"] == "s3:PutObject":
+            writes.setdefault(request["resource"], []).append(request)
+    for resource, requests_to in writes.items():
+        if not all(any(key in request["context"] for key in conditions) for request in requests_to):
+            continue
+        blind = {**requests_to[0], "context": {key: value for key, value in requests_to[0]["context"].items() if key not in conditions}}
+        owner = next(statements for arn, statements in policies.items() if resource.startswith(arn + "/"))
+        if judge(blind, principal, principal["held"], owner, HOME)[0]:
+            bucket, name = resource.removeprefix("arn:aws:s3:::").split("/", 1)
+            faults.setdefault((role, "blind write", name.split("/")[0]), set()).add(f"s3:PutObject on {resource}: allowed without a condition")
+
+
 def excess(role, principal, policies, sent, registers, object_rights, faults):
     """The grants of this role that none of its requests uses."""
     held = [(statement, None) for statement in principal["held"]]
     for arn, statements in policies.items():
         held += [(statement, arn) for statement in statements if statement["Principal"] == "*"]
     for statement, own in held:
-        if statement["Effect"] != "Allow" or statement["Sid"] in registers or "Action" not in statement:
+        if statement["Effect"] != "Allow" or statement.get("Sid") in registers or "Action" not in statement:
             continue
         # A statement of a resource's own policy counts for the roles that its condition names.
         about = {name: {key: value for key, value in keys.items() if key.startswith("aws:Principal")} for name, keys in statement.get("Condition", {}).items()}

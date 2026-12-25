@@ -36,12 +36,15 @@ PLANTED = [
     (STORE, "use ", "fn planted(client: &aws_sdk_s3::Client) { client.get_object(); }\nuse ", "`get_object` is sent outside"),
     ("rust/crates/log/src/recovery_history.rs", "self.bucket.versioning()", "self.bucket.posture()", "`.versioning` stands 0 times"),
     (f"{CELL}/grants.tf", 'Action   = ["s3:GetBucketVersioning", "s3:ListBucket"]', 'Action   = "s3:ListBucket"', "Node GetBucketVersioning History"),
+    (f"{CELL}/keeper-fleet/identity.tf", 'Sid       = "KeeperWritesAreConditional"\n        Effect    = "Deny"',
+     'Sid       = "KeeperWritesAreConditional"\n        Effect    = "Allow"', "Keeper blind write hint"),
+    (f"{CELL}/keeper-fleet/identity.tf", "/db/*/seg/*", "/db/*/segment/*", "Keeper HeadObject SegmentKeys"),
 ]
 
 
 def copy(target):
     paths = [ROOT / storage_rights.TABLE, ROOT / storage_rights.ACTS, *(ROOT / name for name, _ in storage_rights.OUTSIDE)]
-    for directory in (CELL, POOL):
+    for directory in (CELL, POOL, f"{CELL}/keeper-fleet"):
         paths += [path for path in (ROOT / directory).iterdir() if path.is_file()]
     paths += [path for path in (ROOT / "rust/crates").glob("*/src/**/*.rs") if "acts::" in path.read_text()]
     paths += [ROOT / name for name, _ in storage_rights.WRAPPED]

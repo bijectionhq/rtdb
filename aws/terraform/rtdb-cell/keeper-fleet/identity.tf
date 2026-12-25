@@ -116,6 +116,14 @@ resource "aws_iam_role_policy" "keeper_registers" {
         Action   = ["s3:GetObject", "s3:PutObject"]
         Resource = "${local.registers_arn}/${local.keeper_prefix}*"
       },
+      # Every write of a keeper creates a name or replaces the version it read (`logkeeper_proto::Condition`).
+      {
+        Sid       = "KeeperWritesAreConditional"
+        Effect    = "Deny"
+        Action    = "s3:PutObject"
+        Resource  = "${local.registers_arn}/*"
+        Condition = { Null = { "s3:if-none-match" = "true", "s3:if-match" = "true" } }
+      },
       {
         Sid      = "KeeperAdvanceDirectory"
         Effect   = "Allow"
