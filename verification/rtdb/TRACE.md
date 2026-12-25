@@ -1323,6 +1323,7 @@ The table says what is registered. A run record says what passed.
 | [`ordered_selection`](../verus/ordered_selection/area.json) | 105 | 43 | `rust/crates/typed/src/ordered_merge/observed.rs`, `rust/crates/typed/src/ordered_merge/page.rs`, `rust/crates/typed/src/ordered_merge/position.rs`, `rust/crates/typed/src/ordered_merge/selection.rs`, `rust/crates/value/src/big_endian.rs`, `rust/crates/value/src/float_bits.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/index_key/comparison.rs`, `rust/crates/value/src/index_key/field.rs`, `rust/crates/value/src/index_key/order.rs`, `rust/crates/value/src/index_key/ordered.rs`, `rust/crates/value/src/lex.rs` |
 | [`outcome`](../verus/outcome/area.json) | 23 | 14 | `rust/crates/value/src/ending.rs`, `rust/crates/value/src/outcome.rs` |
 | [`output_sources`](../verus/output_sources/area.json) | 7 | 10 | `rust/crates/plan/src/output_sources.rs` |
+| [`outside_readers`](../verus/outside_readers/area.json) | 8 | 4 | `rust/crates/erasure/src/passes/erasure/joins.rs`, `rust/crates/reclaim/src/outside_step.rs`, `rust/crates/reclaim/src/reading_order.rs` |
 | [`overload_choice`](../verus/overload_choice/area.json) | 1 | 3 | `rust/crates/lang/src/overload_choice.rs` |
 | [`overlooked_erase`](../verus/overlooked_erase/area.json) | 5 | 5 | `rust/crates/erasure/src/overlooked.rs` |
 | [`owed_end`](../verus/owed_end/area.json) | 4 | 6 | `rust/crates/fold-persisted/src/persisted/timeseries_store/owed_end.rs` |

@@ -9,7 +9,7 @@ use std::collections::BTreeSet;
 use rtdb_blob::{Dated, key::ObjectKey};
 use uuid::Uuid;
 
-use crate::{reading_order::{Again, Reading, Word}, readings::{Readings, Relatives, StillChanging}};
+use crate::{outside_step::{Cut, Found, cut, noted}, reading_order::{Again, Reading, Word}, readings::{Readings, Relatives, StillChanging}};
 
 /// Scope of databases whose files an erase pass may puncture (Pass D §3.4 step 4).
 ///
@@ -27,16 +27,11 @@ impl PunctureScope {
     /// Decides whether `object` may be punctured, returning `None` if reached outside scope or if no
     /// pages are selected (never `Keep`, never empty).
     pub fn decide(&self, object: &ObjectKey, pages: BTreeSet<u32>, whole_object: bool) -> Option<super::PuncturePlan> {
-        if !self.may_puncture(object) {
-            return None;
+        match cut(!self.may_puncture(object), whole_object, !pages.is_empty()) {
+            Cut::Nothing => None,
+            Cut::Pages => Some(super::PuncturePlan::Pages(pages)),
+            Cut::Whole => Some(super::PuncturePlan::Whole),
         }
-        if whole_object {
-            return Some(super::PuncturePlan::Whole);
-        }
-        if pages.is_empty() {
-            return None;
-        }
-        Some(super::PuncturePlan::Pages(pages))
     }
 }
 
@@ -143,24 +138,27 @@ impl Visit {
     /// is named by the owner of its birth catalog, and a list from before can lack it.
     pub fn inside(self, under_way: Dated<BTreeSet<Uuid>>) -> Result<Visited, BirthUnderWay> {
         let outside = under_way.iter().copied().find(|child| !self.walk.inside.contains(child));
-        match outside {
-            Some(child) => Err(BirthUnderWay { child }),
-            None => Ok(self.visited(under_way.map(|_| Word::Ended))),
-        }
+        let Some(word) = noted(Found::Covered { under_way: outside.is_some() }) else {
+            return Err(BirthUnderWay { child: outside.unwrap_or(self.database) });
+        };
+        Ok(self.visited(under_way.map(|_| word)))
     }
 
     /// Takes what was found of a database that the erase does not cover. One that reads nothing can have been disposed, so it
     /// counts as ended too.
     pub fn outside(mut self, found: Dated<OutsideMember>) -> Result<Visited, BirthUnderWay> {
-        let word = if matches!(*found, OutsideMember::Reads(_)) { Word::Rooted } else { Word::Ended };
+        let Some(word) = noted(match &*found {
+            OutsideMember::Reads(_) => Found::Reads,
+            OutsideMember::Unborn => Found::Unborn,
+            OutsideMember::Ended => Found::Ended,
+            OutsideMember::ReadsNothing => Found::ReadsNothing,
+        }) else {
+            return Err(BirthUnderWay { child: self.database });
+        };
         let answer = found.clone().map(|_| word);
-        match found.into_value() {
-            OutsideMember::Unborn => return Err(BirthUnderWay { child: self.database }),
-            OutsideMember::Reads(objects) => {
-                self.walk.wanted.retain(|object| !objects.contains(object));
-                self.walk.reached.extend(objects);
-            }
-            OutsideMember::Ended | OutsideMember::ReadsNothing => {}
+        if let OutsideMember::Reads(objects) = found.into_value() {
+            self.walk.wanted.retain(|object| !objects.contains(object));
+            self.walk.reached.extend(objects);
         }
         Ok(self.visited(answer))
     }

@@ -3400,9 +3400,12 @@ class WriterShellTests(ShellCase):
             ("the successor of a loss is refused once the lost database has ended",
              "        if matches!(&observed.head.value, Head::End { .. }) {\n            return Err(Anomaly::gone(format!(\"{lost} has ended\")));\n        }\n",
              ""),
-            ("a fork in one step opens its edge before its parent is judged",
+            ("a fork in one step opens its edge before its parent is judged, and so does the successor of a loss",
              "BirthPlan::Forked { parent, .. } => Some(self.arm_fork_edge(parent.db(), db, false).await?),",
              "BirthPlan::Forked { .. } => None,"),
+            ("a fork in one step opens its edge before its parent is judged, and so does the successor of a loss",
+             "BirthPlan::LossSuccessor { lost, .. } => Some(self.arm_fork_edge(lost.db(), db, true).await?),",
+             "BirthPlan::LossSuccessor { .. } => None,"),
             ("a list of forks reads the parent's head before its lineage register",
              "        let Some(head) = self.heads.head_view(parent).await? else { return Ok(None) };\n"
              "        let recorded = self.heads.recorded_forks(parent).await?;\n",

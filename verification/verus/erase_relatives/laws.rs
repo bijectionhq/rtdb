@@ -12,7 +12,8 @@
 //! A child leaves only once nothing is linked to it (area `lineage_membership`), so no descendant of one is left either.
 //!
 //! Read and not proved: that these steps run in this order in `prepare_fork` and `Seats::birth` (shell `suspension`,
-//! `RTDB.Cell.ForkList`), that an end is for good, and that the successor of a loss writes nothing before the end of the lost
+//! `RTDB.Cell.ForkList`), that a birth in one step refuses an ended parent as [`parent_answer`] does (`fork_root` judges it by a test of
+//! its own, shell `suspension`), that an end is for good, and that the successor of a loss writes nothing before the end of the lost
 //! database stands: the end is sealed only while the successor's head is still that of its birth (`Seats::judge_loss`).
 
 use crate::beside_loss::has_other_reader;
@@ -53,7 +54,9 @@ fn the_next_entry_retires(head: Option<Retirement>, position: u64, number: u64, 
 
 // The relatives.
 
-/// A database from which relatives are born. A number stands for one child id. The successor of a loss is none of them.
+/// A database from which relatives are born. A number stands for one child id. The successor that the end of a lost database names is none
+/// of them. A second declaration of the loss can link a rival to it before that end. The rival counts as a child, or its edge does, and
+/// after the end its birth is refused (`loss_successor_root`, shell `suspension`).
 pub ghost struct Door {
     /// Its head ended for good, and it keeps no cut for a fork.
     pub ended: bool,

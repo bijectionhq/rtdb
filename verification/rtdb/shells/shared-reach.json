@@ -130,6 +130,14 @@
     },
     {
       "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
+      "require": {
+        "a pass over the relatives of an ended issuer leaves out the issuer alone": "let walkable: Vec<_> = scope\\.iter\\(\\)\\.copied\\(\\)\\.filter\\(\\|database\\| !issuer_ended \\|\\| \\*database != issuer\\)\\.collect\\(\\);[\\s\\S]*?earlier\\.extend\\(scope\\.iter\\(\\)\\.filter\\(\\|db\\| !family\\.contains\\(\\*db\\)\\)\\.map\\(\\|db\\| db\\.into_bytes\\(\\)\\)\\);[\\s\\S]*?if issuer_ended \\{ earlier\\.remove\\(issuer\\.as_bytes\\(\\)\\); \\}"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/unit-store/src/collection_kind.rs"
       ],
       "require": {

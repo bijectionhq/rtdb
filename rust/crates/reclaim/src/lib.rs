@@ -18,6 +18,7 @@ pub mod history;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod kernel_step;
 pub mod outside;
+mod outside_step;
 pub mod physical;
 pub mod reach;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
