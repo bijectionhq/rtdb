@@ -61,6 +61,12 @@ proof fn one_more<T>(spans: Seq<T>, next: T, test: spec_fn(T) -> bool)
     assert(all[spans.len() as int] == next);
 }
 
+/// Ranges in the order of their starts, each with a key in it.
+pub(super) open spec fn by_start(spans: Seq<(&[u8], &[u8])>) -> bool {
+    &&& forall|i: int| 0 <= i < spans.len() ==> ends_above((#[trigger] spans[i]).1@, spans[i].0@)
+    &&& forall|i: int, j: int| 0 <= i < j < spans.len() ==> !lex::before((#[trigger] spans[j]).0@, (#[trigger] spans[i]).0@)
+}
+
 /// The order of two keys around a third one between them.
 proof fn around(a: Seq<u8>, b: Seq<u8>, c: Seq<u8>)
     ensures
@@ -348,7 +354,8 @@ pub(super) fn joined_keys<'a, 'b>(last: (&'a [u8], &'b [u8]), next: (&'a [u8], &
     Some(both)
 }
 
-/// The same ids in as few spans as meet: none is lost where two become one, and none is added. It holds in any order. Ascending spans give the fewest.
+/// The same ids in as few spans as meet: none is lost where two become one, and none is added. It holds in any order.
+/// Ascending spans give the fewest.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     forall|id: Seq<u8>| #[trigger] covered(out@, holds_id(id)) == covered(spans@, holds_id(id)),
 ))]
@@ -400,9 +407,59 @@ pub(super) fn merged_ids(spans: &[(Iid, Iid)]) -> Vec<(Iid, Iid)> {
     out
 }
 
-/// [`merged_ids`] for ranges `[lo, hi)` of keys. An empty `hi` is no end.
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Separated ranges stay so when the next one by start joins the last of them, or follows it behind a gap.
+proof fn apart(spans: Seq<(&[u8], &[u8])>, next: (&[u8], &[u8]), both: Option<(&[u8], &[u8])>, out: Seq<(&[u8], &[u8])>)
+    requires
+        separated(spans), spans.len() > 0,
+        ends_above(next.1@, next.0@), !lex::before(next.0@, spans.last().0@),
+        match both {
+            Some(both) => {
+                &&& both.0@ == spans.last().0@
+                &&& forall|key: Seq<u8>| #[trigger] has(both.0@, both.1@, key)
+                    == (has(spans.last().0@, spans.last().1@, key) || has(next.0@, next.1@, key))
+                &&& out == spans.drop_last().push(both)
+            },
+            None => spans.last().1@.len() > 0 && lex::before(spans.last().1@, next.0@) && out == spans.push(next),
+        },
+    ensures separated(out),
+{
+    let last = spans.len() - 1;
+    let end = out.len() - 1;
+    let start = spans.last().0@;
+    assert(spans[last] == spans.last());
+    if let Some(both) = both {
+        lex::order(start, start);
+        assert(has(start, spans.last().1@, start));
+        assert(has(both.0@, both.1@, start));
+        assert(out[end] == both);
+    } else {
+        assert(out[end] == next);
+    }
+    assert forall|i: int| 0 <= i < out.len() implies ends_above((#[trigger] out[i]).1@, out[i].0@) by {
+        if i < end { assert(out[i] == spans[i]); }
+    }
+    assert forall|i: int, j: int| 0 <= i < j < out.len()
+        implies (#[trigger] out[i]).1@.len() > 0 && lex::before(out[i].1@, (#[trigger] out[j]).0@) by {
+        assert(out[i] == spans[i]);
+        if j < end {
+            assert(out[j] == spans[j]);
+        } else if i < last {
+            assert(spans[i].1@.len() > 0 && lex::before(spans[i].1@, spans[last].0@));
+            if both is None { lex::leads(spans[i].1@, start, next.0@); }
+        }
+    }
+}
+
+}
+
+/// [`merged_ids`] for ranges `[lo, hi)` of keys. An empty `hi` is no end. Ranges by their starts, each with a key in it, come out
+/// with a gap between two of them, as [`contains`] needs them.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     forall|key: Seq<u8>| #[trigger] covered(out@, holds_key(key)) == covered(spans@, holds_key(key)),
+    by_start(spans@) ==> separated(out@),
 ))]
 #[allow(clippy::arithmetic_side_effects, clippy::indexing_slicing, reason = "Verus proves the sum in range and the index in bounds.")]
 pub(super) fn merged_keys<'a, 'b>(spans: &[(&'a [u8], &'b [u8])]) -> Vec<(&'a [u8], &'b [u8])> {
@@ -414,6 +471,9 @@ pub(super) fn merged_keys<'a, 'b>(spans: &[(&'a [u8], &'b [u8])]) -> Vec<(&'a [u
         invariant
             at <= spans@.len(),
             forall|key: Seq<u8>| #[trigger] covered(out@, holds_key(key)) == covered(spans@.take(at as int), holds_key(key)),
+            by_start(spans@) ==> separated(out@),
+            by_start(spans@) && out@.len() > 0
+                ==> forall|j: int| at <= j < spans@.len() ==> !lex::before((#[trigger] spans@[j]).0@, out@.last().0@),
         decreases spans@.len() - at,
     ))]
     while at < spans.len() {
@@ -442,6 +502,15 @@ pub(super) fn merged_keys<'a, 'b>(spans: &[(&'a [u8], &'b [u8])]) -> Vec<(&'a [u
                     assert(before =~= rest.push(before.last()));
                     one_more(rest, before.last(), test);
                     assert(test(grown) == (test(before.last()) || test(next)));
+                }
+            }
+            if by_start(spans@) {
+                if before.len() > 0 {
+                    if both is Some { assert(rest =~= before.drop_last()); }
+                    apart(before, next, both, out@);
+                }
+                assert forall|j: int| at + 1 <= j < spans@.len() implies !lex::before((#[trigger] spans@[j]).0@, out@.last().0@) by {
+                    assert(!lex::before(spans@[j].0@, spans@[at as int].0@));
                 }
             }
         }
