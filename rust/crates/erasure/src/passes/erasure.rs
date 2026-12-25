@@ -211,10 +211,11 @@ impl LineageSuccessors {
     }
 
     /// `found`, a read of `object`'s keyring. Collection punctures what it deletes, so a reader still on a
-    /// collected root meets the puncture first; the object's absence is what lets that read restart.
+    /// collected root meets the puncture first; the object's absence is what lets that read restart. The provider tells
+    /// it, since a copy on this node outlives the object.
     async fn leased<T>(&self, object: &ObjectKey, found: rtdb_blob::error::Result<T>) -> Result<T> {
         match found {
-            Err(punctured @ rtdb_blob::error::Error::KeyPunctured { .. }) => match self.store.head(object).await {
+            Err(punctured @ rtdb_blob::error::Error::KeyPunctured { .. }) => match self.store.head_fresh(object).await {
                 Err(missing @ rtdb_blob::error::Error::MissingObject(_)) => Err(missing.into()),
                 _ => Err(punctured.into()),
             },

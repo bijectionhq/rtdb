@@ -282,6 +282,14 @@
         "rust/crates/erasure/src/passes/erasure.rs"
       ],
       "require": {
+        "a punctured page is told from a collected object by the provider, never by a copy on this node": "Err\\(punctured @ rtdb_blob::error::Error::KeyPunctured \\{ \\.\\. \\}\\) => match self\\.store\\.head_fresh\\(object\\)\\.await \\{\\s*Err\\(missing @ rtdb_blob::error::Error::MissingObject\\(_\\)\\) => Err\\(missing\\.into\\(\\)\\),\\s*_ => Err\\(punctured\\.into\\(\\)\\),"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/erasure/src/passes/erasure.rs"
+      ],
+      "require": {
         "a failing pass retains previous unresolved erases and every unprocessed position": "(?s)let \\(positions, prepared\\) = self\\.storage\\.purge_positions\\(issuer\\)\\.await(?:\\.inspect_err\\(\\|error\\| \\{[^{}]*\\{[^{}]*\\}[^{}]*\\}\\))?\\?;\\s*let mut pass: BTreeMap<_, _> = positions\\.into_iter\\(\\)\\.map\\(\\|at\\| \\(at, PassState::Unread\\)\\)\\.collect\\(\\);.*?self\\.erase_positions\\(issuer, &mut pass\\)\\.await.*?for \\(&position, state\\) in inventory\\.iter_mut\\(\\) \\{\\s*let \\(entry, subjects\\) = erase_ledger::subjects\\(self\\.storage\\.store\\(\\).as_ref\\(\\), &domain, issuer, position\\)\\.await\\?;\\s*\\*state = PassState::Loaded\\(entry\\.erase_by\\);"
       }
     },

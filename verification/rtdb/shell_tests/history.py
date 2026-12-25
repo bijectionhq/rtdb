@@ -4508,6 +4508,14 @@ class HistoryShellTests(ShellCase):
         ):
             self.check_rejected_replacements("segment-unit-filter", law, original, mutants)
 
+    def test_a_collected_object_is_told_by_the_provider(self):
+        for law, original, mutants in (
+            ("a punctured page is told from a collected object by the provider, never by a copy on this node",
+             "match self.store.head_fresh(object).await {",
+             ("match self.store.head(object).await {",)),
+        ):
+            self.check_rejected_replacements("page-successors", law, original, mutants)
+
     def test_a_patched_leaf_is_reused_by_a_later_edit(self):
         for law, original, mutants in (
             ("the patch writes only the resolved leaf and reuses an existing edit to that leaf",
