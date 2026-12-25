@@ -4154,6 +4154,15 @@ verification/verus/relay_admission/laws.rs	-	verus	keep	r-w1-core	Whether a read
 verification/verus/relay_admission/laws.rs	relay_admission	verus	keep	r-w1-core	Whether a read follower takes one more relayed read, and when its drain is over (relay_admission)	design	active
 verification/verus/relay_admission/proof.rs	-	verus	keep	r-w1-core	Whether a read follower takes one more relayed read, and when its drain is over (relay_admission)	design	active
 verification/verus/relay_admission/proof.rs	relay_admission	verus	keep	r-w1-core	Whether a read follower takes one more relayed read, and when its drain is over (relay_admission)	design	active
+verification/verus/relayed_call/area.json	-	verus	keep	r-w2-fold	What a node that was let in to relay may still do (no Lean rule)	design	active
+verification/verus/relayed_call/area.json	relayed_call	verus	keep	r-w2-fold	What a node that was let in to relay may still do (no Lean rule)	design	active
+verification/verus/relayed_call/laws.rs	-	verus	keep	r-w2-fold	What a node that was let in to relay may still do (no Lean rule)	design	active
+verification/verus/relayed_call/laws.rs	relayed_call	verus	keep	r-w2-fold	What a node that was let in to relay may still do (no Lean rule)	design	active
+verification/verus/relayed_call/proof.rs	-	verus	keep	r-w2-fold	What a node that was let in to relay may still do (no Lean rule)	design	active
+verification/verus/relayed_call/proof.rs	relayed_call	verus	keep	r-w2-fold	What a node that was let in to relay may still do (no Lean rule)	design	active
+rust/crates/grpc/src/relayed_call.rs	relayed_call	verus	keep	r-w2-fold	What a node that was let in to relay may still do (no Lean rule)	inferred	active
+rust/crates/grpc/src/router.rs	relayed_call	verus	keep	r-w2-fold	What a node that was let in to relay may still do (no Lean rule)	inferred	active
+rust/crates/grpc/src/server.rs	relayed_call	verus	keep	r-w2-fold	What a node that was let in to relay may still do (no Lean rule)	inferred	active
 rust/crates/cell-due/src/due_kind.rs	due_kind	verus	keep	r-w1-core	What holds for every due of one kind: whether it moves with its database, outlives the disposal, keeps its token when retimed, and when an operator is told that it keeps failing (due_kind)	design	active
 rust/crates/cell-due/src/due_queue.rs	due_kind	verus	keep	r-w1-core	What holds for every due of one kind: whether it moves with its database, outlives the disposal, keeps its token when retimed, and when an operator is told that it keeps failing (due_kind)	design	active
 rust/crates/cell-due/src/due_runner/firing.rs	due_kind	verus	keep	r-w1-core	What holds for every due of one kind: whether it moves with its database, outlives the disposal, keeps its token when retimed, and when an operator is told that it keeps failing (due_kind)	design	active

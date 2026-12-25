@@ -51,9 +51,18 @@
     },
     {
       "paths": [
+        "rust/crates/grpc/src/server.rs"
+      ],
+      "require": {
+        "each session that a pool member relays is opened for one call": "pub fn accept_pool_relay\\([^{]*\\{\\s*let mut extensions = http::Extensions::new\\(\\);\\s*extensions\\.insert\\(RelayedCall::new\\(\\)\\);\\s*self\\.serve_with_extensions\\(stream, RequestOrigin \\{ proof, remote, relayed: true, \\.\\.Default::default\\(\\) \\}, extensions\\)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/grpc/src/router.rs"
       ],
       "require": {
+        "a relayed session carries one call": "if request\\.extensions_mut\\(\\)\\.remove::<RelayedCall>\\(\\)\\.is_some_and\\(\\|session\\| !session\\.takes\\(\\)\\) \\{\\s*return Box::pin\\(async \\{\\s*Ok\\(anomaly\\(Anomaly::from_code\\(crate::errors::STATUS_FORBIDDEN,",
         "FX6 only a cell ingress connection can drive a scan or its capability probe": "if ingress_only_path\\(request\\.uri\\(\\)\\.path\\(\\)\\) && ingress\\.is_none\\(\\) \\{\\s*return Box::pin\\(async \\{ Ok\\(routed_origin_refused\\(\\)\\.into_http\\(\\)\\) \\}\\);"
       }
     },

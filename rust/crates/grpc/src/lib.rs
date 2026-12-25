@@ -12,6 +12,7 @@ pub mod egress;
 mod errors;
 pub mod login;
 pub mod origin;
+mod relayed_call;
 pub mod request_body;
 pub mod router;
 pub mod server;

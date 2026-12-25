@@ -15,7 +15,7 @@ use rtdb_wire::grpc::anomaly;
 use tonic::{body::Body, server::NamedService};
 use tower::{Service, service_fn, util::BoxCloneSyncService};
 
-use crate::{admission::AdmittedService, deadline, egress::AnswerConnection, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, request_body::RequestMemory, server::ConnectionExtensions, status::{map_status, stopped}};
+use crate::{admission::AdmittedService, deadline, egress::AnswerConnection, origin::{CellIngressConnection, routed_origin_refused, take_routed_client}, request_body::RequestMemory, server::{ConnectionExtensions, RelayedCall}, status::{map_status, stopped}};
 
 type HttpService = BoxCloneSyncService<http::Request<Body>, http::Response<Body>, Infallible>;
 type Response = Result<http::Response<Body>, Infallible>;
@@ -105,6 +105,11 @@ where
     fn call(&mut self, mut request: http::Request<B>) -> Self::Future {
         if let Some(ConnectionExtensions(extensions)) = request.extensions_mut().remove::<ConnectionExtensions>() {
             request.extensions_mut().extend(extensions);
+        }
+        if request.extensions_mut().remove::<RelayedCall>().is_some_and(|session| !session.takes()) {
+            return Box::pin(async {
+                Ok(anomaly(Anomaly::from_code(crate::errors::STATUS_FORBIDDEN, "A relayed session carries one call")).into_http())
+            });
         }
         let ingress = request.extensions_mut().remove::<CellIngressConnection>();
         if ingress_only_path(request.uri().path()) && ingress.is_none() {
@@ -204,6 +209,28 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         assert!(!router.call(flight).await.unwrap().headers().contains_key("rtdb-error-bin"));
+    }
+
+    /// (Unrun.)
+    #[tokio::test]
+    async fn a_relayed_session_carries_one_call_and_every_other_connection_any_number() {
+        let mut router = GrpcPathRouter::new(rtdb_effects::system::monotonic());
+        router.register_flight(FlightProbe::default(), unadmitted(), None);
+        let mut refused = async |session: &http::Extensions| {
+            let request = http::Request::builder().uri("/arrow.flight.protocol.FlightService/Handshake")
+                .extension(ConnectionExtensions(session.clone())).body(Body::empty()).unwrap();
+            router.call(request).await.unwrap().headers().contains_key("rtdb-error-bin")
+        };
+        let relayed = || {
+            let mut session = http::Extensions::new();
+            session.insert(RelayedCall::new());
+            session
+        };
+        let (first, second, direct) = (relayed(), relayed(), http::Extensions::new());
+        assert!(!refused(&first).await);
+        assert!(refused(&first).await && refused(&first).await);
+        assert!(!refused(&second).await, "each session has a call of its own");
+        assert!(!refused(&direct).await && !refused(&direct).await);
     }
 
     #[tokio::test]

@@ -2437,6 +2437,8 @@ class ProtocolsShellTests(ShellCase):
 
     def test_cross_pool_family_relay(self):
         for law, original, mutant in (
+            ("a relayed session carries one call", "is_some_and(|session| !session.takes())", "is_some_and(|_| false)"),
+            ("each session that a pool member relays is opened for one call", "extensions.insert(RelayedCall::new());", ""),
             ("FX1 choose the member's route before constructing a same-pool delegation",
              "if &pool != capability.pool() {", "if false {"),
             ("FX1 an ingress family step carries the original query and credentials without any pool delegation",

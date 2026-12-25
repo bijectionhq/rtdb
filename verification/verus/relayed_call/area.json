@@ -1,0 +1,54 @@
+{
+  "summary": "A session that a pool member relays carries one call and refuses every later one, whatever became of the first.",
+  "caller_sources": [
+    "rust/crates/grpc/src/server.rs",
+    "rust/crates/grpc/src/router.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::relayed_call::Opening::takes": "rust/crates/grpc/src/relayed_call.rs",
+    "proof::laws::a_second_call_is_refused": "verification/verus/relayed_call/laws.rs"
+  },
+  "controls": {
+    "a_session_carries_any_number_of_calls": {
+      "defect": "A second call on a relayed session is let through.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/relayed_call.rs",
+          "find": "        *self = Self::Used;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/relayed_call.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_session_carries_no_call": {
+      "defect": "The call that a session was opened for is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/grpc/src/relayed_call.rs",
+          "find": "matches!(self, Self::Unused)",
+          "replace": "matches!(self, Self::Used)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/grpc/src/relayed_call.rs",
+          "function": "takes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

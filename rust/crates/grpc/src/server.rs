@@ -2,7 +2,7 @@
 //! ingress, served through the assembled [`GrpcPathRouter`], which fences each call's answer egress.
 
 use std::{
-    future::Future, io, net::SocketAddr, pin::Pin, sync::Arc,
+    future::Future, io, net::SocketAddr, pin::Pin, sync::{Arc, Mutex, PoisonError},
     task::{Context, Poll},
     time::Duration,
 };
@@ -20,10 +20,20 @@ use tokio_util::sync::CancellationToken;
 use tonic::{body::Body, service::Routes, transport::server::Connected};
 use tower::util::MapRequestLayer;
 
-use crate::{deadline::arrived, egress::AnswerConnection, origin::{CellIngressConnection, RequestOrigin}, router::GrpcPathRouter};
+use crate::{deadline::arrived, egress::AnswerConnection, origin::{CellIngressConnection, RequestOrigin}, relayed_call::Opening, router::GrpcPathRouter};
 
 #[derive(Clone)]
 pub(crate) struct ConnectionExtensions(pub http::Extensions);
+
+/// The one call of a relayed session, which every request on its connection carries.
+#[derive(Clone)]
+pub(crate) struct RelayedCall(Arc<Mutex<Opening>>);
+
+impl RelayedCall {
+    pub(crate) fn new() -> Self { Self(Arc::new(Mutex::new(Opening::Unused))) }
+
+    pub(crate) fn takes(&self) -> bool { self.0.lock().unwrap_or_else(PoisonError::into_inner).takes() }
+}
 
 /// How long an accepted connection may take to send the HTTP/2 preface. Keepalive watches it from there.
 const OPENING: Duration = Duration::from_secs(10);
@@ -47,9 +57,11 @@ pub struct ServerHandle {
 impl ServerHandle {
     pub fn shutdown(&self) { self.cancellation.cancel(); }
 
-    /// Serves a connection a pool member relayed on behalf of its client.
+    /// Serves the one call that a pool member relays on behalf of its client. The router refuses a second call on `stream`.
     pub fn accept_pool_relay(&self, stream: NetStream, proof: ConnectionProof, remote: Option<SocketAddr>) -> Result<()> {
-        self.serve_with_extensions(stream, RequestOrigin { proof, remote, relayed: true, ..Default::default() }, http::Extensions::new())
+        let mut extensions = http::Extensions::new();
+        extensions.insert(RelayedCall::new());
+        self.serve_with_extensions(stream, RequestOrigin { proof, remote, relayed: true, ..Default::default() }, extensions)
     }
 
     /// Serves a client connection this node accepted itself.
