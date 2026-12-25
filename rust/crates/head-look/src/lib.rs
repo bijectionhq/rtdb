@@ -181,7 +181,8 @@ fn unread(error: &RegisterError) -> String {
         RegisterError::Busy | RegisterError::Ambiguous => "The store did not answer. Try again".to_owned(),
         // The text of the store names its own requests and hosts, and is no answer to print.
         RegisterError::Lost | RegisterError::Failed(_) | RegisterError::Refused { .. } | RegisterError::Unprovisioned { .. } =>
-            "The store answered with an error that says nothing about the object. Check the bucket, the region and the endpoint".to_owned(),
+            "The store answered with an error that says nothing about the object. Check the bucket, the region and the endpoint"
+                .to_owned(),
     }
 }
 

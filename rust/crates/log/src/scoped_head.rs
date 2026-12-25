@@ -2796,7 +2796,8 @@ mod tests {
 
     #[test]
     fn a_reader_without_a_policy_takes_the_birth_of_a_single_keeper() {
-        use rtdb_history::{frame_header::{FrameHeader, FrameOpening}, lineage::{Audience, AudienceSalt, BirthStatement, DatabaseClass}};
+        use rtdb_history::frame_header::{FrameHeader, FrameOpening};
+        use rtdb_history::lineage::{Audience, AudienceSalt, BirthStatement, DatabaseClass};
         let signer = logkeeper_contract::Signer::from_seed(&[7; 32]);
         let mut genesis = crate::seal_pack::tests::test_genesis(&signer, Lsn(1));
         genesis.members.truncate(1);
@@ -2806,8 +2807,8 @@ mod tests {
             header: FrameHeader::Genesis {
                 segment: genesis.id(), coordinates: Default::default(), digest: [3; 32],
                 birth: rtdb_history::lineage::Birth::Created {
-                    database: rtdb_value::coord::DatabaseId(crate::log_address::database(&db).into_bytes()), writer_epoch: WriterEpoch(1),
-                    class: DatabaseClass::Data,
+                    database: rtdb_value::coord::DatabaseId(crate::log_address::database(&db).into_bytes()),
+                    writer_epoch: WriterEpoch(1), class: DatabaseClass::Data,
                     terms: BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32])),
                 },
             },

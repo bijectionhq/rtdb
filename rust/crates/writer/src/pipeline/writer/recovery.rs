@@ -162,8 +162,8 @@ fn advice(refused: &Anomaly, waiting: &'static str) -> &'static str {
     if may_pass(refused) {
         waiting
     } else if refused.code == rtdb_log::errors::REPLICATION_DIFFERS {
-        "Another replication policy than the one of this node wrote the log of this database. Nothing is damaged. Open the database \
-            on a deployment with the policy that wrote it: a restart of this one changes nothing"
+        "Another replication policy than the one of this node wrote the log of this database. Nothing is damaged. Open the \
+            database on a deployment with the policy that wrote it: a restart of this one changes nothing"
     } else {
         "The writer tries again, but this refusal does not pass by itself. Keep the head of the database, its objects and the \
             disks of its keepers as they are, and contact the developers with this line"

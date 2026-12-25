@@ -21,7 +21,7 @@ use rtdb_typed::{
     read::SubjectCandidatePosition,
 };
 use rtdb_value::{
-    error::{Kind, NotFoundKind},
+    error::{Kind, NotFoundKind, UnavailableKind},
     labels::{ProtectedRowUnreadable, ReaderScope},
 };
 use rtdb_domain::{
@@ -322,6 +322,8 @@ fn member_error(error: Anomaly) -> Status {
             })
         }
         Kind::Forbidden(_) => Reason::ProtectedRowUnreadable(proto::Empty {}),
+        // No later try on this node reads the member.
+        Kind::Unavailable(UnavailableKind::ReplicationDiffers) => reason_for_anomaly(&error),
         Kind::NotFound(_) | Kind::Route(_) | Kind::Unavailable(_) => {
             Reason::Busy(proto::refusal::Busy {
                 code: rtdb_database::errors::incomplete_family_member("A family member is incomplete").code.name.to_owned(),
@@ -865,6 +867,16 @@ mod tests {
         assert_eq!(left(Some(monotonic.now())), Duration::ZERO);
         assert!(left(after(5)) <= Duration::from_secs(5));
         assert_eq!(left(after(3600)), MAX_TIME);
+    }
+
+    #[test]
+    fn a_member_of_another_replication_policy_is_not_told_as_busy() {
+        let told = |code| {
+            let status = member_error(Anomaly::from_code(code, "The member was not read"));
+            crate::protocol::status::decode_status_refusal(&status).unwrap().reason.unwrap()
+        };
+        assert!(matches!(told(rtdb_log::errors::REPLICATION_DIFFERS), Reason::ReplicationDiffers(_)));
+        assert!(matches!(told(rtdb_database::errors::incomplete_family_member("x").code), Reason::Busy(_)));
     }
 
     #[test]
