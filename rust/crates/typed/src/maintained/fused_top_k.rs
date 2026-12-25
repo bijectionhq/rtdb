@@ -14,10 +14,8 @@
 //!   `IndexVersionChanged`, `ErasureInvalidated`, `MissingPriorImage`, `MemoryBound`,
 //!   etc.) or components disagree on a row image, the entire fused operator zeroes all
 //!   retained state, poisons, and returns [`FusedTopKStep::NeedsRefill`].
-//! * [`MaintainedRankedJoinGuard`] guards `Ranked::Joined` watches against partner-table
-//!   mutations (`C06-2`), ensuring partner-only `ChangePage`s trigger
-//!   [`RefillReason::PartnerMutation`] whenever `!left_complete` or any mutated partner
-//!   join key intersects resident left candidates.
+//! * [`MaintainedRankedJoinState`] keeps the partners of a `Ranked::Joined` watch, or, where they do not fit, only the join
+//!   keys of the left candidates: then a partner change that may touch the answer asks for a refill (`C06-2`).
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -28,7 +26,8 @@ use crate::{
     filter::Keyset,
     model::{F64, TableName, Value},
     query::{
-        ComponentRanks, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, equijoin::Mode, fused_order, fusion_score, valid_weights,
+        ComponentRanks, MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, equijoin::Mode, fused_order, fusion_score,
+        tuple_expr::WrittenValue, valid_weights,
     },
 };
 
@@ -603,150 +602,6 @@ fn recompute_fused<R: Clone + PartialEq>(
     Ok((ranked, visible, pre_require_all_truncated, leg_truncated, leg_served))
 }
 
-/// One partner-table row change delivered to [`MaintainedRankedJoinGuard`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum JoinedPartnerChange {
-    /// Partner row inserted or updated with its pre- and post-commit right-filter-admitted join key.
-    /// `None` inside `PriorRowState::Known(None)` or `after: None` means the partner row did NOT
-    /// pass the right filter (or had a null join key) in that state.
-    Upsert {
-        before: PriorRowState<Option<Value>>,
-        after: Option<Value>,
-    },
-    /// Partner row deleted with its pre-commit right-filter-admitted join key.
-    Delete {
-        before: PriorRowState<Option<Value>>,
-    },
-}
-
-/// Outcome of stepping [`MaintainedRankedJoinGuard`] on partner-table mutations.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PartnerGuardStep {
-    /// Partner mutations touched no key reachable by any left candidate (`left_complete == true`).
-    Quiet,
-    /// A partner mutation may admit an unseen left hit or disqualify/alter a resident hit;
-    /// caller MUST rebaseline natively.
-    Rebaseline(RefillReason),
-}
-
-/// Soundness guard for `Ranked::Joined` watches (`C06-2`).
-///
-/// Tracks the right partner table's index version and the set of join keys held by left ranked
-/// candidates. Any partner mutation when `!left_complete`, with missing prior image, or touching
-/// any resident left key immediately poisons and returns [`PartnerGuardStep::Rebaseline`].
-pub struct MaintainedRankedJoinGuard {
-    right_table: TableName,
-    right_version: RankedIndexVersion,
-    left_complete: bool,
-    left_keys: BTreeSet<Value>,
-    poisoned: Option<RefillReason>,
-}
-
-impl MaintainedRankedJoinGuard {
-    pub fn new(
-        right_table: TableName,
-        right_version: RankedIndexVersion,
-        left_complete: bool,
-        left_keys: BTreeSet<Value>,
-    ) -> Self {
-        Self {
-            right_table,
-            right_version,
-            left_complete,
-            left_keys,
-            poisoned: None,
-        }
-    }
-
-    pub fn right_table(&self) -> &TableName { &self.right_table }
-
-    pub fn is_left_complete(&self) -> bool { self.left_complete }
-
-    pub fn is_poisoned(&self) -> bool { self.poisoned.is_some() }
-
-    /// Checked retained bytes for the guard's resident join-key set (0 when poisoned).
-    #[cfg(test)]
-    pub fn retained_bytes_checked(&self) -> Result<u64, RefillReason> {
-        if self.poisoned.is_some() {
-            return Ok(0);
-        }
-        let mut total = 0u64;
-        for value in &self.left_keys {
-            total = sum_bytes(&[total, value.held_bytes() as u64])?;
-        }
-        Ok(total)
-    }
-
-    pub fn check_right_version(&mut self, current: &RankedIndexVersion) -> Result<(), RefillReason> {
-        if self.poisoned.is_some() {
-            return Err(RefillReason::Poisoned);
-        }
-        if *current != self.right_version {
-            self.invalidate_with(RefillReason::IndexVersionChanged);
-            return Err(RefillReason::IndexVersionChanged);
-        }
-        Ok(())
-    }
-
-    pub fn invalidate_with(&mut self, reason: RefillReason) {
-        self.left_keys.clear();
-        self.left_complete = false;
-        self.poisoned = Some(reason);
-    }
-
-    /// Evaluate partner-table changes from a `ChangePage` (including partner-only pages where
-    /// the left ranked table had zero writes).
-    pub fn step_partner_changes(
-        &mut self,
-        changes: impl IntoIterator<Item = JoinedPartnerChange>,
-    ) -> PartnerGuardStep {
-        if self.poisoned.is_some() {
-            return PartnerGuardStep::Rebaseline(RefillReason::Poisoned);
-        }
-
-        for change in changes {
-            if !self.left_complete {
-                self.invalidate_with(RefillReason::PartnerMutation);
-                return PartnerGuardStep::Rebaseline(RefillReason::PartnerMutation);
-            }
-            match change {
-                JoinedPartnerChange::Upsert { before, after } => {
-                    match before {
-                        PriorRowState::Unknown => {
-                            self.invalidate_with(RefillReason::MissingPriorImage);
-                            return PartnerGuardStep::Rebaseline(RefillReason::MissingPriorImage);
-                        }
-                        PriorRowState::Known(Some(old_key)) if self.left_keys.contains(&old_key) => {
-                            self.invalidate_with(RefillReason::PartnerMutation);
-                            return PartnerGuardStep::Rebaseline(RefillReason::PartnerMutation);
-                        }
-                        PriorRowState::Absent | PriorRowState::Known(_) => {}
-                    }
-                    if let Some(new_key) = after
-                        && self.left_keys.contains(&new_key)
-                    {
-                        self.invalidate_with(RefillReason::PartnerMutation);
-                        return PartnerGuardStep::Rebaseline(RefillReason::PartnerMutation);
-                    }
-                }
-                JoinedPartnerChange::Delete { before } => match before {
-                    PriorRowState::Unknown => {
-                        self.invalidate_with(RefillReason::MissingPriorImage);
-                        return PartnerGuardStep::Rebaseline(RefillReason::MissingPriorImage);
-                    }
-                    PriorRowState::Known(Some(old_key)) if self.left_keys.contains(&old_key) => {
-                        self.invalidate_with(RefillReason::PartnerMutation);
-                        return PartnerGuardStep::Rebaseline(RefillReason::PartnerMutation);
-                    }
-                    PriorRowState::Absent | PriorRowState::Known(_) => {}
-                },
-            }
-        }
-
-        PartnerGuardStep::Quiet
-    }
-}
-
 /// Default upper bound on cached partner rows per resident left join key.
 pub const DEFAULT_MAX_PARTNER_FANOUT_PER_KEY: usize = 64;
 /// Default upper bound on total cached partner rows across all resident left join keys.
@@ -757,12 +612,12 @@ pub const DEFAULT_MAX_TOTAL_PARTNER_ROWS: usize = 512;
 pub enum JoinedPartnerRowChange<R> {
     Upsert {
         key: RankedRowKey,
-        before: PriorRowState<Option<Value>>,
-        after: Option<(Value, Keyset, PartnerStored<R>)>,
+        before: PriorRowState<Option<WrittenValue>>,
+        after: Option<(WrittenValue, PartnerPlace, PartnerStored<R>)>,
     },
     Delete {
         key: RankedRowKey,
-        before: PriorRowState<Option<Value>>,
+        before: PriorRowState<Option<WrittenValue>>,
     },
 }
 
@@ -785,9 +640,20 @@ pub struct ComputedJoinOutput<R> {
     pub has_more: bool,
 }
 
-pub(crate) fn keyset_held_bytes(keyset: &Keyset) -> Result<u64, RefillReason> {
-    let mut total = std::mem::size_of::<Keyset>() as u64;
-    for value in &keyset.0 { total = sum_bytes(&[total, value.held_bytes() as u64])?; }
+/// Where a partner stands among those of its join key: the values of its position, compared in turn. A view caches partners
+/// only where each key of their order ascends, so this is that order.
+pub type PartnerPlace = Vec<WrittenValue>;
+
+/// Refuses a position that holds a value without an order. No partner order names such a column.
+pub(crate) fn partner_place(position: Keyset) -> Result<PartnerPlace, RefillReason> {
+    position.0.into_iter().map(|value| WrittenValue::of(value).map_err(|_| RefillReason::InvalidSeed)).collect()
+}
+
+pub(crate) fn keyset_held_bytes(keyset: &Keyset) -> Result<u64, RefillReason> { position_bytes(keyset.0.iter()) }
+
+fn position_bytes<'a>(values: impl Iterator<Item = &'a Value>) -> Result<u64, RefillReason> {
+    let mut total = std::mem::size_of::<Vec<Value>>() as u64;
+    for value in values { total = sum_bytes(&[total, value.held_bytes() as u64])?; }
     Ok(total)
 }
 
@@ -795,10 +661,10 @@ pub(crate) fn keyset_held_bytes(keyset: &Keyset) -> Result<u64, RefillReason> {
 ///
 /// * When `partner_complete == true` (complete untruncated left ranking plus bounded partner
 ///   index seeded within `max_partner_fanout_per_key` and `max_total_partner_rows`), applies
-///   partner mutations locally in exact right-index `Keyset` order and preserves multi-place
+///   partner mutations locally in exact right-index order and preserves multi-place
 ///   row identity `(id, place)`.
-/// * When `partner_complete == false`, degrades cleanly to guard-only soundness semantics
-///   identical to [`MaintainedRankedJoinGuard`].
+/// * When `partner_complete == false`, it holds no partner. A partner change whose key, before or after, is that of a left
+///   candidate asks for a refill, and so does every change while the left ranking is not complete.
 pub struct MaintainedRankedJoinState<R> {
     right_table: TableName,
     right_version: RankedIndexVersion,
@@ -808,9 +674,9 @@ pub struct MaintainedRankedJoinState<R> {
     max_total_partner_rows: usize,
     left_complete: bool,
     partner_complete: bool,
-    left_keys: BTreeSet<Value>,
-    partners_by_key: BTreeMap<Value, BTreeMap<Keyset, PartnerStored<R>>>,
-    by_row: BTreeMap<RankedRowKey, (Value, Keyset)>,
+    left_keys: BTreeSet<WrittenValue>,
+    partners_by_key: BTreeMap<WrittenValue, BTreeMap<PartnerPlace, PartnerStored<R>>>,
+    by_row: BTreeMap<RankedRowKey, (WrittenValue, PartnerPlace)>,
     current_output: Option<ComputedJoinOutput<R>>,
     poisoned: Option<RefillReason>,
 }
@@ -825,7 +691,7 @@ impl<R: Clone + PartialEq> MaintainedRankedJoinState<R> {
         max_partner_fanout_per_key: usize,
         max_total_partner_rows: usize,
         left_complete: bool,
-        left_keys: BTreeSet<Value>,
+        left_keys: BTreeSet<WrittenValue>,
     ) -> Self {
         Self {
             right_table,
@@ -852,10 +718,10 @@ impl<R: Clone + PartialEq> MaintainedRankedJoinState<R> {
         pair_limit: usize,
         max_partner_fanout_per_key: usize,
         max_total_partner_rows: usize,
-        left_visible_keys: &[Option<Value>],
-        left_keys: BTreeSet<Value>,
-        partners_by_key: BTreeMap<Value, BTreeMap<Keyset, PartnerStored<R>>>,
-        by_row: BTreeMap<RankedRowKey, (Value, Keyset)>,
+        left_visible_keys: &[Option<WrittenValue>],
+        left_keys: BTreeSet<WrittenValue>,
+        partners_by_key: BTreeMap<WrittenValue, BTreeMap<PartnerPlace, PartnerStored<R>>>,
+        by_row: BTreeMap<RankedRowKey, (WrittenValue, PartnerPlace)>,
     ) -> Result<Self, RefillReason> {
         if pair_limit == 0
             || max_partner_fanout_per_key == 0
@@ -904,7 +770,7 @@ impl<R: Clone + PartialEq> MaintainedRankedJoinState<R> {
 
     pub fn is_poisoned(&self) -> bool { self.poisoned.is_some() }
 
-    pub fn left_keys(&self) -> &BTreeSet<Value> { &self.left_keys }
+    pub fn left_keys(&self) -> &BTreeSet<WrittenValue> { &self.left_keys }
 
     pub fn partner_row_count(&self) -> usize { self.by_row.len() }
 
@@ -937,7 +803,7 @@ impl<R: Clone + PartialEq> MaintainedRankedJoinState<R> {
         self.poisoned = Some(reason);
     }
 
-    pub fn update_guard_left_keys(&mut self, left_complete: bool, left_keys: BTreeSet<Value>) {
+    pub fn update_guard_left_keys(&mut self, left_complete: bool, left_keys: BTreeSet<WrittenValue>) {
         if self.poisoned.is_none() && !self.partner_complete {
             self.left_complete = left_complete;
             self.left_keys = left_keys;
@@ -945,7 +811,7 @@ impl<R: Clone + PartialEq> MaintainedRankedJoinState<R> {
     }
 
     /// Drop cached keys and partner rows that are no longer referenced by any left hit.
-    pub fn prune_unused_left_keys(&mut self, active_keys: &BTreeSet<Value>) {
+    pub fn prune_unused_left_keys(&mut self, active_keys: &BTreeSet<WrittenValue>) {
         if self.poisoned.is_some() || !self.partner_complete {
             return;
         }
@@ -965,7 +831,7 @@ impl<R: Clone + PartialEq> MaintainedRankedJoinState<R> {
 
     /// Recompute `(pairs, omitted, has_more)` from the current left visible keys and cached partner index.
     /// Returns `Ok(true)` iff the observable joined output changed, `Ok(false)` if proven unchanged.
-    pub fn recompute_output(&mut self, left_visible_keys: &[Option<Value>]) -> Result<bool, RefillReason> {
+    pub fn recompute_output(&mut self, left_visible_keys: &[Option<WrittenValue>]) -> Result<bool, RefillReason> {
         if self.poisoned.is_some() {
             return Err(RefillReason::Poisoned);
         }
@@ -992,7 +858,7 @@ impl<R: Clone + PartialEq> MaintainedRankedJoinState<R> {
         // before-image and latest after-image so intra-commit insert+delete cancels cleanly.
         let mut consolidated: BTreeMap<
             RankedRowKey,
-            (PriorRowState<Option<Value>>, Option<(Value, Keyset, PartnerStored<R>)>),
+            (PriorRowState<Option<WrittenValue>>, Option<(WrittenValue, PartnerPlace, PartnerStored<R>)>),
         > = BTreeMap::new();
         for change in changes {
             match change {
@@ -1136,20 +1002,21 @@ impl<T: Clone + PartialEq> MaintainedRankedJoinState<Arc<T>> {
         }
         let mut shared = SharedPayloads::default();
         let mut total = 0;
-        for value in &self.left_keys { total = sum_bytes(&[total, value.held_bytes() as u64, 32])?; }
+        for value in &self.left_keys { total = sum_bytes(&[total, value.as_value().held_bytes() as u64, 32])?; }
         for (key, bucket) in &self.partners_by_key {
-            total = sum_bytes(&[total, key.held_bytes() as u64, 64])?;
+            total = sum_bytes(&[total, key.as_value().held_bytes() as u64, 64])?;
             for (order, stored) in bucket {
                 let payload = match stored {
                     PartnerStored::Row(row) => shared.charge(row, &payload_bytes)?,
                     PartnerStored::Marker => 0,
                 };
-                total = sum_bytes(&[total, keyset_held_bytes(order)?, 64, payload])?;
+                total = sum_bytes(&[total, position_bytes(order.iter().map(WrittenValue::as_value))?, 64, payload])?;
             }
         }
         for ((id, place), (key, order)) in &self.by_row {
             total = sum_bytes(&[
-                total, id.len() as u64, place.len() as u64, key.held_bytes() as u64, keyset_held_bytes(order)?, 64,
+                total, id.len() as u64, place.len() as u64, key.as_value().held_bytes() as u64,
+                position_bytes(order.iter().map(WrittenValue::as_value))?, 64,
             ])?;
         }
         if let Some(output) = &self.current_output {
@@ -1171,8 +1038,8 @@ impl<T: Clone + PartialEq> MaintainedRankedJoinState<Arc<T>> {
 pub fn compute_joined_pairs<R: Clone>(
     mode: Mode,
     pair_limit: usize,
-    left_visible_keys: &[Option<Value>],
-    partners_by_key: &BTreeMap<Value, BTreeMap<Keyset, PartnerStored<R>>>,
+    left_visible_keys: &[Option<WrittenValue>],
+    partners_by_key: &BTreeMap<WrittenValue, BTreeMap<PartnerPlace, PartnerStored<R>>>,
 ) -> Result<ComputedJoinOutput<R>, RefillReason> {
     // A left row without a join key has no partners.
     let buckets: Vec<_> = left_visible_keys.iter().map(|key| partners_by_key.get(key.as_ref()?)).collect();
@@ -1191,6 +1058,12 @@ mod tests {
     use crate::maintained::vector_top_k::exact_cosine_distance;
     use crate::model::{F32, Row, ValidTime};
     use rtdb_text::{Analyzer, query::Query, score::stability::TextStatistics};
+
+    fn text_key(text: &str) -> WrittenValue { WrittenValue::of(Value::Utf8(text.to_owned())).unwrap() }
+
+    fn place_of(order: &[crate::filter::OrderKey], row: &Row) -> PartnerPlace {
+        partner_place(Keyset::of_page(order, row, true, false)).unwrap()
+    }
 
     fn version(generation: u64, tag: u8) -> RankedIndexVersion {
         RankedIndexVersion {
@@ -1367,48 +1240,6 @@ mod tests {
     }
 
     #[test]
-    fn ranked_join_guard_catches_partner_only_mutations_soundly() {
-        let partner = TableName::new("app", "heads").unwrap();
-        // Incomplete left ranking: ANY partner mutation forces PartnerMutation rebaseline!
-        let mut incomplete = MaintainedRankedJoinGuard::new(
-            partner.clone(),
-            version(2, 9),
-            false,
-            BTreeSet::from([Value::Utf8("k1".into())]),
-        );
-        assert_eq!(
-            incomplete.step_partner_changes([JoinedPartnerChange::Upsert {
-                before: PriorRowState::Absent,
-                after: Some(Value::Utf8("unrelated".into())),
-            }]),
-            PartnerGuardStep::Rebaseline(RefillReason::PartnerMutation),
-        );
-        assert!(incomplete.is_poisoned());
-
-        // Complete left ranking: unrelated partner key stays Quiet; matching key triggers PartnerMutation!
-        let mut complete = MaintainedRankedJoinGuard::new(
-            partner,
-            version(2, 9),
-            true,
-            BTreeSet::from([Value::Utf8("k1".into())]),
-        );
-        assert_eq!(
-            complete.step_partner_changes([JoinedPartnerChange::Upsert {
-                before: PriorRowState::Absent,
-                after: Some(Value::Utf8("k999".into())),
-            }]),
-            PartnerGuardStep::Quiet,
-        );
-        assert_eq!(
-            complete.step_partner_changes([JoinedPartnerChange::Delete {
-                before: PriorRowState::Known(Some(Value::Utf8("k1".into()))),
-            }]),
-            PartnerGuardStep::Rebaseline(RefillReason::PartnerMutation),
-        );
-        assert!(complete.is_poisoned());
-    }
-
-    #[test]
     fn fused_require_all_truncates_before_filtering_and_respects_zero_weight_none_ranks() {
         let query_vec = vec![1.0f32, 0.0];
         let query_text = Query::analyzed(Analyzer::Simple, "fox").unwrap();
@@ -1519,16 +1350,6 @@ mod tests {
         );
         open.invalidate_with(RefillReason::MemoryBound);
         assert_eq!(open.retained_bytes_checked(row_bytes).unwrap(), 0);
-
-        let mut guard = MaintainedRankedJoinGuard::new(
-            docs_table(),
-            version(1, 1),
-            true,
-            BTreeSet::from([Value::Utf8("wide-join-key".into())]),
-        );
-        assert!(guard.retained_bytes_checked().unwrap() >= "wide-join-key".len() as u64);
-        guard.invalidate_with(RefillReason::MemoryBound);
-        assert_eq!(guard.retained_bytes_checked().unwrap(), 0);
     }
 
     #[test]
@@ -1617,7 +1438,7 @@ mod tests {
         use crate::filter::{Column, OrderKey};
         let order = [OrderKey { column: Column::Field("body".into()), descending: false }];
         for (limit, keys) in [(64usize, 1usize), (512, 9)] {
-            let visible: Vec<_> = (0..keys).map(|k| Some(Value::Utf8(k.to_string()))).collect();
+            let visible: Vec<_> = (0..keys).map(|k| Some(text_key(&k.to_string()))).collect();
             let mut state = MaintainedRankedJoinState::new_repaired(
                 docs_table(), version(1, 1), Mode::Inner, 1,
                 DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS,
@@ -1627,11 +1448,11 @@ mod tests {
             let insert = |n: usize| {
                 let key = (n % keys).to_string();
                 let row = mk_doc("same", &format!("p{n:04}"), &key, None);
-                let keyset = Keyset::of_page(&order, &row, true, false);
+                let keyset = place_of(&order, &row);
                 JoinedPartnerRowChange::Upsert {
                     key: (row.id.clone(), row.place.clone()),
                     before: PriorRowState::Absent,
-                    after: Some((Value::Utf8(key), keyset, PartnerStored::Row(Arc::new(row)))),
+                    after: Some((text_key(&key), keyset, PartnerStored::Row(Arc::new(row)))),
                 }
             };
             for n in 0..limit {
@@ -1680,14 +1501,14 @@ mod tests {
         // 1. Inner join with pair_limit=2, fanout cap=2, multi-place duplicate IDs ("dup", "p1") & ("dup", "p2").
         let r1 = mk_partner("dup", "p1", "k1", 20);
         let r2 = mk_partner("dup", "p2", "k1", 10);
-        let ks1 = Keyset::of_page(&order, &r1, true, false);
-        let ks2 = Keyset::of_page(&order, &r2, true, false);
-        let k1 = Value::Utf8("k1".into());
-        let k2 = Value::Utf8("k2".into());
+        let ks1 = place_of(&order, &r1);
+        let ks2 = place_of(&order, &r2);
+        let k1 = text_key("k1");
+        let k2 = text_key("k2");
         let left_visible = vec![Some(k1.clone()), Some(k2.clone())];
         let left_keys = BTreeSet::from([k1.clone(), k2.clone()]);
 
-        let mut by_key: BTreeMap<Value, BTreeMap<Keyset, PartnerStored<Arc<Row>>>> = BTreeMap::new();
+        let mut by_key: BTreeMap<WrittenValue, BTreeMap<PartnerPlace, PartnerStored<Arc<Row>>>> = BTreeMap::new();
         by_key.entry(k1.clone()).or_default().insert(ks1.clone(), PartnerStored::Row(Arc::new(r1.clone())));
         by_key.entry(k1.clone()).or_default().insert(ks2.clone(), PartnerStored::Row(Arc::new(r2.clone())));
         let by_row = BTreeMap::from([
@@ -1718,19 +1539,19 @@ mod tests {
 
         // Unrelated partner key stays Quiet.
         let r_unrel = mk_partner("u1", "p1", "k999", 1);
-        let ks_unrel = Keyset::of_page(&order, &r_unrel, true, false);
+        let ks_unrel = place_of(&order, &r_unrel);
         assert_eq!(
             inner.step_partner_changes([JoinedPartnerRowChange::Upsert {
                 key: (b"u1".to_vec(), b"p1".to_vec()),
                 before: PriorRowState::Absent,
-                after: Some((Value::Utf8("k999".into()), ks_unrel, PartnerStored::Row(Arc::new(r_unrel)))),
+                after: Some((text_key("k999"), ks_unrel, PartnerStored::Row(Arc::new(r_unrel)))),
             }]),
             PartnerRepairStep::Quiet,
         );
 
         // Secondary sort column update on ("dup", "p1") from rank=20 -> rank=5 flips pair order cleanly!
         let r1_fast = mk_partner("dup", "p1", "k1", 5);
-        let ks1_fast = Keyset::of_page(&order, &r1_fast, true, false);
+        let ks1_fast = place_of(&order, &r1_fast);
         assert_eq!(
             inner.step_partner_changes([JoinedPartnerRowChange::Upsert {
                 key: (b"dup".to_vec(), b"p1".to_vec()),
@@ -1745,7 +1566,7 @@ mod tests {
 
         // In-commit replacement at exact fanout cap (delete p2 + insert p3 on k1) succeeds cleanly!
         let r3 = mk_partner("r3", "p1", "k1", 15);
-        let ks3 = Keyset::of_page(&order, &r3, true, false);
+        let ks3 = place_of(&order, &r3);
         assert_eq!(
             inner.step_partner_changes([
                 JoinedPartnerRowChange::Delete {
@@ -1765,7 +1586,7 @@ mod tests {
 
         // Adding a 3rd row on k1 exceeds fanout cap=2 -> fails closed with PartnerMutation & zeroes state!
         let r4 = mk_partner("r4", "p1", "k1", 30);
-        let ks4 = Keyset::of_page(&order, &r4, true, false);
+        let ks4 = place_of(&order, &r4);
         assert_eq!(
             inner.step_partner_changes([JoinedPartnerRowChange::Upsert {
                 key: (b"r4".to_vec(), b"p1".to_vec()),
@@ -1779,7 +1600,7 @@ mod tests {
 
         // 2. Semi & Anti modes with zero-payload PartnerStored::Marker:
         //    2 -> 1 stays Quiet; 1 -> 0 changes Semi (retracts) and Anti (revives)!
-        let mut semi_by_key: BTreeMap<Value, BTreeMap<Keyset, PartnerStored<Arc<Row>>>> = BTreeMap::new();
+        let mut semi_by_key: BTreeMap<WrittenValue, BTreeMap<PartnerPlace, PartnerStored<Arc<Row>>>> = BTreeMap::new();
         semi_by_key.entry(k1.clone()).or_default().insert(ks1.clone(), PartnerStored::Marker);
         semi_by_key.entry(k1.clone()).or_default().insert(ks2.clone(), PartnerStored::Marker);
         let semi_by_row = BTreeMap::from([

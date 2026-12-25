@@ -53,7 +53,7 @@ use super::summary_witness::SummaryWitness;
 use super::{
     filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate},
     model::{ColumnType, IndexKind, Row, TableDef, TableName, Value},
-    query::{Measure, Query, Shape, tuple_expr::number_form},
+    query::{Measure, Query, Shape, tuple_expr::{WrittenValue, number_form}},
 };
 
 /// One index a typed table keeps.
@@ -456,7 +456,7 @@ pub fn aggregate_index<'a>(
             _ => return None,
         };
         let pinned = filter.and_then(|filter| pinned(filter, name));
-        let admitted = labels.iter().filter(|label| !label.is_empty()).cloned().map(value)
+        let admitted = labels.iter().filter(|label| !label.is_empty()).cloned().filter_map(|label| WrittenValue::of(value(label)).ok())
             .filter(|value| pinned.as_ref().is_none_or(|pinned| pinned.contains(value)))
             .take(MAX_ORDERED_PREFIXES + 1).collect::<BTreeSet<_>>();
         Some((name, admitted))
@@ -579,13 +579,13 @@ impl OrderedWindow {
 /// The values equality, membership or a null test require, intersected across conjuncts. Equality and membership hold
 /// on no null, so only the null test pins one. An index holds no decimal column, so a decimal pins the integer that
 /// equals it, or nothing where none does.
-fn pinned(filter: &Filter, column: &str) -> Option<BTreeSet<Value>> {
-    let mut found: Option<BTreeSet<Value>> = None;
+fn pinned(filter: &Filter, column: &str) -> Option<BTreeSet<WrittenValue>> {
+    let mut found: Option<BTreeSet<WrittenValue>> = None;
     for needs in needs_of(filter, column) {
-        let values: BTreeSet<Value> = match needs {
+        let values: BTreeSet<WrittenValue> = match needs {
             Needs::Equal(value) => indexed(value).into_iter().collect(),
             Needs::OneOf(values) => values.iter().filter_map(indexed).collect(),
-            Needs::Null => BTreeSet::from([Value::Null]),
+            Needs::Null => WrittenValue::of(Value::Null).into_iter().collect(),
             Needs::Compared(..) => continue,
         };
         found = Some(match found {
@@ -602,11 +602,11 @@ fn needs_of<'f>(filter: &'f Filter, column: &str) -> impl Iterator<Item = Needs<
         .filter_map(move |(asked, needs)| matches!(asked, Column::Field(name) if name == column).then_some(needs))
 }
 
-/// The value that an index entry holds where a column equals `value`.
-fn indexed(value: &Value) -> Option<Value> {
+/// The value that an index entry holds where a column equals `value`. No index holds a column whose type has no order.
+fn indexed(value: &Value) -> Option<WrittenValue> {
     match number_form(value.clone()) {
         Value::Null | Value::Decimal { .. } => None,
-        value => Some(value),
+        value => WrittenValue::of(value).ok(),
     }
 }
 
@@ -819,13 +819,13 @@ pub fn read_seeks(def: &TableDef, filter: Option<&Filter>) -> Vec<ReadSeek> {
     candidates.into_iter().map(|(_, seek)| seek).collect()
 }
 
-fn ordered_constraints(columns: &[String], filter: Option<&Filter>) -> (Vec<BTreeSet<Value>>, KeyRange) {
+fn ordered_constraints(columns: &[String], filter: Option<&Filter>) -> (Vec<BTreeSet<WrittenValue>>, KeyRange) {
     ordered_constraints_with(columns, filter, None)
 }
 
 fn ordered_constraints_with(
-    columns: &[String], filter: Option<&Filter>, labels: Option<(&str, &BTreeSet<Value>)>,
-) -> (Vec<BTreeSet<Value>>, KeyRange) {
+    columns: &[String], filter: Option<&Filter>, labels: Option<(&str, &BTreeSet<WrittenValue>)>,
+) -> (Vec<BTreeSet<WrittenValue>>, KeyRange) {
     let mut sets = Vec::new();
     let mut product = 1usize;
     for column in columns {
@@ -844,11 +844,11 @@ fn ordered_constraints_with(
 }
 
 /// One prefix for each way to take a value of every set ([`choices::choices`]).
-fn pinned_prefixes(sets: Vec<BTreeSet<Value>>) -> Vec<Vec<Value>> {
-    let sets: Vec<Vec<Value>> = sets.into_iter().map(|values| values.into_iter().collect()).collect();
+fn pinned_prefixes(sets: Vec<BTreeSet<WrittenValue>>) -> Vec<Vec<Value>> {
+    let sets: Vec<Vec<WrittenValue>> = sets.into_iter().map(|values| values.into_iter().collect()).collect();
     let counts: Vec<usize> = sets.iter().map(Vec::len).collect();
     choices::choices(&counts).into_iter()
-        .map(|choice| choice.into_iter().zip(&sets).filter_map(|(at, values)| values.get(at).cloned()).collect())
+        .map(|choice| choice.into_iter().zip(&sets).filter_map(|(at, values)| values.get(at).map(|value| value.as_value().clone())).collect())
         .collect()
 }
 

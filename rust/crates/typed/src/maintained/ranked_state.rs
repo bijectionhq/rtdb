@@ -24,6 +24,7 @@ use crate::{
         MAX_FUSE_COMPONENTS, MAX_FUSE_WINDOW, Nearness, Projection, Query, Rank, RankedCursor,
         RankedPage, Shape, SpatialArea, SpatialRowScorer, Staged, VectorServed,
         equijoin::{KeyWithoutOrder, Mode, SIDE_LIMIT, shows_right},
+        tuple_expr::WrittenValue,
     },
     read::{AdapterOrigin, AdapterRow, Described},
     request_limit::ranked_window,
@@ -38,7 +39,7 @@ use super::{
     fused_top_k::{
         FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep,
         JoinedPartnerRowChange, MaintainedExactFusedTopK, MaintainedRankedJoinState,
-        PartnerRepairStep, PartnerStored, keyset_held_bytes,
+        PartnerPlace, PartnerRepairStep, PartnerStored, keyset_held_bytes, partner_place,
     },
     prior::{JoinedStep, Notice, Prior, Seen, Told, Void, joined_step, told, voided},
     ranked_answer::digest,
@@ -161,7 +162,7 @@ pub enum JoinKeyColumn {
 impl JoinKeyColumn {
     /// Extract in the partner's physical domain, also used by the seed's IN probe.
     /// Only a declared text identity admits conversion, never a binary or reference cell.
-    fn key(&self, row: &Row, target: &Self) -> Result<Option<Value>, RefillReason> {
+    fn key(&self, row: &Row, target: &Self) -> Result<Option<WrittenValue>, RefillReason> {
         let invalid = RefillReason::InvalidJoinKey;
         let value = match self {
             Self::Utf8Id => {
@@ -195,7 +196,7 @@ impl JoinKeyColumn {
         {
             return Err(invalid);
         }
-        Ok(Some(value))
+        WrittenValue::of(value).map(Some).map_err(|_| invalid)
     }
 
     fn borrowed_bytes(&self, row: &Row) -> Result<u64, RefillReason> {
@@ -399,15 +400,15 @@ impl JoinedPartnerSpec {
         self.left_key_columns.get(table).ok_or(RefillReason::InvalidJoinKey)
     }
 
-    fn left_key(&self, table: &TableName, row: &Row) -> Result<Option<Value>, RefillReason> {
+    fn left_key(&self, table: &TableName, row: &Row) -> Result<Option<WrittenValue>, RefillReason> {
         self.left_column(table)?.key(row, &self.right_key_column)
     }
 
-    fn right_key(&self, row: &Row) -> Result<Option<Value>, RefillReason> {
+    fn right_key(&self, row: &Row) -> Result<Option<WrittenValue>, RefillReason> {
         let key = self.right_key_column.key(row, &self.right_key_column)?;
         if self.right_key_column.declared_field().is_some()
             && self.left_key_columns.values().any(|key| *key == JoinKeyColumn::Utf8Id)
-            && !matches!(key, None | Some(Value::Utf8(_)))
+            && !matches!(key.as_ref().map(WrittenValue::as_value), None | Some(Value::Utf8(_)))
         {
             return Err(RefillReason::InvalidJoinKey);
         }
@@ -976,10 +977,10 @@ enum SeedLegState {
         fetch_projection: Projection,
         after: Option<Keyset>,
         pages_fetched: usize,
-        cached_keys: BTreeSet<Value>,
+        cached_keys: BTreeSet<WrittenValue>,
         prev_keyset: Option<Keyset>,
-        partners_by_key: BTreeMap<Value, BTreeMap<Keyset, PartnerStored<Arc<RankedEntry<Row>>>>>,
-        by_row: BTreeMap<RankedRowKey, (Value, Keyset)>,
+        partners_by_key: BTreeMap<WrittenValue, BTreeMap<PartnerPlace, PartnerStored<Arc<RankedEntry<Row>>>>>,
+        by_row: BTreeMap<RankedRowKey, (WrittenValue, PartnerPlace)>,
         partner_retained_bytes: u64,
         partner_complete: bool,
         done: bool,
@@ -1335,7 +1336,7 @@ impl RankedSeedSession {
                 SeedLegState::PartnerDescribe { .. } => {}
                 SeedLegState::PartnerRows { cached_keys, prev_keyset, after, .. } => {
                     for key in cached_keys {
-                        bytes = sum_bytes(&[bytes, key.held_bytes() as u64, 64])?;
+                        bytes = sum_bytes(&[bytes, key.as_value().held_bytes() as u64, 64])?;
                     }
                     for cursor in prev_keyset.iter().chain(after) {
                         bytes = sum_bytes(&[bytes, keyset_held_bytes(cursor)?])?;
@@ -1421,7 +1422,7 @@ impl RankedSeedSession {
         match self.legs.iter().find(|leg| !leg.is_done()) {
             Some(SeedLegState::PartnerRows { cached_keys, after, .. }) => {
                 for key in cached_keys {
-                    bytes = sum_bytes(&[bytes, key.held_bytes() as u64, 128])?;
+                    bytes = sum_bytes(&[bytes, key.as_value().held_bytes() as u64, 128])?;
                 }
                 if let Some(cursor) = after {
                     bytes = sum_bytes(&[bytes, keyset_held_bytes(cursor)?])?;
@@ -2020,7 +2021,7 @@ impl RankedInner {
         }
     }
 
-    fn collect_resident_join_keys(&self, partner: &JoinedPartnerSpec) -> Result<BTreeSet<Value>, RefillReason> {
+    fn collect_resident_join_keys(&self, partner: &JoinedPartnerSpec) -> Result<BTreeSet<WrittenValue>, RefillReason> {
         let mut keys = BTreeSet::new();
         let mut add = |table: &TableName, row: &Row| {
             if let Some(key) = partner.left_key(table, row)? {
@@ -2057,7 +2058,7 @@ impl RankedInner {
     }
 
     /// Keep a slot for each visible hit, including null and missing keys.
-    fn left_visible_join_keys(&self, partner: &JoinedPartnerSpec) -> Result<Vec<Option<Value>>, RefillReason> {
+    fn left_visible_join_keys(&self, partner: &JoinedPartnerSpec) -> Result<Vec<Option<WrittenValue>>, RefillReason> {
         match self {
             Self::Spatial { leg, operator, .. } => operator.top_entries()
                 .map(|(_, _, entry)| partner.left_key(&leg.predicate.table, &entry.row))
@@ -2616,7 +2617,7 @@ fn projection_with_keys(projection: &RankedProjection, partner: &JoinedPartnerSp
 
 fn build_partner_seed_predicate(
     partner: &JoinedPartnerSpec,
-    keys: &BTreeSet<Value>,
+    keys: &BTreeSet<WrittenValue>,
 ) -> Option<Predicate> {
     if keys.is_empty() || keys.len() > MAX_FILTER_TERMS {
         return None;
@@ -2628,7 +2629,7 @@ fn build_partner_seed_predicate(
     };
     let key_filter = Filter::In {
         column: key_column,
-        values: keys.iter().cloned().collect(),
+        values: keys.iter().map(|key| key.as_value().clone()).collect(),
     };
     let mut predicate = partner.predicate.clone();
     predicate.filter = Some(match predicate.filter {
@@ -2802,13 +2803,13 @@ fn ingest_partner_rows_inner(
     });
 
     let degrade = |after: &mut Option<Keyset>,
-                   cached_keys: &mut BTreeSet<Value>,
+                   cached_keys: &mut BTreeSet<WrittenValue>,
                    prev_keyset: &mut Option<Keyset>,
                    partners_by_key: &mut BTreeMap<
-                       Value,
-                       BTreeMap<Keyset, PartnerStored<Arc<RankedEntry<Row>>>>,
+                       WrittenValue,
+                       BTreeMap<PartnerPlace, PartnerStored<Arc<RankedEntry<Row>>>>,
                    >,
-                   by_row: &mut BTreeMap<RankedRowKey, (Value, Keyset)>,
+                   by_row: &mut BTreeMap<RankedRowKey, (WrittenValue, PartnerPlace)>,
                    partner_retained_bytes: &mut u64,
                    partner_complete: &mut bool,
                    done: &mut bool,
@@ -2933,11 +2934,12 @@ fn ingest_partner_rows_inner(
         } else {
             PartnerStored::Marker
         };
+        let place = partner_place(keyset.clone())?;
         partners_by_key
             .entry(join_key.clone())
             .or_default()
-            .insert(keyset.clone(), stored);
-        by_row.insert(row_key, (join_key, keyset.clone()));
+            .insert(place.clone(), stored);
+        by_row.insert(row_key, (join_key, place));
         *prev_keyset = Some(keyset);
         *partner_retained_bytes = next_partner;
         retained = next_retained;
@@ -3501,7 +3503,7 @@ fn seed_left_join_eligibility(
     spec: &RankedStateSpec,
     left_legs: &[SeedLegState],
     partner: &JoinedPartnerSpec,
-) -> Result<Option<BTreeSet<Value>>, RefillReason> {
+) -> Result<Option<BTreeSet<WrittenValue>>, RefillReason> {
     let RankedStateSpec::Joined { left, .. } = spec else {
         return Ok(None);
     };
@@ -4048,7 +4050,7 @@ fn check_fused_ceilings(
     }))
 }
 
-fn eval_partner_key(partner: &JoinedPartnerSpec, row: &Row) -> Result<Option<Value>, RefillReason> {
+fn eval_partner_key(partner: &JoinedPartnerSpec, row: &Row) -> Result<Option<WrittenValue>, RefillReason> {
     if !partner.predicate.matches(row) {
         return Ok(None);
     }
@@ -4172,12 +4174,16 @@ fn partner_row_changes(
             (Keyset::of_page(&partner.right_order, &after.row, true, false), stored)
         })
     })?;
-    Ok(changes.into_iter().map(|change| match change {
+    changes.into_iter().map(|change| Ok(match change {
         RankedRowChange::Upsert { id, place, before, after, row } => JoinedPartnerRowChange::Upsert {
-            key: (id, place), before, after: after.zip(row).map(|(key, (keyset, stored))| (key, keyset, stored)),
+            key: (id, place), before,
+            after: match after.zip(row) {
+                Some((key, (position, stored))) => Some((key, partner_place(position)?, stored)),
+                None => None,
+            },
         },
         RankedRowChange::Delete { id, place, before } => JoinedPartnerRowChange::Delete { key: (id, place), before },
-    }).collect())
+    })).collect()
 }
 
 // ── Canonical answer fingerprinting, which clones no row ─────────────────────

@@ -295,7 +295,9 @@
 -- The bounded in-memory evidence neither supplies a row nor suppresses live segments or another published file.
 -- Typed floats and vector components use the value total order.
 -- Negative zero precedes positive zero, and every NaN compares equal after positive infinity.
--- That holds inside lists, vectors and records too, so [-0.0, 2] precedes [0.0, 1]. SQL differs on purpose: MIN, MAX, LEAST and GREATEST look at the two zeros there only where all else ties.
+-- Lists, vectors, points, records and geometries have no such order: a column of one of these types is refused as an order, a range, a join key, MIN and MAX. Where an answer must be told apart from another all the same, the bytes of the value decide.
+-- A group and a distinct count take such a value whole: [0.0] and [-0.0] are two groups, and so are [5] and [5.0], since only a number that is the whole value is brought to one form.
+-- SQL differs on purpose: MIN, MAX, LEAST and GREATEST look at the two zeros there only where all else ties.
 -- Row filters, groups, distinct counts and extrema of native typed reads use that order too: the two zeros are two groups, and an equality of a row filter with one zero does not match the other.
 -- The tuple predicate of a join compares in it too, so a condition between two tables and a row filter select alike.
 -- Integers and decimals of any scale compare there as numbers: 1.50 equals 1.5, and 1.005 equals no value of a column with two places but orders between 1.00 and 1.01.

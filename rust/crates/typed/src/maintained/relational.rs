@@ -1836,7 +1836,7 @@ mod tests {
                 mid_tuples.push((o.clone(), None));
             }
         }
-        let mut acc: BTreeMap<Value, (i64, i64, Option<i64>, Option<i64>)> = BTreeMap::new();
+        let mut acc: BTreeMap<WrittenValue, (i64, i64, Option<i64>, Option<i64>)> = BTreeMap::new();
         for (o, c) in mid_tuples {
             let key = c.as_ref().and_then(|c| c.get("region")).filter(|v| !v.is_null());
             let mut matched = false;
@@ -1850,7 +1850,7 @@ mod tests {
                     Some(Value::Int64(n)) => Some(*n),
                     _ => None,
                 };
-                let entry = acc.entry(territory).or_insert((0, 0, None, None));
+                let entry = acc.entry(WrittenValue::of(territory).unwrap()).or_insert((0, 0, None, None));
                 entry.0 += 1;
                 if let Some(v) = cents {
                     entry.1 += v;
@@ -1873,7 +1873,7 @@ mod tests {
         let groups: Vec<Group> = acc
             .into_iter()
             .map(|(territory, (cnt, sum, min, max))| Group {
-                key: vec![territory],
+                key: vec![territory.as_value().clone()],
                 measures: vec![
                     Value::Int64(cnt),
                     if min.is_some() { Value::Int64(sum) } else { Value::Null },

@@ -503,7 +503,7 @@ mod tests {
         query::{
             Group,
             equijoin::{Column, Fold, JoinReduction, JoinedGroup, JoinedMeasure, JoinedRow, Mode, Resume, SIDE_LIMIT, Side, page},
-            tuple_expr::{Kind, ScalarExpr, ScalarOp},
+            tuple_expr::{Kind, ScalarExpr, ScalarOp, WrittenValue},
             tuple_predicate::{Operand, TuplePredicate},
         },
         read::Admission,
@@ -613,7 +613,7 @@ mod tests {
             .and_then(|key| rows.iter().find(|row| row.get("key") == Some(key)).cloned());
         for customer_mode in [Mode::Inner, Mode::Left] {
             for region_mode in [Mode::Inner, Mode::Left] {
-                let mut expected: BTreeMap<Value, (i64, i64)> = BTreeMap::new();
+                let mut expected: BTreeMap<WrittenValue, (i64, i64)> = BTreeMap::new();
                 for order in &orders {
                     let customer = partner(&customers, order.get("customer"));
                     if customer.is_none() && customer_mode == Mode::Inner { continue }
@@ -621,7 +621,7 @@ mod tests {
                     if region.is_none() && region_mode == Mode::Inner { continue }
                     let Some(Value::Int64(cents)) = order.get("cents") else { unreachable!() };
                     let name = region.and_then(|region| region.get("name").cloned()).unwrap_or(Value::Null);
-                    let group = expected.entry(name).or_default();
+                    let group = expected.entry(WrittenValue::of(name).unwrap()).or_default();
                     *group = (group.0 + 1, group.1 + cents);
                 }
                 let rights = [
@@ -631,7 +631,7 @@ mod tests {
                 for size in [2, SIDE_LIMIT] {
                     let groups = fold(&orders, &rights, &[0, 1], &[(2, "name")], (0, "cents"), size);
                     let expected: Vec<_> = expected.iter().map(|(name, (pairs, cents))| Group {
-                        key: vec![name.clone()], measures: vec![Value::Int64(*pairs), Value::Int64(*cents)],
+                        key: vec![name.as_value().clone()], measures: vec![Value::Int64(*pairs), Value::Int64(*cents)],
                     }).collect();
                     assert_eq!(groups, expected, "{customer_mode:?} {region_mode:?} {size}");
                 }

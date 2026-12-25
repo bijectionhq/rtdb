@@ -516,6 +516,7 @@ Counts add, extrema combine over their non-null values, and integer sums stay si
 Every group sum folds one `rtdb_value::exact_sum::LinearSum` (exact integer part, exact floating part, net non-null contributor count) in rows, section batches and fragments, and converts to the answer type once per group.
 A sum is null exactly when its net contributor count is zero.
 Floating group keys and extrema use the typed value order, with signed zeroes distinct and NaNs last.
+A list, vector, point, record or geometry is a group by its bytes: `[0.0]` and `[-0.0]` are two groups, and so are `[5]` and `[5.0]`, because only a number that is the whole value is brought to one form.
 A write can store any NaN in the group of a total, and the total keeps its bits. Only a query that names a NaN as its group is refused, because rows that hold a NaN can lie in several groups.
 Typed human-readable records encode floating identities by the unsigned binary64 order key as 16 lowercase hexadecimal digits and reject keys outside the image of the declared width.
 Binary samples retain their payload bits, while bound scopes normalize NaNs recursively before binary serialization.

@@ -68,9 +68,8 @@ pub(crate) use decimal_sum::DecimalAccumulator;
 pub use fused_top_k::{
     ComputedJoinOutput, DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS,
     FusedLeg, FusedLegChange, FusedLegKind, FusedTopEntry, FusedTopKStep,
-    JoinedPartnerChange, JoinedPartnerRowChange, MaintainedExactFusedTopK,
-    MaintainedRankedJoinGuard, MaintainedRankedJoinState, PartnerGuardStep, PartnerRepairStep,
-    PartnerStored, compute_joined_pairs,
+    JoinedPartnerRowChange, MaintainedExactFusedTopK,
+    MaintainedRankedJoinState, PartnerPlace, PartnerRepairStep, PartnerStored, compute_joined_pairs,
 };
 pub use publication::{BatchAnswer, Published};
 pub use ranked_state::{
