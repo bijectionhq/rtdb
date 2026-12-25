@@ -41,15 +41,25 @@ fn motion(path: [Pos; 2]) -> ([f64; 3], [f64; 3], f64) {
 /// u₁·u₂ for u = a cos(ωt) + t sin(ωt): the products expand into waves at
 /// ω₁ − ω₂ and ω₁ + ω₂. Its critical points are the separation's, and equal
 /// frequencies combine, including exact cancellation for shared motion.
+///
+/// Near each other the paths have a product near one, whose rounding hides
+/// what a separation of half a metre changes in it. So what varies is taken
+/// from the differences p = a₁ − a₂ and v = t₁ − t₂, which round in
+/// proportion to themselves: with a ⊥ t, t₁·a₂ − a₁·t₂ = −p·(t₁ + t₂),
+/// t₁·a₂ + a₁·t₂ = −p·v, and 2(a₁·a₂ − t₁·t₂) = v² − p² where both move.
 fn derivative_waves(left: [Pos; 2], right: [Pos; 2]) -> Vec<Wave> {
     let (a1, t1, w1) = motion(left);
     let (a2, t2, w2) = motion(right);
     let dot = |x: [f64; 3], y: [f64; 3]| x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
-    let (aa, at, ta, tt) = (dot(a1, a2), dot(a1, t2), dot(t1, a2), dot(t1, t2));
+    let part = |x: [f64; 3], y: [f64; 3]| [x[0] - y[0], x[1] - y[1], x[2] - y[2]];
+    let (p, v) = (part(a1, a2), part(t1, t2));
+    let both = [t1[0] + t2[0], t1[1] + t2[1], t1[2] + t2[2]];
+    let (aa, tt) = (dot(a1, a2), dot(t1, t2));
+    let fast = if w1 > 0.0 && w2 > 0.0 { 0.25 * (dot(v, v) - dot(p, p)) } else { 0.5 * (aa - tt) };
     let mut waves: Vec<Wave> = Vec::new();
     for (frequency, cosine, sine) in [
-        (w1 - w2, 0.5 * (aa + tt), 0.5 * (ta - at)),
-        (w1 + w2, 0.5 * (aa - tt), 0.5 * (at + ta)),
+        (w1 - w2, 0.5 * (aa + tt), -0.5 * dot(p, both)),
+        (w1 + w2, fast, -0.5 * dot(p, v)),
     ] {
         if frequency == 0.0 {
             continue;
@@ -67,17 +77,15 @@ fn derivative_waves(left: [Pos; 2], right: [Pos; 2]) -> Vec<Wave> {
             });
         }
     }
-    // Unit vectors round, so shared motion leaves residues near ε rather
-    // than exact zeros; they move the separation by under DISTANCE_PRECISION.
-    waves.retain(|wave| libm::hypot(wave.cosine, wave.sine) > 16.0 * f64::EPSILON);
+    // Unit vectors round, so a separation that stays the same leaves residues
+    // near ε times the differences rather than exact zeros. A wave this small
+    // moves the separation by under DISTANCE_PRECISION.
+    let apart = dot(p, p).sqrt() + dot(v, v).sqrt();
+    waves.retain(|wave| libm::hypot(wave.cosine, wave.sine) > 8.0 * f64::EPSILON * apart);
     waves
 }
 
 fn critical_points(waves: &[Wave], work: &mut GeometryWork) -> Result<Vec<f64>, GeometryRefusal> {
-    let first_bound: f64 = waves
-        .iter()
-        .map(|wave| libm::hypot(wave.cosine, wave.sine) * wave.frequency)
-        .sum();
     let second_bound: f64 = waves
         .iter()
         .map(|wave| libm::hypot(wave.cosine, wave.sine) * crate::square(wave.frequency))
@@ -91,16 +99,19 @@ fn critical_points(waves: &[Wave], work: &mut GeometryWork) -> Result<Vec<f64>, 
     while let Some((from, to, depth)) = pending.pop() {
         work.charge(1 + waves.len() * 4)?;
         let middle = (from + to) * 0.5;
-        let derivative: f64 = waves
-            .iter()
-            .map(|wave| {
-                let phase = wave.frequency * middle;
-                wave.frequency * (wave.sine * libm::cos(phase) - wave.cosine * libm::sin(phase))
-            })
-            .sum();
-        // Mean-value bound of the derivative over the whole interval. The
-        // relative roundoff allowance is scaled to these combined waves.
-        let error = second_bound * (to - from) * 0.5 + first_bound * 16.0 * f64::EPSILON;
+        // The sum of the terms, and that of their sizes.
+        let (mut derivative, mut size) = (0.0_f64, 0.0_f64);
+        for wave in waves {
+            let phase = wave.frequency * middle;
+            let (rising, falling) = (wave.sine * libm::cos(phase), wave.cosine * libm::sin(phase));
+            derivative += wave.frequency * (rising - falling);
+            size += wave.frequency * (rising.abs() + falling.abs());
+        }
+        // Mean-value bound of the derivative over the whole interval, and an
+        // allowance for the rounding of these terms. An allowance for the
+        // waves' whole amplitude would be far above the terms of a short path,
+        // where thousands of neighbouring instants would pass for critical.
+        let error = second_bound * (to - from) * 0.5 + size * 16.0 * f64::EPSILON;
         if derivative.abs() > error {
             continue;
         }
@@ -437,6 +448,38 @@ mod tests {
                     (distance(left, right, interval.closest) - interval.distance_m).abs() < 1e-6
                 );
             }
+        }
+        Ok(())
+    }
+
+    /// Paths that pass within half a metre, on legs from a metre to 46 degrees.
+    /// Each has one encounter, and it is found within a small part of the
+    /// work that one evaluation may use.
+    #[test]
+    fn near_paths_meet_at_every_length() -> Result<(), GeometryRefusal> {
+        let metre = 1.0 / 111_319.490_793;
+        let mut cases = vec![(
+            // Half a wave of the separation is below the rounding of a product near one.
+            [[0.0, -23.0], [0.0, 23.0]],
+            [[3e-7, -23.0], [-3e-7, 23.0]],
+            0.02,
+            0.5,
+        )];
+        for length in [1.0, 10.0, 100.0, 3_000.0, 100_000.0] {
+            let end = length * metre;
+            let aside = (0.02 * length).min(0.4) * metre;
+            let ahead = (0.1 * length).min(5.0) * metre;
+            let path = [[0.0, 0.0], [0.0, end]];
+            // Crossing, and overtaking on one line.
+            cases.push((path, [[aside, 0.0], [-aside, end]], 0.01 * length.min(20.0), 0.5));
+            cases.push((path, [[0.0, -ahead], [0.0, end + ahead]], 0.05 * length.min(50.0), 0.5));
+        }
+        for (left, right, radius, closest) in cases {
+            let mut work = GeometryWork::with_limits(20_000, 1 << 16);
+            let found = intervals(left, right, radius, &mut work)?;
+            assert_eq!(found.len(), 1, "{left:?} {right:?}: {found:?}");
+            assert!((found[0].closest - closest).abs() < 1e-3, "{left:?} {right:?}: {found:?}");
+            assert!(found[0].distance_m < radius && found[0].from < closest && closest < found[0].to);
         }
         Ok(())
     }
