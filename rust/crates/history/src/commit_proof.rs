@@ -80,7 +80,8 @@ impl CommitProof {
         let next = match self.successor.as_deref() {
             None => None,
             Some((next, sealed)) => {
-                verify_writer(next, trust)?;
+                // `next` continues the segment that the caller judged, and one log has one replication policy.
+                verify_writer(next, trust).map_err(|refused| if refused == Invalid::OtherReplication { Invalid::Writer } else { refused })?;
                 if !next.db.same_database(&segment.db) { return Err(Invalid::Seal); }
                 Some(Continuation {
                     after: predecessor_end(next).ok_or(Invalid::Seal)?,

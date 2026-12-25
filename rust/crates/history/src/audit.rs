@@ -825,6 +825,17 @@ mod tests {
     }
 
     #[test]
+    fn a_segment_of_another_replication_policy_is_not_told_as_invalid() {
+        let mut frame = make_sealed_frame(test_db(), CUT, [0x77; 32], b"cut-record");
+        assert_eq!(frame.verify_writer(&Cell), Ok(()));
+        frame.genesis.members.truncate(2);
+        assert_eq!(frame.verify_writer(&Cell), Err(Invalid::Writer), "no policy has two members");
+        frame.genesis.members.truncate(1);
+        let refused = frame.verify_writer(&Cell).unwrap_err();
+        assert_eq!((refused, refused.anomaly().code), (Invalid::OtherReplication, crate::errors::REPLICATION_DIFFERS));
+    }
+
+    #[test]
     fn another_cell_or_database_does_not_answer_for_this_one() {
         let answer = Answer::honest();
         assert_eq!(answer.check(AuditScope { cell: "elsewhere", ..scope() }), Err(Invalid::Identity));

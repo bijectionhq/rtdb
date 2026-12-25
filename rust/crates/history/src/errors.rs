@@ -3,7 +3,7 @@
 
 #![allow(unexpected_cfgs)]
 
-use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, UnsupportedKind};
+use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, Kind, UnavailableKind, UnsupportedKind};
 
 pub const ABSENT_SNAPSHOT: Code = Code::new("rtdb.history/absent-snapshot", Kind::Incorrect(IncorrectKind::Invalid));
 pub const DUPLICATE_CLAIM: Code = Code::new("rtdb.history/duplicate-claim", Kind::Incorrect(IncorrectKind::Invalid));
@@ -29,5 +29,9 @@ pub const CERTIFICATE_REQUIRED: Code = Code::new("rtdb.shard/certificate-require
 pub const SHARD_FRAME_UNSUPPORTED: Code = Code { name: "rtdb/shard-frame-unsupported", kind: Kind::Unsupported(UnsupportedKind::Unsupported) };
 pub const STREAM_MISALIGNED: Code = Code::new("rtdb/stream-misaligned", Kind::Fault(FaultKind::Internal));
 pub const VERSION_UNMAPPED: Code = Code::new("rtdb/version-unmapped", Kind::Fault(FaultKind::Internal));
+
+/// The head or the evidence was written under another replication policy than this node runs. It is no damage, and a node with the
+/// right policy judges it. No later try on this node does.
+pub const REPLICATION_DIFFERS: Code = Code::new("rtdb/replication-differs", Kind::Unavailable(UnavailableKind::Unavailable));
 
 pub const CERTIFICATE_INVALID: Code = Code::new("rtdb.shard/certificate-invalid", Kind::Incorrect(IncorrectKind::Invalid));

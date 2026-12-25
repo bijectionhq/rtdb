@@ -43,6 +43,8 @@ pub enum Invalid {
     Identity,
     /// The segment's writer key is not certified by the cell's authority.
     Writer,
+    /// Another replication policy than the judge's wrote the segment. It is no damage, and a judge with that policy reads it.
+    OtherReplication,
     /// The signed loss evidence does not name the expected lineage.
     Loss,
     /// A Home owner page names an invalid owner, table or cell window.
@@ -62,6 +64,9 @@ pub enum Invalid {
 impl Invalid {
     pub fn anomaly(self) -> Anomaly {
         if self == Self::FrameExtensionUnsupported { return crate::frame_header::extension_unsupported(); }
+        if self == Self::OtherReplication {
+            return Anomaly::from_code(crate::errors::REPLICATION_DIFFERS, "Another replication policy than this one wrote the evidence");
+        }
         Anomaly::from_code(crate::errors::CERTIFICATE_INVALID, format!("The cut evidence fails its check: {self:?}"))
     }
 }
@@ -166,8 +171,15 @@ fn decode_opening<S: AsRef<[u8]>>(
     Ok((FrameOpening { header, record_leaf }, PlainCommitmentPath { index: batch_index, siblings }))
 }
 
+/// Refuses a segment that another replication policy than that of `trust` wrote. Whoever goes on to call it invalid asks this
+/// first, and asks it of the newest segment of a chain alone.
+fn same_policy(genesis: &SegmentGenesis, trust: &dyn EvidenceVerifier) -> Result<(), Invalid> {
+    trust.now().replication().refuse_other(&genesis.members).map_err(|_| Invalid::OtherReplication)
+}
+
 /// `trust` certified the genesis's writer key, and the segment has the replication those anchors require.
 pub(crate) fn verify_writer(genesis: &SegmentGenesis, trust: &dyn EvidenceVerifier) -> Result<(), Invalid> {
+    same_policy(genesis, trust)?;
     let shaped = genesis.well_formed_with_replication(trust.now().replication());
     if !crate::writer_evidence::certifies(shaped, || genesis.verify_kept_writer_binding(trust)) {
         return Err(Invalid::Writer);
@@ -462,6 +474,7 @@ fn verify_single_log_time_witness(
 ) -> Result<Option<Timestamp>, Invalid> {
     let checked_idle = |sealed: &SealedFrame, opened: &OpenedFrame| {
         let keepers = keepers.ok_or(Invalid::Judge)?;
+        same_policy(&sealed.genesis, keepers)?;
         opened.header.checked_idle_witness(&sealed.genesis.header(), Lsn(opened.at), keepers).map(Some).ok_or(Invalid::Judge)
     };
     match (judge.header.system_time().map_err(|_| Invalid::FrameExtensionUnsupported)?, witness) {

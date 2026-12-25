@@ -129,6 +129,8 @@ pub enum SealRefused {
     /// The evidence carries a placed certificate and the composition installs no cut verifier: it is refused, never accepted
     /// unverified.
     UnsupportedExtension,
+    /// Another replication policy than the caller's wrote the segment. It is no damage, and a caller with that policy reads it.
+    OtherReplication,
 }
 
 impl From<SealVerificationError> for SealRefused {
@@ -240,7 +242,9 @@ pub fn verify_frame_with_replication(
         logkeeper_contract::PlainCommitmentPath { index: frame.batch_index, siblings },
         replication,
     );
-    proof.verify(&WriterSeal { genesis, seal }, position).map_err(|_| SealRefused::BadSignature)
+    proof.verify(&WriterSeal { genesis, seal }, position).map_err(|error| {
+        if error.code == rtdb_log::errors::REPLICATION_DIFFERS { SealRefused::OtherReplication } else { SealRefused::BadSignature }
+    })
 }
 
 fn frame_fact_error(error: rtdb_value::error::Anomaly, invalid: SealRefused) -> SealRefused {
@@ -285,6 +289,7 @@ pub fn verify_created_birth_with_replication(
     let frame = evidence.frame.as_ref().ok_or(SealRefused::Malformed)?;
     let (genesis, batch) = decode(sealed, None)?;
     let batch = batch.ok_or(SealRefused::Malformed)?;
+    replication.refuse_other(&genesis.members).map_err(|_| SealRefused::OtherReplication)?;
     if !matches!(genesis.predecessor, logkeeper_contract::Predecessor::Empty)
         || !genesis.well_formed_with_replication(replication)
         || batch.last != genesis.base

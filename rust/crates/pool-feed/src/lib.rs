@@ -38,7 +38,7 @@ use bytes::{Buf, BufMut, Bytes};
 use following::{Cancellation, End, FeedAct, FeedNews, Following};
 use futures::{FutureExt, future::BoxFuture};
 use logkeeper_contract::{
-    BatchSeal, DbRef, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, Scope,
+    BatchSeal, DbRef, DurablePoint, EndCause, Head, Lsn, Predecessor, ReadResult, Refusal, RootBasis, Scope,
     SegmentGenesis, SegmentRef, chain_base, root_digest,
 };
 use rtdb_effects::actor::{Desk, Sources, drive_exclusive};
@@ -1158,28 +1158,46 @@ impl PoolFeedVerifier {
 
     pub fn scope(&self) -> &Scope { &self.log.scope }
 
-    pub fn verify_head(&self, address: &DbRef, observed: &HeadObservation) -> bool {
+    /// Refuses a head that does not verify as `Corrupted`, and one of another replication policy as [`Refusal::OtherReplication`].
+    pub fn verify_head(&self, address: &DbRef, observed: &HeadObservation) -> ReadResult<()> {
         let db = rtdb_log::log_address::database(address);
         let log = self.log.database(db);
-        &log.db == address && observed.head.pool == address.pool && log.check_head(&observed.head.value).is_ok()
-            && match &observed.head.value {
-                Head::Hot { segment, writer, genesis } => {
-                    genesis.db == *address && genesis.id() == *segment && genesis.writer == *writer
-                        && self.verify_genesis(genesis)
-                }
-                _ => true,
+        if &log.db != address || observed.head.pool != address.pool { return Err(Refusal::Corrupted); }
+        match &observed.head.value {
+            Head::Hot { segment, writer, genesis } => {
+                if genesis.db != *address || genesis.id() != *segment || genesis.writer != *writer { return Err(Refusal::Corrupted); }
+                self.verify_genesis(genesis)?;
             }
+            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } =>
+                self.log.verifier.now().replication().refuse_other(&last.members)?,
+            _ => {}
+        }
+        log.check_head(&observed.head.value).map_err(|refusal| match refusal {
+            Refusal::OtherReplication { .. } => refusal,
+            _ => Refusal::Corrupted,
+        })
     }
 
-    pub fn verify_genesis(&self, genesis: &SegmentGenesis) -> bool {
+    /// Refuses a segment that does not verify as `Corrupted`, and one of another replication policy as
+    /// [`Refusal::OtherReplication`]. What the segment names below it is of the same log, so only the parent of a fork can be of
+    /// another policy there.
+    pub fn verify_genesis(&self, genesis: &SegmentGenesis) -> ReadResult<()> {
+        let policy = self.log.verifier.now().replication();
+        policy.refuse_other(&genesis.members)?;
+        if let Predecessor::Root {
+            basis: RootBasis::Fork { parent, .. } | RootBasis::Lost { durable: DurablePoint::Fork { parent, .. }, .. }, ..
+        } = &genesis.predecessor
+        {
+            policy.refuse_other(&parent.genesis().members)?;
+        }
         let verifier = self.log.verifier.as_ref();
         if !genesis.well_formed_with_replication(verifier.now().replication()) || genesis.db.cell != self.log.scope.cell || genesis.db.pool != self.log.scope.pool {
-            return false;
+            return Err(Refusal::Corrupted);
         }
         if !genesis.verify_kept_writer_binding(verifier) {
-            return false;
+            return Err(Refusal::Corrupted);
         }
-        match &genesis.predecessor {
+        let continues = match &genesis.predecessor {
             Predecessor::Empty => true,
             Predecessor::Checkpoint(checkpoint) => checkpoint.verify_evidence(verifier).is_ok(),
             Predecessor::Root { through, chain, basis, .. } => {
@@ -1191,7 +1209,8 @@ impl PoolFeedVerifier {
                 }) && seal.as_ref().is_none_or(|seal| seal.last == *end && seal.chain == *chain)
                     && checkpoint.as_ref().is_none_or(|checkpoint| checkpoint.verify_evidence(verifier).is_ok())
             }
-        }
+        };
+        if continues { Ok(()) } else { Err(Refusal::Corrupted) }
     }
 
     pub fn links_head(
@@ -1252,10 +1271,8 @@ impl PoolFeedVerifier {
         genesis: &Arc<SegmentGenesis>,
         seal: &BatchSeal,
     ) -> ReadResult<SealStep> {
-        self.log.verifier.now().replication().refuse_other(&genesis.members)?;
-        if feed_key != genesis.feed_key.as_bytes() || !self.verify_genesis(genesis) {
-            return Err(Refusal::Corrupted);
-        }
+        self.verify_genesis(genesis)?;
+        if feed_key != genesis.feed_key.as_bytes() { return Err(Refusal::Corrupted); }
         let target = VerifiedSeal::verify(genesis, seal).map_err(|_| Refusal::Corrupted)?;
         let segment_id = target.end().segment;
         if matches!(&current, Some(Head::End { cause: EndCause::Lost { .. }, .. })) {

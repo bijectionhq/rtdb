@@ -11,11 +11,12 @@ use rtdb_cell_records::records::{Db, ScopeRef};
 use rtdb_history::frame_facts::FrameFacts;
 use rtdb_log::writer_seal::WriterSeal;
 use rtdb_value::coord::{TerminalCut, Version};
+use rtdb_value::error::Anomaly;
 use tonic::Status;
 
 use crate::protocol::{
     APPEND_ENVELOPE, RefusalEffect, proto, seal_evidence,
-    status::{internal_status, limit_exceeded_status},
+    status::{internal_status, limit_exceeded_status, status_from_anomaly},
 };
 use crate::protocol::fields::*;
 
@@ -33,7 +34,13 @@ pub(crate) fn created(
         return Err(internal("adapter create omitted the sealed birth evidence"));
     };
     let (birth, genesis) = seal_evidence::verify_created_birth_with_replication(evidence, replication)
-        .map_err(|_| internal("adapter create has invalid birth evidence"))?;
+        .map_err(|refused| match refused {
+            seal_evidence::SealRefused::OtherReplication => status_from_anomaly(
+                Anomaly::from_code(rtdb_log::errors::REPLICATION_DIFFERS, "Another replication policy than this one wrote the birth evidence"),
+                RefusalEffect::NotApplied,
+            ),
+            _ => internal("adapter create has invalid birth evidence"),
+        })?;
     let (database, writer_epoch) = birth.created().ok_or_else(|| internal("adapter create has invalid birth evidence"))?;
     if database.0.as_slice() != database_id
         || birth.class() != class

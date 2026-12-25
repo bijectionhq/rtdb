@@ -345,6 +345,9 @@ fn a_created_birth_evidence_binds_database_epoch_and_scope() {
     assert_eq!(opened, (DatabaseId([6; 16]), WriterEpoch(2)));
     assert_eq!(birth.class(), rtdb_history::lineage::DatabaseClass::Data);
     assert_eq!((genesis.db.pool.name.as_str(), genesis.db.cell.as_str()), ("p", "c"));
+    let written = segment_replication(&genesis);
+    let under = |replication| verify_created_birth_with_replication(&created, replication).map(drop);
+    assert_eq!((under(written), under(written.other())), (Ok(()), Err(SealRefused::OtherReplication)));
     let mut edited = created;
     let frame = edited.frame.as_mut().unwrap();
     let mut header = rtdb_history::frame_header::FrameHeader::decode(&frame.header).unwrap();

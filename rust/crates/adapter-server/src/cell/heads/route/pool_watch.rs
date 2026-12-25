@@ -592,9 +592,8 @@ impl PoolWatch {
             HeadVersion(change.head_version),
             Default::default(),
         );
-        if !verifier.verify_head(&change.db, &observed)
-            || matches!(&observed.head.value, Head::Hot { genesis, .. } if genesis.feed_key.as_bytes() != change.feed_key.as_ref())
-        {
+        verifier.verify_head(&change.db, &observed).map_err(unverified)?;
+        if matches!(&observed.head.value, Head::Hot { genesis, .. } if genesis.feed_key.as_bytes() != change.feed_key.as_ref()) {
             return Err(incomplete());
         }
         let head = wire_head(&observed, &change.db, &id)?;
@@ -931,9 +930,8 @@ pub(super) fn cursor_head(
     let at = Lsn(cut.position);
     let inline_genesis = |evidence: &proto::SealEvidence| {
         let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
-        if seal.is_some() || &genesis.db != db || !verifier.verify_genesis(&genesis) {
-            return Err(incomplete());
-        }
+        if seal.is_some() || &genesis.db != db { return Err(incomplete()); }
+        verifier.verify_genesis(&genesis).map_err(unverified)?;
         Ok(genesis)
     };
     let value = match last.head.as_ref().ok_or_else(incomplete)? {
@@ -966,9 +964,8 @@ pub(super) fn cursor_head(
                         Some(evidence) if evidence.kind == proto::SealKind::Exact as i32 => {
                             let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
                             let seal = seal.ok_or_else(incomplete)?;
-                            if &genesis.db != db || !verifier.verify_genesis(&genesis) {
-                                return Err(incomplete());
-                            }
+                            if &genesis.db != db { return Err(incomplete()); }
+                            verifier.verify_genesis(&genesis).map_err(unverified)?;
                             (Some(Box::new(genesis)), Some(Box::new(seal)))
                         }
                         Some(_) => return Err(incomplete()),
@@ -1019,9 +1016,8 @@ pub(super) fn cursor_head(
         version,
         Default::default(),
     );
-    if head.head.value.recorded() != at || !verifier.verify_head(db, &head) {
-        return Err(incomplete());
-    }
+    if head.head.value.recorded() != at { return Err(incomplete()); }
+    verifier.verify_head(db, &head).map_err(unverified)?;
     Ok(Some(head.head.value))
 }
 
@@ -1036,9 +1032,8 @@ fn last_seal(
         .map(|evidence| {
             let (genesis, seal) = decode(evidence, None).map_err(|_| incomplete())?;
             let seal = seal.ok_or_else(incomplete)?;
-            if &genesis.db != db || !verifier.verify_genesis(&genesis) {
-                return Err(incomplete());
-            }
+            if &genesis.db != db { return Err(incomplete()); }
+            verifier.verify_genesis(&genesis).map_err(unverified)?;
             VerifiedSeal::verify(&genesis, &seal).map_err(|_| incomplete())
         })
         .transpose()
@@ -1081,6 +1076,15 @@ fn key_ranges(ranges: &[FeedInterval]) -> Reply<Vec<KeyRange>> {
 
 fn u128_of(bytes: &[u8]) -> Option<u128> {
     Some(u128::from_be_bytes(bytes.try_into().ok()?))
+}
+
+/// A head or segment that does not verify leaves the page incomplete. One of another replication policy is unavailable here: it
+/// is no damage, and a client that starts again would meet it again.
+fn unverified(refused: logkeeper_contract::Refusal) -> Reason {
+    match refused {
+        logkeeper_contract::Refusal::OtherReplication { .. } => refusal(&rtdb_log::log_error(refused)),
+        _ => incomplete(),
+    }
 }
 
 fn incomplete() -> Reason {

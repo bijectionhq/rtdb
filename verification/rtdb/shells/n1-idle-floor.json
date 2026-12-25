@@ -17,7 +17,7 @@
         "rust/crates/history/src/certificate.rs"
       ],
       "require": {
-        "The owner time verifier opens the single-log Beacon seal": "let checked_idle = \\|sealed: &SealedFrame, opened: &OpenedFrame\\| \\{\\s*let keepers = keepers\\.ok_or\\(Invalid::Judge\\)\\?;\\s*opened\\.header\\.checked_idle_witness\\(&sealed\\.genesis\\.header\\(\\), Lsn\\(opened\\.at\\), keepers\\)\\.map\\(Some\\)\\.ok_or\\(Invalid::Judge\\)\\s*\\};[\\s\\S]*?\\(None, Some\\(SingleLogTimeWitness::Judge\\)\\) => checked_idle\\(frame, judge\\)"
+        "The owner time verifier opens the single-log Beacon seal": "let checked_idle = \\|sealed: &SealedFrame, opened: &OpenedFrame\\| \\{\\s*let keepers = keepers\\.ok_or\\(Invalid::Judge\\)\\?;\\s*same_policy\\(&sealed\\.genesis, keepers\\)\\?;\\s*opened\\.header\\.checked_idle_witness\\(&sealed\\.genesis\\.header\\(\\), Lsn\\(opened\\.at\\), keepers\\)\\.map\\(Some\\)\\.ok_or\\(Invalid::Judge\\)\\s*\\};[\\s\\S]*?\\(None, Some\\(SingleLogTimeWitness::Judge\\)\\) => checked_idle\\(frame, judge\\)"
       }
     },
     {

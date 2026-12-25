@@ -36,9 +36,7 @@ pub const REGION_UNWITNESSED: Code = Code::new("rtdb/region-unwitnessed", Kind::
 /// A user write that would leave more commits above the newest certified cut than the cell lets the loss of its region cost.
 /// It is admitted again once a newer cut covers more. Nothing was written.
 pub const REGION_UNCOVERED: Code = Code::new("rtdb/region-uncovered", Kind::Busy(BusyKind::Busy));
-/// The head or the evidence was written under another replication policy than this node runs. It is sound, and a node with the
-/// right policy reads it. No later try on this node does.
-pub const REPLICATION_DIFFERS: Code = Code::new("rtdb/replication-differs", Kind::Unavailable(UnavailableKind::Unavailable));
+pub use rtdb_history::errors::REPLICATION_DIFFERS;
 pub const RESUMING: Code = Code::new("rtdb/resuming", Kind::Busy(BusyKind::Busy));
 /// A writer equivocation quarantined the database: only a resolution seals over its head.
 pub const WRITER_QUARANTINED: Code =
