@@ -2377,6 +2377,8 @@ async fn a_final_retirement_keeps_what_only_an_undecided_loss_can_name() {
     let lost = LostEnd::checked(CHILD, &head).unwrap();
     let release = async || { cell.reclamation(CHILD).release_lost(lost).await.unwrap(); };
     // What a release records once its verdict allows it. The verdict needs a certified range, which this fork never stored.
+    // A release closes the mark first.
+    cell.erasure.masking_marks().unwrap().close(store, lost).await.unwrap();
     cell.reclamation(CHILD).record_disposal(CHILD, DisposalEnd::DeclaredLoss, true).await.unwrap();
     release().await;
     let written = records.final_retirement(CHILD).await.unwrap().expect("the final retirement stays while the loss waits").retired_keys();

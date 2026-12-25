@@ -9675,3 +9675,4 @@ the tests of rtdb-columnar, rtdb-format, rtdb-value and rtdb-query-operators. `s
   Premises: `ieee`; a greater distance less its slack is no smaller, from a millimetre on (a test tries neighbours at every scale); the slack of a distance is neither negative nor infinite. That a computed distance is off by no more than its slack stays a premise of every answer by a distance.
   `CoverPredicate` lost its two circle variants, which nothing built, and `box_tree` the law about them. Which predicates have no cover is asked of the proved `Predicate::apart`.
   Owes the area `cover_reach` with its 6 controls, the area `box_tree`, and the build and tests of `rtdb-geometry`, `rtdb-index` and `rtdb-typed`.
+- **The test of an undecided loss closes the mark (erasure, 2026-12-25, by reading).** Owes a run of `a_final_retirement_keeps_what_only_an_undecided_loss_can_name`.
