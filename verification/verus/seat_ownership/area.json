@@ -1242,12 +1242,22 @@
       ]
     },
     "a_tenure_of_another_epoch_is_installed": {
-      "defect": "The contract no longer says that the installed writer has the epoch of its own seal.",
+      "defect": "A writer that opened at a later epoch than its seal is installed at that one, in the contract and in the code.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/tenure.rs",
           "find": "            Some(tenure) => tenure.at() == self.at() && opened == self.at() &&",
-          "replace": "            Some(tenure) => opened == self.at() &&"
+          "replace": "            Some(tenure) => tenure.at() == opened && self.at() <= opened &&"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "            None => !(opened == self.at() &&",
+          "replace": "            None => !(self.at() <= opened &&"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "        if opened == self.epoch && observed == self.epoch && serves {\n            Some(Tenure { epoch: self.epoch })",
+          "replace": "        if self.epoch <= opened && observed == self.epoch && serves {\n            Some(Tenure { epoch: opened })"
         }
       ],
       "expect": [
@@ -1264,12 +1274,22 @@
       ]
     },
     "a_writer_is_installed_over_a_moved_head": {
-      "defect": "The contract no longer says that the head stayed at the seal's version and names a serving writer.",
+      "defect": "A writer is installed although the head moved while it opened, in the contract and in the code.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/tenure.rs",
-          "find": " && observed == self.at()\n                && serving is Some && serving->Some_0.at() == self.at(),",
-          "replace": ","
+          "find": " && observed == self.at()\n                && serving is Some",
+          "replace": "\n                && serving is Some"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "            None => !(opened == self.at() && observed == self.at() &&",
+          "replace": "            None => !(opened == self.at() &&"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "        if opened == self.epoch && observed == self.epoch && serves {",
+          "replace": "        if opened == self.epoch && serves {"
         }
       ],
       "expect": [
@@ -1286,12 +1306,22 @@
       ]
     },
     "a_scoped_roll_opens_another_epoch": {
-      "defect": "The contract no longer says that a roll over a recorded head keeps its epoch.",
+      "defect": "A roll over a head that records its epoch goes on at another one, in the contract and in the code.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/tenure.rs",
           "find": "            Some(tenure) => tenure.at() == opened && (!recorded || opened == self.at())\n",
           "replace": "            Some(tenure) => tenure.at() == opened\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "            None => !((!recorded || opened == self.at()) && serving is Some",
+          "replace": "            None => !(serving is Some"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "        if continues(self.epoch, opened, recorded) && serves {",
+          "replace": "        if serves {"
         }
       ],
       "expect": [
@@ -1303,12 +1333,22 @@
       ]
     },
     "a_replaced_writer_is_reseated": {
-      "defect": "The contract no longer says that the head finds the rolled writer serving.",
+      "defect": "A rolled writer is seated again though no head finds it serving, in the contract and in the code.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/tenure.rs",
           "find": "\n                && serving is Some && serving->Some_0.at() == opened,",
           "replace": ","
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "            None => !((!recorded || opened == self.at()) && serving is Some && serving->Some_0.at() == opened),",
+          "replace": "            None => !(!recorded || opened == self.at()),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "        if continues(self.epoch, opened, recorded) && serves {",
+          "replace": "        if continues(self.epoch, opened, recorded) {"
         }
       ],
       "expect": [
@@ -1369,12 +1409,22 @@
       ]
     },
     "a_target_activates_at_any_epoch": {
-      "defect": "The contract no longer says that the named epoch is above the predecessor's.",
+      "defect": "A target activates at the epoch of its predecessor, in the contract and in the code.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "    ensures out == match named { Some(current) => predecessor < current, None => false },",
+          "replace": "    ensures out == match named { Some(current) => predecessor <= current, None => false },"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "        Some(current) => predecessor < current,\n        None => false,\n    }\n}",
+          "replace": "        Some(current) => predecessor <= current,\n        None => false,\n    }\n}"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
           "find": "    ensures out == (named is Some && predecessor < named->Some_0.at()),",
-          "replace": "    ensures out ==> named is Some,"
+          "replace": "    ensures out == (named is Some && predecessor <= named->Some_0.at()),"
         }
       ],
       "expect": [
@@ -1386,12 +1436,22 @@
       ]
     },
     "a_head_of_another_epoch_serves": {
-      "defect": "The contract no longer says that the head names the epoch at which the writer holds the seat.",
+      "defect": "A head that names a later epoch finds the writer of an earlier one serving, in the contract and in the code.",
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "    ensures out == match occupied {\n        Some(held) => match named { Some(at) => held == at,",
+          "replace": "    ensures out == match occupied {\n        Some(held) => match named { Some(at) => held <= at,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "fn serves(occupied: Option<u64>, named: Option<u64>) -> bool {\n    match occupied {\n        Some(held) => match named { Some(at) => held == at,",
+          "replace": "fn serves(occupied: Option<u64>, named: Option<u64>) -> bool {\n    match occupied {\n        Some(held) => match named { Some(at) => held <= at,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
           "find": "            out is Some == (occupied is Some && named is Some && occupied->Some_0 == named->Some_0.at()),",
-          "replace": "            out is Some ==> occupied is Some && named is Some,"
+          "replace": "            out is Some == (occupied is Some && named is Some && occupied->Some_0 <= named->Some_0.at()),"
         }
       ],
       "expect": [
@@ -1887,12 +1947,17 @@
       ]
     },
     "the_contract_lets_a_seal_pass_a_quarantine": {
-      "defect": "The contract no longer says that every seal but the resolution waits.",
+      "defect": "Every seal passes a quarantined head, and only one over a clear head waits, in the contract and in the code.",
       "mutate": [
         {
           "file": "rust/crates/log/src/scoped_head/ownership.rs",
           "find": "    ensures out == (marked && !ending && !recovers),",
-          "replace": "    ensures out ==> marked && !ending && !recovers,"
+          "replace": "    ensures out == (!marked && !ending && !recovers),"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "    marked && !ending && !recovers\n}",
+          "replace": "    !marked && !ending && !recovers\n}"
         }
       ],
       "expect": [

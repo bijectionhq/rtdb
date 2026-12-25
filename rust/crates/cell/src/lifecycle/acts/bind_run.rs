@@ -1,4 +1,5 @@
-//! The publication of a birth, without its I/O. The turn of the database is held over all of it.
+//! The publication of a birth, without its I/O. The caller holds the turn of the database, except where it is the successor of
+//! a lost one. There it holds the turn of the lost one, and the compare on the head decides between two writers.
 //!
 //! A database is born with a mark on its head that says that nobody was told of it. After its name or its route is bound, a
 //! compare on the head takes the mark away, and only then does the caller hear "born". The timer of the birth ends only a head
