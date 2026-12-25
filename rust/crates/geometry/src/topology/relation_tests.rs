@@ -386,3 +386,15 @@ fn a_crossing_of_two_areas_is_on_the_boundary_of_their_union() {
         }
     }
 }
+
+/// A line through the crossing of two areas, from one into the other: it meets the boundary of their union at the crossing alone.
+#[test]
+fn a_line_through_a_crossing_meets_the_boundary_there() {
+    let both = geometry(json!({"type":"GeometryCollection","geometries":[
+        {"type":"Polygon","coordinates":[[[-9, -10], [20, -10], [9, 10], [-9, -10]]]},
+        {"type":"Polygon","coordinates":[[[9, -10], [-9, 10], [-20, -10], [9, -10]]]},
+    ]}));
+    let line = geometry(json!({"type":"LineString","coordinates":[[-5, 0], [5, 0]]}));
+    let work = &mut GeometryWork::with_limits(100_000_000, 64 << 20);
+    assert_eq!(matrix(&both, &line, work).unwrap(), "1020F1FF2");
+}

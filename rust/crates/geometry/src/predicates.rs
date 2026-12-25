@@ -534,8 +534,11 @@ fn distance_lower_bound(space: &crate::GeometrySpace, a: [f64; 4], b: [f64; 4]) 
     let vertical = 0.0_f64.max(a[1] - b[3]).max(b[1] - a[3]);
     match &space.frame {
         crate::CoordinateFrame::Cartesian { unit, .. } => {
-            // Below what `space_point_distance` rounds for places so far apart.
-            libm::hypot(horizontal, vertical) * unit.metres_per_unit.get() * (1.0 - 1e-12)
+            // Below the computed distance. The foot of a point on a segment is
+            // rounded to a few ulps of its coordinates, whatever the distance.
+            let largest = a.iter().chain(&b).fold(0.0_f64, |largest, side| largest.max(side.abs()));
+            let nearest = libm::hypot(horizontal, vertical) * (1.0 - 1e-12) - 16.0 * f64::EPSILON * largest;
+            nearest.max(0.0) * unit.metres_per_unit.get()
         },
         frame @ (crate::CoordinateFrame::Wgs84 | crate::CoordinateFrame::Wgs84Sphere { .. }) => {
             // A sphere frame measures on the unit sphere these balls live on.
