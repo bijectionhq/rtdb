@@ -1,6 +1,7 @@
 //! Kernel-facing serving for a placed database.
 
 mod access;
+mod cut_step;
 mod delivery_step;
 mod family_member;
 mod feed_wait;
@@ -48,7 +49,10 @@ use crate::{
     read_tokens::ReadTokens,
     transaction::OrderedTransaction,
 };
+use cut_step::{can_be_recorded, page_end_at_birth, standing_incarnation, tip_answers};
 use feed_wait::{FeedWait, Found, Window};
+
+type TypedCut = cut_step::TypedCut<logkeeper_contract::effects::Tick>;
 
 
 /// A named local attachment that supplies a placed database to kernel-facing services.
@@ -124,33 +128,11 @@ impl crate::delivery::PlaintextReleaseCheck for SpeculativeReadRelease {
 }
 
 
-#[derive(Clone, Copy)]
-enum TypedCut {
-    /// The writer's head, confirmed linearizable before it is captured.
-    Head,
-    /// One exact applied position.
-    Exact(u64),
-    /// The admitted head at or above a min cut.
-    AtLeast(MinCut),
-    /// One exact position a followed replica answers once it has applied it.
-    ExactApplied(MinCut),
-    /// A prefix selected by a writer certificate over the authenticated relay.
-    CertifiedApplied(MinCut),
-}
-
 impl TypedCut {
     /// The position that the read answers at on `head`, or none for the head's own.
     fn selected(self, head: &CapturedHead) -> Result<Option<u64>> {
-        match self {
-            Self::Head => Ok(None),
-            Self::Exact(position)
-            | Self::ExactApplied(MinCut { position, .. })
-            | Self::CertifiedApplied(MinCut { position, .. }) => Ok(Some(position)),
-            Self::AtLeast(min_cut) => {
-                min_cut.admits(head)?;
-                Ok(None)
-            }
-        }
+        if let Self::AtLeast(position, until) = self { MinCut { position, until }.admits(head)?; }
+        Ok(self.exact())
     }
 }
 
@@ -176,11 +158,8 @@ impl AdapterWitnessHead {
 
     /// The deciding predecessor must be visible and in this incarnation before it can authorize a reservation.
     pub fn reservation_incarnation(&self, basis: Basis) -> Option<u64> {
-        if basis.order(self.cut.basis).is_none_or(std::cmp::Ordering::is_gt) {
-            return None;
-        }
-        let incarnation = self.head.incarnation_at(basis.position());
-        (incarnation == self.incarnation()).then_some(incarnation)
+        let covered = basis.order(self.cut.basis).is_some_and(std::cmp::Ordering::is_le);
+        standing_incarnation(covered, self.head.incarnation_at(basis.position()), self.incarnation())
     }
 }
 
@@ -729,7 +708,7 @@ impl HostedDatabase {
         cancellation: &CancellationToken,
         report: &rtdb_typed::read::ReadReport,
     ) -> Result<PlannedJoinOrder> {
-        self.plan_join_order_cut(TypedCut::AtLeast(min_cut), request, scope, cancellation, report).await
+        self.plan_join_order_cut(TypedCut::AtLeast(min_cut.position, min_cut.until), request, scope, cancellation, report).await
     }
 
     /// Plan a bounded multiway join order on a followed replica (`ReplicaRead`), waiting up to `until`.
@@ -748,16 +727,11 @@ impl HostedDatabase {
 
     /// The cut that `read` is bounded by, which a followed replica may wait `until` to apply.
     fn replica_cut(&self, read: ReplicaRead, until: logkeeper_contract::effects::Tick) -> Result<TypedCut> {
-        let min_cut = MinCut { position: read.applied_through(), until };
-        Ok(match read.cut() {
-            ReplicaCut::AtLeast(_) => TypedCut::AtLeast(min_cut),
-            ReplicaCut::Exact(_) => TypedCut::ExactApplied(min_cut),
-            ReplicaCut::Certified(basis) => {
-                rtdb_fold_persisted::history::require_database(self.database_id(), basis)?;
-                self.handle.push_certified(basis.position())?;
-                TypedCut::CertifiedApplied(min_cut)
-            }
-        })
+        if let ReplicaCut::Certified(basis) = read.cut() {
+            rtdb_fold_persisted::history::require_database(self.database_id(), basis)?;
+            self.handle.push_certified(basis.position())?;
+        }
+        Ok(TypedCut::of_replica(read, until))
     }
 
     /// The head that a read at `at` answers from, and its admission. A cut below the floor is refused before the read waits
@@ -771,9 +745,9 @@ impl HostedDatabase {
             TypedCut::Exact(position) => {
                 (self.handle.read_floor(Some(position)).await?, self.handle.applied_head().await?)
             }
-            TypedCut::AtLeast(min_cut) | TypedCut::ExactApplied(min_cut) | TypedCut::CertifiedApplied(min_cut) => {
-                let floor = self.handle.read_floor(Some(min_cut.position)).await?;
-                (floor, self.handle.admitted_head(min_cut.position, min_cut.until).await?)
+            TypedCut::AtLeast(position, until) | TypedCut::ExactApplied(position, until) | TypedCut::CertifiedApplied(position, until) => {
+                let floor = self.handle.read_floor(Some(position)).await?;
+                (floor, self.handle.admitted_head(position, until).await?)
             }
         };
         Ok((self.handle.admit_head(floor, &head).await?, head))
@@ -917,7 +891,7 @@ impl HostedDatabase {
         max_page_bytes: Option<u64>, expect_epochs: Option<&rtdb_value::epochs::EpochExpectation>,
         record_answers: bool,
     ) -> Result<CommittedReadOutcome> {
-        self.typed_read_with_epochs(queries, &[], TypedCut::AtLeast(min_cut), evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
+        self.typed_read_with_epochs(queries, &[], TypedCut::AtLeast(min_cut.position, min_cut.until), evidence, scope, cancellation, work.into(), true, max_page_bytes, expect_epochs, record_answers).await
     }
 
     /// Every query of a bounded read a followed replica serves (`read`), answered at the replica's admitted cut at or
@@ -1048,7 +1022,7 @@ impl HostedDatabase {
                 refusal: Anomaly,
             },
         }
-        rtdb_typed::count_contributors::redemption(&queries, matches!(at, TypedCut::Exact(_) | TypedCut::ExactApplied(_) | TypedCut::CertifiedApplied(_)))?;
+        rtdb_typed::count_contributors::redemption(&queries, at.exact().is_some())?;
         let strict_scan = queries.iter().any(rtdb_typed::query::Query::is_strict_scan);
         if strict_scan && (queries.len() != 1 || !globals.is_empty()) {
             return Err(Anomaly::from_code(rtdb_typed::errors::INVALID_PREDICATE, "A strict scan is the only query of its Read"));
@@ -1288,8 +1262,7 @@ impl HostedDatabase {
     /// Where a change page with evidence must end when it starts in the history this database began with: the cut it was
     /// born at. A page crosses that cut in two, because one kind of evidence opens each side of it.
     pub fn inherited_page_end(head: &CapturedHead, after: u64, within_commit: bool) -> Option<u64> {
-        let born = head.state().meta.inherited_birth_version()?.0;
-        (after < born || (after == born && within_commit)).then_some(born)
+        page_end_at_birth(head.state().meta.inherited_birth_version().map(|born| born.0), after, within_commit)
     }
 
     /// The SQL change feed's masked head and the live floor governing its cursor. A page from it ends at the cut it names.
@@ -1608,8 +1581,8 @@ impl HostedDatabase {
         &self, covers: u64, cancellation: &CancellationToken,
     ) -> Result<Option<Arc<rtdb_log::sealed_frame::CommittedTip>>> {
         let mut held = cancellation.run_until_cancelled(self.signed_tip.lock()).await.ok_or_else(interrupted)?;
-        if let Some(tip) = held.as_ref().filter(|tip| tip.through.0 >= covers) {
-            return Ok(Some(Arc::clone(tip)));
+        if tip_answers(held.as_ref().map(|tip| tip.through.0), covers) {
+            return Ok(held.clone());
         }
         let tip = self.adapter_tip_seal(cancellation).await?.map(Arc::new);
         if tip.is_some() { held.clone_from(&tip); }
@@ -1664,7 +1637,7 @@ impl HostedDatabase {
         // An erase above this head is denied, so the head must cover every commit: a deposed writer refuses here.
         let head = self.handle.linearizable_head().await?;
         let current = head.cut();
-        if position == 0 || position > current.basis.position() {
+        if !can_be_recorded(position, current.basis.position()) {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_ERASURE, "No erase is recorded at this position"));
         }
         let recorded = match self.handle.recorded_erase(position, ordinal).await {

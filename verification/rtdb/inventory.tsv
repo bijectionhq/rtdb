@@ -14500,3 +14500,24 @@ verification/verus/refused_files/laws.rs	-	verus	keep	r-w1-core	REFUSED-FILES-1.
 verification/verus/refused_files/laws.rs	refused_files	verus	keep	r-w1-core	REFUSED-FILES-1..2: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
 verification/verus/refused_files/proof.rs	-	verus	keep	r-w1-core	REFUSED-FILES-1..2: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
 verification/verus/refused_files/proof.rs	refused_files	verus	keep	r-w1-core	REFUSED-FILES-1..2: a table is taken apart after a second refusal at a later root, and never by the refusals of one root	design	active
+rust/crates/database/src/serving/cut_step.rs	serving_cut	verus	keep	r-w1-core	A read answers at the cut that it names, or at a head that holds it [rtdb-database]	design	active
+rust/crates/database/src/serving.rs	serving_cut	verus	keep	r-w1-core	A read answers at the cut that it names, or at a head that holds it [rtdb-database]	design	active
+rust/crates/database/src/read/bound.rs	serving_cut	verus	keep	r-w1-core	A read answers at the cut that it names, or at a head that holds it [rtdb-database]	design	active
+verification/verus/serving_cut/area.json	-	verus	keep	r-w1-core	A read answers at the cut that it names, or at a head that holds it [rtdb-database]	design	active
+verification/verus/serving_cut/area.json	serving_cut	verus	keep	r-w1-core	A read answers at the cut that it names, or at a head that holds it [rtdb-database]	design	active
+verification/verus/serving_cut/laws.rs	-	verus	keep	r-w1-core	A read answers at the cut that it names, or at a head that holds it [rtdb-database]	design	active
+verification/verus/serving_cut/laws.rs	serving_cut	verus	keep	r-w1-core	A read answers at the cut that it names, or at a head that holds it [rtdb-database]	design	active
+verification/verus/serving_cut/proof.rs	-	verus	keep	r-w1-core	A read answers at the cut that it names, or at a head that holds it [rtdb-database]	design	active
+verification/verus/serving_cut/proof.rs	serving_cut	verus	keep	r-w1-core	A read answers at the cut that it names, or at a head that holds it [rtdb-database]	design	active
+rust/crates/database/src/replica/follow_step.rs	replica_turn	verus	keep	r-w1-core	A fenced replica follows no further, and nothing else ends it [rtdb-database]	design	active
+rust/crates/database/src/replica.rs	replica_turn	verus	keep	r-w1-core	A fenced replica follows no further, and nothing else ends it [rtdb-database]	design	active
+rust/crates/database/src/replica/publication.rs	replica_turn	verus	keep	r-w1-core	A fenced replica follows no further, and nothing else ends it [rtdb-database]	design	active
+verification/verus/replica_turn/area.json	-	verus	keep	r-w1-core	A fenced replica follows no further, and nothing else ends it [rtdb-database]	design	active
+verification/verus/replica_turn/area.json	replica_turn	verus	keep	r-w1-core	A fenced replica follows no further, and nothing else ends it [rtdb-database]	design	active
+verification/verus/replica_turn/laws.rs	-	verus	keep	r-w1-core	A fenced replica follows no further, and nothing else ends it [rtdb-database]	design	active
+verification/verus/replica_turn/laws.rs	replica_turn	verus	keep	r-w1-core	A fenced replica follows no further, and nothing else ends it [rtdb-database]	design	active
+verification/verus/replica_turn/proof.rs	-	verus	keep	r-w1-core	A fenced replica follows no further, and nothing else ends it [rtdb-database]	design	active
+verification/verus/replica_turn/proof.rs	replica_turn	verus	keep	r-w1-core	A fenced replica follows no further, and nothing else ends it [rtdb-database]	design	active
+rust/crates/value/src/coord/cut.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active
+rust/crates/value/src/coord/line.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active
+rust/crates/value/src/timestamp.rs	serving_cut	verus	keep	r-w1-core	Shared input of serving_cut: cuts and versions [rtdb-database]	design	active

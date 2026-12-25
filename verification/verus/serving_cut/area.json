@@ -1,0 +1,163 @@
+{
+  "summary": "The cut that a typed read answers at and what a node may say of a position of its log: a read at a named position answers exactly there, a replica read keeps the bound that it was given, a page with evidence never crosses the birth of its database, a predecessor authorizes a reservation only in the incarnation that stands, an erase is denied only past a confirmed head, and a signed tip answers only up to itself. That the head was confirmed is proved with the seat (`seat_serving`, `fresh_cut`), and that a replica shows no head below its bound in `replica_publication`.",
+  "caller_sources": [
+    "rust/crates/database/src/serving.rs",
+    "rust/crates/database/src/read/bound.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::cut_step::TypedCut::of_replica": "rust/crates/database/src/serving/cut_step.rs",
+    "proof::cut_step::TypedCut::exact": "rust/crates/database/src/serving/cut_step.rs",
+    "proof::cut_step::page_end_at_birth": "rust/crates/database/src/serving/cut_step.rs",
+    "proof::cut_step::standing_incarnation": "rust/crates/database/src/serving/cut_step.rs",
+    "proof::cut_step::can_be_recorded": "rust/crates/database/src/serving/cut_step.rs",
+    "proof::cut_step::tip_answers": "rust/crates/database/src/serving/cut_step.rs",
+    "proof::laws::a_replica_read_keeps_its_bound": "verification/verus/serving_cut/laws.rs",
+    "proof::laws::a_page_has_changes_of_one_side": "verification/verus/serving_cut/laws.rs",
+    "proof::laws::an_undone_predecessor_authorizes_nothing": "verification/verus/serving_cut/laws.rs",
+    "proof::laws::an_acknowledged_erase_is_not_denied": "verification/verus/serving_cut/laws.rs",
+    "proof::laws::a_held_tip_signs_what_it_answers_for": "verification/verus/serving_cut/laws.rs"
+  },
+  "controls": {
+    "a_certified_read_answers_at_the_head": {
+      "defect": "A replica answers a read at a cut that the writer certified from its own newer head.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "Self::CertifiedApplied(basis.position(), until)",
+          "replace": "Self::AtLeast(basis.position(), until)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "function": "of_replica",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exact_read_does_not_wait": {
+      "defect": "A replica answers a read at a position without waiting until it applied the position.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "            ReplicaCut::Exact(position) => Self::ExactApplied(position, until),",
+          "replace": "            ReplicaCut::Exact(position) => Self::Exact(position),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "function": "of_replica",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exact_read_answers_at_the_head": {
+      "defect": "A read that names its position answers at the position of the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "            Self::Head | Self::AtLeast(..) => None,\n            Self::Exact(position) | Self::ExactApplied(position, _) | Self",
+          "replace": "            Self::Head | Self::AtLeast(..) | Self::ExactApplied(..) => None,\n            Self::Exact(position) | Self"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "function": "exact",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_crosses_the_birth_of_its_database": {
+      "defect": "A page that goes on inside the last inherited commit runs into the database's own log.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "if after < born || (after == born && within_commit)",
+          "replace": "if after < born || (after == born && within_commit && false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "function": "page_end_at_birth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_predecessor_before_a_restore_authorizes": {
+      "defect": "A write that was refused before a restore authorizes a reservation after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "    if covered && then == now {",
+          "replace": "    if covered {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "function": "standing_incarnation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_predecessor_past_the_head_authorizes": {
+      "defect": "A predecessor that the head does not cover authorizes a reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "    if covered && then == now {",
+          "replace": "    if then == now {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "function": "standing_incarnation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_erase_is_denied": {
+      "defect": "The status of an erase at the newest position says that no erase is recorded there.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "position != 0 && position <= head",
+          "replace": "position != 0 && position < head"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "function": "can_be_recorded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_tip_answers": {
+      "defect": "A signed tip below the version asked for is handed out as its seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "find": "        Some(through) => covers <= through,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/serving/cut_step.rs",
+          "function": "tip_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

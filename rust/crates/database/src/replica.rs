@@ -30,6 +30,7 @@
 //! Active Object can pass it into `Writer::open`. Dropping every handle ends the task.
 
 mod answer;
+mod follow_step;
 mod quorum_proof;
 mod publication;
 
@@ -61,6 +62,7 @@ use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio_util::task::AbortOnDropHandle;
 
 use self::answer::{Answer, answer};
+use self::follow_step::{Notice, ReadFailure, TurnEnd, next_pause, notice, turn_end};
 use self::publication::{Publication, publication};
 
 /// Default bounded capacity of one database's push-tail ring before a stalled subscriber observes `Lagged`.
@@ -201,30 +203,27 @@ impl PushBatchNotification {
         current_segment: Option<SegmentId>,
         applied: Lsn,
     ) -> PushVerdict {
-        if self.database_id != expected_db {
-            return PushVerdict::Rejected(PushRejection::DatabaseMismatch);
-        }
-        if self.cut.database_id() != expected_db.0 {
-            return PushVerdict::Rejected(PushRejection::CutDatabaseMismatch);
-        }
-        if self.lsn.0 == 0 {
-            return PushVerdict::Rejected(PushRejection::ZeroLsn);
-        }
-        if !self.proof.is_well_formed() {
-            return PushVerdict::Rejected(PushRejection::InvalidQuorumProof);
-        }
-        if let Some(segment) = current_segment
-            && segment != self.proof.segment_id()
-        {
-            return PushVerdict::SegmentChanged {
+        let rejection = if self.database_id != expected_db {
+            Some(PushRejection::DatabaseMismatch)
+        } else if self.cut.database_id() != expected_db.0 {
+            Some(PushRejection::CutDatabaseMismatch)
+        } else if self.lsn.0 == 0 {
+            Some(PushRejection::ZeroLsn)
+        } else if !self.proof.is_well_formed() {
+            Some(PushRejection::InvalidQuorumProof)
+        } else {
+            None
+        };
+        let same_segment = current_segment.map(|segment| segment == self.proof.segment_id());
+        match notice(rejection.is_none(), same_segment, self.lsn.0, applied.0) {
+            Notice::Ignored => PushVerdict::Rejected(rejection.unwrap_or(PushRejection::InvalidQuorumProof)),
+            Notice::Moved => PushVerdict::SegmentChanged {
                 segment_id: self.proof.segment_id(),
                 writer_epoch: self.proof.writer_epoch(),
-            };
+            },
+            Notice::Applied => PushVerdict::AlreadyApplied,
+            Notice::Fetch => PushVerdict::TargetFetch { lsn: self.lsn },
         }
-        if self.lsn <= applied {
-            return PushVerdict::AlreadyApplied;
-        }
-        PushVerdict::TargetFetch { lsn: self.lsn }
     }
 }
 
@@ -369,10 +368,10 @@ const CLAIM_RENEW_AFTER: Duration = Duration::from_secs(10);
 // Every turn publishes, and a turn waits on the log for at most `LOG_POLL`: one more turn renews in time.
 const _: () = assert!(CLAIM_RENEW_AFTER.as_secs() + 2 * LOG_POLL.as_secs() < SERVED_CLAIM_LEASE.as_secs());
 
-/// The pauses between two looks for the ledger entry of an erase that the replica folded. In normal operation the writer
-/// writes it right after the commit.
-const MASKS_AGAIN_FIRST: Duration = Duration::from_millis(50);
-const MASKS_AGAIN_MOST: Duration = Duration::from_secs(5);
+/// The pauses in milliseconds between two looks for the ledger entry of an erase that the replica folded. In normal operation
+/// the writer writes it right after the commit.
+const MASKS_AGAIN_FIRST: u64 = 50;
+const MASKS_AGAIN_MOST: u64 = 5_000;
 
 /// Immutable snapshot published by the replica to its watchers.
 #[derive(Clone)]
@@ -513,7 +512,8 @@ enum Turn {
 #[derive(Clone, Copy)]
 struct HeldBack {
     ask_at: Tick,
-    pause: Duration,
+    /// In milliseconds.
+    pause: u64,
 }
 
 /// Whether `follower` folded an erase of its own database that the masks of `services` lack.
@@ -564,11 +564,11 @@ impl Replica {
             return false;
         }
         let before = self.held_back.map(|held| held.pause);
-        let pause = before.map_or(MASKS_AGAIN_FIRST, |pause| pause.saturating_mul(2).min(MASKS_AGAIN_MOST));
+        let pause = next_pause(before, MASKS_AGAIN_FIRST, MASKS_AGAIN_MOST);
         if pause == MASKS_AGAIN_MOST && before != Some(MASKS_AGAIN_MOST) {
             tracing::warn!("The replica folded an erase whose ledger entry is still missing; it goes on answering at the cut before the erase");
         }
-        self.held_back = Some(HeldBack { ask_at: self.monotonic.now().saturating_add(pause), pause });
+        self.held_back = Some(HeldBack { ask_at: self.monotonic.now().saturating_add(Duration::from_millis(pause)), pause });
         true
     }
 
@@ -750,15 +750,19 @@ impl Replica {
         };
         // Only a following turn reaches here, so a fence ends this segment exactly once.
         *retry_at = None;
-        match result {
-            Ok(()) => {}
-            Err(error) if error.is(&Kind::Conflict(ConflictKind::Fenced)) => {
+        let failed = result.as_ref().err().map(|error| {
+            if error.is(&Kind::Conflict(ConflictKind::Fenced)) { ReadFailure::Fenced } else { ReadFailure::Other }
+        });
+        match turn_end(failed, self.follower.regressed().is_some()) {
+            TurnEnd::Follows | TurnEnd::Faulted => {}
+            TurnEnd::Ends => {
                 self.ended = true;
                 self.settle_served().await;
             }
-            Err(_) if self.follower.regressed().is_some() => {}
-            Err(error) => {
-                tracing::debug!(code = %error.code.name, "The replica could not read its log; it reads again shortly");
+            TurnEnd::ReadsAgain => {
+                if let Err(error) = &result {
+                    tracing::debug!(code = %error.code.name, "The replica could not read its log; it reads again shortly");
+                }
                 *retry_at = Some(self.monotonic.now().saturating_add(RETRY_AFTER));
             }
         }

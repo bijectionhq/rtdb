@@ -1,0 +1,23 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+pub mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+pub mod coord {
+    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::Version};
+}
+
+#[path = "../../../rust/crates/database/src/read/bound.rs"]
+mod bound;
+use bound::{ReplicaCut, ReplicaRead};
+
+mod laws;
+#[path = "../../../rust/crates/database/src/serving/cut_step.rs"]
+mod cut_step;
+
+fn main() {}
