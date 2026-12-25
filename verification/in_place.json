@@ -940,7 +940,12 @@
         "rtdb_value::identity::Identity::into_bytes": "rust/crates/value/src/identity.rs",
         "rtdb_value::extremum::by_zero": "rust/crates/value/src/extremum.rs",
         "rtdb_value::extremum::zeros_are_transitive": "rust/crates/value/src/extremum.rs",
-        "rtdb_value::built_in_schema::BuiltInSchema::oid": "rust/crates/value/src/built_in_schema.rs"
+        "rtdb_value::built_in_schema::BuiltInSchema::oid": "rust/crates/value/src/built_in_schema.rs",
+        "rtdb_value::float_as_decimal::by_sign": "rust/crates/value/src/float_as_decimal.rs",
+        "rtdb_value::float_as_decimal::parts": "rust/crates/value/src/float_as_decimal.rs",
+        "rtdb_value::float_as_decimal::halves_are_decimals": "rust/crates/value/src/float_as_decimal.rs",
+        "rtdb_value::float_as_decimal::float_sign": "rust/crates/value/src/float_as_decimal.rs",
+        "rtdb_value::float_as_decimal::signs_decide": "rust/crates/value/src/float_as_decimal.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1602,6 +1607,24 @@
           "file": "rust/crates/value/src/built_in_schema.rs",
           "find": "Self::Rtdb => 13_002,",
           "replace": "Self::Rtdb => 13_001,"
+        },
+        "a_float_of_the_other_sign_is_on_the_wrong_side": {
+          "function": "rtdb_value::float_as_decimal::by_sign",
+          "file": "rust/crates/value/src/float_as_decimal.rs",
+          "find": "(_, false) => Some(Order::Less),",
+          "replace": "(_, false) => Some(Order::Greater),"
+        },
+        "a_power_of_two_is_doubled": {
+          "function": "rtdb_value::float_as_decimal::parts",
+          "file": "rust/crates/value/src/float_as_decimal.rs",
+          "find": "    (significand, place)\n",
+          "replace": "    (significand, place + 1)\n"
+        },
+        "a_half_is_the_decimal_three_tenths": {
+          "function": "rtdb_value::float_as_decimal::halves_are_decimals",
+          "file": "rust/crates/value/src/float_as_decimal.rs",
+          "find": "if exponent == 0 { 1 } else { 5 * five_to(",
+          "replace": "if exponent == 0 { 1 } else { 3 * five_to("
         }
       }
     },

@@ -95,6 +95,8 @@ pub mod field;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod flat_truth;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod float_as_decimal;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod float_bits;
 pub mod float_order;
 pub mod float_text;

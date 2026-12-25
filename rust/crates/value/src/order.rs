@@ -37,14 +37,14 @@ use settled::settled;
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::convert::Infallible;
-use std::hash::{Hash, Hasher};
 
-use num_bigint::{BigInt, BigUint, Sign};
+use num_bigint::BigInt;
 use num_traits::Zero;
 use serde::{Deserialize, Serialize};
 
 use crate::calendar::{CivilDate, CivilDateTime};
 use crate::error::{Anomaly, Result};
+use crate::float_as_decimal;
 use crate::id::Iid;
 use crate::instant_text::Instant;
 use crate::key_order;
@@ -81,12 +81,6 @@ impl PartialOrd for TotalF64 {
 impl Ord for TotalF64 {
     fn cmp(&self, other: &Self) -> Ordering {
         crate::float_order::cmp_f64(self.0, other.0)
-    }
-}
-
-impl Hash for TotalF64 {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        crate::float_bits::numeric(self.0.to_bits()).hash(state);
     }
 }
 
@@ -410,49 +404,6 @@ fn first_difference<T, E>(
     Ok(left.len().cmp(&right.len()))
 }
 
-impl Hash for OrderKey<'_> {
-    fn hash<H: Hasher>(&self, state: &mut H) {
-        self.family_rank().hash(state);
-        match self {
-            Self::Null => {}
-            Self::Bool(b) => b.hash(state),
-            Self::Int(v) => hash_canonical_int(*v, state),
-            Self::Decimal { unscaled, scale } => hash_canonical_decimal(unscaled, *scale, state),
-            Self::Float(f) => hash_canonical_float(*f, state),
-            Self::Day(_) | Self::Local(_) | Self::Instant(_) => self.time_place().hash(state),
-            Self::TimeNanos(t) => t.hash(state),
-            Self::DurationNanos(d) => d.hash(state),
-            Self::IntervalYearMonth(m) => m.hash(state),
-            Self::IntervalDayNanos(n) => n.hash(state),
-            Self::IntervalDayTime { days, millis } => {
-                days.hash(state);
-                millis.hash(state);
-            }
-            Self::IntervalMonthDayNano { months, days, nanos } => {
-                months.hash(state);
-                days.hash(state);
-                nanos.hash(state);
-            }
-            Self::Text(s) => s.as_ref().hash(state),
-            Self::Binary(b) => b.as_ref().hash(state),
-            Self::Uuid(u) => u.hash(state),
-            Self::Keyword(k) => k.as_ref().hash(state),
-            Self::Uri(u) => uri_form(u).hash(state),
-            Self::Oid(o) => o.hash(state),
-            Self::RegClass(r) => r.hash(state),
-            Self::RegProc(r) => r.hash(state),
-            Self::TimestampTzRange { lower, upper } => {
-                lower.hash(state);
-                upper.hash(state);
-            }
-            Self::List(items) => items.hash(state),
-            Self::Set(items) => items.hash(state),
-            Self::Map(entries) => entries.hash(state),
-            Self::Struct(fields) => fields.hash(state),
-        }
-    }
-}
-
 /// Ordering direction for one key column (ascending/descending and null placement).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Direction {
@@ -561,7 +512,7 @@ impl From<Refused> for Anomaly {
 // Exact numeric and temporal comparison helpers
 // ---------------------------------------------------------------------------
 
-/// What a URI compares and hashes by: its normal form, or its text where that does not parse. The texts that do not parse
+/// What a URI compares by: its normal form, or its text where that does not parse. The texts that do not parse
 /// come after every URI.
 fn uri_form(text: &str) -> std::result::Result<crate::uri::UriForm<'_>, &str> {
     crate::uri::UriParts::parse(text).map(|parts| parts.form()).map_err(|_| text)
@@ -592,194 +543,30 @@ fn compare_bigint_decimals(a: &BigInt, scale_a: i64, b: &BigInt, scale_b: i64) -
         .into()
 }
 
-fn decimal_digit_len(n: &BigUint) -> usize {
-    if n.is_zero() {
-        return 1;
+/// A decimal beside a float: by the verified `float_as_decimal::by_sign`, and otherwise as two decimals.
+fn compare_decimal_float(unscaled: &DecimalCoeff<'_>, scale: i32, float: TotalF64) -> Ordering {
+    let bits = float.get().to_bits();
+    if let Some(order) = float_as_decimal::by_sign(unscaled.sign().into(), bits) {
+        return order.into();
     }
-    n.to_str_radix(10).len()
+    if scale == 0 && let Some(integer) = unscaled.as_i128() {
+        return scalar_order::int_float(integer, bits).into();
+    }
+    let (coefficient, places) = exact_decimal(bits);
+    compare_bigint_decimals(&unscaled.to_bigint(), i64::from(scale), &coefficient, places)
 }
 
-/// Decomposes a finite non-zero `f64` into `(negative, odd_mantissa, exp2)` such that
-/// `value = (-1)^negative * odd_mantissa * 2^exp2`.
-fn decompose_finite_nonzero_f64(value: f64) -> (bool, u64, i32) {
-    let bits = value.to_bits();
-    let neg = (bits >> 63) != 0;
-    let raw_exp = ((bits >> 52) & 0x7ff) as i32;
-    let frac = bits & ((1u64 << 52) - 1);
-    let (mut mantissa, mut exp2) = if raw_exp == 0 {
-        (frac, -1074)
+/// The decimal that a finite nonzero float is, as its coefficient and scale (`float_as_decimal::halves_are_decimals`).
+/// Trusted: `num-bigint` multiplies and shifts exactly.
+fn exact_decimal(bits: u64) -> (BigInt, i64) {
+    const ONES: u64 = 1_074;
+    let (significand, place) = float_as_decimal::parts(bits);
+    let (size, places) = if place >= ONES {
+        (BigInt::from(significand) << (place - ONES), 0)
     } else {
-        ((1u64 << 52) | frac, raw_exp - 1023 - 52)
+        (BigInt::from(significand) * BigInt::from(5u8).pow((ONES - place) as u32), (ONES - place) as i64)
     };
-    let tz = mantissa.trailing_zeros();
-    mantissa >>= tz;
-    exp2 += tz as i32;
-    (neg, mantissa, exp2)
-}
-
-/// Exact comparison of `Decimal { unscaled, scale }` against `TotalF64`.
-fn compare_decimal_float(unscaled: &DecimalCoeff<'_>, scale: i32, float_val: TotalF64) -> Ordering {
-    let f = float_val.get();
-    if f.is_nan() {
-        return Ordering::Less;
-    }
-    if f.is_infinite() {
-        return if f.is_sign_positive() {
-            Ordering::Less
-        } else {
-            Ordering::Greater
-        };
-    }
-
-    let dec_sign = unscaled.sign();
-    if f == 0.0 {
-        return dec_sign;
-    }
-    let f_neg = f.is_sign_negative();
-    match (dec_sign, f_neg) {
-        (Ordering::Equal, true) => return Ordering::Greater,
-        (Ordering::Equal, false) => return Ordering::Less,
-        (Ordering::Less, false) => return Ordering::Less,
-        (Ordering::Greater, true) => return Ordering::Greater,
-        _ => {}
-    }
-
-    // Both non-zero and same sign.
-    if scale == 0 {
-        if let Some(int_val) = unscaled.as_i128() {
-            return scalar_order::int_float(int_val, f.to_bits()).into();
-        }
-    }
-
-    let (_, mantissa, exp2) = decompose_finite_nonzero_f64(f);
-    let coeff = unscaled.to_bigint();
-    let mag_ord = compare_positive_decimal_dyadic(coeff.magnitude(), i64::from(scale), mantissa, exp2);
-    if f_neg { mag_ord.reverse() } else { mag_ord }
-}
-
-/// Exact comparison of `coeff * 10^(-scale)` vs `mantissa * 2^exp2` (both strictly positive).
-fn compare_positive_decimal_dyadic(coeff: &BigUint, scale: i64, mantissa: u64, exp2: i32) -> Ordering {
-    // Quick base-10 order-of-magnitude check to avoid constructing huge powers of 10.
-    // Finite f64 is in [2^-1074, 2^1024), so floor(log10(f)) is in [-324, 308].
-    let dec_digits = decimal_digit_len(coeff) as i128;
-    let dec_mag10 = dec_digits - 1 - i128::from(scale);
-    if dec_mag10 > 309 {
-        return Ordering::Greater;
-    }
-    if dec_mag10 < -325 {
-        return Ordering::Less;
-    }
-
-    // Now |scale| is bounded by dec_digits + 325, so exact integer cross-multiplication is fast.
-    // Compare: coeff * 10^(-scale)  vs  mantissa * 2^exp2.
-    let mut lhs = coeff.clone();
-    let mut rhs = BigUint::from(mantissa);
-
-    if scale > 0 {
-        rhs *= BigUint::from(10u8).pow(scale as u32);
-    } else if scale < 0 {
-        lhs *= BigUint::from(10u8).pow((-scale) as u32);
-    }
-
-    if exp2 > 0 {
-        rhs <<= exp2 as usize;
-    } else if exp2 < 0 {
-        lhs <<= (-exp2) as usize;
-    }
-
-    lhs.cmp(&rhs)
-}
-
-// ---------------------------------------------------------------------------
-// Canonical numeric hashing (guarantees a == b => hash(a) == hash(b))
-// ---------------------------------------------------------------------------
-
-const HASH_NUM_ZERO: u8 = 0;
-const HASH_NUM_FINITE: u8 = 1;
-const HASH_NUM_NEG_INF: u8 = 2;
-const HASH_NUM_POS_INF: u8 = 3;
-const HASH_NUM_NAN: u8 = 4;
-
-fn hash_canonical_finite<H: Hasher>(negative: bool, mut mag: BigUint, mut exp10: i64, state: &mut H) {
-    if mag.is_zero() {
-        HASH_NUM_ZERO.hash(state);
-        return;
-    }
-    // Strip trailing factors of 10 so every equal terminating decimal hashes identically.
-    let ten = BigUint::from(10u8);
-    loop {
-        let rem = &mag % &ten;
-        if !rem.is_zero() {
-            break;
-        }
-        mag /= &ten;
-        exp10 += 1;
-    }
-    HASH_NUM_FINITE.hash(state);
-    negative.hash(state);
-    exp10.hash(state);
-    mag.to_bytes_be().hash(state);
-}
-
-fn hash_canonical_int<H: Hasher>(value: i128, state: &mut H) {
-    if value == 0 {
-        HASH_NUM_ZERO.hash(state);
-        return;
-    }
-    let negative = value < 0;
-    let mut mag = value.unsigned_abs();
-    let mut exp10 = 0i64;
-    while mag % 10 == 0 {
-        mag /= 10;
-        exp10 += 1;
-    }
-    HASH_NUM_FINITE.hash(state);
-    negative.hash(state);
-    exp10.hash(state);
-    BigUint::from(mag).to_bytes_be().hash(state);
-}
-
-fn hash_canonical_decimal<H: Hasher>(unscaled: &DecimalCoeff<'_>, scale: i32, state: &mut H) {
-    let bigint = unscaled.to_bigint();
-    if bigint.is_zero() {
-        HASH_NUM_ZERO.hash(state);
-        return;
-    }
-    let negative = bigint.sign() == Sign::Minus;
-    hash_canonical_finite(negative, bigint.magnitude().clone(), -i64::from(scale), state);
-}
-
-fn hash_canonical_float<H: Hasher>(value: TotalF64, state: &mut H) {
-    let f = value.get();
-    if f.is_nan() {
-        HASH_NUM_NAN.hash(state);
-        return;
-    }
-    if f.is_infinite() {
-        if f.is_sign_positive() {
-            HASH_NUM_POS_INF.hash(state);
-        } else {
-            HASH_NUM_NEG_INF.hash(state);
-        }
-        return;
-    }
-    if f == 0.0 {
-        HASH_NUM_ZERO.hash(state);
-        return;
-    }
-    let (neg, mantissa, exp2) = decompose_finite_nonzero_f64(f);
-    if exp2 >= 0 {
-        let mag = BigUint::from(mantissa) << (exp2 as usize);
-        hash_canonical_finite(neg, mag, 0, state);
-    } else {
-        // mantissa is odd, so mantissa * 5^k is odd (never divisible by 10); already canonical!
-        let k = (-exp2) as u32;
-        let mag = BigUint::from(mantissa) * BigUint::from(5u8).pow(k);
-        HASH_NUM_FINITE.hash(state);
-        neg.hash(state);
-        (-i64::from(k)).hash(state);
-        mag.to_bytes_be().hash(state);
-    }
+    (if bits >> 63 == 0 { size } else { -size }, places)
 }
 
 // ---------------------------------------------------------------------------
@@ -1395,13 +1182,6 @@ mod arrow_support {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::hash_map::DefaultHasher;
-
-    fn hash_of<T: Hash>(value: &T) -> u64 {
-        let mut hasher = DefaultHasher::new();
-        value.hash(&mut hasher);
-        hasher.finish()
-    }
 
     fn dec(unscaled: i128, scale: i32) -> OwnedOrderKey {
         OrderKey::Decimal {
@@ -1457,20 +1237,16 @@ mod tests {
         let nan_b = OrderKey::Float(TotalF64::new(f64::from_bits(0x7ff8_0000_0000_0001)));
 
         assert_eq!(neg_half_dec, neg_half_f64);
-        assert_eq!(hash_of(&neg_half_dec), hash_of(&neg_half_f64));
 
         for z in [&neg_zero, &zero_int, &zero_dec, &pos_zero] {
             assert_eq!(z, &zero_int);
-            assert_eq!(hash_of(z), hash_of(&zero_int));
         }
 
         assert_eq!(exact_53, exact_53_f64);
-        assert_eq!(hash_of(&exact_53), hash_of(&exact_53_f64));
         assert!(exact_53_f64.place(&exact_53_plus_1).is_lt());
         assert!(tenth_dec.place(&tenth_f64).is_lt());
         assert!(max_i64.place(&max_u64).is_lt());
         assert_eq!(nan_a, nan_b);
-        assert_eq!(hash_of(&nan_a), hash_of(&nan_b));
 
         let ordered = [
             neg_inf,
@@ -1495,6 +1271,24 @@ mod tests {
     }
 
     #[test]
+    fn a_float_ties_with_its_exact_decimal_and_with_no_neighbour_of_it() {
+        let float = |value: f64| OrderKey::Float(TotalF64::new(value));
+        let decimal = |digits: &str, scale: i32| {
+            let coefficient: BigInt = digits.parse().unwrap();
+            OrderKey::Decimal { unscaled: DecimalCoeff::Bytes(coefficient.to_signed_bytes_be().into()), scale }
+        };
+        let tenth = float(0.1);
+        assert_eq!(decimal("1000000000000000055511151231257827021181583404541015625", 55), tenth);
+        assert!(decimal("1000000000000000055511151231257827021181583404541015624", 55).place(&tenth).is_lt());
+        assert!(decimal("1000000000000000055511151231257827021181583404541015626", 55).place(&tenth).is_gt());
+        assert_eq!(decimal("-25", 1), float(-2.5));
+        assert!(decimal("-26", 1).place(&float(-2.5)).is_lt() && float(-2.5).place(&decimal("-24", 1)).is_lt());
+        assert_eq!(dec(1, -22), float(1e22));
+        assert!(dec(1, -23).place(&float(1e23)).is_gt(), "1e23 rounds down in binary64");
+        assert!(dec(1, 400).place(&float(f64::from_bits(1))).is_lt() && dec(5, 324).place(&float(f64::from_bits(1))).is_gt());
+    }
+
+    #[test]
     fn extreme_scale_decimals_compare_without_huge_powers() {
         let tiny = dec(1, i32::MAX);
         let small = dec(1, 100_000);
@@ -1506,12 +1300,11 @@ mod tests {
     }
 
     #[test]
-    fn temporal_day_and_instant_share_a_consistent_order_and_hash() {
+    fn a_day_and_an_instant_share_one_order() {
         let day = OrderKey::Day(0);
         let epoch = OrderKey::Instant(Instant::new(0, 0).unwrap());
         let after = OrderKey::Instant(Instant::new(0, 1).unwrap());
         assert_eq!(day, epoch);
-        assert_eq!(hash_of(&day), hash_of(&epoch));
         assert!(day.place(&after).is_lt());
 
         let ny = ZoneId::parse("America/New_York").unwrap();
@@ -1574,7 +1367,6 @@ mod tests {
                 for right in &keys[index..] {
                     assert!(left.place(right).is_le() && right.place(left).is_ge(), "{left:?} {right:?}");
                     assert_eq!(left == right, left.time_place() == right.time_place(), "{left:?} {right:?}");
-                    if left == right { assert_eq!(hash_of(left), hash_of(right), "{left:?} {right:?}"); }
                     assert_eq!(left.sql_eq(right), Some(left == right), "{left:?} {right:?}");
                 }
             }
