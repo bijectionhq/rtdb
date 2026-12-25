@@ -9,8 +9,10 @@
 
 #![allow(unexpected_cfgs)]
 
+use std::collections::BTreeMap;
+
 #[cfg(verus_keep_ghost)]
-use vstd::prelude::*;
+use vstd::{laws_cmp::obeys_cmp, prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 
 /// What the keyring does with a name for an ordinal.
 #[derive(Clone, Copy)]
@@ -37,6 +39,18 @@ pub(super) enum SuccessorStep {
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+broadcast use axiom_key_obeys_cmp_spec_meaning;
+
+/// The question was put to the entry at `at`, and it said this.
+pub(super) open spec fn told<V, F: Fn(&V) -> bool>(names: Map<u32, V>, is_it: F, at: u32, said: bool) -> bool {
+    names.contains_key(at) && call_ensures(is_it, (&names[at],), said)
+}
+
+/// No entry is the one that is asked for, and each has a smaller ordinal than `at`.
+pub(super) open spec fn fresh_among<V, F: Fn(&V) -> bool>(names: Map<u32, V>, is_it: F, at: int) -> bool {
+    forall|held: u32| #[trigger] names.contains_key(held) ==> held < at && told(names, is_it, held, false)
+}
 
 pub(super) open spec fn number(at: Option<u32>) -> Option<nat> {
     match at { Some(at) => Some(at as nat), None => None }
@@ -76,6 +90,58 @@ pub(super) fn next_ordinal(named: Option<u32>, greatest: Option<u32>) -> Option<
         }
     };
     if ordinal > u16::MAX as u32 { None } else { Some(ordinal as u16) }
+}
+
+/// The ordinal of an object on a keyring: the one at which `names` holds it, and otherwise one after every ordinal with a name.
+/// `None` where that is past the last ordinal of a unit seal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires
+        obeys_cmp::<u32>(), btree_map_inv(names),
+        forall|held: &V| #[trigger] call_requires(is_it, (held,)),
+    ensures
+        out matches Some(at) ==> told(names@, is_it, at as u32, true) || fresh_among(names@, is_it, at as int),
+        out is None ==> exists|held: u32| #[trigger] names@.contains_key(held) && held >= u16::MAX,
+))]
+pub(super) fn ordinal_among<V, F: Fn(&V) -> bool>(names: &BTreeMap<u32, V>, is_it: F) -> Option<u16> {
+    let walk = names.iter();
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost all = walk.remaining(); }
+    let mut greatest: Option<u32> = None;
+    #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
+        invariant
+            iter.seq() == all,
+            forall|held: &V| #[trigger] call_requires(is_it, (held,)),
+            forall|k: int| 0 <= k < all.len() ==> names@.contains_key(*(#[trigger] all[k]).0) && names@[*all[k].0] == *all[k].1,
+            forall|held: u32| #[trigger] names@.contains_key(held) ==> all.contains((&held, &names@[held])),
+            greatest matches Some(greatest) ==> names@.contains_key(greatest),
+            forall|k: int| 0 <= k < iter.index@ ==> told(names@, is_it, *(#[trigger] all[k]).0, false)
+                && greatest is Some && *all[k].0 <= greatest->0,
+    ))]
+    for (ordinal, held) in walk {
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(all[iter.index@ as int] == (ordinal, held)); }
+        if is_it(held) {
+            return next_ordinal(Some(*ordinal), None);
+        }
+        let raises = match greatest {
+            Some(greatest) => greatest < *ordinal,
+            None => true,
+        };
+        if raises {
+            greatest = Some(*ordinal);
+        }
+    }
+    let out = next_ordinal(None, greatest);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if let Some(at) = out {
+            assert forall|held: u32| #[trigger] names@.contains_key(held) implies held < at && told(names@, is_it, held, false) by {
+                let k = choose|k: int| 0 <= k < all.len() && all[k] == (&held, &names@[held]);
+                assert(*all[k].0 == held);
+            }
+        }
+    }
+    out
 }
 
 /// `held` is the name of the ordinal, `None` for one without: whether it is this name.

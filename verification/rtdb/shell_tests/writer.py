@@ -3611,7 +3611,7 @@ class WriterShellTests(ShellCase):
             ("a suspended scan starts at or above the fence",
              "read_frontier::read_after(self.database.drop_limit()?.0, fence.at.0)", "self.database.drop_limit()?.0"),
             ("dropping segments checks both root coverage and the release limit",
-             "drop_step::droppable(next.0, coverage.through.0, through.0)", "drop_step::droppable(next.0, coverage.through.0, u64::MAX)"),
+             "drop_step::DropPass::begin(nexts, coverage.through.0, through.0)", "drop_step::DropPass::begin(nexts, coverage.through.0, u64::MAX)"),
             ("the first non erase remains sticky and prevents resume",
              "non_erase_at: next.non_erase,", "non_erase_at: non_erase_at,"),
             ("the first non erase remains sticky and prevents resume",

@@ -339,6 +339,11 @@ impl Keyring {
         self.names.get(&object).map(String::as_str)
     }
 
+    /// The ordinal at which the keyring names `name`, and otherwise the one after every ordinal that it names.
+    pub(super) fn ordinal_for(&self, name: &str) -> Option<u16> {
+        edit_step::ordinal_among(&self.names, |held| held == name)
+    }
+
     /// The ordinal and name of every object the keyring names, in ordinal order.
     pub fn objects(&self) -> impl Iterator<Item = (u32, &str)> {
         self.names

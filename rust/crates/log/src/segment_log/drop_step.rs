@@ -25,7 +25,74 @@ pub open spec fn last_before(base: u64) -> u64 {
     if base == 0 { 0 } else { (base - 1) as u64 }
 }
 
+impl DropPass {
+    /// Everything that went could go.
+    pub open spec fn sound(self) -> bool {
+        &&& self.gone <= self.nexts@.len()
+        &&& forall|at: int| 0 <= at < self.gone ==> may_go(last_before(#[trigger] self.nexts@[at]), self.covered, self.through)
+    }
+
+    /// The pass has no segment left that may go.
+    pub open spec fn over(self) -> bool {
+        self.gone == self.nexts@.len() || !may_go(last_before(self.nexts@[self.gone as int]), self.covered, self.through)
+    }
+}
+
 } // verus!
+
+/// One pass over the tail of a writer, the oldest segment first. Whoever runs it asks for the drop that [`Self::asks`] names and
+/// tells the pass by [`Self::went`] only that the drop was confirmed.
+pub struct DropPass {
+    /// Where the segment after each segment of the tail begins.
+    pub nexts: Vec<u64>,
+    /// The checkpoint covers every record through here.
+    pub covered: u64,
+    /// The writer needs no record through here.
+    pub through: u64,
+    /// How many of the oldest segments went.
+    pub gone: usize,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl DropPass {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.sound(), out.gone == 0, out.nexts == nexts, out.covered == covered, out.through == through,
+    ))]
+    pub fn begin(nexts: Vec<u64>, covered: u64, through: u64) -> Self {
+        Self { nexts, covered, through, gone: 0 }
+    }
+
+    /// The place in the tail of the next segment to drop, and its end. Every older one went.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.sound(),
+        ensures
+            out is None <==> self.over(),
+            out matches Some((at, end)) ==> at == self.gone && end == last_before(self.nexts@[at as int]) && may_go(end, self.covered, self.through),
+    ))]
+    pub fn asks(&self) -> Option<(usize, u64)> {
+        if self.gone >= self.nexts.len() {
+            return None;
+        }
+        match droppable(self.nexts[self.gone], self.covered, self.through) {
+            Some(end) => Some((self.gone, end)),
+            None => None,
+        }
+    }
+
+    /// The drop that the pass asked for is confirmed. A pass that asked for none stays as it is.
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        requires old(self).sound(),
+        ensures
+            final(self).sound(),
+            final(self).nexts == old(self).nexts, final(self).covered == old(self).covered, final(self).through == old(self).through,
+            final(self).gone == if old(self).over() { old(self).gone as int } else { old(self).gone + 1 },
+    ))]
+    pub fn went(&mut self) {
+        if self.asks().is_some() {
+            self.gone += 1;
+        }
+    }
+}
 
 /// The end of a segment whose successor begins at `next_base`, if every record through that end may go.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

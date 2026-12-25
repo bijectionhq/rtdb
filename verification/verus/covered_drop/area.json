@@ -1,5 +1,5 @@
 {
-  "summary": "How far one pass of `SegmentLog::drop_covered` may go. A pass drops the oldest segments of the writer's tail first and may stop after any of them: the log then begins right after the last dropped segment, and every record that the checkpoint does not cover or that the writer still needs is in what stays. Which boundary a recovery may begin at is `drop_scope`'s. The bases come from the seat's stand. That a segment ends where the next one begins, and that a drop whose answer is unknown is asked again before a newer one, are not proved here.",
+  "summary": "How far one pass of `SegmentLog::drop_covered` may go. The pass is a state (`DropPass`) that names one segment at a time and goes on only once its drop is confirmed. A pass drops the oldest segments of the writer's tail first and may stop after any of them: the log then begins right after the last dropped segment, and every record that the checkpoint does not cover or that the writer still needs is in what stays. Which boundary a recovery may begin at is `drop_scope`'s. The bases come from the seat's stand. That a segment ends where the next one begins, and that a drop whose answer is unknown is asked again before a newer one, are not proved here.",
   "caller_sources": [
     "rust/crates/log/src/segment_log.rs"
   ],
@@ -9,7 +9,10 @@
   "required_functions": {
     "proof::drop_step::droppable": "rust/crates/log/src/segment_log/drop_step.rs",
     "proof::laws::a_pass_may_stop_after_any_drop": "verification/verus/covered_drop/laws.rs",
-    "proof::laws::a_needed_record_keeps_its_segment": "verification/verus/covered_drop/laws.rs"
+    "proof::laws::a_needed_record_keeps_its_segment": "verification/verus/covered_drop/laws.rs",
+    "proof::drop_step::DropPass::begin": "rust/crates/log/src/segment_log/drop_step.rs",
+    "proof::drop_step::DropPass::asks": "rust/crates/log/src/segment_log/drop_step.rs",
+    "proof::drop_step::DropPass::went": "rust/crates/log/src/segment_log/drop_step.rs"
   },
   "controls": {
     "an_uncovered_segment_goes": {
@@ -63,13 +66,64 @@
         }
       ]
     },
-    "a_pass_goes_one_segment_further": {
-      "defect": "A pass counts one segment more than it dropped.",
+    "a_segment_is_passed_over": {
+      "defect": "The pass goes on to the next segment before the drop of this one is confirmed.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/drop_step.rs",
+          "find": "            Some(end) => Some((self.gone, end)),\n",
+          "replace": "            Some(end) => Some((self.gone + 1, end)),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/drop_step.rs",
+          "function": "DropPass::asks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_drop_counts_as_two": {
+      "defect": "One confirmed drop takes two segments out of the tail, the second without a question.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/drop_step.rs",
+          "find": "            self.gone += 1;\n",
+          "replace": "            self.gone += 1;\n            if self.gone < self.nexts.len() { self.gone += 1; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/drop_step.rs",
+          "function": "DropPass::went",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_pass_has_dropped": {
+      "defect": "A pass begins as if the oldest segment were gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/drop_step.rs",
+          "find": "through, gone: 0 }",
+          "replace": "through, gone: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/drop_step.rs",
+          "function": "DropPass::begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_asks_for_too_much": {
+      "defect": "The law says that the records which may go stay too.",
       "mutate": [
         {
           "file": "verification/verus/covered_drop/laws.rs",
-          "find": "        kept += 1;\n    }\n    kept\n",
-          "replace": "        kept += 1;\n    }\n    kept + 1\n"
+          "find": "forall|needed: u64, at: int| !#[trigger] may_go(needed, covered, through) && 0 <= at < out.gone ==>",
+          "replace": "forall|needed: u64, at: int| #[trigger] may_go(needed, covered, through) && 0 <= at < out.gone ==>"
         }
       ],
       "expect": [

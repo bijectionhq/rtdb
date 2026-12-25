@@ -1,46 +1,48 @@
 // What a run of edits leaves in a keyring (`rtdb_keys` `UnitKeyrings`).
-use crate::edit_step::{name_step, next_ordinal, successor_step};
-use vstd::prelude::*;
+use std::collections::BTreeMap;
+
+use crate::edit_step::{fresh_among, name_step, ordinal_among, successor_step, told};
+use vstd::{laws_cmp::group_laws_cmp, prelude::*, std_specs::btree::*};
 
 verus! {
 
-/// Over any run of new objects, each takes an ordinal greater than every one that has a name, so no two share one.
-pub fn each_new_object_takes_a_greater_ordinal(first: Option<u32>, objects: usize) -> (out: Vec<u16>)
+/// KEYRING-ORDINAL-1: two new objects never share an ordinal, whatever the keyring named before, and no named object loses its own.
+/// A reservation that is asked again after another one answers the ordinal that it got.
+fn two_objects_share_no_ordinal(names: &mut BTreeMap<u32, u64>, first: u64, second: u64) -> (out: Option<(u16, u16)>)
+    requires
+        btree_map_inv(old(names)), first != second,
+        forall|at: u32| #[trigger] old(names)@.contains_key(at) ==> old(names)@[at] != first && old(names)@[at] != second,
     ensures
-        forall |i: int| 0 <= i < out@.len() && first is Some ==> first->0 < #[trigger] out@[i],
-        forall |i: int, j: int| 0 <= i < j < out@.len() ==> #[trigger] out@[i] < #[trigger] out@[j],
+        out matches Some((one, other)) ==> one != other && final(names)@[one as u32] == first && final(names)@[other as u32] == second
+            && !old(names)@.contains_key(one as u32) && !old(names)@.contains_key(other as u32),
+        forall|at: u32| #[trigger] old(names)@.contains_key(at) ==> final(names)@.contains_key(at) && final(names)@[at] == old(names)@[at],
 {
-    let mut greatest = first;
-    let mut given: Vec<u16> = Vec::new();
-    let mut left = objects;
-    while left > 0
-        invariant
-            first is Some ==> greatest is Some && first->0 <= greatest->0,
-            forall |i: int| 0 <= i < given@.len() ==> greatest is Some && #[trigger] given@[i] <= greatest->0,
-            forall |i: int| 0 <= i < given@.len() && first is Some ==> first->0 < #[trigger] given@[i],
-            forall |i: int, j: int| 0 <= i < j < given@.len() ==> #[trigger] given@[i] < #[trigger] given@[j],
-        decreases left,
-    {
-        match next_ordinal(None, greatest) {
-            Some(ordinal) => {
-                given.push(ordinal);
-                greatest = Some(ordinal as u32);
-            }
-            None => { return given; }
+    broadcast use group_laws_cmp;
+    let is_first = |held: &u64| -> (said: bool) ensures said == (*held == first) { *held == first };
+    let one = match ordinal_among(&*names, is_first) { Some(one) => one, None => return None };
+    assert(!told(names@, is_first, one as u32, true));
+    names.insert(one as u32, first);
+    let is_second = |held: &u64| -> (said: bool) ensures said == (*held == second) { *held == second };
+    let other = match ordinal_among(&*names, is_second) { Some(other) => other, None => return None };
+    assert(!told(names@, is_second, other as u32, true));
+    assert(names@.contains_key(one as u32));
+    names.insert(other as u32, second);
+    let again = ordinal_among(&*names, is_first);
+    proof {
+        assert(names@.contains_key(one as u32));
+        if let Some(again) = again {
+            if fresh_among(names@, is_first, again as int) { assert(told(names@, is_first, one as u32, false)); }
+            assert(told(names@, is_first, again as u32, true));
+            assert(again == one);
         }
-        left = left - 1;
     }
-    given
+    Some((one, other))
 }
 
-/// A reservation that is asked again answers the ordinal that it got.
-pub fn a_repeated_reservation_keeps_its_ordinal(greatest: Option<u32>, later: Option<u32>) {
-    if let Some(ordinal) = next_ordinal(None, greatest) {
-        let again = next_ordinal(Some(ordinal as u32), later);
-        assert(again == Some(ordinal));
-        let named = name_step(Some(true));
-        assert(named is Keep);
-    }
+/// A name that is kept is written no second time.
+fn a_repeated_reservation_keeps_its_ordinal() {
+    let named = name_step(Some(true));
+    assert(named is Keep);
 }
 
 /// An edit that finds itself landed is never refused, and never written twice.

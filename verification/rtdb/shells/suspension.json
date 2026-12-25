@@ -341,7 +341,7 @@
         "rust/crates/log/src/segment_log.rs"
       ],
       "require": {
-        "dropping segments checks both root coverage and the release limit": "let\\s+Some\\(end\\)\\s+=\\s+drop_step::droppable\\(next\\.0,\\s+coverage\\.through\\.0,\\s+through\\.0\\)\\s+else\\s+\\{\\s+break\\s+\\};[\\s\\S]*?drop_segment\\(segment\\.clone\\(\\),\\s*Lsn\\(end\\)\\)\\.await",
+        "dropping segments checks both root coverage and the release limit": "let\\s+mut\\s+pass\\s+=\\s+drop_step::DropPass::begin\\(nexts,\\s+coverage\\.through\\.0,\\s+through\\.0\\);[\\s\\S]*?while\\s+let\\s+Some\\(\\(at,\\s+end\\)\\)\\s+=\\s+pass\\.asks\\(\\)\\s+\\{[\\s\\S]*?drop_segment\\(segment\\.clone\\(\\),\\s+Lsn\\(end\\)\\)\\.await",
         "the scope epoch is the seat's own only while it holds or owns the head": "pub\\s+async\\s+fn\\s+head_epoch\\(\\&self\\)\\s+\\->\\s+logkeeper_contract::ReadResult<\\(u64,\\s+bool\\)>\\s+\\{\\s+if\\s+!self\\.writer\\.accepts_epoch\\(self\\.epoch\\.0\\)\\s+\\{\\s+return\\s+Err\\(Refusal::Fenced\\);\\s+\\}\\s+if\\s+self\\.has_head_lease\\(\\)\\s+\\{\\s+return\\s+Ok\\(\\(self\\.epoch\\.0,\\s+true\\)\\)\\s+\\}\\s+let\\s+\\(recorded,\\s+owns_head\\)\\s+=\\s+self\\.writer\\.observe_head_at\\(\\&self\\.log,\\s+self\\.epoch\\.0\\)\\.await\\?;\\s+Ok\\(\\(authority::named_epoch\\(self\\.epoch\\.0,\\s*recorded\\.0,\\s*owns_head\\),\\s*owns_head\\)\\)"
       }
     },

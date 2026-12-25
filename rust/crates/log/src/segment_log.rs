@@ -242,6 +242,7 @@ pub use charge::retained_charge;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod cover;
 use cover::advance_cover;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod drop_step;
 mod entry;
 mod frame_step;
@@ -1145,15 +1146,15 @@ impl SegmentLog {
     {
         let seat = self.seated_on().map_err(DropCoveredError::Log)?;
         let stand = seat.stand();
-        let bases = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment)).map(|segment| segment.genesis.base);
+        let nexts = stand.tail.iter().skip(1).chain(std::iter::once(&stand.segment)).map(|segment| segment.genesis.base.0).collect();
         // Drops stay an oldest-first prefix of the tail: a failover's predecessor walk stops at the first dropped
         // segment, so a segment left behind an undropped older one would leave no writer's tail holding the older.
-        let mut dropped = Vec::new();
+        let mut pass = drop_step::DropPass::begin(nexts, coverage.through.0, through.0);
         let mut failure = None;
-        for (segment, next) in stand.tail.iter().zip(bases) {
-            let Some(end) = drop_step::droppable(next.0, coverage.through.0, through.0) else { break };
+        while let Some((at, end)) = pass.asks() {
+            let Some(segment) = stand.tail.get(at) else { break };
             match drop_segment(segment.clone(), Lsn(end)).await {
-                Ok(DropDisposition::Dropped) => dropped.push(segment.id),
+                Ok(DropDisposition::Dropped) => pass.went(),
                 Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => break,
                 Err(error) => {
                     failure = Some(error);
@@ -1161,6 +1162,7 @@ impl SegmentLog {
                 }
             }
         }
+        let dropped: Vec<_> = stand.tail.iter().take(pass.gone).map(|segment| segment.id).collect();
         seat.writer.forget(&dropped);
         failure.map_or(Ok(()), Err)
     }

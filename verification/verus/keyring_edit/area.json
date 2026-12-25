@@ -1,5 +1,5 @@
 {
-  "summary": "One edit of a keyring. A new object takes the ordinal after every one that has a name (next_ordinal), an ordinal keeps its one name (name_step), and a change of a leaf's successors is written only over the successors that it was built from, once (successor_step).",
+  "summary": "One edit of a keyring. A new object takes the ordinal after every one that has a name (next_ordinal), and the walk over the names that finds its place passes over none (ordinal_among), an ordinal keeps its one name (name_step), and a change of a leaf's successors is written only over the successors that it was built from, once (successor_step).",
   "caller_sources": [
     "rust/crates/keys/src/keyrings.rs",
     "rust/crates/keys/src/keyrings/keyring.rs"
@@ -11,29 +11,13 @@
     "proof::edit_step::next_ordinal": "rust/crates/keys/src/keyrings/edit_step.rs",
     "proof::edit_step::name_step": "rust/crates/keys/src/keyrings/edit_step.rs",
     "proof::edit_step::successor_step": "rust/crates/keys/src/keyrings/edit_step.rs",
-    "proof::laws::each_new_object_takes_a_greater_ordinal": "verification/verus/keyring_edit/laws.rs",
     "proof::laws::a_repeated_reservation_keeps_its_ordinal": "verification/verus/keyring_edit/laws.rs",
     "proof::laws::a_landed_edit_is_kept": "verification/verus/keyring_edit/laws.rs",
-    "proof::laws::a_moved_leaf_takes_nothing": "verification/verus/keyring_edit/laws.rs"
+    "proof::laws::a_moved_leaf_takes_nothing": "verification/verus/keyring_edit/laws.rs",
+    "proof::edit_step::ordinal_among": "rust/crates/keys/src/keyrings/edit_step.rs",
+    "proof::laws::two_objects_share_no_ordinal": "verification/verus/keyring_edit/laws.rs"
   },
   "controls": {
-    "a_new_object_goes_below_the_first": {
-      "defect": "A new key object is promised a smaller ordinal than the first.",
-      "mutate": [
-        {
-          "file": "verification/verus/keyring_edit/laws.rs",
-          "find": "first->0 < #[trigger] out@[i]",
-          "replace": "first->0 > #[trigger] out@[i]"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/keyring_edit/laws.rs",
-          "function": "each_new_object_takes_a_greater_ordinal",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_new_object_shares_an_ordinal": {
       "defect": "A new object takes the greatest ordinal that has a name.",
       "mutate": [
@@ -98,6 +82,74 @@
         {
           "file": "rust/crates/keys/src/keyrings/edit_step.rs",
           "function": "successor_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_object_sets_the_ordinal": {
+      "defect": "A new object takes the ordinal after the first one with a name, which another object has.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+          "find": "            Some(greatest) => greatest < *ordinal,\n",
+          "replace": "            Some(greatest) => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+          "function": "ordinal_among",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_named_object_gets_a_second_ordinal": {
+      "defect": "An object at one of the first ordinals counts as new, and gets a second ordinal.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+          "find": "        if is_it(held) {\n",
+          "replace": "        if is_it(held) && *ordinal > 7 {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+          "function": "ordinal_among",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "every_object_gets_the_first_ordinal": {
+      "defect": "The answer for a new object forgets what the walk saw.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+          "find": "    let out = next_ordinal(None, greatest);\n",
+          "replace": "    let out = next_ordinal(None, None);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/edit_step.rs",
+          "function": "ordinal_among",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_lets_two_objects_share": {
+      "defect": "The law says that the two objects have one ordinal.",
+      "mutate": [
+        {
+          "file": "verification/verus/keyring_edit/laws.rs",
+          "find": "==> one != other && final",
+          "replace": "==> one == other && final"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/keyring_edit/laws.rs",
+          "function": "two_objects_share_no_ordinal",
           "category": "postcondition not satisfied"
         }
       ]

@@ -5,36 +5,33 @@ use vstd::prelude::*;
 
 verus! {
 
-/// `bases` are where the segments of the log begin, the oldest first and the active one last. A pass may stop after any
-/// `stop` drops, for any reason. The log then begins with segment `kept`, right after the end of the last dropped segment.
-/// Every record that the checkpoint does not cover or that the writer still needs is in the segments that stay, and the
-/// active segment always stays.
-fn a_pass_may_stop_after_any_drop(bases: &[u64], covered: u64, through: u64, stop: usize) -> (kept: usize)
-    requires
-        bases@.len() > 0,
-        forall|i: int| 0 <= i < bases@.len() ==> #[trigger] bases@[i] > 0,
+/// `nexts` are where the segments after each segment of the tail begin, the oldest first and the active one last. A pass may stop
+/// after any `stop` confirmed drops, for any reason. The log then begins right after the end of the last dropped segment. Every
+/// record that the checkpoint does not cover or that the writer still needs is at or past that place.
+fn a_pass_may_stop_after_any_drop(nexts: Vec<u64>, covered: u64, through: u64, stop: usize) -> (out: DropPass)
     ensures
-        kept <= stop,
-        kept < bases@.len(),
-        kept > 0 ==> may_go(last_before(bases@[kept as int]), covered, through),
-        forall|needed: u64| kept > 0 && !#[trigger] may_go(needed, covered, through) ==> bases@[kept as int] <= needed,
+        out.gone <= stop, out.gone <= nexts@.len(),
+        forall|needed: u64, at: int| !#[trigger] may_go(needed, covered, through) && 0 <= at < out.gone ==> #[trigger] nexts@[at] <= needed,
 {
-    let mut kept: usize = 0;
-    while kept < stop && kept < bases.len() - 1
+    let mut pass = DropPass::begin(nexts, covered, through);
+    let mut confirmed: usize = 0;
+    while confirmed < stop
         invariant
-            bases@.len() > 0,
-            forall|i: int| 0 <= i < bases@.len() ==> #[trigger] bases@[i] > 0,
-            kept <= stop,
-            kept < bases@.len(),
-            kept > 0 ==> may_go(last_before(bases@[kept as int]), covered, through),
-        decreases bases@.len() - kept,
+            pass.sound(), pass.nexts == nexts, pass.covered == covered, pass.through == through,
+            confirmed <= stop, pass.gone <= confirmed,
+        decreases stop - confirmed,
     {
-        if droppable(bases[kept + 1], covered, through).is_none() {
-            break;
-        }
-        kept += 1;
+        if pass.asks().is_none() { break; }
+        pass.went();
+        confirmed += 1;
     }
-    kept
+    proof {
+        assert forall|needed: u64, at: int| !#[trigger] may_go(needed, covered, through) && 0 <= at < pass.gone
+            implies #[trigger] nexts@[at] <= needed by {
+            assert(may_go(last_before(pass.nexts@[at]), covered, through));
+        }
+    }
+    pass
 }
 
 /// A segment stays while it holds one record that is still needed.

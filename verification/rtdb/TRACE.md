@@ -992,7 +992,7 @@ The table says what is registered. A run record says what passed.
 | [`counter`](../verus/counter/area.json) | 6 | 6 | `rust/crates/value/src/counter.rs` |
 | [`cover_reach`](../verus/cover_reach/area.json) | 8 | 8 | `rust/crates/geometry/src/predicates/reach.rs` |
 | [`cover_step`](../verus/cover_step/area.json) | 9 | 11 | `rust/crates/writer/src/pipeline/erasure/cover_step.rs` |
-| [`covered_drop`](../verus/covered_drop/area.json) | 3 | 4 | `rust/crates/log/src/segment_log/drop_step.rs` |
+| [`covered_drop`](../verus/covered_drop/area.json) | 6 | 7 | `rust/crates/log/src/segment_log/drop_step.rs` |
 | [`covered_drops`](../verus/covered_drops/area.json) | 3 | 4 | `rust/crates/erasure/src/passes/erasure/drops.rs` |
 | [`cow_range`](../verus/cow_range/area.json) | 7 | 7 | `rust/crates/format/src/cow_page/page_range.rs` |
 | [`cow_split`](../verus/cow_split/area.json) | 12 | 8 | `rust/crates/cow-tree/src/split_step.rs` |
@@ -1309,7 +1309,7 @@ The table says what is registered. A run record says what passed.
 | [`keyed_message`](../verus/keyed_message/area.json) | 16 | 10 | `rust/crates/crypto/src/keyed_message.rs` |
 | [`keyed_row`](../verus/keyed_row/area.json) | 4 | 3 | `rust/crates/tx/src/transact/keyed_row.rs` |
 | [`keyring_commit`](../verus/keyring_commit/area.json) | 6 | 3 | `rust/crates/keys/src/keyrings/keyring/commit_step.rs` |
-| [`keyring_edit`](../verus/keyring_edit/area.json) | 7 | 5 | `rust/crates/keys/src/keyrings/edit_step.rs` |
+| [`keyring_edit`](../verus/keyring_edit/area.json) | 8 | 8 | `rust/crates/keys/src/keyrings/edit_step.rs` |
 | [`keyset_order`](../verus/keyset_order/area.json) | 8 | 4 | `rust/crates/typed/src/ordered_merge/keyset.rs` |
 | [`kind_summary`](../verus/kind_summary/area.json) | 7 | 4 | `rust/crates/format/src/kind_summary.rs` |
 | [`label_ceiling`](../verus/label_ceiling/area.json) | 4 | 2 | `rust/crates/typed/src/submit/label_ceiling.rs` |

@@ -620,9 +620,7 @@ impl UnitKeyrings {
         let mut reserved = None;
         self.keyrings
             .update_in_step(ring.lineage, &keyring_name(ring.keyring), |keyring| {
-                let named = keyring.objects().find(|(_, held)| *held == name).map(|(ordinal, _)| ordinal);
-                let greatest = keyring.objects().map(|(ordinal, _)| ordinal).max();
-                let ordinal = edit_step::next_ordinal(named, greatest)
+                let ordinal = keyring.ordinal_for(name)
                     .ok_or_else(|| keyhome::Error::Invalid("a keyring ordinal".into()))?;
                 match keyring.bind(ordinal, name)? {
                     Bind::Keep | Bind::Name => {

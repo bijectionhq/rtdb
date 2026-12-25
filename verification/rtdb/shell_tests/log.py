@@ -1687,7 +1687,7 @@ class LogShellTests(ShellCase):
         self.check_rejected_replacements(
             "seat-roll", "a covered drop advances only through full tail segments as an oldest-first prefix and forgets the successful drops",
             "Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => break,",
-            ("Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => dropped.push(segment.id),",),
+            ("Ok(DropDisposition::StillNeeded | DropDisposition::Pending) => pass.went(),",),
         )
 
     def test_a_terminal_seal_checks_its_predecessor_and_keeps_the_held_bound(self):
