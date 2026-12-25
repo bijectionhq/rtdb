@@ -224,8 +224,7 @@ impl Expr {
         }
     }
 
-    /// A fixed-scale decimal ROUND is the exact decimal rescaling operation.
-    /// The decimal that a ROUND of exact numbers gives. None where the catalogue names the type: for one decimal without a
+    /// The decimal that a ROUND of exact numbers gives, as long as the longest of its types (`rounded_shape`). None where the catalogue names the type: for one decimal without a
     /// scale, and where the source can hold a DOUBLE.
     fn decimal_round_target(args: &[Self], source: &LogicalType) -> Result<Option<rtdb_lang::CastTarget>> {
         let mut shapes = Vec::new();
@@ -255,16 +254,14 @@ impl Expr {
         let scale = i32::try_from(scale).map_err(|_| {
             Anomaly::from_code(OVERFLOW_ERROR, "ROUND scale exceeds signed 32 bits")
         })?;
-        let (precision, bit_width) = match shapes.as_slice() {
-            [(precision, _, bit_width)] => (*precision, *bit_width),
-            // Room for the digits of each type before the point, and for the places of the result.
-            _ => {
-                let digits = shapes.iter()
-                    .map(|(precision, from, _)| i64::from(*precision) + (i64::from(scale) - i64::from(*from)).max(0))
-                    .max().unwrap_or(0).min(76);
-                (digits as i32, if digits <= 38 { 128 } else { 256 })
-            }
-        };
+        let (mut precision, mut bit_width) = (0, 0);
+        for (digits, from, width) in shapes {
+            let shape = rtdb_lang::decimal_shape::rounded_shape(digits, from, width, scale).ok_or_else(|| {
+                Anomaly::from_code(rtdb_lang::errors::UNSUPPORTED_PRECISION,
+                    format!("ROUND of a DECIMAL({digits}, {from}) to {scale} places needs more than 76 digits"))
+            })?;
+            (precision, bit_width) = (precision.max(shape.precision), bit_width.max(shape.bit_width));
+        }
         Ok(Some(rtdb_lang::CastTarget::Decimal {
             precision, scale, bit_width, rounding: rtdb_lang::DecimalRounding::HalfUp,
         }))

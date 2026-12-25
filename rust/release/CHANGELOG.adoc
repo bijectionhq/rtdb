@@ -639,6 +639,9 @@ Compute again: a `DECIMAL` column that a statement filled from a value with more
 The described type changes for a client that reads it. Write `FLOOR(v)::DOUBLE` for the earlier type. `FLOOR` and `CEIL` of an integer still give a `DOUBLE`.
 * `ROUND` of a value that is sometimes a `DECIMAL` and sometimes an integer is exact, as `ROUND` of a `DECIMAL` is, and used to give a `DOUBLE`.
 As for a `DECIMAL`, the number of places must then be a literal.
+* `ROUND` of a `DECIMAL` or an integer to more places than its type has gives a type with as many digits more, and used to keep the precision and to refuse a value that needed them.
+`ROUND('9.99'::DECIMAL(3, 2), 4)` is the `DECIMAL(5, 4)` `9.9900`, and was refused. The described type changes for a client that reads it.
+A statement whose result needs more than 76 digits is refused when it is prepared, also where each of its rows is short.
 Compute again: a column that a statement filled from `FLOOR`, `CEIL` or such a `ROUND` over a `DECIMAL` of more than 15 digits.
 * A `DOUBLE`, a `DECIMAL` or a text outside the range of `REAL` is refused where it is cast to `REAL`.
 `CAST('1e39' AS REAL)` was infinity, and `CAST('1e-50' AS REAL)` was zero.

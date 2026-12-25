@@ -156,7 +156,7 @@
 -- SQL FORMAT_TYPE uses the PostgreSQL catalog type descriptor for each known OID, including array names and the descriptor’s type modifier.
 -- The bound decimal cast carries the dialect rule for rounding ties: SQL rounds a half away from zero, so -1.245 gives -1.25 at two places, and XTQL rounds a half to the even digit.
 -- The digits are counted after the rounding, so 9.5 does not fit one digit.
--- Decimal ROUND at a fixed scale preserves the decimal representation and rounds a half away from zero.
+-- ROUND of an exact number at a fixed scale rounds a half away from zero. Each place more than its type has is a digit more in the type of the result, up to 76 digits, and beyond that the statement is refused when it is bound. No value is refused when it runs.
 -- FLOOR, CEIL and ROUND of a DECIMAL give the exact whole number as a DECIMAL of its precision at scale 0, and no DECIMAL is refused. One whose scale is not above zero stays as it is.
 -- FLOOR and CEIL of an integer give a DOUBLE, as FLOOR and CEIL of a DOUBLE do.
 

@@ -1,5 +1,5 @@
 {
-  "summary": "The type of + - * / over decimals. A sum and a product have room for each fraction digit, a quotient for one digit more than the product and at least six, and a scale past the range has no type (arithmetic_shape). The precision is 32 or 64, and the width holds it. That a result with more digits than that is refused is a check on big integers in value_ops.rs and is read, not proved. The planner, the catalogue and a row read it through area operator_type. What % leaves of an integer and a decimal has the digits of the decimal before the point and all of its fraction (remainder_shape). That a rest is no longer than the decimal is read, not proved.",
+  "summary": "The type of + - * / over decimals. A sum and a product have room for each fraction digit, a quotient for one digit more than the product and at least six, and a scale past the range has no type (arithmetic_shape). The precision is 32 or 64, and the width holds it. That a result with more digits than that is refused is a check on big integers in value_ops.rs and is read, not proved. The planner, the catalogue and a row read it through area operator_type. What % leaves of an integer and a decimal has the digits of the decimal before the point and all of its fraction (remainder_shape). That a rest is no longer than the decimal is read, not proved. ROUND to more places has a digit more for each of them, up to 76, and no type beyond (rounded_shape); that each value of the source then fits is proved in area decimal_row.",
   "caller_sources": [
     "rust/crates/lang/src/operator_type.rs"
   ],
@@ -8,7 +8,8 @@
   ],
   "required_functions": {
     "proof::decimal_shape::arithmetic_shape": "rust/crates/lang/src/decimal_shape.rs",
-    "proof::decimal_shape::remainder_shape": "rust/crates/lang/src/decimal_shape.rs"
+    "proof::decimal_shape::remainder_shape": "rust/crates/lang/src/decimal_shape.rs",
+    "proof::decimal_shape::rounded_shape": "rust/crates/lang/src/decimal_shape.rs"
   },
   "controls": {
     "a_product_loses_fraction_digits": {
@@ -135,14 +136,65 @@
       "mutate": [
         {
           "file": "rust/crates/lang/src/decimal_shape.rs",
-          "find": "if digits > 76 {",
-          "replace": "if digits > 80 {"
+          "find": "if digits > 76 { return None; }\n    Some(",
+          "replace": "if digits > 80 { return None; }\n    Some("
         }
       ],
       "expect": [
         {
           "file": "rust/crates/lang/src/decimal_shape.rs",
           "function": "remainder_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_has_no_digit": {
+      "defect": "ROUND to more places keeps the precision, so a long value is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "find": "let digits = precision as i64 + more;",
+          "replace": "let digits = precision as i64;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "function": "rounded_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_precision_past_256_bits_is_capped": {
+      "defect": "ROUND to 80 digits is planned as 76, and a long value is refused when it runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "find": "    if digits > 76 { return None; }\n    let needed",
+          "replace": "    let digits = if digits > 76 { 76 } else { digits };\n    let needed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "function": "rounded_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "more_digits_in_the_old_width": {
+      "defect": "Forty digits are planned into 128 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "find": "if bit_width >= needed { bit_width } else { needed }",
+          "replace": "bit_width"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_shape.rs",
+          "function": "rounded_shape",
           "category": "postcondition not satisfied"
         }
       ]

@@ -41,6 +41,9 @@ pub open spec fn digits_of(op: DecimalOp, left: int, right: int) -> int {
     }
 }
 
+/// The places that a scale has more than another.
+pub open spec fn more_places(from: i32, scale: i32) -> int { if scale > from { scale - from } else { 0 } }
+
 } // verus!
 
 /// The type of the result, or none where its scale is no `i32`. Each operand is its precision and its scale.
@@ -82,4 +85,24 @@ pub fn remainder_shape(precision: i32, scale: i32, bit_width: u16) -> Option<Dec
     let digits = precision as i64 - scale as i64;
     if digits > 76 { return None; }
     Some(DecimalShape { precision: digits as i32, scale: 0, bit_width: if digits <= 38 { 128 } else { 256 } })
+}
+
+/// The type of ROUND at `scale` places over a decimal of these digits, or none where it needs more than 76 digits, the most
+/// that 256 bits hold.
+///
+/// Each place more than the decimal has is a digit more, so no value of the source is refused for its length. Fewer places
+/// keep the precision, because the rounded number is no longer than the decimal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> precision + more_places(from, scale) > 76,
+    out matches Some(shape) ==> shape.scale == scale && shape.precision == precision + more_places(from, scale),
+    out matches Some(shape) ==> shape.bit_width >= bit_width,
+    out matches Some(shape) ==> (scale <= from ==> shape.bit_width == bit_width),
+    out matches Some(shape) ==> (scale > from ==> shape.bit_width >= if shape.precision <= 38 { 128int } else { 256int }),
+))]
+pub fn rounded_shape(precision: i32, from: i32, bit_width: u16, scale: i32) -> Option<DecimalShape> {
+    let more = if scale > from { scale as i64 - from as i64 } else { 0 };
+    let digits = precision as i64 + more;
+    if digits > 76 { return None; }
+    let needed = if more == 0 { 0 } else if digits <= 38 { 128 } else { 256 };
+    Some(DecimalShape { precision: digits as i32, scale, bit_width: if bit_width >= needed { bit_width } else { needed } })
 }

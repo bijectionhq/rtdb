@@ -39,7 +39,10 @@
     "proof::decimal_bytes::limbs_of": "rust/crates/lang/src/decimal_bytes.rs",
     "proof::decimal_bytes::digit": "rust/crates/lang/src/decimal_bytes.rs",
     "proof::decimal_bytes::bytes_of": "rust/crates/lang/src/decimal_bytes.rs",
-    "proof::laws::the_scale_of_the_table_fits": "verification/verus/decimal_row/laws.rs"
+    "proof::laws::the_scale_of_the_table_fits": "verification/verus/decimal_row/laws.rs",
+    "proof::laws::the_digits_fit_the_width": "verification/verus/decimal_row/laws.rs",
+    "proof::laws::more_tens": "verification/verus/decimal_row/laws.rs",
+    "proof::laws::no_rounded_value_is_refused": "verification/verus/decimal_row/laws.rs"
   },
   "controls": {
     "a_lost_carry": {
@@ -702,6 +705,40 @@
           "file": "rust/crates/lang/src/decimal_row.rs",
           "function": "whole_of",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rounded_value_needs_a_digit_that_its_type_lacks": {
+      "defect": "ROUND to more places keeps the precision of its source, so a value of all its digits is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/decimal_row/laws.rs",
+          "find": "gives.precision == source.precision + more_places(source.scale, gives.scale),",
+          "replace": "gives.precision == source.precision,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decimal_row/laws.rs",
+          "function": "no_rounded_value_is_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "sixty_digits_in_128_bits": {
+      "defect": "A type of 60 digits is held to fit 128 bits.",
+      "mutate": [
+        {
+          "file": "verification/verus/decimal_row/laws.rs",
+          "find": "    requires bit_width == 128 && precision <= 38 ||",
+          "replace": "    requires bit_width == 128 && precision <= 60 ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/decimal_row/laws.rs",
+          "function": "the_digits_fit_the_width",
+          "category": "precondition not satisfied"
         }
       ]
     }

@@ -129,6 +129,9 @@ async fn decimal_casts_retain_signed32_scale_and_round_result_metadata() {
         ("SELECT CEIL('-1.25'::DECIMAL(3,2))", -1, 3, 0),
         ("SELECT CEILING('0.9'::DECIMAL(1,1))", 1, 1, 0),
         ("SELECT ROUND('-2.5'::DECIMAL(2,1))", -3, 2, 0),
+        ("SELECT ROUND('9.99'::DECIMAL(3,2), 4)", 99_900, 5, 4),
+        ("SELECT ROUND('9.99'::DECIMAL(3,2), 1)", 100, 3, 1),
+        ("SELECT ROUND(CAST(32767 AS SMALLINT), 2)", 3_276_700, 7, 2),
         ("SELECT FLOOR('90071992547409.93'::DECIMAL(20,2))", 90071992547409, 20, 0),
         ("SELECT CEIL('9007199254740993'::DECIMAL(20,0))", 9007199254740993, 20, 0),
         ("SELECT FLOOR('-1E-1000'::DECIMAL(32,1000))", -1, 32, 0),
@@ -140,6 +143,9 @@ async fn decimal_casts_retain_signed32_scale_and_round_result_metadata() {
     assert!(query("SELECT '0'::DECIMAL(32,2147483648)").await.is_err());
     let context = context();
     assert!(prepare("SELECT ROUND('1.25'::DECIMAL(32,2), ?)", &context.catalog, &PrepareOptions::default()).is_err());
+    assert_eq!(query("SELECT ROUND('1.25'::DECIMAL(32,2), 46)").await.unwrap().0, LogicalType::Scalar(ScalarType::Decimal { precision: 76, scale: 46, bit_width: 256 }));
+    let refused = prepare("SELECT ROUND('1.25'::DECIMAL(32,2), 47)", &context.catalog, &PrepareOptions::default()).err().unwrap();
+    assert_eq!(refused.code.name, "rtdb.lang/unsupported-precision");
 }
 
 #[tokio::test]
