@@ -12801,3 +12801,15 @@ verification/verus/tests_beneath/laws.rs	-	verus	keep	r-w4-query	TESTS-BENEATH-1
 verification/verus/tests_beneath/laws.rs	tests_beneath	verus	keep	r-w4-query	TESTS-BENEATH-1, TESTS-BENEATH-2: a list is the OR of its equalities, and a test of the stored cell leaves out no row whose shown cell passes (tests_beneath)	design	active
 verification/verus/tests_beneath/proof.rs	-	verus	keep	r-w4-query	TESTS-BENEATH-1, TESTS-BENEATH-2: a list is the OR of its equalities, and a test of the stored cell leaves out no row whose shown cell passes (tests_beneath)	design	active
 verification/verus/tests_beneath/proof.rs	tests_beneath	verus	keep	r-w4-query	TESTS-BENEATH-1, TESTS-BENEATH-2: a list is the OR of its equalities, and a test of the stored cell leaves out no row whose shown cell passes (tests_beneath)	design	active
+rust/crates/adapter-server/src/protocol/interests/interval_step.rs	witness_recheck	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/interval_tree.rs	witness_recheck	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/posting_step.rs	witness_recheck	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs	witness_recheck	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/recheck_step.rs	witness_recheck	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/witnesses.rs	witness_recheck	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
+verification/verus/witness_recheck/area.json	-	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
+verification/verus/witness_recheck/area.json	witness_recheck	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
+verification/verus/witness_recheck/laws.rs	-	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
+verification/verus/witness_recheck/laws.rs	witness_recheck	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
+verification/verus/witness_recheck/proof.rs	-	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
+verification/verus/witness_recheck/proof.rs	witness_recheck	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active

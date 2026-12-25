@@ -1675,6 +1675,7 @@ The table says what is registered. A run record says what passed.
 | [`window_target`](../verus/window_target/area.json) | 7 | 9 | `rust/crates/query-operators/src/window_target.rs` |
 | [`witness_floor`](../verus/witness_floor/area.json) | 19 | 24 | `rust/crates/log/src/signed_time/witness_step.rs` |
 | [`witness_line`](../verus/witness_line/area.json) | 7 | 6 | `rust/crates/tx/src/transact/adapter_resolve/witness_line.rs` |
+| [`witness_recheck`](../verus/witness_recheck/area.json) | 16 | 11 | `rust/crates/adapter-server/src/protocol/interests/recheck_step.rs` |
 | [`witness_record`](../verus/witness_record/area.json) | 26 | 25 | `rust/crates/keys/src/family_head/recovery/witness/key.rs`, `rust/crates/keys/src/family_head/recovery/witness/record_step.rs` |
 | [`witness_selection`](../verus/witness_selection/area.json) | 7 | 2 | `rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs` |
 | [`woken_reader`](../verus/woken_reader/area.json) | 3 | 3 | `rust/crates/typed/src/judge/woken.rs` |

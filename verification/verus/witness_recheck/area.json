@@ -1,0 +1,218 @@
+{
+  "summary": "Which witnesses a page judges although it did not touch them. A witness that no page has judged, and one whose premise or wake has passed, is found until it is judged or leaves.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/protocol/interests/witnesses.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::recheck_step::Earlier::compare": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+    "proof::recheck_step::timed": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+    "proof::recheck_step::passed": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+    "proof::recheck_step::earliest": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+    "proof::recheck_step::no_roll": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+    "proof::recheck_step::scheduled": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+    "proof::recheck_step::enter": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+    "proof::recheck_step::leave": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+    "proof::recheck_step::judged": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+    "proof::recheck_step::all_again": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+    "proof::recheck_step::to_judge": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+    "proof::recheck_step::earlier_is_lawful": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+    "proof::recheck_step::parts": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+    "proof::recheck_step::the_root_keeps_the_earliest": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+    "proof::laws::a_passed_time_is_found": "verification/verus/witness_recheck/laws.rs",
+    "proof::laws::what_no_page_judged_is_found": "verification/verus/witness_recheck/laws.rs"
+  },
+  "controls": {
+    "the_later_time_stands_first": {
+      "defect": "The tree keeps the latest time below each node.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "find": "if *a < *b { Ordering::Greater } else if *a == *b { Ordering::Equal } else { Ordering::Less }",
+          "replace": "if *a < *b { Ordering::Less } else if *a == *b { Ordering::Equal } else { Ordering::Greater }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "function": "compare",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_removal_drops_every_time": {
+      "defect": "A witness that loses its time takes the times of all others with it.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "find": "            let out = remove(&Earlier, tree, &entry);\n",
+          "replace": "            let out: Tree<i64> = None;\n            let _ = (tree, &entry);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "function": "timed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "later_ids_are_not_searched": {
+      "defect": "A passed time to the right of a node is not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "find": "    passed(&node.right, ordered, lower, found);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "function": "passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_feed_sleeps_until_the_root": {
+      "defect": "The next time is the one of the root, and an earlier one is slept over.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "find": "match &node.most { Some(at) => Some(**at), None => None }",
+          "replace": "match &node.entry.through { Some(at) => Some(**at), None => None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "function": "earliest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_roll_names_a_witness": {
+      "defect": "A new roll already names a witness.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "find": "Roll { live: BTreeSet::new(),",
+          "replace": "Roll { live: { let mut live = BTreeSet::new(); live.insert(7); live },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "function": "no_roll",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_wake_is_not_kept": {
+      "defect": "The wakes of all witnesses are dropped when one gets its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "find": "    r.wakes = timed(wakes, id, wake);\n",
+          "replace": "    let _ = (wakes, wake);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "function": "scheduled",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_new_witness_is_not_fresh": {
+      "defect": "A new witness counts as judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "find": "    r.fresh.insert(id);\n    new\n",
+          "replace": "    new\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "function": "enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gone_witness_stays_fresh": {
+      "defect": "A witness that left is still to be judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "find": "    r.fresh.remove(&id);\n    r.live.remove(&id)\n",
+          "replace": "    r.live.remove(&id)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "function": "leave",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gone_witness_gets_a_time": {
+      "defect": "A witness that left gets a recheck.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "find": "if r.live.contains(&id) { due } else { None }",
+          "replace": "due"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "function": "judged",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "all_again_judges_none": {
+      "defect": "A demand to judge all witnesses again changes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "find": "    r.fresh = r.live.clone();\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "function": "all_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_wake_is_found": {
+      "defect": "A witness whose wake has passed is not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "find": "    passed(&r.wakes, woken, None, &mut found.ids);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/recheck_step.rs",
+          "function": "to_judge",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

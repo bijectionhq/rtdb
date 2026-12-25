@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_database::read_progress::{FeedActivity, FeedTouch, FeedWatch, WatchChange};
 use logkeeper_contract::effects::WallTime;
@@ -9,9 +9,9 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use super::{InterestId, interval_step::{Told, Touch}, posting_step::Found, witness_step::{Depends, Watchers, disturbed, no_watchers, unwatch, watch as watch_table}};
+use super::{InterestId, interval_step::{Told, Touch}, posting_step::Found, recheck_step::{Due, Roll, all_again, earliest, enter, judged, leave, no_roll, to_judge}, witness_step::{Depends, Watchers, disturbed, no_watchers, unwatch, watch as watch_table}};
 
-mod premise;
+pub(super) mod premise;
 
 /// A redeemed witness with its conservative table and place postings.
 pub struct WatchedWitness {
@@ -84,19 +84,19 @@ impl WatchedWitness {
 /// The place that a touch of a table's definition names. Nothing reads it.
 const NO_PLACE: Iid = Iid([0; 16]);
 
-#[derive(Default)]
 pub(super) struct Witnesses {
-    live: BTreeSet<InterestId>,
-    fresh: BTreeSet<InterestId>,
+    roll: Roll,
     tables: BTreeMap<TableRef, Watchers<Iid>>,
-    rechecks: Rechecks,
+}
+
+impl Default for Witnesses {
+    fn default() -> Self { Self { roll: no_roll(), tables: BTreeMap::new() } }
 }
 
 impl Witnesses {
     pub(super) fn insert(&mut self, id: InterestId, witness: &WatchedWitness, watch: &mut FeedWatch) {
-        assert!(self.live.insert(id), "a new witness has a fresh registration");
+        assert!(enter(&mut self.roll, id), "a new witness has a fresh registration");
         witness.amend_watch(watch, WatchChange::Register);
-        self.fresh.insert(id);
         for (table, places) in &witness.dependencies {
             watch_table(self.tables.entry(table.clone()).or_insert_with(no_watchers), &places.depends(), id);
         }
@@ -104,10 +104,8 @@ impl Witnesses {
 
     /// Whether the witness was here to remove.
     pub(super) fn remove(&mut self, id: InterestId, witness: &WatchedWitness, watch: &mut FeedWatch) -> bool {
-        if !self.live.remove(&id) { return false; }
+        if !leave(&mut self.roll, id) { return false; }
         witness.amend_watch(watch, WatchChange::Withdraw);
-        self.fresh.remove(&id);
-        self.rechecks.remove(id);
         for (table, places) in &witness.dependencies {
             // A posting that is already absent is what the removal asks for.
             let Some(watchers) = self.tables.get_mut(table) else { continue };
@@ -117,19 +115,17 @@ impl Witnesses {
         true
     }
 
-    pub(super) fn require_judgment(&mut self) { self.fresh.extend(&self.live); }
+    pub(super) fn require_judgment(&mut self) { all_again(&mut self.roll); }
 
-    pub(super) fn is_empty(&self) -> bool { self.live.is_empty() }
+    pub(super) fn is_empty(&self) -> bool { self.roll.live.is_empty() }
 
     /// The witnesses a page must judge: fresh ones, those its activity touched, every one whose premise the keeper
     /// lower bound `judged` or the ordered cut has passed, and every one whose wake the node clock `woken` has passed. The node clock only
     /// selects for rescheduling: the judgment uses the later of ordered time and the keeper bound.
     pub(super) fn candidates(&self, activity: &FeedActivity, ordered: Timestamp, judged: Option<Timestamp>, woken: WallTime) -> BTreeSet<InterestId> {
-        if activity.is_uncertain() { return self.live.clone(); }
-        let mut ids = self.fresh.clone();
-        self.rechecks.due(ordered, judged, woken, &mut ids);
-        let mut told = BTreeMap::<&TableRef, Told>::new();
         let mut found = Found { ids: Vec::new(), sets: Vec::new() };
+        to_judge(&self.roll, activity.is_uncertain(), ordered.0, judged.map(|lower| lower.0), woken.as_micros(), &mut found);
+        let mut told = BTreeMap::<&TableRef, Told>::new();
         for touch in activity.touches() {
             let (touch, table, place) = match touch {
                 FeedTouch::Table(table) => (Touch::Definition, table, &NO_PLACE),
@@ -139,29 +135,25 @@ impl Witnesses {
             let Some(watchers) = self.tables.get(table) else { continue };
             disturbed(watchers, touch, place, told.entry(table).or_default(), &mut found);
         }
+        let mut ids: BTreeSet<_> = found.ids.into_iter().collect();
         for set in found.sets { ids.extend(set); }
         ids
     }
 
     pub(super) fn observed(&mut self, id: InterestId, recheck: Option<Recheck>) {
-        self.fresh.remove(&id);
-        if self.rechecks.of.get(&id).copied() == recheck { return; }
-        self.rechecks.remove(id);
-        if self.live.contains(&id) && let Some(recheck) = recheck {
-            self.rechecks.insert(id, recheck);
-        }
+        judged(&mut self.roll, id, recheck.map(|at| Due { premise: at.premise.0, wake: at.wake.as_micros() }));
     }
 
     pub(super) fn recheck(&self, id: InterestId) -> Option<Recheck> {
-        self.rechecks.of.get(&id).copied()
+        self.roll.of.get(&id).map(|due| Recheck { premise: Timestamp(due.premise), wake: WallTime::from_micros(due.wake) })
     }
 
     pub(super) fn next_premise(&self) -> Option<Timestamp> {
-        self.rechecks.by_premise.first().map(|&(at, _)| at)
+        earliest(&self.roll.premises).map(Timestamp)
     }
 
     /// The node-clock instant at which the feed next asks the keepers whether a premise has passed.
-    pub(super) fn next_wake(&self) -> Option<WallTime> { self.rechecks.next_wake() }
+    pub(super) fn next_wake(&self) -> Option<WallTime> { earliest(&self.roll.wakes).map(WallTime::from_micros) }
 }
 
 /// The ordered cut or a fresh keeper floor can reach the Store premise.
@@ -170,42 +162,6 @@ impl Witnesses {
 pub struct Recheck {
     pub premise: Timestamp,
     pub wake: WallTime,
-}
-
-/// Every stable witness's recheck, ordered both by premise and by wake. Replacing or removing an interest leaves no
-/// stale entry in either order.
-#[derive(Default)]
-struct Rechecks {
-    by_premise: BTreeSet<(Timestamp, InterestId)>,
-    by_wake: BTreeSet<(WallTime, InterestId)>,
-    of: HashMap<InterestId, Recheck>,
-}
-
-impl Rechecks {
-    fn insert(&mut self, id: InterestId, recheck: Recheck) {
-        self.by_premise.insert((recheck.premise, id));
-        self.by_wake.insert((recheck.wake, id));
-        self.of.insert(id, recheck);
-    }
-
-    fn remove(&mut self, id: InterestId) {
-        let Some(recheck) = self.of.remove(&id) else { return; };
-        self.by_premise.remove(&(recheck.premise, id));
-        self.by_wake.remove(&(recheck.wake, id));
-    }
-
-    fn next_wake(&self) -> Option<WallTime> { self.by_wake.first().map(|&(at, _)| at) }
-
-    /// The premises ordered time or a keeper lower bound has passed, which must be judged, and the wakes the node clock has passed,
-    /// which must be rescheduled.
-    fn due(&self, ordered: Timestamp, judged: Option<Timestamp>, woken: WallTime, ids: &mut BTreeSet<InterestId>) {
-        // `deadline_selected` is monotone in the premise, so the selected premises are a prefix of the premise order.
-        let lower = judged.map(|lower| lower.0);
-        ids.extend(self.by_premise.iter().take_while(|&&(premise, _)| {
-            premise::deadline_selected(ordered.0, lower, premise.0)
-        }).map(|&(_, id)| id));
-        ids.extend(self.by_wake.iter().take_while(|&&(wake, _)| wake <= woken).map(|&(_, id)| id));
-    }
 }
 
 #[cfg(test)]

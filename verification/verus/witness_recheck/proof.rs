@@ -1,0 +1,15 @@
+#![feature(proc_macro_hygiene)]
+
+mod laws;
+#[path = "../../../rust/crates/adapter-server/src/protocol/interests/interval_step.rs"]
+mod interval_step;
+#[path = "../../../rust/crates/adapter-server/src/protocol/interests/interval_tree.rs"]
+mod interval_tree;
+#[path = "../../../rust/crates/adapter-server/src/protocol/interests/posting_step.rs"]
+mod posting_step;
+#[path = "../../../rust/crates/adapter-server/src/protocol/interests/witnesses/premise.rs"]
+mod premise;
+#[path = "../../../rust/crates/adapter-server/src/protocol/interests/recheck_step.rs"]
+mod recheck_step;
+
+fn main() {}

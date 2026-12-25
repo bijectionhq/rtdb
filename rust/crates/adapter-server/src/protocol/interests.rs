@@ -11,13 +11,14 @@ mod interval_step;
 mod interval_tree;
 mod place;
 mod posting_step;
+mod recheck_step;
 mod witness_step;
 mod witnesses;
 
 use rtdb_database::read_progress::{FeedWatch, WatchChange};
 use place::{Shape, TablePostings, destinations, pinned};
 use posting_step::{Found, concerned, delist, enlist, no_table};
-use witnesses::Witnesses;
+use witnesses::{Witnesses, premise};
 pub use witnesses::{Recheck, WatchedWitness};
 
 use rtdb_typed::summary_witness::SummaryWitness;

@@ -208,7 +208,7 @@ proof fn across<T, O: Ranked<T>>(by: O, low: Tree<T>, first: Entry<T>, second: E
     assert forall|e: Entry<T>| #[trigger] has(high, e) implies precedes(by, first, e) by { chained(by, first, second, e); }
 }
 
-proof fn opened<T>(tree: Tree<T>)
+pub(super) proof fn opened<T>(tree: Tree<T>)
     ensures
         tree is None ==> forall|e: Entry<T>| !#[trigger] has(tree, e),
         tree is Some ==> forall|e: Entry<T>| #[trigger] has(tree, e)
@@ -238,7 +238,7 @@ proof fn the_further_end_covers_both<T, O: Ranked<T>>(by: O, end: End<T>, part: 
 }
 
 /// No interval of a tree ends past what its root keeps.
-proof fn nothing_ends_later<T, O: Ranked<T>>(by: O, tree: Tree<T>, e: Entry<T>)
+pub(super) proof fn nothing_ends_later<T, O: Ranked<T>>(by: O, tree: Tree<T>, e: Entry<T>)
     requires lawful::<T, O>(by), sound(by, tree), has(tree, e),
     ensures tree is Some, within(by, e.through, tree->0.most),
     decreases tree,
@@ -278,7 +278,7 @@ proof fn a_key_is_held_by_none_behind<T, O: Ranked<T>>(by: O, e: Entry<T>, behin
     three(by, key, *e.after->0, *behind.after->0);
 }
 
-proof fn pushed(s: Seq<u64>, x: u64)
+pub(super) proof fn pushed(s: Seq<u64>, x: u64)
     ensures forall|y: u64| #[trigger] s.push(x).contains(y) == (s.contains(y) || y == x),
 {
     assert(s.push(x)[s.len() as int] == x);
