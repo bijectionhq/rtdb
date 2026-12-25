@@ -57,13 +57,15 @@ pub struct BoxRegion {
 }
 
 impl BoxRegion {
+    /// Whether a position lies in the closed box: every longitude at a pole names
+    /// the pole, and -180 and 180 name one meridian.
+    pub(crate) fn has(self, [longitude, latitude]: Pos) -> bool {
+        places::box_has([self.west, self.south, self.east, self.north], longitude, latitude)
+    }
+
     /// Longitude spans split at the antimeridian for shared index covers.
     pub fn parts(self) -> Vec<(f64, f64)> {
-        if self.west > self.east {
-            vec![(self.west, 180.0), (-180.0, self.east)]
-        } else {
-            vec![(self.west, self.east)]
-        }
+        places::way_in_parts(self.west, self.east)
     }
 
     /// The box as arcs. Parallels are not great elliptic arcs, so each side
@@ -167,7 +169,7 @@ pub fn classify_box(
             "Accuracy must be finite non-negative metres",
         ));
     }
-    let inside = places::box_has([area.west, area.south, area.east, area.north], point[0], point[1]);
+    let inside = area.has(point);
     if accuracy == 0.0 {
         return Ok(places::settled(false, !inside));
     }

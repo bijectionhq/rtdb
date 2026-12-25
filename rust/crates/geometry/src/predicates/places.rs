@@ -37,6 +37,13 @@ pub open spec fn spans(west: f64, east: f64, x: f64) -> bool {
     if west.ieee_le(east) { west.ieee_le(x) && x.ieee_le(east) } else { west.ieee_le(x) || x.ieee_le(east) }
 }
 
+/// The longitude is written in the turn from -180 to 180.
+pub open spec fn in_the_turn(x: f64) -> bool { x.ieee_le(HALF_TURN) && forall|o: f64| #[trigger] western_end(o) ==> o.ieee_le(x) }
+
+pub open spec fn in_a_part(parts: Seq<(f64, f64)>, x: f64) -> bool {
+    exists|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0.ieee_le(x) && x.ieee_le(parts[i].1)
+}
+
 /// The place is in the box, by the longitude with which it is written.
 pub open spec fn as_written(area: Bounds, x: f64, y: f64) -> bool {
     area@[1].ieee_le(y) && y.ieee_le(area@[3]) && spans(area@[0], area@[2], x)
@@ -48,6 +55,35 @@ pub open spec fn as_written(area: Bounds, x: f64, y: f64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == spans(west, east, x)))]
 fn spanned(west: f64, east: f64, x: f64) -> bool {
     if at_most(west, east) { at_most(west, x) && at_most(x, east) } else { at_most(west, x) || at_most(x, east) }
+}
+
+/// The way from `west` eastward to `east` in parts that don't pass 180.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures forall|x: f64| in_the_turn(x) ==> spans(west, east, x) == #[trigger] in_a_part(out@, x),
+))]
+pub(crate) fn way_in_parts(west: f64, east: f64) -> Vec<(f64, f64)> {
+    let mut parts = Vec::new();
+    if at_most(west, east) {
+        parts.push((west, east));
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(parts@[0] == (west, east));
+            assert forall|x: f64| in_the_turn(x) implies spans(west, east, x) == #[trigger] in_a_part(parts@, x) by {}
+        }
+        return parts;
+    }
+    let first = lowered(0.0, HALF_TURN);
+    parts.push((west, HALF_TURN));
+    parts.push((first, east));
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(western_end(first));
+        assert(parts@[0] == (west, HALF_TURN) && parts@[1] == (first, east));
+        assert forall|x: f64| in_the_turn(x) implies spans(west, east, x) == #[trigger] in_a_part(parts@, x) by {
+            assert(first.ieee_le(x));
+        }
+    }
+    parts
 }
 
 /// Whether a box of longitudes and latitudes has a place, its sides included. A pole has every longitude, and 180 and -180

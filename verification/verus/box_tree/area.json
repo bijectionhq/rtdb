@@ -65,6 +65,7 @@
     "proof::nodes::Nodes::split": "rust/crates/geometry/src/spatial_tree/nodes.rs",
     "proof::nodes::Nodes::a_taken_pair_is_settled": "rust/crates/geometry/src/spatial_tree/nodes.rs",
     "proof::places::spanned": "rust/crates/geometry/src/predicates/places.rs",
+    "proof::places::way_in_parts": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::box_has": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::reaches": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::settled": "rust/crates/geometry/src/predicates/places.rs",
@@ -662,6 +663,23 @@
           "file": "rust/crates/geometry/src/predicates/places.rs",
           "function": "spanned",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_way_ends_at_the_date_line": {
+      "defect": "A box over the date line loses what lies east of it.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "    parts.push((first, east));\n",
+          "replace": "    parts.push((first, first));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "function": "way_in_parts",
+          "category": "assertion failed"
         }
       ]
     },

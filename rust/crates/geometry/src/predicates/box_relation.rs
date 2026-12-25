@@ -46,7 +46,7 @@ pub fn box_intersects(
     each_piece(geometry, &mut |piece| {
         work.charge(4)?;
         match piece {
-            Piece::Point(p) => met |= lune.holds(p),
+            Piece::Point(p) => met |= area.has(p),
             Piece::Edge(p, q) => {
                 for run in edge(p, q, work)? {
                     met |= run.meets(&lune, work)?;
@@ -82,7 +82,7 @@ pub fn box_covers(
     each_piece(geometry, &mut |piece| {
         work.charge(4)?;
         match piece {
-            Piece::Point(p) => outside |= !lune.holds(p),
+            Piece::Point(p) => outside |= !area.has(p),
             Piece::Edge(p, q) => {
                 for run in edge(p, q, work)? {
                     outside |= !run.within(&lune, work)?;
@@ -138,20 +138,6 @@ impl Lune {
 
     fn is_globe(&self) -> bool {
         self.every_longitude() && self.south == -90.0 && self.north == 90.0
-    }
-
-    /// Whether a longitude lies between the box's meridians, in any turn.
-    fn spans(&self, longitude: f64) -> bool {
-        self.every_longitude()
-            || (-2..=2).any(|turn| {
-                let longitude = longitude + 360.0 * f64::from(turn);
-                self.west <= longitude && longitude <= self.east
-            })
-    }
-
-    fn holds(&self, [longitude, latitude]: Pos) -> bool {
-        (self.south..=self.north).contains(&latitude)
-            && (latitude.abs() == 90.0 || self.spans(longitude))
     }
 
     /// The parts of `[from, to]`, an unwrapped longitude interval, between the
