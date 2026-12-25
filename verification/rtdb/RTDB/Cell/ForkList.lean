@@ -10,7 +10,7 @@ Two orders decide it. A fork writes its edge in the parent's lineage register an
 ended. The list reads whether the parent is suspended or ended and then reads the register. So one of them sees the other.
 
 Production correspondence:
-- `Fork.edge`: `Seats::arm_fork_edge`. `Fork.judged`: the last `forkable_parent` of `Seats::prepare_fork`, the read of the
+- `Fork.edge`: `Seats::arm_fork_edge`. `Fork.judged`: the `forkable_parent` of `Act::Judge` (Verus `bear_run`), the read of the
   parent's head in `Seats::fork_root` for a fork in one step, and the one in `Seats::loss_successor_root`. Each of them is a
   linearizable register read and refuses a parent that ended, except at a sealed cut that is still retained.
 - `Listing.judged`: the parent's head as `LifecycleActs::read` observes it for `LifecycleRead::Forks`. `Listing.registered`:

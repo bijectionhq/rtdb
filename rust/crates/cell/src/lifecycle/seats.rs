@@ -50,6 +50,7 @@ use rtdb_format::census::CensusRegister;
 
 mod adopt_run;
 mod asked_dues;
+mod bear_run;
 mod birth;
 mod fence_recovery;
 mod fork_admission;

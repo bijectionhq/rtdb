@@ -1,8 +1,31 @@
 //! Seals the initial cold head and records its birth.
 
+use std::convert::Infallible;
+
+use rtdb_effects::plan::drive;
 use rtdb_history::succession::Succession;
 
 use super::*;
+
+/// One attempt of [`Seats::birth`].
+#[derive(Clone, Copy)]
+struct Bearing<'a> {
+    db: Db,
+    plan: &'a crate::lifecycle::acts::BirthPlan,
+    terms: rtdb_history::lineage::BirthTerms,
+    admission: crate::lifecycle::acts::BirthAdmission,
+    succession: Option<Succession>,
+}
+
+/// What a caller hears of an attempt that bore nothing.
+pub(super) fn bore_nothing(db: Db, why: bear_run::Unborn<Anomaly>) -> Anomaly {
+    match why {
+        bear_run::Unborn::Failed(error) => error,
+        bear_run::Unborn::Odd => Anomaly::from_code(
+            rtdb_cell_records::errors::ACT_ANSWER, format!("{db}: an act of the birth was answered as another one"),
+        ),
+    }
+}
 
 impl Seats {
     pub(super) async fn birth_origin(&self, db: Db) -> Result<Option<rtdb_log::scoped_head::BirthOrigin>> {
@@ -59,36 +82,83 @@ impl Seats {
         } else if self.databases.opener().disposal_admitted(db.0).await? {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::PLANNED_ENDED, format!("{db} is disposed")));
         }
-        let edge = match plan {
-            BirthPlan::Created { .. } => None,
-            BirthPlan::Forked { parent, .. } => Some(self.arm_fork_edge(parent.db(), db, false).await?),
-            BirthPlan::LossSuccessor { lost, .. } => Some(self.arm_fork_edge(lost.db(), db, true).await?),
-        };
-        let prepared: Result<(Bytes, RootBasis)> = async {
-            match plan {
-                BirthPlan::Created { window, census, class, custody_edep, .. } => {
-                    let cold = RootImage::empty_birth(*window, census.clone(), *class, terms)?.with_birth_custody_edep(*custody_edep)?;
-                    // Before the head: a failover finds the birth window only in this object.
-                    let buffers = self.databases.opener().buffers();
-                    rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
-                    Ok((cold.root, RootBasis::Empty))
-                }
-                BirthPlan::Forked { parent, cut_position, filter, window, custody_edep, kept_by } => {
-                    self.fork_root(parent.db(), db, *cut_position, filter.as_ref(), *window, *custody_edep, terms, *kept_by).await
-                }
-                BirthPlan::LossSuccessor { lost, evidence, custody_edep, .. } =>
-                    self.loss_successor_root(lost.db(), db, evidence, *custody_edep, terms).await,
-            }
-        }.await;
-        let (root, basis) = match prepared {
-            Ok(pair) => pair,
-            Err(error) => {
-                if let Some(edge) = &edge { self.abort_fork_edge(edge).await; }
-                return Err(error);
-            }
-        };
-        let log = self.log(db);
         let succession = plan.succession();
+        let bearing = Bearing { db, plan, terms, admission, succession };
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.bear_act(bearing, act).await.unwrap_or_else(bear_run::Told::Failed))
+        };
+        let Ok(end) = drive(bear_run::begin(false), port).await;
+        let born = end.map_err(|why| bore_nothing(db, why))?;
+        let born = self.born(db, born, succession).await?;
+        Ok(match plan {
+            BirthPlan::LossSuccessor { .. } => {
+                let surviving = self.surviving_cut(db).await?;
+                crate::lifecycle::acts::Born { loss_cut: Some(rtdb_cell_records::records::LossRecord::decided(db, surviving)), ..born }
+            }
+            BirthPlan::Created { .. } | BirthPlan::Forked { .. } => born,
+        })
+    }
+
+    /// Carries out one act of [`Self::birth`]. An error says that a head can stand, and the edge stays with its timer.
+    async fn bear_act(
+        &self, bearing: Bearing<'_>, act: bear_run::Act<Option<super::fork::ArmedForkEdge>, (Bytes, RootBasis)>,
+    ) -> Result<bear_run::Told<Option<super::fork::ArmedForkEdge>, (Bytes, RootBasis), HeadObservation, Anomaly>> {
+        use bear_run::{Act, Told};
+        use crate::lifecycle::acts::BirthPlan;
+        let Bearing { db, plan, .. } = bearing;
+        Ok(match act {
+            Act::Open => Told::Opened(match plan {
+                BirthPlan::Created { .. } => None,
+                BirthPlan::Forked { parent, .. } => Some(self.arm_fork_edge(parent.db(), db, false).await?),
+                BirthPlan::LossSuccessor { lost, .. } => Some(self.arm_fork_edge(lost.db(), db, true).await?),
+            }),
+            Act::Write(edge) => match self.write_birth(bearing).await {
+                Ok(image) => Told::Written(edge, image),
+                Err(why) => Told::Refused { edge, why },
+            },
+            Act::Found(edge, image) => match self.found_birth(bearing, image).await? {
+                Ok(head) => Told::Founded(edge, head),
+                Err(why) => Told::Refused { edge, why },
+            },
+            Act::Settle(edge) => {
+                if let Some(edge) = &edge { self.settle_fork_edge(edge, matches!(plan, BirthPlan::Forked { .. })).await; }
+                Told::Settled
+            }
+            Act::GiveUp(edge) => {
+                if let Some(edge) = &edge { self.abort_fork_edge(edge).await; }
+                Told::GivenUp
+            }
+            // The caller has the record and the timer of this birth. The write of the image judges its parent.
+            Act::Arm | Act::AskPool | Act::Judge(_) | Act::Record(_) => Told::Odd,
+        })
+    }
+
+    /// Writes the birth image of `bearing`.
+    async fn write_birth(&self, bearing: Bearing<'_>) -> Result<(Bytes, RootBasis)> {
+        use crate::lifecycle::acts::BirthPlan;
+        let Bearing { db, plan, terms, .. } = bearing;
+        match plan {
+            BirthPlan::Created { window, census, class, custody_edep, .. } => {
+                let cold = RootImage::empty_birth(*window, census.clone(), *class, terms)?.with_birth_custody_edep(*custody_edep)?;
+                // Before the head: a failover finds the birth window only in this object.
+                let buffers = self.databases.opener().buffers();
+                rtdb_fold_persisted::durable_roots::put_birth_root(buffers.object_store().as_ref(), db.0, &cold, None).await?;
+                Ok((cold.root, RootBasis::Empty))
+            }
+            BirthPlan::Forked { parent, cut_position, filter, window, custody_edep, kept_by } => {
+                self.fork_root(parent.db(), db, *cut_position, filter.as_ref(), *window, *custody_edep, terms, *kept_by).await
+            }
+            BirthPlan::LossSuccessor { lost, evidence, custody_edep, .. } =>
+                self.loss_successor_root(lost.db(), db, evidence, *custody_edep, terms).await,
+        }
+    }
+
+    /// Creates the cold head over the birth image. A replay finds the head that stands. The inner error says that this
+    /// attempt bears nothing, and the outer one that the head was not read.
+    async fn found_birth(&self, bearing: Bearing<'_>, (root, basis): (Bytes, RootBasis)) -> Result<Result<HeadObservation>> {
+        use crate::lifecycle::acts::{BirthAdmission, BirthPlan};
+        let Bearing { db, plan, admission, succession, .. } = bearing;
+        let log = self.log(db);
         let created = async {
             match basis {
                 RootBasis::Empty => {
@@ -112,38 +182,18 @@ impl Seats {
                 }
             }
         }.await;
-        let created = match created {
-            Ok(created) => created,
-            Err(error) => {
-                if let Some(edge) = &edge { self.abort_fork_edge(edge).await; }
-                return Err(error);
-            }
-        };
-        let born = match created {
-            Ok(_) => self.observe(db).await?.ok_or_else(|| log_error(Refusal::Corrupted))?,
-            Err(WriteError::Definite(Refusal::Exists)) => {
+        Ok(match created {
+            Err(why) => Err(why),
+            Ok(Ok(_)) => Ok(self.observe(db).await?.ok_or_else(|| log_error(Refusal::Corrupted))?),
+            Ok(Err(WriteError::Definite(Refusal::Exists))) => {
                 let existing = self.observe(db).await?.ok_or_else(|| log_error(Refusal::Corrupted))?;
                 if admission == BirthAdmission::Fresh || matches!(existing.head.value, Head::End { .. }) {
-                    if let Some(edge) = &edge { self.abort_fork_edge(edge).await; }
-                    return Err(decide::claim_refused(&db.to_string(), db, &existing.head.value));
+                    Err(decide::claim_refused(&db.to_string(), db, &existing.head.value))
+                } else {
+                    Ok(existing)
                 }
-                existing
             }
-            Err(error) => {
-                if let Some(edge) = &edge { self.abort_fork_edge(edge).await; }
-                return Err(write_error(error));
-            }
-        };
-        if let Some(edge) = &edge {
-            self.settle_fork_edge(edge, matches!(plan, BirthPlan::Forked { .. })).await;
-        }
-        let born = self.born(db, born, succession).await?;
-        Ok(match plan {
-            BirthPlan::LossSuccessor { .. } => {
-                let surviving = self.surviving_cut(db).await?;
-                crate::lifecycle::acts::Born { loss_cut: Some(rtdb_cell_records::records::LossRecord::decided(db, surviving)), ..born }
-            }
-            BirthPlan::Created { .. } | BirthPlan::Forked { .. } => born,
+            Ok(Err(error)) => Err(write_error(error)),
         })
     }
 

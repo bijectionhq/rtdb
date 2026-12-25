@@ -2,6 +2,7 @@
 //! arms fork expiry and edge collection, stages uploads under a fork-staging attempt, and adopts the child's
 //! `Cold{ForkRoot}` head without binding a pool name yet (`Attach` binds it).
 
+use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -10,6 +11,7 @@ use logkeeper_contract::{CheckpointEvidence, FeedKey, Head, Lsn, Refusal, RootBa
 use rtdb_fold_persisted::persisted::history::ForkFrom;
 use rtdb_fold_persisted::durable_roots::{ColdImage as RootImage, ColdRoot};
 use rtdb_fold_persisted::durable_roots::retained::RegisteredForkBirth;
+use rtdb_effects::plan::{drive, lent};
 use rtdb_history::fork_filter::ForkFilter;
 use rtdb_history::lineage::ForkPurpose;
 use rtdb_history::succession::{Owed, Succession};
@@ -47,6 +49,18 @@ pub(super) struct ArmedForkEdge {
     pub(super) attempt: uuid::Uuid,
     /// Its id names the attempt, so nobody else arms it.
     pub(super) marker: DueMarker,
+}
+
+/// A two-phase fork whose parent admitted it once.
+struct Preparing<'a> {
+    child: Db,
+    fork: &'a PreparedFork,
+    selection: Option<&'a (ForkFilter, u64, i64)>,
+    feed_key: FeedKey,
+    version: Version,
+    parent_log: &'a DatabaseLog,
+    /// The head that the fork is taken from where no writer goes on: the parent moves or ended.
+    fixed_parent: Option<&'a rtdb_log::scoped_head::HeadObservation>,
 }
 
 fn evidence_mismatch() -> Anomaly {
@@ -176,59 +190,88 @@ impl Seats {
         let fixed_parent = (moving || matches!(&observed.head.value, Head::End { .. })).then_some(&observed);
         self.verify_fork_log_cut_at(parent, &observed, fork.cut, seal).await?;
 
-        let expiry = DueMarker::of_db(self.pool.clone(), fork.expires_at, DueKind::Fork, child);
-        self.registers.timers().arm_named(&expiry, self.node.as_str(), None).await?;
-        // The pool is read after its timer stands, and its retirement scans the timers after the drain stands
-        // (`ControlRecords::pool_still_needed`), so no fork is prepared in a pool that retires without it. The timer of a
-        // refused preparation ends by itself.
-        self.records.require_open_route_pool(&self.cell, &self.pool).await?;
-        let edge = self.arm_fork_edge(parent, child, false).await?;
-        // A list of the parent's forks reads the parent's head and then its edges. This attempt judges the parent again after its
-        // edge is open, so one that such a list does not name finds the parent suspended or ended here (`RTDB.Cell.ForkList`).
-        if let Err(error) = self.forkable_parent(parent, &parent_log, version).await {
-            self.abort_fork_edge(&edge).await;
-            return Err(error);
-        }
-        // Before the staging, so that nothing of the fork is in storage under an id that an import from a lost region holds.
-        if let Err(error) = record.await {
-            self.abort_fork_edge(&edge).await;
-            return Err(error);
-        }
+        let preparing = &Preparing {
+            child, fork, selection: selection.as_ref(), feed_key, version, parent_log: &parent_log, fixed_parent,
+        };
+        let port = |(act, mut record): (_, Option<_>)| async move {
+            let told = self.prepare_act(preparing, act, &mut record).await;
+            Ok::<_, Infallible>((told.unwrap_or_else(bear_run::Told::Failed), record))
+        };
+        let Ok((end, _)) = drive(lent(bear_run::begin(true), Some(record)), port).await;
+        let adopted = end.map_err(|why| super::birth::bore_nothing(child, why))?;
+        self.born(child, adopted, Some(Succession::from(fork.purpose))).await
+    }
 
+    /// Carries out one act of a preparation in the order of [`bear_run`]. `record` writes the child's birth record.
+    async fn prepare_act(
+        &self, preparing: &Preparing<'_>, act: bear_run::Act<ArmedForkEdge, (Bytes, RootBasis)>,
+        record: &mut Option<futures::future::BoxFuture<'_, Result<()>>>,
+    ) -> Result<bear_run::Told<ArmedForkEdge, (Bytes, RootBasis), rtdb_log::scoped_head::HeadObservation, Anomaly>> {
+        use bear_run::{Act, Told};
+        let Preparing { child, fork, selection, version, parent_log, .. } = *preparing;
+        let parent = fork.parent;
+        Ok(match act {
+            // The timer of a refused preparation ends by itself.
+            Act::Arm => {
+                let expiry = DueMarker::of_db(self.pool.clone(), fork.expires_at, DueKind::Fork, child);
+                self.registers.timers().arm_named(&expiry, self.node.as_str(), None).await?;
+                Told::Armed
+            }
+            Act::AskPool => {
+                self.records.require_open_route_pool(&self.cell, &self.pool).await?;
+                Told::PoolOpen
+            }
+            Act::Open => Told::Opened(self.arm_fork_edge(parent, child, false).await?),
+            Act::Judge(edge) => match self.forkable_parent(parent, parent_log, version).await {
+                Ok(_) => Told::Admitted(edge),
+                Err(why) => Told::Refused { edge, why },
+            },
+            Act::Record(edge) => match record.take() {
+                None => Told::Odd,
+                Some(record) => match record.await {
+                    Ok(()) => Told::Recorded(edge),
+                    Err(why) => Told::Refused { edge, why },
+                },
+            },
+            Act::Write(edge) => match self.stage_fork(preparing).await {
+                Ok(image) => Told::Written(edge, image),
+                Err(why) => Told::Refused { edge, why },
+            },
+            Act::Found(edge, (root, basis)) => {
+                match self.adopt_fork_head(child, fork, selection, root, basis, preparing.feed_key.clone()).await {
+                    Ok(adopted) => Told::Founded(edge, adopted),
+                    Err(why) => Told::Refused { edge, why },
+                }
+            }
+            Act::Settle(edge) => {
+                self.settle_fork_edge(&edge, true).await;
+                Told::Settled
+            }
+            Act::GiveUp(edge) => {
+                self.abort_fork_edge(&edge).await;
+                Told::GivenUp
+            }
+        })
+    }
+
+    /// Writes the birth image of a prepared fork under a staging attempt of its own.
+    async fn stage_fork(&self, preparing: &Preparing<'_>) -> Result<(Bytes, RootBasis)> {
+        let Preparing { child, fork, selection, fixed_parent, .. } = *preparing;
+        let parent = fork.parent;
         let from = fork.cut.time_micros.map_or(ForkFrom::Position(fork.cut.position), |time_micros| {
             ForkFrom::Exact { position: fork.cut.position, time: Timestamp(time_micros) }
         });
-        let filter_arg = selection.as_ref().map(|(filter, position, time_micros)| {
+        let filter_arg = selection.map(|(filter, position, time_micros)| {
             (
                 filter.clone(),
                 TimedCut { basis: Cut::new(*parent.0.as_bytes(), *position), system_time: Timestamp(*time_micros) },
             )
         });
-        let selection = selection.as_ref();
-        let staged = self
-            .write_fork_staging(child, |staging| async move {
-                let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone(), fixed_parent, fork.terms()).await
-                    .inspect_err(|refused| self.report_refused_fork(parent, refused))?;
-                self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection, staging, fork.terms()).await
-            })
-            .await;
-        let (root, basis) = match staged {
-            Ok(pair) => pair,
-            Err(error) => {
-                self.abort_fork_edge(&edge).await;
-                return Err(error);
-            }
-        };
-
-        let adopted = match self.adopt_fork_head(child, fork, selection, root, basis, feed_key).await {
-            Ok(adopted) => adopted,
-            Err(error) => {
-                self.abort_fork_edge(&edge).await;
-                return Err(error);
-            }
-        };
-        self.settle_fork_edge(&edge, true).await;
-        self.born(child, adopted, Some(Succession::from(fork.purpose))).await
+        self.write_fork_staging(child, |staging| async move {
+            let cold = self.ordinary_fork_image(parent, child, from, fork.window, filter_arg, staging.clone(), fixed_parent, fork.terms()).await
+                .inspect_err(|refused| self.report_refused_fork(parent, refused))?;
+            self.publish_staged_fork_birth(parent, child, cold.with_birth_custody_edep(fork.custody_edep)?, selection, staging, fork.terms()).await
+        }).await
     }
 
     /// Whether `db`'s lineage register spent its id or refused its birth for good.

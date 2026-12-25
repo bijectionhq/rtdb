@@ -3368,8 +3368,10 @@ class WriterShellTests(ShellCase):
     def test_a_list_of_forks_misses_none(self):
         for law, original, mutant in (
             ("a fork judges its parent again once its edge is open, so a list of the parent's forks misses none",
-             "        if let Err(error) = self.forkable_parent(parent, &parent_log, version).await {\n",
-             "        if let Err(error) = Ok::<(), Anomaly>(()) {\n"),
+             "Act::Judge(edge) => match self.forkable_parent(parent, parent_log, version).await {\n",
+             "Act::Judge(edge) => match Ok::<(), Anomaly>(()) {\n"),
+            ("a fork judges its parent again once its edge is open, so a list of the parent's forks misses none",
+             "                    Ok(()) => Told::Recorded(edge),\n", "                    _ => Told::Recorded(edge),\n"),
             ("every judgment of a fork's parent refuses a cut that a restore took back",
              "        if let Some(mark) = observed.undone_restore(&log.db, version)? {\n            return Err(Anomaly::cut_undone(",
              "        if let Some(mark) = observed.undone_restore(&log.db, version)?.filter(|_| false) {\n            return Err(Anomaly::cut_undone("),

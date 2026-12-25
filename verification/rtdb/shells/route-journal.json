@@ -111,7 +111,7 @@
         "rust/crates/cell/src/lifecycle/seats/fork.rs"
       ],
       "require": {
-        "a fork is prepared only in a pool that does not drain once its timer stands": "arm_named\\(&expiry, self\\.node\\.as_str\\(\\), None\\)\\.await\\?;(?:\\s|//[^\\n]*)*self\\.records\\.require_open_route_pool\\(&self\\.cell, &self\\.pool\\)\\.await\\?;\\s+let edge = self\\.arm_fork_edge\\("
+        "a fork is prepared only in a pool that does not drain once its timer stands": "drive\\(lent\\(bear_run::begin\\(true\\),\\s+Some\\(record\\)\\),\\s+port\\)\\.await;[\\s\\S]*?Act::Arm\\s+=>\\s+\\{[\\s\\S]*?self\\.registers\\.timers\\(\\)\\.arm_named\\(\\&expiry,\\s+self\\.node\\.as_str\\(\\),\\s+None\\)\\.await\\?;\\s+Told::Armed\\s+\\}\\s+Act::AskPool\\s+=>\\s+\\{\\s+self\\.records\\.require_open_route_pool\\(\\&self\\.cell,\\s+\\&self\\.pool\\)\\.await\\?;\\s+Told::PoolOpen\\s+\\}"
       }
     },
     {

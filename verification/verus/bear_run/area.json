@@ -1,0 +1,240 @@
+{
+  "summary": "How an attempt bears a database behind its edge on the parent. The edge is open before the image is written, and closes only over a head that stands or an attempt that was given up. A prepared fork has its timer before its pool is read as open, its parent is judged again behind the edge, and its record takes the id before anything of it is stored.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats/birth.rs",
+    "rust/crates/cell/src/lifecycle/seats/fork.rs"
+  ],
+  "required_functions": {
+    "proof::bear_run::begin": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+    "proof::bear_run::BearRun::on": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+    "proof::bear_run::BearRun::step": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+    "proof::laws::the_parent_is_judged_behind_the_edge": "verification/verus/bear_run/laws.rs",
+    "proof::laws::the_id_is_taken_before_the_image": "verification/verus/bear_run/laws.rs",
+    "proof::laws::a_refused_attempt_gives_up": "verification/verus/bear_run/laws.rs",
+    "proof::laws::an_unread_head_keeps_its_edge": "verification/verus/bear_run/laws.rs",
+    "proof::laws::a_born_head_settles_its_edge": "verification/verus/bear_run/laws.rs"
+  },
+  "controls": {
+    "a_prepared_fork_has_no_timer": {
+      "defect": "A prepared fork opens its edge without a timer of its own, so a pool can retire over it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "find": "        Next::Ask(Act::Arm, BearRun { stage: Stage::Arming })\n",
+          "replace": "        Next::Ask(Act::Open, BearRun { stage: Stage::Opening { prepares } })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_pool_is_not_asked": {
+      "defect": "A fork is prepared in a pool that drains.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "find": "            (Stage::Arming, Told::Armed) => Next::Ask(Act::AskPool, BearRun { stage: Stage::AskingPool }),",
+          "replace": "            (Stage::Arming, Told::Armed) => Next::Ask(Act::Open, BearRun { stage: Stage::Opening { prepares: true } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_parent_is_not_judged_again": {
+      "defect": "A fork goes on behind its edge over a parent that was suspended meanwhile.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "find": "                Next::Ask(Act::Judge(edge), BearRun { stage: Stage::Judging }),",
+          "replace": "                Next::Ask(Act::Record(edge), BearRun { stage: Stage::Recording }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_image_comes_before_the_record": {
+      "defect": "The image is stored under an id that an import may hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "find": "            (Stage::Judging, Told::Admitted(edge)) => Next::Ask(Act::Record(edge), BearRun { stage: Stage::Recording }),",
+          "replace": "            (Stage::Judging, Told::Admitted(edge)) =>\n                Next::Ask(Act::Write(edge), BearRun { stage: Stage::Writing { prepares: true } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_keeps_the_edge": {
+      "defect": "An attempt that was refused ends without giving itself up.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "find": "                Next::Ask(Act::GiveUp(edge), BearRun { stage: Stage::GivingUp(why) }),",
+          "replace": "                Next::Done(Err(Unborn::Failed(why))),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_never_settles": {
+      "defect": "A head that stands ends the run, and its edge stays open until the timer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "find": "                Next::Ask(Act::Settle(edge), BearRun { stage: Stage::Settling(head) }),",
+          "replace": "                Next::Done(Ok(head)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_loses_its_reason": {
+      "defect": "A failed act is told as an answer that belongs to another act.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "find": "            (_, Told::Failed(why)) => Next::Done(Err(Unborn::Failed(why))),",
+          "replace": "            (_, Told::Failed(_)) => Next::Done(Err(Unborn::Odd)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/bear_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_in_one_step_is_judged_apart": {
+      "defect": "A fork in one step, whose image judges the parent, is claimed to ask for the judgment as well.",
+      "mutate": [
+        {
+          "file": "verification/verus/bear_run/laws.rs",
+          "find": "    let run = BearRun { stage: Stage::Opening { prepares: true } };",
+          "replace": "    let run = BearRun { stage: Stage::Opening { prepares: false } };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bear_run/laws.rs",
+          "function": "the_parent_is_judged_behind_the_edge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_fork_records_again": {
+      "defect": "A fork that has its record is claimed to ask for it again.",
+      "mutate": [
+        {
+          "file": "verification/verus/bear_run/laws.rs",
+          "find": "    let run = BearRun { stage: Stage::Judging };\n    run.on(Told::Admitted(edge))",
+          "replace": "    let run = BearRun { stage: Stage::Recording };\n    run.on(Told::Recorded(edge))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bear_run/laws.rs",
+          "function": "the_id_is_taken_before_the_image",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_before_the_edge_gives_up": {
+      "defect": "A refusal is claimed to be told in stages that have no edge too.",
+      "mutate": [
+        {
+          "file": "verification/verus/bear_run/laws.rs",
+          "find": "    requires stage is Judging || stage is Recording || stage is Writing || stage is Founding,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bear_run/laws.rs",
+          "function": "a_refused_attempt_gives_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_head_ends_at_once": {
+      "defect": "An attempt whose head was refused is claimed to leave its edge open too.",
+      "mutate": [
+        {
+          "file": "verification/verus/bear_run/laws.rs",
+          "find": "fn an_unread_head_keeps_its_edge<E, I, H, F>(prepares: bool, why: F)",
+          "replace": "fn an_unread_head_keeps_its_edge<E, I, H, F>(prepares: bool, edge: E, why: F)"
+        },
+        {
+          "file": "verification/verus/bear_run/laws.rs",
+          "find": "    run.on(Told::Failed(why))",
+          "replace": "    run.on(Told::Refused { edge, why })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bear_run/laws.rs",
+          "function": "an_unread_head_keeps_its_edge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_image_settles_the_edge": {
+      "defect": "The edge is claimed to be settled over an image without a head.",
+      "mutate": [
+        {
+          "file": "verification/verus/bear_run/laws.rs",
+          "find": "(prepares: bool, edge: E, head: H)",
+          "replace": "(prepares: bool, edge: E, image: I, head: H)"
+        },
+        {
+          "file": "verification/verus/bear_run/laws.rs",
+          "find": "    let run = BearRun { stage: Stage::Founding { prepares } };\n    run.on(Told::Founded(edge, head))",
+          "replace": "    let run = BearRun { stage: Stage::Writing { prepares } };\n    run.on(Told::Written(edge, image))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bear_run/laws.rs",
+          "function": "a_born_head_settles_its_edge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
