@@ -918,19 +918,6 @@ pub(crate) fn fraction(
     })
 }
 
-/// Which boxes and tests choose the edges and the cells of a shape.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Rule {
-    /// The rule of cell recipe v2, which every stored cover was made by. It
-    /// can miss an edge or a cell by a rounding. A stored cover is retracted
-    /// by the cells it is computed to have, so this rule never changes.
-    /// Admission shares its box: a stored shape is admitted again whenever it
-    /// is read, so a stricter box would make stored shapes unreadable.
-    RecipeV2,
-    /// Misses nothing: every bound counts its rounding.
-    Sound,
-}
-
 /// How far, in degrees, rounding can lower an arc's highest point. The plane
 /// of two directions `d` radians apart is known to a few units in the last
 /// place over `d`, and an arc never rises above its ends by more than `d²`
@@ -953,11 +940,11 @@ pub(crate) fn nearest_rounding(arc: f64) -> f64 {
 }
 
 /// A conservative longitude/latitude (or x/y) box of the arc between two
-/// directions, padded by TOLERANCE and, by the sound rule, by the rounding of
-/// its plane: `arc_bounds`, so a WGS84 arc's poleward bulge is inside and east
-/// may pass 180 across the seam. One reaching near a pole spans every
+/// directions, padded by TOLERANCE and by the rounding of its plane:
+/// `arc_bounds`, so a WGS84 arc's poleward bulge is inside and east may pass
+/// 180 across the seam. One reaching near a pole spans every
 /// longitude, since a rounded direction's longitude is unreliable there.
-pub(crate) fn arc_box(rule: Rule, geographic: bool, a: Vector, b: Vector) -> [f64; 4] {
+pub(crate) fn arc_box(geographic: bool, a: Vector, b: Vector) -> [f64; 4] {
     let (p, q) = (coordinates(geographic, a), coordinates(geographic, b));
     if !geographic {
         // A rounded construction is off by ulps of its own coordinates.
@@ -967,10 +954,7 @@ pub(crate) fn arc_box(rule: Rule, geographic: bool, a: Vector, b: Vector) -> [f6
         return [bounds[0] - dx, bounds[1] - dy, bounds[2] + dx, bounds[3] + dy];
     }
     let [west, south, east, north] = arc_bounds(p, q);
-    let pad = TOLERANCE + match rule {
-        Rule::RecipeV2 => 0.0,
-        Rule::Sound => plane_rounding(a, b),
-    };
+    let pad = TOLERANCE + plane_rounding(a, b);
     let (south, north) = (south - pad, north + pad);
     if north >= 89.99 || south <= -89.99 || east - west >= 360.0 {
         return [-180.0 - TOLERANCE, south, 180.0 + TOLERANCE, north];
@@ -979,10 +963,10 @@ pub(crate) fn arc_box(rule: Rule, geographic: bool, a: Vector, b: Vector) -> [f6
 }
 
 /// The box of an edge between two positions of a frame.
-pub(crate) fn edge_bounds(rule: Rule, frame: &CoordinateFrame, p: Pos, q: Pos) -> [f64; 4] {
+pub(crate) fn edge_bounds(frame: &CoordinateFrame, p: Pos, q: Pos) -> [f64; 4] {
     match frame {
         CoordinateFrame::Wgs84 | CoordinateFrame::Wgs84Sphere { .. } => {
-            arc_box(rule, true, embed(frame, p), embed(frame, q))
+            arc_box(true, embed(frame, p), embed(frame, q))
         },
         CoordinateFrame::Cartesian { .. } => crate::edge_box(&(p, q)),
     }
@@ -990,7 +974,7 @@ pub(crate) fn edge_bounds(rule: Rule, frame: &CoordinateFrame, p: Pos, q: Pos) -
 
 /// The box of one direction.
 pub(crate) fn point_box(geographic: bool, v: Vector) -> [f64; 4] {
-    arc_box(Rule::Sound, geographic, v, v)
+    arc_box(geographic, v, v)
 }
 
 /// A packed tree of arc boxes. In WGS84 a box touching the seam also
@@ -1185,7 +1169,7 @@ impl Ring {
             }
         }
         let boxes: Vec<_> = (0..n)
-            .map(|i| arc_box(Rule::RecipeV2, geographic, vertices[i], vertices[(i + 1) % n]))
+            .map(|i| arc_box(geographic, vertices[i], vertices[(i + 1) % n]))
             .collect();
         let index = ArcIndex::new(geographic, &boxes, work)?;
         let simple = !index.pairs(
@@ -1337,7 +1321,7 @@ impl Ring {
             f64::NEG_INFINITY,
         ];
         for i in 0..n {
-            let b = arc_box(Rule::RecipeV2, self.geographic, self.vertices[i], self.vertices[(i + 1) % n]);
+            let b = arc_box(self.geographic, self.vertices[i], self.vertices[(i + 1) % n]);
             bounds = [
                 bounds[0].min(b[0]),
                 bounds[1].min(b[1]),

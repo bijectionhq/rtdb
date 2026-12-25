@@ -1506,6 +1506,7 @@ The table says what is registered. A run record says what passed.
 | [`slot_end`](../verus/slot_end/area.json) | 15 | 15 | `rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs` |
 | [`slot_table`](../verus/slot_table/area.json) | 24 | 16 | `rust/crates/query-operators/src/slot_table.rs` |
 | [`source_region`](../verus/source_region/area.json) | 4 | 2 | `rust/crates/erasure/src/settlement/source_region.rs` |
+| [`spatial_candidates`](../verus/spatial_candidates/area.json) | 6 | 8 | `rust/crates/geometry/src/cells/cover.rs`, `rust/crates/geometry/src/cells/id.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/spatial_index/sought.rs`, `rust/crates/geometry/src/spatial_key.rs` |
 | [`spatial_declaration`](../verus/spatial_declaration/area.json) | 4 | 2 | `rust/crates/format/src/spatial_index_spec/frame.rs` |
 | [`spatial_key`](../verus/spatial_key/area.json) | 34 | 17 | `rust/crates/geometry/src/cells/cover.rs`, `rust/crates/geometry/src/cells/id.rs`, `rust/crates/geometry/src/spatial_key.rs` |
 | [`sql_ident`](../verus/sql_ident/area.json) | 15 | 15 | `rust/crates/sql-ident/src/lexicon.rs`, `rust/crates/sql-ident/src/quoting.rs`, `rust/crates/sql-ident/src/unquoted.rs` |

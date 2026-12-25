@@ -1018,9 +1018,8 @@ entity TypedRead {
     -- Typed spatial reads stream signed point sections under their area's leaf cover for the selected places and fixed partition prefixes.
     -- A typed distance read widens its leaf cover in rings until its page is settled.
     -- Each wider ring subtracts all previously searched leaves, including a previous range spanning several new ranges.
-    -- Settlement over points intersects the searched union with the closed lookahead cover, retaining tied boundary leaves and their ancestor seeks.
-    -- A distance page over a column of geometries depends on every leaf that it sought, since the stored cover of a shape can lack the cell of its nearest part and the shape then posts only farther out.
-    -- Any other spatial page with a lookahead depends on the sought leaves that can hold a row ranked no later than the lookahead, and a region page that spends its bound on the leaves through its cut.
+    -- Settlement intersects the searched union with the closed lookahead cover, retaining tied boundary leaves and their ancestor seeks.
+    -- A spatial page with a lookahead depends on the sought leaves that can hold a row ranked no later than the lookahead, and a region page that spends its bound on the leaves through its cut.
     -- Every other spatial page depends on every range it sought.
     -- A spatial region reads its leaves in order from its continuation's cell, in one leaf order across places and partition tuples, and stops at the first entry past its lookahead.
     -- Before hydrating the next region batch, the least pending leaf, ID and place across all ranges must still reach the page boundary.

@@ -7,8 +7,8 @@ use geometry::{
     cells,
     predicates::{
         prepared::{
-            region_cover,
             Near,
+            Preparation,
             PreparedGeometry,
         },
         CoverPredicate,
@@ -21,15 +21,16 @@ use geometry::{
 };
 
 use crate::spatial_key::{
-    append_cover_ranges,
-    descendants,
     joined,
     key,
     KeyRange,
     CELL_LEVELS,
 };
 
-pub const ENCODING: &str = "wgs84-aux-cube27-hilbert-v3";
+mod sought;
+use sought::{class_of, sought_ranges, Covers};
+
+pub const ENCODING: &str = "wgs84-aux-cube27-hilbert-v4";
 pub const MAX_SHAPE_CELLS: usize = 32;
 pub const MAX_QUERY_CELLS: usize = 128;
 
@@ -58,17 +59,13 @@ impl std::fmt::Display for AccuracyRefusal {
 }
 impl std::error::Error for AccuracyRefusal {}
 
-const _: () = assert!(SHAPE_CLASS < 16 && UNKNOWN_CLASS as usize == ACCURACY_BOUNDS.len());
+const _: () = assert!(SHAPE_CLASS < 16 && ACCURACY_BOUNDS.len() < SHAPE_CLASS as usize && UNKNOWN_CLASS as usize == ACCURACY_BOUNDS.len());
 const _: () = assert!(cells::ID_BITS + 4 < 64);
 
 pub fn point_key(point: &Pos, accuracy: Option<f64>) -> Result<i64, AccuracyRefusal> {
     let class = match accuracy {
         None => UNKNOWN_CLASS,
-        Some(radius) if radius.is_finite() && radius >= 0.0 => ACCURACY_BOUNDS
-            .iter()
-            .position(|bound| radius <= *bound)
-            .unwrap_or(ACCURACY_BOUNDS.len() - 1)
-            as u8,
+        Some(radius) if radius.is_finite() && radius >= 0.0 => class_of(&ACCURACY_BOUNDS, radius) as u8,
         Some(_) => return Err(AccuracyRefusal),
     };
     Ok(key(class, cells::leaf_of(*point)))
@@ -86,7 +83,7 @@ pub fn shape_keys(
     work.scoped(|work| {
         let keys = MAX_SHAPE_CELLS * std::mem::size_of::<i64>();
         work.allocate(geometry.retained_bytes().saturating_add(keys))?;
-        let prepared = PreparedGeometry::for_recipe_v2(geometry.clone(), work)?;
+        let prepared = PreparedGeometry::new(geometry.clone(), Preparation::Topology, work)?;
         let cover = cells::cover(
             &Near {
                 geometry: &prepared,
@@ -109,6 +106,23 @@ pub fn empty_key() -> i64 {
     (u64::from(EMPTY_CLASS) << cells::ID_BITS) as i64
 }
 
+/// A region's covers and the work that they are charged to.
+struct Grown<'a> {
+    region: &'a PreparedGeometry,
+    work: &'a mut GeometryWork,
+}
+
+impl Covers<GeometryRefusal> for Grown<'_> {
+    fn cover(&mut self, reach: f64) -> Result<Vec<cells::CellId>, GeometryRefusal> {
+        let reach_m = reach.min(MAX_POINT_DISTANCE_METRES);
+        cells::cover(&Near { geometry: self.region, reach_m }, MAX_QUERY_CELLS, self.work)
+    }
+
+    fn climb(&mut self, cover: &[cells::CellId]) -> Result<(), GeometryRefusal> {
+        self.work.charge(cover.iter().map(|cell| cell.level() as usize).sum())
+    }
+}
+
 /// The key ranges a region's candidate rows lie in: for each accuracy class,
 /// the cover of the region grown by that class's reach; unknown accuracy
 /// where the predicate admits it; and shapes meeting the region grown by the
@@ -127,41 +141,20 @@ pub fn candidate_ranges(
         let max_ranges =
             2 * MAX_QUERY_CELLS * (ACCURACY_BOUNDS.len() + 1 + CELL_LEVELS as usize + 1);
         work.allocate(2 * max_ranges * std::mem::size_of::<KeyRange>())?;
-        let cover_of = |reach: f64, work: &mut GeometryWork| -> Result<Vec<cells::CellId>, GeometryRefusal> {
-            let mut cover = region_cover(region, reach.min(MAX_POINT_DISTANCE_METRES), MAX_QUERY_CELLS, work)?;
-            // One range for each class, and one for each level above.
-            work.allocate(cover.further.len() * (CELL_LEVELS as usize + 3) * std::mem::size_of::<KeyRange>())?;
-            cover.cells.append(&mut cover.further);
-            Ok(cover.cells)
-        };
-        let mut ranges = Vec::with_capacity(max_ranges);
-        let exact_reach = predicate.reach(0.0);
-        let exact = cover_of(exact_reach, work)?;
-        for (class, accuracy) in ACCURACY_BOUNDS.iter().enumerate() {
-            let reach = predicate.reach(*accuracy);
-            let expanded;
-            let cells = if reach == exact_reach {
-                &exact
-            } else {
-                expanded = cover_of(reach, work)?;
-                &expanded
-            };
-            for &cell in cells {
-                ranges.push(descendants(class as u8, cell));
-            }
-        }
+        let reaches = ACCURACY_BOUNDS.map(|accuracy| predicate.reach(accuracy));
         // Unknown accuracy never satisfies a positive classification.
-        if matches!(
+        let unknown = matches!(
             predicate,
             CoverPredicate::Touches | CoverPredicate::Within { .. }
-        ) {
-            for cell in &exact {
-                ranges.push(descendants(UNKNOWN_CLASS, *cell));
-            }
-        }
-        // One step for each ancestor that is sought.
-        work.charge(exact.iter().map(|cell| cell.level() as usize).sum())?;
-        append_cover_ranges(&mut ranges, SHAPE_CLASS, &exact);
+        );
+        let ranges = sought_ranges(
+            &mut Grown { region, work },
+            &reaches,
+            predicate.reach(0.0),
+            unknown,
+            SHAPE_CLASS,
+            max_ranges,
+        )?;
         Ok(merge(ranges))
     })
 }

@@ -12129,3 +12129,18 @@ verification/verus/run_limit/laws.rs	-	verus	keep	r-w1-core	a frame takes no mor
 verification/verus/run_limit/laws.rs	run_limit	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
 verification/verus/run_limit/proof.rs	-	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
 verification/verus/run_limit/proof.rs	run_limit	verus	keep	r-w1-core	a frame takes no more rows than the run ends of its columns can count (RUN-LIMIT-1)	design	active
+rust/crates/geometry/src/spatial_index/sought.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
+rust/crates/geometry/src/float.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
+rust/crates/geometry/src/cells/id.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
+rust/crates/geometry/src/cells/cover.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
+rust/crates/geometry/src/spatial_key.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
+rust/crates/geometry/src/predicates/prepared.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	inferred	active
+rust/crates/geometry/src/spatial_index.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	inferred	active
+rust/crates/geometry/src/spatial_read.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	inferred	active
+verification/verus/spatial_candidates/area.json	-	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
+verification/verus/spatial_candidates/area.json	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
+verification/verus/spatial_candidates/laws.rs	-	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
+verification/verus/spatial_candidates/laws.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
+verification/verus/spatial_candidates/proof.rs	-	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
+verification/verus/spatial_candidates/proof.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
+verification/rtdb/shells/stored-cover.json	-	shell	keep	r-w4-query	a stored shape and a query are covered by one rule, and the middle of a cell that no edge meets says whether an area holds it [rtdb-geometry]	design	active

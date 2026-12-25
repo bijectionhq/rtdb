@@ -1,6 +1,8 @@
 # Proposal: how to change the spatial cell recipe without refusing cold reads
 
-**This is a proposal. None of it is built.** It was written on 2026-12-23 from the source.
+**Recipe v3 is built since 2026-12-25, and none of the three ways below is.**
+Fold encoder 16 refuses every database of recipe v2 when it opens, so no build reads the sections of both.
+The rest of this page was written on 2026-12-23 and says why v3 was needed, and how a recipe could change once databases have to be kept.
 
 ## What happens today
 

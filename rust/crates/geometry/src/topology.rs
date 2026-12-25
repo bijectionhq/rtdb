@@ -23,7 +23,6 @@ use crate::{
         ArcIndex,
         Point,
         Ring,
-        Rule,
         Vector,
     },
     exact::Rational,
@@ -75,7 +74,6 @@ pub(crate) struct Parts {
 /// The edges and rings of a set of members, packed for exact queries. Edges
 /// keep the metric order: ring edges by polygon, line pieces, then points.
 pub(crate) struct Shape {
-    rule: Rule,
     pub geographic: bool,
     pub edges: Vec<Edge>,
     rings: Vec<RingInfo>,
@@ -97,7 +95,6 @@ pub(crate) fn region_left(ring: &Ring, geographic: bool, hole: bool) -> bool {
 
 impl Shape {
     pub(crate) fn new(
-        rule: Rule,
         frame: &CoordinateFrame,
         members: &[&Geometry],
         parts: Parts,
@@ -118,7 +115,7 @@ impl Shape {
                 work,
             )?;
         }
-        Self::index(rule, geographic, edges, rings, polygons, work)
+        Self::index(geographic, edges, rings, polygons, work)
     }
 
     /// The shape of polygons under admission given as rings, shell first.
@@ -154,11 +151,10 @@ impl Shape {
             }
             ranges.push(first..infos.len());
         }
-        Self::index(Rule::RecipeV2, geographic, edges, infos, ranges, work)
+        Self::index(geographic, edges, infos, ranges, work)
     }
 
     fn index(
-        rule: Rule,
         geographic: bool,
         edges: Vec<Edge>,
         rings: Vec<RingInfo>,
@@ -168,11 +164,10 @@ impl Shape {
         work.allocate(edges.len().saturating_mul(32))?;
         let boxes: Vec<_> = edges
             .iter()
-            .map(|edge| arcs::arc_box(rule, geographic, edge.start, edge.end))
+            .map(|edge| arcs::arc_box(geographic, edge.start, edge.end))
             .collect();
         let index = ArcIndex::new(geographic, &boxes, work)?;
         Ok(Self {
-            rule,
             geographic,
             edges,
             rings,
@@ -209,7 +204,7 @@ impl Shape {
     }
 
     pub(crate) fn arc_box(&self, a: &Point, b: &Point) -> [f64; 4] {
-        arcs::arc_box(self.rule, self.geographic, a.approx(), b.approx())
+        arcs::arc_box(self.geographic, a.approx(), b.approx())
     }
 
     pub(crate) fn point_box(&self, p: &Point) -> [f64; 4] {
@@ -504,7 +499,7 @@ pub(crate) fn meeting_rings(
     }
     let boxes: Vec<_> = edges
         .iter()
-        .map(|(a, b)| arcs::arc_box(Rule::RecipeV2, geographic, *a, *b))
+        .map(|(a, b)| arcs::arc_box(geographic, *a, *b))
         .collect();
     let index = ArcIndex::new(geographic, &boxes, work)?;
     let mut out = std::collections::BTreeSet::new();
@@ -826,7 +821,7 @@ pub(crate) fn degrees_at_the_poles(geometry: &Geometry, work: &mut GeometryWork)
     work.scoped(|work| {
         let parts = Parts { areas: true, lines: false, points: false };
         let frame = &geometry.space.frame;
-        let shape = Shape::new(Rule::Sound, frame, &[geometry], parts, work)?;
+        let shape = Shape::new(frame, &[geometry], parts, work)?;
         work.charge(shape.edges.len().saturating_mul(2))?;
         work.allocate(shape.polygons.len().saturating_mul(2 * std::mem::size_of::<[Vec<f64>; 2]>()))?;
         let mut total = 0.0;
@@ -905,7 +900,7 @@ pub(crate) fn visit_boundary_at(
             lines: !matches!(domain, BoundaryDomain::Areas),
             points: matches!(domain, BoundaryDomain::Union),
         };
-        let shape = Shape::new(Rule::Sound, frame, members, parts, work)?;
+        let shape = Shape::new(frame, members, parts, work)?;
         let planar_area =
             matches!(domain, BoundaryDomain::Areas) && !shape.geographic;
         for id in 0..shape.edges.len() {

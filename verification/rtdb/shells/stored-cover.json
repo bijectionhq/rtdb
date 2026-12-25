@@ -1,0 +1,20 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/geometry/src/predicates/prepared.rs"
+      ],
+      "require": {
+        "a cell that no edge meets is settled by its middle": "if self\\.point\\(arcs::position\\(cell\\.middle\\(\\)\\), work\\)\\? == Rel::Inside \\{\\s*return Ok\\(CellRelation::Inside\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/index/src/spatial.rs"
+      ],
+      "require": {
+        "a stored shape is covered by the rule of the query": "pub fn shape_cover[^\\n]*\\{\\s*let mut work = [^\\n]*;\\s*let cover = PreparedGeometry::new\\(geometry\\.clone\\(\\), Preparation::Topology, &mut work\\)\\s*\\.and_then\\(\\|prepared\\| cells::cover\\(&Near \\{ geometry: &prepared, reach_m: 0\\.0 \\}, MAX_SHAPE_CELLS, &mut work\\)\\);"
+      }
+    }
+  ]
+}

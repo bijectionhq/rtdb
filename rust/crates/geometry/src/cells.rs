@@ -29,7 +29,7 @@ use crate::{
 /// does a change to which shapes are admitted: a refused shape is posted under
 /// every face, and a row's entries are removed under the cells it has now.
 pub const RECIPE: &str =
-    "aux-sphere cube faces, quadratic st, Hilbert, 27 levels, pad 2^-40, selective cover v2, admission v2";
+    "aux-sphere cube faces, quadratic st, Hilbert, 27 levels, pad 2^-40, selective cover v3, admission v3";
 
 mod cover;
 mod id;

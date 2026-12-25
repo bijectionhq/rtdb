@@ -16,7 +16,7 @@ use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, successor, skip_ordered_field, split_ordered_place},
 };
 
-use rtdb_index::{derive::sliced_entry_key, spatial::{LeafRange, PointRegion, Posted, SoughtLeaves, canonical_meeting, clip, intersect, point_leaves, settles, shape_cover, stored_shape, uncovered, unread_cover, admitted_shape}};
+use rtdb_index::{derive::sliced_entry_key, spatial::{LeafRange, PointRegion, Posted, canonical_meeting, clip, intersect, point_leaves, settles, shape_cover, stored_shape, uncovered, unread_cover, admitted_shape}};
 use crate::{
     index_projection::projection, seek::{ordered_tuple_key, spatial_prefixes},
     model::{ColumnType, F64, IndexKind, Row, TableDef, Value},
@@ -70,8 +70,6 @@ pub struct SpatialProbe<'a> {
     /// A region's leaves before its continuation clips them: a shape stands in leaf order where its cover first meets
     /// these, so it is read once across pages.
     full: Vec<LeafRange>,
-    /// The leaves where a region reads points, before its continuation clips them: `full` and the leaves that its cover misses.
-    points: Vec<LeafRange>,
 }
 
 /// Where one index entry stands in a region's leaf order: its cell, row id and place.
@@ -90,7 +88,7 @@ impl<'a> SpatialProbe<'a> {
         let area = area.prepare()?;
         Ok(Self {
             query, column, area, prefixes, partitions: projection.partitions, work: Fuel::new(MAX_SPATIAL_CANDIDATES as u64),
-            leaves: Vec::new(), sought: Vec::new(), envelope: None, reach: None, shapes, full: Vec::new(), points: Vec::new(),
+            leaves: Vec::new(), sought: Vec::new(), envelope: None, reach: None, shapes, full: Vec::new(),
         })
     }
 
@@ -102,15 +100,10 @@ impl<'a> SpatialProbe<'a> {
         // `new` admits no other shape.
         let after = if let Shape::Spatial { after, .. } = &self.query.shape { after.as_ref() } else { None };
         self.reach = self.area.first_reach(after.map(|after| after.position.score.0));
-        let mut every;
+        let mut every = self.area.leaves(None);
         if self.area.is_region() {
-            let sought = self.area.sought(None);
-            every = sought.points();
-            self.full = sought.cover;
-            self.points.clone_from(&every);
+            self.full.clone_from(&every);
             if let Some(after) = after { every = clip(every, Some(LeafRange { first: after.position.cell, last: u64::MAX })); }
-        } else {
-            every = self.area.leaves(None);
         }
         self.envelope = every.first().zip(every.last()).map(|(first, last)| LeafRange { first: first.first, last: last.last });
         self.leaves = if self.reach.is_some() { clip(self.area.leaves(self.reach), self.envelope) } else { every };
@@ -179,13 +172,13 @@ impl<'a> SpatialProbe<'a> {
     /// entry is another posting of a row the read meets elsewhere, so its row is not read.
     pub fn meets_here(&self, entry: &SignedEntry, order: &LeafOrder) -> ReadResult<bool> {
         let (_, leaf, _) = split(entry, self.partitions.len())?;
-        Ok(posting_meeting(entry, leaf, &self.points, &self.full, &[])? == Some(order.0) && self.resumes(order))
+        Ok(posting_meeting(entry, leaf, &self.full, &[])? == Some(order.0) && self.resumes(order))
     }
 
     /// Distance order is independent of traversal order. Fetch a shape
     /// at the first posting meeting the first ring that reaches it.
     pub(crate) fn meets_ring(&self, entry: &SignedEntry, leaf: u64) -> ReadResult<bool> {
-        Ok(posting_meeting(entry, leaf, &self.leaves, &self.leaves, &self.sought)?.is_some())
+        Ok(posting_meeting(entry, leaf, &self.leaves, &self.sought)?.is_some())
     }
 
     pub fn resumes_here(&self, cell: u64, row: &Row) -> bool {
@@ -267,11 +260,10 @@ impl<'a> SpatialProbe<'a> {
     /// them. A page with a lookahead depends on no row ranked past it: while the lookahead stands, such a row can neither
     /// enter the page nor decide whether it resumes, and a change of the lookahead itself lies within the kept leaves. A
     /// region page that ended at `cut` depends on no leaf after it. Any other page is short, so every sought leaf can fill it.
-    /// A distance read over shapes keeps all of them too. The stored cover of a shape can lack the cell of its nearest part,
-    /// so a shape on the page, or one that can enter it, can post only in leaves farther out than the lookahead.
+    /// A shape no farther than the lookahead posts in the kept leaves or in a cell that holds one of them: its cover holds the
+    /// leaf of its nearest part.
     pub(crate) fn settle<R: Clone>(&mut self, window: &RankedWindow<'_, R>, cut: Option<&RankedPosition>) -> bool {
         let Some(bound) = cut.map(|cut| Rank { score: cut.score, cell: cut.cell }).or_else(|| window.lookahead()) else { return false };
-        if self.shapes && !self.area.is_region() { return false; }
         self.leaves = if self.area.is_region() {
             clip(std::mem::take(&mut self.leaves), Some(LeafRange { first: 0, last: bound.cell }))
         } else {
@@ -343,7 +335,7 @@ impl SpatialRowScorer {
     /// Prepare a reusable passive scorer for one [`SpatialArea`] and geometry column.
     pub fn new(area: &SpatialArea, column: impl Into<String>) -> Result<Self, String> {
         let area = area.prepare()?;
-        let full_leaves = if area.is_region() { area.sought(None).cover } else { Vec::new() };
+        let full_leaves = if area.is_region() { area.leaves(None) } else { Vec::new() };
         Ok(Self { column: column.into(), area, full_leaves })
     }
 
@@ -413,15 +405,15 @@ fn score_geometry_value(area: &Area, full: &[LeafRange], value: &Value, lookahea
 }
 
 /// Ancestor seeks also return unrelated smaller cells and points at
-/// the same physical key. Only the canonical posting may fetch the row: a point's within `points`, a shape's within `leaves`.
-fn posting_meeting(entry: &SignedEntry, leaf: u64, points: &[LeafRange], leaves: &[LeafRange], prior: &[LeafRange]) -> ReadResult<Option<u64>> {
+/// the same physical key. Only the canonical posting may fetch the row.
+fn posting_meeting(entry: &SignedEntry, leaf: u64, leaves: &[LeafRange], prior: &[LeafRange]) -> ReadResult<Option<u64>> {
     let corrupt = || Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial section has an invalid entry");
     let (body, _) = entry.payload.split_last_chunk::<8>().ok_or_else(corrupt)?;
     let posted = Posted::decode(body).ok_or_else(corrupt)?;
     let point = [LeafRange { first: leaf, last: leaf }];
-    let (cover, leaves) = match &posted {
-        Posted::Point(_) => (point.as_slice(), points),
-        Posted::Shape(cover) => (cover.as_slice(), leaves),
+    let cover = match &posted {
+        Posted::Point(_) => point.as_slice(),
+        Posted::Shape(cover) => cover.as_slice(),
     };
     let own = cover.iter().find(|cell| cell.first == leaf).ok_or_else(corrupt)?;
     Ok(canonical_meeting(*own, cover, leaves, prior))
@@ -507,19 +499,14 @@ impl Area {
         Some(radius_m.min(FIRST_REACH_M.max(after.unwrap_or(0.0))))
     }
 
-    /// The leaves of a distance area within `reach` metres. Its hits rank by distance alone, so it seeks points and shapes
-    /// in every leaf of both covers.
-    fn leaves(&self, reach: Option<f64>) -> Vec<LeafRange> { LeafRange::union(self.sought(reach).points()) }
-
-    /// The leaves holding every stored point this area can score, within `reach` metres for a distance area. A shape stands
-    /// in a region's leaf order by the cover alone.
-    fn sought(&self, reach: Option<f64>) -> SoughtLeaves {
+    /// The leaves under which every stored value that this area can score posts, within `reach` metres for a distance area.
+    fn leaves(&self, reach: Option<f64>) -> Vec<LeafRange> {
         let near = |geometry: &PreparedGeometry, distance_m: f64| {
             let distance_m = distance_m.min(MAX_POINT_DISTANCE_METRES);
             point_leaves(PointRegion::Near { geometry, reach_m: CoverPredicate::Within { distance_m }.reach(0.0) })
         };
         match self {
-            Self::Empty => SoughtLeaves { cover: Vec::new(), further: Vec::new() },
+            Self::Empty => Vec::new(),
             Self::Box(area) => point_leaves(PointRegion::Box(*area)),
             Self::Distance { origin, radius_m, .. } => near(origin, reach.unwrap_or(*radius_m)),
             Self::Region { region, distance_m: Some(distance_m) } => near(region, *distance_m),

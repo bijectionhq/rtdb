@@ -76,8 +76,9 @@ impl SideIndexes {
         self.retaining(|_| false)
     }
 
-    /// This registry for a statement that writes, or whose answer decides a write. A spatial index can leave out a
-    /// stored area (`spec/spatial.allium`), so a spatial condition there reads the table.
+    /// This registry for a statement that writes, or whose answer decides a write. That a spatial
+    /// index leaves out no stored area rests on rounding bounds that are not proved (`spec/spatial.allium`), so a spatial
+    /// condition there reads the table.
     pub fn for_decisions(&self) -> Self {
         self.retaining(|kind| *kind != SPATIAL_KIND)
     }

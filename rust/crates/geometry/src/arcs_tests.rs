@@ -69,7 +69,7 @@ fn the_box_of_a_short_arc_holds_its_middle() {
             direction([140.208_270_062_765_8 + f64::from(micros) * 1e-6, 61.996_176_330_088_28]),
         );
         let middle = position([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
-        assert!(arc_box(Rule::Sound, true, a, b)[3] >= middle[1], "{micros}");
+        assert!(arc_box(true, a, b)[3] >= middle[1], "{micros}");
     }
 }
 
@@ -93,10 +93,7 @@ fn lines_that_cross_under_the_highest_point_of_a_short_arc_intersect() {
         let line = |points: [Pos; 2]| {
             crate::Geometry::new(crate::Kind::LineString, crate::Coords::Points(points.to_vec()), crate::GeometrySpace::wgs84_xy())
         };
-        // The stored recipe's boxes stay as they are: apart.
-        let boxes = |rule| [arc_box(rule, true, a, b), arc_box(rule, true, c, d)];
-        let ([p, q], [r, s]) = (boxes(Rule::RecipeV2), boxes(Rule::Sound));
-        assert!(!crate::boxes_meet(&p, &q) && crate::boxes_meet(&r, &s), "{first:?}");
+        assert!(crate::boxes_meet(&arc_box(true, a, b), &arc_box(true, c, d)), "{first:?}");
         for (predicate, held) in [
             (Predicate::Intersects, true), (Predicate::Crosses, true), (Predicate::Disjoint, false),
             (Predicate::Covers, false), (Predicate::Touches, false),

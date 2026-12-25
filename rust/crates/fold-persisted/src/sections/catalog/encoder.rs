@@ -41,7 +41,8 @@ use vstd::prelude::*;
 /// table counted a segment that begins below its last file, and before the index of the held copies named the place of the source.
 /// Encoder 14 left out of a stored version guard and of a stored count that they look at the time of the transaction, that a
 /// count has no bound, and that a group is named by its whole value.
-pub const FOLD_ENCODER: u64 = 15;
+/// Encoder 15 filed stored shapes by spatial cell recipe v2. An area could lack a cell that it holds, and a read missed it there.
+pub const FOLD_ENCODER: u64 = 16;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

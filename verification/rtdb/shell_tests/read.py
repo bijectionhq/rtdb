@@ -1410,6 +1410,13 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("distance-rings", law, original, mutants)
 
+    def test_stored_cover(self):
+        for law, original, mutant in (
+            ("a cell that no edge meets is settled by its middle", "cell.middle()", "cell.corners()[0]"),
+            ("a stored shape is covered by the rule of the query", "geometry: &prepared, reach_m: 0.0", "geometry: &prepared, reach_m: -1.0"),
+        ):
+            self.check_rejected_replacements("stored-cover", law, original, (mutant,))
+
     def test_stored_floats_use_the_pinned_math(self):
         law = "a stored or compared float comes from the platform's math library"
         for forbidden, original, mutants in (

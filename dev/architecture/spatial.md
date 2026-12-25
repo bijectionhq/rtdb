@@ -29,7 +29,7 @@ A null location contributes no posting, and a non-null location without a deriva
 The shared predicate prepares the region and admits candidate keys within its cover, or takes every indexed geometry when the operation has no usable cover.
 The SQL evaluator applies the exact `spatial_match` residual to the resolved rows at the same cut.
 The transaction resolver and the reads of a read-write transaction plan with `SideIndexes::for_decisions`, which holds no spatial reader, so each spatial condition there tests every row.
-A stored area can lack a cell of its cover, and an `ERASE` that trusted the postings would leave it.
+That a cover holds every cell of its area rests on rounding bounds that are not proved, and an `ERASE` that trusted the postings would leave an area that they miss.
 `nominate` applies the same inclusive IID confinement as resolution to both cover and residual postings.
 A miss followed by a seam hit must still nominate the IID, while two hits need only one lookup.
 `RTDB.Query.scoped_posting_projection` preserves repeated resolved rows under reordered nominations and non-injective projection given in-scope coverage.
@@ -119,7 +119,6 @@ Each admitted row has its own geometry allowance.
 The footprint covers the sought ranges that can still change the page, including empty ranges (`SpatialProbe::settle`).
 With a lookahead these are a distance read's leaves within the lookahead's distance, or a region's leaves through the lookahead's cell, because no row ranked past a standing lookahead can enter the page or end its continuation.
 A change of the lookahead itself lies in the kept leaves and rechecks the read.
-Over a geometry column a distance read keeps every leaf that it sought, because the stored cover of a shape can lack the cell of its nearest part.
 A region page cut at its candidate bound keeps the leaves through the cut, and a short page keeps every sought range.
 The cover is made of cells, so a row a little past the lookahead can still recheck.
 Vector pages have no such bound: a flat posting carries a one-bit code and no distance, and the reported examined count includes every ranked candidate.

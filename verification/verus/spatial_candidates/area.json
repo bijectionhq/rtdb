@@ -1,0 +1,161 @@
+{
+  "summary": "A row that the exact test of a spatial query accepts is among the candidates. A position is keyed under the first class whose bound holds its accuracy, and each class is sought as far as its bound reaches. A shape is stored by the cover that `refine` gives, and one of its cells is sought. Premises: the reach of a class is no less than what the exact test asks for at an accuracy in it, and the promises of the ports: a cell that is told to miss holds nothing of its target, and a query's cover holds every leaf within its reach. Both rest on the rounding bounds of the arcs, which are not proved. That the machine compares as IEEE 754 says is trusted.",
+  "caller_sources": [
+    "rust/crates/geometry/src/predicates/prepared.rs",
+    "rust/crates/geometry/src/spatial_index.rs",
+    "rust/crates/geometry/src/spatial_read.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::spatial_sought::class_stays_sought": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::class_of": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::append_below": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::spatial_sought::sought_ranges": "rust/crates/geometry/src/spatial_index/sought.rs",
+    "proof::laws::an_accepted_position_is_sought": "verification/verus/spatial_candidates/laws.rs",
+    "proof::laws::an_accepted_shape_is_sought": "verification/verus/spatial_candidates/laws.rs"
+  },
+  "controls": {
+    "an_accuracy_past_every_bound_is_an_exact_one": {
+      "defect": "A position with an accuracy past every bound is keyed under the first class.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "        class += 1;\n    }\n    last\n",
+          "replace": "        class += 1;\n    }\n    0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "function": "class_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_cell_is_not_sought": {
+      "defect": "The first cell of a cover is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "        ranges.push(descendants(class, cover[at]));",
+          "replace": "        ranges.push(if at > 0 { descendants(class, cover[at]) } else { KeyRange { start: 1, end: 0 } });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "function": "append_below",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "every_class_is_sought_as_an_exact_one": {
+      "defect": "Positions of a poor accuracy are sought no farther than exact ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "            append_below(&mut ranges, class as u8, wider.as_slice());",
+          "replace": "            append_below(&mut ranges, class as u8, exact.as_slice());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "function": "sought_ranges",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "positions_without_an_accuracy_are_left_out": {
+      "defect": "Positions without an accuracy are not sought though the query asks for them.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "    if unknown {\n        append_below(",
+          "replace": "    if !unknown {\n        append_below("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "function": "sought_ranges",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "shapes_in_larger_cells_are_left_out": {
+      "defect": "A shape that is stored under a cell above the cover is not sought.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "    append_cover_ranges(&mut ranges, shapes, exact.as_slice());",
+          "replace": "    append_below(&mut ranges, shapes, exact.as_slice());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "function": "sought_ranges",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "ranges_that_were_found_are_forgotten": {
+      "defect": "The proof claims that a class stays sought in ranges that don't extend the earlier ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "    requires extends(before, after), class_sought(",
+          "replace": "    requires class_sought("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "function": "class_stays_sought",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_position_is_in_another_class": {
+      "defect": "The law asks for the position in the first class.",
+      "mutate": [
+        {
+          "file": "verification/verus/spatial_candidates/laws.rs",
+          "find": "Ok(ranges) => Ok((class, ranges)),",
+          "replace": "Ok(ranges) => Ok((0, ranges)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/spatial_candidates/laws.rs",
+          "function": "an_accepted_position_is_sought",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_shapes_are_in_another_class": {
+      "defect": "The query seeks shapes in the class of the empty ones.",
+      "mutate": [
+        {
+          "file": "verification/verus/spatial_candidates/laws.rs",
+          "find": "exact_reach, false, 9, 0) {",
+          "replace": "exact_reach, false, 10, 0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/spatial_candidates/laws.rs",
+          "function": "an_accepted_shape_is_sought",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

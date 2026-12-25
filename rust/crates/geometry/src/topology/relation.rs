@@ -8,7 +8,7 @@ use num_traits::{
 pub use super::matrix::Predicate;
 use super::{matrix::{apart_cells, evaluate_matrix, line_place, note, point_cells, symbol, turned_matrix, walked}, regions::merged, *};
 use crate::{
-    arcs::{Exact, Rule},
+    arcs::Exact,
     spatial_tree::PackedEdges,
 };
 
@@ -132,14 +132,6 @@ impl PreparedTopology {
         geometry: &Geometry,
         work: &mut GeometryWork,
     ) -> Result<Self, GeometryRefusal> {
-        Self::by(Rule::Sound, geometry, work)
-    }
-
-    pub(crate) fn by(
-        rule: Rule,
-        geometry: &Geometry,
-        work: &mut GeometryWork,
-    ) -> Result<Self, GeometryRefusal> {
         let initial_bytes = work.allocated_bytes;
         let initial_steps = work.steps;
         let previous_peak = std::mem::replace(&mut work.peak_allocated_bytes, initial_bytes);
@@ -153,7 +145,6 @@ impl PreparedTopology {
             work.charge(geometry.position_count())?;
             let frame = geometry.space.frame.clone();
             let shape = Shape::new(
-                rule,
                 &frame,
                 &[geometry],
                 Parts {
@@ -171,7 +162,7 @@ impl PreparedTopology {
             ];
             for edge in &shape.edges {
                 if edge.role != Role::Collapsed {
-                    bounds = span(bounds, arcs::arc_box(rule, shape.geographic, edge.start, edge.end));
+                    bounds = span(bounds, arcs::arc_box(shape.geographic, edge.start, edge.end));
                 }
             }
             if shape.geographic {
@@ -186,7 +177,6 @@ impl PreparedTopology {
                 }
             }
             let index = PackedEdges::new(
-                rule,
                 shape.edges.iter().map(|edge| edge.raw).collect(),
                 &frame,
                 work,
@@ -859,7 +849,7 @@ fn evaluate_topologies(
             if edge.role == Role::Collapsed {
                 continue;
             }
-            let bbox = arcs::arc_box(Rule::Sound, geographic, edge.start, edge.end);
+            let bbox = arcs::arc_box(geographic, edge.start, edge.end);
             if !reaches(&bbox, &other.bounds, geographic) {
                 // Every sample of an edge away from the other operand, and
                 // every probe from it, lies in the other's exterior. A piece

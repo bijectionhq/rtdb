@@ -675,10 +675,9 @@ An exact read consults no router and watches none.
 
 A spatial read is exact, so its claim is the one of an ordered page: a row that the footprint does not hold ranks after the lookahead or lies outside the area.
 A short page keeps every leaf that it sought, and a full one keeps the leaves as near as its lookahead (`SpatialProbe::settle`).
-A distance page over a geometry column keeps every leaf that it sought, full or not.
 The claim rests on the cover: each point or shape within a distance posts to a leaf of the cover of that distance.
-The stored cover of a shape can miss a leaf ([recipe](spatial-recipe-proposal.md)), so for shapes the guard claims less: the same read again would give the same answer.
-A shape that no sought leaf holds is not found by the first read and not by the next one, so a wider footprint would only make the reader repeat the same answer.
+Since cell recipe v3 a stored shape is covered by the rule that covers the query, so this holds for shapes as it does for points.
+That a cell is told to miss only where nothing of the shape is in it rests on rounding bounds that are not proved.
 
 The shared matcher judges only the signed questions: point and successor candidates, membership deltas, exact sums with their contributor digest, and text statistics.
 Definition, erase, restore, row-history and family-member changes are the caller's channels: the first commit one of them fires on ends the fold at that version without being matched.

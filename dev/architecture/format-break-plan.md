@@ -41,7 +41,7 @@ None of these closes a database.
 | 6, 7 | pool of a lost End, required fields of ends and drops | cell | one answer | 2 | branch. Row 6 can also come before, as an optional field |
 | 3, 22, 21 | old page directories, metadata length, bounds in microseconds | query, with catalog for the file descriptor | writers first | each other | branch |
 | 5 | `ErasedAddress` | typed, with the adapter lane for `protocol/fields.rs` and `pages.rs` | nothing | the snapshot format of the embedded engine | branch |
-| 17 | spatial recipe v3 | the lane of the held recipe branch | nothing | nothing | branch, rebased last |
+| 17 | spatial recipe v3 | the lane of the held recipe branch | nothing | nothing | **built 2026-12-25** with fold encoder 16 |
 | 9 | digests in heads and roots encrypted | log and fold, with keys | the owner's answer, 2, 18 | 18 (annex), the root format | branch, or it stays out |
 | 20 | repaired descendants in the record of a lost mark | erasure | the owner's answer | nothing | branch, if ready |
 | 23 | clock policy that nodes may read | cell | nothing | nothing | on `main` since `1d4bda08c7`, and it closed nothing |

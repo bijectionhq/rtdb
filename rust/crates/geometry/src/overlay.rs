@@ -24,7 +24,6 @@ use crate::{
         self,
         Exact,
         Point,
-        Rule,
     },
     topology::{
         self,
@@ -203,7 +202,7 @@ pub(crate) fn overlay(space: &GeometrySpace, a: &Geometry, b: &Geometry, operati
         let mut created = Created::default();
         let frame = &space.frame;
         let all = Parts { areas: true, lines: true, points: true };
-        let shapes = [Shape::new(Rule::Sound, frame, &[a], all, work)?, Shape::new(Rule::Sound, frame, &[b], all, work)?];
+        let shapes = [Shape::new(frame, &[a], all, work)?, Shape::new(frame, &[b], all, work)?];
         let mut areas: Vec<Piece> = Vec::new();
         let mut lines: Vec<Piece> = Vec::new();
         // Points the result may hold beyond its pieces: point members, and

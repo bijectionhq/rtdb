@@ -3,11 +3,10 @@
 use std::ops::Deref;
 
 use crate::{
-    arcs::{self, Rule},
+    arcs,
     cells::{
         self,
         Cell,
-        CellId,
         CellRelation,
         CellTarget,
     },
@@ -33,7 +32,6 @@ pub enum Preparation {
 
 pub struct PreparedGeometry {
     geometry: Geometry,
-    rule: Rule,
     /// Metric-only edges; prepared topology owns the same edges otherwise.
     index: Option<PackedEdges>,
     topology: Option<crate::topology::relation::PreparedTopology>,
@@ -58,29 +56,14 @@ impl PreparedGeometry {
         Self::try_new(geometry, preparation, work).map_err(|(_, error)| error)
     }
 
-    /// A shape prepared for the cover that it is stored under, and for no
-    /// predicate: its boxes and cell tests are those of recipe v2.
-    pub fn for_recipe_v2(geometry: Geometry, work: &mut GeometryWork) -> Result<Self, GeometryRefusal> {
-        Self::try_by(Rule::RecipeV2, geometry, Preparation::Topology, work).map_err(|(_, error)| error)
-    }
-
     /// Returns the original geometry if its derived representation cannot be built.
     pub fn try_new(
         geometry: Geometry,
         preparation: Preparation,
         work: &mut GeometryWork,
     ) -> Result<Self, (Geometry, GeometryRefusal)> {
-        Self::try_by(Rule::Sound, geometry, preparation, work)
-    }
-
-    fn try_by(
-        rule: Rule,
-        geometry: Geometry,
-        preparation: Preparation,
-        work: &mut GeometryWork,
-    ) -> Result<Self, (Geometry, GeometryRefusal)> {
         let before = work.allocated_bytes;
-        let (topology, index) = match Self::derive(rule, &geometry, preparation, work) {
+        let (topology, index) = match Self::derive(&geometry, preparation, work) {
             Ok(derived) => derived,
             Err(error) => return Err((geometry, error)),
         };
@@ -93,7 +76,6 @@ impl PreparedGeometry {
                 .saturating_add(std::mem::size_of::<Self>());
         Ok(Self {
             geometry,
-            rule,
             index,
             topology,
             retained_bytes,
@@ -102,7 +84,6 @@ impl PreparedGeometry {
     }
 
     fn derive(
-        rule: Rule,
         geometry: &Geometry,
         preparation: Preparation,
         work: &mut GeometryWork,
@@ -112,8 +93,8 @@ impl PreparedGeometry {
             && geometry.heights.is_none()
             && (preparation == Preparation::Topology || super::is_area(geometry))
         {
-            Some(crate::topology::relation::PreparedTopology::by(
-                rule, geometry, work,
+            Some(crate::topology::relation::PreparedTopology::new(
+                geometry, work,
             )?)
         } else {
             None
@@ -121,7 +102,6 @@ impl PreparedGeometry {
         let index = match topology {
             Some(_) => None,
             None => Some(PackedEdges::new(
-                rule,
                 super::segments(geometry),
                 &geometry.space.frame,
                 work,
@@ -216,8 +196,8 @@ impl PreparedGeometry {
     /// How a cell stands to this geometry, by exact tests against the
     /// padded cell: an edge or a point of the geometry in it means it meets;
     /// otherwise each area holds the whole cell or none of it, which its
-    /// middle settles. Recipe v2 asks a corner, which can round across an edge
-    /// that passes beside the cell.
+    /// middle settles. A corner would not: it can round across an edge that
+    /// passes beside the cell.
     pub fn relate_cell(
         &self,
         cell: &Cell,
@@ -230,11 +210,7 @@ impl PreparedGeometry {
             }
         }
         if self.topology.is_some() && super::is_area(&self.geometry) {
-            let asked = match self.rule {
-                Rule::RecipeV2 => cell.corners()[0],
-                Rule::Sound => cell.middle(),
-            };
-            if self.point(arcs::position(asked), work)? == Rel::Inside {
+            if self.point(arcs::position(cell.middle()), work)? == Rel::Inside {
                 return Ok(CellRelation::Inside);
             }
         }
@@ -250,22 +226,14 @@ impl PreparedGeometry {
         work: &mut GeometryWork,
     ) -> Result<Option<f64>, GeometryRefusal> {
         let mut best: Option<f64> = None;
-        let edges = match self.rule {
-            Rule::RecipeV2 => 0.0,
-            Rule::Sound => cell.edge_rounding(),
-        };
+        let edges = cell.edge_rounding();
         for (p, q) in self.packed().in_box(widened(cell.bounds(), limit), work)? {
             work.charge(8)?;
             let (a, b) = (arcs::direction(p), arcs::direction(q));
-            let angle = cell.angle_to_arc(a, b) - match self.rule {
-                Rule::RecipeV2 => 0.0,
-                // The bound also holds the angles to the edge's ends, which
-                // stand no more than the edge's length above the true angle.
-                Rule::Sound => {
-                    let arc = arcs::angle(a, b);
-                    edges + arcs::nearest_rounding(arc).min(arc)
-                },
-            };
+            let arc = arcs::angle(a, b);
+            // The bound also holds the angles to the edge's ends, which
+            // stand no more than the edge's length above the true angle.
+            let angle = cell.angle_to_arc(a, b) - (edges + arcs::nearest_rounding(arc).min(arc));
             if angle * (1.0 - 1e-12) <= limit && best.is_none_or(|best| angle < best) {
                 best = Some(angle);
             }
@@ -487,32 +455,6 @@ impl CellTarget for Near<'_> {
             None => CellRelation::Misses,
         })
     }
-}
-
-/// The cells that a query seeks for the positions within a reach of a region.
-pub struct RegionCover {
-    /// The cover by the rule that stored shapes are covered by.
-    pub cells: Vec<CellId>,
-    /// The further cells of a cover that misses nothing. Almost always there
-    /// are none.
-    pub further: Vec<CellId>,
-}
-
-/// Covers the positions within `reach_m` metres of `region` by both rules. The
-/// sound cover has its own bound on work, so it changes neither the other cover
-/// nor its refusal. Past that bound every cell is a further one.
-pub fn region_cover(
-    region: &PreparedGeometry,
-    reach_m: f64,
-    max_cells: usize,
-    work: &mut GeometryWork,
-) -> Result<RegionCover, GeometryRefusal> {
-    let stored = PreparedGeometry::for_recipe_v2(region.geometry.clone(), &mut GeometryWork::default())?;
-    let cells = cells::cover(&Near { geometry: &stored, reach_m }, max_cells, work)?;
-    let mut further = cells::cover(&Near { geometry: region, reach_m }, max_cells, &mut GeometryWork::default())
-        .unwrap_or_else(|_| CellId::faces().to_vec());
-    further.retain(|cell| !cells.contains(cell));
-    Ok(RegionCover { cells, further })
 }
 
 #[cfg(test)]
