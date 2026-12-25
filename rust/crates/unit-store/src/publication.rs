@@ -10,8 +10,9 @@ pub mod claims;
 pub mod ending;
 pub mod lease;
 mod lease_step;
+pub(crate) mod writer_kind;
 
-use crate::{keyrings::{KeyringCommit, ObjectErasure}, retirement::Retired, unit_store::UnitStore};
+use crate::{answer_step::{Content, compared, found, read_back}, keyrings::{KeyringCommit, ObjectErasure}, retirement::Retired, unit_store::UnitStore};
 use claims::{ClaimName, Claimant};
 use lease::UploadLease;
 use std::{
@@ -311,32 +312,21 @@ async fn existing_immutable_unit(
     expected_size: u64,
     ctx: &ReadContext,
 ) -> Result<Option<Published>> {
-    let meta = match units.head(key, ctx).await {
-        Ok(meta) => meta,
-        Err(Error::MissingObject(_)) => return Ok(None),
-        Err(error) => return Err(error),
-    };
-    let (observed_present, content_matches) = if meta.size != expected_size {
-        (true, false)
-    } else if let Some(stored) = meta.sha256 {
-        (true, stored == expected_digest)
-    } else {
-        match units.get_tagged(key, ctx).await? {
-            Some((bytes, tag)) if tag == meta.tag => {
-                (true, bytes.len() as u64 == expected_size && sha256(&bytes) == expected_digest)
-            }
-            Some(_) | None => (false, false),
-        }
-    };
-    match logkeeper_proto::settle_immutable(observed_present, content_matches) {
-        logkeeper_proto::ImmutableSettlement::Won => Ok(Some(Published {
+    let Some(meta) = found(units.head(key, ctx).await)? else { return Ok(None) };
+    let mut content = compared(meta.size, meta.sha256.as_ref(), expected_size, &expected_digest);
+    if matches!(content, Content::Unread) && let Some((bytes, tag)) = units.get_tagged(key, ctx).await? {
+        content = read_back(tag == meta.tag, bytes.len() as u64, &sha256(&bytes), expected_size, &expected_digest);
+    }
+    match content {
+        Content::Same => Ok(Some(Published {
             digest: expected_digest,
             size: expected_size,
             tag: meta.tag,
             version: meta.version,
         })),
-        logkeeper_proto::ImmutableSettlement::Conflict => Err(Error::ConflictingObject(key.to_string())),
-        logkeeper_proto::ImmutableSettlement::Unsettled => Ok(None),
+        Content::Other => Err(Error::ConflictingObject(key.to_string())),
+        // It went or changed after it was listed. The upload that follows settles it at the provider.
+        Content::Unread => Ok(None),
     }
 }
 

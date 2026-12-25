@@ -5,8 +5,7 @@
 //! was announced in that list, and every other write is refused before a byte is sent, however long its writer stood still.
 //! Lean `RTDB.Reclaim.Provider.Fork.whatever_is_stored_was_listed`.
 //!
-//! [`WriterKind`] is the closed list of these writers. A kind without a mark does not compile, and neither does a
-//! [`KeyFamily`] for which nobody said how its writers are ended.
+//! [`WriterKind`] is the closed list of these writers, and `announcement` says for each [`KeyFamily`] how its writers announce.
 
 use bytes::Bytes;
 use rtdb_blob::{ObjectKey, error::{Error, Result}};
@@ -14,19 +13,9 @@ use rtdb_store::ObjectRead;
 use rtdb_value::{error::Anomaly, ordered_hex::parse_simple_uuid};
 use uuid::Uuid;
 
-use crate::{collection_kind::CollectionKind, unit_name::{KeyFamily, exclusive_database}, unit_store::UnitStore};
-
-/// A permanent mark of a disposal, and the moment from which it may be written.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum EndMark {
-    /// Once the database goes and nobody can miss what its own writers still hold. A drop, an unborn child and an unsealed fork
-    /// reach that before the final retirement is recorded, and a declared loss only with the decision about its legal holds.
-    Writers,
-    /// Once no relative can need the erases that the database issued: nothing is linked to it, nothing can be linked again, and
-    /// nobody reads a patch of it, also no fork beside a declared loss. Until then its erase jobs go on, because its relatives
-    /// read what they store, and its relatives write there too.
-    Erases,
-}
+pub use super::writer_kind::{EndMark, WriterKind};
+use super::writer_kind::{Announcement, announcement};
+use crate::{answer_step::found, collection_kind::CollectionKind, unit_name::{KeyFamily, exclusive_database}, unit_store::UnitStore};
 
 impl EndMark {
     fn record(self) -> CollectionKind {
@@ -34,56 +23,6 @@ impl EndMark {
             Self::Writers => CollectionKind::ClaimsClosed,
             Self::Erases => CollectionKind::ErasesClosed,
         }
-    }
-}
-
-macro_rules! writer_kinds {
-    ($($(#[$doc:meta])* $kind:ident => $mark:ident;)+) => {
-        /// What stores for a database, by how it announces a write.
-        #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-        pub enum WriterKind { $($(#[$doc])* $kind,)+ }
-
-        impl WriterKind {
-            pub const ALL: &'static [Self] = &[$(Self::$kind),+];
-
-            /// The mark that ends this kind.
-            pub const fn ended_by(self) -> EndMark { match self { $(Self::$kind => EndMark::$mark,)+ } }
-        }
-    };
-}
-
-writer_kinds! {
-    /// A writer epoch or a worker under it. It claims each file.
-    Epoch => Writers;
-    /// A log record that names a file. It claims the file.
-    LogTail => Writers;
-    /// A rewrite. It claims each file.
-    Rewrite => Writers;
-    /// The staging of a protected payload. It records the custody first.
-    StagedPayload => Writers;
-    /// A birth or a checkpoint. The admission of the name of its root object announces it.
-    Root => Writers;
-    /// An erase job. It claims each patch and each file that it rewrites for a relative.
-    EraseJob => Erases;
-    /// An entry, a page, a puncture marker or the marker of a settled entry of the erase ledger. The admission of its name
-    /// announces it. The writer of a relative records here which punctures its own log shows.
-    EraseLedger => Erases;
-    /// A progress record of an erase. The admission of its name announces it. The writer of a relative records here a root
-    /// that owes an erase which is not retired.
-    EraseProgress => Erases;
-}
-
-/// The writer that the admission of a name announces, by the family of the name. `None` where a claim announced it before, and
-/// for a family that holds no unit and no root.
-fn announced_by_name(family: KeyFamily) -> Option<WriterKind> {
-    match family {
-        KeyFamily::RootOfPositions => Some(WriterKind::Root),
-        KeyFamily::EraseLedger => Some(WriterKind::EraseLedger),
-        KeyFamily::EraseProgress => Some(WriterKind::EraseProgress),
-        // The sealer claims each of these before their first byte.
-        KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence => None,
-        // These have no admission, so this protocol does not reach them. They hold wrapped keys, digests, ids and positions.
-        KeyFamily::WrappedTokenKey | KeyFamily::HeldAnswer | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames => None,
     }
 }
 
@@ -104,11 +43,7 @@ pub async fn close(store: &UnitStore, database: Uuid, mark: EndMark) -> Result<(
 
 /// Whether `mark` is written. The provider is asked, and an answer that does not come is no answer.
 pub async fn is_closed(store: &UnitStore, database: Uuid, mark: EndMark) -> Result<bool> {
-    match store.read_object(&mark.record().of(database)?.into_key(), ObjectRead::Fresh).await {
-        Ok(_) => Ok(true),
-        Err(Error::MissingObject(_)) => Ok(false),
-        Err(error) => Err(error),
-    }
+    Ok(found(store.read_object(&mark.record().of(database)?.into_key(), ObjectRead::Fresh).await)?.is_some())
 }
 
 /// Refuses where the disposal of `database` ended writers of this `kind`. A caller has announced its write before it asks.
@@ -120,9 +55,10 @@ pub async fn require_open(store: &UnitStore, database: Uuid, kind: WriterKind) -
 
 /// [`require_open`] for an object whose name has just been admitted, where that admission announced it.
 pub(crate) async fn require_open_name_owner(store: &UnitStore, object: &ObjectKey) -> Result<()> {
-    match announced_by_name(KeyFamily::of(object)?) {
-        Some(kind) => require_open(store, owner(object)?, kind).await,
-        None => Ok(()),
+    match announcement(KeyFamily::of(object)?) {
+        Announcement::Name(kind) => require_open(store, owner(object)?, kind).await,
+        // A claim asked for the mark before the name was admitted.
+        Announcement::Claim | Announcement::Nothing => Ok(()),
     }
 }
 
@@ -150,7 +86,7 @@ mod tests {
     #[test]
     fn a_name_that_announces_a_write_says_whose_it_is() {
         for (kind, object) in names(DATABASE) {
-            assert_eq!(announced_by_name(KeyFamily::of(&object).unwrap()), Some(kind), "{object}");
+            assert_eq!(announcement(KeyFamily::of(&object).unwrap()), Announcement::Name(kind), "{object}");
             assert_eq!(owner(&object).unwrap(), DATABASE, "{object}");
         }
         for nobodys in ["db/d/roots/1", "data/d/erase-ledger/a/9", "data/d/erase-progress/a/9/0"] {
@@ -164,7 +100,7 @@ mod tests {
         for mark in [EndMark::Writers, EndMark::Erases] {
             let store = crate::memory::units();
             for _ in 0..2 { close(&store, DATABASE, mark).await.unwrap(); }
-            for &kind in WriterKind::ALL {
+            for kind in WriterKind::ALL {
                 assert_eq!(require_open(&store, DATABASE, kind).await.is_err(), kind.ended_by() == mark, "{kind:?}");
                 require_open(&store, OTHER, kind).await.unwrap();
             }

@@ -20,6 +20,7 @@ pub mod allocation;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod digest_step;
 pub mod artefact_io;
+mod answer_step;
 mod copy_trust;
 pub mod layout;
 pub mod memory;

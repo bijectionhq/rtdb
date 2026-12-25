@@ -36,7 +36,9 @@ use rtdb_blob::{
 };
 use crate::unit_name::{KeyFamily, UnitName, is_unit};
 use crate::page_view::{PageView, UnitSource};
+use crate::answer_step::{found, unless};
 use crate::copy_trust::{FromCopy, stands};
+use crate::publication::writer_kind::{Announcement, announcement};
 use crate::digest_step::digest_is;
 use crate::damaged::StoredKind;
 use crate::recovery_point::{Reached, Recorded, Shipment};
@@ -220,6 +222,9 @@ fn from_copy(error: &Error) -> FromCopy {
     }
 }
 
+/// The recovery bucket gave the copy up for good, so no copy stands there and none arrives.
+fn withdrawn(error: &Error) -> bool { matches!(error, Error::ErasedUnderView) }
+
 /// What a cached or peer-served copy opened to.
 enum Opened { Verified(Leased), Mismatched }
 
@@ -370,9 +375,8 @@ impl UnitStore {
         if !KeyFamily::of(key)?.ships_to_recovery() {
             return Err(Error::InvalidKey(key.to_string()));
         }
-        let stored = match self.inner.read_object(key, ObjectRead::Fresh, &self.read_ctx.current()).await {
-            Err(missing @ Error::MissingObject(_)) => return Ok(Shipment::Missing(missing.into())),
-            stored => stored?,
+        let Some(stored) = found(self.inner.read_object(key, ObjectRead::Fresh, &self.read_ctx.current()).await)? else {
+            return Ok(Shipment::Missing(Error::MissingObject(key.to_string()).into()));
         };
         match self.hold_to_record(key, recorded, &stored).await {
             Ok(()) => {
@@ -412,11 +416,7 @@ impl UnitStore {
     pub async fn recovery_point_may_stand(&self, root: &ObjectKey) -> Result<bool> {
         let Some(history) = &self.recovery_history else { return Ok(false) };
         if !self.transfer_registered(root, history.bucket_name()).await? { return Ok(false); }
-        match history.read(root).await {
-            Ok(_) => Ok(true),
-            Err(Error::ErasedUnderView) => Ok(false),
-            Err(error) => Err(error),
-        }
+        Ok(unless(history.read(root).await, withdrawn)?.is_some())
     }
 
     /// Takes the recovery copy of a root object back, and with it the claim that the point of that root is complete. The name
@@ -432,11 +432,7 @@ impl UnitStore {
     /// Whether the recovery history holds the bytes of `key` that its name records, from an earlier shipment.
     async fn copy_is_recorded(&self, history: &dyn RecoveryCopies, key: &ObjectKey, recorded: &Recorded) -> Result<bool> {
         if !self.transfer_registered(key, history.bucket_name()).await? { return Ok(false); }
-        let copy = match history.read(key).await {
-            Ok(Some(copy)) => copy,
-            Ok(None) | Err(Error::ErasedUnderView) => return Ok(false),
-            Err(error) => return Err(error),
-        };
+        let Some(copy) = unless(history.read(key).await, withdrawn)?.flatten() else { return Ok(false) };
         match self.hold_to_record(key, recorded, &copy).await {
             Ok(()) => Ok(true),
             Err(error) if unlike_record(&error) => {
@@ -677,25 +673,19 @@ impl UnitStore {
         {
             return Err(Error::ForeignKeyring { key: key.to_string() });
         }
-        let keys = match (KeyFamily::of(key)?, &self.sealing) {
-            (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence, Some(sealing)) => {
-                if let Some(tag) = &sealing.tag {
-                    if !tag.covers(self) {
-                        return Err(Error::UntaggedUpload { key: key.to_string() });
-                    }
-                    if let Some(staging) = &self.fork_staging {
-                        staging.ensure_open_for(tag.database()).await?;
-                    }
-                    tag.tag(key, sealing.keys.ring()?).await?;
-                }
-                Ok(sealing.keys.as_ref())
+        let family = KeyFamily::of(key)?;
+        if !family.sealed() { return Err(Error::UnsealedKeyFamily { key: key.to_string() }); }
+        let Some(sealing) = &self.sealing else { return Err(Error::UntaggedUpload { key: key.to_string() }) };
+        if matches!(announcement(family), Announcement::Claim) && let Some(tag) = &sealing.tag {
+            if !tag.covers(self) {
+                return Err(Error::UntaggedUpload { key: key.to_string() });
             }
-            (KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
-            (KeyFamily::EraseLedger | KeyFamily::EraseProgress, Some(sealing)) => Ok(sealing.keys.as_ref()),
-            (KeyFamily::EraseLedger | KeyFamily::EraseProgress, None) => Err(Error::UntaggedUpload { key: key.to_string() }),
-            (KeyFamily::WrappedTokenKey | KeyFamily::RootOfPositions | KeyFamily::HeldAnswer
-                | KeyFamily::ManifestOfIds | KeyFamily::CollectionOfNames, _) => Err(Error::UnsealedKeyFamily { key: key.to_string() }),
-        }?;
+            if let Some(staging) = &self.fork_staging {
+                staging.ensure_open_for(tag.database()).await?;
+            }
+            tag.tag(key, sealing.keys.ring()?).await?;
+        }
+        let keys = sealing.keys.as_ref();
         Ok(Sealer { name, keys })
     }
 
@@ -711,11 +701,10 @@ impl UnitStore {
             SealedBody::File(sealed) => self.inner.put_sealed_file(key, sealed, staging, entropy).await,
         };
         pending.answer(written.as_ref().err()).await?;
-        match written {
-            Ok(()) => Ok(UnitCreate::Created(unit.stored)),
-            Err(Error::ConflictingObject(_)) => Ok(UnitCreate::Occupied(unit.layout)),
-            Err(error) => Err(error),
-        }
+        Ok(match unless(written, |error| matches!(error, Error::ConflictingObject(_)))? {
+            Some(()) => UnitCreate::Created(unit.stored),
+            None => UnitCreate::Occupied(unit.layout),
+        })
     }
 
     async fn range_lease(&self, key: &ObjectKey, seal: UnitSeal) -> Result<(Arc<Keyring>, RangeLease)> {
@@ -1862,11 +1851,7 @@ impl ProviderBackend {
         if let Some(directory) = directory
             && let Some(manifest) = KeyFamily::archive_manifest_in(directory)?
         {
-            match self.head(&manifest, ctx).await {
-                Ok(manifest) => listed.push(manifest),
-                Err(Error::MissingObject(_)) => {}
-                Err(error) => return Err(error),
-            }
+            listed.extend(found(self.head(&manifest, ctx).await)?);
         }
         Ok(listed)
     }

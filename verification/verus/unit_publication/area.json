@@ -1,0 +1,243 @@
+{
+  "summary": "When a unit counts as stored, and which writes a disposal finds. An answer of the store is the value, the one refusal that the caller names, or an error that decides nothing. An object under the name is the unit only with its size and its digest. Each file of a sealed family and each root is announced, and what relatives need ends only with the later mark.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/unit-store/src/publication.rs",
+    "rust/crates/unit-store/src/publication/ending.rs",
+    "rust/crates/unit-store/src/retirement.rs",
+    "rust/crates/unit-store/src/unit_store.rs",
+    "rust/crates/unit-store/src/passthrough.rs"
+  ],
+  "required_functions": {
+    "proof::answer_step::unless": "rust/crates/unit-store/src/answer_step.rs",
+    "proof::answer_step::compared": "rust/crates/unit-store/src/answer_step.rs",
+    "proof::answer_step::read_back": "rust/crates/unit-store/src/answer_step.rs",
+    "proof::digest_step::digest_is": "rust/crates/unit-store/src/digest_step.rs",
+    "proof::writer_kind::announcement": "rust/crates/unit-store/src/publication/writer_kind.rs",
+    "proof::writer_kind::WriterKind::ended_by": "rust/crates/unit-store/src/publication/writer_kind.rs",
+    "proof::laws::a_failed_read_says_nothing_of_the_object": "verification/verus/unit_publication/laws.rs",
+    "proof::laws::other_bytes_never_count_as_the_unit": "verification/verus/unit_publication/laws.rs",
+    "proof::laws::nothing_is_stored_unannounced": "verification/verus/unit_publication/laws.rs",
+    "proof::laws::the_erase_ledger_outlives_the_writers": "verification/verus/unit_publication/laws.rs"
+  },
+  "controls": {
+    "a_lost_answer_reads_as_missing": {
+      "defect": "Every error of the store reads as an object that is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "find": "if known(&error) { Ok(None) } else { Err(error) }",
+          "replace": "if known(&error) { Ok(None) } else { Ok(None) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "function": "unless",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_size_is_not_compared": {
+      "defect": "An object of another length passes for the unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "find": "    if size != own_size { return Content::Other; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "function": "compared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_digest_counts_as_the_same": {
+      "defect": "The provider knows no digest, and the object passes for the unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "find": "None => Content::Unread,",
+          "replace": "None => Content::Same,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "function": "compared",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_of_a_later_object_counts": {
+      "defect": "The object changed between the listing and the read, and the read is compared all the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "find": "    if !same { return Content::Unread; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "function": "read_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_digest_is_compared_without_its_last_byte": {
+      "defect": "Two digests that differ in the last byte count as one.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/digest_step.rs",
+          "find": "    while at < 32 {",
+          "replace": "    while at < 31 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/digest_step.rs",
+          "function": "digest_is",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_ledger_ends_with_the_writers": {
+      "defect": "The writers of a relative are refused while they still owe what they record.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/writer_kind.rs",
+          "find": "| Self::StagedPayload | Self::Root => EndMark::Writers,\n            Self::EraseJob | Self::EraseLedger | Self::EraseProgress",
+          "replace": "| Self::StagedPayload | Self::Root | Self::EraseLedger => EndMark::Writers,\n            Self::EraseJob | Self::EraseProgress"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/writer_kind.rs",
+          "function": "ended_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_evidence_file_is_announced_by_nobody": {
+      "defect": "A sealed file is stored without a claim.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/writer_kind.rs",
+          "find": "| KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence => Announcement::Claim,",
+          "replace": "| KeyFamily::ErasurePatch => Announcement::Claim,\n        KeyFamily::AdapterEvidence => Announcement::Nothing,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/publication/writer_kind.rs",
+          "function": "announcement",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_error_may_read_as_missing": {
+      "defect": "Code and contract let every error read as an object that is gone.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "find": "if known(&error) { Ok(None) } else { Err(error) }",
+          "replace": "if known(&error) { Ok(None) } else { Ok(None) }"
+        },
+        {
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "find": "||| call_ensures(known, (&error,), false) && out == Err::<Option<T>, E>(error)",
+          "replace": "||| out == Ok::<Option<T>, E>(None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_publication/laws.rs",
+          "function": "a_failed_read_says_nothing_of_the_object",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_unit_is_known_by_its_length": {
+      "defect": "Code and contract compare the length alone where the provider knows a digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "find": "Some(digest) => if digest_is(digest, own) { Content::Same } else { Content::Other },",
+          "replace": "Some(_) => Content::Same,"
+        },
+        {
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "find": "(out is Same) == (size == own_size && (listed matches Some(digest) && digest@ =~= own@)),",
+          "replace": "(out is Same) == (size == own_size && listed is Some),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_publication/laws.rs",
+          "function": "other_bytes_never_count_as_the_unit",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/unit-store/src/answer_step.rs",
+          "function": "read_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_progress_record_is_announced_by_nobody": {
+      "defect": "Code and contract store a progress record that no disposal lists.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/writer_kind.rs",
+          "find": "        KeyFamily::EraseProgress => Announcement::Name(WriterKind::EraseProgress),\n        KeyFamily::WrappedTokenKey |",
+          "replace": "        KeyFamily::EraseProgress | KeyFamily::WrappedTokenKey |"
+        },
+        {
+          "file": "rust/crates/unit-store/src/publication/writer_kind.rs",
+          "find": "(out is Nothing) == !(family.storage() is Unit || family is RootOfPositions),",
+          "replace": "(out is Nothing) == (family is EraseProgress || !(family.storage() is Unit || family is RootOfPositions)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_publication/laws.rs",
+          "function": "nothing_is_stored_unannounced",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "progress_records_end_with_the_writers": {
+      "defect": "Code and contract end the progress records of erases with the first mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/publication/writer_kind.rs",
+          "find": "| Self::StagedPayload | Self::Root => EndMark::Writers,\n            Self::EraseJob | Self::EraseLedger | Self::EraseProgress",
+          "replace": "| Self::StagedPayload | Self::Root | Self::EraseProgress => EndMark::Writers,\n            Self::EraseJob | Self::EraseLedger"
+        },
+        {
+          "file": "rust/crates/unit-store/src/publication/writer_kind.rs",
+          "find": "kind is EraseJob || kind is EraseLedger || kind is EraseProgress",
+          "replace": "kind is EraseJob || kind is EraseLedger"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_publication/laws.rs",
+          "function": "the_erase_ledger_outlives_the_writers",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
