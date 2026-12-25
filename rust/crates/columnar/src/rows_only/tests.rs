@@ -79,6 +79,19 @@ fn a_run_under_a_null_parent_has_no_value() {
 }
 
 #[test]
+fn a_stored_page_has_nothing_outside_its_texts_and_items() {
+    let judged = |column: ArrayRef| page_holds_only_rows(&RecordBatch::try_from_iter([("column", column)]).unwrap()).unwrap();
+    let texts = |bytes: &[u8]| Arc::new(StringArray::new(OffsetBuffer::new(vec![0, 1].into()), Buffer::from(bytes), None)) as ArrayRef;
+    assert!(judged(texts(b"a")) && judged(texts(b"a\0\0\0")) && !judged(texts(b"asecret")));
+    assert!(!judged(Arc::new(StringArray::from(vec!["secret", "a"]).slice(1, 1))));
+    assert!(judged(Arc::new(StringArray::from(Vec::<&str>::new()))));
+    let item = Arc::new(Field::new("item", DataType::Utf8, false));
+    let list = |ends: Vec<i32>| Arc::new(ListArray::new(Arc::clone(&item), OffsetBuffer::new(ends.into()),
+        Arc::new(StringArray::from(vec!["a", "secret"])), None)) as ArrayRef;
+    assert!(judged(list(vec![0, 2])) && !judged(list(vec![0, 1])) && !judged(list(vec![1, 2])));
+}
+
+#[test]
 fn a_clear_page_is_lent_and_a_copied_column_is_paid_for() {
     let memory = MemoryBudget::new(1 << 16);
     let clear = Arc::new(Int64Array::from(vec![Some(1), None])) as ArrayRef;

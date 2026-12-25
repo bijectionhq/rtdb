@@ -6,6 +6,7 @@
 
 use std::borrow::Borrow;
 use std::io::{self, Write};
+use std::sync::Arc;
 
 use arrow_array::{
     Array, OffsetSizeTrait, RecordBatch,
@@ -16,6 +17,7 @@ use arrow_data::{ArrayData, BufferSpec};
 use arrow_ipc::MessageHeader;
 use arrow_schema::{ArrowError, DataType, Field, IntervalUnit, Schema, TimeUnit, UnionMode};
 use flatbuffers::{FlatBufferBuilder, ForwardsUOffset, UnionWIPOffset, Vector, WIPOffset};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{run_end_within, runs_of_rows};
 use rtdb_value::decimal_arrow::{
     INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY, decimal_field_parameters,
@@ -84,14 +86,16 @@ pub(super) fn supports(schema: &Schema) -> bool {
 pub(super) fn write_stream<'a, W: Write>(
     schema: &Schema,
     pages: impl IntoIterator<Item = &'a RecordBatch>,
+    memory: Option<&Arc<MemoryBudget>>,
     sink: W,
 ) -> Result<W> {
-    write_pages(schema, pages.into_iter().map(Ok), sink)
+    write_pages(schema, pages.into_iter().map(Ok), memory, sink)
 }
 
 pub(super) fn write_pages<W: Write, P: Borrow<RecordBatch>>(
     schema: &Schema,
     pages: impl IntoIterator<Item = Result<P>>,
+    memory: Option<&Arc<MemoryBudget>>,
     mut sink: W,
 ) -> Result<W> {
     let metadata = schema_message(schema)?;
@@ -103,7 +107,7 @@ pub(super) fn write_pages<W: Write, P: Borrow<RecordBatch>>(
         if page.schema_ref().as_ref() != schema {
             return Err(Anomaly::from_code(crate::errors::ARROW_SCHEMA, "Arrow page schema differs from its declared stream schema"));
         }
-        body.page(schema, page)?;
+        body.page(schema, page, memory)?;
         let metadata = body.message(page.num_rows())?;
         frame(&mut sink, &metadata, true).map_err(io_error)?;
         body.write(&mut sink).map_err(io_error)?;
@@ -150,9 +154,9 @@ impl<W: Write> FileWriter<W> {
     }
 
     /// Writes one page whose schema matches this file's schema.
-    pub(super) fn write_batch(&mut self, page: &RecordBatch) -> Result<()> {
+    pub(super) fn write_batch(&mut self, page: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Result<()> {
         let (metadata_length, body_length) =
-            write_record_batch(&self.schema, &mut self.body, page, &mut self.sink)?;
+            write_record_batch(&self.schema, &mut self.body, page, memory, &mut self.sink)?;
         self.record_block(metadata_length, body_length)
     }
 
@@ -208,17 +212,20 @@ impl<W: Write> FileWriter<W> {
 pub(super) fn encode_record_batch(
     schema: &Schema,
     page: &RecordBatch,
+    memory: Option<&Arc<MemoryBudget>>,
     mut sink: impl Write,
 ) -> Result<(i32, i64)> {
-    write_record_batch(schema, &mut Body::default(), page, &mut sink)
+    write_record_batch(schema, &mut Body::default(), page, memory, &mut sink)
 }
 
 /// `page` as one block of exactly `metadata_length` framed metadata bytes and `body_length` body
 /// bytes, each padded with zeros and the message declaring the padded body, so it stands in for a
 /// block of those lengths.
-pub(super) fn encode_padded_record_batch(schema: &Schema, page: &RecordBatch, metadata_length: i32, body_length: i64) -> Result<Vec<u8>> {
+pub(super) fn encode_padded_record_batch(
+    schema: &Schema, page: &RecordBatch, metadata_length: i32, body_length: i64, memory: &Arc<MemoryBudget>,
+) -> Result<Vec<u8>> {
     let mut body = Body::default();
-    body.page(schema, page)?;
+    body.page(schema, page, Some(memory))?;
     let metadata = body.message_of_length(page.num_rows(), body_length)?;
     let (metadata_end, body_end) = (
         usize::try_from(metadata_length).map_err(invalid)?,
@@ -240,10 +247,11 @@ fn write_record_batch(
     schema: &Schema,
     body: &mut Body,
     page: &RecordBatch,
+    memory: Option<&Arc<MemoryBudget>>,
     sink: &mut impl Write,
 ) -> Result<(i32, i64)> {
     body.clear();
-    body.page(schema, page)?;
+    body.page(schema, page, memory)?;
     let metadata = body.message(page.num_rows())?;
     let framed = frame(sink, &metadata, true).map_err(io_error)?;
     body.write(sink).map_err(io_error)?;
@@ -590,12 +598,15 @@ struct Body {
     buffers: Vec<arrow_ipc::Buffer>,
     parts: Vec<Part>,
     length: i64,
+    /// What the copies that the parts lend were charged.
+    charges: Vec<Arc<MemoryReservation>>,
 }
 
 impl Body {
     /// Takes the columns of `page`, with nothing in them but the rows of the page.
-    fn page(&mut self, schema: &Schema, page: &RecordBatch) -> Result<()> {
-        let page = rtdb_columnar::rows_only(page)?;
+    fn page(&mut self, schema: &Schema, page: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Result<()> {
+        let (page, charges) = rtdb_columnar::rows_only_paid(page, memory)?;
+        self.charges.extend(charges);
         for (field, column) in schema.fields().iter().zip(page.columns()) {
             self.column(field, &column.to_data(), column.null_count())?;
         }
@@ -606,6 +617,7 @@ impl Body {
         self.nodes.clear();
         self.buffers.clear();
         self.parts.clear();
+        self.charges.clear();
         self.length = 0;
     }
 
@@ -893,12 +905,12 @@ mod tests {
         )
         .unwrap();
         let mut raw = Vec::new();
-        let (meta_len, body_len) = encode_record_batch(&schema, &page, &mut raw).unwrap();
-        let padded = encode_padded_record_batch(&schema, &page, meta_len + 16, body_len + 24).unwrap();
+        let (meta_len, body_len) = encode_record_batch(&schema, &page, None, &mut raw).unwrap();
+        let padded = encode_padded_record_batch(&schema, &page, meta_len + 16, body_len + 24, &MemoryBudget::new(1 << 20)).unwrap();
         assert_eq!(padded.len(), (meta_len as usize + 16) + (body_len as usize + 24));
         assert!(padded[padded.len() - 24..].iter().all(|&b| b == 0));
 
-        let err = encode_padded_record_batch(&schema, &page, meta_len, body_len - 8).unwrap_err();
+        let err = encode_padded_record_batch(&schema, &page, meta_len, body_len - 8, &MemoryBudget::new(1 << 20)).unwrap_err();
         assert_eq!(err.code.name, "rtdb.format/patched-page-outgrown");
     }
 }

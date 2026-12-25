@@ -190,6 +190,31 @@ pub(crate) fn offsets_are_clear<O, F: Fn(&O) -> usize>(offsets: &[O], shown: Bit
     true
 }
 
+/// Whether every byte in front of the first text and behind the last one is zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> first <= last <= texts@.len()
+        && forall|at: int| 0 <= at < texts@.len() && !(first <= at < last) ==> #[trigger] texts@[at] == 0,
+))]
+pub(crate) fn zero_outside(texts: &[u8], first: usize, last: usize) -> bool {
+    if first > last || last > texts.len() { return false; }
+    let mut at = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            at <= texts@.len(), first <= last <= texts@.len(),
+            forall|before: int| 0 <= before < at && !(first <= before < last) ==> #[trigger] texts@[before] == 0,
+        decreases texts@.len() - at,
+    ))]
+    while at < texts.len() {
+        if at == first && first < last {
+            at = last;
+        } else {
+            if texts[at] != 0 { return false; }
+            at += 1;
+        }
+    }
+    true
+}
+
 /// Which rows of a leg are shown, in the order in which they lie in the leg. `None` where they do not lie in the order of
 /// the column without a gap, or where a row that is not shown names a leg that does not take it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

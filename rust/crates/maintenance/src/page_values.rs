@@ -194,7 +194,7 @@ pub fn patch_block_slots(
     read(&batch);
     let Some(redaction) = slot_event_page(&batch, slot, calculate_blooms, seed, memory)? else { return Ok(None) };
     let schema = redaction.batch.schema();
-    let bytes = rtdb_format::ipc::encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length)?;
+    let bytes = rtdb_format::ipc::encode_padded_page(schema.as_ref(), &redaction.batch, metadata_length, body_length, memory)?;
     let digest = frame_digest([bytes.as_slice()]);
     Ok(Some(PatchedBlock { block, bytes, metadata_length, body_length, schema, leaf: redaction.leaf, digest }))
 }
@@ -600,7 +600,7 @@ mod tests {
         let decoder = decoder_of(&file);
         let batch = slotted_page();
         let metadata = decoder.page_metadata_range(1).unwrap();
-        let refused = rtdb_format::ipc::encode_padded_page(batch.schema().as_ref(), &batch, i32::try_from(metadata.end - metadata.start).unwrap(), 8)
+        let refused = rtdb_format::ipc::encode_padded_page(batch.schema().as_ref(), &batch, i32::try_from(metadata.end - metadata.start).unwrap(), 8, &MemoryBudget::new(1 << 20))
             .unwrap_err();
         assert_eq!(refused.code.name, "rtdb.format/patched-page-outgrown");
     }

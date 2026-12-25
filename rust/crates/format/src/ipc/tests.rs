@@ -66,7 +66,7 @@ fn standard_ipc_writes_empty_run_slices() {
     assert!(page.column(1).as_list_view::<i32>().values().as_run::<Int16Type>().run_ends().values().is_empty());
 
     let nonempty = RecordBatch::try_from_iter([("runs", Arc::new(runs.slice(1, 2)) as ArrayRef)]).unwrap();
-    assert!(matches!(normalize_stream_slices(&nonempty).unwrap(), Cow::Borrowed(_)));
+    assert!(matches!(normalize_stream_slices(&nonempty, None).unwrap().0, Cow::Borrowed(_)));
 
     let lists = ListArray::new(item, OffsetBuffer::new(vec![0, 2, 2, 4].into()), Arc::new(runs), None);
     let nested = RecordBatch::try_from_iter([("list", Arc::new(lists.slice(1, 1)) as ArrayRef)]).unwrap();

@@ -17,12 +17,24 @@ use crate::{
     memory::sole_charge,
     size_error,
     page::Bits,
-    under_null::{cells_are_clear, ends_clean, leg_rows, marks_are_clear, offsets_are_clear, shown_runs},
+    under_null::{cells_are_clear, ends_clean, leg_rows, marks_are_clear, offsets_are_clear, shown_runs, zero_outside},
     values::layout_error,
 };
 
+/// The page with nothing in its buffers but its rows, and what its copies were charged. A writer keeps the charges as long as
+/// the page. Without a budget nothing is charged: the caller has reserved a copy of the page already, or its page is small.
+pub fn rows_only_paid<'a>(
+    page: &'a RecordBatch, memory: Option<&Arc<MemoryBudget>>,
+) -> Result<(Cow<'a, RecordBatch>, Vec<Arc<MemoryReservation>>)> {
+    let Some(memory) = memory else { return Ok((rows_only(page)?, Vec::new())); };
+    Ok(match rows_only_within(page, memory)? {
+        Some((copy, charges)) => (Cow::Owned(copy), charges),
+        None => (Cow::Borrowed(page), Vec::new()),
+    })
+}
+
 /// The page with nothing in its buffers but its rows. A column that is clear already is lent, not copied.
-/// The copies are not charged: a caller that knows a budget takes [`rows_only_within`].
+/// The copies are not charged: a caller that knows a budget takes [`rows_only_paid`].
 pub fn rows_only(page: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {
     let mut columns = Vec::new();
     for (index, column) in page.columns().iter().enumerate() {
@@ -74,12 +86,47 @@ fn clear_copy(column: &dyn Array) -> Result<ArrayRef> {
 /// The rows in front of a slice are not looked at. Each writer cuts them off.
 pub fn holds_only_rows(column: &ArrayData) -> Result<bool> { holds_only(column, None) }
 
-/// [`holds_only_rows`] for each column of a page.
+/// [`holds_only_rows`] for each column of a page that was just decoded from a file. Such a page is no slice, and every
+/// writer cuts off what lies outside the rows, so nothing may lie there either.
 pub fn page_holds_only_rows(page: &RecordBatch) -> Result<bool> {
     for column in page.columns() {
-        if !holds_only_rows(&column.to_data())? { return Ok(false); }
+        let column = column.to_data();
+        if !holds_only_rows(&column)? || !nothing_outside(&column)? { return Ok(false); }
     }
     Ok(true)
+}
+
+/// Whether nothing lies in front of the first text or item of a column or behind the last one, at every depth.
+fn nothing_outside(column: &ArrayData) -> Result<bool> {
+    let cut = match column.data_type() {
+        DataType::Utf8 | DataType::Binary => texts_are_cut::<i32>(column)?,
+        DataType::LargeUtf8 | DataType::LargeBinary => texts_are_cut::<i64>(column)?,
+        DataType::List(_) | DataType::Map(..) => items_are_cut::<i32>(column)?,
+        DataType::LargeList(_) => items_are_cut::<i64>(column)?,
+        _ => true,
+    };
+    if !cut { return Ok(false); }
+    for child in column.child_data() {
+        if !nothing_outside(child)? { return Ok(false); }
+    }
+    Ok(true)
+}
+
+/// The places of the first item and of the end of the last one. An empty column has none, and may lack its offsets.
+fn item_bounds<O: OffsetSizeTrait>(column: &ArrayData) -> Result<(usize, usize)> {
+    if column.is_empty() { return Ok((0, 0)); }
+    let offsets = row_offsets::<O>(column)?;
+    let (Some(first), Some(last)) = (offsets.first(), offsets.last()) else { return Err(layout_error()); };
+    Ok((first.as_usize(), last.as_usize()))
+}
+
+fn texts_are_cut<O: OffsetSizeTrait>(column: &ArrayData) -> Result<bool> {
+    let (first, last) = item_bounds::<O>(column)?;
+    Ok(zero_outside(column.buffers().get(1).ok_or_else(layout_error)?, first, last))
+}
+
+fn items_are_cut<O: OffsetSizeTrait>(column: &ArrayData) -> Result<bool> {
+    Ok(item_bounds::<O>(column)? == (0, first_child(column)?.len()))
 }
 
 fn with_columns(page: &RecordBatch, columns: Vec<ArrayRef>) -> Result<RecordBatch> {

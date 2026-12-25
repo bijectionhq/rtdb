@@ -174,7 +174,7 @@ mod tests {
                 vec![Arc::new(Int64Array::from(vec![value]))],
             ).unwrap();
             let mut frame = Vec::new();
-            let (metadata, body) = super::super::canonical::encode_record_batch(&schema, &batch, &mut frame).unwrap();
+            let (metadata, body) = super::super::canonical::encode_record_batch(&schema, &batch, None, &mut frame).unwrap();
             (frame, metadata, body)
         });
         let (bytes, pages) = super::super::write_prepared_file(&schema, &blocks).unwrap();

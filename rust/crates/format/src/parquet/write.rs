@@ -331,6 +331,11 @@ impl<W: Write + Send> ParquetEventWriter<W> {
         if batch.num_rows() == 0 {
             return Ok(());
         }
+        let clear = match &self.allocation {
+            WriterAllocation::CallerReserved => None,
+            WriterAllocation::Owned { memory, .. } => rtdb_columnar::rows_only_within(batch, memory)?,
+        };
+        let batch = clear.as_ref().map_or(batch, |(clear, _)| clear);
         let physical = self.plan.encode_batch(batch)?;
         let max_rows = self.options.max_row_group_rows;
         let mut offset = 0usize;

@@ -82,7 +82,7 @@ impl CopyStreamEncoder {
     ) -> Result<CopyStreamPage> {
         let (dictionaries, record) = encode_tracked_stream_batch(
             batch, &mut self.tracker, &self.options, &mut CompressionContext::default(),
-            self.arrow_error,
+            Some(reservation.budget()), self.arrow_error,
         )?;
         let mut messages = Vec::with_capacity(dictionaries.len() + 1);
         for data in dictionaries.into_iter().chain([record]) {

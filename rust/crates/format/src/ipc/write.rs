@@ -36,14 +36,16 @@ pub fn write_file_pages<'a>(schema: &Schema, pages: impl IntoIterator<Item = &'a
 
 pub(crate) fn write_file_pages_to<'a, W: Write>(schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, sink: W) -> Result<W> {
     let mut writer = CanonicalFile::new(sink, schema)?;
-    for page in pages { writer.write(page)?; }
+    for page in pages { writer.write(page, None)?; }
     writer.finish()
 }
 
 /// `page` encoded as one record-batch block of exactly the given metadata and body lengths, padded with zeros, so that
 /// it stands in for a block of those lengths in a file whose footer stays as written; refused where it outgrows either.
-pub fn encode_padded_page(schema: &Schema, page: &RecordBatch, metadata_length: i32, body_length: i64) -> Result<Vec<u8>> {
-    canonical::encode_padded_record_batch(schema, page, metadata_length, body_length)
+pub fn encode_padded_page(
+    schema: &Schema, page: &RecordBatch, metadata_length: i32, body_length: i64, memory: &Arc<MemoryBudget>,
+) -> Result<Vec<u8>> {
+    canonical::encode_padded_record_batch(schema, page, metadata_length, body_length, memory)
 }
 
 /// An Arrow file of `schema` whose record-batch blocks are `blocks`, each an encoded block with its metadata and body
@@ -131,7 +133,7 @@ impl PreparedArrowPage {
         let scratch = allocation_add(schema_charge.bytes(), allocation_mul(page.get_array_memory_size(), 4)?)?;
         let _scratch = memory.reserve(scratch)?;
         let mut frame = ArrowFileBuffer::new(memory)?;
-        let encoded = canonical::encode_record_batch(&schema, page, &mut frame);
+        let encoded = canonical::encode_record_batch(&schema, page, Some(memory), &mut frame);
         let (frame, (metadata_length, body_length)) = frame.finish(encoded)?;
         Ok(Self { schema, metadata_length, body_length, frame, _schema: schema_charge })
     }
@@ -150,7 +152,7 @@ impl<W: Write> ArrowFileEncoder<W> {
         let scratch = allocation_add(self.schema.bytes(), allocation_mul(page.get_array_memory_size(), 4)?)?;
         let _scratch = self.schema.budget().reserve(scratch)?;
         self.reserve_block()?;
-        self.file.write(page)
+        self.file.write(page, Some(self.schema.budget()))
     }
 
     pub fn write_prepared(&mut self, page: &PreparedArrowPage) -> Result<()> {
@@ -180,9 +182,10 @@ impl<W: Write> CanonicalFile<W> {
         Ok(Self { writer: canonical::FileWriter::new(sink, schema)? })
     }
     fn validate_batch(&self, page: &RecordBatch) -> Result<()> { self.writer.validate_batch(page) }
-    fn write(&mut self, page: &RecordBatch) -> Result<()> {
+    /// The copies that clear `page` are paid from `memory`.
+    fn write(&mut self, page: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Result<()> {
         self.validate_batch(page)?;
-        self.writer.write_batch(page)
+        self.writer.write_batch(page, memory)
     }
     fn sink(&mut self) -> &mut W { self.writer.sink() }
     fn finish(self) -> Result<W> { self.writer.finish() }
@@ -300,7 +303,11 @@ impl<W: Write> ArrowFileWriter<W> {
     }
 
     pub fn write(&mut self, page: &RecordBatch) -> Result<()> {
-        self.write_page(page)
+        let memory = match &self.allocation {
+            WriterAllocation::CallerReserved => None,
+            WriterAllocation::Owned { memory, .. } => Some(Arc::clone(memory)),
+        };
+        self.write_page(page, memory.as_ref())
     }
 
     /// Writes a compact event page, charging IPC scratch through the write.
@@ -309,16 +316,16 @@ impl<W: Write> ArrowFileWriter<W> {
             allocation_add(bytes, allocation_mul(column.get_array_memory_size(), 4)?)
         })?;
         let _encoding = memory.reserve(bound)?;
-        self.write_page(page)
+        self.write_page(page, Some(memory))
     }
 
-    fn write_page(&mut self, page: &RecordBatch) -> Result<()> {
+    fn write_page(&mut self, page: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Result<()> {
         self.writer.validate_batch(page)?;
         let block = match &self.allocation {
             WriterAllocation::CallerReserved => None,
             WriterAllocation::Owned { memory, block_bound, .. } => Some(memory.reserve(*block_bound)?),
         };
-        self.writer.write(page)?;
+        self.writer.write(page, memory)?;
         if let (WriterAllocation::Owned { blocks, .. }, Some(block)) = (&mut self.allocation, block) {
             blocks.push(block);
         }
@@ -441,7 +448,7 @@ impl RowStreamEncoder {
         if row.num_rows() != 1 || row.schema_ref() != &self.schema {
             return Err(invalid("Arrow row differs from its declared stream schema or row count"));
         }
-        encode_stream_batch(row, self.dictionaries, &self.options, &mut CompressionContext::default())
+        encode_stream_batch(row, self.dictionaries, &self.options, &mut CompressionContext::default(), None)
     }
 }
 
@@ -451,12 +458,13 @@ pub(super) fn encode_stream_batch(
     dictionary_count: usize,
     options: &IpcWriteOptions,
     compression: &mut CompressionContext,
+    memory: Option<&Arc<MemoryBudget>>,
 ) -> Result<(Vec<EncodedData>, EncodedData)> {
     let mut tracker = DictionaryTracker::new(false);
     for _ in 0..dictionary_count {
         tracker.next_dict_id();
     }
-    encode_tracked_stream_batch(batch, &mut tracker, options, compression, invalid)
+    encode_tracked_stream_batch(batch, &mut tracker, options, compression, memory, invalid)
 }
 
 pub(super) fn encode_tracked_stream_batch(
@@ -464,9 +472,10 @@ pub(super) fn encode_tracked_stream_batch(
     tracker: &mut DictionaryTracker,
     options: &IpcWriteOptions,
     compression: &mut CompressionContext,
+    memory: Option<&Arc<MemoryBudget>>,
     map_arrow_error: impl FnOnce(ArrowError) -> Anomaly,
 ) -> Result<(Vec<EncodedData>, EncodedData)> {
-    let normalized = normalize_stream_slices(batch)?;
+    let (normalized, _charges) = normalize_stream_slices(batch, memory)?;
     IpcDataGenerator::default()
         .encode(&normalized, tracker, options, compression)
         .map_err(map_arrow_error)
@@ -501,7 +510,7 @@ pub fn write_prefixed_arrow_stream(schema: &Schema, pages: &[RecordBatch], optio
     for page in pages { decimal_schema.validate_batch(page)?; }
     let mut writer = StreamWriter::try_new_with_options(prefix.to_vec(), &decimal_schema.wire, options).map_err(invalid)?;
     for page in pages {
-        let normalized = normalize_stream_slices(page)?;
+        let (normalized, _) = normalize_stream_slices(page, None)?;
         writer.write(&normalized).map_err(invalid)?;
     }
     writer.finish().map_err(invalid)?;
@@ -594,8 +603,15 @@ pub fn write_uncompressed_stream_from_buffers(
 /// encoded schema frame through this call. A page with different native field metadata is rejected
 /// before encoding; the sink may already contain a valid prefix.
 pub fn write_stream_to<'a, W: Write>(schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, sink: W) -> Result<W> {
+    write_stream_within(schema, pages, None, sink)
+}
+
+/// [`write_stream_to`] with the copies that clear a page paid from `memory`, one page at a time.
+pub(super) fn write_stream_within<'a, W: Write>(
+    schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, memory: Option<&Arc<MemoryBudget>>, sink: W,
+) -> Result<W> {
     if canonical::supports(schema) {
-        return canonical::write_stream(schema, pages, sink);
+        return canonical::write_stream(schema, pages, memory, sink);
     }
     let decimal_schema = Arc::new(crate::ipc_decimal::DecimalSchema::new(schema)?);
     let output = FirstSchemaWriter {
@@ -608,7 +624,7 @@ pub fn write_stream_to<'a, W: Write>(schema: &Schema, pages: impl IntoIterator<I
     let mut writer = StreamWriter::try_new_with_options(output, &decimal_schema.wire, write_options()?).map_err(invalid)?;
     for page in pages {
         decimal_schema.validate_batch(page)?;
-        let normalized = normalize_stream_slices(page)?;
+        let (normalized, _charges) = normalize_stream_slices(page, memory)?;
         writer.write(&normalized).map_err(invalid)?;
     }
     writer.finish().map_err(invalid)?;

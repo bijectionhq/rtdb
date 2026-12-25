@@ -4,6 +4,7 @@ use arrow_array::{RecordBatch, RecordBatchOptions, make_array};
 use arrow_buffer::{ArrowNativeType, Buffer};
 use arrow_data::ArrayData;
 use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionFields, UnionMode};
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::{run_end_within, runs_of_rows};
 use rtdb_value::error::Result;
 
@@ -65,12 +66,17 @@ pub(super) fn native_stream_ready(batch: &RecordBatch) -> bool {
     })
 }
 
-/// The batch as a stream carries it: its slices stand alone, and nothing lies in them but their rows.
-pub(super) fn normalize_stream_slices(batch: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {
-    match rtdb_columnar::rows_only(batch)? {
-        Cow::Borrowed(batch) => rebased_slices(batch),
-        Cow::Owned(batch) => Ok(Cow::Owned(rebased_slices(&batch)?.into_owned())),
-    }
+/// The batch as a stream carries it: its slices stand alone, and nothing lies in them but their rows. The charges are those of
+/// the copies that clear it, and are held until the batch is encoded.
+pub(super) fn normalize_stream_slices<'a>(
+    batch: &'a RecordBatch, memory: Option<&Arc<MemoryBudget>>,
+) -> Result<(Cow<'a, RecordBatch>, Vec<Arc<MemoryReservation>>)> {
+    let (clear, charges) = rtdb_columnar::rows_only_paid(batch, memory)?;
+    let batch = match clear {
+        Cow::Borrowed(batch) => rebased_slices(batch)?,
+        Cow::Owned(batch) => Cow::Owned(rebased_slices(&batch)?.into_owned()),
+    };
+    Ok((batch, charges))
 }
 
 fn rebased_slices(batch: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {

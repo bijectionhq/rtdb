@@ -121,8 +121,9 @@ impl Output {
     }
 
     pub fn write_stream<'a>(&mut self, schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>) -> Result<()> {
-        let _schema = self.reservation.budget().reserve(rtdb_columnar::ipc::schema_translation_bound(schema)?)?;
-        super::write_stream_to(schema, pages, self)?;
+        let memory = Arc::clone(self.reservation.budget());
+        let _schema = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(schema)?)?;
+        super::write::write_stream_within(schema, pages, Some(&memory), self)?;
         Ok(())
     }
 
@@ -170,7 +171,7 @@ pub fn hash_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>, hash: &mut Sh
         reservation: memory.reserve(128)?,
     };
     let _schema = memory.reserve(rtdb_columnar::ipc::schema_translation_bound(batch.schema_ref())?)?;
-    super::write_stream_to(batch.schema_ref(), [batch], &mut output)?;
+    super::write::write_stream_within(batch.schema_ref(), [batch], Some(memory), &mut output)?;
     match output.framing {
         DigestFraming::Body { stream_len } if stream_len == output.len => Ok(()),
         _ => Err(invalid_receipt("Receipt IPC stream length differs from its framing")),
@@ -502,7 +503,7 @@ impl Encoder {
         let mut charge = Arc::try_unwrap(charge)
             .map_err(|_| Anomaly::from_code(crate::errors::BYTE_RESERVATION, "Arrow IPC encoding requires an exclusive reservation"))?;
         let (dictionaries, data) = super::write::encode_stream_batch(
-            batch.borrow(), self.dictionary_count, &IpcWriteOptions::default(), &mut self.compression,
+            batch.borrow(), self.dictionary_count, &IpcWriteOptions::default(), &mut self.compression, Some(charge.budget()),
         )?;
         drop(batch);
 

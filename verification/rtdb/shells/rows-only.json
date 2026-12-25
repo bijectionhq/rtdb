@@ -5,7 +5,7 @@
         "rust/crates/format/src/ipc/canonical.rs"
       ],
       "require": {
-        "files, streams and patched pages take only the rows of a page": "fn\\s+page\\(\\&mut\\s+self,\\s+schema:\\s+\\&Schema,\\s+page:\\s+\\&RecordBatch\\)\\s+\\->\\s+Result<\\(\\)>\\s+\\{\\s+let\\s+page\\s+=\\s+rtdb_columnar::rows_only\\(page\\)\\?;"
+        "files, streams and patched pages take only the rows of a page": "let\\s+\\(page,\\s+charges\\)\\s+=\\s+rtdb_columnar::rows_only_paid\\(page,\\s+memory\\)\\?;\\s+self\\.charges\\.extend\\(charges\\);"
       }
     },
     {
@@ -13,7 +13,7 @@
         "rust/crates/format/src/ipc/decoded_schema.rs"
       ],
       "require": {
-        "Arrow streams, COPY out and Flight take only the rows of a page": "match\\s+rtdb_columnar::rows_only\\(batch\\)\\?\\s+\\{"
+        "Arrow streams, COPY out and Flight take only the rows of a page": "let\\s+\\(clear,\\s+charges\\)\\s+=\\s+rtdb_columnar::rows_only_paid\\(batch,\\s+memory\\)\\?;"
       }
     },
     {
@@ -56,7 +56,7 @@
         "rust/crates/format/src/entity_history.rs"
       ],
       "require": {
-        "a range of a history holds only its rows": "let\\s+batch\\s+=\\s+rtdb_columnar::rows_only\\(batch\\)\\?;"
+        "a range of a history holds only its rows": "let\\s+clear\\s+=\\s+rtdb_columnar::rows_only_within\\(batch,\\s+self\\.directory\\.budget\\(\\)\\)\\?;\\s+let\\s+batch\\s+=\\s+clear\\.as_ref\\(\\)\\.map_or\\(batch,\\s+\\|\\(clear,\\s+_\\)\\|\\s+clear\\);"
       }
     },
     {

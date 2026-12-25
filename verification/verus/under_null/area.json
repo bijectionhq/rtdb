@@ -22,7 +22,8 @@
     "proof::laws::clear_offsets_follow_from_the_rows": "verification/verus/under_null/laws.rs",
     "proof::laws::equal_rows_have_equal_offsets": "verification/verus/under_null/laws.rs",
     "proof::laws::packed_places_follow_from_the_tags": "verification/verus/under_null/laws.rs",
-    "proof::laws::equal_tags_have_equal_places": "verification/verus/under_null/laws.rs"
+    "proof::laws::equal_tags_have_equal_places": "verification/verus/under_null/laws.rs",
+    "proof::under_null::zero_outside": "rust/crates/columnar/src/under_null.rs"
   },
   "controls": {
     "a_bitmap_with_more_rows_is_taken": {
@@ -259,6 +260,23 @@
         {
           "file": "verification/verus/under_null/laws.rs",
           "function": "equal_tags_have_equal_places",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_text_behind_the_last_one_is_passed_over": {
+      "defect": "The bytes behind the last text are not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "find": "    while at < texts.len() {\n        if at == first && first < last {",
+          "replace": "    while at < first {\n        if at == first && first < last {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/under_null.rs",
+          "function": "zero_outside",
           "category": "postcondition not satisfied"
         }
       ]
