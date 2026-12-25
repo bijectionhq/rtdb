@@ -10,7 +10,7 @@ use rtdb_value::error::{Anomaly, Kind, Result, UnavailableKind};
 
 use super::{
     AppendAuthority, WriterCore,
-    flush::{CutRoot, Trigger},
+    flush::CutRoot,
     seat::{SeatLifecycle, fence_follows, fence_sent, move_keeps_writer},
 };
 
@@ -147,10 +147,7 @@ impl SeatLifecycle<'_> {
         let opened = self.begin_parking()?;
         let parked = async {
             self.database.erasure_work().finish_owed_erasure().await?;
-            let mut owes_maintenance = false;
-            while self.database.flush_writer().flush_as(writer_epoch, Trigger::Park).await?.is_some() {
-                owes_maintenance = true;
-            }
+            let owes_maintenance = self.database.flush_writer().flush_down(writer_epoch).await?;
             self.database.refresh().await?;
             if !self.database.flush_read().settled_for_flush(writer_epoch)? {
                 return Err(Anomaly::from_code(crate::errors::PARK_UNSETTLED,

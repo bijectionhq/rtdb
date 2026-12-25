@@ -20,8 +20,8 @@ use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
 use self::commit_step::{Standing, TableStep, standing, table_step};
 use self::derived_step::{PlanningRoot, keeps_judgement};
 use self::root_basis::{
-    Again, NewestImage, ParkedHead, Policy, SealedTip, answers_for, certifies_cut, completes_now, holds_object, repeats,
-    stays_in_force, still_stands,
+    Again, NewestImage, ParkCheck, ParkedHead, Policy, SealedTip, answers_for, certifies_cut, completes_now, holds_object,
+    park_check, repeats, stays_in_force, still_stands,
 };
 use self::root_place::Placed;
 use self::root_run::{Ask, Named, Refusal, RootRun, Told};
@@ -1995,7 +1995,7 @@ impl FlushWriter<'_> {
     /// it covers and its object.
     async fn run_drain(&mut self, writer_epoch: AppendAuthority, why: drain_run::Why) -> Result<(Lsn, Option<(Version, Lsn, ObjectRef)>)> {
         use drain_run::{Ask, Refusal, Told};
-        let Ok((end, _)) = drive(lent(drain_run::begin(why), self), |(ask, writer)| async move {
+        let Ok((end, _)) = drive(lent(drain_run::begin(why), &mut *self), |(ask, writer)| async move {
             let told = match ask {
                 Ask::Flush => writer.flush_as(writer_epoch, Trigger::Park).await.map(|at| Told::Flushed(at.is_some())),
                 Ask::Look => writer.database.require_prefix().map(|state| Told::Rooted(state.root_publishes.is_some())),
@@ -2019,13 +2019,44 @@ impl FlushWriter<'_> {
         let refused = |why: &'static str| Anomaly::from_code(crate::errors::PARKING, why);
         end.map(|(at, root)| (Lsn(at), root)).map_err(|refusal| match refusal {
             Refusal::Failed(error) => error,
-            Refusal::Unflushed => refused("Batches remain unflushed at the parked head"),
+            Refusal::Unflushed { left, spent } => self.unflushed(left, spent),
             Refusal::NoRoot => refused("The database has no published root to park on"),
             Refusal::Moved => refused("The catalog moved past its newest root"),
             Refusal::Unapplied => Anomaly::from_code(crate::errors::PARKED_ROOT_UNAPPLIED, "The parked root did not apply"),
             Refusal::Withheld => withheld_from_park(),
             Refusal::Stray => misplaced_drain_step(),
         })
+    }
+
+    /// Flushes until nothing waits, for a park. Answers whether anything was flushed.
+    pub(super) async fn flush_down(&mut self, writer_epoch: AppendAuthority) -> Result<bool> {
+        let mut flushes = 0;
+        while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {
+            flushes += 1;
+            if flushes > drain_run::FLUSHES {
+                let left = self.parked_head()?;
+                if let ParkCheck::Unflushed = park_check(left) { return Err(self.unflushed(left, true)); }
+                break;
+            }
+        }
+        Ok(flushes > 0)
+    }
+
+    /// Tells whoever asked for a park what `left` of the head still waits, and in which tables.
+    fn unflushed(&self, left: ParkedHead, spent: bool) -> Anomaly {
+        let waits: Vec<&str> = [(left.rows_wait, "rows"), (left.times_wait, "commit times"), (left.cutting, "an unfinished cut")]
+            .into_iter().filter_map(|(waits, what)| waits.then_some(what)).collect();
+        let waits = waits.join(", ");
+        let flushed = if spent {
+            format!("The head did not get empty in {} flushes, so something in this writer goes on writing while it parks", drain_run::FLUSHES + 1)
+        } else {
+            "The last flush found nothing to flush, but the head is not empty".to_owned()
+        };
+        let tables: Vec<String> = self.database.require_prefix().map_or_else(|_| Vec::new(), |state| {
+            state.transactions.head().live().last_writes().keys().take(8).map(ToString::to_string).collect()
+        });
+        Anomaly::from_code(crate::errors::PARKING, format!("The database did not park. {flushed}. In no file yet: {waits}"))
+            .with_context("tables", tables.into())
     }
 
     fn parked_head(&self) -> Result<ParkedHead> {

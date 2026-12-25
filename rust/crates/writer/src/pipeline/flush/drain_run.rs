@@ -63,8 +63,8 @@ pub enum Told<R, E> {
 
 pub enum Refusal<E> {
     Failed(E),
-    /// Something of the head lies in no file.
-    Unflushed,
+    /// What `left` names of the head lies in no file. `spent` says that the run may ask for no further flush.
+    Unflushed { left: ParkedHead, spent: bool },
     NoRoot,
     /// The files moved past the newest root.
     Moved,
@@ -198,6 +198,7 @@ impl<R, E> Law<Ask, Told<R, E>, End<R, E>> for DrainRun<R> {
     open spec fn meets(goal: Why, end: End<R, E>) -> bool {
         match end {
             Ok((at, root)) => settled(goal, at, root) && dropped(at),
+            Err(Refusal::Unflushed { left, .. }) => stood(left) && !flushed(left),
             Err(refusal) => !(refusal is Stray),
         }
     }
@@ -241,7 +242,7 @@ impl<R, E> Plan<Ask, Told<R, E>, End<R, E>> for DrainRun<R> {
             (Stage::Rooting { .. }, Told::Done) => Next::Ask(Ask::Judge, DrainRun { why, spare, stage: Stage::Judging }),
             (Stage::Judging, Told::Judged(head)) => match park_check(head) {
                 ParkCheck::Stands => Next::Ask(Ask::Publish, DrainRun { why, spare, stage: Stage::Publishing }),
-                ParkCheck::Unflushed => Next::Done(Err(Refusal::Unflushed)),
+                ParkCheck::Unflushed => Next::Done(Err(Refusal::Unflushed { left: head, spent: spare == 0 })),
                 ParkCheck::NoRoot => Next::Done(Err(Refusal::NoRoot)),
                 ParkCheck::Moved => Next::Done(Err(Refusal::Moved)),
             },
@@ -314,6 +315,9 @@ mod tests {
         let (asked, end) = run(Why::Park, 0, true, whole, true);
         assert!(asked == "flcjp?" && matches!(end, Err(Refusal::Withheld)), "the segments stay");
         let (asked, end) = run(Why::Park, usize::MAX, true, ParkedHead { rows_wait: true, ..whole }, false);
-        assert!(asked.ends_with("flcj") && asked.len() == FLUSHES + 4 && matches!(end, Err(Refusal::Unflushed)));
+        assert!(asked.ends_with("flcj") && asked.len() == FLUSHES + 4);
+        assert!(matches!(end, Err(Refusal::Unflushed { left: ParkedHead { rows_wait: true, .. }, spent: true })));
+        let (_, end) = run(Why::Park, 0, true, ParkedHead { cutting: true, ..whole }, false);
+        assert!(matches!(end, Err(Refusal::Unflushed { left: ParkedHead { cutting: true, .. }, spent: false })));
     }
 }

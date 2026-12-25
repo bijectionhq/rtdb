@@ -41,7 +41,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
-          "find": "ParkCheck::Unflushed => Next::Done(Err(Refusal::Unflushed)),",
+          "find": "ParkCheck::Unflushed => Next::Done(Err(Refusal::Unflushed { left: head, spent: spare == 0 })),",
           "replace": "ParkCheck::Unflushed => Next::Ask(Ask::Publish, DrainRun { why, spare, stage: Stage::Publishing }),"
         }
       ],
@@ -171,6 +171,23 @@
         {
           "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
           "function": "a_segment_goes_only_below_a_published_root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_park_names_another_head": {
+      "defect": "A park that is refused for want of a flush names a head that has nothing left to flush.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "find": "Err(Refusal::Unflushed { left: head, spent: spare == 0 })",
+          "replace": "Err(Refusal::Unflushed { left: ParkedHead { rows_wait: false, times_wait: false, cutting: false, root: None }, spent: spare == 0 })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",
+          "function": "step",
           "category": "postcondition not satisfied"
         }
       ]
