@@ -10,7 +10,7 @@ use rtdb_index::total::TotalFrame;
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use rtdb_value::{coord::{Cut, TimedCut}, error, extremum};
+use rtdb_value::{coord::{Cut, TimedCut}, error};
 use serde::{Deserialize, Serialize};
 
 mod aggregate;
@@ -742,7 +742,7 @@ pub struct AggregateFold<'a> {
     keys: &'a [String],
     measures: &'a [Measure],
     empty: Vec<MeasureFold>,
-    groups: BTreeMap<tuple_expr::GroupKey, Vec<MeasureFold>>,
+    groups: OpenGroups,
 }
 
 impl<'a> AggregateFold<'a> {
@@ -755,7 +755,7 @@ impl<'a> AggregateFold<'a> {
         }).collect();
         // The empty key's one group is bounded by the query's measures alone.
         let groups = if keys.is_empty() {
-            BTreeMap::from([(tuple_expr::GroupKey::empty(), empty.clone())])
+            BTreeMap::from([(tuple_expr::GroupKey::empty(), OpenGroup::new(&empty))])
         } else {
             BTreeMap::new()
         };
@@ -793,7 +793,7 @@ impl<'a> AggregateFold<'a> {
     pub(crate) fn push_section(&mut self, rows: &[(&BTreeMap<String, Value>, LiveRows)], budget: &mut impl Admission) -> error::Result<()> {
         let keys = self.keys;
         for run in rows.chunk_by(|(fields, _), (next, _)| keys.iter().all(|key| {
-            tuple_expr::compare_values(fields.get(key).unwrap_or(&NULL), next.get(key).unwrap_or(&NULL)).is_eq()
+            tuple_expr::compare_written(fields.get(key).unwrap_or(&NULL), next.get(key).unwrap_or(&NULL)).is_eq()
         })) {
             let [(first, _), ..] = run else { continue };
             let key = self.keys.iter().map(|name| first.get(name).unwrap_or(&NULL));
@@ -806,16 +806,16 @@ impl<'a> AggregateFold<'a> {
     }
 
     pub fn finish(self) -> Vec<Group> {
-        self.groups.into_iter().map(|(key, measures)| Group {
-            key: key.into_values(), measures: measures.into_iter().map(MeasureFold::finish).collect(),
+        self.groups.into_iter().map(OpenGroup::shown).map(|(key, measures)| Group {
+            key, measures: measures.into_iter().map(MeasureFold::finish).collect(),
         }).collect()
     }
 
     /// An integer sum stays exact in its fragment and narrows only after merging.
     /// A floating sum's rounded value is never mergeable and the merger refuses it.
     pub fn finish_fragment(self) -> Vec<GroupFragment> {
-        self.groups.into_iter().map(|(key, measures)| GroupFragment {
-            key: key.into_values(),
+        self.groups.into_iter().map(OpenGroup::shown).map(|(key, measures)| GroupFragment {
+            key,
             measures: measures.into_iter().map(|measure| match measure {
                 MeasureFold::Sum(sum) => match sum.total() {
                     Total::Integer(sum) => MeasureFragment::IntegerSum(sum),
@@ -849,15 +849,35 @@ static NULL: Value = Value::Null;
 /// The bytes of one group beyond its key's values: its map entry, its accumulators, and the finished [`Group`] they
 /// become, so finishing a fold charges nothing.
 fn group_bytes(measures: usize) -> usize {
-    workspace::entry_bytes::<tuple_expr::GroupKey, Vec<MeasureFold>>().saturating_add(size_of::<Group>())
+    workspace::entry_bytes::<tuple_expr::GroupKey, OpenGroup>().saturating_add(size_of::<Group>())
         .saturating_add(measures.saturating_mul(size_of::<MeasureFold>() + size_of::<Value>()))
+}
+
+/// A group while its rows are folded.
+struct OpenGroup {
+    /// The key as it is shown, once a row wrote it before the form that the map holds. Empty until then.
+    written: Vec<Value>,
+    measures: Vec<MeasureFold>,
+}
+
+type OpenGroups = BTreeMap<tuple_expr::GroupKey, OpenGroup>;
+
+impl OpenGroup {
+    fn new(empty: &[MeasureFold]) -> Self { Self { written: Vec::new(), measures: empty.to_vec() } }
+
+    /// The key and the measures of an entry. In each column the key is the first by [`tuple_expr::compare_written`] that a row
+    /// of the group holds.
+    fn shown((key, group): (tuple_expr::GroupKey, Self)) -> (Vec<Value>, Vec<MeasureFold>) {
+        (if group.written.is_empty() { key.into_values() } else { group.written }, group.measures)
+    }
 }
 
 /// The group of `key`, admitted if it is new. `None` when a new group would be the `limit + 1`th: the count bound is
 /// tested before the group's state is charged. The key is charged before it is copied, and returned when its group
-/// already holds one. A refusal leaves the groups and the budget as they were.
+/// already holds one, unless the group has to hold a second form of it to show. A refusal leaves the groups and the budget
+/// as they were.
 fn admit_group<'g, 'v>(
-    groups: &'g mut BTreeMap<tuple_expr::GroupKey, Vec<MeasureFold>>, key: impl Iterator<Item = &'v Value> + Clone,
+    groups: &'g mut OpenGroups, key: impl Iterator<Item = &'v Value> + Clone,
     empty: &[MeasureFold], limit: usize, budget: &mut impl Admission,
 ) -> error::Result<Option<&'g mut Vec<MeasureFold>>> {
     use std::collections::btree_map::Entry;
@@ -865,10 +885,22 @@ fn admit_group<'g, 'v>(
     let key_bytes = key.clone().fold(0usize, |bytes, value| bytes.saturating_add(value.held_bytes())) as u64;
     budget.charge(key_bytes)?;
     let held = groups.len();
-    match groups.entry(tuple_expr::GroupKey::from_values(key.cloned().collect())) {
-        Entry::Occupied(entry) => {
-            budget.release(key_bytes);
-            Ok(Some(entry.into_mut()))
+    match groups.entry(tuple_expr::GroupKey::from_values(key.clone().cloned().collect())) {
+        Entry::Occupied(mut entry) => {
+            let first = |held: &Value, value: &Value| tuple_expr::is_written_before(value, held);
+            if !entry.get().written.is_empty() {
+                budget.release(key_bytes);
+                for (held, value) in entry.get_mut().written.iter_mut().zip(key) {
+                    if first(held, value) { *held = value.clone(); }
+                }
+            } else if entry.key().0.iter().zip(key.clone()).any(|(held, value)| first(&held.0, value)) {
+                let written = entry.key().0.iter().zip(key)
+                    .map(|(held, value)| if first(&held.0, value) { value.clone() } else { held.0.clone() }).collect();
+                entry.get_mut().written = written;
+            } else {
+                budget.release(key_bytes);
+            }
+            Ok(Some(&mut entry.into_mut().measures))
         }
         Entry::Vacant(_) if held >= limit => {
             budget.release(key_bytes);
@@ -879,7 +911,7 @@ fn admit_group<'g, 'v>(
                 budget.release(key_bytes);
                 return Err(refusal);
             }
-            Ok(Some(entry.insert(empty.to_vec())))
+            Ok(Some(&mut entry.insert(OpenGroup::new(empty)).measures))
         }
     }
 }
@@ -993,7 +1025,7 @@ impl MeasureFold {
 
 /// Keep the canonical form of `value` if it beats the extremum so far. Both are held while the new one is copied.
 fn take_extremum(best: &mut Option<Value>, value: &Value, minimum: bool, budget: &mut impl Admission) -> error::Result<()> {
-    if !extremum::replaces(best.as_ref().map(|best| tuple_expr::compare_values(value, best).into()), minimum) { return Ok(()); }
+    if !tuple_expr::takes_over(value, best.as_ref(), minimum) { return Ok(()); }
     budget.charge(value.heap_bytes() as u64)?;
     if let Some(prior) = best.replace(value.clone().canonical()) { budget.release(prior.heap_bytes() as u64); }
     Ok(())

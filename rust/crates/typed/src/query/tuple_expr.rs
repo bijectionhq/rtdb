@@ -28,12 +28,15 @@ mod kind;
 mod rescale;
 mod number_form;
 mod value_order;
+mod written_order;
 
 use alike::alike;
 use connective::Connective;
 pub use kind::Kind;
 pub use number_form::number_form;
 pub use value_order::compare_values;
+pub(crate) use written_order::is_written_before;
+pub use written_order::{WrittenValue, compare_written, takes_over};
 
 use crate::{
     errors::{INVALID_PREDICATE, SCALAR_BY_ZERO, SCALAR_INEXACT, SCALAR_OVERFLOW},
@@ -564,7 +567,8 @@ impl Ord for RelationValue {
 ///
 /// This is grouping in the native typed profile: null groups with null, every NaN is one group, and the two zeros are two
 /// groups. A SQL group holds both zeros and is another relation (`rtdb_value::order::OrderKey::same_sql_group`).
-/// [`Self::from_values`] keeps one form of each NaN, so the bits that a group shows do not depend on which row came first.
+/// [`Self::from_values`] keeps one form of each NaN. Which form a group shows of a number that its rows write in several is
+/// for the owner of the groups to settle: in each column the first by [`compare_written`].
 #[derive(Clone, Debug, Default, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub struct GroupKey(pub Vec<RelationValue>);
 

@@ -68,7 +68,7 @@ fn rank(value: &Value) -> i64 {
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == ordered(left, right)))]
-fn numbers(left: i64, right: i64) -> Ordering {
+pub(super) fn numbers(left: i64, right: i64) -> Ordering {
     if left < right { Ordering::Less } else if left == right { Ordering::Equal } else { Ordering::Greater }
 }
 

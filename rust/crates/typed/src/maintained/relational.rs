@@ -36,7 +36,7 @@ use crate::{
         equijoin::{JoinKey, JoinedRow, KeyEquality, KeyWithoutOrder, MAX_JOIN_KEYS, Mode, row_key},
         group_page::{GroupOrder, GroupPage, order_groups},
         join_chain::{MAX_RELATIONSHIPS, StageStep, TupleColumn, stages_for_steps},
-        tuple_expr::{GroupKey, Kind, RelationValue, ScalarError, ScalarExpr},
+        tuple_expr::{GroupKey, Kind, ScalarError, ScalarExpr, WrittenValue},
         tuple_predicate::TuplePredicate,
     },
     workspace::fields_bytes,
@@ -154,7 +154,7 @@ impl JoinStepSpec {
 pub enum RelationMeasure {
     Count,
     CountField(ScalarExpr<TupleColumn>),
-    /// Distinct non-null value count under the canonical order of [`RelationValue`] (cross-scale decimal equality,
+    /// Distinct non-null value count under the canonical order of [`crate::query::tuple_expr::RelationValue`] (cross-scale decimal equality,
     /// one NaN, two zeros), bounded by
     /// `RelationSpec::distinct_limit` and `RelationSpec::max_bytes`.
     CountDistinct(ScalarExpr<TupleColumn>),
@@ -389,7 +389,7 @@ fn checked_group_key_bytes(key: &GroupKey) -> Result<u64, Refusal> {
     key.checked_held_bytes().ok_or(Refusal::Overflow)
 }
 
-fn checked_relation_value_bytes(value: &RelationValue) -> Result<u64, Refusal> {
+fn checked_written_value_bytes(value: &WrittenValue) -> Result<u64, Refusal> {
     u64::try_from(value.held_bytes()).map_err(|_| Refusal::Overflow)
 }
 
@@ -450,7 +450,28 @@ fn validate_emitted_relation(relation: usize, steps: &[JoinStepSpec]) -> Result<
     Ok(())
 }
 
-fn cell_to_value(cell: &Cell<RelationValue>) -> Value {
+/// The values that a group shows for its key. `tied` names the columns whose number may be written in several forms. Each has
+/// a cell behind the `measures` cells, which holds the first form of a row that the group has now.
+fn shown_key<'g>(
+    key: &'g GroupKey, cells: &'g [Cell<WrittenValue>], measures: usize, tied: &'g [usize],
+) -> impl Iterator<Item = &'g Value> {
+    key.0.iter().enumerate().map(move |(column, held)| {
+        let cell = tied.iter().position(|named| *named == column).and_then(|at| cells.get(measures.checked_add(at)?));
+        match cell {
+            Some(Cell::Ordered(first)) => first.as_value(),
+            _ => held.as_value(),
+        }
+    })
+}
+
+fn shown_group(key: &GroupKey, cells: &[Cell<WrittenValue>], measures: usize, tied: &[usize]) -> Group {
+    Group {
+        key: shown_key(key, cells, measures, tied).cloned().collect(),
+        measures: cells.iter().take(measures).map(cell_to_value).collect(),
+    }
+}
+
+fn cell_to_value(cell: &Cell<WrittenValue>) -> Value {
     match cell {
         Cell::Null => Value::Null,
         Cell::Integer(n) => Value::Int64(*n),
@@ -460,7 +481,7 @@ fn cell_to_value(cell: &Cell<RelationValue>) -> Value {
     }
 }
 
-fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell<RelationValue>, Refusal> {
+fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell<WrittenValue>, Refusal> {
     let read = |col: &TupleColumn| tuple.value(col);
     match measure {
         RelationMeasure::Count => Ok(Cell::Integer(1)),
@@ -470,7 +491,7 @@ fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell
         },
         RelationMeasure::CountDistinct(expr) => {
             let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
-            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(RelationValue::canonical(value))) }
+            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(WrittenValue::distinct(value))) }
         },
         RelationMeasure::Sum(expr) => match expr.eval(&read).map_err(scalar_error_to_refusal)? {
             Value::Null => Ok(Cell::Null),
@@ -498,7 +519,7 @@ fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell
         },
         RelationMeasure::Min(expr) | RelationMeasure::Max(expr) => {
             let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
-            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(RelationValue::canonical(value))) }
+            if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(WrittenValue::canonical(value))) }
         },
     }
 }
@@ -524,7 +545,10 @@ pub struct MaintainedRelation {
     failing_stages: Vec<bool>,
     joins: Vec<DeltaJoin<JoinKey, ComposedTuple>>,
     partner_scopes: Vec<PartnerScope>,
-    groups: Groups<GroupKey, RelationValue>,
+    /// The measures of each group, and behind them the least written form of each column of [`Self::tied_keys`].
+    groups: Groups<GroupKey, WrittenValue>,
+    /// The columns of the key whose number may be written in several forms.
+    tied_keys: Vec<usize>,
     retained: u64,
     poisoned: bool,
 }
@@ -601,12 +625,16 @@ impl MaintainedRelation {
         let failing_stages = stages.iter().map(|stage| stage.can_fail(kinds)).collect();
         let joins = spec.steps.iter().map(|step| DeltaJoin::new(Join::of_mode(step.mode))).collect();
         let partner_scopes = vec![PartnerScope::Complete; spec.steps.len()];
-        let reductions = spec.measures.iter().map(RelationMeasure::reduction).collect();
+        let tied_keys: Vec<usize> = spec.group_by.iter().enumerate()
+            .filter_map(|(column, expr)| matches!(expr.outcome(kinds).1, Kind::Exact | Kind::Open).then_some(column))
+            .collect();
+        let reductions = spec.measures.iter().map(RelationMeasure::reduction)
+            .chain(tied_keys.iter().map(|_| Reduction::Min)).collect();
         let mut groups = Groups::with_bounds(reductions, spec.group_limit, spec.distinct_limit)?;
         if spec.group_by.is_empty() && spec.empty_global {
             groups.finish(Some(GroupKey::empty()), |_, _, _| ())?.readable()?;
         }
-        let mut relation = Self { spec, stages, failing_stages, joins, partner_scopes, groups, retained: 0, poisoned: false };
+        let mut relation = Self { spec, stages, failing_stages, joins, partner_scopes, groups, tied_keys, retained: 0, poisoned: false };
         relation.retained = relation.measure_retained_bytes()?;
         Ok(relation)
     }
@@ -703,7 +731,7 @@ impl MaintainedRelation {
         }
         bytes = checked_add_u64(
             bytes,
-            self.groups.checked_retained_bytes(checked_group_key_bytes, checked_relation_value_bytes)?,
+            self.groups.checked_retained_bytes(checked_group_key_bytes, checked_written_value_bytes)?,
         )?;
         Ok(bytes)
     }
@@ -721,11 +749,11 @@ impl MaintainedRelation {
         let value_header = u64::try_from(std::mem::size_of::<Value>()).map_err(|_| Refusal::MemoryBound)?;
         for (key, cells) in self.groups.live_groups_checked()? {
             total = checked_add_u64(total, group_header)?;
-            for rv in &key.0 {
-                let v_bytes = u64::try_from(rv.as_value().held_bytes()).map_err(|_| Refusal::MemoryBound)?;
+            for value in shown_key(key, cells, self.spec.measures.len(), &self.tied_keys) {
+                let v_bytes = u64::try_from(value.held_bytes()).map_err(|_| Refusal::MemoryBound)?;
                 total = checked_add_u64(total, v_bytes)?;
             }
-            for cell in cells {
+            for cell in cells.iter().take(self.spec.measures.len()) {
                 let cell_bytes = match cell {
                     Cell::Ordered(rv) => {
                         u64::try_from(rv.as_value().held_bytes()).map_err(|_| Refusal::MemoryBound)?
@@ -924,7 +952,7 @@ impl MaintainedRelation {
         if used_bytes > self.spec.max_bytes {
             return Err(Refusal::MemoryBound);
         }
-        let mut cells = Vec::with_capacity(self.spec.measures.len());
+        let mut cells = Vec::with_capacity(self.spec.measures.len().saturating_add(self.tied_keys.len()));
         for negative_pass in [true, false] {
             for (tuple, &weight) in &current_delta {
                 if weight == 0 || (weight < 0) != negative_pass {
@@ -944,6 +972,12 @@ impl MaintainedRelation {
                 for measure in &self.spec.measures {
                     cells.push(measure_cell(tuple, measure)?);
                 }
+                for column in &self.tied_keys {
+                    let held = key.0.get(*column).ok_or(Refusal::InvalidPlan)?.as_value();
+                    // Only a number has several forms, and a group that holds one holds no value of another kind.
+                    let number = matches!(held, Value::Int64(_) | Value::Decimal { .. });
+                    cells.push(if number { Cell::Ordered(WrittenValue::canonical(held.clone())) } else { Cell::Null });
+                }
                 self.groups.change_with_budget(
                     key,
                     &cells,
@@ -951,7 +985,7 @@ impl MaintainedRelation {
                     &mut used_bytes,
                     self.spec.max_bytes,
                     checked_group_key_bytes,
-                    checked_relation_value_bytes,
+                    checked_written_value_bytes,
                 )?;
             }
         }
@@ -962,10 +996,8 @@ impl MaintainedRelation {
             &mut used_bytes,
             self.spec.max_bytes,
             checked_group_key_bytes,
-            checked_relation_value_bytes,
-            |key, cells, weight| {
-                (Group { key: key.to_values(), measures: cells.iter().map(cell_to_value).collect() }, weight)
-            },
+            checked_written_value_bytes,
+            |key, cells, weight| (shown_group(key, cells, self.spec.measures.len(), &self.tied_keys), weight),
         )?;
         self.retained = used_bytes;
         if used_bytes > self.spec.max_bytes {
@@ -983,10 +1015,7 @@ impl MaintainedRelation {
         Ok(self
             .groups
             .live_groups_checked()?
-            .map(|(key, cells)| Group {
-                key: key.to_values(),
-                measures: cells.iter().map(cell_to_value).collect(),
-            })
+            .map(|(key, cells)| shown_group(key, cells, self.spec.measures.len(), &self.tied_keys))
             .collect())
     }
 
@@ -1946,6 +1975,58 @@ mod tests {
         }
     }
 
+    /// Whatever rows came and went before, a view writes a number as a query over the rows of now does.
+    #[test]
+    fn a_number_is_shown_in_a_form_that_depends_on_the_rows_alone() {
+        use crate::{query::equijoin::{Column, ComputedMeasure, JoinReduction, Side as EqSide}, workspace::Workspace};
+
+        let decimal = |unscaled, scale| Value::Decimal { scale, unscaled };
+        let forms = [decimal(500, 2), Value::Int64(5), decimal(50, 1), decimal(500, 2)];
+        let rows: Vec<JoinedRow> = forms.iter().enumerate()
+            .map(|(id, value)| row(&[("id", Value::Int64(i64::try_from(id).unwrap())), ("x", value.clone())])).collect();
+        let fresh = |held: &[usize]| {
+            let x = || ScalarExpr::Column(Column { side: EqSide::Left, name: "x".into() });
+            let measures = vec![ComputedMeasure::Min(x()), ComputedMeasure::Max(x()), ComputedMeasure::CountDistinct(x())];
+            let mut reduction = JoinReduction::new_expr(Mode::Left, vec![x()], measures, 4).unwrap();
+            let left: Vec<&JoinedRow> = held.iter().map(|at| &rows[*at]).collect();
+            let mut workspace = Workspace::default();
+            reduction.run(&left, &[], 0, true, &mut workspace).unwrap();
+            reduction.finish_releasing(&mut workspace)
+        };
+        let mut live = MaintainedRelation::new(RelationSpec {
+            steps: vec![],
+            matching: TuplePredicate::All(vec![]),
+            group_by: vec![col_expr(0, "x")],
+            measures: vec![
+                RelationMeasure::Min(col_expr(0, "x")), RelationMeasure::Max(col_expr(0, "x")),
+                RelationMeasure::CountDistinct(col_expr(0, "x")),
+            ],
+            empty_global: false,
+            group_limit: 4,
+            distinct_limit: 4,
+            max_bytes: OPERATOR_STATE_BYTES,
+        }).unwrap();
+        let mut held: Vec<usize> = Vec::new();
+        let mut told: Vec<Group> = Vec::new();
+        for (at, enters) in [
+            (0, true), (1, true), (2, true), (1, false), (3, true), (0, false), (2, false), (1, true), (3, false),
+        ] {
+            let mut batch = RelationBatch::new();
+            batch.change(0, rows[at].clone(), if enters { 1 } else { -1 }).unwrap();
+            if enters { held.push(at) } else { held.retain(|other| *other != at) }
+            for (group, weight) in applied(live.apply_batch(batch)) {
+                if weight < 0 { assert_eq!(told.pop(), Some(group)) } else { told.push(group) }
+            }
+            let mut other_way = held.clone();
+            other_way.reverse();
+            assert_eq!(live.snapshot_groups().unwrap(), fresh(&held));
+            assert_eq!(fresh(&held), fresh(&other_way));
+            assert_eq!(told, fresh(&held));
+            assert_eq!(live.checked_retained_bytes(), live.measure_retained_bytes());
+        }
+        assert_eq!(told, [Group { key: vec![Value::Int64(5)], measures: vec![Value::Int64(5), Value::Int64(5), Value::Int64(1)] }]);
+    }
+
     #[test]
     fn an_extremum_shows_one_nan_whichever_row_came_first() {
         use crate::{query::{AggregateFold, LiveRows, Measure}, workspace::Workspace};
@@ -2691,8 +2772,7 @@ mod tests {
             let expected = snapshot_oracle(rows);
             assert_eq!(live.len(), expected.len());
             for (got, want) in live.iter().zip(&expected) {
-                // One group holds rows of two scales here, which no column admits. It shows the scale of a row it met first.
-                assert_eq!(GroupKey::from_values(got.key.clone()), GroupKey::from_values(want.key.clone()));
+                assert_eq!(got.key, want.key);
                 assert_eq!(&got.measures[..4], want.measures.as_slice());
             }
             assert_eq!(rel.checked_retained_bytes(), rel.measure_retained_bytes());

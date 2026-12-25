@@ -11,7 +11,7 @@ pub(crate) mod join_key;
 pub use join_key::{JoinKey, KeyEquality, MAX_JOIN_KEYS};
 use join_key::{KeyFault, has_order};
 use super::{
-    Group, LiveRows, MeasureFold, NULL, admit_group,
+    Group, LiveRows, MeasureFold, NULL, OpenGroup, OpenGroups, admit_group,
     pair_page::{PairPage, StalePosition},
     tuple_expr::{GroupKey, Kind, ScalarError, ScalarExpr, ScalarOp, compare_values},
     tuple_predicate::TuplePredicate,
@@ -330,7 +330,7 @@ pub struct JoinReduction {
     /// Tested on each emitted pair after matching and before its group is admitted.
     matching: Option<TuplePredicate<Column>>,
     empty: Vec<MeasureFold>,
-    groups: BTreeMap<GroupKey, Vec<MeasureFold>>,
+    groups: OpenGroups,
     limit: usize,
 }
 
@@ -378,7 +378,7 @@ impl JoinReduction {
             }
         }
         // The empty key's one group is bounded by the query's measures alone.
-        let groups = if by.is_empty() { BTreeMap::from([(GroupKey::empty(), empty.clone())]) } else { BTreeMap::new() };
+        let groups = if by.is_empty() { BTreeMap::from([(GroupKey::empty(), OpenGroup::new(&empty))]) } else { BTreeMap::new() };
         Ok(Self { mode, by, measures, on_predicate: None, matching: None, empty, groups, limit })
     }
 
@@ -608,24 +608,24 @@ impl JoinReduction {
 
     /// The groups in key order.
     pub fn finish(self) -> Vec<Group> {
-        self.groups.into_iter().map(|(key, measures)| Group {
-            key: key.into_values(), measures: measures.into_iter().map(MeasureFold::finish).collect(),
+        self.groups.into_iter().map(OpenGroup::shown).map(|(key, measures)| Group {
+            key, measures: measures.into_iter().map(MeasureFold::finish).collect(),
         }).collect()
     }
 
     /// The groups in key order, releasing transient accumulator bytes (such as
     /// [`ComputedMeasure::CountDistinct`] sets) back to `budget`.
     pub fn finish_releasing(self, budget: &mut impl Admission) -> Vec<Group> {
-        self.groups.into_iter().map(|(key, measures)| Group {
-            key: key.into_values(),
+        self.groups.into_iter().map(OpenGroup::shown).map(|(key, measures)| Group {
+            key,
             measures: measures.into_iter().map(|measure| measure.finish_releasing(budget)).collect(),
         }).collect()
     }
 
     /// Drop unfinished reduction state and release transient accumulator bytes.
     pub fn release(mut self, budget: &mut impl Admission) {
-        for measures in self.groups.values_mut() {
-            for measure in measures {
+        for group in self.groups.values_mut() {
+            for measure in &mut group.measures {
                 measure.release_transient(budget);
             }
         }
@@ -638,7 +638,7 @@ fn fold_pair(
     measures: &[ComputedMeasure],
     matching: Option<&TuplePredicate<Column>>,
     empty: &[MeasureFold],
-    groups: &mut BTreeMap<GroupKey, Vec<MeasureFold>>,
+    groups: &mut OpenGroups,
     limit: usize,
     left: &JoinedRow,
     right: Option<&JoinedRow>,

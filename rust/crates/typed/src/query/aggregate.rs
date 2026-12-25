@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use rtdb_value::{error::{Anomaly, IncorrectKind, Kind, Result}, extremum};
+use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 
 use crate::{read::Admission, workspace};
 
-use super::{AggregateFragment, Group, GroupFragment, Measure, MeasureFragment, Shape, Value, tuple_expr::{GroupKey, compare_values}};
+use super::{AggregateFragment, Group, GroupFragment, Measure, MeasureFragment, Shape, Value, tuple_expr::{GroupKey, takes_over}};
 
 /// The finished value of a paged count or grouped aggregate.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,8 +170,7 @@ fn combine(measure: &Measure, left: &MeasureFragment, right: MeasureFragment) ->
         (Measure::Min(_) | Measure::Max(_), Scalar(Value::Null), Scalar(value)) => Scalar(value),
         (Measure::Min(_) | Measure::Max(_), Scalar(value), Scalar(Value::Null)) => Scalar(value.clone()),
         (Measure::Min(_) | Measure::Max(_), Scalar(left), Scalar(right)) => {
-            let order = compare_values(&right, left).into();
-            Scalar(if extremum::replaces(Some(order), matches!(measure, Measure::Min(_))) { right } else { left.clone() })
+            Scalar(if takes_over(&right, Some(left), matches!(measure, Measure::Min(_))) { right } else { left.clone() })
         }
         _ => return Err(invalid_fragment()),
     })

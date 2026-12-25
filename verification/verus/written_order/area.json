@@ -1,0 +1,262 @@
+{
+  "summary": "Which form of a number an answer shows where rows write it in several (5, 5.0, 5.00). One order puts an integer first and then a decimal by its places. MIN shows its first value, MAX its last, and a group shows for each column of its key what MIN shows. What a query folds in any order and what stands at the end of a live view's ordered map are one value in one form, so an answer depends on the rows alone. The laws speak of the exact numbers and of every kind that an index holds, not of vectors, points, lists, structs and geometries. NOT proved: that the live view's map (`maintained.rs` `Accumulator::Extreme`) holds the rows of now, and that its first and last entry are its ends. A test of `maintained/relational.rs` compares the two paths.",
+  "caller_sources": [
+    "rust/crates/typed/src/query.rs",
+    "rust/crates/typed/src/query/aggregate.rs",
+    "rust/crates/typed/src/maintained/relational.rs",
+    "rust/crates/typed/src/query/tuple_expr.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "written_order",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::written_order::form": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+    "proof::written_order::compare_written": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+    "proof::written_order::takes_over": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+    "proof::written_order::is_written_before": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+    "proof::laws::the_written_order_is_mirrored": "verification/verus/written_order/laws.rs",
+    "proof::laws::the_written_order_is_transitive": "verification/verus/written_order/laws.rs",
+    "proof::laws::a_written_tie_is_one_form": "verification/verus/written_order/laws.rs",
+    "proof::laws::standing_carries_over": "verification/verus/written_order/laws.rs",
+    "proof::laws::a_fold_holds_the_end": "verification/verus/written_order/laws.rs",
+    "proof::laws::two_ends_tie": "verification/verus/written_order/laws.rs",
+    "proof::laws::what_is_shown_depends_on_the_rows_alone": "verification/verus/written_order/laws.rs",
+    "proof::laws::a_live_view_shows_what_a_query_does": "verification/verus/written_order/laws.rs",
+    "proof::laws::parts_show_what_the_whole_does": "verification/verus/written_order/laws.rs",
+    "proof::laws::a_key_is_kept_as_min_keeps_it": "verification/verus/written_order/laws.rs"
+  },
+  "controls": {
+    "a_decimal_has_no_places": {
+      "defect": "All decimals that tie are one form.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "find": "Value::Decimal { scale, .. } => i64::from(*scale),",
+          "replace": "Value::Decimal { scale: _, .. } => 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "function": "form",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tie_ends_the_comparison": {
+      "defect": "5.0 and 5.00 tie, so the one that came first is shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "find": "        Ordering::Equal => numbers(form(left), form(right)),",
+          "replace": "        Ordering::Equal => Ordering::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "function": "compare_written",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_two_change_places": {
+      "defect": "MIN takes over what stands behind the value it holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "find": "compare_written(value, held)",
+          "replace": "compare_written(held, value)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "function": "takes_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_same_form_takes_over": {
+      "defect": "A key takes over a key of the same form.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "find": "form(value) < form(held)",
+          "replace": "form(value) <= form(held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "function": "is_written_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_that_tie_are_less": {
+      "defect": "Of two values that tie each comes before the other.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "find": "{ ordered(form_of(left), form_of(right)) }",
+          "replace": "{ Ordering::Less }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "the_written_order_is_mirrored",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "function": "compare_written",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "function": "is_written_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_forms_are_left_out": {
+      "defect": "The order says nothing of the form.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "find": "{ ordered(form_of(left), form_of(right)) }",
+          "replace": "{ Ordering::Equal }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "a_written_tie_is_one_form",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "function": "compare_written",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "function": "is_written_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tie_carries_over_from_one": {
+      "defect": "A value ties with a third where only one of the two steps is a tie.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "find": "(written(a, b) == Ordering::Equal && written(b, c) == Ordering::Equal)",
+          "replace": "(written(a, b) == Ordering::Equal || written(b, c) == Ordering::Equal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "the_written_order_is_transitive",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "max_is_folded_as_min": {
+      "defect": "A fold of MAX takes over as MIN does.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "find": "if over(rows.last(), held, minimum) { Some(rows.last()) }",
+          "replace": "if over(rows.last(), held, true) { Some(rows.last()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "a_fold_holds_the_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_side_has_more_rows": {
+      "defect": "Two answers are one where one of them saw more rows.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "find": "        all_placed(a),\n        forall|row: Value| #[trigger] a.contains(row) <==> b.contains(row),\n    ensures\n        kept(a",
+          "replace": "        all_placed(a), all_placed(b),\n        forall|row: Value| #[trigger] a.contains(row) ==> b.contains(row),\n    ensures\n        kept(a"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "what_is_shown_depends_on_the_rows_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_view_shows_any_row": {
+      "defect": "A live view shows a row that is not at the end.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "find": "    requires all_placed(rows), is_end(rows, end, minimum),",
+          "replace": "    requires all_placed(rows), rows.len() > 0, placed(end),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "a_live_view_shows_what_a_query_does",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_part_is_left_out": {
+      "defect": "The answer over two parts is the answer over the first.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "find": "let parts = seq![kept(a, minimum)->Some_0, kept(b, minimum)->Some_0];\n        let",
+          "replace": "let parts = seq![kept(a, minimum)->Some_0];\n        let"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "parts_show_what_the_whole_does",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_keeps_the_most_places": {
+      "defect": "A group shows the form of its key that has the most places.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "find": "takes_over(value, Some(held), true)",
+          "replace": "takes_over(value, Some(held), false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "a_key_is_kept_as_min_keeps_it",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
