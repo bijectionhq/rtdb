@@ -124,6 +124,11 @@
           "file": "rust/crates/auth/src/login_step.rs",
           "function": "in_block",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/auth/src/login_step.rs",
+          "function": "in_block",
+          "category": "possible bit shift underflow/overflow"
         }
       ]
     },

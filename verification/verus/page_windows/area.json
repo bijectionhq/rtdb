@@ -95,6 +95,11 @@
           "file": "verification/verus/page_windows/laws.rs",
           "function": "page",
           "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/page_windows/laws.rs",
+          "function": "page",
+          "category": "postcondition not satisfied"
         }
       ]
     },

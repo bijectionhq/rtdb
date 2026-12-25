@@ -162,7 +162,7 @@
         {
           "file": "verification/verus/entry/checkpoint.rs",
           "find": "    (bytes, Ghost(cost))\n",
-          "replace": "    { let _ = bytes; (Vec::new(), Ghost(cost)) }\n"
+          "replace": "    let _ = bytes;\n    (Vec::new(), Ghost(cost))\n"
         }
       ],
       "expect": [

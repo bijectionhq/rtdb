@@ -83,7 +83,7 @@
         {
           "file": "rust/crates/fold-core/src/erasure/ledger_mark.rs",
           "find": "    while at < rows.len() {",
-          "replace": "    while at + 1 < rows.len() {"
+          "replace": "    while at < rows.len().saturating_sub(1) {"
         }
       ],
       "expect": [

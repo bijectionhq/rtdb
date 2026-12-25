@@ -115,6 +115,11 @@
           "file": "rust/crates/plan/src/output_sources.rs",
           "function": "picked",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/plan/src/output_sources.rs",
+          "function": "picked",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
@@ -149,11 +154,6 @@
           "file": "verification/verus/output_sources/laws.rs",
           "function": "each_draw_is_made_once",
           "category": "assertion failed"
-        },
-        {
-          "file": "verification/verus/output_sources/laws.rs",
-          "function": "each_draw_is_made_once",
-          "category": "postcondition not satisfied"
         }
       ]
     },

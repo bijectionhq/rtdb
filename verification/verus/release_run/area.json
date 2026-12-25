@@ -132,6 +132,11 @@
           "file": "verification/verus/release_run/laws.rs",
           "function": "a_repeat_goes_on",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/release_run/laws.rs",
+          "function": "a_source_is_freed_only_from_a_replacement_that_is_never_born",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

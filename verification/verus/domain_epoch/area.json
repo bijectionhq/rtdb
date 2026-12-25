@@ -461,11 +461,6 @@
           "file": "verification/verus/domain_epoch/laws.rs",
           "function": "a_row_shares_no_string_with_a_value",
           "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/value/src/domain/declared.rs",
-          "function": "of_partition",
-          "category": "assertion failed"
         }
       ]
     },

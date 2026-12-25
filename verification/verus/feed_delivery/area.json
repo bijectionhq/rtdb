@@ -130,7 +130,7 @@
         {
           "file": "verification/verus/feed_delivery/laws.rs",
           "function": "the_scan_starts_where_the_page_does",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

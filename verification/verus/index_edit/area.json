@@ -190,6 +190,11 @@
           "file": "verification/verus/index_edit/laws.rs",
           "function": "a_record_renews_as_its_definitions_would",
           "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/index_edit/laws.rs",
+          "function": "a_record_renews_as_its_definitions_would",
+          "category": "assertion failed"
         }
       ]
     }

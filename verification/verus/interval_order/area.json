@@ -124,6 +124,16 @@
           "file": "verification/verus/interval_order/laws.rs",
           "function": "a_month_is_never_so_many_days",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/interval_order/laws.rs",
+          "function": "a_comparison_has_two_lengths",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/interval_order/laws.rs",
+          "function": "a_key_is_refused_as_its_interval",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -145,6 +155,16 @@
         {
           "file": "verification/verus/interval_order/laws.rs",
           "function": "a_refusal_has_no_side",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/interval_order/laws.rs",
+          "function": "a_comparison_has_two_lengths",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/interval_order/laws.rs",
+          "function": "a_key_is_refused_as_its_interval",
           "category": "postcondition not satisfied"
         }
       ]

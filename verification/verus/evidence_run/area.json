@@ -186,6 +186,11 @@
           "file": "verification/verus/evidence_run/laws.rs",
           "function": "a_pending_record_is_committed_here",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/evidence_run/laws.rs",
+          "function": "a_failed_read_is_no_absence",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -236,6 +241,11 @@
         {
           "file": "verification/verus/evidence_run/laws.rs",
           "function": "who_did_not_look_says_so",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/evidence_run/laws.rs",
+          "function": "a_failed_read_is_no_absence",
           "category": "postcondition not satisfied"
         }
       ]

@@ -168,11 +168,6 @@
           "file": "rust/crates/cell/src/lifecycle/acts/drop_run.rs",
           "function": "on",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/drop_run/laws.rs",
-          "function": "a_restore_that_may_still_finish_stops_the_drop",
-          "category": "postcondition not satisfied"
         }
       ]
     },

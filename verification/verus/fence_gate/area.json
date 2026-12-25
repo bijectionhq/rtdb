@@ -69,7 +69,7 @@
         {
           "file": "rust/crates/tx/src/transact/fence_gate.rs",
           "find": "while claim < enrolled.len() {",
-          "replace": "while claim + 1 < enrolled.len() {"
+          "replace": "while claim < enrolled.len().saturating_sub(1) {"
         }
       ],
       "expect": [

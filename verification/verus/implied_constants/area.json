@@ -51,7 +51,7 @@
         {
           "file": "rust/crates/plan/src/implied_constants.rs",
           "find": "while at < labels.len() {\n            if",
-          "replace": "while at + 1 < labels.len() {\n            if"
+          "replace": "while at < labels.len().saturating_sub(1) {\n            if"
         }
       ],
       "expect": [
@@ -76,6 +76,11 @@
           "file": "verification/verus/implied_constants/laws.rs",
           "function": "an_implied_constant_holds",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/plan/src/implied_constants.rs",
+          "function": "implied",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

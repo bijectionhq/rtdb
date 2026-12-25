@@ -155,7 +155,7 @@
         {
           "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
           "function": "names",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

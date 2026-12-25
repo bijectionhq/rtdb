@@ -641,8 +641,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/page_ids.rs",
-          "find": "else { return None; };",
-          "replace": "else { return here; };"
+          "find": "let (Some((first, last)), Some((other_first, other_last))) = (here, there) else { return None; };",
+          "replace": "let ((first, last), (other_first, other_last)) = match (here, there) { (Some(a), Some(b)) => (a, b), (Some(a), None) => return Some(a), (None, b) => return b };"
         }
       ],
       "expect": [

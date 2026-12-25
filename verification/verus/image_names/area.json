@@ -29,6 +29,11 @@
           "file": "rust/crates/erase-ledger/src/carried/naming.rs",
           "function": "names",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
         }
       ]
     },

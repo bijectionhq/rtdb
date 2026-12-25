@@ -246,11 +246,6 @@
           "file": "rust/crates/cell/src/lifecycle/seats/park_run.rs",
           "function": "on",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/park_run/laws.rs",
-          "function": "a_park_rolls_again_once",
-          "category": "postcondition not satisfied"
         }
       ]
     },

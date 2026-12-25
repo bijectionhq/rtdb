@@ -102,6 +102,11 @@
           "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
           "function": "kept",
           "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "function": "kept",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -255,6 +260,11 @@
           "file": "verification/verus/restore_judge/laws.rs",
           "function": "a_repeat_finds_the_same_receipt",
           "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/restore_judge/laws.rs",
+          "function": "a_repeat_finds_the_same_receipt",
+          "category": "postcondition not satisfied"
         }
       ]
     },

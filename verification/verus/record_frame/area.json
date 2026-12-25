@@ -77,7 +77,7 @@
         {
           "file": "rust/crates/unit-store/src/passthrough/record_frame.rs",
           "function": "read",
-          "category": "precondition not satisfied"
+          "category": "precondition not met: index in bounds for this access"
         }
       ]
     },

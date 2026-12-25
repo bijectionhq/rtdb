@@ -50,6 +50,11 @@
           "file": "rust/crates/value/src/extremum.rs",
           "function": "by_zero",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/value/src/extremum.rs",
+          "function": "zeros_of_collections_are_transitive",
+          "category": "postcondition not satisfied"
         }
       ]
     },

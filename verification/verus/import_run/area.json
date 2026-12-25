@@ -141,6 +141,11 @@
           "file": "verification/verus/import_run/laws.rs",
           "function": "a_source_is_bound_only_to_a_free_id",
           "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/import_run/laws.rs",
+          "function": "another_attempt_is_told",
+          "category": "postcondition not satisfied"
         }
       ]
     },

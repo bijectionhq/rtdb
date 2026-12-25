@@ -53,6 +53,11 @@
           "file": "verification/verus/restored_erase/laws.rs",
           "function": "an_erase_accepted_since_is_owed",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/restored_erase/laws.rs",
+          "function": "a_restored_root_answers_as_the_root_under_it",
+          "category": "postcondition not satisfied"
         }
       ]
     },

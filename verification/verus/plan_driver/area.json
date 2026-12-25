@@ -52,6 +52,11 @@
           "file": "rust/crates/effects/src/plan/lent.rs",
           "function": "lent",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/effects/src/plan/lent.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
         }
       ]
     },

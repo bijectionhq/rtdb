@@ -22,7 +22,7 @@
         {
           "file": "verification/verus/erase_part/laws.rs",
           "find": "    out\n}",
-          "replace": "    { let _ = out; Vec::new() }\n}"
+          "replace": "    let _ = out;\n    Vec::new()\n}"
         }
       ],
       "expect": [
@@ -39,7 +39,7 @@
         {
           "file": "verification/verus/erase_part/laws.rs",
           "find": "    (named, Ghost(posted))\n}",
-          "replace": "    { let _ = named; (0, Ghost(posted)) }\n}"
+          "replace": "    let _ = named;\n    (0, Ghost(posted))\n}"
         }
       ],
       "expect": [

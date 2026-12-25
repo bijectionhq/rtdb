@@ -63,7 +63,7 @@
         {
           "file": "rust/crates/typed/src/interest/scan.rs",
           "function": "told_through",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

@@ -87,6 +87,11 @@
           "file": "rust/crates/log/src/scoped_head/cut_walk.rs",
           "function": "page_from",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/cut_walk.rs",
+          "function": "page_from",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },

@@ -81,6 +81,11 @@
           "file": "verification/verus/due_scan/laws.rs",
           "function": "a_page_passes_its_budget_only_without_a_place_to_name",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/due_scan/laws.rs",
+          "function": "a_page_passes_its_budget_only_without_a_place_to_name",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

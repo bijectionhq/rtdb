@@ -109,6 +109,11 @@
           "file": "verification/verus/record_replace/laws.rs",
           "function": "a_retiring_name_is_final",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/record_replace/laws.rs",
+          "function": "a_dropped_database_stays_dropped",
+          "category": "postcondition not satisfied"
         }
       ]
     },

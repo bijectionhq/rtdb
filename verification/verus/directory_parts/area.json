@@ -73,7 +73,7 @@
         {
           "file": "rust/crates/format/src/zone_map/summaries.rs",
           "find": "while pages.len() < count {",
-          "replace": "while pages.len() + 1 < count {"
+          "replace": "while pages.len() < count.saturating_sub(1) {"
         }
       ],
       "expect": [

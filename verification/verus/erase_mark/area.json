@@ -63,7 +63,7 @@
       "expect": [
         {
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-          "function": "ToldThrough::database",
+          "function": "database",
           "category": "postcondition not satisfied"
         }
       ]
@@ -80,7 +80,7 @@
       "expect": [
         {
           "file": "rust/crates/erase-ledger/src/masking_mark/decision.rs",
-          "function": "ProvedMark::database",
+          "function": "database",
           "category": "postcondition not satisfied"
         }
       ]

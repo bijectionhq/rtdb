@@ -238,7 +238,7 @@
         {
           "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",
           "find": "told matches Told::Failed(why)\n",
-          "replace": "told matches Told::Failed(why) && !(self.stage is Claiming)\n"
+          "replace": "(told matches Told::Failed(why) && !(self.stage is Claiming))\n"
         },
         {
           "file": "rust/crates/cell/src/lifecycle/acts/discard_run.rs",

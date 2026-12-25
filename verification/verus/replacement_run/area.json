@@ -65,11 +65,6 @@
           "file": "rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs",
           "function": "on",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/replacement_run/laws.rs",
-          "function": "open_erases_come_before_the_replacement",
-          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

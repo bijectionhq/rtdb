@@ -26,7 +26,7 @@
         {
           "file": "verification/verus/list_ends/laws.rs",
           "find": "    at\n}",
-          "replace": "    { let _ = at; 0 }\n}"
+          "replace": "    let _ = at;\n    0\n}"
         }
       ],
       "expect": [

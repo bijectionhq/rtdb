@@ -130,6 +130,11 @@
           "file": "verification/verus/fence_drain/laws.rs",
           "function": "only_its_own_end_opens_a_lineage",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/fence_drain/laws.rs",
+          "function": "an_approval_from_before_a_rebuild_never_counts",
+          "category": "assertion failed"
         }
       ]
     },

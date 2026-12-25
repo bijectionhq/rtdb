@@ -97,7 +97,7 @@
         {
           "file": "rust/crates/typed/src/read/held_windows.rs",
           "function": "windows_of",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },

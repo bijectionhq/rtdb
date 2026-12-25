@@ -48,7 +48,7 @@
         {
           "file": "verification/verus/event_page/laws.rs",
           "find": "    Ok(read)\n",
-          "replace": "    { let _ = read; Ok(Vec::new()) }\n"
+          "replace": "    let _ = read;\n    Ok(Vec::new())\n"
         }
       ],
       "expect": [

@@ -87,6 +87,11 @@
           "file": "rust/crates/cell/src/pool_reads/family_step.rs",
           "function": "rise",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/cell/src/pool_reads/family_step.rs",
+          "function": "rise",
+          "category": "invariant not satisfied before loop"
         }
       ]
     },

@@ -30,6 +30,11 @@
           "file": "rust/crates/typed/src/count_contributors/ascent.rs",
           "function": "new",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/count_contributors/ascent.rs",
+          "function": "listed",
+          "category": "invariant not satisfied before loop"
         }
       ]
     },
@@ -114,7 +119,7 @@
         {
           "file": "verification/verus/frame_keys/laws.rs",
           "function": "only_keys",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -124,7 +129,7 @@
         {
           "file": "rust/crates/typed/src/count_contributors/ascent.rs",
           "find": "while keys.len() < count {",
-          "replace": "while keys.len() + 1 < count {"
+          "replace": "while keys.len() < count.saturating_sub(1) {"
         }
       ],
       "expect": [

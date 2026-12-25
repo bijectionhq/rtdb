@@ -236,6 +236,11 @@
           "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
           "function": "only_a_publishable_job_is_appended",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -252,6 +257,11 @@
         {
           "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
           "function": "the_ledgers_are_read_last",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/derived_run.rs",
+          "function": "step",
           "category": "postcondition not satisfied"
         }
       ]

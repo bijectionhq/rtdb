@@ -29,6 +29,11 @@
           "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
           "function": "all_in_time",
           "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/maintenance/src/jobs/standing_step.rs",
+          "function": "all_in_time",
+          "category": "assertion failed"
         }
       ]
     },

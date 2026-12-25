@@ -43,7 +43,7 @@
       "expect": [
         {
           "file": "rust/crates/pool-feed/src/head_read.rs",
-          "function": "OwnerWord::new",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]
@@ -60,7 +60,7 @@
       "expect": [
         {
           "file": "rust/crates/pool-feed/src/head_read.rs",
-          "function": "HeadSweeps::new",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]

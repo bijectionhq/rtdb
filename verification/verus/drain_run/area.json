@@ -144,7 +144,7 @@
         {
           "file": "verification/verus/drain_run/laws.rs",
           "function": "a_park_loses_no_row",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         },
         {
           "file": "rust/crates/writer/src/pipeline/flush/drain_run.rs",

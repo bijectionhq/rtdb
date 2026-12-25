@@ -405,6 +405,11 @@
           "file": "rust/crates/format/src/iid_block.rs",
           "function": "intersects",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/iid_block.rs",
+          "function": "intersects",
+          "category": "precondition not satisfied"
         }
       ]
     }

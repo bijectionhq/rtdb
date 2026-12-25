@@ -467,6 +467,11 @@
           "file": "verification/verus/memory_reservation/laws.rs",
           "function": "a_claim_goes_back_once",
           "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/memory_reservation/laws.rs",
+          "function": "a_claim_goes_back_once",
+          "category": "postcondition not satisfied"
         }
       ]
     },

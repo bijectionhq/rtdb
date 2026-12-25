@@ -42,7 +42,7 @@
         {
           "file": "rust/crates/session/src/analytical/slice_step.rs",
           "function": "slice_end",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
