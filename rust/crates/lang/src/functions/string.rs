@@ -171,7 +171,7 @@ fn eval_octet_length(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
         return Ok(Value::Null);
     }
     match a {
-        Value::Binary(b) | Value::FixedSizeBinary(b) => Ok(Value::I32(b.len() as i32)),
+        Value::Binary(b) | Value::FixedSizeBinary(b) => super::count(b.len()).map(Value::I32),
         _ => Err(str_err("OCTET_LENGTH requires binary input")),
     }
 }
@@ -180,8 +180,9 @@ fn octet_length_column(args: &[Operand<'_>], len: usize, ty: &LogicalType, ctx: 
     let [input] = args else {
         return crate::lift::lift_elementwise_column(eval_octet_length, args, len, ty, ctx);
     };
+    // A length past INTEGER goes to the row form, which refuses it.
     let bytes = |value: &Value| match value {
-        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => Some(bytes.len() as i32),
+        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => i32::try_from(bytes.len()).ok(),
         _ => None,
     };
     if let Some(input) = ArrowInput::<BinaryArray, _>::new(*input, bytes) {
@@ -365,8 +366,7 @@ fn eval_position(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let (Value::Utf8(n), Value::Utf8(h)) = (needle, haystack) else {
         return Err(str_err("POSITION requires text operands"));
     };
-    let pos = h.split_once(n.as_str()).map_or(0, |(before, _)| before.chars().count() as i32 + 1);
-    Ok(Value::I32(pos))
+    super::count(h.split_once(n.as_str()).map_or(0, |(before, _)| before.chars().count() + 1)).map(Value::I32)
 }
 
 fn eval_octet_position(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -375,8 +375,7 @@ fn eval_octet_position(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> 
     let (Value::Utf8(n), Value::Utf8(h)) = (needle, haystack) else {
         return Err(str_err("OCTET_POSITION requires text operands"));
     };
-    let pos = h.find(n.as_str()).map_or(0, |byte_idx| byte_idx as i32 + 1);
-    Ok(Value::I32(pos))
+    super::count(h.find(n.as_str()).map_or(0, |byte_idx| byte_idx + 1)).map(Value::I32)
 }
 
 fn eval_replace(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -477,26 +476,21 @@ fn eval_format(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
         }
         match chars.next() {
             Some('%') => out.push('%'),
-            Some('s') => {
-                if let Some(value) = args.get(arg_idx).filter(|value| !is_null(value)) { out.push_str(&format_text(value, ctx)?); }
+            Some(kind @ ('s' | 'I' | 'L')) => {
+                let value = args.get(arg_idx)
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_FORMAT, "FORMAT has too few arguments for its template"))?;
                 arg_idx += 1;
-            }
-            Some('I') => {
-                if let Some(value) = args.get(arg_idx).filter(|value| !is_null(value)) {
-                    out.push_str(&rtdb_sql_ident::quote_ident(&format_text(value, ctx)?));
-                }
-                arg_idx += 1;
-            }
-            Some('L') => {
-                match args.get(arg_idx) {
-                    None | Some(Value::Null | Value::Undefined) => out.push_str("NULL"),
-                    Some(value) => {
+                match kind {
+                    'L' if is_null(value) => out.push_str("NULL"),
+                    _ if is_null(value) => {}
+                    's' => out.push_str(&format_text(value, ctx)?),
+                    'I' => out.push_str(&rtdb_sql_ident::quote_ident(&format_text(value, ctx)?)),
+                    _ => {
                         out.push('\'');
                         out.push_str(&format_text(value, ctx)?.replace('\'', "''"));
                         out.push('\'');
                     }
                 }
-                arg_idx += 1;
             }
             _ => return Err(Anomaly::from_code(crate::errors::INVALID_FORMAT, "Invalid FORMAT specifier")),
         }
@@ -646,7 +640,7 @@ pub fn defs() -> Vec<FunctionDef> {
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Text]),
                 result: i32_nullable(),
-                kernel: Kernel::Text(TextFn::Count(|text| text.chars().count() as i32)),
+                kernel: Kernel::Text(TextFn::Count(|text| text.chars().count())),
                 volatility: Volatility::Immutable,
             }]),
         },
@@ -657,7 +651,7 @@ pub fn defs() -> Vec<FunctionDef> {
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Text]),
                     result: i32_nullable(),
-                    kernel: Kernel::Text(TextFn::Count(|text| text.len() as i32)),
+                    kernel: Kernel::Text(TextFn::Count(str::len)),
                     volatility: Volatility::Immutable,
                 },
                 ComputeOverload {
@@ -1016,7 +1010,7 @@ pub fn defs() -> Vec<FunctionDef> {
                 ComputeOverload {
                     params: Params::fixed([TypePattern::Text]),
                     result: i32_nullable(),
-                    kernel: Kernel::Text(TextFn::Count(|text| text.chars().count() as i32)),
+                    kernel: Kernel::Text(TextFn::Count(|text| text.chars().count())),
                     volatility: Volatility::Immutable,
                 },
                 ComputeOverload {

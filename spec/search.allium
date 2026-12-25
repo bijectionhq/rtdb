@@ -40,7 +40,7 @@ entity SearchIndex {
 -- A signed term intersection nominates candidates for conjunctions and phrases.
 -- The SQL scalar validates each candidate against the full grammar.
 -- Statement execution uses the same row-local scalars whether the statement uses index acceleration or evaluates rows directly.
--- MATCH, SEARCH_LENGTH, SEARCH_TOKEN_COUNT and SEARCH_TERM_MATCHES return null for a non-text document and admit null in the result type when the document type allows such a value.
+-- MATCH, SEARCH_SCORE, SEARCH_LENGTH, SEARCH_TOKEN_COUNT and SEARCH_TERM_MATCHES return null for a non-text document and admit null in the result type when the document type allows such a value.
 -- SEARCH_CORPUS_FINGERPRINT hashes equally sized text arrays as ordered identity and document pairs using the versioned length-prefixed UTF-8 encoding.
 -- SEARCH_TOKEN_COUNT counts tokens from the selected analyzer.
 -- SEARCH_LENGTH applies the BM25 stored-length encoding to that count.

@@ -1145,6 +1145,38 @@ fn arrow_kernels_keep_null_only_result_types_without_hiding_nonfinite_round_resu
     assert_eq!(result.value(1).unwrap(), Value::Null);
 }
 
+/// (Unrun.)
+#[test]
+fn a_field_of_a_patch_is_the_field_of_the_patched_record() {
+    let effects = DeterministicEffects::new(Seed(7), FaultPlan::empty()).unwrap().effects();
+    let budget = MemoryBudget::new(1 << 20);
+    let scope = AllocationScope::new(&budget).unwrap();
+    let ctx = test_ctx(&effects, &budget, &scope, &[]);
+    let schema = Schema::new(vec![int_field(0, "x")]).unwrap();
+    let batch = batch_with_i64(vec![Value::I64(1), Value::Null], &budget);
+    let x = || Expr::column(ColumnId(0), LogicalType::Scalar(ScalarType::I64).maybe());
+    let record = |fields: Vec<(&str, Expr)>| Expr::Struct(fields.into_iter().map(|(name, value)| (name.into(), value)).collect());
+    let old = || record(vec![("a", Expr::Literal(Value::I64(7))), ("b", Expr::Literal(Value::I64(8)))]);
+    let run = |expr: Expr| {
+        let program = Program::bind_builtin(&expr, &schema).unwrap();
+        ProgramRun::with_builtins(&program, &BoundParameters::empty()).eval_values(&batch, &ctx).unwrap()
+    };
+    let patched = |updates: Expr| Expr::call(rtdb_lang::ScalarId::Patch, vec![old(), updates]).unwrap();
+    for updates in [record(vec![("a", x())]), record(vec![("c", x())])] {
+        let whole = run(patched(updates.clone()));
+        for name in ["a", "b", "c"] {
+            let field = Expr::Field { expr: Box::new(patched(updates.clone())), name: name.into(), data_type: LogicalType::Scalar(ScalarType::I64).maybe() };
+            let expected: Vec<_> = whole.iter().map(|record| {
+                let Value::Struct(fields) = record else { panic!("a record") };
+                fields.get(name).cloned().unwrap_or(Value::Null)
+            }).collect();
+            assert_eq!(run(field), expected, "{name}");
+        }
+    }
+    let field = Expr::Field { expr: Box::new(patched(record(vec![("a", x())]))), name: "a".into(), data_type: LogicalType::Scalar(ScalarType::I64).maybe() };
+    assert_eq!(run(field), [Value::I64(1), Value::Null]);
+}
+
 #[test]
 fn deferred_concatenation_dispatches_on_runtime_binary_types() {
     let effects = DeterministicEffects::new(Seed(22), FaultPlan::empty())

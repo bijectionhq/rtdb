@@ -303,6 +303,16 @@ async fn format_writes_the_text_of_an_argument_of_any_type() {
     assert_eq!(query("SELECT FORMAT('%I %s.','a b',NULL)").await.unwrap(), [vec![text("\"a b\" .")]]);
 }
 
+/// (Unrun.)
+#[tokio::test]
+async fn format_refuses_a_template_that_asks_for_more_arguments_than_it_has() {
+    for template in ["%s", "%I", "%L"] {
+        let refused = query(&format!("SELECT FORMAT('{template} {template}','a')")).await.unwrap_err();
+        assert_eq!(refused.code.name, "rtdb.lang/invalid-format", "{template}");
+    }
+    assert_eq!(query("SELECT FORMAT('%s %%','a','b')").await.unwrap(), [vec![text("a %")]]);
+}
+
 #[tokio::test]
 async fn string_to_array_reads_its_null_string_beside_every_delimiter() {
     let list = |parts: &[Option<&str>]| V::list(parts.iter().map(|part| part.map_or(V::Null, text)).collect());

@@ -16,7 +16,7 @@ use crate::kernel::Operand;
 pub enum TextFn {
     /// Gives a text of at most three characters for each character of its input.
     Text(fn(&str) -> String),
-    Count(fn(&str) -> i32),
+    Count(fn(&str) -> usize),
 }
 
 impl TextFn {
@@ -24,10 +24,10 @@ impl TextFn {
     pub fn eval_row(self, args: &[Value]) -> Result<Value> {
         match args {
             [Value::Null | Value::Undefined] => Ok(Value::Null),
-            [Value::Utf8(text)] => Ok(match self {
-                Self::Text(convert) => Value::Utf8(convert(text)),
-                Self::Count(count) => Value::I32(count(text)),
-            }),
+            [Value::Utf8(text)] => match self {
+                Self::Text(convert) => Ok(Value::Utf8(convert(text))),
+                Self::Count(count) => crate::functions::count(count(text)).map(Value::I32),
+            },
             _ => Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "This function takes one text")),
         }
     }
@@ -53,7 +53,9 @@ impl TextFn {
                 }
                 output.finish()
             }),
-            Self::Count(count) => primitive_column::<Int32Type>(len, ctx, |row| Ok(input.get(row, StringArray::value).map(count))),
+            Self::Count(count) => primitive_column::<Int32Type>(len, ctx, |row| {
+                input.get(row, StringArray::value).map(|text| crate::functions::count(count(text))).transpose()
+            }),
         }
     }
 }

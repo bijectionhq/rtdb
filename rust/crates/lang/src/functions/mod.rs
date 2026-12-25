@@ -28,6 +28,9 @@ fn operand(args: &[LogicalType], index: usize) -> Result<&LogicalType> {
         .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_FUNCTION_ARITY, "The call has too few arguments"))
 }
 
+/// A length or a place as an INTEGER, refused where it is past one.
+pub(crate) fn count(length: usize) -> Result<i32> { i32::try_from(length).map_err(|_| crate::errors::overflow()) }
+
 /// Returns all built-in scalar callable definitions assembled into [`crate::FunctionCatalog`].
 pub fn builtin_scalars() -> Vec<FunctionDef> {
     let mut defs = Vec::new();

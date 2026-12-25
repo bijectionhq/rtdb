@@ -86,11 +86,11 @@ fn eval_cardinality(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [a] = args else { return Err(col_err("CARDINALITY expects 1 argument")); };
     if is_null(a) { return Ok(Value::Null); }
     if let Some(view) = a.list_view() {
-        return Ok(Value::I32(view.len() as i32));
+        return super::count(view.len()).map(Value::I32);
     }
     match a {
-        Value::Set(items) => Ok(Value::I32(items.len() as i32)),
-        Value::Map { entries, .. } => Ok(Value::I32(entries.len() as i32)),
+        Value::Set(items) => super::count(items.len()).map(Value::I32),
+        Value::Map { entries, .. } => super::count(entries.len()).map(Value::I32),
         _ => Err(col_err("CARDINALITY requires collection operand")),
     }
 }

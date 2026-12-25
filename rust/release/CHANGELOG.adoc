@@ -1056,6 +1056,12 @@ An XTQL set of expressions kept two equal members, so `(cardinality #{(+ 1 1) 2}
 A set in JSON or Transit kept every NaN that a client sent, and dropped a `-0.0` beside a `0.0`.
 Two members are one now where nothing can tell them apart: a NaN is held once, the two zeros are two members, and so are two records whose fields come in another order.
 
+=== Answers that hid a failure
+
+* `FORMAT` with fewer arguments than its template asks for is refused with `rtdb.lang/invalid-format`. It wrote nothing for `%s` and `%I`, and `NULL` for `%L`.
+* A field of an XTQL `patch` is the one of the patched record: a null that the second record names was dropped, and the field of the first one shown.
+* A length, a cardinality or a place in a text past `INTEGER` is an overflow. It wrapped to a negative number.
+
 === Other SQL answers that change
 
 Numbers:

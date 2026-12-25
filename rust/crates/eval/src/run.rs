@@ -234,7 +234,7 @@ impl<'a> ProgramRun<'a> {
         self.open();
         let mask = RowMask::All(1);
         let mut values = self.eval_node_masked(&self.program.root, EvalInput::Row(row), &mask, ctx)?;
-        Ok(values.pop().unwrap_or(Value::Null))
+        values.pop().ok_or_else(row_missing)
     }
 
     /// Captures a reached list without unpacking its Arrow cells.
@@ -244,7 +244,7 @@ impl<'a> ProgramRun<'a> {
         let input = EvalInput::Row(row);
         let mask = RowMask::All(1);
         let mut captured = self.eval_captured_node(&self.program.root, input, &mask, ctx)?;
-        Ok(captured.pop().unwrap_or(OverlayValue::Scalar(Value::Null)))
+        captured.pop().ok_or_else(row_missing)
     }
 
     fn eval_captured_node(
@@ -315,7 +315,7 @@ impl<'a> ProgramRun<'a> {
         }
         let single_mask = RowMask::One(first);
         let mut evaluated = self.eval_node_masked(inner, input, &single_mask, ctx)?;
-        let value = evaluated.pop().unwrap_or(Value::Null);
+        let value = evaluated.pop().ok_or_else(row_missing)?;
         self.settle(slot, value.clone());
         Ok(vec![value; mask.len()])
     }
@@ -703,8 +703,12 @@ impl<'a> ProgramRun<'a> {
     }
 
     fn eval_field(&mut self, node: &ProgramNode, name: &str, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
+        Ok(self.eval_named_field(node, name, input, mask, ctx)?.into_iter().map(|value| value.unwrap_or(Value::Null)).collect())
+    }
+
+    fn eval_named_field(&mut self, node: &ProgramNode, name: &str, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Vec<Option<Value>>> {
         if matches!(node.data_type(), LogicalType::Scalar(_)) && !selects_payload(node) {
-            return Ok(vec![Value::Null; mask.len()]);
+            return Ok(vec![None; mask.len()]);
         }
         match unwrap_run_const(node) {
             ProgramNode::Lowered(LoweredNode::Call { dispatch, args, .. })
@@ -718,29 +722,30 @@ impl<'a> ProgramRun<'a> {
                 };
                 let base = self.eval_patch_field(base, name, input, mask, ctx)?;
                 let updates = self.eval_patch_field(updates, name, input, mask, ctx)?;
-                return Ok(base.into_iter().zip(updates).map(|(old, new)| if is_null(&new) { old } else { new }).collect());
+                return Ok(base.into_iter().zip(updates).map(|(old, new)| new.or(old)).collect());
             }
             _ => {}
         }
         Ok(self.eval_node_masked(node, input, mask, ctx)?.into_iter().map(|record| match record {
-            Value::Struct(fields) => fields.get(name).cloned().unwrap_or(Value::Null),
-            _ => Value::Null,
+            Value::Struct(fields) => fields.get(name).cloned(),
+            _ => None,
         }).collect())
     }
 
-    fn eval_patch_field(&mut self, node: &ProgramNode, name: &str, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Vec<Value>> {
+    /// The field of a record that a PATCH reads, or `None` where the record does not name it: a null that it names is one.
+    fn eval_patch_field(&mut self, node: &ProgramNode, name: &str, input: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>) -> Result<Vec<Option<Value>>> {
         let ProgramNode::Lowered(LoweredNode::Struct { fields, .. }) = unwrap_run_const(node) else {
-            return self.eval_field(node, name, input, mask, ctx);
+            return self.eval_named_field(node, name, input, mask, ctx);
         };
         let mut selected = None;
         for (field, value) in fields {
             if field == name {
-                selected = Some(self.eval_node_masked(value, input, mask, ctx)?);
+                selected = Some(self.eval_node_masked(value, input, mask, ctx)?.into_iter().map(Some).collect());
             } else if !matches!(unwrap_run_const(value), ProgramNode::Lowered(LoweredNode::List { .. })) {
                 self.eval_node_masked(value, input, mask, ctx)?;
             }
         }
-        Ok(selected.unwrap_or_else(|| vec![Value::Null; mask.len()]))
+        Ok(selected.unwrap_or_else(|| vec![None; mask.len()]))
     }
 
     fn eval_call(
