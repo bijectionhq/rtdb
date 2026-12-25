@@ -1,0 +1,71 @@
+{
+  "summary": "Which registry positions a change read compares, one behind the other, and when a feed has told every commit through the one that ended it. Read, not proved: the capture of a snapshot and the digest that stands for its members.",
+  "caller_sources": [
+    "rust/crates/typed/src/interest.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::scan::next": "rust/crates/typed/src/interest/scan.rs",
+    "proof::scan::told_through": "rust/crates/typed/src/interest/scan.rs",
+    "proof::laws::each_position_is_compared": "verification/verus/registry_scan/laws.rs"
+  },
+  "controls": {
+    "a_position_is_passed_over": {
+      "defect": "A read compares every other position.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/interest/scan.rs",
+          "find": "{ Some(compared + 1) }",
+          "replace": "{ if compared + 1 < through { Some(compared + 2) } else { None } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/interest/scan.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_position_is_not_compared": {
+      "defect": "A read ends before its last position.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/interest/scan.rs",
+          "find": "if compared < through && compared - after < most {",
+          "replace": "if compared < through && compared + 1 < through && compared - after < most {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/interest/scan.rs",
+          "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_partial_position_ends_the_feed": {
+      "defect": "A feed ends inside the commit that ended it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/interest/scan.rs",
+          "find": "(position == observed && !partial)",
+          "replace": "(position == observed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/interest/scan.rs",
+          "function": "told_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

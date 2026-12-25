@@ -4520,6 +4520,8 @@
         "rtdb_typed::instant::displaced::extent": "rust/crates/typed/src/instant/displaced.rs",
         "rtdb_typed::instant::displaced::joined": "rust/crates/typed/src/instant/displaced.rs",
         "rtdb_typed::instant::displaced::past": "rust/crates/typed/src/instant/displaced.rs",
+        "rtdb_typed::interest::scan::next": "rust/crates/typed/src/interest/scan.rs",
+        "rtdb_typed::interest::scan::told_through": "rust/crates/typed/src/interest/scan.rs",
         "rtdb_typed::judge::arm::after_pass": "rust/crates/typed/src/judge/arm.rs",
         "rtdb_typed::judge::arm::after_scope": "rust/crates/typed/src/judge/arm.rs",
         "rtdb_typed::judge::arm::binds_later": "rust/crates/typed/src/judge/arm.rs",

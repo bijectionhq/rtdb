@@ -1,5 +1,8 @@
 //! Passive place selection and change interest dependencies.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod scan;
+
 use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::Options;
@@ -152,18 +155,18 @@ pub async fn indexed_change_window(
     }
     let mut through_cut = opening.pin.cut;
     let mut changed = None;
-    if through > after {
-        for position in (after + 1)..=through.min(after.saturating_add(INDEXED_CHANGE_WINDOW)) {
-            let snapshot = history.capture(position).await?;
-            if snapshot.pin.cut.basis != rtdb_value::coord::Cut::new(opening.pin.cut.basis.database_id(), position) {
-                return Err(DerivedReadToken::invalid());
-            }
-            if snapshot.pin.digest != opening.pin.digest {
-                changed = Some(snapshot.pin);
-                break;
-            }
-            through_cut = snapshot.pin.cut;
+    let mut compared = after;
+    while let Some(position) = scan::next(after, compared, through, INDEXED_CHANGE_WINDOW) {
+        let snapshot = history.capture(position).await?;
+        if snapshot.pin.cut.basis != rtdb_value::coord::Cut::new(opening.pin.cut.basis.database_id(), position) {
+            return Err(DerivedReadToken::invalid());
         }
+        if snapshot.pin.digest != opening.pin.digest {
+            changed = Some(snapshot.pin);
+            break;
+        }
+        through_cut = snapshot.pin.cut;
+        compared = position;
     }
     Ok(IndexedChangeWindow { opening, through: through_cut, changed })
 }
@@ -297,7 +300,7 @@ impl WitnessInterest {
 
     /// A partial position at the invalidating commit still owes the rest of that commit.
     pub fn drained(&self, position: u64, partial: bool, observed: u64) -> bool {
-        self.rows.is_none() || position > observed || (position == observed && !partial)
+        self.rows.is_none() || scan::told_through(position, partial, observed)
     }
 }
 

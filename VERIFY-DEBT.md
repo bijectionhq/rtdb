@@ -10171,3 +10171,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   No contract of their own: `covers`, `shares_clocks` and the joins of the other two parts, which compare foreign clock types and pointers (tests of `delivery.rs`), and `deliver`, `writing` and the socket checks, which ask `is_live` before and after each poll.
 - **Windows of a lane (typed, 2026-12-25, by reading).** `changes/lane_split.rs` cuts a window of the hash domain at the bounds of a lane, for the lane that a progress shows and for a frontier that moves. Behaviour is as before.
   Owes the new area `lane_split`, the in-place proof, and the build and tests of `rtdb-typed` (`changes::lanes`).
+- **Registry positions of a change read (typed, 2026-12-25, by reading).** `interest/scan.rs` names the next registry position that an indexed change read compares, and says when a feed has told every commit through the one that ended it. Behaviour is as before.
+  Owes the new area `registry_scan`, the in-place proof, and the build and tests of `rtdb-typed` (`interest`).
