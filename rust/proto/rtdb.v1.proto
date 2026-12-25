@@ -343,7 +343,8 @@ enum IndexKind {
   INDEX_KIND_SPATIAL = 3;
   INDEX_KIND_VECTOR = 4;
 }
-message SearchIndexOptions { string analyzer = 1; bool history = 2; }
+// history is required. false keeps the index of the current rows alone.
+message SearchIndexOptions { string analyzer = 1; optional bool history = 2; }
 // The place of a row must hold no personal data in a table with a vector index. For a table with PLACE BY it is the value of
 // that column. An index with many vectors at one place keeps the place in the clear, also after the rows are erased.
 message VectorIndexOptions { string method = 1; uint32 dimensions = 2; double recall = 3; }

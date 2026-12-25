@@ -1997,7 +1997,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     let mut client = V1::connect(&running.server, Some("rtdb:secret")).await;
     let declarations = [
         ("ranked_text", v1::IndexKind::Search, "body", Some(v1::index::Options::Search(
-            v1::SearchIndexOptions { analyzer: "simple".into(), history: false },
+            v1::SearchIndexOptions { analyzer: "simple".into(), history: Some(false) },
         ))),
         ("ranked_geometry", v1::IndexKind::Spatial, "geometry", None),
         ("ranked_embedding", v1::IndexKind::Vector, "embedding", Some(v1::index::Options::Vector(
@@ -2207,7 +2207,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     };
     let declarations = vec![
         ranked_index("events_text", IndexKind::Search, &["body"], Some(Options::Search(v1::SearchIndexOptions {
-            analyzer: "english_stop".into(), history: true,
+            analyzer: "english_stop".into(), history: Some(true),
         }))),
         ranked_index("events_places", IndexKind::Spatial, &["geometry"], None),
         ranked_index("events_vectors", IndexKind::Vector, &["embedding"], Some(Options::Vector(v1::VectorIndexOptions {

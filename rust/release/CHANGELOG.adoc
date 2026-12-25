@@ -178,6 +178,7 @@ A message without one of these fields is refused now, and nothing is applied. A 
 * `rtdb.data.v1.LogCut.log_position`, in a logical census. An answer without it is refused.
 * In the definition of a table: `ColumnDef.nullable` and `FieldType.nullable`. Send `false` for a column that is required.
 * In an answer or a refusal: `VectorServed.after_approximate`, `Validated.took_alternative`, the owner of `OwnerCompleteThrough`, `OwnerCounterWake` and `RegistryOwnerEvidence`, `EpochMismatch.history_truncated`, and in a disclosed `CapacityExceeded` its `exact_bound` and both numbers of a crossing.
+* In `rtdb.v1`: `SearchIndexOptions.history`. Send `false` for an index of the current rows alone.
 * In `rtdb.v1`: `Put.if_absent`. Send `false` for a put that may replace a row.
 * In `rtdb.v1`: `QueryRequest.require_clear_rank_input` and `QueryRequest.verify_ranked_artefacts`. Send `false` for a query that asks for neither proof.
 * In a typed read: the corners, points and radii of a spatial read, the weight of a fused component, the operator of a comparison, the side of a keyset bound, `OrderKey.descending`, `SealedReadRequest.at`, the starts of the ranges, the clocks of a total, and each part of a cursor.

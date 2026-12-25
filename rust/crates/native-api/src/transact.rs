@@ -226,7 +226,7 @@ fn declaration(
                         KindId::literal("search"),
                         BTreeMap::from([
                             ("analyzer".into(), Value::Utf8(options.analyzer)),
-                            ("history".into(), Value::Bool(options.history)),
+                            ("history".into(), Value::Bool(present("search_index_options.history", options.history).map_err(lost)?)),
                         ]),
                     ),
                     (IndexKind::Spatial, None) => (KindId::literal("spatial"), BTreeMap::new()),
