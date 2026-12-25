@@ -19,7 +19,7 @@ That is the whole benefit: the loss stops growing with age. It assumes that the 
 
 Each database checks the objects in its own key space:
 
-- every object that its newest root reaches in that space: catalog pages, data files, metadata files, series blocks, sections and the root object;
+- every object that its newest root reaches in that space: catalog pages, data files, metadata files, sections and the root object;
 - every object there that its newest root has left and a relative still reads. A fork does not check what it inherits, so a family of 50 reads a shared file once.
 
 The visitor that ships a recovery point already names each object of the first kind with what is recorded of it (`visit_catalog_objects`, `Reached`).

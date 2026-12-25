@@ -41,10 +41,6 @@ impl rtdb_typed::read::series::Seek for Cursor<'_> {
         -> Result<Option<(Version, &'a Sample)>>
     {
         self.sample = None;
-        let blocks = self.store.blocks();
-        if blocks.first().is_some_and(|b| matches!(&b.source, super::BlockSource::Object(_))) {
-            return Err(invalid("Expected a transaction block"));
-        }
         for (instant, chain) in overlay.unmasked(&self.store.slots, lo, hi, reverse) {
             let hidden = |(index, slot): (usize, u32)| match &self.decoded {
                 Some((held, _, Some(mask))) if *held == index => mask.contains(slot),
@@ -1293,19 +1289,14 @@ mod tests {
             InstantSeriesDelta::Transaction { version: Version(2), registrations: vec![],
                 edits: vec![put(5, 3)] },
         ])?;
-        let mut old = history.series[&key].blocks().to_vec();
         history.rewind(Version(1))?;
         let mut clean = history.rewrite_excluding(&[UnitDigest::of(&[1; 8])].into())?;
         let store = clean.series.get_mut(&key).unwrap();
-        for block in &mut old {
-            let (_, delta) = block.retract_at(Version(3), [0].into_iter().collect())?.unwrap();
-            assert!(store.apply_retraction_delta(&delta).is_err());
-        }
         let mut survivor = store.blocks()[0].clone();
         store.append_entry(survivor.clone())?;
         assert_eq!(store.blocks().len(), 1);
-        let (_, delta) = survivor.retract_at(Version(3), [0].into_iter().collect())?.unwrap();
-        assert_eq!(store.apply_retraction_delta(&delta)?, 1);
+        assert_eq!(survivor.retract_at(Version(3), [0].into_iter().collect())?, 1);
+        store.append_entry(survivor)?;
         assert!(clean.live_samples(&key, Version(3), |_| false)?.is_empty());
         Ok(())
     }
@@ -1474,7 +1465,7 @@ impl super::PersistedTimeSeriesStore {
         // The read floor rises with each root. A series that it reaches nothing new of keeps its blocks, and none is decoded.
         let reached = |block: &PersistedTimeSeriesBlock| (block.created_at.0 > self.retained_floor && block.created_at <= floor)
             || block.retractions.deltas().first().is_some_and(|(at, _)| *at <= floor);
-        if self.blocks.first().is_none_or(|b| matches!(b.source, super::BlockSource::Object(_))) || !self.blocks.iter().any(reached) {
+        if !self.blocks.iter().any(reached) {
             let mut store = self.clone();
             store.compact_through(floor);
             return Ok(store);

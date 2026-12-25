@@ -22,10 +22,10 @@ message InstantSeriesManifest {
   }
   message BlockEntry {
     bytes block_id = 1;
-    oneof source {
-      string object_key = 2;
-      bytes inline = 9;
-    }
+    // `string object_key = 2` named a block in the object store. A block travels in the fold.
+    reserved 2;
+    reserved "object_key";
+    optional bytes inline = 9;
     optional uint64 encoded_bytes = 3;
     optional uint32 row_count = 4;
     optional uint64 created_at = 5;
@@ -82,20 +82,9 @@ message InstantSeriesDelta {
     string schema = 1;
     string table = 2;
   }
-  message AppendBlock {
-    string schema = 1;
-    string table = 2;
-    optional bytes place = 3;
-    optional bytes series_id = 4;
-    InstantSeriesManifest.BlockEntry block = 5;
-  }
-  message RetractBlock {
-    string schema = 1;
-    string table = 2;
-    optional bytes place = 3;
-    optional bytes series_id = 4;
-    bytes cut_retraction_delta = 5;
-  }
+  // These wrote and masked blocks in the object store.
+  reserved 2, 3;
+  reserved "append_block", "retract_block";
   message CompactThrough {
     optional uint64 floor = 1;
   }
@@ -110,8 +99,6 @@ message InstantSeriesDelta {
   oneof kind {
     Transaction transaction = 5;
     RegisterTable register_table = 1;
-    AppendBlock append_block = 2;
-    RetractBlock retract_block = 3;
     CompactThrough compact_through = 4;
   }
 }

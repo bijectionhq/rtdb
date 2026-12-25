@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use rtdb_typed::instant::{Edit, MAX_INSTANT_SERIES_BYTES, Op};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{BlockSource, InstantSeriesManifest, PersistedTimeSeriesBlock};
+use super::{InstantSeriesManifest, PersistedTimeSeriesBlock};
 use crate::catalog::roots::ROOT_PAGE_BYTES;
 
 // The series share their page with the other sections of the schema, and an erase over the limit still adds to them.
@@ -25,12 +25,8 @@ const FIELD_BYTES: usize = 16;
 const ENTRY_BYTES: usize = 64;
 
 fn block_bytes(block: &PersistedTimeSeriesBlock) -> usize {
-    let source = match &block.source {
-        BlockSource::Object(key) => key.as_str().len(),
-        BlockSource::Inline(bytes) => bytes.len(),
-    };
     let masks = std::iter::once(block.retractions.base()).chain(block.retractions.deltas().iter().map(|(_, mask)| mask));
-    masks.fold(BLOCK_BYTES.saturating_add(source), |sum, mask| sum.saturating_add(MASK_BYTES).saturating_add(mask.serialized_size()))
+    masks.fold(BLOCK_BYTES.saturating_add(block.bytes.len()), |sum, mask| sum.saturating_add(MASK_BYTES).saturating_add(mask.serialized_size()))
 }
 
 fn edit_bytes(edit: &Edit) -> usize {

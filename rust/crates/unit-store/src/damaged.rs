@@ -20,7 +20,6 @@ const REMEMBERED: usize = 1024;
 pub enum StoredKind {
     DataFile,
     Metadata,
-    SeriesBlock,
     /// An object that a pass handles by its name alone.
     Object,
     /// The copy of an object in the recovery history.
@@ -32,7 +31,6 @@ impl StoredKind {
         match self {
             Self::DataFile => "data file",
             Self::Metadata => "metadata file",
-            Self::SeriesBlock => "series block",
             Self::Object => "object",
             Self::RecoveryCopy => "recovery copy of",
         }
@@ -125,7 +123,7 @@ mod tests {
         let recorder = Arc::new(IncidentRecorder::default());
         let damaged = DamagedObjects::telling(recorder.clone());
         for object in 0..=REMEMBERED {
-            damaged.found(&key(&object.to_string()), StoredKind::SeriesBlock, failed(FaultKind::CorruptObject));
+            damaged.found(&key(&object.to_string()), StoredKind::DataFile, failed(FaultKind::CorruptObject));
         }
         assert_eq!(recorder.count(OBJECT_DAMAGED_TOTAL), REMEMBERED + 1);
     }

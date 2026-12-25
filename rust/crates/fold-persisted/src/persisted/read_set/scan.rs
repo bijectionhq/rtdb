@@ -384,8 +384,6 @@ impl SelectedLabels {
             samples.entry(at).or_default().extend(edits.iter().map(|(_, edit)| batch_label(keys, &edit.label)));
         }
         for block in series.series.values().flat_map(|store| store.blocks()) {
-            // A block kept as an object is no transaction's, so no batch names its labels.
-            if matches!(block.source, crate::persisted::timeseries_store::BlockSource::Object(_)) { continue; }
             let mut held = None;
             let rows = block.samples(|need| { held = Some(memory.reserve(need)?); Ok(()) })?;
             samples.entry(block.created_at).or_default().extend(rows.iter().map(|sample| batch_label(keys, &sample.label)));

@@ -10,7 +10,7 @@ Only the incident `rtdb_stored_object_damaged_total` is built, and until the res
 | A root object | The writer opens from an older root, and `ReplaceDamagedRoot` has it cut a new one. |
 | An index section | The reader refuses the section, and the index is built again from the rows. |
 | An erase ledger entry or page that is lost | `UnitStore::restore_from_recovery` puts the recovery copy back. |
-| A data file, a metadata file, a series block | Every read that needs it fails. Nobody repairs it. |
+| A data file, a metadata file | Every read that needs it fails. Nobody repairs it. |
 
 The last line cannot be rebuilt from anything else in the serving region, because the log below the root is dropped.
 
@@ -31,7 +31,6 @@ Their objects are sealed again for each region, so their bytes are not those tha
 
 The digest comes from the root and never from the copy.
 The newest root names the catalog page, the page names the file, and the descriptor records the SHA-256 digest of the stored bytes (`ExpectedObject`).
-For a series block the manifest gives the length and the digest of the plaintext, which is the name of the block.
 The copy is taken only if its digest is the recorded one, and only then is it opened, so that the seal is checked as well.
 A descriptor that records no digest gives nothing to compare with, and its object is not repaired.
 The tag, the header and the metadata of the copy are its own claims, and none of them is read as evidence.
