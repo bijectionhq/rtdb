@@ -13257,6 +13257,15 @@ verification/verus/stamp_run/laws.rs	-	verus	keep	r-w1-core	In which order a sta
 verification/verus/stamp_run/laws.rs	stamp_run	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
 verification/verus/stamp_run/proof.rs	-	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
 verification/verus/stamp_run/proof.rs	stamp_run	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
+verification/verus/standing_carried/area.json	-	verus	keep	r-w2-fold	What a standing keeps of the one before (no Lean rule)	design	active
+verification/verus/standing_carried/area.json	standing_carried	verus	keep	r-w2-fold	What a standing keeps of the one before (no Lean rule)	design	active
+verification/verus/standing_carried/laws.rs	-	verus	keep	r-w2-fold	What a standing keeps of the one before (no Lean rule)	design	active
+verification/verus/standing_carried/laws.rs	standing_carried	verus	keep	r-w2-fold	What a standing keeps of the one before (no Lean rule)	design	active
+verification/verus/standing_carried/proof.rs	-	verus	keep	r-w2-fold	What a standing keeps of the one before (no Lean rule)	design	active
+verification/verus/standing_carried/proof.rs	standing_carried	verus	keep	r-w2-fold	What a standing keeps of the one before (no Lean rule)	design	active
+rust/crates/cell-records/src/standing/carried_step.rs	standing_carried	verus	keep	r-w2-fold	What a standing keeps of the one before (no Lean rule)	inferred	active
+rust/crates/cell-records/src/standing/lawful_step.rs	standing_carried	verus	keep	r-w2-fold	What a standing keeps of the one before (no Lean rule)	inferred	active
+rust/crates/cell-records/src/standing/mod.rs	standing_carried	verus	keep	r-w2-fold	What a standing keeps of the one before (no Lean rule)	inferred	active
 rust/crates/writer/src/pipeline/restore/stamp_run.rs	stamp_run	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
 rust/crates/effects/src/plan/contract.rs	stamp_run	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active
 rust/crates/writer/src/pipeline/restore.rs	stamp_run	verus	keep	r-w1-core	In which order a stamped head is shown (stamp_run)	design	active

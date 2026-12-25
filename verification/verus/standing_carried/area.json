@@ -1,0 +1,142 @@
+{
+  "summary": "What the next standing of a database keeps: a suspension its order, its fence and who relies on it, a quarantine its evidence and how far that is verified, and a refused move its name.",
+  "caller_sources": [
+    "rust/crates/cell-records/src/standing/mod.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::lawful_step::may_follow": "rust/crates/cell-records/src/standing/lawful_step.rs",
+    "proof::lawful_step::annex_keeps": "rust/crates/cell-records/src/standing/lawful_step.rs",
+    "proof::carried_step::carries": "rust/crates/cell-records/src/standing/carried_step.rs",
+    "proof::laws::who_relies_is_kept": "verification/verus/standing_carried/laws.rs",
+    "proof::laws::a_withdrawn_resume_gives_the_fence_back": "verification/verus/standing_carried/laws.rs",
+    "proof::laws::evidence_is_kept": "verification/verus/standing_carried/laws.rs"
+  },
+  "controls": {
+    "a_suspension_changes_its_order": {
+      "defect": "An erase, a floor raise or a pool move puts another order in the place of the one that began the suspension.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/carried_step.rs",
+          "find": "!held || (both.same_fence && (both.same_order || matches!(act, Act::WithdrawResume)))",
+          "replace": "!held || both.same_fence"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/carried_step.rs",
+          "function": "carries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_suspension_changes_its_fence": {
+      "defect": "A step moves the fence of a suspension that stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/carried_step.rs",
+          "find": "!held || (both.same_fence && (both.same_order",
+          "replace": "!held || ((both.same_order"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/carried_step.rs",
+          "function": "carries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_act_that_relied_on_the_suspension_is_forgotten": {
+      "defect": "A step on a suspended database forgets that a Drop goes on from its suspension.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/carried_step.rs",
+          "find": "(Place::Suspended, Place::Suspended) => both.relied_after == both.relied_before,\n",
+          "replace": "(Place::Suspended, Place::Suspended) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/carried_step.rs",
+          "function": "carries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rebuild_that_took_a_suspension_over_is_forgotten": {
+      "defect": "A fence rebuild that takes a suspension over is not known to go on from it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/carried_step.rs",
+          "find": "(_, Place::Suspended) => both.relied_after == both.rebuild,\n",
+          "replace": "(_, Place::Suspended) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/carried_step.rs",
+          "function": "carries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_move_is_forgotten": {
+      "defect": "Another act than a refusal clears the move that was refused for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/carried_step.rs",
+          "find": "both.same_move || matches!(act, Act::RetireMove | Act::TakeBack)",
+          "replace": "true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/carried_step.rs",
+          "function": "carries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quarantine_changes_its_evidence": {
+      "defect": "A second mark puts its own evidence in the place of the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/carried_step.rs",
+          "find": "both.same_evidence && verified",
+          "replace": "verified"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/carried_step.rs",
+          "function": "carries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quarantine_is_verified_less_far": {
+      "defect": "A step takes back how far a quarantine was verified.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/standing/carried_step.rs",
+          "find": "(Some(before), Some(after)) => before <= after",
+          "replace": "(Some(_), Some(_)) => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/standing/carried_step.rs",
+          "function": "carries",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

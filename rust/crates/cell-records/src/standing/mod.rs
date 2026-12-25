@@ -4,7 +4,7 @@
 //! [`Standing`] replaces the separate `suspension/`, `quarantine/` (status), and `terminal/`
 //! (decision) CAS registers. It is written with a seal or via an annex-only CAS on a `Hot` head
 //! under the database's turn, and [`Standing::step`] is total over [`Standing::Live`] and refuses
-//! every event on [`Standing::Ended`]. [`lawful_step`] judges what it answers.
+//! every event on [`Standing::Ended`]. [`lawful_step`] and [`carried_step`] judge what it answers.
 //!
 //! A record that this build does not read in full is refused: a field that it does not know, or a mark that the record leaves out,
 //! never counts as the absence of a suspension or a quarantine.
@@ -17,6 +17,7 @@
 //! - Both erase-while-suspended and `Resume` carry a mandatory `expected_head` CAS; any mismatch
 //!   returns `(current_head, current_version, suspension_identity)`.
 
+mod carried_step;
 pub mod continuation;
 pub mod errors;
 mod lawful_step;
@@ -33,6 +34,7 @@ use uuid::Uuid;
 
 use crate::records::{life_step::{ResumeNumbers, resume_holds_together, suspension_began}, restore_step::{SuspensionOrder, relies},
     witness_step::{HeadPlace, fence_covers, resume_covers, suspension_holds}};
+use carried_step::{Carried, carries};
 use lawful_step::{Act, Place, Stand, annex_keeps, may_follow};
 use parked_step::{EraseStep, Erasures, ParkedHead, ResumeStep, erase_step, resume_step};
 use rtdb_log::head_annex::STANDING_TAG;
@@ -307,7 +309,8 @@ impl ResumeSelection {
     }
 
     /// The suspension that this Resume selected, given back over the same parked cut before a writer was seated. What the
-    /// Resume retired stays retired. An admitted Resume ended what relied on the suspension.
+    /// Resume retired stays retired. An admitted Resume ended the Drop that relied on the suspension. The fence rebuild that
+    /// `identity` names goes on from it.
     fn withdrawn(&self, identity: &SuspensionId, retired_through: u64, next_head_version: u64) -> Service {
         Service::Suspended {
             identity: identity.clone(),
@@ -317,7 +320,7 @@ impl ResumeSelection {
             non_erase_at: None,
             retired_through,
             fence_sealed: self.fence_sealed.clone(),
-            relied_on: false,
+            relied_on: relies(identity.began_by.freeze()),
         }
     }
 }
@@ -662,11 +665,45 @@ impl Standing {
         }
     }
 
+    /// The order of the suspension that this standing names, its fence with the seal kept of it once that is sealed, and
+    /// whether an act relies on it.
+    fn suspension(&self) -> Option<(&SuspensionId, Option<(&SuspensionCut, Option<&KeptSeal>)>, bool)> {
+        let Self::Live { service, .. } = self else { return None };
+        match service {
+            Service::Serving { .. } => None,
+            Service::Suspending { identity, .. } => Some((identity, None, false)),
+            Service::Suspended { identity, fence, fence_sealed, relied_on, .. } =>
+                Some((identity, Some((fence, fence_sealed.as_ref())), *relied_on)),
+            Service::Resuming { identity, selected, .. } =>
+                Some((identity, Some((&selected.fence, selected.fence_sealed.as_ref())), false)),
+        }
+    }
+
+    fn carried(&self, next: &Self) -> Carried {
+        let (before, after) = (self.suspension(), next.suspension());
+        let mark = |standing: &Self| match standing { Self::Live { quarantine, .. } => *quarantine, Self::Ended(_) => None };
+        let refused = |standing: &Self| match standing { Self::Live { retired_move, .. } => *retired_move, Self::Ended(_) => None };
+        let (marked, marks) = (mark(self), mark(next));
+        Carried {
+            same_order: before.zip(after).is_none_or(|((before, ..), (after, ..))| before == after),
+            same_fence: before.and_then(|(_, fence, _)| fence).zip(after.and_then(|(_, fence, _)| fence))
+                .is_none_or(|(before, after)| before == after),
+            rebuild: after.is_some_and(|(identity, ..)| relies(identity.began_by.freeze())),
+            relied_before: before.is_some_and(|(.., relied)| relied),
+            relied_after: after.is_some_and(|(.., relied)| relied),
+            same_move: refused(self) == refused(next),
+            same_evidence: marked.zip(marks).is_none_or(|(before, after)| before.evidence_digest == after.evidence_digest),
+            verified_before: marked.and_then(|mark| mark.verified_through),
+            verified_after: marks.and_then(|mark| mark.verified_through),
+        }
+    }
+
     /// Total pure state transition over `Standing::Live`, refusing every event on `Standing::Ended`.
     pub fn step(&self, event: StandingEvent) -> std::result::Result<Self, StandingRefusal> {
         let act = event.act();
         let next = self.next(event)?;
-        if !may_follow(self.stand(), act, next.stand()) {
+        let (from, to) = (self.stand(), next.stand());
+        if !may_follow(from, act, to) || !carries(from.place, act, to.place, self.carried(&next)) {
             return Err(StandingRefusal::InvalidState { expected: "a standing that may follow" });
         }
         Ok(next)
@@ -1235,6 +1272,9 @@ mod tests {
         assert!(matches!(&taken, Standing::Live {
             service: Service::Suspended { identity, fence, retired_through: 5, relied_on: false, .. }, ..
         } if *identity == later && *fence == parked_cut));
+        let rebuild = SuspensionId { began_by: SuspensionParty::Control { principal: "control".into() }, ..later.clone() };
+        let rebuilt = resuming.step(StandingEvent::WithdrawResume { next_head_version: 9, taken_over_by: Some(rebuild) }).unwrap();
+        assert!(rebuilt.is_relied_on(), "a fence rebuild goes on from the suspension that it took over");
         assert_eq!(Standing::decode(&taken.encode().unwrap()).unwrap(), taken);
         withdrawn.step(StandingEvent::End(TerminalDecision::Dropped { end_position: 10 })).unwrap();
 

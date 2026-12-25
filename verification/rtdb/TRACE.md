@@ -1805,6 +1805,7 @@ The table says what is registered. A run record says what passed.
 | [`stale_nomination`](../verus/stale_nomination/area.json) | 2 | 4 | `rust/crates/log/src/segment_log/nomination_step.rs` |
 | [`stamp_page`](../verus/stamp_page/area.json) | 3 | 3 | `rust/crates/format/src/dod/page.rs` |
 | [`stamp_run`](../verus/stamp_run/area.json) | 3 | 5 | `rust/crates/writer/src/pipeline/restore/stamp_run.rs` |
+| [`standing_carried`](../verus/standing_carried/area.json) | 6 | 7 | `rust/crates/cell-records/src/standing/carried_step.rs`, `rust/crates/cell-records/src/standing/lawful_step.rs` |
 | [`standing_discharge`](../verus/standing_discharge/area.json) | 4 | 9 | `rust/crates/erasure/src/receipt/standing.rs` |
 | [`standing_step`](../verus/standing_step/area.json) | 9 | 15 | `rust/crates/cell-records/src/standing/lawful_step.rs` |
 | [`standing_turn`](../verus/standing_turn/area.json) | 4 | 6 | `rust/crates/fold-persisted/src/history/reservation/standing.rs` |
