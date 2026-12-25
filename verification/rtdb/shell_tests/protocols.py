@@ -1414,11 +1414,14 @@ class ProtocolsShellTests(ShellCase):
         shell = "change-feed"
         for law, original, mutants in (
             ("a fork or loss successor captures a feed baseline even when placed",
-             "if meta.ancestors().is_empty() && meta.succeeds_loss().is_none() {",
-             ("if !head.shard_placement().is_absent() || (meta.ancestors().is_empty() && meta.succeeds_loss().is_none()) {",)),
+             "if own_log_tells_every_erase(meta.ancestors(), meta.succeeds_loss()) {",
+             ("if !head.shard_placement().is_absent() || own_log_tells_every_erase(meta.ancestors(), meta.succeeds_loss()) {",)),
+            ("a feed page without a mask check rests on a history that began here",
+             "ancestors.is_empty() && succeeds_loss.is_none()", ("ancestors.is_empty()",)),
             ("a feed page clears only while no ancestor erase has passed its baseline",
-             "if let Some(basis) = basis && self.adapter_feed_family_advanced(basis).await? {",
-             ("if false {",)),
+             "if self.adapter_feed_family_advanced(basis).await? { return Ok(None); }", ("",)),
+            ("a feed page clears only while no ancestor erase has passed its baseline",
+             "if !own_log_tells_every_erase(meta.ancestors(), meta.succeeds_loss()) {", ("if false {",)),
             ("a feed page clears only while no ancestor erase has passed its baseline",
              "let region = self.handle.require_region()?;",
              ("let region = rtdb_log::DatabaseLog::require_region(None)?;",)),

@@ -668,6 +668,14 @@ fn global_generations_at(
     }
 }
 
+/// The premise of a feed page that is answered without a check of masks. The database began its own history, so every erase
+/// that reaches its rows is a record of its own log, and its feed tells that erase itself. A database that took in the
+/// history of another one, as a fork or as the successor of a lost one, is also reached by erases that its log never holds.
+/// A new way to take in history must be added here.
+fn own_log_tells_every_erase(ancestors: &[rtdb_fold_core::ancestry::Ancestor], succeeds_loss: Option<[u8; 16]>) -> bool {
+    ancestors.is_empty() && succeeds_loss.is_none()
+}
+
 /// The adapter's typed reads of this attachment's database: its queries at the head or at an applied position, the
 /// row changes after a feed cursor, a table's definition, and the wait for a later applied position.
 impl HostedDatabase {
@@ -1392,7 +1400,7 @@ impl HostedDatabase {
     pub async fn adapter_feed_family_basis(&self) -> Result<Option<FeedFamilyBasis>> {
         let head = self.applied_head().await?;
         let meta = &head.registers().fold().meta;
-        if meta.ancestors().is_empty() && meta.succeeds_loss().is_none() {
+        if own_log_tells_every_erase(meta.ancestors(), meta.succeeds_loss()) {
             return Ok(None);
         }
         Ok(Some(FeedFamilyBasis(self.handle.observe_family_mask().await?)))
@@ -1404,10 +1412,17 @@ impl HostedDatabase {
     }
 
     /// Clears a feed page read since `basis` was taken: `None` once an ancestor's erase advanced past it. A database
-    /// with no ancestor has no basis, and no family erase reaches its pages. A cell that was replaced clears none.
+    /// without a basis rests on [`own_log_tells_every_erase`], and a page is refused where that does not hold. A cell that was
+    /// replaced clears none.
     pub async fn adapter_clear_feed<T>(&self, basis: Option<&FeedFamilyBasis>, page: T) -> Result<Option<Cleared<T>>> {
-        if let Some(basis) = basis && self.adapter_feed_family_advanced(basis).await? {
-            return Ok(None);
+        if let Some(basis) = basis {
+            if self.adapter_feed_family_advanced(basis).await? { return Ok(None); }
+        } else {
+            let head = self.applied_head().await?;
+            let meta = &head.registers().fold().meta;
+            if !own_log_tells_every_erase(meta.ancestors(), meta.succeeds_loss()) {
+                return Err(crate::errors::broken_read("A feed page was read without the family basis that its database needs"));
+            }
         }
         let region = self.handle.require_region()?;
         Ok(Some(Cleared::checked(page, region)))

@@ -9762,3 +9762,5 @@ the tests of rtdb-columnar, rtdb-format, rtdb-value and rtdb-query-operators. `s
   Owes the build and tests of `rtdb-geometry`, first `an_edge_beside_a_pole_does_not_pass_it` and `an_edge_between_opposite_meridians_passes_the_nearer_pole`.
 - **One law for a restore's mark (log, 2026-12-25, by reading).** `opens_for_writer` and `a_mark_changes_hands` in the area `segment_collection` say that no writer opens a marked head without the turn of that mark.
   Owes the area `segment_collection` with its three new controls. That the register's gate `visible` takes the same two steps is held by the shell `restorable-floor`.
+- **The premise of a feed page without a mask check (database, 2026-12-25, by reading).** `own_log_tells_every_erase` names it, and `adapter_clear_feed` refuses a page without a family basis where it does not hold.
+  Owes the shell `change-feed` with its planted errors, and the build and tests of `rtdb-database` (`serving`) and `rtdb-host` (`sealed_changes`).
