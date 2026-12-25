@@ -27,7 +27,9 @@ use rtdb_cell_records::records::{NamePlace, NameRecord, under_way};
 use rtdb_cell_due::due_store::DueStore;
 
 mod family;
+mod still_head;
 pub use family::{FamilyMember, FamilyRoster};
+use still_head::{Found, still_head};
 
 /// What a pool member's reads are built over.
 pub struct PoolReadsParts {
@@ -249,12 +251,12 @@ impl PoolReads {
                 Some(epoch) => scope.checked_head(epoch).await?,
                 None => scope.suspended_head().await?,
             };
-            let current = checked.version == opened && match (checked.value, fresh) {
-                (Head::Hot { segment, .. }, FreshCut::Hot { segment: confirmed, .. }) => segment == confirmed,
-                (Head::Cold(image), FreshCut::Cold { through, .. }) => image.cut.through == through,
-                _ => false,
+            let found = match (checked.value, fresh) {
+                (Head::Hot { segment, .. }, FreshCut::Hot { segment: confirmed, .. }) => Found::Awake { answered: segment == confirmed },
+                (Head::Cold(image), FreshCut::Cold { through, .. }) => Found::Parked { recorded: image.cut.through.0, answered: through.0 },
+                _ => Found::Differs,
             };
-            if current {
+            if still_head(opened.0, checked.version.0, found) {
                 let admission = handle.admit_replica_read(&captured, Some(captured.cut().basis.position())).await?;
                 let head = admission.admit_owner(&captured);
                 return Ok((handle, head));
