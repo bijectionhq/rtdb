@@ -10,6 +10,7 @@ use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, Chan
 use crate::client_write::{self, Admitted};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_live_at}, total::Overflow};
+use crate::submit::sorts::Ask;
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead, WitnessError};
 use crate::held_losses::{LossKind, LossTally, MAX_UNFOUND};
 use crate::query::tuple_expr::compare_values;
@@ -2238,7 +2239,7 @@ fn materialize<'v, V: Predecessor>(
     let ordered = bounds::OrderedWrites {
         writes: writes.get(..arm_end).ok_or(Refusal::EvidenceUnavailable)?, mutation_starts: &mutation_starts, condition, branch, position: identity.position,
         seed: submit.bound_seed(),
-        removes_for_good: submit.sweep_entries().is_some() || ops.iter().any(|op| matches!(op, Mutation::Erase(_))),
+        removes_for_good: submit.sweep_entries().is_some() || ops.iter().any(|op| op.answers(Ask::Erase)),
     };
     let fit = submit.fit_condition().filter(|_| branch == Branch::Primary);
     let bounded = match bounds::spend(judged, &ordered, fit, reclaims) {
@@ -2728,35 +2729,14 @@ impl SubmitJudge {
         crate::bound::require_admitted_fit(submit, view)?;
         // Uniqueness and fit can discard the candidate. Only the settled arm
         // contributes metadata. Registered denials always consume the retry key.
-        let may_validate_without_append = |op: &Mutation| match op {
-            Mutation::Define(_)
-            | Mutation::DefineGoverned { .. }
-            | Mutation::DefineWithCoverage { .. }
-            | Mutation::PrepareIndex { .. }
-            | Mutation::DropTable { .. }
-            | Mutation::Put { .. }
-            | Mutation::PutBound { .. }
-            | Mutation::Delete { .. }
-            | Mutation::Delta(_)
-            | Mutation::Add(_)
-            | Mutation::Erase(_)
-            | Mutation::RowDeadline(_)
-            | Mutation::SweepExpired(_)
-            | Mutation::ReclaimBounds(_)
-            | Mutation::SeedBound(_)
-            | Mutation::ExpireIndexStage(_)
-            | Mutation::Retract { .. }
-            | Mutation::RequireUnique(_) | Mutation::Observe(_) => true,
-            Mutation::InstantSeries(_) | Mutation::Reaction(_) | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => false,
-        };
-        let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
+            let identity = BatchIdentity { fingerprint: &fingerprint, time, position };
         let mut reclaims = bounds::Reclaims::default();
         let outcome = judge_arm(&judged, submit, candidate, identity, &mut reclaims)?;
         require_arm_observations(&judged, head, submit, &outcome)?;
         if let BatchOutcome::Writes { branch, writes, adds, row_deadlines, cancelled, erasures, fit_denials, .. } = &outcome
             && submit.procedure_digest().is_none()
             && writes.is_empty() && adds.is_empty() && row_deadlines.is_empty() && cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()
-            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(may_validate_without_append)
+            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|op| !op.answers(Ask::Append))
         {
             return Ok(Resolution::Validated { head, branch: *branch });
         }

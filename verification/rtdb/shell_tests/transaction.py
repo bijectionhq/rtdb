@@ -2206,11 +2206,11 @@ class TransactionShellTests(ShellCase):
             ("staging appends the mandatory receipt before finalizing the buffer",
              "receipt.clone().append(cut, &mut buffer)?;", "if false { receipt.clone().append(cut, &mut buffer)?; }"),
             ("a kept erase receipt belongs to a request of erases by unit alone",
-             "submit.guards.is_empty() && submit.alternative.is_none() && cancelled.is_empty()",
-             "submit.alternative.is_none() && cancelled.is_empty()"),
+             "submit.guards.len(), submit.alternative.is_some(), cancelled.len(),",
+             "0, submit.alternative.is_some(), cancelled.len(),"),
             ("a kept erase receipt belongs to a request of erases by unit alone",
-             "&& submit.ops.iter().all(|op| matches!(op, Mutation::Erase(_)))",
-             "&& submit.ops.iter().any(|op| matches!(op, Mutation::Erase(_)))"),
+             "submit.ops.iter().all(|op| op.answers(Ask::Erase))",
+             "submit.ops.iter().any(|op| op.answers(Ask::Erase))"),
             ("every other erase, a native one included, withholds its receipt",
              "            _ => false,", "            _ => true,"),
             ("the embedded host keeps no digest of an erase it withholds",
@@ -5557,30 +5557,20 @@ class TransactionShellTests(ShellCase):
                 (before + "if let Write::Put { table, row } = &write {", before + "if let Write::Put { table, row } = &write && false {"),
             )
         append = "an accepted selected reaction appends even without row writes or results"
-        requires_append = (
-            "Mutation::Reaction(_) | Mutation::Fence(_) | "
-            "Mutation::SetGlobal { .. } | "
-            "Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_) => false,"
-        )
-        self.check_rejected_replacements(
-            shell, append, requires_append,
-            tuple(
-                f"{operation} => true, {requires_append.replace(operation + ' | ', '')}"
-                for operation in ("Mutation::Reaction(_)", "Mutation::AddOwnerCounter(_)")
-            ) + (
-                requires_append.replace(" | Mutation::SettleOwnerCounter(_) => false,", " => false, Mutation::SettleOwnerCounter(_) => true,"),
-            ),
-        )
+        sorted_as = "every operation has the sort that tells whether a record must hold it"
+        for sort in ("Self::Reaction(_) => Sort::Reaction,", "Self::AddOwnerCounter(_) => Sort::AddCounter,",
+                     "Self::SettleOwnerCounter(_) => Sort::SettleCounter,"):
+            self.check_rejected_replacements(shell, sorted_as, sort, (sort.split(" => ")[0] + " => Sort::Plain,",))
         self.check_rejected_replacements(
             shell, append,
-            "&& cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(may_validate_without_append)",
+            "&& cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|op| !op.answers(Ask::Append))",
             ("&& ! cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().any(|op| matches!(op, Mutation::Reaction(_)))",
              "&& cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty()\n            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|_| true)"),
         )
         self.check_rejected_replacements(
             shell, append,
             ("\n"
-             "            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(may_validate_without_append)"),
+             "            && submit.selected_ops(*branch).ok_or(Refusal::EvidenceUnavailable)?.iter().all(|op| !op.answers(Ask::Append))"),
             ("", ("\n"
               "            && true"),),
         )

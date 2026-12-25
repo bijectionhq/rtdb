@@ -46,7 +46,7 @@
         "rust/crates/typed/src/submit.rs"
       ],
       "require": {
-        "a kept erase receipt belongs to a request of erases by unit alone": "(?s)pub fn acknowledges_only\\(&self, submit: &Submit\\) -> bool \\{\\s*match self \\{\\s*Self::Applied \\{ cancelled, \\.\\. \\} =>\\s*submit\\.guards\\.is_empty\\(\\) && submit\\.alternative\\.is_none\\(\\) && cancelled\\.is_empty\\(\\)\\s*&& submit\\.ops\\.iter\\(\\)\\.all\\(\\|op\\| matches!\\(op, Mutation::Erase\\(_\\)\\)\\),"
+        "a kept erase receipt belongs to a request of erases by unit alone": "(?s)pub fn acknowledges_only\\(&self, submit: &Submit\\) -> bool \\{\\s*match self \\{\\s*Self::Applied \\{ cancelled, \\.\\. \\} => page::tells_only_its_cut\\(\\s*submit\\.guards\\.len\\(\\), submit\\.alternative\\.is_some\\(\\), cancelled\\.len\\(\\), submit\\.ops\\.iter\\(\\)\\.all\\(\\|op\\| op\\.answers\\(Ask::Erase\\)\\),\\s*\\),"
       }
     },
     {

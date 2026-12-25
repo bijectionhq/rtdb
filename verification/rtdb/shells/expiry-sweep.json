@@ -15,7 +15,7 @@
         "rust/crates/typed/src/submit.rs"
       ],
       "require": {
-        "a sweep page is nonempty and bounded": "!entries\\.is_empty\\(\\) && entries\\.len\\(\\) <= SWEEP_PAGE_SIZE"
+        "a sweep page is nonempty and bounded": "self\\.is_alone\\(\\) && page::is_filled\\(entries\\.len\\(\\), SWEEP_PAGE_SIZE\\)"
       }
     },
     {

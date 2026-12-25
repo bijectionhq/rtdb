@@ -14,19 +14,28 @@ mod erase_only;
 pub(crate) mod fit;
 pub mod global_changes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod guard_order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod instant;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod label_ceiling;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod page;
 pub mod reaction;
 mod recorded;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reply_cut;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod sorts;
 mod stored;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod window;
 
 use disclosure::{RestsOn, tells_of_rows};
+use guard_order::{Part, part_of};
 use label_ceiling::Unlabelled;
+use sorts::{Ask, Sort};
 pub use branch::Branch;
 pub use columnar::ColumnarSubmitBatch;
 pub use erase_only::erases_only;
@@ -541,17 +550,31 @@ impl Mutation {
     /// Whether its decision needs a keeper time that only a round gives. An append that witnesses its own time offers an
     /// older lower bound and no upper bound. The binding of a new unit and the settlement of a due counter are judged at
     /// the lower bound and would be refused without cause, and an erase is stamped at the upper bound.
-    pub fn needs_round(&self) -> bool {
+    pub fn needs_round(&self) -> bool { self.answers(Ask::Round) }
+
+    /// The one place that sorts an operation. What each sort asks for is in [`sorts`].
+    fn sort(&self) -> Sort {
         match self {
-            Self::PutBound { .. } | Self::Erase(_) | Self::SettleOwnerCounter(_) => true,
-            Self::Add(add) => !add.bindings.is_empty(),
-            Self::InstantSeries(_) | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
-            | Self::PrepareIndex { .. } | Self::ExpireIndexStage(_) | Self::DropTable { .. } | Self::Put { .. }
-            | Self::Delete { .. } | Self::Retract { .. } | Self::RowDeadline(_) | Self::Reaction(_)
-            | Self::SweepExpired(_) | Self::ReclaimBounds(_) | Self::SeedBound(_) | Self::RequireUnique(_)
-            | Self::Fence(_) | Self::SetGlobal { .. } | Self::AddOwnerCounter(_) | Self::Observe(_) | Self::Delta(_) => false,
+            Self::PutBound { .. } => Sort::Bound,
+            Self::Add(add) if !add.bindings.is_empty() => Sort::Bound,
+            Self::InstantSeries(_) => Sort::Series,
+            Self::Erase(erase) => Sort::Erase { held: erase.hold.is_some() },
+            Self::AddOwnerCounter(_) => Sort::AddCounter,
+            Self::SettleOwnerCounter(_) => Sort::SettleCounter,
+            Self::Fence(write) => Sort::Fence { issued: write.issuer().is_some() },
+            Self::SetGlobal { .. } => Sort::Global,
+            Self::Reaction(_) => Sort::Reaction,
+            Self::SweepExpired(_) => Sort::Sweep,
+            Self::ReclaimBounds(_) => Sort::Reclaim,
+            Self::SeedBound(_) => Sort::Seed,
+            Self::ExpireIndexStage(_) => Sort::ExpireStage,
+            Self::Add(_) | Self::Define(_) | Self::DefineGoverned { .. } | Self::DefineWithCoverage { .. }
+            | Self::PrepareIndex { .. } | Self::DropTable { .. } | Self::Put { .. } | Self::Delete { .. } | Self::Retract { .. }
+            | Self::RowDeadline(_) | Self::RequireUnique(_) | Self::Observe(_) | Self::Delta(_) => Sort::Plain,
         }
     }
+
+    pub(crate) fn answers(&self, ask: Ask) -> bool { sorts::answers(self.sort(), ask) }
 
     /// The row that it leaves live at the commit, whatever is stored.
     fn live_row(&self) -> Option<Key> {
@@ -746,17 +769,20 @@ impl ScopedUnique {
         if !Self::valid_address(&table, &index, &scope) || held_at.through.0 == 0 || tuples.is_empty() {
             return None;
         }
-        let mut prefixes = BTreeSet::new();
+        let by_id = |earlier: &ScopedHolder, later: &ScopedHolder| earlier.id < later.id;
+        let mut prefixes = Vec::with_capacity(tuples.len());
         for tuple in &tuples {
-            if tuple.values.is_empty() || !prefixes.insert(crate::seek::ordered_tuple_key(&scope, &tuple.values)?)
-                || !tuple.holders.is_sorted_by(|earlier, later| earlier.id < later.id)
+            prefixes.push(crate::seek::ordered_tuple_key(&scope, &tuple.values)?);
+            if tuple.values.is_empty()
+                || !page::ascends(&tuple.holders, &by_id)
                 || tuple.holders.iter().any(|holder| holder.id.is_empty() || holder.id.len() > MAX_KEY_BYTES || holder.position == 0)
-                || !tuple.final_holders.is_sorted_by(|earlier, later| earlier.id < later.id)
+                || !page::ascends(&tuple.final_holders, &by_id)
                 || tuple.final_holders.iter().any(|holder| holder.id.is_empty() || holder.id.len() > MAX_KEY_BYTES)
             {
                 return None;
             }
         }
+        fit::index(prefixes)?;
         Some(Self { table, index, scope, evidence: ScopedEvidence::Held { held_at, tuples } })
     }
 
@@ -820,10 +846,7 @@ impl BoundSeedPage {
     fn valid(&self) -> bool {
         self.keys.len() <= SEED_PAGE_SIZE
             && [&self.after, &self.through].into_iter().flatten().all(|key| !key.is_empty())
-            && self.after.iter().chain(&self.keys).is_sorted_by(|a, b| a < b)
-            && self.through.as_ref().is_none_or(|through| {
-                self.keys.last().is_none_or(|last| last <= through) && self.after.as_ref().is_none_or(|after| after < through)
-            })
+            && page::lies_between(self.after.as_ref(), &self.keys, self.through.as_ref(), &|a: &Vec<u8>, b: &Vec<u8>| a < b)
     }
 }
 
@@ -862,8 +885,7 @@ impl BoundedAddGroup {
     }
 
     pub fn new(adds: Vec<BoundedAdd>) -> Option<Self> {
-        let cells = adds.iter().map(BoundedAdd::cell).collect::<BTreeSet<_>>();
-        (!adds.is_empty() && cells.len() == adds.len()
+        (!adds.is_empty() && fit::index(adds.iter().map(BoundedAdd::cell).collect()).is_some()
             && adds.iter().all(|add| add.overflow == Overflow::Refuse && add.bindings.is_empty())).then_some(Self { adds, procedure: None })
     }
 }
@@ -904,8 +926,8 @@ pub struct BoundDebits(Vec<BoundDebit>);
 
 impl BoundDebits {
     pub fn new(debits: Vec<BoundDebit>) -> Option<Self> {
-        let keys = debits.iter().map(|debit| debit.group.bound_key()).collect::<Option<BTreeSet<_>>>()?;
-        (keys.len() == debits.len()).then_some(Self(debits))
+        fit::index(debits.iter().map(|debit| debit.group.bound_key()).collect::<Option<Vec<_>>>()?)?;
+        Some(Self(debits))
     }
 
     pub fn entries(&self) -> &[BoundDebit] { &self.0 }
@@ -1172,21 +1194,23 @@ impl Submit {
     }
 
     pub(crate) fn observation_offset(&self, branch: Branch) -> usize {
-        let selection = self.guards.len() + self.conditional_guards().len();
-        match branch {
-            Branch::Primary => selection,
-            Branch::Alternative => selection + self.arm_observations(Branch::Primary).count(),
-        }
+        let part = match branch { Branch::Primary => Part::Primary, Branch::Alternative => Part::Alternative };
+        let (selection, primary) = self.guard_counts();
+        guard_order::start(part, selection, primary)
+    }
+
+    /// How many guards select the arm, and how many observations the first arm has.
+    fn guard_counts(&self) -> (usize, usize) {
+        (self.guards.len() + self.conditional_guards().len(), self.arm_observations(Branch::Primary).count())
     }
 
     /// The guard dependencies reached on the way to an assertion conflict.
     pub fn conflict_guards(&self, index: usize) -> impl Iterator<Item = &Guard> {
-        let branch = if index < self.observation_offset(Branch::Primary) {
-            None
-        } else if index < self.observation_offset(Branch::Alternative) {
-            Some(Branch::Primary)
-        } else {
-            Some(Branch::Alternative)
+        let (selection, primary) = self.guard_counts();
+        let branch = match part_of(index, selection, primary) {
+            Part::Selection => None,
+            Part::Primary => Some(Branch::Primary),
+            Part::Alternative => Some(Branch::Alternative),
         };
         let condition = branch.is_some().then_some(self.conditional_guards()).into_iter().flatten();
         self.guards.iter().chain(condition).chain(branch.into_iter().flat_map(move |branch| self.arm_observations(branch)))
@@ -1232,9 +1256,16 @@ impl Submit {
     }
 
     /// Whether either guarded branch settles a reaction enrollment or cursor.
-    pub fn has_reaction_edits(&self) -> bool {
-        self.all_ops().any(|op| matches!(op, Mutation::Reaction(_)))
-    }
+    pub fn has_reaction_edits(&self) -> bool { self.asks(Ask::Reaction) }
+
+    /// Whether an operation of either branch answers `ask`.
+    fn asks(&self, ask: Ask) -> bool { self.all_ops().any(|op| op.answers(ask)) }
+
+    /// The ordinal of the first operation of either branch that answers `ask`.
+    fn names(&self, ask: Ask) -> Option<usize> { self.all_ops().position(|op| op.answers(ask)) }
+
+    /// Whether it carries one operation and nothing besides.
+    fn is_alone(&self) -> bool { page::is_alone(self.ops.len(), self.guards.len(), self.alternative.is_some(), self.within.is_some()) }
 
     pub fn require_reaction_admission(&self, publication: bool) -> rtdb_value::error::Result<()> {
         reaction::require_admission(self.all_ops(), publication)
@@ -1320,12 +1351,10 @@ impl Submit {
     }
 
     /// Whether either branch erases by unit, which reads every typed table's versions of the erased units.
-    pub fn erases(&self) -> bool { self.all_ops().any(|op| matches!(op, Mutation::Erase(_))) }
+    pub fn erases(&self) -> bool { self.asks(Ask::Erase) }
 
     /// Whether an erase of either branch copies what it ends under a hold.
-    pub fn erases_under_hold(&self) -> bool {
-        self.all_ops().any(|op| matches!(op, Mutation::Erase(erase) if erase.hold.is_some()))
-    }
+    pub fn erases_under_hold(&self) -> bool { self.asks(Ask::EraseUnderHold) }
 
     pub fn owner_counter_settlement(&self) -> Option<&crate::owner_counter::Settlement> {
         match (self.ops.as_slice(), &self.alternative) {
@@ -1334,20 +1363,15 @@ impl Submit {
         }
     }
 
-    pub fn sets_global(&self) -> bool {
-        self.all_ops().any(|op| matches!(op, Mutation::SetGlobal { .. }))
-    }
+    pub fn sets_global(&self) -> bool { self.asks(Ask::Global) }
 
     /// Whether the caller may set the named globals and settle the owner counters of the submission. Neither has a label, so
     /// both take Read and Write over every label.
     pub fn admits_unlabelled_writes(&self, visibility: &rtdb_value::labels::DecisionVisibility) -> bool {
-        let settles = self.all_ops().any(|op| matches!(op, Mutation::SettleOwnerCounter(_)));
-        Self::admits_writes_to(Unlabelled::GlobalOrCounter, self.sets_global() || settles, visibility)
+        Self::admits_writes_to(Unlabelled::GlobalOrCounter, self.asks(Ask::Unlabelled), visibility)
     }
 
-    pub fn has_fence_writes(&self) -> bool {
-        self.all_ops().any(|op| matches!(op, Mutation::Fence(_)))
-    }
+    pub fn has_fence_writes(&self) -> bool { self.asks(Ask::Fence) }
 
     /// Whether the caller may make the fence writes of the submission. A fence holds back the writes of others under every
     /// label, so it takes Write over every label.
@@ -1359,20 +1383,16 @@ impl Submit {
         label_ceiling::admits(state, writes, visibility.is_unrestricted(), visibility.writes_every_label())
     }
 
-    pub fn adds_owner_counters(&self) -> bool {
-        self.all_ops().any(|op| matches!(op, Mutation::AddOwnerCounter(_)))
-    }
+    pub fn adds_owner_counters(&self) -> bool { self.asks(Ask::OwnCounter) }
 
     /// Whether the submission acts in state that belongs to its authenticated, stable actor: a fence lineage or a counter.
     pub fn needs_actor(&self) -> bool { self.fence_lineage.is_some() || self.adds_owner_counters() }
 
-    pub fn has_issued_fence_writes(&self) -> bool {
-        self.all_ops().any(|op| matches!(op, Mutation::Fence(write) if write.issuer().is_some()))
-    }
+    pub fn has_issued_fence_writes(&self) -> bool { self.asks(Ask::IssuedFence) }
 
     pub fn fence_only(&self) -> bool {
         self.guards.is_empty() && self.alternative.is_none() && !self.ops.is_empty()
-            && self.ops.iter().all(|op| matches!(op, Mutation::Fence(_)))
+            && self.ops.iter().all(|op| op.answers(Ask::Fence))
     }
 
     /// The units either branch erases.
@@ -1423,9 +1443,8 @@ impl Submit {
     /// The entries of a nonempty, bounded, canonical sweep with no user operations or conditions.
     pub fn sweep_entries(&self) -> Option<&[ExpiryEntry]> {
         let [Mutation::SweepExpired(entries)] = self.ops.as_slice() else { return None };
-        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
-            && !entries.is_empty() && entries.len() <= SWEEP_PAGE_SIZE
-            && entries.is_sorted_by(|earlier, later| earlier < later)
+        (self.is_alone() && page::is_filled(entries.len(), SWEEP_PAGE_SIZE)
+            && page::ascends(entries, &|earlier: &ExpiryEntry, later: &ExpiryEntry| earlier < later)
             && entries.iter().all(|entry| rtdb_value::place::split_key(&entry.key).is_some_and(|(place, id)| {
                 let max = crate::model::MAX_KEY_BYTES;
                 !place.is_empty() && place.len() <= max && !id.is_empty() && id.len() <= max
@@ -1448,15 +1467,14 @@ impl Submit {
     /// The rows of a nonempty, bounded, canonical reclamation page with no user operations or conditions.
     pub fn bound_reclaim(&self) -> Option<&[LedgerRow]> {
         let [Mutation::ReclaimBounds(rows)] = self.ops.as_slice() else { return None };
-        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none()
-            && !rows.is_empty() && rows.len() <= SWEEP_PAGE_SIZE
-            && rows.is_sorted_by(|earlier, later| earlier < later)
+        (self.is_alone() && page::is_filled(rows.len(), SWEEP_PAGE_SIZE)
+            && page::ascends(rows, &|earlier: &LedgerRow, later: &LedgerRow| earlier < later)
             && rows.iter().all(|row| crate::bound::end_key(&row.table, &row.key).is_some())).then_some(rows)
     }
 
     /// The ordinal of an operation of either branch that reclaims bound rows, which only the writer's page carries, alone.
     pub fn names_bound_reclaim(&self) -> Option<usize> {
-        self.all_ops().position(|op| matches!(op, Mutation::ReclaimBounds(_)))
+        self.names(Ask::Reclaim)
     }
 
     /// A seeding page under `retry_key`. Its own mark is the seed row: a page counts only where that row stands at the page's
@@ -1473,12 +1491,12 @@ impl Submit {
     /// The canonical seeding page of a submission that carries nothing else.
     pub fn bound_seed(&self) -> Option<&BoundSeedPage> {
         let [Mutation::SeedBound(page)] = self.ops.as_slice() else { return None };
-        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none() && page.valid()).then_some(page)
+        (self.is_alone() && page.valid()).then_some(page)
     }
 
     /// The ordinal of an operation of either branch that seeds a bound, which only the writer's page carries, alone.
     pub fn names_bound_seed(&self) -> Option<usize> {
-        self.all_ops().position(|op| matches!(op, Mutation::SeedBound(_)))
+        self.names(Ask::Seed)
     }
 
     pub fn expire_index_stage(database_id: [u8; 32], expiry: crate::model::IndexStageExpiry, attempt: [u8; 32]) -> Self {
@@ -1499,16 +1517,16 @@ impl Submit {
         let [Mutation::ExpireIndexStage(expiry)] = self.ops.as_slice() else { return None; };
         let RetryIdentity::Perpetual(perpetual) = &self.retry_key else { return None; };
         let named = rtdb_value::codec::read_image(perpetual.payload()).is_ok_and(|key: stored::StageExpiry| key.stamp == expiry.stamp);
-        (self.guards.is_empty() && self.alternative.is_none() && self.within.is_none() && named).then_some(expiry)
+        (self.is_alone() && named).then_some(expiry)
     }
 
     pub fn names_index_expiry(&self) -> Option<usize> {
-        self.all_ops().position(|op| matches!(op, Mutation::ExpireIndexStage(_)))
+        self.names(Ask::ExpireStage)
     }
 
     /// The ordinal of an operation of either branch that sweeps, which only the writer's sweep carries, alone.
     pub fn names_sweep(&self) -> Option<usize> {
-        self.all_ops().position(|op| matches!(op, Mutation::SweepExpired(_)))
+        self.names(Ask::Sweep)
     }
 }
 
@@ -2008,9 +2026,9 @@ impl Evidence {
     /// A cancelled deadline names an erased row.
     pub fn acknowledges_only(&self, submit: &Submit) -> bool {
         match self {
-            Self::Applied { cancelled, .. } =>
-                submit.guards.is_empty() && submit.alternative.is_none() && cancelled.is_empty()
-                && submit.ops.iter().all(|op| matches!(op, Mutation::Erase(_))),
+            Self::Applied { cancelled, .. } => page::tells_only_its_cut(
+                submit.guards.len(), submit.alternative.is_some(), cancelled.len(), submit.ops.iter().all(|op| op.answers(Ask::Erase)),
+            ),
             Self::Refused(_) | Self::Validated { .. } | Self::Unrecorded(_) => false,
         }
     }
