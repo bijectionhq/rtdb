@@ -11,6 +11,7 @@ use rtdb_store::register::DEFAULT_CAS_BUDGET;
 use rtdb_value::coord::{Lsn, Version};
 use rtdb_value::error::{BusyKind, Kind};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod drain_step;
 mod gate;
 use drain_step::{SlotPart, enters, settled};

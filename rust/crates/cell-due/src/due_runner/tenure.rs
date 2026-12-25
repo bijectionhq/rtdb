@@ -12,13 +12,14 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::actor::exclusive::{ExclusiveCore, Posture};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use rtdb_effects::actor::exclusive::ExclusiveLaw;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// When the next page of the queue is read.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Repair<T> {
     /// Nothing says that the queue holds more than the tenure knows.
     Settled,
@@ -28,6 +29,7 @@ pub(super) enum Repair<T> {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Phase {
     /// Waits for whatever comes.
     Waiting,
@@ -43,6 +45,7 @@ pub(super) enum Phase {
 }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Tenure<T> {
     phase: Phase,
     repair: Repair<T>,
@@ -63,6 +66,7 @@ pub(super) struct Tenure<T> {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum TenureSource {
     Stop,
     Pressure,
@@ -81,6 +85,7 @@ pub(super) enum TenureSource {
 
 /// `empty`: the tenure caches no invitation.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum TenureNews<T> {
     Stop,
     Pressure,
@@ -111,6 +116,7 @@ pub(super) enum TenureNews<T> {
 }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum TenureAct {
     Merge,
     Split,
@@ -119,7 +125,7 @@ pub(super) enum TenureAct {
     CloseListing { prune: bool },
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
     impl<T> Tenure<T> {
         /// The acts that a tenure under pressure does no more.
@@ -162,9 +168,9 @@ verus! {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> Tenure<T> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.holds(), out.owes_a_page(), out.waits()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.holds(), out.owes_a_page(), out.waits()))]
     pub(super) fn new(split: bool) -> Self {
         Self {
             phase: Phase::Waiting, repair: Repair::AtOnce, repair_first: false,
@@ -174,19 +180,19 @@ impl<T> Tenure<T> {
     }
 
     /// A listing of the shard was read to its end.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.has_listed()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.has_listed()))]
     pub(super) fn scanned(&self) -> bool {
         self.scanned
     }
 
     /// Pressure ended the tenure.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.sweeps()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.sweeps()))]
     pub(super) fn swept(&self) -> bool {
         self.sweeping
     }
 
     /// The time of the owed page, where it is not owed at once.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures match out {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
         Some(at) => self.owed_at() == Some(*at) && self.owes_a_page(),
         None => self.owed_at() is None,
     }))]
@@ -198,7 +204,7 @@ impl<T> Tenure<T> {
     }
 
     /// The queue changed in a way that only a listing shows. An open listing may have passed the change.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.waits(), out.owes_a_page(), out.repair_first, out.open ==> out.rescan,
             out.sweeping == self.sweeping, out.split == self.split, out.open == self.open,
@@ -208,7 +214,7 @@ impl<T> Tenure<T> {
     }
 
     /// Waits, or first merges the halves of a shard that may have nothing left.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             out.waits() || (out.phase is Merging && empty && out.split && !out.open && !out.sweeping),
             out.repair == self.repair, out.repair_first == self.repair_first,
@@ -219,7 +225,7 @@ impl<T> Tenure<T> {
         Self { phase: if merges { Phase::Merging } else { Phase::Waiting }, ..self }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             self.holds() ==> out.holds(),
             news is Stop && self.hears_a_stop() ==> out.has_ended(),
@@ -328,7 +334,7 @@ impl<T> Tenure<T> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<T> ExclusiveCore for Tenure<T> {
     type Source = TenureSource;
     type Message = TenureNews<T>;

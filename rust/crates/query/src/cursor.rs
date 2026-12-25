@@ -13,7 +13,7 @@ use rtdb_observe::{ExecutionError, ExecutionTimer};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
 use rtdb_value::claim::ClaimFootprint;
 
-use crate::{QueryBinding, QueryContext, context::cancelled, execution::Execution, invalid, trace::CursorTrace};
+use crate::{QueryBinding, QueryContext, context::cancelled, cursor_step, execution::Execution, invalid, trace::CursorTrace};
 use rtdb_query_operators::result::{ResultArrowSchema, cached_column_batch, check_output_width};
 use rtdb_eval::parameters::BoundParameters;
 use rtdb_query_operators::CompiledQuery;
@@ -86,7 +86,7 @@ impl PreparedQuery {
         let rtdb_plan::Assuming { plan, constants } = rtdb_plan::prepare_assuming_constants(Arc::clone(&relation), decorrelates())?;
         let assumed = Assumed::over(constants, relation);
         let relation = plan;
-        let required_parameter_count = relation.parameter_count().max(settings.parameter_count());
+        let required_parameter_count = cursor_step::required_parameter_count(0, relation.parameter_count(), settings.parameter_count());
         Ok(Self { physical: PhysicalNode::lower(relation), settings: Arc::new(settings), output: QueryOutput::Rows, required_parameter_count, _plan_reservation: None, compiled: Arc::new(CompiledQuery::new()), join_statistics: None, assumed })
     }
     /// Retains query metadata as well as the relation; SQL callers should use this constructor.
@@ -98,39 +98,19 @@ impl PreparedQuery {
         Self::from_prepared_with(prepared, Some(catalog), memory)
     }
     fn from_prepared_with(prepared: rtdb_plan::PreparedStatement, catalog: Option<&crate::CatalogSnapshot>, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let lexical_parameters = prepared.parameter_types.keys().next_back().map(|index| index.checked_add(1).ok_or_else(|| invalid(crate::errors::PARAMETER_COUNT, "Prepared parameter count overflow"))).transpose()?.unwrap_or(0);
-        let (relation, mode) = match prepared.statement {
-            rtdb_plan::Statement::Query(relation) => (relation, None),
-            rtdb_plan::Statement::Explain { relation, mode } => (relation, Some(mode)),
-            _ => return Err(invalid(crate::errors::NOT_A_QUERY, "Statement does not produce a query result")),
-        };
+        let lexical_parameters = lexical_parameter_count(&prepared.parameter_types)?;
+        let (relation, mode) = prepared_relation_and_mode(prepared.statement)?;
         let mut plan_reservation = reserve_plan(&relation, &prepared.settings, memory)?;
         let mut join_statistics = JoinStatistics::default();
         let rtdb_plan::Assuming { plan, constants } = rtdb_plan::prepare_assuming_constants(Arc::clone(&relation), decorrelates())?;
         let assumed = Assumed::over(constants, relation);
-        let physical = match catalog {
-            Some(catalog) => {
-                let reservation = crate::owned_charge(&mut plan_reservation)?;
-                let path = |scan: &rtdb_plan::Scan| {
-                    if matches!(mode, Some(rtdb_plan::ExplainMode::Plan)) {
-                        crate::point_read::access_path::AccessPathSelection::planned(scan, catalog)
-                    } else {
-                        rtdb_plan::ScanPath::planned(&scan.access)
-                    }
-                };
-                rtdb_plan::order_with_statistics(plan,
-                    &mut RecordStatistics { catalog, counts: &mut join_statistics, reservation }, path)?
-            }
-            None => PhysicalNode::lower(plan),
-        };
+        let physical = lower_prepared_physical(plan, mode, catalog, &mut join_statistics, &mut plan_reservation)?;
         let relation = physical.logical();
-        let output = match mode {
-            None => QueryOutput::Rows,
-            Some(rtdb_plan::ExplainMode::Plan) => QueryOutput::Plan(rtdb_plan::ExplainPlan::new(&physical, memory)?),
-            Some(rtdb_plan::ExplainMode::Analyze) => QueryOutput::Analyze(rtdb_plan::explain_analyze_schema()?),
-        };
+        let output = query_output_for(mode, &physical, memory)?;
         relation.validate()?;
-        let required_parameter_count = lexical_parameters.max(relation.parameter_count()).max(prepared.settings.parameter_count());
+        let required_parameter_count = cursor_step::required_parameter_count(
+            lexical_parameters, relation.parameter_count(), prepared.settings.parameter_count(),
+        );
         let compiled = Arc::new(CompiledQuery::new());
         Ok(Self { physical, settings: Arc::new(prepared.settings), output, required_parameter_count, _plan_reservation: Some(plan_reservation), compiled,
             join_statistics: join_statistics.into_recorded(), assumed })
@@ -192,38 +172,14 @@ impl PreparedQuery {
     }
 
     fn claimed(&self, context: &QueryContext, arguments: rtdb_eval::Parameters<'_>, track_catalog: bool) -> ClaimFootprint {
-        let mut pending = vec![self.relation()];
-        while let Some(relation) = pending.pop() {
-            if matches!(relation.node(), RelationNode::Apply { .. } | RelationNode::Mark { .. })
-                || relation.expressions().into_iter().any(|expr| {
-                    let mut database_read = false;
-                    expr.visit(&mut |expr| {
-                        database_read |= match expr {
-                            Expr::Call { dispatch, .. } => match dispatch.scalar_id() {
-                                rtdb_plan::ScalarId::SearchScore => true,
-                                // DML uses the fixed statement clock for its default valid time.
-                                rtdb_plan::ScalarId::CurrentTimestamp => false,
-                                _ => track_catalog && dispatch.volatility() >= rtdb_lang::Volatility::Stable,
-                            },
-                            Expr::Cast { plan, .. } => track_catalog && plan.volatility() >= rtdb_lang::Volatility::Stable,
-                            _ => false,
-                        };
-                    });
-                    database_read
-                })
-            {
-                return ClaimFootprint::default();
-            }
-            pending.extend(relation.children());
+        if relation_reads_database(self.relation(), track_catalog) {
+            return ClaimFootprint::default();
         }
         let keys = rtdb_plan::access::ScanKeys::of(self.relation(), &crate::scan_admission::ScanParameters(arguments), |name| {
             Ok(Arc::new(context.catalog.database(&name.database)?.row_iids(&name.table)?))
         });
         let database = &context.catalog.default_database;
-        // A cap below the cut shows versions that have ended at the cut.
-        let at_cut = context.catalog.database(database).is_ok_and(|read| read.snapshots().all(|snapshot| {
-            snapshot.system_time_cap().is_none_or(|cap| snapshot.tx_basis().is_some_and(|head| cap >= head.system_time))
-        }));
+        let at_cut = catalog_database_at_cut(context, database);
         keys.map_or_else(|_| ClaimFootprint::default(), |keys| keys.claim_footprint(database, at_cut))
     }
     /// Emits result fields against the pinned catalog using the parameter types in the plan.
@@ -282,17 +238,14 @@ impl PreparedQuery {
     }
 
     pub fn is_parameter_projection(&self) -> bool {
-        if !matches!(self.output, QueryOutput::Rows) || self.settings.as_ref() != &rtdb_plan::QuerySettings::default()
-            || self.required_parameter_count == 0 { return false; }
-        let mut relation = self.relation().as_ref();
-        loop {
-            match relation.node() {
-                RelationNode::Values { rows } => return matches!(rows.as_slice(), [row] if row.iter().all(parameter_projection_expression)),
-                RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. }
-                    if expressions.iter().all(|expression| parameter_projection_expression(&expression.expr)) => relation = input,
-                _ => return false,
-            }
+        if !cursor_step::parameter_projection_eligible(
+            matches!(self.output, QueryOutput::Rows),
+            self.settings.as_ref() == &rtdb_plan::QuerySettings::default(),
+            self.required_parameter_count,
+        ) {
+            return false;
         }
+        relation_is_parameter_projection(self.relation())
     }
 
     /// Opens a pure parameter projection using the bound arrays when their fields have the emitted layout.
@@ -306,56 +259,61 @@ impl PreparedQuery {
         &self, context: Arc<QueryContext>, arguments: &FundedBatch, types: &[LogicalType],
     ) -> Result<Option<QueryCursor>> {
         let batch = arguments.as_record_batch();
-        if batch.num_rows() == 0 || batch.num_columns() != types.len() || self.required_parameter_count != types.len()
-            || !self.is_parameter_projection() || !types.iter().all(direct_parameter_type) {
+        if !cursor_step::parameter_projection_batch_ready(
+            batch.num_rows(), batch.num_columns(), types.len(), self.required_parameter_count,
+        ) || !self.is_parameter_projection() || !types.iter().all(direct_parameter_type) {
             return Ok(None);
         }
         let context = context.execution_child_with_memory(Arc::clone(&context.memory));
-        let operator = if context.tracing.query_tracer().is_some() {
-            context.operator_scope()
-        } else { Arc::clone(&context) };
+        let operator = projection_operator_context(&context);
         let schema = self.emit_result_schema(operator.binding(), types)?;
         let runtime_schema = self.emit(types, &operator.memory, EmissionMode::Execution)?.output();
-        let logical = runtime_schema.schema();
+        let Some(projected) = self.build_parameter_projection_batch(arguments, &operator, runtime_schema.schema())? else {
+            return Ok(None);
+        };
+        Ok(Some(self.finish_parameter_projection_cursor(schema, runtime_schema, projected, context, operator)))
+    }
+
+    fn build_parameter_projection_batch(
+        &self, arguments: &FundedBatch, operator: &Arc<QueryContext>, logical: &Schema,
+    ) -> Result<Option<FundedBatch>> {
+        let batch = arguments.as_record_batch();
         let memory = &operator.memory;
-        let computed = if self.compiled.projection_has_computation(|| projection_has_computation(self.relation())) {
-            let bytes = self.allocation_bound()?
-                .checked_add(rtdb_columnar::ipc::schema_translation_bound(batch.schema_ref())?)
-                .ok_or_else(parameter_projection_size)?;
-            let scratch = memory.reserve(bytes)?;
-            let Some(columns) = project_bound_columns(self.relation(), arguments, &operator)? else { return Ok(None); };
-            Some((columns, scratch))
-        } else { None };
+        let computed = self.maybe_compute_projection_columns(arguments, operator)?;
         let arrow = ResultArrowSchema::new(logical, 0..logical.len(), &|_| false, memory)?;
         let fields = arrow.schema().fields();
-        let sources_bytes = fields.len().checked_mul(size_of::<(&ArrayRef, bool)>())
-            .and_then(|bytes| bytes.checked_add(512)).ok_or_else(parameter_projection_size)?;
-        let _sources = memory.reserve(sources_bytes)?;
-        let mut sources = Vec::with_capacity(fields.len());
-        for (position, field) in fields.iter().enumerate() {
-            let (array, source, direct) = if let Some(index) = projected_parameter(self.relation(), position) {
-                let Some(array) = batch.columns().get(index) else { return Ok(None); };
-                (array, batch.schema_ref().field(index), true)
-            } else if let Some((columns, _)) = &computed {
-                let Some(rtdb_columnar::Column::Arrow { array, field, .. }) = columns.get(position) else { return Ok(None); };
-                (array, field.as_ref(), false)
-            } else {
-                return Ok(None);
-            };
-            if field.data_type() != array.data_type() || field.metadata() != source.metadata() {
-                return Ok(None);
-            }
-            sources.push((array, direct));
-        }
+        let Some((sources, _sources_charge)) = collect_projection_sources(self.relation(), batch, computed.as_ref(), fields, memory)? else {
+            return Ok(None);
+        };
         let bytes = fields.len().checked_mul(size_of::<FundedColumn>())
             .and_then(|bytes| bytes.checked_add(size_of::<FundedBatch>() + 256)).ok_or_else(parameter_projection_size)?;
         let mut reservation = memory.reserve(bytes)?;
         let page = crate::owned_charge(&mut reservation)?;
-        let mut columns = Vec::with_capacity(fields.len());
-        for ((array, direct), field) in sources.into_iter().zip(fields) {
-            columns.push(project_parameter_array(field, array, direct, arguments, page)?);
+        let columns = sources.into_iter().zip(fields)
+            .map(|((array, direct), field)| project_parameter_array(field, array, direct, arguments, page))
+            .collect::<Result<Vec<_>>>()?;
+        arrow.funded_batch_with_page_reservation(columns, 1, reservation, memory).map(Some)
+    }
+
+    fn maybe_compute_projection_columns(
+        &self, arguments: &FundedBatch, operator: &Arc<QueryContext>,
+    ) -> Result<Option<(Vec<rtdb_columnar::Column>, Arc<MemoryReservation>)>> {
+        if !self.compiled.projection_has_computation(|| projection_has_computation(self.relation())) {
+            return Ok(None);
         }
-        let projected = arrow.funded_batch_with_page_reservation(columns, 1, reservation, memory)?;
+        let batch = arguments.as_record_batch();
+        let bytes = self.allocation_bound()?
+            .checked_add(rtdb_columnar::ipc::schema_translation_bound(batch.schema_ref())?)
+            .ok_or_else(parameter_projection_size)?;
+        let scratch = operator.memory.reserve(bytes)?;
+        let Some(columns) = project_bound_columns(self.relation(), arguments, operator)? else { return Ok(None); };
+        Ok(Some((columns, scratch)))
+    }
+
+    fn finish_parameter_projection_cursor(
+        &self, schema: Arc<RuntimeSchema>, runtime_schema: Arc<RuntimeSchema>,
+        projected: FundedBatch, context: Arc<QueryContext>, operator: Arc<QueryContext>,
+    ) -> QueryCursor {
         let query_span = crate::trace::QueryTrace::start(&context);
         let parent = query_span.as_ref().map(|span| span.context());
         let operator = operator.under_span(parent);
@@ -363,8 +321,11 @@ impl PreparedQuery {
         let context = Arc::clone(&context).under_span(parent);
         let trace = crate::trace::CursorTrace::new(&context, "output", "query.cursor.output", true);
         let sample = Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query));
-        Ok(Some(QueryCursor { schema, runtime_schema, position: Position::At(PositionedInput::new(QueryInput::Projection { batch: Some(projected), trace: operator_trace })), context,
-            sample, trace, query_span, plan_reservation: self._plan_reservation.clone() }))
+        QueryCursor {
+            schema, runtime_schema,
+            position: Position::At(PositionedInput::new(QueryInput::Projection { batch: Some(projected), trace: operator_trace })),
+            context, sample, trace, query_span, plan_reservation: self._plan_reservation.clone(),
+        }
     }
 
     async fn open(&self, context: Arc<QueryContext>, parameters: Vec<Value>, fill_row_batches: bool) -> Result<QueryCursor> {
@@ -376,12 +337,15 @@ impl PreparedQuery {
     }
 
     async fn open_retained(&self, context: Arc<QueryContext>, mut parameters: Vec<Value>, fill_row_batches: bool) -> Result<QueryCursor> {
-        if parameters.len() < self.required_parameter_count { return Err(invalid(crate::errors::MISSING_PARAMETER, "Query has fewer parameters than its prepared plan")); }
+        if !cursor_step::parameters_sufficient(parameters.len(), self.required_parameter_count) {
+            return Err(invalid(crate::errors::MISSING_PARAMETER, "Query has fewer parameters than its prepared plan"));
+        }
         let deps = self.relation().dependencies();
         let context = context.open_statement(&deps).await?;
         self.check_dependencies(&context, &deps)?;
         let bound = parameters.iter().try_fold(self.allocation_bound()?, |bytes, value| {
-            bytes.checked_add(value.retained_bytes()?.checked_mul(16).ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))?).ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))
+            cursor_step::checked_param_value_bound(bytes, value.retained_bytes()?)
+                .ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))
         })?;
         let temporary = context.memory.reserve(bound)?;
         let schema = self.emit_result_schema(context.binding(), &declared_value_types(&self.declared(parameters.len(), EmissionMode::ArrowFields)?, &parameters))?;
@@ -396,9 +360,11 @@ impl PreparedQuery {
 
     async fn open_arrow(&self, context: Arc<QueryContext>, batch: FundedBatch, row: usize, types: &[LogicalType],
                         fill_row_batches: bool, claim: Option<&mut ClaimFootprint>) -> Result<QueryCursor> {
-        if types.len() < self.required_parameter_count { return Err(invalid(crate::errors::MISSING_PARAMETER, "Query has fewer parameters than its prepared plan")); }
+        if !cursor_step::parameters_sufficient(types.len(), self.required_parameter_count) {
+            return Err(invalid(crate::errors::MISSING_PARAMETER, "Query has fewer parameters than its prepared plan"));
+        }
         let bound = types.iter().try_fold(self.allocation_bound()?, |bytes, ty| {
-            ty.retained_bytes()?.checked_mul(8).and_then(|size| bytes.checked_add(size))
+            cursor_step::checked_param_type_bound(bytes, ty.retained_bytes()?)
                 .ok_or_else(|| invalid(crate::errors::PARAMETER_SIZE, "Parameter type allocation overflow"))
         })?;
         let temporary = context.memory.reserve(bound)?;
@@ -420,12 +386,20 @@ impl PreparedQuery {
 
     fn check_dependencies(&self, context: &QueryContext, deps: &[&rtdb_plan::TableBinding]) -> Result<()> {
         for dependency in deps {
-            let Some(current) = context.catalog.table(&dependency.name)? else {
-                if dependency.oid.is_none() && dependency.columns.is_empty() { continue; }
-                return Err(invalid(crate::errors::STALE_PLAN, "Prepared table is no longer present"));
-            };
-            if !current.reads_as(dependency) {
-                return Err(invalid(crate::errors::STALE_PLAN, "Prepared table OID or column types changed; prepare against the execution snapshot"));
+            let current = context.catalog.table(&dependency.name)?;
+            let verdict = cursor_step::dependency_verdict(
+                current.is_some(),
+                dependency.oid.is_none() && dependency.columns.is_empty(),
+                current.as_ref().is_some_and(|table| table.reads_as(dependency)),
+            );
+            match verdict {
+                cursor_step::DependencyVerdict::Valid | cursor_step::DependencyVerdict::SkipEmpty => {}
+                cursor_step::DependencyVerdict::MissingTable => {
+                    return Err(invalid(crate::errors::STALE_PLAN, "Prepared table is no longer present"));
+                }
+                cursor_step::DependencyVerdict::ChangedSchema => {
+                    return Err(invalid(crate::errors::STALE_PLAN, "Prepared table OID or column types changed; prepare against the execution snapshot"));
+                }
             }
         }
         Ok(())
@@ -452,67 +426,218 @@ impl PreparedQuery {
 
     async fn run(&self, context: Arc<QueryContext>, schema: Arc<RuntimeSchema>, fill_row_batches: bool,
         parameters: Arc<BoundParameters>, query_span: Option<crate::trace::QueryTrace>) -> Result<QueryCursor> {
-        let runtime_schema = if !context.side_indexes().is_empty() {
-            let declarations = collect_index_declarations(&context.catalog);
-            let providers = context.side_indexes().claim_providers();
-            let claimed = rtdb_plan::attach_claims(Arc::clone(self.relation()), &providers, &declarations)?;
-            if Arc::ptr_eq(&claimed, self.relation()) {
-                self.emit(parameters.types(), &context.memory, EmissionMode::Execution)?
-            } else {
-                EmittedRelation::derive(claimed, parameters.types(), &context.memory)?
-            }
-        } else {
-            self.emit(parameters.types(), &context.memory, EmissionMode::Execution)?
-        };
-        let analysis = if matches!(&self.output, QueryOutput::Analyze(_)) || crate::context::operator_evidence_enabled(&context) {
-            Some(crate::analysis::AnalysisNode::new(runtime_schema.physical(), &context)?)
-        } else { None };
-        let mut execution = Execution { context: Arc::clone(&context), parameters, outer: rtdb_query_operators::expression_execution::OuterRows::empty(&context.memory)?, bindings: None, analysis: analysis.clone() };
-        let mut context = context;
-        if crate::text_score_admission::has_search_score(runtime_schema.relation())
-            && let Some(bindings) = crate::text_score_admission::open_boxed(runtime_schema.relation(), &execution).await?
-        {
-            Arc::make_mut(&mut context).text_bindings = Some(Arc::new(bindings));
-            execution.context = Arc::clone(&context);
-        }
-        let cancellation = context.cancellation.clone();
-        let owner = context.owner_cancellation.clone();
-        let operators = Arc::clone(&runtime_schema);
-        let input = owner.run_until_cancelled(cancellation.run_until_cancelled(async {
-            match crate::operators::build_columns(Arc::clone(&operators), execution.clone()).await? {
-                Some(input) => {
-                    let row_batches = self.compiled.row_batches(operators.physical());
-                    if fill_row_batches || row_batches.fill {
-                        let input = Box::new(RowBatchedColumns { input, pending: None, context: Arc::clone(&context) });
-                        return Ok(QueryInput::Columns(ColumnOutput { input, limit: usize::MAX, pending: None }));
-                    }
-                    let limit = if row_batches.limit {
-                        context.options.batch_rows
-                    } else {
-                        usize::MAX
-                    };
-                    Ok(QueryInput::Columns(ColumnOutput { input, limit, pending: None }))
-                }
-                None => Err(invalid(crate::errors::COLUMN_PLAN, "Query could not open as Arrow")),
-            }
-        })).await.flatten().ok_or_else(cancelled)??;
+        let runtime_schema = self.emit_runtime_schema(&context, parameters.types())?;
+        let analysis = self.maybe_analysis_node(runtime_schema.physical(), &context)?;
+        let (context, execution) = open_execution_with_text_scores(context, parameters, runtime_schema.relation(), analysis.clone()).await?;
+        let input = self.build_column_input(Arc::clone(&runtime_schema), execution, Arc::clone(&context), fill_row_batches).await?;
         let sample = Some(ExecutionSample::new(context.tracing.observer.clone(), ExecutionTimer::Query));
         if let (QueryOutput::Analyze(schema), Some(analysis)) = (&self.output, analysis) {
             return finish_analyze_boxed(
-                schema.clone(),
-                analysis,
-                input,
-                context,
-                owner,
-                cancellation,
-                sample,
-                query_span,
-                self._plan_reservation.clone(),
+                schema.clone(), analysis, input, Arc::clone(&context),
+                context.owner_cancellation.clone(), context.cancellation.clone(),
+                sample, query_span, self._plan_reservation.clone(),
             ).await;
         }
         let trace = crate::trace::CursorTrace::new(&context, "output", "query.cursor.output", true);
         Ok(QueryCursor { schema, runtime_schema: runtime_schema.output(), position: Position::At(PositionedInput::new(input)), context, sample, trace, query_span, plan_reservation: self._plan_reservation.clone() })
     }
+
+    fn emit_runtime_schema(&self, context: &QueryContext, types: &[LogicalType]) -> Result<Arc<EmittedRelation>> {
+        if context.side_indexes().is_empty() {
+            return self.emit(types, &context.memory, EmissionMode::Execution);
+        }
+        let declarations = collect_index_declarations(&context.catalog);
+        let providers = context.side_indexes().claim_providers();
+        let claimed = rtdb_plan::attach_claims(Arc::clone(self.relation()), &providers, &declarations)?;
+        if Arc::ptr_eq(&claimed, self.relation()) {
+            self.emit(types, &context.memory, EmissionMode::Execution)
+        } else {
+            EmittedRelation::derive(claimed, types, &context.memory)
+        }
+    }
+
+    fn maybe_analysis_node(&self, physical: &PhysicalNode, context: &QueryContext) -> Result<Option<Arc<crate::analysis::AnalysisNode>>> {
+        if matches!(&self.output, QueryOutput::Analyze(_)) || crate::context::operator_evidence_enabled(context) {
+            crate::analysis::AnalysisNode::new(physical, context).map(Some)
+        } else {
+            Ok(None)
+        }
+    }
+
+    async fn build_column_input(
+        &self, operators: Arc<EmittedRelation>, execution: Execution, context: Arc<QueryContext>, fill_row_batches: bool,
+    ) -> Result<QueryInput> {
+        let cancellation = context.cancellation.clone();
+        let owner = context.owner_cancellation.clone();
+        owner.run_until_cancelled(cancellation.run_until_cancelled(async {
+            let Some(input) = crate::operators::build_columns(Arc::clone(&operators), execution).await? else {
+                return Err(invalid(crate::errors::COLUMN_PLAN, "Query could not open as Arrow"));
+            };
+            let row_batches = self.compiled.row_batches(operators.physical());
+            match cursor_step::row_batch_mode(fill_row_batches, row_batches.fill, row_batches.limit, context.options.batch_rows) {
+                cursor_step::RowBatchMode::WrapRowBatched => {
+                    let input = Box::new(RowBatchedColumns { input, pending: None, context: Arc::clone(&context) });
+                    Ok(QueryInput::Columns(ColumnOutput { input, limit: usize::MAX, pending: None }))
+                }
+                cursor_step::RowBatchMode::Limited(limit) => {
+                    Ok(QueryInput::Columns(ColumnOutput { input, limit, pending: None }))
+                }
+                cursor_step::RowBatchMode::Unbounded => {
+                    Ok(QueryInput::Columns(ColumnOutput { input, limit: usize::MAX, pending: None }))
+                }
+            }
+        })).await.flatten().ok_or_else(cancelled)?
+    }
+}
+
+fn lexical_parameter_count(types: &std::collections::BTreeMap<usize, LogicalType>) -> Result<usize> {
+    match types.keys().next_back() {
+        Some(index) => index.checked_add(1).ok_or_else(|| invalid(crate::errors::PARAMETER_COUNT, "Prepared parameter count overflow")),
+        None => Ok(0),
+    }
+}
+
+fn prepared_relation_and_mode(statement: rtdb_plan::Statement) -> Result<(Arc<Relation>, Option<rtdb_plan::ExplainMode>)> {
+    match statement {
+        rtdb_plan::Statement::Query(relation) => Ok((relation, None)),
+        rtdb_plan::Statement::Explain { relation, mode } => Ok((relation, Some(mode))),
+        _ => Err(invalid(crate::errors::NOT_A_QUERY, "Statement does not produce a query result")),
+    }
+}
+
+fn lower_prepared_physical(
+    plan: Arc<Relation>, mode: Option<rtdb_plan::ExplainMode>, catalog: Option<&crate::CatalogSnapshot>,
+    join_statistics: &mut JoinStatistics, plan_reservation: &mut Arc<MemoryReservation>,
+) -> Result<Arc<PhysicalNode>> {
+    let Some(catalog) = catalog else { return Ok(PhysicalNode::lower(plan)); };
+    let reservation = crate::owned_charge(plan_reservation)?;
+    let explain_plan = matches!(mode, Some(rtdb_plan::ExplainMode::Plan));
+    let path = |scan: &rtdb_plan::Scan| {
+        if explain_plan {
+            crate::point_read::access_path::AccessPathSelection::planned(scan, catalog)
+        } else {
+            rtdb_plan::ScanPath::planned(&scan.access)
+        }
+    };
+    rtdb_plan::order_with_statistics(plan, &mut RecordStatistics { catalog, counts: join_statistics, reservation }, path)
+}
+
+fn query_output_for(
+    mode: Option<rtdb_plan::ExplainMode>, physical: &PhysicalNode, memory: &Arc<MemoryBudget>,
+) -> Result<QueryOutput> {
+    match mode {
+        None => Ok(QueryOutput::Rows),
+        Some(rtdb_plan::ExplainMode::Plan) => rtdb_plan::ExplainPlan::new(physical, memory).map(QueryOutput::Plan),
+        Some(rtdb_plan::ExplainMode::Analyze) => rtdb_plan::explain_analyze_schema().map(QueryOutput::Analyze),
+    }
+}
+
+fn relation_reads_database(root: &Relation, track_catalog: bool) -> bool {
+    let mut pending = vec![root];
+    while let Some(relation) = pending.pop() {
+        if matches!(relation.node(), RelationNode::Apply { .. } | RelationNode::Mark { .. })
+            || relation.expressions().into_iter().any(|expr| expr_reads_database(expr, track_catalog))
+        {
+            return true;
+        }
+        pending.extend(relation.children());
+    }
+    false
+}
+
+fn expr_reads_database(expr: &Expr, track_catalog: bool) -> bool {
+    let mut database_read = false;
+    expr.visit(&mut |node| {
+        database_read |= expr_node_reads_database(node, track_catalog);
+    });
+    database_read
+}
+
+fn expr_node_reads_database(expr: &Expr, track_catalog: bool) -> bool {
+    match expr {
+        Expr::Call { dispatch, .. } => match dispatch.scalar_id() {
+            rtdb_plan::ScalarId::SearchScore => true,
+            // DML uses the fixed statement clock for its default valid time.
+            rtdb_plan::ScalarId::CurrentTimestamp => false,
+            _ => track_catalog && dispatch.volatility() >= rtdb_lang::Volatility::Stable,
+        },
+        Expr::Cast { plan, .. } => track_catalog && plan.volatility() >= rtdb_lang::Volatility::Stable,
+        _ => false,
+    }
+}
+
+fn catalog_database_at_cut(context: &QueryContext, database: &str) -> bool {
+    // A cap below the cut shows versions that have ended at the cut.
+    context.catalog.database(database).is_ok_and(|read| read.snapshots().all(|snapshot| {
+        snapshot.system_time_cap().is_none_or(|cap| snapshot.tx_basis().is_some_and(|head| cap >= head.system_time))
+    }))
+}
+
+fn relation_is_parameter_projection(mut relation: &Relation) -> bool {
+    loop {
+        match relation.node() {
+            RelationNode::Values { rows } => return matches!(rows.as_slice(), [row] if row.iter().all(parameter_projection_expression)),
+            RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. }
+                if expressions.iter().all(|expression| parameter_projection_expression(&expression.expr)) => relation = input,
+            _ => return false,
+        }
+    }
+}
+
+fn projection_operator_context(context: &Arc<QueryContext>) -> Arc<QueryContext> {
+    if context.tracing.query_tracer().is_some() { context.operator_scope() } else { Arc::clone(context) }
+}
+
+type ProjectionSources<'a> = (Vec<(&'a ArrayRef, bool)>, Arc<MemoryReservation>);
+
+fn collect_projection_sources<'a>(
+    relation: &Relation, batch: &'a arrow_array::RecordBatch,
+    computed: Option<&'a (Vec<rtdb_columnar::Column>, Arc<MemoryReservation>)>,
+    fields: &arrow_schema::Fields, memory: &Arc<MemoryBudget>,
+) -> Result<Option<ProjectionSources<'a>>> {
+    let sources_bytes = fields.len().checked_mul(size_of::<(&ArrayRef, bool)>())
+        .and_then(|bytes| bytes.checked_add(512)).ok_or_else(parameter_projection_size)?;
+    let charge = memory.reserve(sources_bytes)?;
+    let mut sources = Vec::with_capacity(fields.len());
+    for (position, field) in fields.iter().enumerate() {
+        let Some((array, source, direct)) = projection_source_at(relation, batch, computed, position) else {
+            return Ok(None);
+        };
+        if field.data_type() != array.data_type() || field.metadata() != source.metadata() {
+            return Ok(None);
+        }
+        sources.push((array, direct));
+    }
+    Ok(Some((sources, charge)))
+}
+
+fn projection_source_at<'a>(
+    relation: &Relation, batch: &'a arrow_array::RecordBatch,
+    computed: Option<&'a (Vec<rtdb_columnar::Column>, Arc<MemoryReservation>)>, position: usize,
+) -> Option<(&'a ArrayRef, &'a ArrowField, bool)> {
+    if let Some(index) = projected_parameter(relation, position) {
+        return batch.columns().get(index).map(|array| (array, batch.schema_ref().field(index), true));
+    }
+    let (columns, _) = computed?;
+    match columns.get(position) {
+        Some(rtdb_columnar::Column::Arrow { array, field, .. }) => Some((array, field.as_ref(), false)),
+        _ => None,
+    }
+}
+
+async fn open_execution_with_text_scores(
+    mut context: Arc<QueryContext>, parameters: Arc<BoundParameters>, relation: &Relation,
+    analysis: Option<Arc<crate::analysis::AnalysisNode>>,
+) -> Result<(Arc<QueryContext>, Execution)> {
+    let outer = rtdb_query_operators::expression_execution::OuterRows::empty(&context.memory)?;
+    let mut execution = Execution { context: Arc::clone(&context), parameters, outer, bindings: None, analysis };
+    if crate::text_score_admission::has_search_score(relation)
+        && let Some(bindings) = crate::text_score_admission::open_boxed(relation, &execution).await?
+    {
+        Arc::make_mut(&mut context).text_bindings = Some(Arc::new(bindings));
+        execution.context = Arc::clone(&context);
+    }
+    Ok((context, execution))
 }
 
 #[cold]
@@ -584,39 +709,53 @@ fn parameter_projection_size() -> rtdb_value::error::Anomaly {
     invalid(crate::errors::PARAMETER_SIZE, "Projected parameters exceed addressable memory")
 }
 
-const PARAMETER_PROJECTION_RETENTION_SLACK: usize = 4096;
-
 fn project_parameter_array(
     field: &ArrowField, array: &ArrayRef, direct: bool, arguments: &FundedBatch,
     page: &mut MemoryReservation,
 ) -> Result<FundedColumn> {
-    if array.nulls().is_none() && array.data_type() != &DataType::Boolean
-        && !rtdb_columnar::nested_layout(array.data_type())
+    if cursor_step::parameter_view_allowed(
+        array.nulls().is_some(),
+        array.data_type() == &DataType::Boolean,
+        rtdb_columnar::nested_layout(array.data_type()),
+    ) && let Some(view) = try_view_parameter_array(array, direct, arguments, page)?
     {
-        let backing = parameter_projection_backing(array, direct, arguments);
-        let retained = page.bytes();
-        if array.len() != 1 || array.data_type() == &DataType::Null {
-            let descriptors = array.get_array_memory_size().checked_sub(array.get_buffer_memory_size())
-                .and_then(|bytes| bytes.checked_add(64)).ok_or_else(parameter_projection_size)?;
-            page.extend(descriptors)?;
-        }
-        let view = if array.len() == 1 { Arc::clone(array) } else { array.slice(0, 1) };
-        let lends_backing = backing <= PARAMETER_PROJECTION_RETENTION_SLACK
-            || view.to_data().get_slice_memory_size().is_ok_and(|visible| {
-                backing <= visible.saturating_mul(2).saturating_add(PARAMETER_PROJECTION_RETENTION_SLACK)
-            });
-        if lends_backing
-            && let Some(view) = arguments.try_view_column(Arc::clone(&view))
-        {
-            return Ok(view);
-        }
-        drop(view);
-        page.settle_to(retained)?;
+        return Ok(view);
     }
+    copy_parameter_cell(field, array, page)
+}
 
-    let bound = estimate_copy_cell_bytes(field, array.as_ref(), 0)?.checked_mul(2)
-        .and_then(|bytes| bytes.checked_add(field.size().checked_mul(8)?))
-        .and_then(|bytes| bytes.checked_add(512)).ok_or_else(parameter_projection_size)?;
+fn try_view_parameter_array(
+    array: &ArrayRef, direct: bool, arguments: &FundedBatch, page: &mut MemoryReservation,
+) -> Result<Option<FundedColumn>> {
+    let backing = parameter_projection_backing(array, direct, arguments);
+    let retained = page.bytes();
+    if array.len() != 1 || array.data_type() == &DataType::Null {
+        let descriptors = array.get_array_memory_size().checked_sub(array.get_buffer_memory_size())
+            .and_then(|bytes| bytes.checked_add(64)).ok_or_else(parameter_projection_size)?;
+        page.extend(descriptors)?;
+    }
+    let view = if array.len() == 1 { Arc::clone(array) } else { array.slice(0, 1) };
+    let visible = match view.to_data().get_slice_memory_size() {
+        Ok(size) => Some(size),
+        Err(error) => { let _unused = error; None }
+    };
+    if cursor_step::parameter_backing_lends_view(backing, visible)
+        && let Some(view) = arguments.try_view_column(Arc::clone(&view))
+    {
+        return Ok(Some(view));
+    }
+    drop(view);
+    page.settle_to(retained)?;
+    Ok(None)
+}
+
+fn copy_parameter_cell(
+    field: &ArrowField, array: &ArrayRef, page: &mut MemoryReservation,
+) -> Result<FundedColumn> {
+    let bound = cursor_step::checked_copy_cell_bound(
+        estimate_copy_cell_bytes(field, array.as_ref(), 0)?,
+        field.size(),
+    ).ok_or_else(parameter_projection_size)?;
     let scratch = page.budget().reserve(bound)?;
     let copy = copy_nullable_cells(&[array.as_ref()], &[Some((0, 0))])?;
     let (column, residual) = FundedColumn::admit_relayout(copy, scratch, None, &[], None, false)?;
@@ -631,20 +770,25 @@ fn parameter_projection_backing(array: &ArrayRef, direct: bool, arguments: &Fund
     let backing = array.get_buffer_memory_size();
     let charge = arguments.retained_bytes();
     if direct { return backing.max(charge); }
+    shared_source_backing(array, backing, charge, arguments)
+}
 
+fn shared_source_backing(array: &ArrayRef, backing: usize, charge: usize, arguments: &FundedBatch) -> usize {
     // A same-type vector cast can return its input view, whose wrapped buffers report only the view's size.
     let data = array.to_data();
     arguments.as_record_batch().columns().iter().filter(|source| source.data_type() == array.data_type())
         .fold(backing, |backing, source| {
             let source_backing = charge.max(source.get_buffer_memory_size());
-            if source_backing <= backing.max(PARAMETER_PROJECTION_RETENTION_SLACK) { return backing; }
-            let source = source.to_data();
-            let shared = data.buffers().iter().any(|buffer| source.buffers().iter().any(|input| {
-                (buffer.as_ptr() as usize).checked_sub(input.as_ptr() as usize)
-                    .is_some_and(|offset| offset <= input.len())
-            }));
-            if shared { source_backing } else { backing }
+            if source_backing <= backing.max(cursor_step::PARAMETER_PROJECTION_RETENTION_SLACK) { return backing; }
+            if buffers_share_memory(&data, &source.to_data()) { source_backing } else { backing }
         })
+}
+
+fn buffers_share_memory(data: &arrow_array::ArrayData, source: &arrow_array::ArrayData) -> bool {
+    data.buffers().iter().any(|buffer| source.buffers().iter().any(|input| {
+        (buffer.as_ptr() as usize).checked_sub(input.as_ptr() as usize)
+            .is_some_and(|offset| offset <= input.len())
+    }))
 }
 
 /// Whether a parameter projection computes `expression`. It may leave the row to the ordinary plan after that, so nothing
@@ -669,7 +813,7 @@ fn projection_has_computation(mut relation: &Relation) -> bool {
 fn project_bound_columns(
     relation: &Relation, arguments: &FundedBatch, context: &QueryContext,
 ) -> Result<Option<Vec<rtdb_columnar::Column>>> {
-    use rtdb_columnar::{Column, ColumnBatch};
+    use rtdb_columnar::ColumnBatch;
 
     let parameters = ColumnBatch::from_funded(arguments.slice(0, 1)?, &context.memory)?;
     let types = arguments.as_record_batch().schema_ref().fields().iter()
@@ -681,66 +825,91 @@ fn project_bound_columns(
         query: &context.cancellation,
         owner: &context.owner_cancellation,
     };
-    let names = rtdb_lang::CatalogNamesAdapter {
-        catalog: Some(&context.catalog),
-        scope: &scope,
-    };
+    let names = rtdb_lang::CatalogNamesAdapter { catalog: Some(&context.catalog), scope: &scope };
     let eval_ctx = context.session_env.eval_context(
-        context.statement_instant,
-        &context.memory,
-        &scope,
-        &cancellation,
-        &names,
-        context.entropy(),
+        context.statement_instant, &context.memory, &scope, &cancellation, &names, context.entropy(),
     );
-    let bound_column = |expr: &Expr, schema: &Schema, input: &[Column]| -> Result<Option<Column>> {
-        if let Expr::Parameter { index, .. } = expr {
-            return Ok(parameters.columns.get(*index).map(Column::duplicate));
-        }
-        if let Expr::Column { id, .. } = expr {
-            return Ok(schema.position(*id).and_then(|pos| input.get(pos)).map(Column::duplicate));
-        }
-        let functions = context.side_indexes().functions();
-        let program = rtdb_eval::Program::bind(expr, schema, functions)?;
-        let batch = ColumnBatch::settled(
-            input.iter().map(Column::duplicate).collect(),
-            1,
-            context.memory.reserve(0)?,
-        )?;
-        let mut run = rtdb_eval::ProgramRun::new(&program, functions, &bound_params);
-        let (col, _owner) = run.eval_column(&batch, &eval_ctx)?;
-        Ok(Some(col))
-    };
-    let mut layers = Vec::new();
-    let mut relation = relation;
+    let Some((base_schema, base_row, layers)) = collect_projection_layers(relation) else { return Ok(None); };
     let empty = Schema::default();
-    let mut columns = Vec::new();
-    let mut schema = loop {
-        match relation.node() {
-            RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
-                layers.push((relation.schema(), expressions));
-                relation = input;
-            }
-            RelationNode::Values { rows } => {
-                let [row] = rows.as_slice() else { return Ok(None); };
-                for expression in row {
-                    let Some(column) = bound_column(expression, &empty, &[])? else { return Ok(None); };
-                    columns.push(column);
-                }
-                break relation.schema();
-            }
-            _ => return Ok(None),
-        }
+    let Some(mut columns) = eval_projection_row(base_row, &empty, &[], &parameters, &bound_params, &eval_ctx, context)? else {
+        return Ok(None);
     };
+    let mut schema = base_schema;
     for (output, expressions) in layers.into_iter().rev() {
-        let mut projected = Vec::with_capacity(expressions.len());
-        for expression in expressions {
-            let Some(column) = bound_column(&expression.expr, schema, &columns)? else { return Ok(None); };
-            projected.push(column);
-        }
+        let Some(projected) = eval_projection_named(expressions, schema, &columns, &parameters, &bound_params, &eval_ctx, context)? else {
+            return Ok(None);
+        };
         (schema, columns) = (output, projected);
     }
     Ok(Some(columns))
+}
+
+type ProjectionLayer<'a> = (&'a Schema, &'a [rtdb_plan::NamedExpr]);
+
+fn collect_projection_layers(mut relation: &Relation) -> Option<(&Schema, &[Expr], Vec<ProjectionLayer<'_>>)> {
+    let mut layers = Vec::new();
+    loop {
+        match relation.node() {
+            RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
+                layers.push((relation.schema(), expressions.as_slice()));
+                relation = input;
+            }
+            RelationNode::Values { rows } => {
+                let [row] = rows.as_slice() else { return None; };
+                return Some((relation.schema(), row.as_slice(), layers));
+            }
+            _ => return None,
+        }
+    }
+}
+
+fn eval_projection_row(
+    row: &[Expr], schema: &Schema, input: &[rtdb_columnar::Column], parameters: &rtdb_columnar::ColumnBatch,
+    bound_params: &BoundParameters, eval_ctx: &rtdb_lang::EvalContext<'_>, context: &QueryContext,
+) -> Result<Option<Vec<rtdb_columnar::Column>>> {
+    let mut columns = Vec::with_capacity(row.len());
+    for expression in row {
+        let Some(column) = eval_bound_column(expression, schema, input, parameters, bound_params, eval_ctx, context)? else {
+            return Ok(None);
+        };
+        columns.push(column);
+    }
+    Ok(Some(columns))
+}
+
+fn eval_projection_named(
+    expressions: &[rtdb_plan::NamedExpr], schema: &Schema, input: &[rtdb_columnar::Column],
+    parameters: &rtdb_columnar::ColumnBatch, bound_params: &BoundParameters,
+    eval_ctx: &rtdb_lang::EvalContext<'_>, context: &QueryContext,
+) -> Result<Option<Vec<rtdb_columnar::Column>>> {
+    let mut projected = Vec::with_capacity(expressions.len());
+    for expression in expressions {
+        let Some(column) = eval_bound_column(&expression.expr, schema, input, parameters, bound_params, eval_ctx, context)? else {
+            return Ok(None);
+        };
+        projected.push(column);
+    }
+    Ok(Some(projected))
+}
+
+fn eval_bound_column(
+    expr: &Expr, schema: &Schema, input: &[rtdb_columnar::Column], parameters: &rtdb_columnar::ColumnBatch,
+    bound_params: &BoundParameters, eval_ctx: &rtdb_lang::EvalContext<'_>, context: &QueryContext,
+) -> Result<Option<rtdb_columnar::Column>> {
+    use rtdb_columnar::{Column, ColumnBatch};
+
+    if let Expr::Parameter { index, .. } = expr {
+        return Ok(parameters.columns.get(*index).map(Column::duplicate));
+    }
+    if let Expr::Column { id, .. } = expr {
+        return Ok(schema.position(*id).and_then(|pos| input.get(pos)).map(Column::duplicate));
+    }
+    let functions = context.side_indexes().functions();
+    let program = rtdb_eval::Program::bind(expr, schema, functions)?;
+    let batch = ColumnBatch::settled(input.iter().map(Column::duplicate).collect(), 1, context.memory.reserve(0)?)?;
+    let mut run = rtdb_eval::ProgramRun::new(&program, functions, bound_params);
+    let (col, _owner) = run.eval_column(&batch, eval_ctx)?;
+    Ok(Some(col))
 }
 
 fn direct_parameter_type(ty: &LogicalType) -> bool {
@@ -758,7 +927,7 @@ fn direct_parameter_type(ty: &LogicalType) -> bool {
 
 fn reserve_plan(relation: &Relation, settings: &rtdb_plan::QuerySettings, memory: &Arc<MemoryBudget>) -> Result<Arc<MemoryReservation>> {
     let settings_bytes = settings.retained_bytes()?;
-    let bytes = rtdb_plan::relation_allocation_bound(relation)?.checked_mul(2).and_then(|bytes| bytes.checked_add(settings_bytes))
+    let bytes = cursor_step::checked_plan_reserve_bytes(rtdb_plan::relation_allocation_bound(relation)?, settings_bytes)
         .ok_or_else(|| invalid(crate::errors::PLAN_SIZE, "Prepared plan allocation overflow"))?;
     memory.reserve(bytes)
 }
@@ -775,10 +944,20 @@ struct RowBatchedColumns {
     context: Arc<QueryContext>,
 }
 
+impl RowBatchedColumns {
+    async fn take_or_fetch(&mut self) -> Result<Option<(rtdb_columnar::ColumnBatch, bool)>> {
+        while let Some(batch) = self.input.next_batch().await? {
+            if batch.len == 0 { continue; }
+            batch.validate_readable(&self.context)?;
+            return Ok(Some((batch, false)));
+        }
+        Ok(None)
+    }
+}
+
 #[async_trait::async_trait]
 impl rtdb_columnar::BatchCursor for RowBatchedColumns {
     async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
-        use rtdb_columnar::ColumnBatch;
         let limit = self.context.options.batch_rows;
         let memory = &self.context.memory;
         let mut sources = Vec::new();
@@ -790,21 +969,19 @@ impl rtdb_columnar::BatchCursor for RowBatchedColumns {
             let (batch, offset) = match self.pending.take() {
                 Some(pending) => pending,
                 None => {
-                    let Some(batch) = self.input.next_batch().await? else { break; };
-                    if batch.len == 0 { continue; }
-                    batch.validate_readable(&self.context)?;
-                    if rows == 0 && batch.len == limit { return Ok(Some(batch)); }
+                    let Some((batch, _)) = self.take_or_fetch().await? else { break; };
+                    if cursor_step::row_batch_passthrough(rows, batch.len, limit) { return Ok(Some(batch)); }
                     (Arc::new(batch), 0)
                 }
             };
-            let count = (batch.len - offset).min(limit - rows);
-            if offset + count < batch.len { self.pending = Some((Arc::clone(&batch), offset + count)); }
-            let bytes = (sources.len() + 1).checked_mul(256).and_then(|bytes| bytes.checked_add(256))
+            let slice = cursor_step::batch_slice_step(batch.len, offset, limit, rows);
+            if slice.has_more { self.pending = Some((Arc::clone(&batch), slice.next_offset)); }
+            let bytes = cursor_step::checked_row_inventory_bytes(sources.len())
                 .ok_or_else(|| invalid(crate::errors::BATCH_SIZE, "Output batch inventory exceeds addressable memory"))?;
             crate::owned_charge(&mut reservation)?.cover(bytes)?;
             sources.push(batch);
-            spans.push(offset..offset + count);
-            rows += count;
+            spans.push(offset..slice.next_offset);
+            rows += slice.count;
         }
         rtdb_columnar::gather::gather_batch_spans(sources, &spans, rows, memory)
     }
@@ -831,15 +1008,15 @@ impl ColumnOutput {
                 }
             },
         };
-        let count = (batch.num_rows() - offset).min(self.limit);
-        if count == batch.num_rows() { return Ok(Some(batch)); }
+        let slice = cursor_step::column_output_slice_step(batch.num_rows(), offset, self.limit);
+        if slice.whole_batch { return Ok(Some(batch)); }
         let first = u32::try_from(offset).map_err(|_| invalid(crate::errors::BATCH_SIZE, "Arrow transport row offset exceeds 32 bits"))?;
-        let end = u32::try_from(offset + count).map_err(|_| invalid(crate::errors::BATCH_SIZE, "Arrow transport row range exceeds 32 bits"))?;
-        let _indices = memory.reserve(count.checked_mul(std::mem::size_of::<u32>())
+        let end = u32::try_from(slice.next_offset).map_err(|_| invalid(crate::errors::BATCH_SIZE, "Arrow transport row range exceeds 32 bits"))?;
+        let _indices = memory.reserve(slice.count.checked_mul(std::mem::size_of::<u32>())
             .ok_or_else(|| invalid(crate::errors::BATCH_SIZE, "Arrow transport selection exceeds addressable memory"))?)?;
         let selection = rtdb_columnar::Selection::Indices((first..end).collect());
         let output = batch.select(&selection, memory)?;
-        if offset + count < batch.num_rows() { self.pending = Some((batch, offset + count)); }
+        if slice.has_more { self.pending = Some((batch, slice.next_offset)); }
         Ok(Some(output))
     }
 }
@@ -866,7 +1043,9 @@ impl QueryCursor {
             if row.len() != schema.len() { return Err(invalid(crate::errors::ROW_WIDTH, "Owned row differs from declared schema")); }
             bytes.checked_add(row_bytes(row, row.capacity())?).ok_or_else(|| invalid(crate::errors::ROW_SIZE, "Owned row size overflow"))
         })?;
-        if retained > reservation.bytes() { return Err(invalid(crate::errors::ROW_RESERVATION, "Owned rows exceed their memory reservation")); }
+        if !cursor_step::owned_rows_fit_reservation(retained, reservation.bytes()) {
+            return Err(invalid(crate::errors::ROW_RESERVATION, "Owned rows exceed their memory reservation"));
+        }
         Self::from_report_rows(&schema, ReportRows::Owned { rows: rows.into_iter(), _reservation: reservation }, context, sample)
     }
     fn from_report_rows(schema: &Schema, input: ReportRows, context: Arc<QueryContext>, sample: Option<ExecutionSample>) -> Result<Self> {
@@ -917,46 +1096,44 @@ impl QueryCursor {
 
     async fn next_batch_with(&mut self, emit: &mut EmitColumns<'_>) -> Result<Option<FundedBatch>> {
         if let Err(error) = self.context.check_cancelled() { self.release_input(); self.record_error(); return Err(error); }
-        let token = self.context.cancellation.clone();
-        let owner = self.context.owner_cancellation.clone();
         if let Some(trace) = &mut self.trace { trace.start(); }
         let started = self.trace.as_ref().map(CursorTrace::pull);
         let retention = self.context.clone();
-        let counter = self.context.query_cpu.clone();
-        let schema = self.runtime_schema.schema();
         let mut consumed = None;
-        let pull = async {
-            // From the first consuming poll, this future owns the position until successful settlement. One that is dropped
-            // or fails leaves a cursor without its rows, which is not one that has given them all.
-            let input = match std::mem::replace(&mut self.position, Position::Lost(cancelled())) {
+        let result = retention.reading(self.pull_active(&mut consumed, &retention, emit)).await;
+        let result = result.and_then(|batch| { self.context.check_cancelled()?; Ok(batch) });
+        self.settle_pull(result, consumed, started)
+    }
+
+    async fn pull_active(
+        &mut self, consumed: &mut Option<PositionedInput>, retention: &Arc<QueryContext>, emit: &mut EmitColumns<'_>,
+    ) -> Result<Option<FundedBatch>> {
+        let input = match cursor_step::cursor_pull_begin(self.position.phase()) {
+            cursor_step::PullBegin::Consume => match std::mem::replace(&mut self.position, Position::Lost(cancelled())) {
                 Position::At(input) => consumed.insert(input),
-                Position::Complete => {
-                    self.position = Position::Complete;
-                    return Ok(None);
-                }
+                Position::Complete => return Ok(None),
                 Position::Lost(error) => return Err(error),
-            };
-            let mut pull = std::pin::pin!(input.pull(schema, &retention, emit));
-            let pulled = match counter {
-                Some(counter) => owner.run_until_cancelled(token.run_until_cancelled(crate::query_cpu::measure(counter, pull.as_mut()))).await,
-                None => owner.run_until_cancelled(token.run_until_cancelled(pull)).await,
-            };
-            pulled.flatten().ok_or_else(cancelled)?
+            },
+            cursor_step::PullBegin::Finished => return Ok(None),
+            cursor_step::PullBegin::AlreadyLost => return match &self.position {
+                Position::Lost(error) => Err(error.clone()),
+                _ => Err(cancelled()),
+            },
         };
-        let result = retention.reading(pull).await;
-        let result = result.and_then(|batch| {
-            self.context.check_cancelled()?;
-            Ok(batch)
-        });
+        let pull = std::pin::pin!(input.pull(self.runtime_schema.schema(), retention, emit));
+        poll_cancellable_cpu(self.context.owner_cancellation.clone(), self.context.cancellation.clone(), self.context.query_cpu.clone(), pull).await
+    }
+
+    fn settle_pull(
+        &mut self, result: Result<Option<FundedBatch>>, consumed: Option<PositionedInput>,
+        started: Option<std::time::Instant>,
+    ) -> Result<Option<FundedBatch>> {
         match result {
             Ok(batch) => {
                 if let (Some(trace), Some(started)) = (&mut self.trace, started) {
                     trace.completed(started, batch.as_ref().map(|batch| batch.num_rows()));
                 }
-                self.position = match consumed {
-                    Some(input) if batch.is_some() => Position::At(input),
-                    _ => Position::Complete,
-                };
+                self.position = settled_ok_position(consumed, batch.is_some());
                 Ok(batch)
             }
             Err(error) => {
@@ -972,7 +1149,11 @@ impl QueryCursor {
     /// Do not call this for `next_batch` failures, which the cursor already records.
     pub fn record_consumer_error(&self) { self.record_error(); }
     fn release_input(&mut self) {
-        if matches!(self.position, Position::At(_)) { self.position = Position::Lost(cancelled()); }
+        if matches!(cursor_step::cursor_release_phase(self.position.phase()), cursor_step::CursorPhase::Lost)
+            && matches!(self.position, Position::At(_))
+        {
+            self.position = Position::Lost(cancelled());
+        }
     }
     fn finish_trace(&mut self) {
         self.release_input();
@@ -981,12 +1162,41 @@ impl QueryCursor {
     }
 }
 
+async fn poll_cancellable_cpu<F: Future<Output = Result<Option<FundedBatch>>>>(
+    owner: tokio_util::sync::CancellationToken, token: tokio_util::sync::CancellationToken,
+    counter: Option<crate::QueryCpu>, pull: std::pin::Pin<&mut F>,
+) -> Result<Option<FundedBatch>> {
+    let pulled = match counter {
+        Some(counter) => owner.run_until_cancelled(token.run_until_cancelled(crate::query_cpu::measure(counter, pull))).await,
+        None => owner.run_until_cancelled(token.run_until_cancelled(pull)).await,
+    };
+    pulled.flatten().ok_or_else(cancelled)?
+}
+
 /// Where a cursor stands in its result. The end of the rows and the loss of them are told apart, so a caller that asks a
 /// failed cursor again never takes the rows it has for all of them.
 enum Position {
     At(PositionedInput),
     Complete,
     Lost(Anomaly),
+}
+
+impl Position {
+    fn phase(&self) -> cursor_step::CursorPhase {
+        match self {
+            Self::At(_) => cursor_step::CursorPhase::At,
+            Self::Complete => cursor_step::CursorPhase::Complete,
+            Self::Lost(_) => cursor_step::CursorPhase::Lost,
+        }
+    }
+}
+
+fn settled_ok_position(consumed: Option<PositionedInput>, has_batch: bool) -> Position {
+    match cursor_step::cursor_pull_settle(consumed.is_some(), has_batch, true) {
+        cursor_step::CursorPhase::At => match consumed { Some(input) => Position::At(input), None => Position::Complete },
+        cursor_step::CursorPhase::Complete => Position::Complete,
+        cursor_step::CursorPhase::Lost => Position::Lost(cancelled()),
+    }
 }
 
 struct PositionedInput {
@@ -1000,48 +1210,60 @@ impl PositionedInput {
     }
 
     async fn pull(&mut self, schema: &Schema, context: &QueryContext, emit: &mut EmitColumns<'_>) -> Result<Option<FundedBatch>> {
-        let input = &mut self.input;
-        let rows = match input {
-            QueryInput::Projection { batch, trace } => {
-                let started = trace.as_ref().map(CursorTrace::pull);
-                if let Some(trace) = trace { trace.start(); }
-                let batch = batch.take();
-                if let (Some(trace), Some(started)) = (trace, started) { trace.completed(started, batch.as_ref().map(|batch| batch.num_rows())); }
-                return Ok(batch);
-            }
-            QueryInput::Columns(output) => {
-                return output.next(schema, &mut self.result_arrow, &context.memory, emit).await;
-            }
-            QueryInput::Rows { input, offset } => {
-                let limit = context.options.batch_rows;
-                match input {
-                    ReportRows::Owned { rows, .. } => {
-                        let rows = rows.as_slice();
-                        rows.get(..limit).unwrap_or(rows)
-                    }
-                    ReportRows::Plan { plan, .. } => {
-                        let rows = plan.rows();
-                        let end = offset.saturating_add(limit).min(rows.len());
-                        let page = rows.get(*offset..end).unwrap_or_default();
-                        *offset = end;
-                        page
-                    }
-                }
-            }
-        };
-        if rows.is_empty() { return Ok(None); }
-        let arrow = ResultArrowSchema::cached(&mut self.result_arrow, schema, &context.memory)?;
-        let columns: Vec<FundedColumn> = schema.fields().iter().enumerate().map(|(column, field)| {
-            let cells = rows.iter().map(|row| row.get(column)).collect::<Option<Vec<_>>>()
-                .ok_or_else(|| invalid(crate::errors::ROW_WIDTH, "A report row is narrower than its schema"))?;
-            copy_funded_column_refs(&field.data_type, &cells, &context.memory)
-        }).collect::<Result<_>>()?;
-        let count = rows.len();
-        if let QueryInput::Rows { input: ReportRows::Owned { rows, .. }, .. } = input {
-            rows.by_ref().take(count).for_each(drop);
+        match &mut self.input {
+            QueryInput::Projection { batch, trace } => Ok(pull_projection_batch(batch, trace)),
+            QueryInput::Columns(output) => output.next(schema, &mut self.result_arrow, &context.memory, emit).await,
+            QueryInput::Rows { input, offset } => pull_report_rows(input, offset, &mut self.result_arrow, schema, context),
         }
-        arrow.funded_batch(columns, count).map(Some)
     }
+}
+
+fn pull_projection_batch(batch: &mut Option<FundedBatch>, trace: &mut Option<CursorTrace>) -> Option<FundedBatch> {
+    let started = trace.as_ref().map(CursorTrace::pull);
+    if let Some(trace) = trace { trace.start(); }
+    let batch = batch.take();
+    if let (Some(trace), Some(started)) = (trace, started) { trace.completed(started, batch.as_ref().map(|batch| batch.num_rows())); }
+    batch
+}
+
+fn pull_report_rows(
+    input: &mut ReportRows, offset: &mut usize, result_arrow: &mut Option<ResultArrowSchema>,
+    schema: &Schema, context: &QueryContext,
+) -> Result<Option<FundedBatch>> {
+    let rows = take_report_page(input, offset, context.options.batch_rows);
+    if rows.is_empty() { return Ok(None); }
+    let arrow = ResultArrowSchema::cached(result_arrow, schema, &context.memory)?;
+    let columns = encode_report_columns(schema, rows, &context.memory)?;
+    let count = rows.len();
+    if let ReportRows::Owned { rows, .. } = input {
+        rows.by_ref().take(count).for_each(drop);
+    }
+    arrow.funded_batch(columns, count).map(Some)
+}
+
+fn take_report_page<'a>(input: &'a ReportRows, offset: &mut usize, limit: usize) -> &'a [Vec<Value>] {
+    match input {
+        ReportRows::Owned { rows, .. } => {
+            let slice = rows.as_slice();
+            let end = cursor_step::plan_rows_page_end(0, limit, slice.len());
+            slice.get(..end).map_or(slice, |page| page)
+        }
+        ReportRows::Plan { plan, .. } => {
+            let rows = plan.rows();
+            let end = cursor_step::plan_rows_page_end(*offset, limit, rows.len());
+            let page = rows.get(*offset..end).map_or(&[][..], |page| page);
+            *offset = end;
+            page
+        }
+    }
+}
+
+fn encode_report_columns(schema: &Schema, rows: &[Vec<Value>], memory: &Arc<MemoryBudget>) -> Result<Vec<FundedColumn>> {
+    schema.fields().iter().enumerate().map(|(column, field)| {
+        let cells = rows.iter().map(|row| row.get(column)).collect::<Option<Vec<_>>>()
+            .ok_or_else(|| invalid(crate::errors::ROW_WIDTH, "A report row is narrower than its schema"))?;
+        copy_funded_column_refs(&field.data_type, &cells, memory)
+    }).collect()
 }
 
 enum ReportRows {

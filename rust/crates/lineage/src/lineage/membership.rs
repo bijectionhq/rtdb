@@ -14,7 +14,8 @@ use vstd::prelude::*;
 /// What became of the birth of a database, decided once. An attempt whose request has no known outcome may still store
 /// the birth object, so a lookup of that object alone settles nothing. Both answers are written to this one register.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Fate {
     /// An attempt may still bear the database.
     Open,
@@ -25,7 +26,8 @@ pub enum Fate {
 }
 
 /// One read of a database's register. `P` is a recorded birth and `E` a link or unlink in progress.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Membership<P, E> {
     /// The parent the database was born of.
     pub born: Option<P>,
@@ -46,7 +48,8 @@ pub struct Membership<P, E> {
 }
 
 /// What an attempt to bear the database finds.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Bearing<P, E> {
     /// No attempt recorded a parent: this one stores its own.
     Record(Membership<P, E>),
@@ -58,7 +61,8 @@ pub enum Bearing<P, E> {
 }
 
 /// What a link or an unlink finds on the parent.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Beginning<P, E> {
     /// The parent stores the edit and counts the child from now on.
     Begin(Membership<P, E>),
@@ -71,7 +75,8 @@ pub enum Beginning<P, E> {
 
 /// How a link or an unlink ends.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: lineage_membership
 pub enum Finish {
     /// The child is alive and was born of this parent.
@@ -87,7 +92,8 @@ pub enum Finish {
 }
 
 /// What an unlink finds on the child, or the disposal of a child whose parent is spent.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Spending<P, E> {
     Spend(Membership<P, E>),
     /// Something is linked to the child. It keeps this answer for every helper of the unlink.
@@ -99,7 +105,8 @@ pub enum Spending<P, E> {
 }
 
 /// What the disposal of a database without a parent finds, or the refusal of a birth.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Founding<P, E> {
     Spend(Membership<P, E>),
     Spent,
@@ -109,7 +116,8 @@ pub enum Founding<P, E> {
 }
 
 /// Whether the register may keep nothing but the spent id.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Ending<P, E> {
     End(Membership<P, E>),
     Ended,

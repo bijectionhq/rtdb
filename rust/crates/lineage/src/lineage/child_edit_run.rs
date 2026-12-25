@@ -52,7 +52,8 @@ pub enum Told<H, F> {
 
 /// How a pending edit left the parent's manifest.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Finished {
     Applied,
     /// The child no longer allowed it, so the manifest counts what it counted before.

@@ -2917,7 +2917,7 @@ class HistoryShellTests(ShellCase):
              "selected, columns, Some(cold), None, None, None, |batch",
              "selected, columns, Some(cold), Some(0), None, None, |batch"),
             ("a history skips a file only by the ids it may hold",
-             "after: written_after };", "after: Some(self.cut.basis.position()) };"),
+             "after: written_after.map(Version) };", "after: Some(self.cut.basis.position()) };"),
             ("a history skips a file only by the ids it may hold",
              "in kept(files, &wanted) {\n", "in kept(files, &wanted) {\n            if !trie.may_hold_at(self.cut.system_time) { continue; }\n"),
             ("a history skips a file only by the ids it may hold",

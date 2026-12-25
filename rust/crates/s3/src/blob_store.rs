@@ -56,7 +56,14 @@ use serde::{Deserialize, Serialize, de::{DeserializeOwned, IgnoredAny}};
 use tokio::{fs::File, io::AsyncReadExt};
 use url::Url;
 
-use crate::{S3Config, acts, credential_port::S3CredentialPort};
+use crate::{
+    S3Config, acts,
+    blob_store_step::{
+        self, ChildPaginationStep, EndedUploadVerdict, EraseDeleteAction, ReadRangeAction,
+        SdkErrorAction, VersionPageTail,
+    },
+    credential_port::S3CredentialPort,
+};
 
 const MULTIPART_PART_BYTES: usize = 8 * 1024 * 1024;
 /// S3 assembles the parts before it answers a completion, so this one request waits longer than any other without a body.
@@ -162,10 +169,29 @@ impl S3BlobStore {
             Some(prefix) => prefix.join(key)?,
             None => key.clone(),
         };
-        if physical.as_str().len() > 1024 {
+        if !blob_store_step::physical_key_len_valid(physical.as_str().len()) {
             return Err(Error::InvalidKey(physical.to_string()));
         }
         Ok(physical)
+    }
+
+    async fn read_empty_range(
+        &self,
+        key: &ObjectKey,
+        start: u64,
+        end: u64,
+        ctx: &ReadContext,
+    ) -> Result<(Bytes, Option<PhysicalObjectVersion>)> {
+        let meta = self.head(key, ctx).await?;
+        if !blob_store_step::empty_range_fits_size(end, meta.size) {
+            return Err(Error::InvalidRange {
+                key: key.to_string(),
+                start,
+                end,
+                length: meta.size,
+            });
+        }
+        Ok((Bytes::new(), meta.version))
     }
 
     async fn read_observed(
@@ -174,34 +200,36 @@ impl S3BlobStore {
         range: Option<Range<u64>>,
         ctx: &ReadContext,
     ) -> Result<(Bytes, Option<PhysicalObjectVersion>)> {
-        if let Some(r) = &range {
-            if r.start > r.end {
-                return Err(Error::InvalidRange {
-                    key: key.to_string(),
-                    start: r.start,
-                    end: r.end,
-                    length: 0,
-                });
+        let (has_range, start, end) = match &range {
+            Some(r) => (true, r.start, r.end),
+            None => (false, 0, 0),
+        };
+        match blob_store_step::read_range_action(has_range, start, end) {
+            ReadRangeAction::Invalid => {
+                return Err(Error::InvalidRange { key: key.to_string(), start, end, length: 0 });
             }
-            if r.is_empty() {
-                let meta = self.head(key, ctx).await?;
-                if r.end > meta.size {
-                    return Err(Error::InvalidRange {
-                        key: key.to_string(),
-                        start: r.start,
-                        end: r.end,
-                        length: meta.size,
-                    });
-                }
-                return Ok((Bytes::new(), meta.version));
-            }
+            ReadRangeAction::Empty => return self.read_empty_range(key, start, end, ctx).await,
+            ReadRangeAction::Full | ReadRangeAction::Bounded => {}
         }
         let physical = self.physical_key(key)?;
+        self.read_ranged_body(key, physical, range, ctx).await
+    }
+
+    async fn read_ranged_body(
+        &self,
+        key: &ObjectKey,
+        physical: ObjectKey,
+        range: Option<Range<u64>>,
+        ctx: &ReadContext,
+    ) -> Result<(Bytes, Option<PhysicalObjectVersion>)> {
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let key_owned = key.clone();
         let s3_ns = self.s3_namespace.clone();
-        let bytes_hint = range.as_ref().map_or(0, |r| r.end - r.start);
+        let bytes_hint = match &range {
+            Some(r) => r.end - r.start,
+            None => 0,
+        };
         self.io
             .run_async_sized(ctx, bytes_hint, async move {
                 let mut req = acts::get_object(&client).bucket(&bucket).key(physical.as_str());
@@ -210,29 +238,13 @@ impl S3BlobStore {
                 }
                 let out = req.customize().interceptor(ObjectReadResponse(range.clone())).send().await
                     .map_err(|error| map_sdk_error(&key_owned, error))?;
-                let version = out
-                    .version_id()
-                    .filter(|v| crate::valid_object_version(v.as_bytes()))
-                    .map(|v| PhysicalObjectVersion {
-                        namespace: s3_ns,
-                        key: physical.to_string(),
-                        version: v.to_owned(),
-                    });
+                let version = extract_object_version(out.version_id(), s3_ns, &physical);
                 let collected = out.body.collect().await.map_err(|error| Error::Remote {
                     key: key_owned.to_string(),
                     message: error.to_string(),
                 })?;
                 let bytes = collected.into_bytes();
-                if let Some(r) = &range {
-                    if bytes.len() as u64 != r.end - r.start {
-                        return Err(Error::InvalidRange {
-                            key: key_owned.to_string(),
-                            start: r.start,
-                            end: r.end,
-                            length: r.start.saturating_add(bytes.len() as u64),
-                        });
-                    }
-                }
+                check_ranged_read_len(&key_owned, range.as_ref(), bytes.len() as u64)?;
                 Ok((bytes, version))
             })
             .await
@@ -303,16 +315,45 @@ pub(crate) async fn open_retirement(
     RetirementHandle::new(store, storage_root)
 }
 
+fn extract_object_version(
+    version_id: Option<&str>,
+    namespace: ObjectNamespace,
+    physical: &ObjectKey,
+) -> Option<PhysicalObjectVersion> {
+    version_id
+        .filter(|v| crate::valid_object_version(v.as_bytes()))
+        .map(|v| PhysicalObjectVersion {
+            namespace,
+            key: physical.to_string(),
+            version: v.to_owned(),
+        })
+}
+
+fn check_ranged_read_len(key: &ObjectKey, range: Option<&Range<u64>>, got: u64) -> Result<()> {
+    if let Some(r) = range {
+        if !blob_store_step::range_read_len_matches(r.start, r.end, got) {
+            return Err(Error::InvalidRange {
+                key: key.to_string(),
+                start: r.start,
+                end: r.end,
+                length: r.start.saturating_add(got),
+            });
+        }
+    }
+    Ok(())
+}
+
 fn validate_endpoint(raw: Option<&str>) -> Result<Option<Url>> {
     let Some(raw) = raw else { return Ok(None) };
     let url = Url::parse(raw).map_err(|_| Error::probe_refused("s3", format!("invalid endpoint URL: {raw}")))?;
-    if url.scheme() != "https"
-        || url.host_str().is_none()
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.query().is_some()
-        || url.fragment().is_some()
-    {
+    if !blob_store_step::endpoint_url_admitted(
+        url.scheme() == "https",
+        url.host_str().is_some(),
+        url.username().is_empty(),
+        url.password().is_some(),
+        url.query().is_some(),
+        url.fragment().is_some(),
+    ) {
         return Err(Error::probe_refused(
             "s3",
             "S3 endpoint must be an HTTPS URL without credentials, query, or fragment",
@@ -350,6 +391,120 @@ fn single_send() -> aws_sdk_s3::config::Builder {
     aws_sdk_s3::config::Builder::new().retry_config(aws_sdk_s3::config::retry::RetryConfig::disabled())
 }
 
+async fn probe_versioning(client: &Client, bucket: &str) -> Result<(bool, String)> {
+    // Probe 1: GetBucketVersioning — the bucket exists in the configured region, and the Versioning dimension.
+    // HeadBucket is not asked. It needs `s3:ListBucket`, which a role may hold under an `s3:prefix` condition
+    // alone, and HeadBucket names no prefix.
+    let versioning_out = acts::get_bucket_versioning(client)
+        .bucket(bucket)
+        .customize().interceptor(CompleteS3Read)
+        .send()
+        .await
+        .map_err(|error| {
+            Error::probe_refused(
+                "s3",
+                format!("GetBucketVersioning failed for {bucket}: {}", describe_sdk_error(&error)),
+            )
+        })?;
+    let is_versioned = may_hold_versions(&versioning_out);
+    let versioning_observed = match versioning_out.status() {
+        Some(status) => format!("s3:versioning:{}", status.as_str()),
+        None => "s3:versioning:never-enabled".to_owned(),
+    };
+    Ok((is_versioned, versioning_observed))
+}
+
+async fn probe_object_lock(client: &Client, bucket: &str) -> Result<(bool, String)> {
+    // Probe 2: GetObjectLockConfiguration — establish Holds dimension.
+    match acts::get_object_lock_configuration(client)
+        .bucket(bucket)
+        .customize().interceptor(CompleteS3Read)
+        .send()
+        .await
+    {
+        Ok(out) => {
+            let enabled = out
+                .object_lock_configuration()
+                .and_then(|c| c.object_lock_enabled())
+                == Some(&ObjectLockEnabled::Enabled);
+            let observed = if enabled { "s3:object-lock:enabled" } else { "s3:object-lock:disabled" };
+            Ok((enabled, observed.into()))
+        }
+        Err(error) if missing_response(&error, &["ObjectLockConfigurationNotFoundError"]) => {
+            Ok((false, "s3:object-lock:not-configured".into()))
+        }
+        Err(error) => Err(Error::probe_refused(
+            "s3",
+            format!("GetObjectLockConfiguration failed for {bucket}: {}", describe_sdk_error(&error)),
+        )),
+    }
+}
+
+async fn probe_lifecycle(client: &Client, bucket: &str) -> Result<StageExpiry> {
+    // Probe 3: GetBucketLifecycleConfiguration — require AbortIncompleteMultipartUpload expiry (Pass L §3.1).
+    let lifecycle = acts::get_bucket_lifecycle_configuration(client)
+        .bucket(bucket)
+        .customize().interceptor(CompleteS3Read)
+        .send()
+        .await
+        .map_err(|error| {
+            Error::probe_refused(
+                "s3",
+                format!(
+                    "GetBucketLifecycleConfiguration failed (AbortIncompleteMultipartUpload rule required): {}",
+                    describe_sdk_error(&error)
+                ),
+            )
+        })?;
+    let max_abort_days = lifecycle
+        .rules()
+        .iter()
+        .filter(|rule| rule.status() == &ExpirationStatus::Enabled)
+        .filter_map(|rule| rule.abort_incomplete_multipart_upload())
+        .filter_map(|abort| abort.days_after_initiation())
+        .filter(|days| *days > 0)
+        .max()
+        .ok_or_else(|| {
+            Error::probe_refused(
+                "s3",
+                format!(
+                    "bucket {bucket} has no enabled AbortIncompleteMultipartUpload lifecycle rule"
+                ),
+            )
+        })?;
+    Ok(StageExpiry {
+        observed: format!("s3:abort-incomplete-multipart:{max_abort_days}d"),
+        max_age: Duration::from_secs(max_abort_days as u64 * 86_400),
+    })
+}
+
+fn build_provider_profile(
+    store: &Arc<S3BlobStore>,
+    namespace: NamespaceId,
+    is_versioned: bool,
+    versioning_observed: String,
+    has_retention: bool,
+    holds_observed: String,
+    stage_expiry: StageExpiry,
+) -> ProviderProfile {
+    ProviderProfile {
+        namespace,
+        versioning: if is_versioned {
+            Versioning::Versioned(Arc::clone(store) as Arc<dyn VersionInventory>)
+        } else {
+            Versioning::Unversioned { observed: versioning_observed }
+        },
+        holds: if has_retention {
+            Holds::Retention(Arc::clone(store) as Arc<dyn RetentionHolds>)
+        } else {
+            Holds::None { observed: holds_observed }
+        },
+        locality: Locality::Remote { observed: "s3".into() },
+        durability: Durability::ProviderDurable { observed: "s3".into() },
+        stage_expiry,
+    }
+}
+
 async fn open_probed(
     config: &S3Config,
     http: AwsHttpClient,
@@ -365,99 +520,19 @@ async fn open_probed(
         .region
         .as_deref()
         .filter(|r| !r.is_empty())
-        .ok_or_else(|| Error::probe_refused("s3", "S3 region must be explicitly configured (no us-east-1 default)"))?;
+        .ok_or_else(|| Error::probe_refused("s3", "S3 region must be explicitly configured (no us-east-1 default)"))?
+        .to_owned();
     let config_owned = config.clone();
-    let region = region.to_owned();
     let region_probe = region.clone();
     let endpoint_for_probe = endpoint.clone();
     let io_probe = Arc::clone(&io);
     let (client, is_versioned, versioning_observed, has_retention, holds_observed, stage_expiry) =
         io_probe
             .run_async(&ReadContext::foreground(), async move {
-                let config = &config_owned;
-                let client = build_sdk_client(config, http, &region_probe, endpoint_for_probe.as_ref(), credentials);
-
-                // Probe 1: GetBucketVersioning — the bucket exists in the configured region, and the Versioning dimension.
-                // HeadBucket is not asked. It needs `s3:ListBucket`, which a role may hold under an `s3:prefix` condition
-                // alone, and HeadBucket names no prefix.
-                let versioning_out = acts::get_bucket_versioning(&client)
-                    .bucket(&config.bucket)
-                    .customize().interceptor(CompleteS3Read)
-                    .send()
-                    .await
-                    .map_err(|error| {
-                        Error::probe_refused(
-                            "s3",
-                            format!("GetBucketVersioning failed for {}: {}", config.bucket, describe_sdk_error(&error)),
-                        )
-                    })?;
-                let is_versioned = may_hold_versions(&versioning_out);
-                let versioning_observed = match versioning_out.status() {
-                    Some(status) => format!("s3:versioning:{}", status.as_str()),
-                    None => "s3:versioning:never-enabled".to_owned(),
-                };
-
-                // Probe 2: GetObjectLockConfiguration — establish Holds dimension.
-                let (has_retention, holds_observed) = match acts::get_object_lock_configuration(&client)
-                    .bucket(&config.bucket)
-                    .customize().interceptor(CompleteS3Read)
-                    .send()
-                    .await
-                {
-                    Ok(out) => {
-                        let enabled = out
-                            .object_lock_configuration()
-                            .and_then(|c| c.object_lock_enabled())
-                            == Some(&ObjectLockEnabled::Enabled);
-                        (enabled, if enabled { "s3:object-lock:enabled".into() } else { "s3:object-lock:disabled".into() })
-                    }
-                    Err(error) if missing_response(&error, &["ObjectLockConfigurationNotFoundError"]) => {
-                        (false, "s3:object-lock:not-configured".into())
-                    }
-                    Err(error) => {
-                        return Err(Error::probe_refused(
-                            "s3",
-                            format!("GetObjectLockConfiguration failed for {}: {}", config.bucket, describe_sdk_error(&error)),
-                        ));
-                    }
-                };
-
-                // Probe 3: GetBucketLifecycleConfiguration — require AbortIncompleteMultipartUpload expiry (Pass L §3.1).
-                let lifecycle = acts::get_bucket_lifecycle_configuration(&client)
-                    .bucket(&config.bucket)
-                    .customize().interceptor(CompleteS3Read)
-                    .send()
-                    .await
-                    .map_err(|error| {
-                        Error::probe_refused(
-                            "s3",
-                            format!(
-                                "GetBucketLifecycleConfiguration failed (AbortIncompleteMultipartUpload rule required): {}",
-                                describe_sdk_error(&error)
-                            ),
-                        )
-                    })?;
-                let max_abort_days = lifecycle
-                    .rules()
-                    .iter()
-                    .filter(|rule| rule.status() == &ExpirationStatus::Enabled)
-                    .filter_map(|rule| rule.abort_incomplete_multipart_upload())
-                    .filter_map(|abort| abort.days_after_initiation())
-                    .filter(|days| *days > 0)
-                    .max()
-                    .ok_or_else(|| {
-                        Error::probe_refused(
-                            "s3",
-                            format!(
-                                "bucket {} has no enabled AbortIncompleteMultipartUpload lifecycle rule",
-                                config.bucket
-                            ),
-                        )
-                    })?;
-                let stage_expiry = StageExpiry {
-                    observed: format!("s3:abort-incomplete-multipart:{max_abort_days}d"),
-                    max_age: Duration::from_secs(max_abort_days as u64 * 86_400),
-                };
+                let client = build_sdk_client(&config_owned, http, &region_probe, endpoint_for_probe.as_ref(), credentials);
+                let (is_versioned, versioning_observed) = probe_versioning(&client, &config_owned.bucket).await?;
+                let (has_retention, holds_observed) = probe_object_lock(&client, &config_owned.bucket).await?;
+                let stage_expiry = probe_lifecycle(&client, &config_owned.bucket).await?;
                 Ok((client, is_versioned, versioning_observed, has_retention, holds_observed, stage_expiry))
             })
             .await?;
@@ -473,7 +548,6 @@ async fn open_probed(
         endpoint: endpoint_str,
         region: Some(region),
     };
-
     let store = Arc::new(S3BlobStore {
         client,
         bucket: config.bucket.clone(),
@@ -482,23 +556,9 @@ async fn open_probed(
         s3_namespace,
         io,
     });
-
-    let profile = ProviderProfile {
-        namespace,
-        versioning: if is_versioned {
-            Versioning::Versioned(Arc::clone(&store) as Arc<dyn VersionInventory>)
-        } else {
-            Versioning::Unversioned { observed: versioning_observed }
-        },
-        holds: if has_retention {
-            Holds::Retention(Arc::clone(&store) as Arc<dyn RetentionHolds>)
-        } else {
-            Holds::None { observed: holds_observed }
-        },
-        locality: Locality::Remote { observed: "s3".into() },
-        durability: Durability::ProviderDurable { observed: "s3".into() },
-        stage_expiry,
-    };
+    let profile = build_provider_profile(
+        &store, namespace, is_versioned, versioning_observed, has_retention, holds_observed, stage_expiry,
+    );
     Ok((store, profile))
 }
 
@@ -539,59 +599,60 @@ fn describe_sdk_error<E: ProvideErrorMetadata + std::fmt::Debug>(error: &SdkErro
     format!("status={status:?} code={code:?} message={msg:?}")
 }
 
-fn map_sdk_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, error: SdkError<E>) -> Error {
-    let status = sdk_status(&error);
-    let code = error.as_service_error().and_then(ProvideErrorMetadata::code);
+fn map_anomaly_cause(key: &ObjectKey, anomaly: &rtdb_value::error::Anomaly) -> Error {
+    match anomaly.category() {
+        rtdb_value::error::AnomalyCategory::Unavailable
+        | rtdb_value::error::AnomalyCategory::Busy
+        | rtdb_value::error::AnomalyCategory::Interrupted => Error::Remote {
+            key: key.to_string(),
+            message: anomaly.to_string(),
+        },
+        _ => Error::PermissionDenied {
+            key: key.to_string(),
+            message: anomaly.to_string(),
+        },
+    }
+}
+
+fn map_error_cause<E: ProvideErrorMetadata + StdError + 'static>(
+    key: &ObjectKey,
+    error: &SdkError<E>,
+) -> Option<Error> {
     let mut source = error.source();
     let mut saw_credentials = None;
     while let Some(cause) = source {
         if let Some(anomaly) = cause.downcast_ref::<rtdb_value::error::Anomaly>() {
-            return match anomaly.category() {
-                rtdb_value::error::AnomalyCategory::Unavailable
-                | rtdb_value::error::AnomalyCategory::Busy
-                | rtdb_value::error::AnomalyCategory::Interrupted => Error::Remote {
-                    key: key.to_string(),
-                    message: anomaly.to_string(),
-                },
-                _ => Error::PermissionDenied {
-                    key: key.to_string(),
-                    message: anomaly.to_string(),
-                },
-            };
+            return Some(map_anomaly_cause(key, anomaly));
         }
         if let Some(credentials) = cause.downcast_ref::<CredentialsError>() {
             if matches!(credentials, CredentialsError::ProviderTimedOut(_)) {
-                return Error::Remote {
-                    key: key.to_string(),
-                    message: describe_sdk_error(&error),
-                };
+                return Some(Error::Remote { key: key.to_string(), message: describe_sdk_error(error) });
             }
             saw_credentials = Some(credentials.to_string());
         }
         source = cause.source();
     }
-    if let Some(message) = saw_credentials {
-        return Error::PermissionDenied { key: key.to_string(), message };
+    saw_credentials.map(|message| Error::PermissionDenied { key: key.to_string(), message })
+}
+
+fn map_sdk_error<E: ProvideErrorMetadata + StdError + 'static>(key: &ObjectKey, error: SdkError<E>) -> Error {
+    if let Some(mapped) = map_error_cause(key, &error) {
+        return mapped;
     }
-    if sdk_denied(&error) {
-        return Error::PermissionDenied { key: key.to_string(), message: describe_sdk_error(&error) };
-    }
-    match (status, code) {
+    let status = sdk_status(&error);
+    let code = error.as_service_error().and_then(ProvideErrorMetadata::code);
+    let is_throttled = matches!(
+        (status, code),
         (Some(429 | 503), _)
-        | (_, Some("ConditionalRequestConflict" | "SlowDown" | "ServiceUnavailable" | "Throttling" | "ThrottlingException")) => {
-            Error::IoLaneFull
-        }
-        _ if missing_object(&error) => Error::MissingObject(key.to_string()),
-        (Some(416), _) | (_, Some("InvalidRange")) => Error::InvalidRange {
-            key: key.to_string(),
-            start: 0,
-            end: 0,
-            length: 0,
-        },
-        _ => Error::Remote {
-            key: key.to_string(),
-            message: describe_sdk_error(&error),
-        },
+            | (_, Some("ConditionalRequestConflict" | "SlowDown" | "ServiceUnavailable" | "Throttling" | "ThrottlingException"))
+    );
+    let is_invalid_range = matches!((status, code), (Some(416), _) | (_, Some("InvalidRange")));
+    match blob_store_step::sdk_error_action(sdk_denied(&error), is_throttled, missing_object(&error), is_invalid_range) {
+        SdkErrorAction::PermissionDenied => Error::PermissionDenied { key: key.to_string(), message: describe_sdk_error(&error) },
+        SdkErrorAction::IoLaneFull => Error::IoLaneFull,
+        SdkErrorAction::MissingObject => Error::MissingObject(key.to_string()),
+        SdkErrorAction::InvalidRange => Error::InvalidRange { key: key.to_string(), start: 0, end: 0, length: 0 },
+        SdkErrorAction::Remote => Error::Remote { key: key.to_string(), message: describe_sdk_error(&error) },
     }
 }
 
@@ -634,8 +695,13 @@ impl VersionMarkers {
         let mut fields = cursor.as_str().split('\0');
         match (fields.next(), fields.next(), fields.next(), fields.next()) {
             (Some(marker), Some(version), Some(position), None)
-                if !position.is_empty() && prefix.is_none_or(|prefix| position.starts_with(prefix))
-                    && marker.starts_with(position) && (marker == position || !version.is_empty()) =>
+                if blob_store_step::version_marker_fields_valid(
+                    !position.is_empty(),
+                    prefix.is_none_or(|prefix| position.starts_with(prefix)),
+                    marker.starts_with(position),
+                    marker == position,
+                    !version.is_empty(),
+                ) =>
             {
                 Ok(Self {
                     key: marker.to_owned(),
@@ -648,45 +714,90 @@ impl VersionMarkers {
     }
 
     fn precedes(&self, name: &str, version: Option<&str>) -> bool {
-        name > self.position.as_str()
-            || (name == self.position && self.version.is_some() && version.is_some() && version != self.version.as_deref())
+        blob_store_step::version_marker_precedes(
+            name > self.position.as_str(),
+            name == self.position,
+            self.version.is_some(),
+            version.is_some(),
+            version != self.version.as_deref(),
+        )
     }
 
-    fn after(page: &ListObjectVersionsOutput, previous: Option<&Self>, key: &ObjectKey) -> Result<Option<Self>> {
-        let invalid = || Error::Remote {
+    fn invalid_listing(key: &ObjectKey) -> Error {
+        Error::Remote {
             key: key.to_string(),
             message: "S3 version listing lacks an explicit end or an advancing marker".into(),
-        };
+        }
+    }
+
+    fn scan_listed_max<'a>(
+        page: &'a ListObjectVersionsOutput,
+        previous: Option<&Self>,
+        key: &ObjectKey,
+    ) -> Result<Option<&'a str>> {
         let mut last = None;
         for entry in NativeVersion::listed(page) {
-            let name = entry.key.filter(|name| !name.is_empty()).ok_or_else(invalid)?;
+            let name = entry.key.filter(|name| !name.is_empty()).ok_or_else(|| Self::invalid_listing(key))?;
             if previous.is_some_and(|prior| !prior.precedes(name, entry.version)) {
-                return Err(invalid());
+                return Err(Self::invalid_listing(key));
             }
             last = last.max(Some(name));
         }
+        Ok(last)
+    }
+
+    fn matches_last_boundary(page: &ListObjectVersionsOutput, name: &str, id: &str) -> bool {
+        let data = page.versions().last().is_some_and(|e| e.key() == Some(name) && e.version_id() == Some(id));
+        let deleted = page.delete_markers().last().is_some_and(|e| e.key() == Some(name) && e.version_id() == Some(id));
+        data || deleted
+    }
+
+    fn boundary_matches(
+        page: &ListObjectVersionsOutput,
+        last: Option<&str>,
+        marker: &str,
+        position: &str,
+        version: Option<&str>,
+    ) -> bool {
+        let (starts_last, matches_last) = match (last, version) {
+            (Some(name), Some(id)) => (marker.starts_with(name), Self::matches_last_boundary(page, name, id)),
+            _ => (false, false),
+        };
+        blob_store_step::version_boundary_valid(last.is_some(), version.is_some(), starts_last, matches_last, marker == position)
+    }
+
+    fn advances_from(&self, position: &str, marker: &str, version: Option<&str>) -> bool {
+        self.precedes(position, version) && !(self.key == marker && self.version.as_deref() == version)
+    }
+
+    fn require_advances(
+        previous: Option<&Self>,
+        position: &str,
+        marker: &str,
+        version: Option<&str>,
+        key: &ObjectKey,
+    ) -> Result<()> {
+        if let Some(prior) = previous {
+            if !prior.advances_from(position, marker, version) {
+                return Err(Self::invalid_listing(key));
+            }
+        }
+        Ok(())
+    }
+
+    fn after(page: &ListObjectVersionsOutput, previous: Option<&Self>, key: &ObjectKey) -> Result<Option<Self>> {
+        let last = Self::scan_listed_max(page, previous, key)?;
         let next = page.next_key_marker().filter(|marker| !marker.is_empty());
         let version = page.next_version_id_marker().filter(|marker| !marker.is_empty());
-        let marker = match (page.is_truncated(), next, version) {
-            (Some(false), None, None) => return Ok(None),
-            (Some(true), Some(marker), _) => marker,
-            _ => return Err(invalid()),
+        let marker = match blob_store_step::version_page_continuation_action(page.is_truncated(), next.is_some(), version.is_some()) {
+            VersionPageTail::End => return Ok(None),
+            VersionPageTail::More => next.ok_or_else(|| Self::invalid_listing(key))?,
+            VersionPageTail::Invalid => return Err(Self::invalid_listing(key)),
         };
-        let position = last.unwrap_or(marker);
-        if previous.is_some_and(|prior| !prior.precedes(position, version)
-            || (prior.key == marker && prior.version.as_deref() == version)) {
-            return Err(invalid());
-        }
-        // The SDK separates versions from delete markers. The boundary must
-        // end one of those sequences at the greatest physical key on the page.
-        if let (Some(name), Some(id)) = (last, version) {
-            let data = page.versions().last().is_some_and(|entry| entry.key() == Some(name) && entry.version_id() == Some(id));
-            let deleted = page.delete_markers().last().is_some_and(|entry| entry.key() == Some(name) && entry.version_id() == Some(id));
-            if !marker.starts_with(name) || !(data || deleted) {
-                return Err(invalid());
-            }
-        } else if marker != position {
-            return Err(invalid());
+        let position = match last { Some(name) => name, None => marker };
+        Self::require_advances(previous, position, marker, version, key)?;
+        if !Self::boundary_matches(page, last, marker, position, version) {
+            return Err(Self::invalid_listing(key));
         }
         Ok(Some(Self { key: marker.to_owned(), version: version.map(str::to_owned), position: position.to_owned() }))
     }
@@ -742,6 +853,21 @@ async fn list_version_page(
     Ok(page)
 }
 
+fn version_markers_echo_match(page: &ListObjectVersionsOutput, markers: Option<&VersionMarkers>) -> (bool, bool) {
+    let expected_key = match markers { Some(m) => m.key.as_str(), None => "" };
+    let expected_ver = match markers.and_then(|m| m.version.as_deref()) { Some(v) => v, None => "" };
+    (
+        page.key_marker().is_none_or(|key| key == expected_key),
+        page.version_id_marker().is_none_or(|id| id == expected_ver),
+    )
+}
+
+fn version_prefix_entries_match(page: &ListObjectVersionsOutput, prefix: Option<&str>) -> bool {
+    let Some(prefix) = prefix else { return true };
+    page.next_key_marker().is_none_or(|next| next.is_empty() || next.starts_with(prefix))
+        && NativeVersion::listed(page).all(|entry| entry.key.is_some_and(|key| key.starts_with(prefix)))
+}
+
 fn version_request_matches(
     page: &ListObjectVersionsOutput,
     bucket: &str,
@@ -749,20 +875,22 @@ fn version_request_matches(
     markers: Option<&VersionMarkers>,
     max_keys: i32,
 ) -> bool {
-    let bound = page.max_keys().unwrap_or(max_keys).min(max_keys);
     let returned = page.versions().len() + page.delete_markers().len();
-    usize::try_from(bound).is_ok_and(|limit| limit > 0 && returned <= limit)
-        && page.name().is_none_or(|name| name == bucket)
-        && page.prefix().is_none_or(|value| value == prefix.unwrap_or_default())
-        && page.key_marker().is_none_or(|key| key == markers.map_or("", |m| m.key.as_str()))
-        && page.version_id_marker().is_none_or(|id| id == markers.and_then(|m| m.version.as_deref()).unwrap_or_default())
-        && page.encoding_type().is_none()
-        && page.delimiter().is_none_or(str::is_empty)
-        && page.common_prefixes().is_empty()
-        && prefix.is_none_or(|prefix| {
-            page.next_key_marker().is_none_or(|next| next.is_empty() || next.starts_with(prefix))
-                && NativeVersion::listed(page).all(|entry| entry.key.is_some_and(|key| key.starts_with(prefix)))
-        })
+    if !blob_store_step::version_page_bound_valid(page.max_keys(), max_keys, returned) {
+        return false;
+    }
+    let expected_prefix = match prefix { Some(p) => p, None => "" };
+    let (key_marker_ok, version_marker_ok) = version_markers_echo_match(page, markers);
+    blob_store_step::version_request_scope_matches(
+        page.name().is_none_or(|name| name == bucket),
+        page.prefix().is_none_or(|value| value == expected_prefix),
+        key_marker_ok,
+        version_marker_ok,
+        page.encoding_type().is_none(),
+        page.delimiter().is_none_or(str::is_empty),
+        page.common_prefixes().is_empty(),
+        version_prefix_entries_match(page, prefix),
+    )
 }
 
 struct NativeVersion<'a> {
@@ -899,43 +1027,23 @@ impl BlobStore for S3BlobStore {
         ctx: &ReadContext,
     ) -> Result<ListPage> {
         let physical_prefix = ObjectKey::provider_directory_prefix(self.prefix.as_ref(), prefix)?;
-        let limit = limit.clamp(1, 1000);
+        let limit = blob_store_step::clamp_s3_list_limit(limit);
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let base_prefix = self.prefix.clone();
         let err_key = prefix.cloned().map_or_else(|| ObjectKey::new("list"), Ok)?;
-        let invalid = |error: ListError| Error::Remote {
-            key: err_key.to_string(),
-            message: error.to_string(),
-        };
         let token = continuation
             .map(|after| Continuation::new(after.as_str()))
             .transpose()
-            .map_err(invalid)?;
+            .map_err(|error| Error::Remote { key: err_key.to_string(), message: error.to_string() })?;
         self.io
             .run_async(ctx, async move {
                 let page = list_page(&client, &bucket, physical_prefix.as_deref().unwrap_or(""), token, limit)
                     .await
-                    .map_err(|error| match error {
-                        ListError::Denied => Error::PermissionDenied { key: err_key.to_string(), message: error.to_string() },
-                        ListError::Request(error) => map_sdk_error(&err_key, *error),
-                        error => Error::Remote { key: err_key.to_string(), message: error.to_string() },
-                    })?;
-                let mut entries = Vec::new();
-                for obj in page.keys_with_metadata {
-                    let Some(logical) = ObjectKey::from_provider_listing(
-                        Some(&obj.key), base_prefix.as_ref(), physical_prefix.as_deref(), &err_key,
-                    )? else { continue };
-                    let tag = require_strong_etag(&logical, obj.e_tag.as_deref())?;
-                    let size = s3_size(obj.size, &logical)?;
-                    entries.push(BlobMeta {
-                        key: logical,
-                        size,
-                        tag,
-                        sha256: None,
-                        version: None,
-                    });
-                }
+                    .map_err(|error| map_list_error(&err_key, error))?;
+                let entries = collect_list_entries(
+                    page.keys_with_metadata, base_prefix.as_ref(), physical_prefix.as_deref(), &err_key,
+                )?;
                 let next = page.next.map(|next| ListContinuation::new(next.into_string()));
                 Ok(ListPage { entries, next })
             })
@@ -1195,6 +1303,25 @@ impl S3BlobStore {
             .await
     }
 
+    async fn read_tag_stable_body(
+        &self,
+        key: &ObjectKey,
+        meta: &BlobMeta,
+        expected_size: u64,
+        ctx: &ReadContext,
+    ) -> Result<(bool, bool, Option<[u8; 32]>)> {
+        if let Some(digest) = meta.sha256 {
+            return Ok((true, true, Some(digest)));
+        }
+        match self.get_tagged(key, ctx).await? {
+            Some((bytes, tag)) if tag == meta.tag => {
+                let len_ok = bytes.len() as u64 == expected_size;
+                Ok((true, len_ok, len_ok.then(|| sha256(&bytes))))
+            }
+            _ => Ok((false, false, None)),
+        }
+    }
+
     async fn verify_owned_upload(
         &self,
         key: &ObjectKey,
@@ -1208,17 +1335,55 @@ impl S3BlobStore {
             Err(Error::MissingObject(_)) => return Ok(None),
             Err(error) => return Err(error),
         };
-        if meta.size != expected_size || observed_op != Some(operation_id) {
+        if !blob_store_step::owned_upload_head_matches(meta.size, expected_size, observed_op == Some(operation_id)) {
             return Ok(None);
         }
-        let observed = match meta.sha256 {
-            Some(digest) => digest,
-            None => match self.get_tagged(key, &ctx).await? {
-                Some((bytes, tag)) if tag == meta.tag && bytes.len() as u64 == expected_size => sha256(&bytes),
-                _ => return Ok(None),
-            },
+        let (_, _, observed) = self.read_tag_stable_body(key, &meta, expected_size, &ctx).await?;
+        Ok((observed == Some(expected_digest)).then_some(meta))
+    }
+
+    async fn observe_ended_present(
+        &self,
+        key: &ObjectKey,
+        meta: BlobMeta,
+        observed_op: Option<UploadOperationId>,
+        operation_id: UploadOperationId,
+        expected_digest: [u8; 32],
+        expected_size: u64,
+        message: &str,
+        ctx: &ReadContext,
+    ) -> Result<(EndedUploadObservation, String)> {
+        let size_matches = meta.size == expected_size;
+        let (body_present, body_len_matches, digest) = if size_matches {
+            self.read_tag_stable_body(key, &meta, expected_size, ctx).await?
+        } else {
+            (false, false, None)
         };
-        Ok((observed == expected_digest).then_some(meta))
+        let verdict = blob_store_step::ended_upload_verdict(
+            size_matches,
+            body_present,
+            body_len_matches,
+            digest == Some(expected_digest),
+            observed_op == Some(operation_id),
+        );
+        Ok(match verdict {
+            EndedUploadVerdict::AbsentChanged => (
+                EndedUploadObservation::Absent,
+                format!("S3 multipart upload ended ({message}) and key changed during read-back"),
+            ),
+            EndedUploadVerdict::Mismatch | EndedUploadVerdict::ContentMismatch => (
+                EndedUploadObservation::Present { tag: meta.tag, content_matches: false, operation_matches: false },
+                String::new(),
+            ),
+            EndedUploadVerdict::ContentAndOpMatch => (
+                EndedUploadObservation::Present { tag: meta.tag, content_matches: true, operation_matches: true },
+                String::new(),
+            ),
+            EndedUploadVerdict::ContentOnlyMatch => (
+                EndedUploadObservation::Present { tag: meta.tag, content_matches: true, operation_matches: false },
+                String::new(),
+            ),
+        })
     }
 
     async fn settle_ended_upload(
@@ -1237,52 +1402,9 @@ impl S3BlobStore {
             ),
             Err(error) => return Err(error),
             Ok((meta, observed_op)) => {
-                if meta.size != expected_size {
-                    (
-                        EndedUploadObservation::Present {
-                            tag: meta.tag,
-                            content_matches: false,
-                            operation_matches: false,
-                        },
-                        String::new(),
-                    )
-                } else {
-                    let observed = match meta.sha256 {
-                        Some(digest) => Some(Ok(digest)),
-                        None => match self.get_tagged(key, &ctx).await? {
-                            Some((bytes, tag)) if tag == meta.tag => {
-                                if bytes.len() as u64 != expected_size {
-                                    Some(Err(()))
-                                } else {
-                                    Some(Ok(sha256(&bytes)))
-                                }
-                            }
-                            _ => None,
-                        },
-                    };
-                    match observed {
-                        None => (
-                            EndedUploadObservation::Absent,
-                            format!("S3 multipart upload ended ({message}) and key changed during read-back"),
-                        ),
-                        Some(Err(())) => (
-                            EndedUploadObservation::Present {
-                                tag: meta.tag,
-                                content_matches: false,
-                                operation_matches: false,
-                            },
-                            String::new(),
-                        ),
-                        Some(Ok(digest)) => (
-                            EndedUploadObservation::Present {
-                                tag: meta.tag,
-                                content_matches: digest == expected_digest,
-                                operation_matches: observed_op == Some(operation_id),
-                            },
-                            String::new(),
-                        ),
-                    }
-                }
+                self.observe_ended_present(
+                    key, meta, observed_op, operation_id, expected_digest, expected_size, message, &ctx,
+                ).await?
             }
         };
         settle_ended_upload_observation(
@@ -1325,51 +1447,82 @@ async fn allocate_multipart(
         .ok_or_else(|| fork_multipart_error(key, "CreateMultipartUpload returned no upload ID"))
 }
 
-async fn upload_parts(
-    client: &Client, bucket: &str, physical: &ObjectKey, key: &ObjectKey, upload_id: &str, payload: StagePayload,
+fn map_list_error(err_key: &ObjectKey, error: ListError) -> Error {
+    match error {
+        ListError::Denied => Error::PermissionDenied { key: err_key.to_string(), message: error.to_string() },
+        ListError::Request(error) => map_sdk_error(err_key, *error),
+        error => Error::Remote { key: err_key.to_string(), message: error.to_string() },
+    }
+}
+
+fn collect_list_entries(
+    objects: Vec<logkeeper_net::ListedObject>,
+    base_prefix: Option<&ObjectKey>,
+    physical_prefix: Option<&str>,
+    err_key: &ObjectKey,
+) -> Result<Vec<BlobMeta>> {
+    let mut entries = Vec::new();
+    for obj in objects {
+        let Some(logical) = ObjectKey::from_provider_listing(
+            Some(&obj.key), base_prefix, physical_prefix, err_key,
+        )? else { continue };
+        let tag = require_strong_etag(&logical, obj.e_tag.as_deref())?;
+        let size = s3_size(obj.size, &logical)?;
+        entries.push(BlobMeta { key: logical, size, tag, sha256: None, version: None });
+    }
+    Ok(entries)
+}
+
+async fn upload_bytes_parts(
+    client: &Client, bucket: &str, physical: &ObjectKey, key: &ObjectKey, upload_id: &str, bytes: Bytes,
 ) -> Result<(Vec<UploadedPart>, [u8; 32], u64)> {
+    let mut parts = Vec::new();
+    let digest: [u8; 32] = Sha256::digest(&bytes).into();
+    let total_size = bytes.len() as u64;
+    if bytes.is_empty() {
+        parts.push(upload_one_part(client, bucket, physical, key, upload_id, 1, Bytes::new()).await?);
+    } else {
+        for (idx, chunk) in bytes.chunks(MULTIPART_PART_BYTES).enumerate() {
+            let part_no = i32::try_from(idx + 1).map_err(|_| Error::Task("too many multipart parts".into()))?;
+            parts.push(upload_one_part(client, bucket, physical, key, upload_id, part_no, bytes.slice_ref(chunk)).await?);
+        }
+    }
+    Ok((parts, digest, total_size))
+}
+
+async fn upload_file_parts(
+    client: &Client, bucket: &str, physical: &ObjectKey, key: &ObjectKey, upload_id: &str, path: std::path::PathBuf,
+) -> Result<(Vec<UploadedPart>, [u8; 32], u64)> {
+    let mut file = File::open(&path).await.map_err(|error| Error::io(&path, error))?;
     let mut parts = Vec::new();
     let mut hasher = Sha256::new();
     let mut total_size = 0u64;
-    match payload {
-        StagePayload::Bytes(bytes) => {
-            hasher.update(&bytes);
-            total_size = bytes.len() as u64;
-            if bytes.is_empty() {
-                let part = upload_one_part(client, bucket, physical, key, upload_id, 1, Bytes::new()).await?;
-                parts.push(part);
-            } else {
-                for (idx, chunk) in bytes.chunks(MULTIPART_PART_BYTES).enumerate() {
-                    let part_no = i32::try_from(idx + 1).map_err(|_| Error::Task("too many multipart parts".into()))?;
-                    let part = upload_one_part(client, bucket, physical, key, upload_id, part_no, bytes.slice_ref(chunk)).await?;
-                    parts.push(part);
-                }
+    let mut buf = Vec::with_capacity(MULTIPART_PART_BYTES);
+    let mut part_no = 1i32;
+    loop {
+        buf.clear();
+        (&mut file).take(MULTIPART_PART_BYTES as u64).read_to_end(&mut buf).await.map_err(|error| Error::io(&path, error))?;
+        if buf.is_empty() {
+            if parts.is_empty() {
+                parts.push(upload_one_part(client, bucket, physical, key, upload_id, 1, Bytes::new()).await?);
             }
+            break;
         }
-        StagePayload::File(path) => {
-            let mut file = File::open(&path).await.map_err(|error| Error::io(&path, error))?;
-            let mut buf = Vec::with_capacity(MULTIPART_PART_BYTES);
-            let mut part_no = 1i32;
-            loop {
-                buf.clear();
-                (&mut file).take(MULTIPART_PART_BYTES as u64).read_to_end(&mut buf).await.map_err(|error| Error::io(&path, error))?;
-                if buf.is_empty() {
-                    if parts.is_empty() {
-                        let part = upload_one_part(client, bucket, physical, key, upload_id, 1, Bytes::new()).await?;
-                        parts.push(part);
-                    }
-                    break;
-                }
-                hasher.update(&buf);
-                total_size += buf.len() as u64;
-                let part = upload_one_part(client, bucket, physical, key, upload_id, part_no, Bytes::copy_from_slice(&buf)).await?;
-                parts.push(part);
-                part_no = part_no.checked_add(1).ok_or_else(|| Error::Task("too many multipart parts".into()))?;
-            }
-        }
+        hasher.update(&buf);
+        total_size += buf.len() as u64;
+        parts.push(upload_one_part(client, bucket, physical, key, upload_id, part_no, Bytes::copy_from_slice(&buf)).await?);
+        part_no = part_no.checked_add(1).ok_or_else(|| Error::Task("too many multipart parts".into()))?;
     }
-    let digest: [u8; 32] = hasher.finalize().into();
-    Ok((parts, digest, total_size))
+    Ok((parts, hasher.finalize().into(), total_size))
+}
+
+async fn upload_parts(
+    client: &Client, bucket: &str, physical: &ObjectKey, key: &ObjectKey, upload_id: &str, payload: StagePayload,
+) -> Result<(Vec<UploadedPart>, [u8; 32], u64)> {
+    match payload {
+        StagePayload::Bytes(bytes) => upload_bytes_parts(client, bucket, physical, key, upload_id, bytes).await,
+        StagePayload::File(path) => upload_file_parts(client, bucket, physical, key, upload_id, path).await,
+    }
 }
 
 /// Completes the upload create-only in a single send (`single_send()`). Disabling SDK retries
@@ -1461,12 +1614,19 @@ async fn abort_multipart(
         .send()
         .await
     {
-        Ok(_) => {}
-        Err(error) if missing_response(&error, &["NoSuchUpload"]) => {
-            return Ok(false);
-        }
-        Err(error) => return Err(map_multipart_error(key, error)),
+        Ok(_) => confirm_abort_absent(client, bucket, physical, key, upload_id).await,
+        Err(error) if missing_response(&error, &["NoSuchUpload"]) => Ok(false),
+        Err(error) => Err(map_multipart_error(key, error)),
     }
+}
+
+async fn confirm_abort_absent(
+    client: &Client,
+    bucket: &str,
+    physical: &ObjectKey,
+    key: &ObjectKey,
+    upload_id: &str,
+) -> Result<bool> {
     // Verify via ListParts that no concurrent UploadPart kept the upload alive on S3.
     match acts::list_parts(client)
         .bucket(bucket)
@@ -1509,7 +1669,7 @@ impl VersionInventory for S3BlobStore {
         limit: usize,
     ) -> Result<VersionPage> {
         let physical_prefix = ObjectKey::provider_directory_prefix(self.prefix.as_ref(), prefix)?;
-        let max_keys = i32::try_from(limit.clamp(1, 1000)).unwrap_or(1000);
+        let max_keys = blob_store_step::clamp_s3_list_limit(limit) as i32;
         let client = self.client.clone();
         let bucket = self.bucket.clone();
         let s3_ns = self.s3_namespace.clone();
@@ -1522,29 +1682,9 @@ impl VersionInventory for S3BlobStore {
                 let page = list_version_page(
                     &client, &bucket, physical_prefix.as_deref(), max_keys, markers.as_ref(), &err_key,
                 ).await?;
-                let mut entries = Vec::new();
-                for version in NativeVersion::listed(&page) {
-                    let raw_key = version.key;
-                    let Some(logical) = ObjectKey::from_provider_listing(raw_key, base_prefix.as_ref(), physical_prefix.as_deref(), &err_key)? else { continue };
-                    let ver_id = version.valid_id().ok_or_else(|| Error::Remote {
-                        key: logical.to_string(), message: "S3 version inventory lacks a valid version identifier".into(),
-                    })?;
-                    let raw_key = raw_key.ok_or_else(|| Error::Remote {
-                        key: logical.to_string(), message: "S3 version inventory lacks an object name".into(),
-                    })?;
-                    let size = s3_size(version.size, &logical)?;
-                    entries.push(VersionEntry {
-                        key: logical,
-                        version: PhysicalObjectVersion {
-                            namespace: s3_ns.clone(),
-                            key: raw_key.to_owned(),
-                            version: ver_id.to_owned(),
-                        },
-                        size,
-                        is_latest: version.is_latest,
-                        is_delete_marker: version.is_delete_marker,
-                    });
-                }
+                let entries = collect_version_entries(
+                    &page, &s3_ns, base_prefix.as_ref(), physical_prefix.as_deref(), &err_key,
+                )?;
                 let next = VersionMarkers::after(&page, markers.as_ref(), &err_key)?.as_ref().map(VersionMarkers::encode);
                 Ok(VersionPage { entries, next })
             })
@@ -1614,77 +1754,138 @@ impl BlobRetirement for S3BlobStore {
         let ctx = ReadContext::background();
         self.io
             .run_async(&ctx, async move {
-                let mut markers = None;
-                let mut history = VersionHistory::begin();
-                let mut latest_hold: Option<Timestamp> = None;
-
-                loop {
-                    let page = list_version_page(
-                        &client, &bucket, Some(physical.as_str()), 1000, markers.as_ref(), &key_owned,
-                    ).await?;
-                    let next = VersionMarkers::after(&page, markers.as_ref(), &key_owned)?;
-                    if let Some(cursor) = &next {
-                        history.observe(cursor, &key_owned)?;
-                    }
-                    let mut targets = Vec::new();
-                    for entry in NativeVersion::listed(&page) {
-                        let name = entry.key.filter(|name| !name.is_empty()).ok_or_else(|| Error::Remote {
-                            key: key_owned.to_string(), message: "S3 version inventory lacks a key".into(),
-                        })?;
-                        if name != physical.as_str() {
-                            continue;
-                        }
-                        // The null version is a delete selector, but cannot prove durable identity.
-                        let vid = entry.version.filter(|id| !id.is_empty()).ok_or_else(|| Error::Remote {
-                            key: key_owned.to_string(), message: "S3 erasure lacks a version identifier".into(),
-                        })?;
-                        targets.push(vid);
-                    }
-                    for vid in targets {
-                        match acts::delete_object_version(&client, vid).bucket(&bucket).key(physical.as_str()).send().await {
-                            Ok(_) => {}
-                            Err(error) if sdk_status(&error) == Some(403) => {
-                                // Check whether this 403 is an active Object Lock retention hold.
-                                if vid != "null" {
-                                    if let Ok(ret) = acts::get_object_retention(&client)
-                                        .bucket(&bucket)
-                                        .key(physical.as_str())
-                                        .version_id(vid)
-                                        .send()
-                                        .await
-                                    {
-                                        if let Some(until) = ret
-                                            .retention()
-                                            .and_then(|r| r.retain_until_date())
-                                            .and_then(aws_date_to_timestamp)
-                                        {
-                                            latest_hold = Some(latest_hold.map_or(until, |cur| cur.max(until)));
-                                            continue;
-                                        }
-                                    }
-                                }
-                                return Err(map_sdk_error(&key_owned, error));
-                            }
-                            Err(error) if condition_status(&error) == Some(404) => {}
-                            Err(error) => return Err(map_sdk_error(&key_owned, error)),
-                        }
-                    }
-                    markers = next;
-                    if markers.is_none() {
-                        break;
-                    }
-                }
-
-                match latest_hold {
-                    Some(until) => Ok(EraseOutcome::Held { until }),
-                    None => Ok(EraseOutcome::Settled),
-                }
+                erase_all_versions(&client, &bucket, physical.as_str(), &key_owned).await
             })
             .await
     }
 
     async fn delete_tagged(&self, key: &ObjectKey, tag: &Tag) -> Result<DeleteOutcome> {
         BlobStore::delete_tagged(self, key, tag).await
+    }
+}
+
+fn collect_version_entries(
+    page: &ListObjectVersionsOutput,
+    s3_ns: &ObjectNamespace,
+    base_prefix: Option<&ObjectKey>,
+    physical_prefix: Option<&str>,
+    err_key: &ObjectKey,
+) -> Result<Vec<VersionEntry>> {
+    let mut entries = Vec::new();
+    for version in NativeVersion::listed(page) {
+        let raw_key = version.key;
+        let Some(logical) = ObjectKey::from_provider_listing(raw_key, base_prefix, physical_prefix, err_key)? else { continue };
+        let ver_id = version.valid_id().ok_or_else(|| Error::Remote {
+            key: logical.to_string(), message: "S3 version inventory lacks a valid version identifier".into(),
+        })?;
+        let raw_key = raw_key.ok_or_else(|| Error::Remote {
+            key: logical.to_string(), message: "S3 version inventory lacks an object name".into(),
+        })?;
+        let size = s3_size(version.size, &logical)?;
+        entries.push(VersionEntry {
+            key: logical,
+            version: PhysicalObjectVersion {
+                namespace: s3_ns.clone(),
+                key: raw_key.to_owned(),
+                version: ver_id.to_owned(),
+            },
+            size,
+            is_latest: version.is_latest,
+            is_delete_marker: version.is_delete_marker,
+        });
+    }
+    Ok(entries)
+}
+
+fn collect_erase_targets<'a>(
+    page: &'a ListObjectVersionsOutput,
+    physical: &str,
+    key: &ObjectKey,
+) -> Result<Vec<&'a str>> {
+    let mut targets = Vec::new();
+    for entry in NativeVersion::listed(page) {
+        let name = entry.key.filter(|name| !name.is_empty()).ok_or_else(|| Error::Remote {
+            key: key.to_string(), message: "S3 version inventory lacks a key".into(),
+        })?;
+        if name != physical {
+            continue;
+        }
+        // The null version is a delete selector, but cannot prove durable identity.
+        let vid = entry.version.filter(|id| !id.is_empty()).ok_or_else(|| Error::Remote {
+            key: key.to_string(), message: "S3 erasure lacks a version identifier".into(),
+        })?;
+        targets.push(vid);
+    }
+    Ok(targets)
+}
+
+async fn probe_retention_hold(client: &Client, bucket: &str, physical: &str, vid: &str) -> Option<Timestamp> {
+    if vid == "null" {
+        return None;
+    }
+    let ret = acts::get_object_retention(client).bucket(bucket).key(physical).version_id(vid).send().await.ok()?;
+    ret.retention().and_then(|r| r.retain_until_date()).and_then(aws_date_to_timestamp)
+}
+
+async fn erase_page_versions(
+    client: &Client,
+    bucket: &str,
+    physical: &str,
+    page: &ListObjectVersionsOutput,
+    key: &ObjectKey,
+    latest_hold: &mut Option<Timestamp>,
+) -> Result<()> {
+    for vid in collect_erase_targets(page, physical, key)? {
+        if let Some(until) = erase_version_entry(client, bucket, physical, vid, key).await? {
+            *latest_hold = Some(latest_hold.map_or(until, |cur| cur.max(until)));
+        }
+    }
+    Ok(())
+}
+
+async fn erase_all_versions(
+    client: &Client,
+    bucket: &str,
+    physical: &str,
+    key: &ObjectKey,
+) -> Result<EraseOutcome> {
+    let mut markers = None;
+    let mut history = VersionHistory::begin();
+    let mut latest_hold: Option<Timestamp> = None;
+    loop {
+        let page = list_version_page(client, bucket, Some(physical), 1000, markers.as_ref(), key).await?;
+        let next = VersionMarkers::after(&page, markers.as_ref(), key)?;
+        if let Some(cursor) = &next {
+            history.observe(cursor, key)?;
+        }
+        erase_page_versions(client, bucket, physical, &page, key, &mut latest_hold).await?;
+        markers = next;
+        if markers.is_none() {
+            break;
+        }
+    }
+    match latest_hold {
+        Some(until) => Ok(EraseOutcome::Held { until }),
+        None => Ok(EraseOutcome::Settled),
+    }
+}
+
+async fn erase_version_entry(
+    client: &Client, bucket: &str, physical: &str, vid: &str, key: &ObjectKey,
+) -> Result<Option<Timestamp>> {
+    let Err(error) = acts::delete_object_version(client, vid).bucket(bucket).key(physical).send().await else {
+        return Ok(None);
+    };
+    let status = sdk_status(&error);
+    let hold = if status == Some(403) {
+        probe_retention_hold(client, bucket, physical, vid).await
+    } else {
+        None
+    };
+    match blob_store_step::erase_delete_error_action(status, condition_status(&error) == Some(404), vid == "null", hold.is_some()) {
+        EraseDeleteAction::RecordHold => Ok(hold),
+        EraseDeleteAction::IgnoreMissing => Ok(None),
+        EraseDeleteAction::Fail => Err(map_sdk_error(key, error)),
     }
 }
 
@@ -1695,21 +1896,22 @@ fn may_hold_versions(reported: &GetBucketVersioningOutput) -> bool {
 }
 
 fn s3_child_request_matches(page: &ListObjectsV2Output, bucket: &str, directory: &str, continuation: Option<&str>) -> bool {
-    page.name().is_none_or(|name| name == bucket)
-        && page.prefix().is_none_or(|prefix| prefix == directory)
-        && page.delimiter().is_none_or(|delimiter| delimiter == "/")
-        && page.continuation_token().is_none_or(|token| Some(token) == continuation)
-        && page.start_after().is_none_or(str::is_empty)
-        && page.next_continuation_token().is_none_or(|next| Some(next) != continuation)
+    blob_store_step::child_request_scope_matches(
+        page.name().is_none_or(|name| name == bucket),
+        page.prefix().is_none_or(|prefix| prefix == directory),
+        page.delimiter().is_none_or(|delimiter| delimiter == "/"),
+        page.continuation_token().is_none_or(|token| Some(token) == continuation),
+        page.start_after().is_none_or(str::is_empty),
+        page.next_continuation_token().is_none_or(|next| Some(next) != continuation),
+    )
 }
 
 fn s3_child_pagination(page: &ListObjectsV2Output, bound: bool) -> (ChildTail, bool) {
-    match (bound, page.is_truncated(), page.next_continuation_token()) {
-        (true, Some(false), None) => (ChildTail::End, true),
-        (true, truncated, Some(cursor)) if !cursor.is_empty() => (
-            ChildTail::More(ChildCursor::Provider(ListContinuation::new(cursor))),
-            truncated == Some(true),
-        ),
+    let cursor = page.next_continuation_token().filter(|cursor| !cursor.is_empty());
+    match (blob_store_step::child_pagination_step(bound, page.is_truncated(), cursor.is_some()), cursor) {
+        (ChildPaginationStep::End, _) => (ChildTail::End, true),
+        (ChildPaginationStep::MoreConsistent, Some(c)) => (ChildTail::More(ChildCursor::Provider(ListContinuation::new(c))), true),
+        (ChildPaginationStep::MoreInconsistent, Some(c)) => (ChildTail::More(ChildCursor::Provider(ListContinuation::new(c))), false),
         _ => (ChildTail::Unknown, false),
     }
 }

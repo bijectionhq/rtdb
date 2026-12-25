@@ -50,6 +50,7 @@ use director::{Director, DirectorNews, DirectorStart};
 use leave_step::{gives_back, takes_dues};
 
 #[allow(clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod director;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod claim_step;
@@ -67,6 +68,7 @@ mod ranges;
 pub mod row_deadlines;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod row_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tenure;
 
 /// What a control replica answered a node's register disposal.

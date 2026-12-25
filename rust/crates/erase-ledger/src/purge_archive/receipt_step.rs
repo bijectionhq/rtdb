@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// A proposal reserves the first complete observation but does not close admission.
 /// Only the publisher after a durable arm, or the invitation itself, makes it visible.
-#[cfg_attr(not(verus_keep_ghost), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub(super) enum Receipt<P> {
     Prepared(P),
     // Only reviewed nonmembers remain in evidence.databases on disk.
@@ -59,12 +60,13 @@ pub(super) fn withdrawing<P>(held: Option<&Receipt<P>>) -> Ruling<Receipt<P>, Pu
 
 /// The record of the register. A debt is a root that a relative publishes over files that can still hold what the erase covers
 /// ([`owing`]). Each one moves the count, so neither a last word nor a proposal that was judged before it lands.
-#[cfg_attr(not(verus_keep_ghost), derive(serde::Serialize, serde::Deserialize), serde(deny_unknown_fields))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(serde::Serialize, serde::Deserialize), serde(deny_unknown_fields))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub(super) struct Standing<P, L> {
     pub(super) owed: u64,
     pub(super) receipt: Receipt<P>,
     /// Who owed a root after the receipt was given up. Whoever is told the last word is told this beside it.
-    #[cfg_attr(not(verus_keep_ghost), serde(default = "Option::default", skip_serializing_if = "Option::is_none"))]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(default = "Option::default", skip_serializing_if = "Option::is_none"))]
     pub(super) late: Option<L>,
 }
 

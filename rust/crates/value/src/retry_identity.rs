@@ -33,6 +33,8 @@ pub use ledger::{
     MIN_BOUNDED_LEDGER_BYTES, MIN_NONCE_BYTES, MIN_PERPETUAL_LEDGER_BYTES, MIN_PERPETUAL_PAYLOAD_BYTES,
     PERPETUAL_TAG, PerpetualIdentity, ReceiptKey, RetryIdentity, RetryWindow, earlier_horizon, expired, retain_unexpired, split_derived,
 };
+#[cfg(verus_keep_ghost)]
+pub use ledger::{Deadlines, column, reached};
 
 impl ledger::Invalid {
     /// What the caller of a refused identity reads.

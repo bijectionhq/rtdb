@@ -18,12 +18,15 @@ use rtdb_value::error::{Anomaly, Result};
 
 use crate::fair::TenantShare;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held;
 mod kinds;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod levels;
 mod need;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod overdraft;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod room;
 
 use held::{Account, Held};
@@ -321,6 +324,24 @@ fn into_refusal(denied: Denied<'_, Counts, TenantShare, Mutex<Beyond>, Lease>) -
 /// The counters and the locks of the budgets. What the proof believes of them ([`Books`]): an exchange stores the new number
 /// exactly where it answers `Ok`, a subtraction takes off what it is told, and a lock gives its holder the value alone.
 struct Counters;
+
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+vstd::prelude::verus! {
+    #[verifier::external]
+    impl levels::Shown for Counters {
+        open spec fn sheet(&self) -> levels::Sheet {
+            levels::Sheet {
+                held: vstd::map::Map::empty(),
+                beside: vstd::map::Map::empty(),
+                others: vstd::map::Map::empty(),
+            }
+        }
+
+        open spec fn seen(&self) -> vstd::seq::Seq<levels::Sheet> {
+            vstd::seq::Seq::empty()
+        }
+    }
+}
 
 impl<'a> Books<'a, Counts, TenantShare, Mutex<Beyond>, Lease> for Counters {
     type Lease = Opened<'a>;

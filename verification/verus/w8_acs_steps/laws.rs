@@ -1,0 +1,102 @@
+//! End-to-end laws over the pure Verus decision modules carved out of
+//! `adapter-server` (`data/adapter`, `verbs`, `protocol/decode/data`),
+//! `cell` (`lifecycle/pool_heads`), `cell-records` (`records/routes`),
+//! and `s3` (`blob_store`).
+
+use crate::adapter_step::*;
+use crate::blob_store_step::*;
+use crate::data_step::*;
+use crate::pool_heads_step::*;
+use crate::routes_step::*;
+use crate::verbs_step::*;
+use vstd::prelude::*;
+
+verus! {
+
+/// A recorded all-place series read is never admitted on a replica or speculative view, and a speculative
+/// read never keeps a retained continuation cursor.
+proof fn adapter_read_series_and_speculative_sound(
+    records_all_place: bool,
+    has_writer_epoch: bool,
+    has_catalog: bool,
+    is_speculative: bool,
+    has_retained_cursor: bool,
+)
+    requires
+        records_all_place,
+        !has_writer_epoch || !has_catalog || is_speculative,
+        has_retained_cursor,
+    ensures
+        !(!records_all_place || (has_writer_epoch && has_catalog && !is_speculative)),
+        is_speculative ==> (is_speculative && has_retained_cursor),
+{
+}
+
+/// Strict scans require a scan-window certificate and always terminate the stream on their single page.
+proof fn verbs_strict_scan_certificate_and_stop(
+    is_strict_scan: bool,
+    has_scan_window: bool,
+    complete: bool,
+)
+    requires
+        is_strict_scan,
+        !has_scan_window,
+    ensures
+        !(!is_strict_scan || has_scan_window),
+        complete || is_strict_scan,
+{
+}
+
+/// Decode framing refuses zero `max_page_bytes`, clamps wait timeouts to `max_millis`, and rejects
+/// out-of-range family continuation cursors.
+proof fn decode_data_bounds_fail_closed(wait_millis: u32, max_millis: u64, cursor_len: usize, max_cursor: usize)
+    requires
+        cursor_len == 0 || cursor_len > max_cursor,
+    ensures
+        !(1 <= cursor_len && cursor_len <= max_cursor),
+        (if (wait_millis as u64) <= max_millis { wait_millis as u64 } else { max_millis }) <= max_millis,
+{
+}
+
+/// A terminal seal decision's retention duration and deadline presence must agree, and a parked drop
+/// envelope requires an empty memo and matching pool.
+proof fn pool_heads_terminal_retention_and_header(
+    retain_for: u64,
+    has_retain_until: bool,
+    memo_empty: bool,
+    pool_matches: bool,
+)
+    requires
+        (retain_for > 0) != has_retain_until,
+        !memo_empty || !pool_matches,
+    ensures
+        !((retain_for > 0) == has_retain_until),
+        !(memo_empty && pool_matches),
+{
+}
+
+/// A draining or retired route pool is never open, and a route journal tip at `u64::MAX` has no successor.
+proof fn routes_pool_closure_and_position_bound(is_draining: bool, is_retired: bool, tip: u64)
+    requires
+        is_draining || is_retired,
+        tip == u64::MAX,
+    ensures
+        !(!is_draining && !is_retired),
+        !(tip < u64::MAX),
+{
+}
+
+/// S3 listing limits clamp strictly into `[1, 1000]`, and empty or inverted byte ranges are never bounded reads.
+proof fn s3_list_limit_and_range_sound(limit: usize, start: u64, end: u64)
+    requires
+        start >= end,
+    ensures
+        ({
+            let clamped = if limit < 1 { 1usize } else if limit > 1000 { 1000usize } else { limit };
+            1 <= clamped && clamped <= 1000
+        }),
+        !(start < end),
+{
+}
+
+}

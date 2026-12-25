@@ -10,10 +10,10 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use crate::keyed::{Contained, Shown};
 use crate::keyed::{Grouped, Members, Rows, Tables};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// What an entry says of itself: the time under which the calendar has it, and whether it is marked.
@@ -25,7 +25,7 @@ pub struct Noted<A> {
     pub marked: bool,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
     pub type GroupModel<G> = spec_fn(G) -> bool;
 
@@ -55,7 +55,7 @@ verus! {
 }
 
 /// Takes the notes of `key` from what its entry `was` to what it is `now`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires notes(*old(times), *old(marks), key, was),
     ensures
         notes(*final(times), *final(marks), key, now),
@@ -70,7 +70,7 @@ pub fn renote<A: Copy, K: Copy, Times: Members<(A, K)>, Marks: Members<K>>(
 }
 
 /// Lists `item` under `group`, or no longer. A group goes with its last item.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires no_empty_list::<G, T, S, M>(*old(map)),
     ensures
         no_empty_list::<G, T, S, M>(*final(map)),
@@ -83,10 +83,10 @@ pub fn list_under<G, T: Copy, S: Grouped<T>, M: Rows<G, S>>(map: &mut M, group: 
         None => S::none(),
     };
     if stands { list.enter(item); } else { list.leave(&item); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost held_list = list; }
     if !list.is_none() { map.set(group, list); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|other: G| (#[trigger] map.held(other)) is Some implies exists|one: T| map.held(other)->Some_0.has(one) by {
             if other == group {
@@ -103,7 +103,7 @@ pub fn list_under<G, T: Copy, S: Grouped<T>, M: Rows<G, S>>(map: &mut M, group: 
 }
 
 /// Lists `item` under each of `groups` where `stands` says so, and no longer under the others of them.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     with Ghost(model): Ghost<GroupModel<G>>
     requires
         no_empty_list::<G, T, S, M>(*old(map)),
@@ -116,9 +116,9 @@ pub fn list_under<G, T: Copy, S: Grouped<T>, M: Rows<G, S>>(map: &mut M, group: 
 ))]
 pub fn relist<G, T: Copy, S: Grouped<T>, M: Rows<G, S>, Stands: Fn(&G) -> bool>(map: &mut M, item: T, groups: Vec<G>, stands: Stands) {
     let mut left = groups;
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost mut done: Set<G> = Set::empty(); }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             no_empty_list::<G, T, S, M>(*map),
             forall|group: &G| #[trigger] stands.requires((group,)),
@@ -130,14 +130,14 @@ pub fn relist<G, T: Copy, S: Grouped<T>, M: Rows<G, S>, Stands: Fn(&G) -> bool>(
         decreases left@.len(),
     ))]
     while left.len() > 0 {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = left@; }
         let Some(group) = left.pop() else { break };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost named = group; }
         let now = stands(&group);
         list_under(map, group, item, now);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|other: G| before.contains(other) <==> left@.contains(other) || other == named by {
                 if before.contains(other) {
@@ -155,7 +155,7 @@ pub fn relist<G, T: Copy, S: Grouped<T>, M: Rows<G, S>, Stands: Fn(&G) -> bool>(
     }
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
     /// `key` is asked for from a time at or below both `at` and `now`.
     pub open spec fn asked_by<K, M: Shown<K, i64>>(asked: M, key: K, at: i64, now: i64) -> bool {
@@ -170,7 +170,7 @@ verus! {
 
 /// Asks for each key that `rows` name, once, from the least of its times on, and from `now` on at the latest. No other key is
 /// asked for.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires forall|key: K| (#[trigger] old(asked).held(key)) is None,
     ensures
         forall|i: int| 0 <= i < rows@.len() ==> asked_by(*final(asked), (#[trigger] rows@[i]).0, rows@[i].1, now),
@@ -178,7 +178,7 @@ verus! {
 ))]
 pub fn least_times<K: Copy, M: Tables<K, i64>>(asked: &mut M, rows: &[(K, i64)], now: i64) {
     let mut at = 0_usize;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= rows@.len(),
             forall|i: int| 0 <= i < at ==> asked_by(*asked, (#[trigger] rows@[i]).0, rows@[i].1, now),
@@ -187,7 +187,7 @@ pub fn least_times<K: Copy, M: Tables<K, i64>>(asked: &mut M, rows: &[(K, i64)],
     ))]
     while at < rows.len() {
         let (key, time) = rows[at];
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { assert(rows@[at as int].0 == key); }
         let from = match asked.get(&key) {
             Some(from) => *from,

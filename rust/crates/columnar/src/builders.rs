@@ -37,6 +37,8 @@ use crate::{funded::{FundedAllocation, FundedColumn, builder_overflow}, page::Pa
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod bit_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod builder_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod row_ends;
 use bit_run::Filled;
 
@@ -98,7 +100,7 @@ impl<T: ArrowNativeType + Send + Sync + RefUnwindSafe + 'static> FundedBufferBui
     }
 
     pub fn append_n(&mut self, count: usize, value: T) -> Result<()> {
-        let new_len = self.values.len().checked_add(count).ok_or_else(builder_overflow)?;
+        let new_len = builder_step::buffer_new_len(self.values.len(), count).ok_or_else(builder_overflow)?;
         try_resize(&mut self.values, new_len, value)
     }
 
@@ -153,8 +155,9 @@ impl FundedBitmapBuilder {
 
     pub fn append(&mut self, value: bool) -> Result<()> {
         let at = self.filled.len();
-        let filled = self.filled.after(1, usize::from(!value), builder_overflow)?;
-        if at & 7 == 0 {
+        let clear = builder_step::bitmap_clear_count(1, value);
+        let filled = self.filled.after(1, clear, builder_overflow)?;
+        if builder_step::bitmap_needs_byte(at) {
             try_push(&mut self.bytes, 0)?;
         }
         if value {
@@ -167,7 +170,7 @@ impl FundedBitmapBuilder {
     /// Grows the bitmap to `bits` bits. The new ones are clear.
     fn reach(&mut self, bits: usize) -> Result<()> {
         let needed = bit_run::bytes_for(bits);
-        if needed > self.bytes.len() {
+        if builder_step::bitmap_growth_needed(self.bytes.len(), needed) {
             try_resize(&mut self.bytes, needed, 0)?;
         }
         Ok(())
@@ -175,7 +178,8 @@ impl FundedBitmapBuilder {
 
     pub fn append_n(&mut self, count: usize, value: bool) -> Result<()> {
         let from = self.filled.len();
-        let filled = self.filled.after(count, if value { 0 } else { count }, builder_overflow)?;
+        let clear = builder_step::bitmap_clear_count(count, value);
+        let filled = self.filled.after(count, clear, builder_overflow)?;
         self.reach(filled.len())?;
         if value {
             bit_run::set_run(&mut self.bytes, from, filled.len());
@@ -204,7 +208,7 @@ impl FundedBitmapBuilder {
     /// Freezes the validity bitmap into an optional Arrow [`NullBuffer`].
     /// When every appended slot is valid (`false_count == 0`), drops the bitmap immediately and returns `(None, None)`.
     pub fn finish_null_buffer(self) -> (Option<NullBuffer>, Option<Arc<FundedAllocation>>) {
-        if self.false_count() == 0 {
+        if builder_step::bitmap_null_buffer_omitted(self.false_count()) {
             drop(self.bytes);
             return (None, None);
         }
@@ -470,7 +474,7 @@ where
     }
 
     pub fn with_capacity(credit: &Credit, item_capacity: usize, data_capacity: usize) -> Result<Self> {
-        let offset_cap = item_capacity.checked_add(1).ok_or_else(builder_overflow)?;
+        let offset_cap = builder_step::buffer_new_len(item_capacity, 1).ok_or_else(builder_overflow)?;
         let mut offsets = try_funded_vec_with_capacity(offset_cap, credit.allocator())?;
         try_push(&mut offsets, T::Offset::usize_as(0))?;
         Ok(Self {
@@ -519,7 +523,7 @@ where
             return Ok(());
         }
         let current = self.ensure_initial_offset()?;
-        let new_len = self.offsets.len().checked_add(count).ok_or_else(builder_overflow)?;
+        let new_len = builder_step::buffer_new_len(self.offsets.len(), count).ok_or_else(builder_overflow)?;
         try_resize(&mut self.offsets, new_len, current)?;
         self.nulls.append_n(count, false)
     }
@@ -571,7 +575,7 @@ pub struct FundedFixedSizeBinaryBuilder {
 
 impl FundedFixedSizeBinaryBuilder {
     pub fn new(credit: &Credit, byte_width: i32) -> Result<Self> {
-        if byte_width < 0 {
+        if builder_step::fixed_binary_width_valid(byte_width).is_none() {
             return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "FixedSizeBinary width must be non-negative"));
         }
         Ok(Self {
@@ -582,10 +586,10 @@ impl FundedFixedSizeBinaryBuilder {
     }
 
     pub fn with_capacity(credit: &Credit, capacity: usize, byte_width: i32) -> Result<Self> {
-        let width = usize::try_from(byte_width).map_err(|_| {
+        let width = builder_step::fixed_binary_width_valid(byte_width).ok_or_else(|| {
             Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "FixedSizeBinary width must be non-negative")
         })?;
-        let byte_cap = capacity.checked_mul(width).ok_or_else(builder_overflow)?;
+        let byte_cap = builder_step::fixed_binary_byte_capacity(capacity, width).ok_or_else(builder_overflow)?;
         Ok(Self {
             byte_width,
             values: try_funded_vec_with_capacity(byte_cap, credit.allocator())?,
@@ -595,7 +599,7 @@ impl FundedFixedSizeBinaryBuilder {
 
     pub fn append_value(&mut self, value: &[u8]) -> Result<()> {
         let width = self.byte_width as usize;
-        if value.len() != width {
+        if !builder_step::fixed_binary_value_fits(value.len(), width) {
             return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, format!("FixedSizeBinary expected {width} bytes, got {}", value.len())));
         }
         try_extend_from_slice(&mut self.values, value)?;
@@ -604,7 +608,7 @@ impl FundedFixedSizeBinaryBuilder {
 
     pub fn append_null(&mut self) -> Result<()> {
         let width = self.byte_width as usize;
-        let new_len = self.values.len().checked_add(width).ok_or_else(builder_overflow)?;
+        let new_len = builder_step::buffer_new_len(self.values.len(), width).ok_or_else(builder_overflow)?;
         try_resize(&mut self.values, new_len, 0)?;
         self.nulls.append(false)
     }
@@ -614,8 +618,7 @@ impl FundedFixedSizeBinaryBuilder {
             return Ok(());
         }
         let width = self.byte_width as usize;
-        let add = count.checked_mul(width).ok_or_else(builder_overflow)?;
-        let new_len = self.values.len().checked_add(add).ok_or_else(builder_overflow)?;
+        let new_len = builder_step::fixed_binary_nulls_end(self.values.len(), count, width).ok_or_else(builder_overflow)?;
         try_resize(&mut self.values, new_len, 0)?;
         self.nulls.append_n(count, false)
     }
@@ -779,7 +782,7 @@ impl<K: FundedColumnBuilder, V: FundedColumnBuilder> FundedMapBuilder<K, V> {
     }
 
     pub fn append(&mut self, is_valid: bool) -> Result<()> {
-        if self.keys.len() != self.values.len() {
+        if !builder_step::map_lengths_equal(self.keys.len(), self.values.len()) {
             return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Map keys and values builders must have equal length"));
         }
         let before = self.offsets.last().map_or(0, |&end| end as usize);
@@ -900,7 +903,7 @@ where
         if run_length == 0 {
             return Err(Anomaly::from_code(crate::errors::RTDB_INVALID_ARROW, "Run-end run length must be positive"));
         }
-        let next = self.logical_len.checked_add(run_length).ok_or_else(builder_overflow)?;
+        let next = builder_step::run_next_len(self.logical_len, run_length).ok_or_else(builder_overflow)?;
         let end = R::Native::from_usize(next).ok_or_else(builder_overflow)?;
         self.run_ends.append_value(end)?;
         self.logical_len = next;
@@ -961,11 +964,12 @@ where
         }
         let next_index = self.values.len();
         let key = K::Native::from_usize(next_index).ok_or_else(builder_overflow)?;
-        let entry_bytes = value.len()
-            .checked_add(std::mem::size_of::<(String, K::Native)>() * 2)
-            .ok_or_else(builder_overflow)?;
+        let entry_bytes = builder_step::buffer_new_len(
+            value.len(),
+            std::mem::size_of::<(String, K::Native)>() * 2,
+        ).ok_or_else(builder_overflow)?;
         self.credit.charge(entry_bytes)?;
-        self.interner_bytes = self.interner_bytes.saturating_add(entry_bytes);
+        self.interner_bytes = builder_step::dict_interner_accumulate(self.interner_bytes, entry_bytes);
         self.values.append_value(value)?;
         self.interned.insert(value.to_owned(), key);
         self.keys.append_value(key)?;
@@ -992,7 +996,7 @@ where
     K::Native: Send + Sync + RefUnwindSafe + 'static,
 {
     fn drop(&mut self) {
-        if self.interner_bytes != 0 {
+        if builder_step::dict_release_needed(self.interner_bytes) {
             self.credit.release(self.interner_bytes);
             self.interner_bytes = 0;
         }
@@ -1011,7 +1015,7 @@ where
         let credit = self.credit.clone();
         let released = std::mem::take(&mut self.interner_bytes);
         self.interned.clear();
-        if released != 0 {
+        if builder_step::dict_release_needed(released) {
             credit.release(released);
         }
         let keys = std::mem::replace(&mut self.keys, FundedPrimitiveBuilder::new(&credit));

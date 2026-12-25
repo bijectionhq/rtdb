@@ -206,8 +206,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "    give_above(level, books, bytes);\n    #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n    proof! { then_watched(*level, start, lowered,",
-          "replace": "    #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n    proof! { then_watched(*level, start, lowered,"
+          "find": "    give_above(level, books, bytes);\n    #[cfg(verus_keep_ghost)]\n    proof! { then_watched(*level, start, lowered,",
+          "replace": "    #[cfg(verus_keep_ghost)]\n    proof! { then_watched(*level, start, lowered,"
         }
       ],
       "expect": [
@@ -330,8 +330,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "            let out = take_at(parent, books, bytes);\n            #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); }",
-          "replace": "            let out: Result<(), Denied<'a, C, T, E, L>> = Ok(());\n            #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); }"
+          "find": "            let out = take_at(parent, books, bytes);\n            #[cfg(verus_keep_ghost)]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); }",
+          "replace": "            let out: Result<(), Denied<'a, C, T, E, L>> = Ok(());\n            #[cfg(verus_keep_ghost)]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int]); }"
         }
       ],
       "expect": [
@@ -347,8 +347,8 @@
       "mutate": [
         {
           "file": "rust/crates/budget/src/memory/levels.rs",
-          "find": "            give_at(parent, books, bytes);\n            #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int] - bytes); }",
-          "replace": "            #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int] - bytes); }"
+          "find": "            give_at(parent, books, bytes);\n            #[cfg(verus_keep_ghost)]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int] - bytes); }",
+          "replace": "            #[cfg(verus_keep_ghost)]\n            proof! { seen_from_below(*level, *parent, start, first, books.seen(), start.held[parent.depth as int] - bytes); }"
         }
       ],
       "expect": [

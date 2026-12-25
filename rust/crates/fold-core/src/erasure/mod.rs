@@ -34,7 +34,9 @@ mod mask;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mask_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod missed_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod named_walk;
 pub mod policy;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

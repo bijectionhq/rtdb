@@ -103,12 +103,9 @@ pub enum ChangeEventOrder {
     ExactImage,
 }
 
-const WRITER_CHANGE_PHASE: u8 = 1;
-const EXACT_IMAGE_CHANGE_PHASE: u8 = 4;
+pub fn is_writer_change_key(key: &[u8; 32]) -> bool { event_step::is_writer_phase(key[0]) }
 
-pub fn is_writer_change_key(key: &[u8; 32]) -> bool { key[0] == WRITER_CHANGE_PHASE }
-
-pub fn is_exact_image_change_key(key: &[u8; 32]) -> bool { key[0] == EXACT_IMAGE_CHANGE_PHASE }
+pub fn is_exact_image_change_key(key: &[u8; 32]) -> bool { event_step::is_exact_image_phase(key[0]) }
 
 /// The receipt identity shared by an event's stored images and its durable address.
 pub fn writer_change_key(table: &TableRef, header: EventHeader) -> [u8; 32] {
@@ -125,20 +122,24 @@ pub fn writer_change_ordinal(table: &TableRef, iid: &Iid, key: &[u8; 32]) -> Opt
     (change_event_key(table, ChangeEventOrder::Writer(ordinal), &[&iid.0]) == *key).then_some(ordinal)
 }
 
+fn change_event_order_prefix(order: ChangeEventOrder) -> (u8, u64, usize) {
+    match order {
+        ChangeEventOrder::Schema => (0, 0, 17),
+        ChangeEventOrder::Ledger => (0, 0, 9),
+        ChangeEventOrder::Writer(ordinal) => (event_step::WRITER_CHANGE_PHASE, ordinal, 9),
+        ChangeEventOrder::RangeErase => (2, 0, 9),
+        ChangeEventOrder::RangeImage => (3, 0, 9),
+        ChangeEventOrder::ExactImage => (event_step::EXACT_IMAGE_CHANGE_PHASE, 0, 9),
+    }
+}
+
 /// The opaque change identity under a writer receipt. Its byte order is the event order.
 pub fn change_event_key(table: &TableRef, order: ChangeEventOrder, fields: &[&[u8]]) -> [u8; 32] {
     use sha2::{Digest, Sha256};
 
     // The phases of the row events are signed, so a schema event goes before phase zero by eight more zero bytes.
     // A ledger receipt goes first only if its digest starts with as many.
-    let (phase, ordinal, digest) = match order {
-        ChangeEventOrder::Schema => (0, 0, 17),
-        ChangeEventOrder::Ledger => (0, 0, 9),
-        ChangeEventOrder::Writer(ordinal) => (WRITER_CHANGE_PHASE, ordinal, 9),
-        ChangeEventOrder::RangeErase => (2, 0, 9),
-        ChangeEventOrder::RangeImage => (3, 0, 9),
-        ChangeEventOrder::ExactImage => (EXACT_IMAGE_CHANGE_PHASE, 0, 9),
-    };
+    let (phase, ordinal, digest) = change_event_order_prefix(order);
     let mut hash = Sha256::new();
     hash.update(b"rtdb.data.v1/change-event/v1\0");
     for field in [table.schema.as_bytes(), table.table.as_bytes()].into_iter().chain(fields.iter().copied()) {
@@ -149,10 +150,13 @@ pub fn change_event_key(table: &TableRef, order: ChangeEventOrder, fields: &[&[u
     key[0] = phase;
     key[1..9].copy_from_slice(&ordinal.to_be_bytes());
     // The key keeps as much of the digest as fits.
-    for (to, from) in key[digest..].iter_mut().zip(hash.finalize()) { *to = from; }
+    let copy_len = event_step::digest_copy_len(digest);
+    for (to, from) in key.iter_mut().skip(digest).take(copy_len).zip(hash.finalize()) { *to = from; }
     key
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod event_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -215,7 +219,9 @@ pub struct EventAdmission(Arc<[u8]>);
 
 impl EventAdmission {
     pub fn from_encoded(bytes: &[u8]) -> Result<Self> {
-        if bytes.is_empty() { return Err(invalid("An encoded write admission must be nonempty")); }
+        if !event_step::event_admission_nonempty(bytes.len()) {
+            return Err(invalid("An encoded write admission must be nonempty"));
+        }
         Ok(Self(Arc::from(bytes)))
     }
 
@@ -252,6 +258,9 @@ impl Schema for DecisionBinding {
     fn encode(&self) -> Result<Vec<u8>> { Ok(self.0.to_vec()) }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
+        if !event_step::decision_binding_len_valid(bytes.len()) {
+            return Err(invalid("A decision binding is 64 bytes"));
+        }
         bytes.try_into().map(Self).map_err(|_| invalid("A decision binding is 64 bytes"))
     }
 }
@@ -578,8 +587,7 @@ impl<'a> EventRef<'a> {
         let Some(put) = self.put else { return Ok(0); };
         put.array.fields().iter().enumerate().try_fold(4096usize, |bytes, (index, field)| {
             let cell = rtdb_columnar::estimate_read_cell_bytes(field, put.array.column(index).as_ref(), put.offset)?;
-            cell.checked_mul(4).and_then(|cell| cell.checked_add(field.name().len()))
-                .and_then(|cell| cell.checked_add(512)).and_then(|cell| bytes.checked_add(cell)).ok_or_else(event_size)
+            event_step::document_allocation_step(bytes, cell, field.name().len()).ok_or_else(event_size)
         })
     }
 
@@ -592,10 +600,15 @@ impl<'a> EventRef<'a> {
     }
 
     pub fn put_identity(&self) -> Result<Option<rtdb_columnar::EntityIdRef<'a>>> {
-        match self.put.map(|put| put.column("_id")) {
-            Some(PutColumn::Stored(field, array, row)) if self.entity_key().is_some() =>
+        let stored = match self.put.map(|put| put.column("_id")) {
+            Some(PutColumn::Stored(field, array, row)) => Some((field, array, row)),
+            _ => None,
+        };
+        match (event_step::put_identity_mode(stored.is_some(), self.entity_key().is_some()), stored) {
+            (event_step::PutIdentityMode::OwnedEntityKey, Some((field, array, row))) =>
                 rtdb_columnar::read_owned_entity_id(field, array, row).map(Some),
-            Some(PutColumn::Stored(field, array, row)) => rtdb_columnar::read_entity_id(field, array, row).map(Some),
+            (event_step::PutIdentityMode::PlainEntityId, Some((field, array, row))) =>
+                rtdb_columnar::read_entity_id(field, array, row).map(Some),
             _ => Ok(None),
         }
     }
@@ -649,9 +662,10 @@ impl PageEvent {
     /// The bytes the event's document decodes to at most, which encoding its cells may hold at once.
     pub fn document_bytes(&self) -> Result<usize> {
         if let Some(bytes) = self.bytes.get() { return Ok(*bytes); }
-        let bytes = match (&self.page.put, self.op) {
-            (Some((array, _)), EventOp::Put) => array.fields().iter().enumerate().try_fold(0usize, |bytes, (index, field)| {
-                bytes.checked_add(rtdb_columnar::estimate_read_cell_bytes(field, array.column(index).as_ref(), self.offset)?).ok_or_else(event_size)
+        let bytes = match (&self.page.put, event_step::event_has_put_document(self.page.put.is_some(), self.op == EventOp::Put)) {
+            (Some((array, _)), true) => array.fields().iter().enumerate().try_fold(0usize, |bytes, (index, field)| {
+                let cell = rtdb_columnar::estimate_read_cell_bytes(field, array.column(index).as_ref(), self.offset)?;
+                event_step::document_bytes_step(bytes, cell).ok_or_else(event_size)
             })?,
             _ => 0,
         };
@@ -664,7 +678,7 @@ impl PageEvent {
             _ => 0,
         };
         let beside: usize = [self.entity_key(), self.admission_bytes(), self.delete_units()].into_iter().flatten().map(<[u8]>::len).sum();
-        document.checked_add(crate::page_limit::HEADER_BYTES).and_then(|bytes| bytes.checked_add(beside)).ok_or_else(event_size)
+        event_step::stored_event_bytes(document, crate::page_limit::HEADER_BYTES, beside).ok_or_else(event_size)
     }
     /// The first column of the event's document that no reader decodes. A check that could not be made is an error, and says
     /// nothing of the column.
@@ -701,7 +715,7 @@ impl EncodedEvent for PageEvent {
             .map(|admissions| admissions.value(self.row))
     }
     fn delete_units(&self) -> Option<&[u8]> {
-        self.page.units.as_ref().filter(|units| self.op == EventOp::Delete && self.retains_admission && units.is_valid(self.row))
+        self.page.units.as_ref().filter(|units| event_step::shows_delete_units(self.op == EventOp::Delete, self.retains_admission, units.is_valid(self.row)))
             .map(|units| units.value(self.row))
     }
     fn retry_horizon(&self) -> Option<Timestamp> { self.retry_horizon }

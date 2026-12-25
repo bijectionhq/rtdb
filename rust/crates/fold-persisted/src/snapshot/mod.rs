@@ -4,6 +4,8 @@ mod hold;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod read_caps;
 mod snapshot;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod snapshot_step;
 
 pub(crate) use drops::TableDrops;
 pub use drops::ShownRows;

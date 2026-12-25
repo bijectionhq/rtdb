@@ -15,6 +15,7 @@ use super::cut_step::{CutSource, claim_source, recorded_time};
 use super::held::{Held, Records};
 use super::judged::Judged;
 use super::one_step::{GroupChange, RecordChange};
+use super::state_step;
 use crate::index_derive::EpochRows;
 use crate::text_place_step::{self, Asked, rows_to_read};
 use super::db_writer::{
@@ -163,36 +164,51 @@ struct AdapterRebindable {
     lineage_keys: rtdb_keys::lineage::LineageKeys,
 }
 
-fn is_plain_adapter_submission(adapter: &AdapterSubmission) -> bool {
-    adapter.span.is_none()
-        && adapter.custody_edep.is_none()
-        && adapter.generation_lease.is_none()
-        && adapter.fences.claims.is_empty()
+fn adapter_fences_plain(adapter: &AdapterSubmission) -> bool {
+    adapter.fences.claims.is_empty()
         && adapter.fences.expected_incarnation.is_none()
         && adapter.fence_gate.is_none()
         && adapter.fence_admission.is_none()
         && adapter.fence_read_count.is_none()
         && adapter.fence_actor.is_none()
-        && adapter.work.is_none()
-        && adapter.publication_manifest.is_none()
+}
+
+fn adapter_publication_plain(adapter: &AdapterSubmission) -> bool {
+    adapter.publication_manifest.is_none()
         && adapter.publication_intent.is_none()
         && adapter.publication_settlement.is_none()
         && adapter.publication_live_until.is_none()
-        && adapter.staged_unchanged.is_empty()
+}
+
+fn adapter_staged_and_witnesses_plain(adapter: &AdapterSubmission) -> bool {
+    adapter.staged_unchanged.is_empty()
         && adapter.staged_absent.is_empty()
         && adapter.witnesses.is_empty()
         && adapter.answers.is_empty()
-        && adapter.turn.attempt.is_none()
-        && !adapter.closed_ancestors
-        && adapter.binding_retirement.is_none()
+}
+
+fn adapter_binding_plain(adapter: &AdapterSubmission) -> bool {
+    adapter.binding_retirement.is_none()
         && adapter.binding_adoption.as_ref().is_none_or(|adoption| {
             adoption.frontiers.is_empty()
                 && adoption.births.is_empty()
                 && adoption.probes.is_empty()
                 && adoption.unavailable_births.is_empty()
         })
-        && adapter.hold_family.is_none()
-        && adapter.held_copies.is_none()
+}
+
+fn is_plain_adapter_submission(adapter: &AdapterSubmission) -> bool {
+    let fences_pub = state_step::plain_adapter_fences_and_pub(
+        adapter.span.is_none(), adapter.custody_edep.is_none(), adapter.generation_lease.is_none(),
+        adapter_fences_plain(adapter), adapter.work.is_none(), adapter_publication_plain(adapter),
+    );
+    let guards_holds = state_step::plain_adapter_guards_and_holds(
+        adapter_staged_and_witnesses_plain(adapter),
+        adapter.turn.attempt.is_none() && !adapter.closed_ancestors,
+        adapter_binding_plain(adapter),
+        adapter.hold_family.is_none() && adapter.held_copies.is_none(),
+    );
+    fences_pub && guards_holds
 }
 
 fn same_guard(left: &Guard, right: &Guard) -> bool {
@@ -219,540 +235,845 @@ fn same_row(left: &Row, right: &Row) -> bool {
         })
 }
 
-fn same_rebindable_request(left: &GuardedWrite, right: &GuardedWrite) -> bool {
-    if left.key != right.key
-        || left.require != right.require
-        || left.window != right.window
-        || left.anchor != right.anchor
-        || left.request_digest != right.request_digest
-        || left.write_admission != right.write_admission
-        || left.client_admission_digest() != right.client_admission_digest()
-        || !left.otherwise.is_empty() || !right.otherwise.is_empty()
-        || !left.then.catalog.is_empty() || !right.then.catalog.is_empty()
-        || left.guards.len() != right.guards.len()
-        || left.requires.len() != right.requires.len()
-        || !left.guards.iter().zip(&right.guards).all(|(a, b)| same_guard(a, b))
-        || !left.requires.iter().zip(&right.requires).all(|(a, b)| same_guard(a, b))
-    {
-        return false;
-    }
-    match (&left.adapter, &right.adapter) {
-        (Some(a), Some(b)) => {
-            left.then.rows.is_empty()
-                && right.then.rows.is_empty()
-                && is_plain_adapter_submission(a)
-                && is_plain_adapter_submission(b)
-                && a.principal == b.principal
-                && a.visibility == b.visibility
-                && a.submit == b.submit
-        }
-        (None, None) => match (left.then.rows.as_slice(), right.then.rows.as_slice()) {
-            (
-                [RowEffect::Put { table: t1, rows: r1, if_absent: false }],
-                [RowEffect::Put { table: t2, rows: r2, if_absent: false }],
-            ) => t1 == t2 && r1.len() == r2.len() && r1.iter().zip(r2).all(|(a, b)| same_row(a, b)),
-            (
-                [RowEffect::Delete { table: t1, ids: i1, valid: v1 }],
-                [RowEffect::Delete { table: t2, ids: i2, valid: v2 }],
-            ) => t1 == t2 && v1 == v2 && i1 == i2,
-            _ => false,
-        },
+fn same_guard_slices(left: &[Guard], right: &[Guard]) -> bool {
+    left.len() == right.len() && left.iter().zip(right).all(|(a, b)| same_guard(a, b))
+}
+
+fn same_rebindable_adapter_body(left: &GuardedWrite, right: &GuardedWrite, a: &AdapterSubmission, b: &AdapterSubmission) -> bool {
+    left.then.rows.is_empty()
+        && right.then.rows.is_empty()
+        && is_plain_adapter_submission(a)
+        && is_plain_adapter_submission(b)
+        && a.principal == b.principal
+        && a.visibility == b.visibility
+        && a.submit == b.submit
+}
+
+fn same_rebindable_plain_body(left: &[RowEffect], right: &[RowEffect]) -> bool {
+    match (left, right) {
+        (
+            [RowEffect::Put { table: t1, rows: r1, if_absent: false }],
+            [RowEffect::Put { table: t2, rows: r2, if_absent: false }],
+        ) => t1 == t2 && r1.len() == r2.len() && r1.iter().zip(r2).all(|(a, b)| same_row(a, b)),
+        (
+            [RowEffect::Delete { table: t1, ids: i1, valid: v1 }],
+            [RowEffect::Delete { table: t2, ids: i2, valid: v2 }],
+        ) => t1 == t2 && v1 == v2 && i1 == i2,
         _ => false,
     }
 }
 
+fn same_rebindable_request(left: &GuardedWrite, right: &GuardedWrite) -> bool {
+    let header_ok = state_step::rebindable_header_matches(
+        left.key == right.key, left.require == right.require, left.window == right.window,
+        left.anchor == right.anchor, left.request_digest == right.request_digest,
+        left.write_admission == right.write_admission,
+        left.client_admission_digest() == right.client_admission_digest(),
+    );
+    let arms_ok = state_step::rebindable_arms_shape_matches(
+        left.otherwise.is_empty() && right.otherwise.is_empty(),
+        left.then.catalog.is_empty() && right.then.catalog.is_empty(),
+        same_guard_slices(&left.guards, &right.guards),
+        same_guard_slices(&left.requires, &right.requires),
+    );
+    if !header_ok || !arms_ok { return false; }
+    match (&left.adapter, &right.adapter) {
+        (Some(a), Some(b)) => same_rebindable_adapter_body(left, right, a, b),
+        (None, None) => same_rebindable_plain_body(left.then.rows.as_slice(), right.then.rows.as_slice()),
+        _ => false,
+    }
+}
+
+fn plain_table_def_rebindable(definition: Option<&BranchTable>) -> bool {
+    definition.is_none_or(|def| {
+        !def.dropped && def.ttl_micros.is_none() && def.visibility.is_none()
+            && def.indexes.is_empty() && def.side_indexes.is_empty() && def.staged_side_indexes.is_empty()
+            && def.constraints.is_empty() && def.grouped_constraints.is_empty()
+    })
+}
+
+fn batch_column_types_unchanged(head: &HeadState, table: &TableRef, batch: &rtdb_fold_persisted::live::IndexBatch) -> bool {
+    if batch.put_types().is_empty() { return true; }
+    let existing = head.snapshot().column_types_for(table, batch.put_types().keys().cloned());
+    !batch.put_types().iter().any(|(name, ty)| existing.get(name).is_none_or(|old| old != ty && old.join(ty) != *old))
+}
+
+fn plain_rebind_payload_bytes(tx: &ResolvedTransact, canonical_len: usize) -> Result<usize> {
+    let mut bytes = canonical_len.saturating_add(tx.receipt.key.as_bytes().len());
+    for effect in &tx.effects {
+        if let Effect::Put { cells, .. } = effect {
+            bytes = bytes.saturating_add(Value::document_retained_bytes(cells)?.saturating_mul(2));
+        }
+    }
+    Ok(bytes)
+}
+
+fn measure_plain_rebind_rows(
+    table: &TableRef, definition: Option<&BranchTable>, head: &HeadState, batch: &rtdb_fold_persisted::live::IndexBatch,
+) -> Result<Option<Vec<MeasuredCensusRow>>> {
+    let register = head.meta.census_fold().aggregate().register();
+    let mut rows = Vec::with_capacity(batch.len());
+    for row in 0..batch.len() {
+        let event = batch.view().read_event(row)?;
+        let Some(measured) = measure_census_event(table, definition, register, event, None)? else { return Ok(None); };
+        rows.push(measured);
+    }
+    Ok(Some(rows))
+}
+
+fn adapter_request_plain(request: &GuardedWrite) -> bool {
+    request.require.is_empty() && request.guards.is_empty() && request.requires.is_empty()
+        && request.then.is_empty() && request.otherwise.is_empty()
+}
+
+fn adapter_tx_plain(tx: &ResolvedTransact) -> bool {
+    tx.metadata.is_empty() && tx.dated_units.is_empty()
+        && tx.reaction_retirements.is_none() && tx.receipt_namespace.is_none()
+}
+
+fn adapter_write_plain(write: &StagedWrite, head: &HeadState) -> bool {
+    !write.registers_tables(head.snapshot().table_catalog())
+        && !write.renews_tables()
+        && write.index_changes().is_empty()
+        && write.automatic_expiries().is_empty()
+}
+
+fn check_adapter_rebind_envelope(
+    prepared: &PreparedAppend, request: &GuardedWrite, head: &HeadState, adapter: &AdapterSubmission,
+) -> bool {
+    let write = prepared.write();
+    let TransactionRecord::Tx(tx) = prepared.record();
+    let receipt = &tx.receipt;
+    let mut other_sections = prepared.sections.clone();
+    other_sections.row_addresses = None;
+    let head_ok = state_step::adapter_head_rebind_eligible(
+        head.meta.placed(), is_plain_adapter_submission(adapter), request.anchor == Place::Home,
+        request.window == Window::default(), adapter_request_plain(request),
+    );
+    let receipt_ok = state_step::adapter_receipt_rebind_eligible(
+        matches!(receipt.outcome, Outcome::Then), receipt.replayed, receipt.erasure.is_none(),
+        matches!(receipt.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. })),
+        receipt.reservation_guard.is_none() && receipt.cancelled_deadlines.is_empty(),
+    );
+    let tx_ok = state_step::adapter_tx_write_rebind_eligible(
+        adapter_tx_plain(tx), other_sections == MetadataSections::default(), adapter_write_plain(write, head),
+    );
+    head_ok && receipt_ok && tx_ok
+}
+
+fn adapter_submit_before_bound(submit: &rtdb_typed::submit::Submit) -> Option<Option<Timestamp>> {
+    use rtdb_typed::submit::HistoryWindow;
+    let before = match submit.within {
+        None => None,
+        Some(HistoryWindow::Before(before)) => Some(before),
+        Some(HistoryWindow::NotBefore(_) | HistoryWindow::Between { .. }) => return None,
+    };
+    let no_fences_global = !submit.has_issued_fence_writes() && !submit.has_fence_writes() && !submit.sets_global();
+    let no_sweeps = adapter_submit_no_sweeps(submit);
+    let ok = state_step::adapter_submit_rebind_eligible(
+        submit.fence_lineage.is_none(), !submit.erases() && !submit.has_reaction_edits(), no_fences_global, no_sweeps,
+    );
+    ok.then_some(before)
+}
+
+fn adapter_submit_no_sweeps(submit: &rtdb_typed::submit::Submit) -> bool {
+    submit.names_sweep().is_none() && submit.names_bound_reclaim().is_none()
+        && submit.names_bound_seed().is_none() && submit.names_index_expiry().is_none()
+}
+
+fn check_rebindable_typed_guard(
+    guard: &rtdb_typed::submit::Guard, tables: &mut BTreeSet<rtdb_typed::model::TableName>, bases: &mut Vec<u64>,
+) -> bool {
+    use rtdb_typed::submit::Guard as TypedGuard;
+    match guard {
+        TypedGuard::Absent { predicate } if !predicate.has_membership() => { tables.insert(predicate.table.clone()); true }
+        TypedGuard::Unchanged { predicate, since } if !predicate.has_membership() => {
+            tables.insert(predicate.table.clone()); bases.push(*since); true
+        }
+        _ => false,
+    }
+}
+
+fn check_rebindable_alternative(
+    alt: &rtdb_typed::submit::Alternative, tables: &mut BTreeSet<rtdb_typed::model::TableName>, bases: &mut Vec<u64>,
+) -> bool {
+    use rtdb_typed::submit::Condition;
+    match &alt.condition {
+        Condition::Guards(group) => group.guards().iter().all(|g| check_rebindable_typed_guard(g, tables, bases)),
+        Condition::Adds(group) => group.adds().iter().all(|add| {
+            if add.expires.is_some() || !add.bound_debits.is_empty() || rtdb_typed::bound::is_bound_table(&add.table) { return false; }
+            tables.insert(add.table.clone());
+            true
+        }),
+        Condition::RequireUnique(_) | Condition::RequireUniqueAll(_)
+        | Condition::AdmittedBoundFit(_) | Condition::ScopedUnique(_) => false,
+    }
+}
+
+fn rebindable_put_row_plain(table: &rtdb_typed::model::TableName, row: &rtdb_typed::submit::PutRow) -> bool {
+    use rtdb_typed::submit::Term;
+    !rtdb_typed::bound::is_bound_table(table) && row.valid_from.is_none() && row.valid_to.is_none()
+        && row.expires.is_none() && row.bound_debits.is_empty()
+        && row.columns.values().all(|term| matches!(term, Term::Value(_)))
+}
+
+fn rebindable_add_plain(add: &rtdb_typed::submit::BoundedAdd) -> bool {
+    !rtdb_typed::bound::is_bound_table(&add.table) && add.expires.is_none()
+        && add.bound_debits.is_empty() && add.bindings.is_empty()
+}
+
+fn rebindable_delete_plain(table: &rtdb_typed::model::TableName, units: &[Vec<u8>]) -> bool {
+    !rtdb_typed::bound::is_bound_table(table) && units.is_empty()
+}
+
+fn check_rebindable_mutation(
+    op: &rtdb_typed::submit::Mutation, tables: &mut BTreeSet<rtdb_typed::model::TableName>, bases: &mut Vec<u64>,
+) -> bool {
+    use rtdb_typed::submit::Mutation;
+    match op {
+        Mutation::Put { table, row } if rebindable_put_row_plain(table, row) => { tables.insert(table.clone()); true }
+        Mutation::Delete { table, units, .. } if rebindable_delete_plain(table, units) => { tables.insert(table.clone()); true }
+        Mutation::Add(add) if rebindable_add_plain(add) => { tables.insert(add.table.clone()); true }
+        Mutation::Observe(guard) => check_rebindable_typed_guard(guard, tables, bases),
+        _ => false,
+    }
+}
+
+fn collect_adapter_referenced_tables(
+    submit: &rtdb_typed::submit::Submit,
+) -> Option<(BTreeSet<rtdb_typed::model::TableName>, Vec<u64>)> {
+    let mut tables = BTreeSet::new();
+    let mut bases = Vec::new();
+    if !submit.guards.iter().all(|g| check_rebindable_typed_guard(g, &mut tables, &mut bases)) { return None; }
+    if let Some(alt) = &submit.alternative && !check_rebindable_alternative(alt, &mut tables, &mut bases) { return None; }
+    if !submit.all_ops().all(|op| check_rebindable_mutation(op, &mut tables, &mut bases)) { return None; }
+    (!tables.is_empty()).then_some((tables, bases))
+}
+
+fn adapter_frame_write_rebindable(
+    fw: &rtdb_typed::submit::Write, referenced_tables: &BTreeSet<rtdb_typed::model::TableName>,
+) -> bool {
+    use rtdb_typed::{model::ValidTime as TypedValidTime, submit::{DeleteValidTime, Write as TypedWrite}};
+    match fw {
+        TypedWrite::Put { table, row } => row.valid == TypedValidTime::ALWAYS && row.expires.is_none() && referenced_tables.contains(table),
+        TypedWrite::Delete { table, valid: DeleteValidTime::All, .. } => referenced_tables.contains(table),
+        _ => false,
+    }
+}
+
+fn adapter_frame_outcome_writes(frame: &crate::adapter::SubmitFrame) -> Option<&Vec<rtdb_typed::submit::Write>> {
+    use rtdb_typed::judge::BatchOutcome;
+    let BatchOutcome::Writes { writes, bindings, row_deadlines, cancelled, erasures, fit_denials, .. } = frame.outcome() else {
+        return None;
+    };
+    let clean = !writes.is_empty() && bindings.is_empty() && row_deadlines.is_empty()
+        && cancelled.is_empty() && erasures.is_empty() && fit_denials.is_empty();
+    clean.then_some(writes)
+}
+
+fn decode_rebindable_adapter_frame(
+    frame_bytes: &[u8], referenced_tables: &BTreeSet<rtdb_typed::model::TableName>,
+) -> Result<Option<(SplitSubmitFrame, Vec<rtdb_typed::submit::Write>)>> {
+    let frame = crate::adapter::SubmitFrame::decode(frame_bytes)?;
+    let Some(writes) = adapter_frame_outcome_writes(&frame) else { return Ok(None) };
+    if !writes.iter().all(|fw| adapter_frame_write_rebindable(fw, referenced_tables)) { return Ok(None); }
+    let Ok(proto_frame) = crate::family::proto::SubmitFrame::decode(frame_bytes) else { return Ok(None) };
+    Ok(Some((SplitSubmitFrame::from_proto(proto_frame), writes.clone())))
+}
+
+struct AdapterTableSets {
+    allowed_sections: BTreeSet<rtdb_index::section::SectionKey>,
+    sliced_sections: BTreeSet<rtdb_index::section::SectionKey>,
+    data: BTreeSet<TableRef>,
+    index: BTreeSet<TableRef>,
+    changes: BTreeSet<TableRef>,
+}
+
+fn adapter_meta_def_plain(head: &HeadState, table_ref: &TableRef) -> bool {
+    head.meta.table(table_ref).is_none_or(|meta_def| {
+        !meta_def.dropped && meta_def.ttl_micros.is_none() && meta_def.indexes.is_empty()
+            && meta_def.side_indexes.is_empty() && meta_def.staged_side_indexes.is_empty()
+            && meta_def.constraints.is_empty() && meta_def.grouped_constraints.is_empty()
+    })
+}
+
+fn adapter_indexes_rebindable(indexes: &[rtdb_typed::model::IndexDef]) -> bool {
+    use rtdb_typed::model::IndexKind;
+    indexes.iter().all(|index| matches!(&index.kind, IndexKind::Ordered { .. } | IndexKind::Total { bound: None, .. }))
+}
+
+fn add_adapter_table_to_sets(
+    name: &rtdb_typed::model::TableName, defined: &rtdb_typed::model::Defined, head: &HeadState,
+    old_time: Timestamp, sets: &mut AdapterTableSets,
+) -> bool {
+    use rtdb_typed::seek::Index as TypedIndex;
+    let (def, table_ref) = (&defined.def, name.table_ref());
+    let eligible = state_step::adapter_table_def_rebind_eligible(
+        def.valid_time(), def.expires, def.place_by.is_some(), defined.staged.is_empty(), def.reads_written(),
+    );
+    if !eligible || !adapter_indexes_rebindable(&def.indexes) || !adapter_meta_def_plain(head, &table_ref) { return false; }
+    let generation = head.meta.table(&table_ref).map_or(0, |meta_def| meta_def.generation);
+    sets.allowed_sections.insert(rtdb_index::occupancy::key(table_ref.clone()));
+    for target in rtdb_typed::index_projection::index_targets(defined, generation, old_time.0) {
+        if rtdb_index::derive::carries_valid_slices(&target.projection) { sets.sliced_sections.insert(target.key.clone()); }
+        sets.allowed_sections.insert(target.key);
+    }
+    sets.data.insert(table_ref);
+    sets.index.insert(TypedIndex::Places.of(name));
+    sets.index.insert(TypedIndex::Units.of(name));
+    sets.changes.insert(TypedIndex::Changes.of(name));
+    true
+}
+
+fn collect_adapter_table_sets(
+    referenced_tables: &BTreeSet<rtdb_typed::model::TableName>, head: &HeadState, reads: &ReadSet, old_time: Timestamp,
+) -> Option<AdapterTableSets> {
+    let view_reads = Reads::new(reads, head);
+    let view = View { head, cut: head.cut(), reads: &view_reads };
+    let Ok(definitions) = super::adapter_resolve::definitions_arc(&view) else { return None };
+    let mut sets = AdapterTableSets {
+        allowed_sections: BTreeSet::new(), sliced_sections: BTreeSet::new(),
+        data: BTreeSet::new(), index: BTreeSet::new(), changes: BTreeSet::new(),
+    };
+    for name in referenced_tables {
+        let defined = definitions.get(name)?;
+        if !add_adapter_table_to_sets(name, defined, head, old_time, &mut sets) { return None; }
+    }
+    Some(sets)
+}
+
+fn adapter_index_delta_valid(
+    write: &StagedWrite, sets: &AdapterTableSets, old_pos: u64, old_time: Timestamp,
+) -> bool {
+    let old = rtdb_index::moved_entry::Stamp { position: old_pos, time: old_time.0 };
+    write.index().iter().all(|(section_key, entries)| {
+        sets.allowed_sections.contains(section_key)
+            && entries.iter().all(|entry| entry.carries(old, sets.sliced_sections.contains(section_key)))
+    })
+}
+
+fn build_adapter_staged_changes(
+    frame_writes: &[rtdb_typed::submit::Write], old_pos: u64,
+) -> Option<BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>> {
+    use rtdb_typed::{seek::Index as TypedIndex, submit::Write as TypedWrite};
+    let mut staged_changes = BTreeMap::new();
+    for write in frame_writes {
+        let (table, key) = match write {
+            TypedWrite::Put { table, row } => (table, row.key()),
+            TypedWrite::Delete { table, key, .. } => (table, key.clone()),
+            _ => return None,
+        };
+        let (place, id) = rtdb_value::place::split_key(&key)?;
+        let posting = rtdb_typed::seek::changes_key(place, old_pos, id);
+        let offset = posting.len().checked_sub(id.len() + 8)?;
+        if staged_changes.insert((TypedIndex::Changes.of(table), posting), (key, offset)).is_some() { return None; }
+    }
+    Some(staged_changes)
+}
+
+fn take_adapter_change(
+    pending: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>, table: &TableRef, cells: &StructFields<Value>,
+) -> Option<usize> {
+    let Value::Binary(id) = cells.get("_id")? else { return None; };
+    let (key, offset) = pending.remove(&(table.clone(), id.clone()))?;
+    (cells.get(rtdb_typed::seek::ROW_CELL) == Some(&Value::Binary(key))).then_some(offset)
+}
+
+fn collect_changes_pos_offsets(
+    table: &TableRef, events: &[rtdb_format::event::StoredEvent],
+    staged_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+) -> Option<Vec<usize>> {
+    let mut pos_offsets = Vec::with_capacity(events.len());
+    for event in events {
+        let rtdb_format::event::StoredOperation::Put(cells) = &event.operation else { return None };
+        pos_offsets.push(take_adapter_change(staged_changes, table, cells)?);
+    }
+    Some(pos_offsets)
+}
+
+fn headers_all_puts(headers: &[rtdb_value::time::EventHeader]) -> bool {
+    headers.iter().all(|h| h.op == rtdb_value::time::EventOp::Put)
+}
+
+fn headers_all_data_all_time(headers: &[rtdb_value::time::EventHeader]) -> bool {
+    headers.iter().all(|h| matches!(h.op, rtdb_value::time::EventOp::Put | rtdb_value::time::EventOp::Delete) && h.valid_time == Interval::ALL)
+}
+
+fn classify_adapter_table_rebind(
+    table: &TableRef, sets: &AdapterTableSets, headers: &[rtdb_value::time::EventHeader],
+    events: &[rtdb_format::event::StoredEvent], staged_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+) -> Option<AdapterTableRebind> {
+    if sets.data.contains(table) { return headers_all_data_all_time(headers).then_some(AdapterTableRebind::Data); }
+    if sets.index.contains(table) { return headers_all_puts(headers).then_some(AdapterTableRebind::Index); }
+    if sets.changes.contains(table) && headers_all_puts(headers) {
+        return collect_changes_pos_offsets(table, events, staged_changes).map(|pos_offsets| AdapterTableRebind::Changes { pos_offsets });
+    }
+    None
+}
+
+fn measure_adapter_table_rows(
+    table: &TableRef, head: &HeadState, rebind: &AdapterTableRebind, events: Vec<rtdb_format::event::StoredEvent>,
+) -> Result<Option<Vec<MeasuredCensusRow>>> {
+    let register = head.meta.census_fold().aggregate().register();
+    let definition = head.meta.table(table);
+    let mut rows = Vec::with_capacity(events.len());
+    let offsets: Option<&[usize]> = match rebind {
+        AdapterTableRebind::Changes { pos_offsets } => Some(pos_offsets.as_slice()),
+        AdapterTableRebind::Data | AdapterTableRebind::Index => None,
+    };
+    for (idx, event) in events.into_iter().enumerate() {
+        let offset = offsets.and_then(|s| s.get(idx).copied());
+        let Some(measured) = measure_census_event(table, definition, register, event, offset)? else { return Ok(None); };
+        rows.push(measured);
+    }
+    Ok(Some(rows))
+}
+
+fn adapter_table_home_batch<'w>(
+    table: &TableRef, table_write: &'w rtdb_fold_persisted::live::TableWrite, head: &HeadState,
+) -> Option<&'w rtdb_fold_persisted::live::IndexBatch> {
+    let home = head.snapshot().placement(table).is_home() && table_write.placement().is_home() && table_write.declared_columns().is_empty();
+    home.then(|| table_write.batch()).flatten()
+}
+
+fn adapter_table_write_batch<'w>(
+    table: &TableRef, table_write: &'w rtdb_fold_persisted::live::TableWrite, head: &HeadState,
+    old_tx_id: rtdb_value::position::TxId,
+) -> Option<&'w rtdb_fold_persisted::live::IndexBatch> {
+    let batch = adapter_table_home_batch(table, table_write, head)?;
+    let shape_ok = !batch.is_empty() && !batch.view().has_origin_column() && batch_column_types_unchanged(head, table, batch);
+    let tx_ok = shape_ok && !batch.headers().iter().any(|h| h.position.is_none_or(|p| p.transaction != old_tx_id));
+    tx_ok.then_some(batch)
+}
+
+fn build_one_adapter_table_meta(
+    table: &TableRef, table_write: &rtdb_fold_persisted::live::TableWrite, head: &HeadState,
+    sets: &AdapterTableSets, old_tx_id: rtdb_value::position::TxId,
+    lineage_keys: &rtdb_keys::lineage::LineageKeys,
+    staged_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+) -> Result<Option<(AdapterTableMeta, usize, Arc<MemoryBudget>)>> {
+    let Some(batch) = adapter_table_write_batch(table, table_write, head, old_tx_id) else { return Ok(None) };
+    let events = (0..batch.len()).map(|row| batch.view().read_event(row)).collect::<Result<Vec<_>>>()?;
+    let Some(rebind) = classify_adapter_table_rebind(table, sets, batch.headers(), &events, staged_changes) else { return Ok(None); };
+    let Some(rows) = measure_adapter_table_rows(table, head, &rebind, events)? else { return Ok(None); };
+    let table_id = rtdb_fold_persisted::census::table_id(lineage_keys, table);
+    let budget = Arc::clone(batch.arrow_reservation().budget());
+    Ok(Some((AdapterTableMeta { table: table.clone(), table_id, rebind, rows }, batch.len(), budget)))
+}
+
+fn adapter_ledger_valid(write: &StagedWrite, receipts: &TableRef) -> bool {
+    let Some(ledger) = write.tables().get(receipts) else { return false };
+    let Some(batch) = ledger.batch() else { return false };
+    state_step::adapter_ledger_batch_valid(
+        ledger.placement().is_home(), ledger.declared_columns().is_empty(), batch.len(), batch.view().has_origin_column(),
+    )
+}
+
+fn build_adapter_table_metas(
+    write: &StagedWrite, head: &HeadState, sets: &AdapterTableSets,
+    lineage_keys: &rtdb_keys::lineage::LineageKeys,
+    staged_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+) -> Result<Option<(Vec<AdapterTableMeta>, usize, Arc<MemoryBudget>)>> {
+    let receipts = receipts_table();
+    if !adapter_ledger_valid(write, &receipts) { return Ok(None); }
+    let old_tx_id = write.tx_key().tx_id;
+    let mut metas = Vec::with_capacity(write.tables().len().saturating_sub(1));
+    let (mut total_rows, mut budget_source) = (0usize, None);
+    for (table, table_write) in write.tables().iter().filter(|(t, _)| **t != receipts) {
+        let Some((meta, len, budget)) = build_one_adapter_table_meta(table, table_write, head, sets, old_tx_id, lineage_keys, staged_changes)? else {
+            return Ok(None);
+        };
+        budget_source.get_or_insert(budget);
+        total_rows += len;
+        metas.push(meta);
+    }
+    Ok(budget_source.map(|budget| (metas, total_rows, budget)))
+}
+
+fn classify_one_adapter_put(
+    idx: usize, table: &TableRef, valid: Interval, cells: &StructFields<Value>, sets: &AdapterTableSets,
+    effect_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+    index_indices: &mut Vec<usize>, changes_offsets: &mut Vec<(usize, usize)>,
+) -> bool {
+    if !cells.contains_key(SystemColumn::WrittenBasis.name()) { return false; }
+    if sets.data.contains(table) { return valid == Interval::ALL; }
+    if sets.index.contains(table) { index_indices.push(idx); return true; }
+    if sets.changes.contains(table) {
+        return take_adapter_change(effect_changes, table, cells).is_some_and(|off| { changes_offsets.push((idx, off)); true });
+    }
+    false
+}
+
+fn classify_one_adapter_effect(
+    idx: usize, effect: &Effect, sets: &AdapterTableSets,
+    effect_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+    index_indices: &mut Vec<usize>, changes_offsets: &mut Vec<(usize, usize)>,
+) -> bool {
+    match effect {
+        Effect::Put { table, valid, cells } => classify_one_adapter_put(idx, table, *valid, cells, sets, effect_changes, index_indices, changes_offsets),
+        Effect::Delete { table, valid, .. } => sets.data.contains(table) && *valid == Interval::ALL,
+        _ => false,
+    }
+}
+
+fn classify_adapter_tx_effects(
+    tx: &ResolvedTransact, sets: &AdapterTableSets,
+    effect_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+) -> Option<(Vec<usize>, Vec<(usize, usize)>)> {
+    let (mut index_indices, mut changes_offsets) = (Vec::new(), Vec::new());
+    for (idx, effect) in tx.effects.iter().enumerate() {
+        if !classify_one_adapter_effect(idx, effect, sets, effect_changes, &mut index_indices, &mut changes_offsets) { return None; }
+    }
+    Some((index_indices, changes_offsets))
+}
+
+fn capture_adapter_row_addresses(
+    sections: &super::MetadataSections, total_non_receipt_rows: usize,
+) -> Option<Option<Vec<rtdb_fold_persisted::sections::KeyedRowAddress>>> {
+    match &sections.row_addresses {
+        Some(addresses) => {
+            let slots = addresses.local_slots();
+            let slots_len = match slots { Some(s) => s.len(), None => 0 };
+            if !state_step::adapter_row_addresses_valid(slots.is_some(), slots_len, total_non_receipt_rows) { return None; }
+            Some(Some(addresses.keyed_rows().map(|(_, row)| row.clone()).collect()))
+        }
+        None => Some(None),
+    }
+}
+
 impl PreparedAppend {
+    fn plain_rebind_batch<'s, 'h>(
+        &'s self, request: &GuardedWrite, head: &'h HeadState,
+    ) -> Option<(&'s TableRef, Option<&'h BranchTable>, &'s rtdb_fold_persisted::live::IndexBatch, usize)> {
+        let (write, TransactionRecord::Tx(tx)) = (self.write(), self.record());
+        let table = tx.order_independent_row(request)?;
+        let definition = head.meta.table(table);
+        let eligible = state_step::plain_table_rebind_eligible(
+            self.sections == MetadataSections::default(), write.can_rebind_order(table),
+            write.registers_tables(head.snapshot().table_catalog()), head.meta.placed(),
+            head.snapshot().placement(table).is_home(), plain_table_def_rebindable(definition),
+        );
+        let batch = eligible.then(|| write.tables().get(table)?.batch()).flatten()?;
+        let valid = state_step::plain_batch_len_valid(batch.len(), tx.effects.len()) && batch_column_types_unchanged(head, table, batch);
+        valid.then(|| tx.requested_bytes()).flatten().map(|len| (table, definition, batch, len))
+    }
+
     pub fn into_rebindable(
         self, request: &GuardedWrite, head: &HeadState, reads: &ReadSet,
     ) -> Result<Option<RebindableAppend>> {
-        if request.adapter.is_some() {
-            return self.into_rebindable_adapter(request, head, reads);
-        }
-        let write = self.write();
+        if request.adapter.is_some() { return self.into_rebindable_adapter(request, head, reads); }
+        let Some((table, definition, batch, canonical_len)) = self.plain_rebind_batch(request, head) else { return Ok(None) };
         let TransactionRecord::Tx(tx) = self.record();
-        let Some(table) = tx.order_independent_row(request) else { return Ok(None) };
-        let definition = head.meta.table(table);
-        if self.sections != MetadataSections::default() || !write.can_rebind_order(table)
-            || write.registers_tables(head.snapshot().table_catalog()) || head.meta.placed()
-            || !head.snapshot().placement(table).is_home()
-            || definition.is_some_and(|def| def.dropped || def.ttl_micros.is_some() || def.visibility.is_some()
-                || !def.indexes.is_empty() || !def.side_indexes.is_empty() || !def.staged_side_indexes.is_empty()
-                || !def.constraints.is_empty() || !def.grouped_constraints.is_empty())
-        {
-            return Ok(None);
-        }
-        let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) else { return Ok(None) };
-        if batch.is_empty() || batch.len() != tx.effects.len() { return Ok(None); }
-        if !batch.put_types().is_empty() {
-            let existing = head.snapshot().column_types_for(table, batch.put_types().keys().cloned());
-            if batch.put_types().iter().any(|(name, ty)| existing.get(name).is_none_or(|old| old != ty && old.join(ty) != *old)) {
-                return Ok(None);
-            }
-        }
-        let Some(canonical_len) = tx.requested_bytes() else { return Ok(None) };
-        let mut bytes = canonical_len.saturating_add(tx.receipt.key.as_bytes().len());
-        for effect in &tx.effects {
-            if let Effect::Put { cells, .. } = effect {
-                bytes = bytes.saturating_add(Value::document_retained_bytes(cells)?.saturating_mul(2));
-            }
-        }
-        let Some(payload) = batch.arrow_reservation().budget().try_reserve(bytes) else { return Ok(None) };
-        let register = head.meta.census_fold().aggregate().register();
-        let mut rows = Vec::with_capacity(batch.len());
-        for row in 0..batch.len() {
-            let event = batch.view().read_event(row)?;
-            let Some(measured) = measure_census_event(table, definition, register, event, None)? else {
-                return Ok(None);
-            };
-            rows.push(measured);
-        }
-        let footprint = rtdb_fold_persisted::persisted::ReadFootprint::of(self.position(), write)?;
-        let table_id = rtdb_fold_persisted::census::table_id(head.snapshot().lineage_keys(), table);
+        let Some(payload) = batch.arrow_reservation().budget().try_reserve(plain_rebind_payload_bytes(tx, canonical_len)?) else { return Ok(None) };
+        let Some(rows) = measure_plain_rebind_rows(table, definition, head, batch)? else { return Ok(None) };
+        let table = table.clone();
+        let footprint = rtdb_fold_persisted::persisted::ReadFootprint::of(self.position(), self.write())?;
+        let table_id = rtdb_fold_persisted::census::table_id(head.snapshot().lineage_keys(), &table);
         Ok(Some(RebindableAppend {
-            prepared: self,
-            footprint,
-            tables: vec![table.clone()],
-            kind: RebindableKind::Plain {
-                table: table.clone(),
-                table_id,
-                rows,
-            },
-            snapshot_cut: head.cut(),
-            original_request: Box::new(request.clone()),
-            canonical_len,
-            _payload: payload,
+            prepared: self, footprint, tables: vec![table.clone()],
+            kind: RebindableKind::Plain { table, table_id, rows },
+            snapshot_cut: head.cut(), original_request: Box::new(request.clone()), canonical_len, _payload: payload,
         }))
+    }
+
+    fn prepare_adapter_rebind_plan(
+        &self, request: &GuardedWrite, head: &HeadState, reads: &ReadSet,
+    ) -> Result<Option<(AdapterRebindable, usize, Arc<MemoryBudget>, usize)>> {
+        let Some(adapter) = &request.adapter else { return Ok(None) };
+        if !check_adapter_rebind_envelope(self, request, head, adapter) { return Ok(None); }
+        let Some(before_bound) = adapter_submit_before_bound(&adapter.submit) else { return Ok(None) };
+        let Some((referenced_tables, unchanged_bases)) = collect_adapter_referenced_tables(&adapter.submit) else { return Ok(None) };
+        let TransactionRecord::Tx(tx) = self.record();
+        let Some(frame_bytes) = tx.adapter_frame.as_deref() else { return Ok(None) };
+        let Some((split_frame, frame_writes)) = decode_rebindable_adapter_frame(frame_bytes, &referenced_tables)? else { return Ok(None) };
+        self.assemble_adapter_rebind_plan(tx, head, reads, &referenced_tables, unchanged_bases, before_bound, split_frame, &frame_writes, frame_bytes.len())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn assemble_adapter_rebind_plan(
+        &self, tx: &ResolvedTransact, head: &HeadState, reads: &ReadSet,
+        referenced_tables: &BTreeSet<rtdb_typed::model::TableName>, unchanged_bases: Vec<u64>,
+        before_bound: Option<Timestamp>, split_frame: SplitSubmitFrame,
+        frame_writes: &[rtdb_typed::submit::Write], frame_len: usize,
+    ) -> Result<Option<(AdapterRebindable, usize, Arc<MemoryBudget>, usize)>> {
+        let (old_pos, old_time) = (tx.receipt.basis.position(), tx.receipt.system_time);
+        let Some(sets) = collect_adapter_table_sets(referenced_tables, head, reads, old_time) else { return Ok(None) };
+        if !adapter_index_delta_valid(self.write(), &sets, old_pos, old_time) { return Ok(None); }
+        let Some(mut staged_changes) = build_adapter_staged_changes(frame_writes, old_pos) else { return Ok(None) };
+        let mut effect_changes = staged_changes.clone();
+        let lineage_keys = head.snapshot().lineage_keys().clone();
+        let Some((tables, total_rows, budget)) = build_adapter_table_metas(self.write(), head, &sets, &lineage_keys, &mut staged_changes)? else { return Ok(None) };
+        self.finish_adapter_rebind_plan(
+            tx, sets, tables, total_rows, budget, staged_changes, &mut effect_changes,
+            unchanged_bases, before_bound, split_frame, frame_len, lineage_keys,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_adapter_rebind_plan(
+        &self, tx: &ResolvedTransact, sets: AdapterTableSets, tables: Vec<AdapterTableMeta>,
+        total_rows: usize, budget: Arc<MemoryBudget>,
+        staged_changes: BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+        effect_changes: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
+        unchanged_bases: Vec<u64>, before_bound: Option<Timestamp>, split_frame: SplitSubmitFrame,
+        frame_len: usize, lineage_keys: rtdb_keys::lineage::LineageKeys,
+    ) -> Result<Option<(AdapterRebindable, usize, Arc<MemoryBudget>, usize)>> {
+        let Some((index_effect_indices, changes_effect_offsets)) = classify_adapter_tx_effects(tx, &sets, effect_changes) else { return Ok(None) };
+        if !staged_changes.is_empty() || !effect_changes.is_empty() { return Ok(None); }
+        let Some(keyed_row_addresses) = capture_adapter_row_addresses(&self.sections, total_rows) else { return Ok(None) };
+        let Some(canonical_len) = tx.requested_bytes() else { return Ok(None) };
+        let bytes = plain_rebind_payload_bytes(tx, canonical_len)?.saturating_add(frame_len.saturating_mul(2));
+        let state = AdapterRebindable {
+            split_frame, tables, index_effect_indices, changes_effect_offsets,
+            sliced_sections: sets.sliced_sections, keyed_row_addresses, unchanged_bases, before_bound, lineage_keys,
+        };
+        Ok(Some((state, canonical_len, budget, bytes)))
     }
 
     fn into_rebindable_adapter(
         self, request: &GuardedWrite, head: &HeadState, reads: &ReadSet,
     ) -> Result<Option<RebindableAppend>> {
-        use rtdb_typed::{
-            judge::BatchOutcome,
-            model::{IndexKind, TableName, ValidTime as TypedValidTime},
-            seek::Index as TypedIndex,
-            submit::{Condition, DeleteValidTime, Guard as TypedGuard, HistoryWindow, Mutation, Term, Write as TypedWrite},
-        };
-
-        let write = self.write();
-        let TransactionRecord::Tx(tx) = self.record();
-        let Some(adapter) = &request.adapter else { return Ok(None) };
-        let submit = &adapter.submit;
-        let receipt = &tx.receipt;
-
-        let mut other_sections = self.sections.clone();
-        other_sections.row_addresses = None;
-        if head.meta.placed()
-            || !is_plain_adapter_submission(adapter)
-            || request.anchor != Place::Home
-            || request.window != Window::default()
-            || !request.require.is_empty()
-            || !request.guards.is_empty()
-            || !request.requires.is_empty()
-            || !request.then.is_empty()
-            || !request.otherwise.is_empty()
-            || !matches!(receipt.outcome, Outcome::Then)
-            || receipt.replayed
-            || receipt.erasure.is_some()
-            || !matches!(receipt.adapter, Some(rtdb_typed::submit::Evidence::Applied { .. }))
-            || receipt.reservation_guard.is_some()
-            || !receipt.cancelled_deadlines.is_empty()
-            || !tx.metadata.is_empty()
-            || !tx.dated_units.is_empty()
-            || tx.reaction_retirements.is_some()
-            || tx.receipt_namespace.is_some()
-            || other_sections != MetadataSections::default()
-            || write.registers_tables(head.snapshot().table_catalog())
-            || write.renews_tables()
-            || !write.index_changes().is_empty()
-            || !write.automatic_expiries().is_empty()
-        {
-            return Ok(None);
-        }
-
-        let before_bound = match submit.within {
-            None => None,
-            Some(HistoryWindow::Before(before)) => Some(before),
-            Some(HistoryWindow::NotBefore(_) | HistoryWindow::Between { .. }) => return Ok(None),
-        };
-        if submit.fence_lineage.is_some()
-            || submit.erases()
-            || submit.has_reaction_edits()
-            || submit.has_issued_fence_writes()
-            || submit.has_fence_writes()
-            || submit.sets_global()
-            || submit.names_sweep().is_some()
-            || submit.names_bound_reclaim().is_some()
-            || submit.names_bound_seed().is_some()
-            || submit.names_index_expiry().is_some()
-        {
-            return Ok(None);
-        }
-
-        // Validate every guard, condition, and mutation across both arms: no wall-clock/position-dependent logic.
-        let mut referenced_tables: BTreeSet<TableName> = BTreeSet::new();
-        let mut unchanged_bases: Vec<u64> = Vec::new();
-        let check_guard = |guard: &TypedGuard, tables: &mut BTreeSet<TableName>, bases: &mut Vec<u64>| -> bool {
-            match guard {
-                TypedGuard::Absent { predicate } if !predicate.has_membership() => {
-                    tables.insert(predicate.table.clone());
-                    true
-                }
-                TypedGuard::Unchanged { predicate, since } if !predicate.has_membership() => {
-                    tables.insert(predicate.table.clone());
-                    bases.push(*since);
-                    true
-                }
-                _ => false,
-            }
-        };
-        for guard in &submit.guards {
-            if !check_guard(guard, &mut referenced_tables, &mut unchanged_bases) { return Ok(None); }
-        }
-        if let Some(alt) = &submit.alternative {
-            match &alt.condition {
-                Condition::Guards(group) => {
-                    for guard in group.guards() {
-                        if !check_guard(guard, &mut referenced_tables, &mut unchanged_bases) { return Ok(None); }
-                    }
-                }
-                Condition::Adds(group) => {
-                    for add in group.adds() {
-                        if add.expires.is_some() || !add.bound_debits.is_empty()
-                            || rtdb_typed::bound::is_bound_table(&add.table)
-                        {
-                            return Ok(None);
-                        }
-                        referenced_tables.insert(add.table.clone());
-                    }
-                }
-                Condition::RequireUnique(_)
-                | Condition::RequireUniqueAll(_)
-                | Condition::AdmittedBoundFit(_)
-                | Condition::ScopedUnique(_) => return Ok(None),
-            }
-        }
-        for op in submit.all_ops() {
-            match op {
-                Mutation::Put { table, row } => {
-                    if rtdb_typed::bound::is_bound_table(table)
-                        || row.valid_from.is_some()
-                        || row.valid_to.is_some()
-                        || row.expires.is_some()
-                        || !row.bound_debits.is_empty()
-                        || row.columns.values().any(|term| !matches!(term, Term::Value(_)))
-                    {
-                        return Ok(None);
-                    }
-                    referenced_tables.insert(table.clone());
-                }
-                Mutation::Delete { table, units, .. } => {
-                    if rtdb_typed::bound::is_bound_table(table) || !units.is_empty() { return Ok(None); }
-                    referenced_tables.insert(table.clone());
-                }
-                Mutation::Add(add) => {
-                    if rtdb_typed::bound::is_bound_table(&add.table)
-                        || add.expires.is_some()
-                        || !add.bound_debits.is_empty()
-                        || !add.bindings.is_empty()
-                    {
-                        return Ok(None);
-                    }
-                    referenced_tables.insert(add.table.clone());
-                }
-                Mutation::Observe(guard) => {
-                    if !check_guard(guard, &mut referenced_tables, &mut unchanged_bases) { return Ok(None); }
-                }
-                _ => return Ok(None),
-            }
-        }
-        if referenced_tables.is_empty() { return Ok(None); }
-
-        // Decode SubmitFrame once for both semantic verification and fast order patching.
-        let Some(frame_bytes) = tx.adapter_frame.as_deref() else { return Ok(None) };
-        let frame = crate::adapter::SubmitFrame::decode(frame_bytes)?;
-        let BatchOutcome::Writes {
-            writes: frame_writes, bindings, row_deadlines, cancelled, erasures, fit_denials, ..
-        } = frame.outcome()
-        else {
-            return Ok(None);
-        };
-        if frame_writes.is_empty()
-            || !bindings.is_empty()
-            || !row_deadlines.is_empty()
-            || !cancelled.is_empty()
-            || !erasures.is_empty()
-            || !fit_denials.is_empty()
-        {
-            return Ok(None);
-        }
-        for fw in frame_writes {
-            match fw {
-                TypedWrite::Put { table, row } => {
-                    if row.valid != TypedValidTime::ALWAYS || row.expires.is_some()
-                        || !referenced_tables.contains(table)
-                    {
-                        return Ok(None);
-                    }
-                }
-                TypedWrite::Delete { table, valid: DeleteValidTime::All, .. } => {
-                    if !referenced_tables.contains(table) { return Ok(None); }
-                }
-                _ => return Ok(None),
-            }
-        }
-        let Ok(proto_frame) = crate::family::proto::SubmitFrame::decode(frame_bytes) else {
-            return Ok(None);
-        };
-        let split_frame = SplitSubmitFrame::from_proto(proto_frame);
-
-        // Read typed definitions from the prefetched ReadSet and verify every referenced table is non-temporal,
-        // non-expiring, unplaced, has no staged/text/vector/spatial/_written indexes, and no SQL constraints.
-        let view_reads = Reads::new(reads, head);
-        let view = View { head, cut: head.cut(), reads: &view_reads };
-        let Ok(definitions) = super::adapter_resolve::definitions_arc(&view) else { return Ok(None) };
-        let old_pos = receipt.basis.position();
-        let old_time = receipt.system_time;
-        let old_tx_id = write.tx_key().tx_id;
-        let mut allowed_sections: BTreeSet<rtdb_index::section::SectionKey> = BTreeSet::new();
-        let mut sliced_sections: BTreeSet<rtdb_index::section::SectionKey> = BTreeSet::new();
-        let mut data_table_refs: BTreeSet<TableRef> = BTreeSet::new();
-        let mut index_table_refs: BTreeSet<TableRef> = BTreeSet::new();
-        let mut changes_table_refs: BTreeSet<TableRef> = BTreeSet::new();
-        for name in &referenced_tables {
-            let Some(defined) = definitions.get(name) else { return Ok(None) };
-            let def = &defined.def;
-            if def.valid_time() || def.expires || def.place_by.is_some() || !defined.staged.is_empty() || def.reads_written() {
-                return Ok(None);
-            }
-            for index in &def.indexes {
-                match &index.kind {
-                    IndexKind::Ordered { .. } => {}
-                    IndexKind::Total { bound: None, .. } => {}
-                    _ => return Ok(None),
-                }
-            }
-            let table_ref = name.table_ref();
-            if head.meta.table(&table_ref).is_some_and(|meta_def| {
-                meta_def.dropped
-                    || meta_def.ttl_micros.is_some()
-                    || !meta_def.indexes.is_empty()
-                    || !meta_def.side_indexes.is_empty()
-                    || !meta_def.staged_side_indexes.is_empty()
-                    || !meta_def.constraints.is_empty()
-                    || !meta_def.grouped_constraints.is_empty()
-            }) {
-                return Ok(None);
-            }
-            let generation = head.meta.table(&table_ref).map_or(0, |meta_def| meta_def.generation);
-            allowed_sections.insert(rtdb_index::occupancy::key(table_ref.clone()));
-            for target in rtdb_typed::index_projection::index_targets(defined, generation, old_time.0) {
-                if rtdb_index::derive::carries_valid_slices(&target.projection) {
-                    sliced_sections.insert(target.key.clone());
-                }
-                allowed_sections.insert(target.key);
-            }
-            data_table_refs.insert(table_ref);
-            index_table_refs.insert(TypedIndex::Places.of(name));
-            index_table_refs.insert(TypedIndex::Units.of(name));
-            changes_table_refs.insert(TypedIndex::Changes.of(name));
-        }
-
-        // Verify derived IndexDelta contains only known sections and consistent (old_pos, old_time) stamps.
-        let old = rtdb_index::moved_entry::Stamp { position: old_pos, time: old_time.0 };
-        for (section_key, entries) in write.index() {
-            if !allowed_sections.contains(section_key) { return Ok(None); }
-            let sliced = sliced_sections.contains(section_key);
-            if !entries.iter().all(|entry| entry.carries(old, sliced)) { return Ok(None); }
-        }
-
-        // Classify every non-receipt table in write.tables(), validate placement/types/headers, and capture census events.
-        let receipts = receipts_table();
-        let Some(ledger) = write.tables().get(&receipts) else { return Ok(None) };
-        let Some(ledger_batch) = ledger.batch() else { return Ok(None) };
-        if !ledger.placement().is_home() || !ledger.declared_columns().is_empty()
-            || ledger_batch.len() != 1 || ledger_batch.view().has_origin_column()
-        {
-            return Ok(None);
-        }
-        let lineage_keys = head.snapshot().lineage_keys().clone();
-        // The frame, staged events and log effects must cover the same change postings.
-        // Leave repeated addresses to normal resolution instead of merging their ordinals.
-        let mut staged_changes = BTreeMap::new();
-        for write in frame_writes {
-            let (table, key) = match write {
-                TypedWrite::Put { table, row } => (table, row.key()),
-                TypedWrite::Delete { table, key, .. } => (table, key.clone()),
-                _ => return Ok(None),
-            };
-            let Some((place, id)) = rtdb_value::place::split_key(&key) else { return Ok(None); };
-            let posting = rtdb_typed::seek::changes_key(place, old_pos, id);
-            let offset = posting.len() - id.len() - 8;
-            if staged_changes.insert((TypedIndex::Changes.of(table), posting), (key, offset)).is_some() {
-                return Ok(None);
-            }
-        }
-        let mut effect_changes = staged_changes.clone();
-        let take_change = |pending: &mut BTreeMap<(TableRef, Vec<u8>), (Vec<u8>, usize)>,
-                           table: &TableRef, cells: &StructFields<Value>| {
-            let Value::Binary(id) = cells.get("_id")? else { return None; };
-            let (key, offset) = pending.remove(&(table.clone(), id.clone()))?;
-            (cells.get(rtdb_typed::seek::ROW_CELL) == Some(&Value::Binary(key))).then_some(offset)
-        };
-        let mut table_metas = Vec::with_capacity(write.tables().len().saturating_sub(1));
-        let mut total_non_receipt_rows = 0usize;
-        let mut budget_source = None;
-        for (table, table_write) in write.tables() {
-            if *table == receipts { continue; }
-            if !head.snapshot().placement(table).is_home()
-                || !table_write.placement().is_home()
-                || !table_write.declared_columns().is_empty()
-            {
-                return Ok(None);
-            }
-            let Some(batch) = table_write.batch() else { return Ok(None) };
-            if batch.is_empty() || batch.view().has_origin_column() { return Ok(None); }
-            if !batch.put_types().is_empty() {
-                let existing = head.snapshot().column_types_for(table, batch.put_types().keys().cloned());
-                if batch.put_types().iter().any(|(name, ty)| existing.get(name).is_none_or(|old| old != ty && old.join(ty) != *old)) {
-                    return Ok(None);
-                }
-            }
-            let headers = batch.headers();
-            if headers.iter().any(|h| h.position.is_none_or(|p| p.transaction != old_tx_id)) {
-                return Ok(None);
-            }
-            let mut events = Vec::with_capacity(batch.len());
-            for row in 0..batch.len() {
-                events.push(batch.view().read_event(row)?);
-            }
-            let rebind = if data_table_refs.contains(table) {
-                if headers.iter().any(|h| (h.op != rtdb_value::time::EventOp::Put && h.op != rtdb_value::time::EventOp::Delete)
-                    || h.valid_time != Interval::ALL)
-                {
-                    return Ok(None);
-                }
-                AdapterTableRebind::Data
-            } else if index_table_refs.contains(table) {
-                if headers.iter().any(|h| h.op != rtdb_value::time::EventOp::Put) { return Ok(None); }
-                AdapterTableRebind::Index
-            } else if changes_table_refs.contains(table) {
-                if headers.iter().any(|h| h.op != rtdb_value::time::EventOp::Put) { return Ok(None); }
-                let mut pos_offsets = Vec::with_capacity(events.len());
-                for event in &events {
-                    let rtdb_format::event::StoredOperation::Put(cells) = &event.operation else { return Ok(None) };
-                    let Some(offset) = take_change(&mut staged_changes, table, cells) else { return Ok(None); };
-                    pos_offsets.push(offset);
-                }
-                AdapterTableRebind::Changes { pos_offsets }
-            } else {
-                return Ok(None);
-            };
-            if budget_source.is_none() {
-                budget_source = Some(Arc::clone(batch.arrow_reservation().budget()));
-            }
-            total_non_receipt_rows += batch.len();
-            let register = head.meta.census_fold().aggregate().register();
-            let definition = head.meta.table(table);
-            let mut rows = Vec::with_capacity(events.len());
-            match &rebind {
-                AdapterTableRebind::Changes { pos_offsets } => {
-                    for (event, &pos_offset) in events.into_iter().zip(pos_offsets) {
-                        let Some(measured) = measure_census_event(table, definition, register, event, Some(pos_offset))? else {
-                            return Ok(None);
-                        };
-                        rows.push(measured);
-                    }
-                }
-                AdapterTableRebind::Data | AdapterTableRebind::Index => {
-                    for event in events {
-                        let Some(measured) = measure_census_event(table, definition, register, event, None)? else {
-                            return Ok(None);
-                        };
-                        rows.push(measured);
-                    }
-                }
-            }
-            let table_id = rtdb_fold_persisted::census::table_id(&lineage_keys, table);
-            table_metas.push(AdapterTableMeta {
-                table: table.clone(),
-                table_id,
-                rebind,
-                rows,
-            });
-        }
-        let Some(budget) = budget_source else { return Ok(None) };
-
-        // Classify tx.effects for fast order rebinding.
-        let mut index_effect_indices = Vec::new();
-        let mut changes_effect_offsets = Vec::new();
-        for (idx, effect) in tx.effects.iter().enumerate() {
-            match effect {
-                Effect::Put { table, valid, cells } if data_table_refs.contains(table) => {
-                    if *valid != Interval::ALL || !cells.contains_key(SystemColumn::WrittenBasis.name()) {
-                        return Ok(None);
-                    }
-                }
-                Effect::Delete { table, valid, .. } if data_table_refs.contains(table) => {
-                    if *valid != Interval::ALL { return Ok(None); }
-                }
-                Effect::Put { table, cells, .. } if index_table_refs.contains(table) => {
-                    if !cells.contains_key(SystemColumn::WrittenBasis.name()) { return Ok(None); }
-                    index_effect_indices.push(idx);
-                }
-                Effect::Put { table, cells, .. } if changes_table_refs.contains(table) => {
-                    if !cells.contains_key(SystemColumn::WrittenBasis.name()) { return Ok(None); }
-                    let Some(offset) = take_change(&mut effect_changes, table, cells) else { return Ok(None); };
-                    changes_effect_offsets.push((idx, offset));
-                }
-                _ => return Ok(None),
-            }
-        }
-
-        if !staged_changes.is_empty() || !effect_changes.is_empty() { return Ok(None); }
-
-        // Capture RowAddresses keyed rows if RowAddresses schema was admitted.
-        let keyed_row_addresses = match &self.sections.row_addresses {
-            Some(addresses) => {
-                if addresses.local_slots().map(|slots| slots.len()) != Some(total_non_receipt_rows) {
-                    return Ok(None);
-                }
-                Some(addresses.keyed_rows().map(|(_, row)| row.clone()).collect())
-            }
-            None => None,
-        };
-
-        let Some(canonical_len) = tx.requested_bytes() else { return Ok(None) };
-        let mut bytes = canonical_len.saturating_add(tx.receipt.key.as_bytes().len()).saturating_add(frame_bytes.len().saturating_mul(2));
-        for effect in &tx.effects {
-            if let Effect::Put { cells, .. } = effect {
-                bytes = bytes.saturating_add(Value::document_retained_bytes(cells)?.saturating_mul(2));
-            }
-        }
+        let Some((state, canonical_len, budget, bytes)) = self.prepare_adapter_rebind_plan(request, head, reads)? else { return Ok(None) };
         let Some(payload) = budget.try_reserve(bytes) else { return Ok(None) };
-        let footprint = rtdb_fold_persisted::persisted::ReadFootprint::of(self.position(), write)?;
-        let data_tables = request.tables().into_iter().collect();
+        let footprint = rtdb_fold_persisted::persisted::ReadFootprint::of(self.position(), self.write())?;
         Ok(Some(RebindableAppend {
-            prepared: self,
-            footprint,
-            tables: data_tables,
-            kind: RebindableKind::Adapter(Box::new(AdapterRebindable {
-                split_frame,
-                tables: table_metas,
-                index_effect_indices,
-                changes_effect_offsets,
-                sliced_sections,
-                keyed_row_addresses,
-                unchanged_bases,
-                before_bound,
-                lineage_keys,
-            })),
-            snapshot_cut: head.cut(),
-            original_request: Box::new(request.clone()),
-            canonical_len,
-            _payload: payload,
+            prepared: self, footprint, tables: request.tables().into_iter().collect(),
+            kind: RebindableKind::Adapter(Box::new(state)),
+            snapshot_cut: head.cut(), original_request: Box::new(request.clone()), canonical_len, _payload: payload,
         }))
     }
+}
+
+fn plain_rebind_request_matches(
+    tx: &ResolvedTransact, request: &GuardedWrite, original_request: &GuardedWrite,
+    request_matched: bool, now: Timestamp, meta: &DbHead,
+) -> Result<bool> {
+    let basic = request.adapter.is_none() && request.write_admission == tx.write_admission
+        && request.key == tx.receipt.key && request.anchor == tx.anchor() && request.admit_key(now, meta).is_ok();
+    if !basic { return Ok(false); }
+    if request_matched || same_rebindable_request(request, original_request) { return Ok(true); }
+    let canonical = request.canonical_request()?;
+    Ok(tx.recorded_form(request) == tx.request && request.retry_fingerprint(&canonical) == tx.fingerprint)
+}
+
+fn verify_plain_rebind_guards(
+    tx: &ResolvedTransact, request: &GuardedWrite, reads: &ReadSet, snapshot_cut: Cut,
+    predecessor: Cut, cut: Cut, meta: &DbHead, claims: &dyn ClaimVerifier,
+) -> Result<Option<()>> {
+    if !request.guards.iter().any(|guard| matches!(guard, Guard::Unchanged(_))) { return Ok(Some(())); }
+    // The decision held each claim at its own time, which may lie after the new one.
+    let held_at = tx.receipt.system_time.0;
+    let judged = crate::claim_step::Judged {
+        position: snapshot_cut.basis.position(), time: snapshot_cut.system_time.0,
+        live_at: held_at, valid_at: held_at, now: cut.system_time.0,
+    };
+    for guard in &request.guards {
+        let Guard::Unchanged(token) = guard else { continue };
+        if verify_one_plain_claim(token, &judged, reads, predecessor, meta, claims)?.is_none() { return Ok(None); }
+    }
+    Ok(Some(()))
+}
+
+fn verify_one_plain_claim(
+    token: &Claim, judged: &crate::claim_step::Judged, reads: &ReadSet,
+    predecessor: Cut, meta: &DbHead, claims: &dyn ClaimVerifier,
+) -> Result<Option<()>> {
+    let Ok(claim) = claims.verify(token) else { return Ok(None) };
+    if claim.basis.database_id() != predecessor.basis.database_id() { return Ok(None); }
+    let Some(regions) = claim.footprint.regions() else { return Ok(None) };
+    for region in regions {
+        if verify_one_plain_region(region, claim.basis, judged, reads, meta)?.is_none() { return Ok(None); }
+    }
+    Ok(Some(()))
+}
+
+fn verify_one_plain_region(
+    region: &rtdb_value::claim::ClaimRegion, claim_basis: Basis, judged: &crate::claim_step::Judged,
+    reads: &ReadSet, meta: &DbHead,
+) -> Result<Option<()>> {
+    let rtdb_value::claim::ClaimRegion::Row { table, iid, standing } = region else { return Ok(None) };
+    if meta.defined_at(table).is_some_and(|at| !at.order(claim_basis).is_some_and(|order| order.is_le())) { return Ok(None); }
+    let since = claim_basis.position();
+    if !reads.contains(&db_writer::claim_read(table, *iid, *standing, since)) { return Ok(None); }
+    let events = if *standing { reads.since(table, *iid, since)? } else { reads.point(table, *iid)? };
+    let history = current_generation(meta, table, db_writer::versions(events));
+    if !decide::history_stands(&judged, &history)? { return Ok(None); }
+    Ok(Some(()))
+}
+
+fn resolve_plain_rebind_valids(request: &GuardedWrite, row_count: usize, cut_time: Timestamp) -> Option<Vec<Interval>> {
+    match request.then.rows.as_slice() {
+        [RowEffect::Put { rows: req_rows, .. }] if req_rows.len() == row_count => {
+            req_rows.iter().map(|row| candidate::effective_valid(row.valid, cut_time).ok()).collect()
+        }
+        [RowEffect::Delete { ids, valid, .. }] if ids.len() == row_count => {
+            candidate::effective_valid(*valid, cut_time).ok().map(|resolved| vec![resolved; ids.len()])
+        }
+        _ => None,
+    }
+}
+
+fn rebind_plain_judged(
+    judged: Judged<TransactionRecord, Arc<StagedWrite>>, table: &TableRef, cut: Cut, now: Timestamp,
+    census_moment: Timestamp, updated_valids: Option<&[Interval]>,
+    tx_basis: Option<rtdb_value::position::TransactionKey>, memory: &Arc<MemoryBudget>,
+) -> Result<Option<Judged<TransactionRecord, Arc<StagedWrite>>>> {
+    let moved = judged.rebind(|mut record, write| {
+        let TransactionRecord::Tx(tx) = &mut record;
+        if tx.rebind_order(cut, now, census_moment, updated_valids).is_none() { return Ok(None); }
+        let receipt_encoded = StoredReceipt::new(tx, None).encode()?;
+        let is_put = match tx.effects.first() {
+            Some(Effect::Put { .. }) => true,
+            Some(Effect::Delete { .. }) => false,
+            _ => return Ok(None),
+        };
+        let basis_bytes = cut.basis.to_bytes();
+        let key = db_writer::tx_key(cut)?;
+        let write = Arc::unwrap_or_clone(write).rebind_order(
+            table, key, tx_basis, updated_valids, &receipt_encoded, is_put.then_some(basis_bytes.as_slice()), memory,
+        )?;
+        Ok::<_, Anomaly>(write.map(|write| (record, Arc::new(write), ())))
+    })?;
+    Ok(moved.map(|(judged, ())| judged))
+}
+
+fn build_plain_rebound_census(
+    table_id: rtdb_value::id::Iid, rows: Vec<MeasuredCensusRow>, resolved_valids: Vec<Interval>,
+) -> Option<Vec<ReboundCensusOp>> {
+    let mut ops = Vec::with_capacity(rows.len());
+    for (ordinal, (row, valid_time)) in rows.into_iter().zip(resolved_valids).enumerate() {
+        let MeasuredCensusChange::Counted(change) = row.change else { return None };
+        ops.push(ReboundCensusOp { row_id: (table_id, row.iid), valid_time, ordinal: ordinal as u64, change });
+    }
+    Some(ops)
+}
+
+fn readable_window_micros(meta: &DbHead) -> i64 {
+    match i64::try_from(meta.readable_window().as_micros()) { Ok(w) => w, Err(_) => i64::MAX }
+}
+
+fn check_adapter_rebind_unchanged(
+    unchanged_bases: &[u64], reads: Option<&ReadSet>, check_meta: &DbHead, predecessor: Cut, snapshot_cut: Cut,
+) -> Result<bool> {
+    if unchanged_bases.is_empty() { return Ok(true); }
+    let Some(reads) = reads else { return Ok(false) };
+    let window = readable_window_micros(check_meta);
+    for &since in unchanged_bases {
+        if !state_step::unchanged_since_in_range(since, predecessor.basis.position()) { return Ok(false); }
+        let Some(after) = resolve_unchanged_basis_time(since, reads, check_meta, predecessor, snapshot_cut)? else { return Ok(false) };
+        if rtdb_typed::judge::judge_step::retired_basis(since, after.0, predecessor.system_time.0, window) { return Ok(false); }
+    }
+    Ok(true)
+}
+
+fn resolve_unchanged_basis_time(
+    since: u64, reads: &ReadSet, check_meta: &DbHead, predecessor: Cut, snapshot_cut: Cut,
+) -> Result<Option<Timestamp>> {
+    if since == 0 { return Ok(Some(Timestamp::MIN)); }
+    if let Some(time) = [predecessor, snapshot_cut].into_iter().find(|cut| cut.basis.position() == since)
+        .and_then(|cut| newest_batch_time(check_meta, cut))
+    {
+        return Ok(Some(match time { Some(t) => t, None => Timestamp::MIN }));
+    }
+    reads.batch_time(since)
+}
+
+fn partition_adapter_rebind_tables(
+    tables: &[AdapterTableMeta],
+) -> (Vec<TableRef>, Vec<TableRef>, Vec<(&TableRef, &[usize])>) {
+    let (mut data, mut index, mut changes) = (Vec::new(), Vec::new(), Vec::new());
+    for table_meta in tables {
+        match &table_meta.rebind {
+            AdapterTableRebind::Data => data.push(table_meta.table.clone()),
+            AdapterTableRebind::Index => index.push(table_meta.table.clone()),
+            AdapterTableRebind::Changes { pos_offsets } => changes.push((&table_meta.table, pos_offsets.as_slice())),
+        }
+    }
+    (data, index, changes)
+}
+
+fn rebuild_adapter_row_addresses(
+    keyed_row_addresses: Option<Vec<rtdb_fold_persisted::sections::KeyedRowAddress>>,
+    tables: &[AdapterTableMeta], write: &StagedWrite, cut: Cut,
+    sections: &mut super::MetadataSections, tx: &mut ResolvedTransact,
+) -> Result<Option<rtdb_fold_persisted::sections::RowAddresses>> {
+    let Some(keyed_rows) = keyed_row_addresses else { return Ok(None) };
+    let mut row_slots = Vec::new();
+    for table_meta in tables {
+        if let Some(batch) = write.tables().get(&table_meta.table).and_then(|t| t.batch()) {
+            for header in batch.headers() {
+                row_slots.push(rtdb_fold_persisted::sections::RowSlot {
+                    table: table_meta.table.clone(),
+                    writer_receipt: rtdb_format::event::writer_change_key(&table_meta.table, *header),
+                });
+            }
+        }
+    }
+    row_slots.sort_unstable_by_key(|slot| slot.writer_receipt);
+    let addresses = rtdb_fold_persisted::sections::RowAddresses::from_local_slots(
+        cut.basis.database_id(), cut.basis.version(), row_slots,
+    )?.with_keyed_rows(keyed_rows)?;
+    sections.row_addresses = Some(addresses.clone());
+    tx.appended = Some(sections.clone());
+    Ok(Some(addresses))
+}
+
+fn rebind_adapter_changes_rows(
+    table_meta: AdapterTableMeta, lineage_keys: &rtdb_keys::lineage::LineageKeys,
+    register: &rtdb_format::census::CensusRegister, new_pos_bytes: [u8; 8], from_commit: Interval,
+    include_census: bool, census_ops: &mut Vec<ReboundCensusOp>,
+    footprint: &mut rtdb_fold_persisted::persisted::ReadFootprint,
+) -> Option<()> {
+    let table_iids = lineage_keys.table(&table_meta.table);
+    let mut new_rows = Vec::with_capacity(table_meta.rows.len());
+    for row in table_meta.rows {
+        let MeasuredCensusChange::OfPosition { mut image, pos_offset } = row.change else { return None };
+        let position = image.key.get_mut(pos_offset..).and_then(|tail| tail.first_chunk_mut::<8>())?;
+        *position = new_pos_bytes;
+        let iid = table_iids.of(&EntityId::Binary(image.key.clone()));
+        if include_census {
+            census_ops.push(ReboundCensusOp {
+                row_id: (table_meta.table_id, iid), valid_time: from_commit, ordinal: row.ordinal,
+                change: CountedChange::Put(image.counted(register, &table_meta.table)),
+            });
+        }
+        new_rows.push((iid, image.key));
+    }
+    footprint.rebind_table_rows(&table_meta.table, new_rows);
+    Some(())
+}
+
+fn append_adapter_counted_census(
+    table_id: rtdb_value::id::Iid, rows: Vec<MeasuredCensusRow>, from: Option<Interval>,
+    census_ops: &mut Vec<ReboundCensusOp>,
+) -> Option<()> {
+    for row in rows {
+        let MeasuredCensusChange::Counted(change) = row.change else { return None };
+        let valid_time = match from { Some(f) => f, None => row.valid_time };
+        census_ops.push(ReboundCensusOp { row_id: (table_id, row.iid), valid_time, ordinal: row.ordinal, change });
+    }
+    Some(())
+}
+
+fn build_adapter_rebound_census(
+    tables: Vec<AdapterTableMeta>, meta: &DbHead, lineage_keys: &rtdb_keys::lineage::LineageKeys,
+    cut: Cut, from_commit: Interval, footprint: &mut rtdb_fold_persisted::persisted::ReadFootprint,
+) -> Option<Vec<ReboundCensusOp>> {
+    let register = meta.census_fold().aggregate().register();
+    let new_pos_bytes = cut.basis.position().to_be_bytes();
+    let mut census_ops = Vec::new();
+    for table_meta in tables {
+        let include_census = rtdb_fold_persisted::census::includes(&table_meta.table);
+        match table_meta.rebind {
+            AdapterTableRebind::Data | AdapterTableRebind::Index if !include_census => {}
+            AdapterTableRebind::Data => append_adapter_counted_census(table_meta.table_id, table_meta.rows, None, &mut census_ops)?,
+            AdapterTableRebind::Index => append_adapter_counted_census(table_meta.table_id, table_meta.rows, Some(from_commit), &mut census_ops)?,
+            AdapterTableRebind::Changes { .. } => {
+                rebind_adapter_changes_rows(table_meta, lineage_keys, register, new_pos_bytes, from_commit, include_census, &mut census_ops, footprint)?;
+            }
+        }
+    }
+    Some(census_ops)
 }
 
 impl RebindableAppend {
@@ -763,7 +1084,10 @@ impl RebindableAppend {
     pub fn tables(&self) -> &[TableRef] { &self.tables }
 
     pub fn is_parallel_adapter_eligible(&self) -> bool {
-        matches!(&self.kind, RebindableKind::Adapter(adapter) if adapter.unchanged_bases.is_empty())
+        match &self.kind {
+            RebindableKind::Adapter(adapter) => state_step::parallel_adapter_rebind_eligible(true, adapter.unchanged_bases.is_empty()),
+            RebindableKind::Plain { .. } => state_step::parallel_adapter_rebind_eligible(false, true),
+        }
     }
 
     pub fn catalog_matches(&self, meta: &DbHead) -> bool {
@@ -788,123 +1112,75 @@ impl RebindableAppend {
         })
     }
 
+    fn resolve_plain_rebind_cut(frame: &Frame, now: Timestamp, predecessor: Cut) -> Result<Option<(Cut, Timestamp)>> {
+        let Some(grant) = frame.time.filter(|grant| matches!(grant.request, crate::system_time::TimeReq::Observed(_))) else { return Ok(None) };
+        let assigned = match GrantedTime::at_head(predecessor, now, Some(grant)) {
+            Err(Ungranted::Uncovered) => return Ok(None),
+            assigned => assigned?,
+        };
+        let Some(census_moment) = frame.census_moment else { return Ok(None) };
+        Ok(Some((Cut { basis: Basis::new(predecessor.basis.database_id(), frame.position.0), system_time: assigned.time() }, census_moment)))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn verify_plain_rebind_cut(
+        tx: &ResolvedTransact, request: &GuardedWrite, reads: &ReadSet, snapshot_cut: Cut,
+        predecessor: Cut, cut: Cut, witnessed_upper: Option<Timestamp>, meta: &DbHead, claims: &dyn ClaimVerifier,
+    ) -> Result<bool> {
+        let stamp_ok = crate::time_window::erase_stamp(cut.system_time, witnessed_upper).is_ok();
+        let cut_ok = state_step::rebind_cut_not_before_snapshot(cut.system_time.0, snapshot_cut.system_time.0)
+            && state_step::rebind_erasure_stamp_ok(tx.effects.iter().any(Effect::records_erasure), stamp_ok);
+        Ok(cut_ok && verify_plain_rebind_guards(tx, request, reads, snapshot_cut, predecessor, cut, meta, claims)?.is_some())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_plain_rebind(
+        prepared: PreparedAppend, mut footprint: rtdb_fold_persisted::persisted::ReadFootprint,
+        table: TableRef, table_id: rtdb_value::id::Iid, rows: Vec<MeasuredCensusRow>,
+        request: &GuardedWrite, cut: Cut, now: Timestamp, census_moment: Timestamp,
+        meta: &DbHead, tx_basis: Option<rtdb_value::position::TransactionKey>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<MovedAppend>> {
+        let Some(resolved_valids) = resolve_plain_rebind_valids(request, rows.len(), cut.system_time) else { return Ok(None) };
+        let any_changed = resolved_valids.iter().zip(&rows).any(|(resolved, row)| *resolved != row.valid_time);
+        let PreparedAppend { judged, sections, looked_up, .. } = prepared;
+        let Some(judged) = rebind_plain_judged(judged, &table, cut, now, census_moment, any_changed.then_some(resolved_valids.as_slice()), tx_basis, memory)? else { return Ok(None) };
+        let Some(census_ops) = build_plain_rebound_census(table_id, rows, resolved_valids) else { return Ok(None) };
+        footprint.rebind_position(cut.basis.position());
+        ReboundAppend { judged, sections, looked_up, footprint, rebound_addresses: None, census_ops }.finish_meta(meta).map(Some)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rebind_plain_order(
+        prepared: PreparedAppend, footprint: rtdb_fold_persisted::persisted::ReadFootprint,
+        table: TableRef, table_id: rtdb_value::id::Iid, rows: Vec<MeasuredCensusRow>,
+        snapshot_cut: Cut, original_request: Box<GuardedWrite>, request: &GuardedWrite, request_matched: bool,
+        reads: &ReadSet, frame: Frame, now: Timestamp, predecessor: Cut, meta: &DbHead,
+        tx_basis: Option<rtdb_value::position::TransactionKey>, claims: &dyn ClaimVerifier, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<MovedAppend>> {
+        let TransactionRecord::Tx(tx) = prepared.record();
+        let req_ok = plain_rebind_request_matches(tx, request, &original_request, request_matched, now, meta)?;
+        if !state_step::plain_rebind_preconditions_ok(
+            frame.position.0, predecessor.basis.position(), meta.placed(),
+            frame.witnessed_lower == Some(now), tx.receipt.basis.database_id() == predecessor.basis.database_id(), req_ok,
+        ) { return Ok(None); }
+        let Some((cut, census_moment)) = Self::resolve_plain_rebind_cut(&frame, now, predecessor)? else { return Ok(None) };
+        if !Self::verify_plain_rebind_cut(tx, request, reads, snapshot_cut, predecessor, cut, frame.witnessed_upper, meta, claims)? { return Ok(None); }
+        Self::finish_plain_rebind(prepared, footprint, table, table_id, rows, request, cut, now, census_moment, meta, tx_basis, memory)
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn rebind_order(
         self, request: &GuardedWrite, request_matched: bool, reads: &ReadSet, frame: Frame, now: Timestamp,
         predecessor: Cut, meta: &DbHead, tx_basis: Option<rtdb_value::position::TransactionKey>,
         claims: &dyn ClaimVerifier, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<MovedAppend>> {
-        use crate::system_time::TimeReq;
-        use rtdb_value::claim::ClaimRegion;
-
         if !self.catalog_matches(meta) { return Ok(None); }
-        let Self {
-            prepared, mut footprint, kind, snapshot_cut, original_request, ..
-        } = self;
+        let Self { prepared, footprint, kind, snapshot_cut, original_request, .. } = self;
         match kind {
-            RebindableKind::Plain { table, table_id, rows } => {
-                let TransactionRecord::Tx(tx) = prepared.record();
-                if frame.position.0 <= predecessor.basis.position() || meta.placed() || frame.witnessed_lower != Some(now)
-                    || tx.receipt.basis.database_id() != predecessor.basis.database_id()
-                    || request.adapter.is_some() || request.write_admission != tx.write_admission
-                    || request.key != tx.receipt.key || request.anchor != tx.anchor()
-                    || request.admit_key(now, meta).is_err()
-                {
-                    return Ok(None);
-                }
-                if !request_matched && !same_rebindable_request(request, &original_request) {
-                    let canonical = request.canonical_request()?;
-                    if tx.recorded_form(request) != tx.request || request.retry_fingerprint(&canonical) != tx.fingerprint {
-                        return Ok(None);
-                    }
-                }
-                let Some(grant) = frame.time.filter(|grant| matches!(grant.request, TimeReq::Observed(_))) else { return Ok(None) };
-                let assigned = match GrantedTime::at_head(predecessor, now, Some(grant)) {
-                    Err(Ungranted::Uncovered) => return Ok(None),
-                    assigned => assigned,
-                };
-                let Some(census_moment) = frame.census_moment else { return Ok(None) };
-                let cut = Cut {
-                    basis: Basis::new(predecessor.basis.database_id(), frame.position.0),
-                    system_time: assigned?.time(),
-                };
-                if cut.system_time < snapshot_cut.system_time { return Ok(None); }
-                // A rebound erase keeps its stamp only at the new frame's witness ceiling; otherwise it is decided afresh.
-                if tx.effects.iter().any(Effect::records_erasure)
-                    && crate::time_window::erase_stamp(cut.system_time, frame.witnessed_upper).is_err()
-                {
-                    return Ok(None);
-                }
-                if request.guards.iter().any(|guard| matches!(guard, Guard::Unchanged(_))) {
-                    // The decision held each claim at its own time, which may lie after the new one.
-                    let held_at = tx.receipt.system_time.0;
-                    let judged = crate::claim_step::Judged {
-                        position: snapshot_cut.basis.position(), time: snapshot_cut.system_time.0,
-                        live_at: held_at, valid_at: held_at, now: cut.system_time.0,
-                    };
-                    for guard in &request.guards {
-                        let Guard::Unchanged(token) = guard else { continue };
-                        let Ok(claim) = claims.verify(token) else { return Ok(None) };
-                        if claim.basis.database_id() != predecessor.basis.database_id() { return Ok(None); }
-                        let Some(regions) = claim.footprint.regions() else { return Ok(None) };
-                        for region in regions {
-                            let ClaimRegion::Row { table, iid, standing } = region else { return Ok(None) };
-                            if meta.defined_at(table).is_some_and(|at| !at.order(claim.basis).is_some_and(|order| order.is_le())) { return Ok(None); }
-                            let since = claim.basis.position();
-                            if !reads.contains(&db_writer::claim_read(table, *iid, *standing, since)) { return Ok(None); }
-                            // The reads are those of the head the decision was resolved over, so only time can move the claim.
-                            let events = if *standing { reads.since(table, *iid, since)? } else { reads.point(table, *iid)? };
-                            let history = current_generation(meta, table, db_writer::versions(events));
-                            if !decide::history_stands(&judged, &history)? { return Ok(None); }
-                        }
-                    }
-                }
-                let resolved_valids = match request.then.rows.as_slice() {
-                    [RowEffect::Put { rows: req_rows, .. }] if req_rows.len() == rows.len() => {
-                        let mut valids = Vec::with_capacity(req_rows.len());
-                        for row in req_rows {
-                            let Ok(valid) = candidate::effective_valid(row.valid, cut.system_time) else { return Ok(None) };
-                            valids.push(valid);
-                        }
-                        valids
-                    }
-                    [RowEffect::Delete { ids, valid, .. }] if ids.len() == rows.len() => {
-                        let Ok(resolved) = candidate::effective_valid(*valid, cut.system_time) else { return Ok(None) };
-                        vec![resolved; ids.len()]
-                    }
-                    _ => return Ok(None),
-                };
-                let any_valid_changed = resolved_valids.iter().zip(&rows)
-                    .any(|(resolved, row)| *resolved != row.valid_time);
-                let updated_valids = any_valid_changed.then_some(resolved_valids.as_slice());
-                let PreparedAppend { judged, sections, looked_up, .. } = prepared;
-                let moved = judged.rebind(|mut record, write| {
-                    let TransactionRecord::Tx(tx) = &mut record;
-                    if tx.rebind_order(cut, now, census_moment, updated_valids).is_none() { return Ok(None); }
-                    let receipt_encoded = StoredReceipt::new(tx, None).encode()?;
-                    let is_put = match tx.effects.first() {
-                        Some(Effect::Put { .. }) => true,
-                        Some(Effect::Delete { .. }) => false,
-                        _ => return Ok(None),
-                    };
-                    let basis_bytes = cut.basis.to_bytes();
-                    let basis_opt = is_put.then_some(basis_bytes.as_slice());
-                    let key = db_writer::tx_key(cut)?;
-                    let write = Arc::unwrap_or_clone(write).rebind_order(
-                        &table, key, tx_basis, updated_valids, &receipt_encoded, basis_opt, memory,
-                    )?;
-                    Ok::<_, Anomaly>(write.map(|write| (record, Arc::new(write), ())))
-                })?;
-                let Some((judged, ())) = moved else { return Ok(None) };
-                let mut census_ops = Vec::with_capacity(rows.len());
-                for (ordinal, (row, valid_time)) in rows.into_iter().zip(resolved_valids).enumerate() {
-                    let MeasuredCensusChange::Counted(change) = row.change else { return Ok(None) };
-                    census_ops.push(ReboundCensusOp { row_id: (table_id, row.iid), valid_time, ordinal: ordinal as u64, change });
-                }
-                footprint.rebind_position(cut.basis.position());
-                ReboundAppend { judged, sections, looked_up, footprint, rebound_addresses: None, census_ops }
-                    .finish_meta(meta).map(Some)
-            }
+            RebindableKind::Plain { table, table_id, rows } => Self::rebind_plain_order(
+                prepared, footprint, table, table_id, rows, snapshot_cut, original_request,
+                request, request_matched, reads, frame, now, predecessor, meta, tx_basis, claims, memory,
+            ),
             RebindableKind::Adapter(adapter_state) => {
                 let Some(payload) = Self::rebind_adapter_body(
                     prepared, footprint, *adapter_state, snapshot_cut, original_request,
@@ -947,50 +1223,93 @@ impl RebindableAppend {
         )
     }
 
+    fn adapter_rebind_request_ok(
+        tx: &ResolvedTransact, request: &GuardedWrite, original_request: &GuardedWrite,
+        request_matched: bool, now: Timestamp, check_meta: &DbHead,
+    ) -> bool {
+        request.write_admission == tx.write_admission
+            && request.key == tx.receipt.key
+            && request.anchor == tx.anchor()
+            && request.admit_key(now, check_meta).is_ok()
+            && (request_matched || same_rebindable_request(request, original_request))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn rebind_adapter_judged(
+        judged: Judged<TransactionRecord, Arc<StagedWrite>>, sections: &mut super::MetadataSections,
+        tables: &[AdapterTableMeta], sliced_sections: &BTreeSet<rtdb_index::section::SectionKey>,
+        keyed_row_addresses: Option<Vec<rtdb_fold_persisted::sections::KeyedRowAddress>>,
+        index_effect_indices: &[usize], changes_effect_offsets: &[(usize, usize)],
+        lineage_keys: &rtdb_keys::lineage::LineageKeys, cut: Cut, old_cut: Cut, now: Timestamp,
+        census_moment: Timestamp, from_commit: Interval, encoded_frame: Vec<u8>,
+        tx_basis: Option<rtdb_value::position::TransactionKey>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<(Judged<TransactionRecord, Arc<StagedWrite>>, Option<rtdb_fold_persisted::sections::RowAddresses>)>> {
+        let (data_tables, index_tables, changes_tables) = partition_adapter_rebind_tables(tables);
+        let basis_bytes = cut.basis.to_bytes();
+        let key = db_writer::tx_key(cut)?;
+        judged.rebind(|mut record, write| {
+            let TransactionRecord::Tx(tx) = &mut record;
+            if tx.rebind_adapter_order(cut, now, census_moment, encoded_frame, from_commit, changes_effect_offsets, index_effect_indices).is_none() {
+                return Ok(None);
+            }
+            let receipt_encoded = StoredReceipt::new(tx, None).encode()?;
+            let Some(write) = Arc::unwrap_or_clone(write).rebind_adapter_order(
+                &data_tables, &index_tables, &changes_tables, key, tx_basis, old_cut.basis.position(),
+                old_cut.system_time, &receipt_encoded, &basis_bytes, lineage_keys, sliced_sections, memory,
+            )? else {
+                return Ok(None);
+            };
+            let rebound_addresses = rebuild_adapter_row_addresses(keyed_row_addresses, tables, &write, cut, sections, tx)?;
+            Ok::<_, Anomaly>(Some((record, Arc::new(write), rebound_addresses)))
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn check_adapter_rebind_pre(
+        tx: &ResolvedTransact, request: &GuardedWrite, original_request: &GuardedWrite,
+        request_matched: bool, frame: &Frame, now: Timestamp, predecessor: Cut, check_meta: &DbHead,
+    ) -> bool {
+        state_step::adapter_rebind_preconditions_ok(
+            check_meta.placed(), frame.witnessed_lower == Some(now),
+            tx.receipt.basis.database_id() == predecessor.basis.database_id(),
+            request.adapter.is_some(), Self::adapter_rebind_request_ok(tx, request, original_request, request_matched, now, check_meta),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn finish_rebind_adapter(
+        prepared: PreparedAppend, mut footprint: rtdb_fold_persisted::persisted::ReadFootprint,
+        tables: Vec<AdapterTableMeta>, sliced_sections: BTreeSet<rtdb_index::section::SectionKey>,
+        keyed_row_addresses: Option<Vec<rtdb_fold_persisted::sections::KeyedRowAddress>>,
+        index_effect_indices: Vec<usize>, changes_effect_offsets: Vec<(usize, usize)>,
+        lineage_keys: rtdb_keys::lineage::LineageKeys, cut: Cut, old_cut: Cut, now: Timestamp,
+        census_moment: Timestamp, from_commit: Interval, encoded_frame: Vec<u8>,
+        tx_basis: Option<rtdb_value::position::TransactionKey>, memory: &Arc<MemoryBudget>,
+    ) -> Result<Option<ReboundAppend>> {
+        let PreparedAppend { judged, meta, mut sections, looked_up, .. } = prepared;
+        let Some((judged, rebound_addresses)) = Self::rebind_adapter_judged(
+            judged, &mut sections, &tables, &sliced_sections, keyed_row_addresses,
+            &index_effect_indices, &changes_effect_offsets, &lineage_keys, cut, old_cut,
+            now, census_moment, from_commit, encoded_frame, tx_basis, memory,
+        )? else { return Ok(None) };
+        let Some(census_ops) = build_adapter_rebound_census(tables, &meta, &lineage_keys, cut, from_commit, &mut footprint) else { return Ok(None) };
+        footprint.rebind_position(cut.basis.position());
+        Ok(Some(ReboundAppend { judged, sections, looked_up, footprint, rebound_addresses, census_ops }))
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn rebind_adapter_body(
-        prepared: PreparedAppend,
-        mut footprint: rtdb_fold_persisted::persisted::ReadFootprint,
-        adapter_state: AdapterRebindable,
-        snapshot_cut: Cut,
-        original_request: Box<GuardedWrite>,
-        request: &GuardedWrite,
-        request_matched: bool,
-        reads: Option<&ReadSet>,
-        frame: Frame,
-        now: Timestamp,
-        predecessor: Cut,
-        meta_for_checks: Option<&DbHead>,
-        tx_basis: Option<rtdb_value::position::TransactionKey>,
-        memory: &Arc<MemoryBudget>,
+        prepared: PreparedAppend, footprint: rtdb_fold_persisted::persisted::ReadFootprint,
+        adapter_state: AdapterRebindable, snapshot_cut: Cut, original_request: Box<GuardedWrite>,
+        request: &GuardedWrite, request_matched: bool, reads: Option<&ReadSet>, frame: Frame,
+        now: Timestamp, predecessor: Cut, meta_for_checks: Option<&DbHead>,
+        tx_basis: Option<rtdb_value::position::TransactionKey>, memory: &Arc<MemoryBudget>,
     ) -> Result<Option<ReboundAppend>> {
-        let AdapterRebindable {
-            split_frame,
-            tables,
-            index_effect_indices,
-            changes_effect_offsets,
-            sliced_sections,
-            keyed_row_addresses,
-            unchanged_bases,
-            before_bound,
-            lineage_keys,
-        } = adapter_state;
+        let AdapterRebindable { split_frame, tables, index_effect_indices, changes_effect_offsets, sliced_sections, keyed_row_addresses, unchanged_bases, before_bound, lineage_keys } = adapter_state;
         let TransactionRecord::Tx(tx) = prepared.record();
-        let check_meta = meta_for_checks.unwrap_or(&prepared.meta);
-        if check_meta.placed()
-            || frame.witnessed_lower != Some(now)
-            || tx.receipt.basis.database_id() != predecessor.basis.database_id()
-            || request.adapter.is_none()
-            || request.write_admission != tx.write_admission
-            || request.key != tx.receipt.key
-            || request.anchor != tx.anchor()
-            || request.admit_key(now, check_meta).is_err()
-            || (!request_matched && !same_rebindable_request(request, &original_request))
-        {
-            return Ok(None);
-        }
-        let Some(time) = frame.time else { return Ok(None) };
-        let Some(census_moment) = frame.census_moment else { return Ok(None) };
+        let check_meta = match meta_for_checks { Some(meta) => meta, None => &prepared.meta };
+        if !Self::check_adapter_rebind_pre(tx, request, &original_request, request_matched, &frame, now, predecessor, check_meta) { return Ok(None); }
+        let (Some(time), Some(census_moment)) = (frame.time, frame.census_moment) else { return Ok(None) };
         let Some(order) = time.rebound(
             predecessor, frame.position, now, snapshot_cut.system_time, before_bound,
         ).map_err(crate::system_time::time_refusal)? else { return Ok(None) };
@@ -998,154 +1317,20 @@ impl RebindableAppend {
             basis: Basis::new(predecessor.basis.database_id(), order.position.0),
             system_time: order.time,
         };
-        // A rebound erase keeps its stamp only at the new frame's witness ceiling; otherwise it is decided afresh.
-        if tx.effects.iter().any(Effect::records_erasure)
-            && crate::time_window::erase_stamp(cut.system_time, frame.witnessed_upper).is_err()
-        {
-            return Ok(None);
-        }
-        // Check every Guard::Unchanged basis is still within the readable history window at the new predecessor.
-        if !unchanged_bases.is_empty() {
-            let Some(reads) = reads else { return Ok(None) };
-            let window = i64::try_from(check_meta.readable_window().as_micros()).unwrap_or(i64::MAX);
-            for &since in &unchanged_bases {
-                if since > predecessor.basis.position() { return Ok(None); }
-                let after = if since == 0 {
-                    Timestamp::MIN
-                } else if let Some(time) = [predecessor, snapshot_cut].into_iter().find(|cut| cut.basis.position() == since)
-                    .and_then(|cut| newest_batch_time(check_meta, cut))
-                {
-                    time.unwrap_or(Timestamp::MIN)
-                } else {
-                    let Some(batch_time) = reads.batch_time(since)? else { return Ok(None) };
-                    batch_time
-                };
-                if rtdb_typed::judge::judge_step::retired_basis(since, after.0, predecessor.system_time.0, window) {
-                    return Ok(None);
-                }
-            }
-        }
-        let from_commit = Interval::new(cut.system_time, Timestamp::MAX)?;
+        if !Self::check_adapter_rebind_post(tx, cut, frame.witnessed_upper, &unchanged_bases, reads, check_meta, predecessor, snapshot_cut)? { return Ok(None); }
         let encoded_frame = split_frame.encode_rebound(order);
+        let (from_commit, old_cut) = (Interval::new(cut.system_time, Timestamp::MAX)?, tx.receipt.timed_cut());
+        Self::finish_rebind_adapter(prepared, footprint, tables, sliced_sections, keyed_row_addresses, index_effect_indices, changes_effect_offsets, lineage_keys, cut, old_cut, now, census_moment, from_commit, encoded_frame, tx_basis, memory)
+    }
 
-        let old_cut = tx.receipt.timed_cut();
-        let basis_bytes = cut.basis.to_bytes();
-        let key = db_writer::tx_key(cut)?;
-
-        let mut data_tables = Vec::new();
-        let mut index_tables = Vec::new();
-        let mut changes_tables = Vec::new();
-        for table_meta in &tables {
-            match &table_meta.rebind {
-                AdapterTableRebind::Data => data_tables.push(table_meta.table.clone()),
-                AdapterTableRebind::Index => index_tables.push(table_meta.table.clone()),
-                AdapterTableRebind::Changes { pos_offsets } => {
-                    changes_tables.push((&table_meta.table, pos_offsets.as_slice()));
-                }
-            }
-        }
-        let PreparedAppend { judged, meta, mut sections, looked_up, .. } = prepared;
-        let moved = judged.rebind(|mut record, write| {
-            let TransactionRecord::Tx(tx) = &mut record;
-            // Update tx (receipt, adapter_frame, effects, admitted_at, census_moment) first so StoredReceipt encodes the new receipt.
-            if tx.rebind_adapter_order(
-                cut, now, census_moment, encoded_frame, from_commit,
-                &changes_effect_offsets, &index_effect_indices,
-            ).is_none() {
-                return Ok(None);
-            }
-            let receipt_encoded = StoredReceipt::new(tx, None).encode()?;
-            let Some(write) = Arc::unwrap_or_clone(write).rebind_adapter_order(
-                &data_tables,
-                &index_tables,
-                &changes_tables,
-                key,
-                tx_basis,
-                old_cut.basis.position(),
-                old_cut.system_time,
-                &receipt_encoded,
-                &basis_bytes,
-                &lineage_keys,
-                &sliced_sections,
-                memory,
-            )? else {
-                return Ok(None);
-            };
-
-            // Rebuild RowAddresses if admitted, using the rebound headers from write.tables().
-            let rebound_addresses = if let Some(keyed_rows) = keyed_row_addresses {
-                let mut row_slots = Vec::new();
-                for table_meta in &tables {
-                    if let Some(batch) = write.tables().get(&table_meta.table).and_then(|t| t.batch()) {
-                        for header in batch.headers() {
-                            row_slots.push(rtdb_fold_persisted::sections::RowSlot {
-                                table: table_meta.table.clone(),
-                                writer_receipt: rtdb_format::event::writer_change_key(&table_meta.table, *header),
-                            });
-                        }
-                    }
-                }
-                row_slots.sort_unstable_by_key(|slot| slot.writer_receipt);
-                let addresses = rtdb_fold_persisted::sections::RowAddresses::from_local_slots(
-                    cut.basis.database_id(), cut.basis.version(), row_slots,
-                )?.with_keyed_rows(keyed_rows)?;
-                sections.row_addresses = Some(addresses.clone());
-                tx.appended = Some(sections.clone());
-                Some(addresses)
-            } else {
-                None
-            };
-            Ok::<_, Anomaly>(Some((record, Arc::new(write), rebound_addresses)))
-        })?;
-        let Some((judged, rebound_addresses)) = moved else { return Ok(None) };
-
-        // Pre-compute every census operation and rebound `$changes` footprint rows using the
-        // immutable census register (verified identical to live `meta` by `catalog_matches`).
-        let register = meta.census_fold().aggregate().register();
-        let new_pos_bytes = cut.basis.position().to_be_bytes();
-        let mut census_ops = Vec::new();
-        for table_meta in tables {
-            let include_census = rtdb_fold_persisted::census::includes(&table_meta.table);
-            match table_meta.rebind {
-                AdapterTableRebind::Data | AdapterTableRebind::Index => {
-                    if !include_census { continue; }
-                    let from = matches!(table_meta.rebind, AdapterTableRebind::Index).then_some(from_commit);
-                    for row in table_meta.rows {
-                        let MeasuredCensusChange::Counted(change) = row.change else { return Ok(None) };
-                        census_ops.push(ReboundCensusOp {
-                            row_id: (table_meta.table_id, row.iid), valid_time: from.unwrap_or(row.valid_time), ordinal: row.ordinal, change,
-                        });
-                    }
-                }
-                AdapterTableRebind::Changes { .. } => {
-                    let table_iids = lineage_keys.table(&table_meta.table);
-                    let mut new_rows = Vec::with_capacity(table_meta.rows.len());
-                    for row in table_meta.rows {
-                        let MeasuredCensusChange::OfPosition { mut image, pos_offset } = row.change else { return Ok(None) };
-                        let Some(position) = image.key.get_mut(pos_offset..).and_then(|tail| tail.first_chunk_mut::<8>()) else { return Ok(None) };
-                        *position = new_pos_bytes;
-                        let iid = table_iids.of(&EntityId::Binary(image.key.clone()));
-                        if include_census {
-                            census_ops.push(ReboundCensusOp {
-                                row_id: (table_meta.table_id, iid), valid_time: from_commit, ordinal: row.ordinal,
-                                change: CountedChange::Put(image.counted(register, &table_meta.table)),
-                            });
-                        }
-                        new_rows.push((iid, image.key));
-                    }
-                    footprint.rebind_table_rows(&table_meta.table, new_rows);
-                }
-            }
-        }
-        footprint.rebind_position(cut.basis.position());
-        Ok(Some(ReboundAppend {
-            judged,
-            sections,
-            looked_up,
-            footprint,
-            rebound_addresses,
-            census_ops,
-        }))
+    #[allow(clippy::too_many_arguments)]
+    fn check_adapter_rebind_post(
+        tx: &ResolvedTransact, cut: Cut, witnessed_upper: Option<Timestamp>, unchanged_bases: &[u64],
+        reads: Option<&ReadSet>, check_meta: &DbHead, predecessor: Cut, snapshot_cut: Cut,
+    ) -> Result<bool> {
+        let stamp_ok = crate::time_window::erase_stamp(cut.system_time, witnessed_upper).is_ok();
+        let erase_ok = state_step::rebind_erasure_stamp_ok(tx.effects.iter().any(Effect::records_erasure), stamp_ok);
+        Ok(erase_ok && check_adapter_rebind_unchanged(unchanged_bases, reads, check_meta, predecessor, snapshot_cut)?)
     }
 }
 
@@ -1233,11 +1418,13 @@ impl PreparedAppend {
         let TransactionRecord::Tx(tx) = self.record();
         let mut other = self.sections.clone();
         other.row_addresses = None;
-        tx.metadata.is_empty()
-            && tx.receipt.erasure.is_none()
-            && tx.reaction_retirements.is_none()
-            && other == MetadataSections::default()
-            && tx.check_owner_sections().is_ok()
+        state_step::can_defer_entry_parts(
+            tx.metadata.is_empty(),
+            tx.receipt.erasure.is_none(),
+            tx.reaction_retirements.is_none(),
+            other == MetadataSections::default(),
+            tx.check_owner_sections().is_ok(),
+        )
     }
     pub fn meta(&self) -> &Arc<DbHead> { &self.meta }
     /// The cut the record publishes at.
@@ -1428,69 +1615,83 @@ impl TransactState {
     pub fn index_reads(&self, record: &TransactionRecord) -> BTreeSet<ReadKey> {
         let TransactionRecord::Tx(tx) = record;
         let snapshot = self.head.snapshot();
-        let head_time = self.head.cut().system_time;
         let mut keys = BTreeSet::new();
         let mut typed_writes = tx.metadata.defines().iter().any(|(table, _)| db_writer::typed_data_table(table));
         let mut sql_vector_rows = false;
         let mut placements = BTreeMap::new();
         for effect in &tx.effects {
-            if let Effect::Place { table, placement } = effect {
-                placements.insert(table, placement);
-                typed_writes |= db_writer::typed_data_table(table);
-            }
-            let Some(table) = effect.written_table() else { continue };
-            let typed = db_writer::typed_data_table(table);
-            let sql = self.index_definition(tx, table);
-            let sql_indexes = || sql.into_iter().flat_map(|definition| definition.maintained_sql_indexes(tx.receipt.system_time.0));
-            let sql_ordered = sql.is_some_and(|definition| !definition.indexes.is_empty());
-            if !typed && !sql_ordered
-                && !sql_indexes().any(|declaration| rtdb_fold_persisted::index::sql::maintained_kind(&declaration.kind))
-            {
-                continue;
-            }
-            let class = placements.get(table).copied().unwrap_or_else(|| snapshot.placement(table));
-            let row_iid = |id: &EntityId, cells: Option<&StructFields<Value>>| {
-                rtdb_fold_persisted::live::row_iid(snapshot.lineage_keys(), table, class, id, cells).ok()
-            };
-            let iid = match effect {
-                Effect::Put { cells, .. } => cells.get("_id").and_then(|id| id.owned_entity_id().ok())
-                    .and_then(|id| row_iid(&id, Some(cells))),
-                Effect::Delete { id, .. } | Effect::Erase { id, .. } => row_iid(id, None),
-                Effect::EraseIid { iid, .. } | Effect::DeletePlaced { iid, .. } => Some(*iid),
-                // Only legacy SQL checkpoint invalidation can need the erased version to locate its place.
-                Effect::EraseVersions { iid, .. } if class.column().is_some_and(|column| column != "_id")
-                    && tx.text_erase().is_none_or(|evidence| {
-                        evidence.has_sources() && self.head.meta.has_unbacked_text_checkpoints(table)
-                    })
-                    && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND) => Some(*iid),
-                Effect::EraseVersions { .. } | Effect::Place { .. } | Effect::CountGroup { .. } | Effect::CensusIndex { .. }
-                | Effect::FamilyErase { .. } | Effect::RowsOwed { .. } | Effect::HeldCopies { .. } | Effect::FoldExpired { .. }
-                | Effect::BindingPremise { .. } | Effect::LineageAttach(_) => None,
-            };
-            if let Some(iid) = iid {
-                // An erase changes the entries of what stands, as a delete does. Only the text counts of a placed SQL row can ask
-                // its older versions for the place.
-                let locates = effect.is_erase() && !class.is_home()
-                    && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND);
-                let from = match effect {
-                    Effect::Put { valid, .. } | Effect::Delete { valid, .. } | Effect::DeletePlaced { valid, .. } =>
-                        valid.lower().min(head_time),
-                    _ => Timestamp::MIN,
-                };
-                keys.insert(if locates { history_read(table, iid) } else { row_read(table, iid, from) });
-                typed_writes |= typed;
-                sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND);
-            }
+            self.collect_effect_index_read(tx, effect, snapshot, &mut placements, &mut typed_writes, &mut sql_vector_rows, &mut keys);
         }
-        let erase_statistics = tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect))
-            || tx.text_erase().is_some_and(|evidence| crate::typed::derive::unheld_corrections(&self.head.meta, evidence).next().is_some());
-        if typed_writes || erase_statistics {
+        let erase_statistics = self.needs_erase_statistics_reads(tx);
+        if state_step::index_reads_needs_definitions(typed_writes, erase_statistics) {
             keys.insert(whole_table(&crate::typed::cells::definitions()));
         }
-        if typed_writes || erase_statistics || sql_vector_rows {
+        if state_step::index_reads_needs_routers(typed_writes, erase_statistics, sql_vector_rows) {
             router_reads(snapshot, &mut keys);
         }
         keys
+    }
+
+    fn needs_erase_statistics_reads(&self, tx: &ResolvedTransact) -> bool {
+        tx.effects.iter().any(|effect| needs_legacy_typed_erase(tx, effect))
+            || tx.text_erase().is_some_and(|evidence| crate::typed::derive::unheld_corrections(&self.head.meta, evidence).next().is_some())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn collect_effect_index_read<'e>(
+        &self, tx: &ResolvedTransact, effect: &'e Effect, snapshot: &rtdb_fold_persisted::snapshot::Snapshot,
+        placements: &mut BTreeMap<&'e TableRef, &'e rtdb_value::id::PlacementClass>,
+        typed_writes: &mut bool, sql_vector_rows: &mut bool, keys: &mut BTreeSet<ReadKey>,
+    ) {
+        if let Effect::Place { table, placement } = effect {
+            placements.insert(table, placement);
+            *typed_writes |= db_writer::typed_data_table(table);
+        }
+        let Some(table) = effect.written_table() else { return };
+        let typed = db_writer::typed_data_table(table);
+        let sql = self.index_definition(tx, table);
+        let sql_ordered = sql.is_some_and(|definition| !definition.indexes.is_empty());
+        let has_maintained = sql.into_iter().flat_map(|def| def.maintained_sql_indexes(tx.receipt.system_time.0))
+            .any(|declaration| rtdb_fold_persisted::index::sql::maintained_kind(&declaration.kind));
+        if !state_step::index_reads_needs_table(typed, sql_ordered, has_maintained) { return; }
+        let class = match placements.get(table).copied() { Some(c) => c, None => snapshot.placement(table) };
+        let Some(iid) = self.effect_index_iid(tx, table, effect, class, snapshot, sql) else { return };
+        self.insert_effect_index_key(tx, table, effect, class, iid, sql, typed, typed_writes, sql_vector_rows, keys);
+    }
+
+    fn effect_index_iid(
+        &self, tx: &ResolvedTransact, table: &TableRef, effect: &Effect, class: &rtdb_value::id::PlacementClass,
+        snapshot: &rtdb_fold_persisted::snapshot::Snapshot, sql: Option<&BranchTable>,
+    ) -> Option<rtdb_value::id::Iid> {
+        let sql_indexes = || sql.into_iter().flat_map(|definition| definition.maintained_sql_indexes(tx.receipt.system_time.0));
+        match effect {
+            // Only legacy SQL checkpoint invalidation can need the erased version to locate its place.
+            Effect::EraseVersions { iid, .. } if class.column().is_some_and(|column| column != "_id")
+                && tx.text_erase().is_none_or(|evidence| {
+                    evidence.has_sources() && self.head.meta.has_unbacked_text_checkpoints(table)
+                })
+                && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND) => Some(*iid),
+            other => written_effect_iid(other, table, class, snapshot),
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn insert_effect_index_key(
+        &self, tx: &ResolvedTransact, table: &TableRef, effect: &Effect, class: &rtdb_value::id::PlacementClass,
+        iid: rtdb_value::id::Iid, sql: Option<&BranchTable>, typed: bool,
+        typed_writes: &mut bool, sql_vector_rows: &mut bool, keys: &mut BTreeSet<ReadKey>,
+    ) {
+        let sql_indexes = || sql.into_iter().flat_map(|definition| definition.maintained_sql_indexes(tx.receipt.system_time.0));
+        let locates = effect.is_erase() && !class.is_home()
+            && sql_indexes().any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND);
+        let head_time = self.head.cut().system_time;
+        let from = match effect {
+            Effect::Put { valid, .. } | Effect::Delete { valid, .. } | Effect::DeletePlaced { valid, .. } => valid.lower().min(head_time),
+            _ => Timestamp::MIN,
+        };
+        keys.insert(if locates { history_read(table, iid) } else { row_read(table, iid, from) });
+        *typed_writes |= typed;
+        *sql_vector_rows |= sql_indexes().any(|declaration| declaration.kind == rtdb_format::vector_index_spec::VECTOR_KIND);
     }
 
     /// Prefetches at this state's head the reads applying `record` derives its index entries from
@@ -1565,114 +1766,127 @@ impl TransactState {
             .filter(|definition| !definition.dropped)
     }
 
+    fn sql_text_definition<'a>(&'a self, tx: &'a ResolvedTransact, table: &TableRef) -> Option<&'a BranchTable> {
+        let time = tx.receipt.system_time.0;
+        self.index_definition(tx, table).filter(|definition| {
+            self.head.snapshot().contains_table(table)
+                && definition.maintained_sql_indexes(time).any(|declaration| declaration.kind == rtdb_fold_persisted::index::sql::SEARCH_KIND)
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn collect_sql_place_bootstrap(
+        &self, tx: &ResolvedTransact, table: &TableRef, definition: &BranchTable, place: &[u8],
+        reads: &ReadSet, asked: &mut BTreeSet<(TableRef, Vec<u8>)>, bootstrap: &mut BTreeSet<ReadKey>,
+    ) -> Result<()> {
+        if !asked.insert((table.clone(), place.to_vec())) { return Ok(()); }
+        let time = tx.receipt.system_time.0;
+        match crate::index_settlement::needs_epoch_rows(&self.head.meta, definition, table, place, time, tx.text_erase(), tx.text_writes())? {
+            EpochRows::Table => { bootstrap.insert(whole_table(table)); }
+            EpochRows::Due(rows) => bootstrap.extend(rows.into_iter().map(|iid| row_read(table, iid, self.head.cut().system_time)).filter(|key| !reads.contains(key))),
+        }
+        Ok(())
+    }
+
+    fn collect_sql_key_bootstrap(
+        &self, tx: &ResolvedTransact, key: &ReadKey, reads: &ReadSet,
+        asked: &mut BTreeSet<(TableRef, Vec<u8>)>, bootstrap: &mut BTreeSet<ReadKey>,
+    ) -> Result<()> {
+        let (table, events) = match key {
+            ReadKey::Point { table, iid } => (table, reads.point(table, *iid)?),
+            ReadKey::Believed { table, iid, from } => (table, reads.standing(table, *iid, *from)?),
+            _ => return Ok(()),
+        };
+        let Some(definition) = self.sql_text_definition(tx, table) else { return Ok(()) };
+        let class = self.head.snapshot().placement(table);
+        if class.is_home() { return self.collect_sql_place_bootstrap(tx, table, definition, b"", reads, asked, bootstrap); }
+        for event in events {
+            if let rtdb_format::event::StoredOperation::Put(cells) = &event.operation {
+                self.collect_sql_place_bootstrap(tx, table, definition, &rtdb_fold_persisted::index::sql::put_place(table, class, cells)?, reads, asked, bootstrap)?;
+            }
+        }
+        Ok(())
+    }
+
     fn sql_epoch_bootstrap_reads(
         &self, tx: &ResolvedTransact, keys: &BTreeSet<ReadKey>, reads: &ReadSet,
     ) -> Result<BTreeSet<ReadKey>> {
-        use rtdb_fold_persisted::index::sql::{SEARCH_KIND, put_place};
-        use rtdb_format::event::StoredOperation;
-
-        let snapshot = self.head.snapshot();
-        let time = tx.receipt.system_time.0;
-        let mut bootstrap = BTreeSet::new();
-        let mut asked = BTreeSet::new();
-        let mut counts = |table: &TableRef, definition: &BranchTable, place: &[u8]| -> Result<()> {
-            if !asked.insert((table.clone(), place.to_vec())) { return Ok(()); }
-            match crate::index_settlement::needs_epoch_rows(&self.head.meta, definition, table, place, time, tx.text_erase(), tx.text_writes())? {
-                EpochRows::Table => { bootstrap.insert(whole_table(table)); }
-                EpochRows::Due(rows) => bootstrap.extend(rows.into_iter().map(|iid| row_read(table, iid, self.head.cut().system_time)).filter(|key| !reads.contains(key))),
-            }
-            Ok(())
-        };
-        let text = |table: &TableRef| self.index_definition(tx, table).filter(|definition| {
-            snapshot.contains_table(table) && definition.maintained_sql_indexes(time).any(|declaration| declaration.kind == SEARCH_KIND)
-        });
+        let (mut bootstrap, mut asked) = (BTreeSet::new(), BTreeSet::new());
         for key in keys {
-            let (table, events) = match key {
-                ReadKey::Point { table, iid } => (table, reads.point(table, *iid)?),
-                ReadKey::Believed { table, iid, from } => (table, reads.standing(table, *iid, *from)?),
-                _ => continue,
-            };
-            let Some(definition) = text(table) else { continue; };
-            let class = snapshot.placement(table);
-            if class.is_home() {
-                counts(table, definition, b"")?;
-                continue;
-            }
-            for event in events {
-                let StoredOperation::Put(cells) = &event.operation else { continue; };
-                counts(table, definition, &put_place(table, class, cells)?)?;
-            }
+            self.collect_sql_key_bootstrap(tx, key, reads, &mut asked, &mut bootstrap)?;
         }
         for effect in &tx.effects {
-            let Effect::Put { table, cells, .. } = effect else { continue; };
-            let Some(definition) = text(table) else { continue; };
-            let class = snapshot.placement(table);
-            if !class.is_home() { counts(table, definition, &put_place(table, class, cells)?)?; }
+            let Effect::Put { table, cells, .. } = effect else { continue };
+            let Some(definition) = self.sql_text_definition(tx, table) else { continue };
+            let class = self.head.snapshot().placement(table);
+            if !class.is_home() {
+                let place = rtdb_fold_persisted::index::sql::put_place(table, class, cells)?;
+                self.collect_sql_place_bootstrap(tx, table, definition, &place, reads, &mut asked, &mut bootstrap)?;
+            }
         }
         Ok(bootstrap)
     }
 
-    fn epoch_bootstrap_reads(&self, tx: &ResolvedTransact, reads: &ReadSet) -> Result<BTreeSet<ReadKey>> {
-        use crate::typed::{cells, derive};
-        use rtdb_typed::{index_projection::index_targets, model::TableName};
-        use rtdb_index::projection::Kind;
-        use rtdb_value::place::split_key;
-
-        let registry = cells::definitions();
-        let mut definitions = derive::registry_definitions(
-            reads.range(&registry, &[], &[])?.iter().filter_map(|(_, events)| events.first()),
-        )?;
-        let mut replaced = BTreeMap::new();
-        for effect in &tx.effects {
-            if let Effect::Put { table, cells, .. } = effect
-                && table == &registry
-            {
-                let defined = crate::typed::cells::decode_definition(cells)?;
-                let name = defined.def.table.clone();
-                let previous = definitions.insert(name.clone(), defined);
-                replaced.entry(name).or_insert(previous);
-            }
+    #[allow(clippy::too_many_arguments)]
+    fn epoch_bootstrap_asked(
+        &self, tx: &ResolvedTransact, table: &TableRef, place: &[u8],
+        target: &rtdb_index::derive::IndexTarget<'_, rtdb_typed::model::ColumnDef>,
+        visibility: Option<&str>, begun: &BTreeSet<rtdb_index::section::SectionKey>,
+    ) -> Asked {
+        use crate::typed::derive;
+        let forgets = begun.contains(&target.key) || derive::name_left_behind(&self.head.meta, &target.key, &target.projection);
+        let told = tx.text_writes().is_some_and(|updates| {
+            derive::recorded_name(&target.key, &target.projection, updates.projections())
+                .is_some_and(|name| name != target.key || updates.covers(&name, place))
+        });
+        let retiring = tx.text_erase().is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, place));
+        Asked {
+            held: derive::typed_held(self.head.meta.current_text_checkpoint(&target.key, place, visibility)),
+            due: false, forgets, told, retiring,
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn target_needs_epoch_bootstrap(
+        &self, tx: &ResolvedTransact, effect: &Effect, table: &TableRef, place: &[u8],
+        target: &rtdb_index::derive::IndexTarget<'_, rtdb_typed::model::ColumnDef>,
+        visibility: Option<&str>, begun: &BTreeSet<rtdb_index::section::SectionKey>,
+    ) -> bool {
+        if !matches!(target.projection.kind, rtdb_index::projection::Kind::Text { .. })
+            || tx.text_erase().is_some_and(|evidence| evidence.covers(&target.key, place))
+        { return false; }
+        needs_legacy_typed_erase(tx, effect)
+            || text_place_step::Rows::All == rows_to_read(self.epoch_bootstrap_asked(tx, table, place, target, visibility, begun))
+    }
+
+    fn effect_epoch_bootstrap_key(
+        &self, tx: &ResolvedTransact, effect: &Effect,
+        definitions: &BTreeMap<rtdb_typed::model::TableName, rtdb_typed::model::Defined>,
+        replaced: &BTreeMap<rtdb_typed::model::TableName, Option<rtdb_typed::model::Defined>>,
+    ) -> Option<ReadKey> {
+        use crate::typed::derive;
+        let (table, place) = effect_epoch_table_place(tx, effect)?;
+        let name = rtdb_typed::model::TableName::new(&table.schema, &table.table)?;
+        let defined = definitions.get(&name)?;
+        if defined.def.valid_time() || !self.head.snapshot().contains_table(table) { return None; }
+        let definition = tx.metadata.defines().iter().find(|(n, _)| n == table).map(|(_, def)| def).or_else(|| self.head.meta.table(table));
+        let generation = definition.map_or(0, |definition| definition.generation);
+        let visibility = rtdb_value::labels::Visibility::builtin(table)
+            .or_else(|| definition.and_then(|definition| definition.visibility.as_ref())).map(|v| v.column.as_str());
+        let begun = replaced.get(&name).map_or_else(BTreeSet::new, |previous| {
+            derive::begun_text_sections(previous.as_ref(), defined, generation, tx.receipt.system_time.0)
+        });
+        let needs = rtdb_typed::index_projection::index_targets(defined, generation, tx.receipt.system_time.0)
+            .any(|target| self.target_needs_epoch_bootstrap(tx, effect, table, &place, &target, visibility, &begun));
+        needs.then(|| { let (lo, hi) = derive::epoch_place_range(&place); ReadKey::Range { table: table.clone(), lo, hi } })
+    }
+
+    fn epoch_bootstrap_reads(&self, tx: &ResolvedTransact, reads: &ReadSet) -> Result<BTreeSet<ReadKey>> {
+        let (definitions, replaced) = epoch_definitions_with_tx_puts(tx, reads)?;
         let mut keys = BTreeSet::new();
-        let text_erase = tx.text_erase();
         for effect in &tx.effects {
-            let (table, place) = if let Some(erased) = crate::text_erase::erased_epoch_place(effect).filter(|_| needs_legacy_typed_erase(tx, effect)) {
-                erased
-            } else {
-                let Some((table, EntityId::Binary(id))) = effect.row_key() else { continue };
-                let Some((place, _)) = split_key(&id) else { continue; };
-                (table, place.to_vec())
-            };
-            let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
-            let Some(defined) = definitions.get(&name) else { continue };
-            if defined.def.valid_time() || !self.head.snapshot().contains_table(table) { continue; }
-            let definition = tx.metadata.defines().iter().find(|(name, _)| name == table).map(|(_, def)| def)
-                .or_else(|| self.head.meta.table(table));
-            let generation = definition.map_or(0, |definition| definition.generation);
-            let visibility = rtdb_value::labels::Visibility::builtin(table)
-                .or_else(|| definition.and_then(|definition| definition.visibility.as_ref()))
-                .map(|visibility| visibility.column.as_str());
-            // The record itself forgets what is held of a projection it begins to maintain, so its rows seed it here.
-            let begun = replaced.get(&name).map_or_else(BTreeSet::new, |previous| {
-                derive::begun_text_sections(previous.as_ref(), defined, generation, tx.receipt.system_time.0)
-            });
-            if index_targets(defined, generation, tx.receipt.system_time.0).any(|target| {
-                matches!(target.projection.kind, Kind::Text { .. })
-                    && !text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place))
-                    && (needs_legacy_typed_erase(tx, effect) || text_place_step::Rows::All == rows_to_read(Asked {
-                        held: derive::typed_held(self.head.meta.current_text_checkpoint(&target.key, &place, visibility)),
-                        due: false,
-                        forgets: begun.contains(&target.key)
-                            || derive::name_left_behind(&self.head.meta, &target.key, &target.projection),
-                        told: tx.text_writes().is_some_and(|updates| {
-                            derive::recorded_name(&target.key, &target.projection, updates.projections())
-                                .is_some_and(|name| name != target.key || updates.covers(&name, &place))
-                        }),
-                        retiring: text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, &place)),
-                    }))
-            }) {
-                let (lo, hi) = derive::epoch_place_range(&place);
-                keys.insert(ReadKey::Range { table: table.clone(), lo, hi });
+            if let Some(key) = self.effect_epoch_bootstrap_key(tx, effect, &definitions, &replaced) {
+                keys.insert(key);
             }
         }
         Ok(keys)
@@ -1783,7 +1997,7 @@ impl TransactState {
     pub fn rebase(&mut self, head: HeadState) -> Result<()> {
         let applied_version = self.head.applied_version();
         let head = head.keeping_successors_of(&self.head);
-        self.replace_head(if head.applied_version() < applied_version {
+        self.replace_head(if state_step::rebase_needs_applied_version(head.applied_version().0, applied_version.0) {
             head.with_applied_version(applied_version)
         } else {
             head
@@ -1958,10 +2172,12 @@ impl TransactState {
     ) -> Result<()> {
         let head = super::publication::apply_effects(head, taints, |candidate, (at, event)| {
             // A root cut while this erase was acknowledged folds its taint already: the cut's `RootPublish` follows it.
-            if let CatalogEvent::Erase(taint) = &event
-                && candidate.catalog().last_erase(taint.table()).is_some_and(|erase| erase >= at)
-            {
-                return Ok(candidate);
+            if let CatalogEvent::Erase(taint) = &event {
+                let last = candidate.catalog().last_erase(taint.table());
+                let last_val = match last { Some(v) => v.0, None => 0 };
+                if state_step::erase_taint_already_folded(last.is_some(), last_val, at.0) {
+                    return Ok(candidate);
+                }
             }
             candidate.step(at, &event)
         })?;
@@ -2045,7 +2261,79 @@ fn an_erase_owes_the_place_digest_of_each_row_it_names() {
 
 /// Whether a record has something to tell the catalog and the ledger. Such a record is installed alone.
 pub(crate) fn tells_an_erase(write: &StagedWrite, effects: &[Effect]) -> bool {
-    write.has_erases() || effects.iter().any(Effect::records_erasure)
+    state_step::tells_an_erase_gate(write.has_erases(), effects.iter().any(Effect::records_erasure))
+}
+
+fn erased_versions_from_effects(effects: &[Effect]) -> Vec<(TableRef, rtdb_value::id::Iid, EraseMark)> {
+    effects.iter().flat_map(|effect| match effect {
+        Effect::EraseVersions { table, iid, versions, .. } => versions.iter().map(|version| (table.clone(), *iid, *version)).collect(),
+        _ => Vec::new(),
+    }).collect()
+}
+
+fn attach_family_erasure_units(
+    owed: Option<ErasedRows>, effects: &[Effect], at: rtdb_value::coord::Version, t_e: Timestamp,
+    part_of: Option<([u8; 16], u64)>,
+) -> Option<ErasedRows> {
+    if part_of.is_some() { return owed; }
+    let units = crate::record_effect::closed_by(effects).into_iter().map(|digest| digest.0).collect();
+    let owed = ErasedRows::with_units(owed, at, t_e, units);
+    // A fork family member's resolution owes its own entry, naming the family erase it resolves and its units.
+    let resolved = effects.iter().filter_map(|effect| match effect {
+        Effect::FamilyErase { issuer, position, units, .. } => Some(((*issuer, *position), units.clone())),
+        _ => None,
+    }).collect();
+    ErasedRows::with_resolution(owed, at, t_e, resolved)
+}
+
+fn kept_totals_from_effects(after: &DbHead, effects: &[Effect]) -> BTreeSet<rtdb_index::kept_total::KeptTotalIdentity> {
+    effects.iter().flat_map(|effect| {
+        let (table, counts) = match effect {
+            Effect::EraseVersions { table, kept_counts, .. } => (Some(table), Some(kept_counts)),
+            _ => (None, None),
+        };
+        table.into_iter().zip(counts).flat_map(|(table, counts)| {
+            let generation = after.table(table).map_or(0, |definition| definition.generation);
+            counts.iter().map(move |count| rtdb_index::kept_total::KeptTotalIdentity {
+                database: after.head().basis.database_id(), table: table.clone(),
+                index: count.index.clone(), generation, projection: count.projection,
+            })
+        })
+    }).collect()
+}
+
+fn attach_notice_metadata(
+    notice: OwedNotice, tx: &ResolvedTransact, effects: &[Effect],
+    at: rtdb_value::coord::Version, keys: &rtdb_keys::lineage::LineageKeys,
+) -> Result<OwedNotice> {
+    let ids = match &tx.receipt.adapter {
+        Some(rtdb_typed::submit::Evidence::Applied { erasures, .. }) => erasures.as_slice(),
+        _ => &[],
+    };
+    let ordinals = super::erasure_ids::ordinals(at, ids).ok_or_else(invalid_record)?;
+    // Every adoption path checked the arm and its erase ordinals before staging this notice.
+    // The post-commit head would also include closes from unrelated earlier decisions.
+    let purged = tx.metadata.generation_floors().map(|arm| arm.purged()).unwrap_or_default();
+    Ok(notice.with_erase_ordinals(ordinals).with_purged_generations(purged).with_custody_edep(tx.custody_edep())
+        .with_held_losses(tx.held_losses.clone()).with_places(erased_places(effects, keys)))
+}
+
+fn finish_owed_notice(
+    after: &DbHead, tx: &ResolvedTransact, effects: &[Effect], at: rtdb_value::coord::Version,
+    t_e: Timestamp, owed: Option<ErasedRows>, keys: &rtdb_keys::lineage::LineageKeys,
+) -> Result<Option<OwedNotice>> {
+    // A part of a resolution resolves nothing and closes nothing: to its own ledger it is an erase of exact versions.
+    let part_of = effects.iter().find_map(|effect| match effect {
+        Effect::FamilyErase { issuer, position, more: true, .. } => Some((*issuer, *position)),
+        _ => None,
+    });
+    let owed = attach_family_erasure_units(owed, effects, at, t_e, part_of);
+    let rows_owed = effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }));
+    let Some(rows) = owed else { return Ok(None) };
+    let notice = rows.due(tx.receipt.erasure.ok_or_else(invalid_record)?, tx.erase_requested()?)
+        .in_parts(rows_owed, part_of)
+        .with_kept_totals(kept_totals_from_effects(after, effects));
+    attach_notice_metadata(notice, tx, effects, at, keys).map(Some)
 }
 
 /// The catalog taints a record leaves at `position`, under which files admitted before it are rewritten through the
@@ -2059,64 +2347,15 @@ fn taints(
     after: &DbHead, tx: &ResolvedTransact, effects: &[Effect], write: &StagedWrite, position: u64,
     keys: &rtdb_keys::lineage::LineageKeys,
 ) -> Result<(Vec<(rtdb_value::coord::Version, CatalogEvent)>, Option<OwedNotice>)> {
-    if !tells_an_erase(write, effects) {
-        return Ok((Vec::new(), None));
-    }
+    if !tells_an_erase(write, effects) { return Ok((Vec::new(), None)); }
     let at = rtdb_value::coord::Version(position);
     let erased = write.erases()?;
-    let versions = effects.iter().flat_map(|effect| match effect {
-        Effect::EraseVersions { table, iid, versions, .. } => versions.iter().map(|version| (table.clone(), *iid, *version)).collect(),
-        _ => Vec::new(),
-    }).collect();
+    let versions = erased_versions_from_effects(effects);
     let t_e = after.head().system_time;
     let (mut taints, owed) = Taint::erased(at, t_e, erased);
     let (exact, owed) = ErasedRows::with_versions(owed, at, t_e, versions);
     taints.extend(exact);
-    // A part of a resolution resolves nothing and closes nothing: to its own ledger it is an erase of exact versions.
-    let part_of = effects.iter().find_map(|effect| match effect {
-        Effect::FamilyErase { issuer, position, more: true, .. } => Some((*issuer, *position)),
-        _ => None,
-    });
-    let owed = if part_of.is_some() { owed } else {
-        let units = crate::record_effect::closed_by(effects).into_iter().map(|digest| digest.0).collect();
-        let owed = ErasedRows::with_units(owed, at, t_e, units);
-        // A fork family member's resolution owes its own entry, naming the family erase it resolves and its units.
-        let resolved = effects.iter().filter_map(|effect| match effect {
-            Effect::FamilyErase { issuer, position, units, .. } => Some(((*issuer, *position), units.clone())),
-            _ => None,
-        }).collect();
-        ErasedRows::with_resolution(owed, at, t_e, resolved)
-    };
-    let rows_owed = effects.iter().any(|effect| matches!(effect, Effect::RowsOwed { .. }));
-    let owed = owed.map(|rows| -> Result<_> {
-        Ok(rows.due(tx.receipt.erasure.ok_or_else(invalid_record)?, tx.erase_requested()?))
-    }).transpose()?;
-    let owed = owed.map(|notice| notice.in_parts(rows_owed, part_of));
-    let owed = owed.map(|notice| notice.with_kept_totals(effects.iter().flat_map(|effect| {
-        let (table, counts) = match effect {
-            Effect::EraseVersions { table, kept_counts, .. } => (Some(table), Some(kept_counts)),
-            _ => (None, None),
-        };
-        table.into_iter().zip(counts).flat_map(|(table, counts)| {
-            let generation = after.table(table).map_or(0, |definition| definition.generation);
-            counts.iter().map(move |count| rtdb_index::kept_total::KeptTotalIdentity {
-                database: after.head().basis.database_id(), table: table.clone(),
-                index: count.index.clone(), generation, projection: count.projection,
-            })
-        })
-    }).collect()));
-    let owed = owed.map(|notice| -> Result<_> {
-        let ids = match &tx.receipt.adapter {
-            Some(rtdb_typed::submit::Evidence::Applied { erasures, .. }) => erasures.as_slice(),
-            _ => &[],
-        };
-        let ordinals = super::erasure_ids::ordinals(at, ids).ok_or_else(invalid_record)?;
-        // Every adoption path checked the arm and its erase ordinals before staging this notice.
-        // The post-commit head would also include closes from unrelated earlier decisions.
-        let purged = tx.metadata.generation_floors().map(|arm| arm.purged()).unwrap_or_default();
-        Ok(notice.with_erase_ordinals(ordinals).with_purged_generations(purged).with_custody_edep(tx.custody_edep())
-            .with_held_losses(tx.held_losses.clone()).with_places(erased_places(effects, keys)))
-    }).transpose()?;
+    let owed = finish_owed_notice(after, tx, effects, at, t_e, owed, keys)?;
     Ok((taints.into_iter().map(|event| (at, event)).collect(), owed))
 }
 
@@ -2207,50 +2446,14 @@ pub(crate) fn prepare(
         super::decide::Decision::Answer(receipt) => Ok(Resolved::Answered(receipt)),
         super::decide::Decision::NotYet { retry_after } => Ok(Resolved::NotYet { retry_after }),
         super::decide::Decision::Append { mut tx, typed, author, time, vacant } => {
-            if tx.receipt.system_time != time.time() { return Err(invalid_record()); }
+            check_decision_time(&tx, time.time())?;
             // The lookup was of this view (`'v`). It must also be of the slot this record writes.
             let looked_up = vacant.spend(&tx).ok_or_else(invalid_record)?;
-            let cut = tx.receipt.timed_cut();
-            if tx.adapter_frame.is_none() {
-                let cancelled = super::adapter_resolve::cancelled_deadlines(&view, &tx.row_removals(), &tx.effects, tx.receipt.system_time);
-                let misses = reads.misses();
-                if !misses.is_empty() {
-                    return Ok(Resolved::NeedReads(misses));
-                }
-                tx.receipt.cancelled_deadlines = cancelled?;
-            }
             // The receipt depends on every row it writes and every row its decision read: an erase covering any of them
             // redacts its body (`spec/erasure.allium` ReceiptsRedactWhatErasureCovers).
             tx.bind_receipt_units(set)?;
-            let mut keys = set.reaction_keys().cloned().unwrap_or_default();
-            if let Some(submit) = submit.filter(|submit| submit.has_reaction_edits())
-                && let Some(branch) = typed.and_then(|typed| typed.selected)
-            {
-                let ops = submit.selected_ops(branch).ok_or_else(invalid_record)?;
-                keys.extend(ops.iter().filter_map(|op| match op {
-                    rtdb_typed::submit::Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Enroll(interest)) => Some(interest),
-                    _ => None,
-                }));
-            }
-            let receipt_keys = if !head.meta.placed() && !keys.is_empty()
-                && tx.effects.iter().filter_map(Effect::written_table).any(db_writer::typed_data_table)
-            {
-                let definitions = super::adapter_resolve::definitions(&view);
-                let misses = reads.misses();
-                if !misses.is_empty() {
-                    return Ok(Resolved::NeedReads(misses));
-                }
-                let mut definitions = definitions?;
-                let registry = crate::typed::cells::definitions();
-                for effect in &tx.effects {
-                    if let Effect::Put { table, cells, .. } = effect && *table == registry {
-                        let defined = crate::typed::cells::decode_definition(cells)?;
-                        definitions.insert(defined.def.table.clone(), defined);
-                    }
-                }
-                Some(ReceiptKeys::bind(&keys, definitions)?)
-            } else {
-                None
+            let Some(receipt_keys) = prepare_author_inputs(head, &view, &reads, set, submit, typed.as_ref(), &mut tx)? else {
+                return Ok(Resolved::NeedReads(reads.misses()));
             };
             let route = Route::Author {
                 publication_intent: typed.and_then(|typed| typed.publication_intent),
@@ -2259,23 +2462,80 @@ pub(crate) fn prepare(
             let judged = Judged::stage(tx, |mut tx| {
                 let Staged { write, meta, sections, ended_labels } = stage_record(head, &tx, route, memory, &reads)?;
                 tx.ended_labels = ended_labels;
-                if sections.text_writes.is_some() || sections.text_erase.is_some() || sections.row_addresses.is_some() {
-                    tx.appended = Some(sections.clone());
-                }
+                attach_appended_sections(&mut tx, &sections);
                 Ok::<_, Anomaly>((TransactionRecord::Tx(tx), write, (meta, sections)))
             });
-            // The write's index entries derive from the histories of the rows it writes: one the decision did not read is
-            // prefetched, and the request decides again.
             let misses = reads.misses();
-            if !misses.is_empty() {
-                return Ok(Resolved::NeedReads(misses));
-            }
+            if !misses.is_empty() { return Ok(Resolved::NeedReads(misses)); }
             let (judged, (meta, sections)) = judged.map_err(|cause| unrecordable(head, cause))?;
             let TransactionRecord::Tx(recorded) = judged.record();
             let appendable = Appendable::after(head, recorded)?;
             Ok(Resolved::Decided(PreparedAppend { judged, meta, sections, looked_up, _appendable: appendable }))
         }
     }
+}
+
+fn check_decision_time(tx: &ResolvedTransact, granted: Timestamp) -> Result<()> {
+    if tx.receipt.system_time != granted { return Err(invalid_record()); }
+    Ok(())
+}
+
+fn attach_appended_sections(tx: &mut ResolvedTransact, sections: &super::MetadataSections) {
+    if state_step::record_has_appended_sections(
+        sections.text_writes.is_some(), sections.text_erase.is_some(), sections.row_addresses.is_some(),
+    ) {
+        tx.appended = Some(sections.clone());
+    }
+}
+
+fn prepare_author_inputs(
+    head: &HeadState, view: &View<'_>, reads: &Reads<'_>, set: &ReadSet,
+    submit: Option<&rtdb_typed::submit::Submit>, typed: Option<&super::decide::TypedArtifacts>,
+    tx: &mut ResolvedTransact,
+) -> Result<Option<Option<ReceiptKeys>>> {
+    if tx.adapter_frame.is_none() {
+        let cancelled = super::adapter_resolve::cancelled_deadlines(view, &tx.row_removals(), &tx.effects, tx.receipt.system_time);
+        if !reads.misses().is_empty() { return Ok(None); }
+        tx.receipt.cancelled_deadlines = cancelled?;
+    }
+    prepare_receipt_keys(head, view, reads, set, submit, typed, tx)
+}
+
+fn prepare_receipt_keys(
+    head: &HeadState, view: &View<'_>, reads: &Reads<'_>, set: &ReadSet,
+    submit: Option<&rtdb_typed::submit::Submit>, typed: Option<&super::decide::TypedArtifacts>,
+    tx: &ResolvedTransact,
+) -> Result<Option<Option<ReceiptKeys>>> {
+    let mut keys = set.reaction_keys().cloned().unwrap_or_default();
+    if let Some(submit) = submit.filter(|submit| submit.has_reaction_edits())
+        && let Some(branch) = typed.and_then(|typed| typed.selected)
+    {
+        let ops = submit.selected_ops(branch).ok_or_else(invalid_record)?;
+        keys.extend(ops.iter().filter_map(|op| match op {
+            rtdb_typed::submit::Mutation::Reaction(rtdb_typed::submit::reaction::ReactionMutation::Enroll(interest)) => Some(interest),
+            _ => None,
+        }));
+    }
+    bind_prepare_receipt_keys(head, view, reads, tx, &keys)
+}
+
+fn bind_prepare_receipt_keys(
+    head: &HeadState, view: &View<'_>, reads: &Reads<'_>, tx: &ResolvedTransact,
+    keys: &rtdb_typed::submit::reaction::DeclaredReactionKeys,
+) -> Result<Option<Option<ReceiptKeys>>> {
+    let writes_typed = tx.effects.iter().filter_map(Effect::written_table).any(db_writer::typed_data_table);
+    if !state_step::prepare_needs_receipt_keys(head.meta.placed(), keys.is_empty(), writes_typed) { return Ok(Some(None)); }
+    let definitions = super::adapter_resolve::definitions(view);
+    if !reads.misses().is_empty() { return Ok(None); }
+    let mut definitions = definitions?;
+    let registry = crate::typed::cells::definitions();
+    for effect in &tx.effects {
+        if let Effect::Put { table, cells, .. } = effect && *table == registry {
+            let defined = crate::typed::cells::decode_definition(cells)?;
+            definitions.insert(defined.def.table.clone(), defined);
+        }
+    }
+    Ok(Some(Some(ReceiptKeys::bind(&keys, definitions)?)))
 }
 
 /// How a record reaches its staging. [`stage_record`] takes everything else from the record, its predecessor and the
@@ -2355,29 +2615,68 @@ fn router_reads(snapshot: &rtdb_fold_persisted::snapshot::Snapshot, keys: &mut B
     }
 }
 
-/// The keys every decision of `request` reads before it can say anything: its receipt, the rows
-/// its guards and writes name, and the tables its whole-table predicates scan.
-/// A written row of a placed table is read at the place its locality value gives it (SHARD-v1 §7); one whose locality
-/// value the request does not name is left to the decision, which refuses it or asks for the read it keyed.
-pub(super) fn read_keys(
-    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &GuardedWrite, authority: Option<WriteAuthority<'_>>,
-) -> BTreeSet<ReadKey> {
-    let lineage_keys = snapshot.lineage_keys();
-    let rows = |table: &TableRef| rtdb_value::id::RowIids::new(lineage_keys.table(table), snapshot.placement(table).clone());
-    // No commit lies before the head, so a write that begins at its commit begins at the head's time or later.
-    let head_time = meta.head().system_time;
-    let written = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>, valid: Option<ValidTime>|
-        rows(table).of(id, locality).map(|iid| row_read(table, iid, crate::valid_time::least_start(valid, head_time).min(head_time)));
-    let learned = snapshot.contains_table(&crate::typed::routers::router_models_table());
-    let erased = |table: &TableRef, id: &EntityId, locality: Option<&EntityId>| {
-        let iid = rows(table).of(id, locality);
-        let asks = learned || meta.visibility_columns(table).next().is_some();
-        let shown = iid.filter(|_| asks).map(|iid| ReadKey::Shown(shown_read(meta, snapshot, table, iid)));
-        iid.map(|iid| row_read(table, iid, Timestamp::MIN)).into_iter().chain(shown)
-    };
-    let mut keys = BTreeSet::new();
-    let namespace = authority.map(|authority| authority.receipt_namespace);
-    keys.insert(ReceiptRow::read_key_at(request.anchor, namespace, &request.key));
+fn row_iid_opt(
+    snapshot: &rtdb_fold_persisted::snapshot::Snapshot, table: &TableRef,
+    class: &rtdb_value::id::PlacementClass, id: &EntityId, cells: Option<&StructFields<Value>>,
+) -> Option<rtdb_value::id::Iid> {
+    match rtdb_fold_persisted::live::row_iid(snapshot.lineage_keys(), table, class, id, cells) {
+        Ok(iid) => Some(iid),
+        Err(_) => None,
+    }
+}
+
+fn put_cell_entity_id(cells: &StructFields<Value>) -> Option<EntityId> {
+    let value = cells.get("_id")?;
+    match value.owned_entity_id() { Ok(id) => Some(id), Err(_) => None }
+}
+
+fn written_effect_iid(
+    effect: &Effect, table: &TableRef, class: &rtdb_value::id::PlacementClass,
+    snapshot: &rtdb_fold_persisted::snapshot::Snapshot,
+) -> Option<rtdb_value::id::Iid> {
+    match effect {
+        Effect::Put { cells, .. } => put_cell_entity_id(cells).and_then(|id| row_iid_opt(snapshot, table, class, &id, Some(cells))),
+        Effect::Delete { id, .. } | Effect::Erase { id, .. } => row_iid_opt(snapshot, table, class, id, None),
+        Effect::EraseIid { iid, .. } | Effect::DeletePlaced { iid, .. } => Some(*iid),
+        _ => None,
+    }
+}
+
+fn epoch_definitions_with_tx_puts(
+    tx: &ResolvedTransact, reads: &ReadSet,
+) -> Result<(
+    BTreeMap<rtdb_typed::model::TableName, rtdb_typed::model::Defined>,
+    BTreeMap<rtdb_typed::model::TableName, Option<rtdb_typed::model::Defined>>,
+)> {
+    let registry = crate::typed::cells::definitions();
+    let mut definitions = crate::typed::derive::registry_definitions(
+        reads.range(&registry, &[], &[])?.iter().filter_map(|(_, events)| events.first()),
+    )?;
+    let mut replaced = BTreeMap::new();
+    for effect in &tx.effects {
+        if let Effect::Put { table, cells, .. } = effect && table == &registry {
+            let defined = crate::typed::cells::decode_definition(cells)?;
+            let name = defined.def.table.clone();
+            let previous = definitions.insert(name.clone(), defined);
+            replaced.entry(name).or_insert(previous);
+        }
+    }
+    Ok((definitions, replaced))
+}
+
+fn effect_epoch_table_place<'e>(tx: &ResolvedTransact, effect: &'e Effect) -> Option<(&'e TableRef, Vec<u8>)> {
+    if let Some(erased) = crate::text_erase::erased_epoch_place(effect).filter(|_| needs_legacy_typed_erase(tx, effect)) {
+        return Some(erased);
+    }
+    let (table, EntityId::Binary(id)) = effect.row_key()? else { return None };
+    let (place, _) = rtdb_value::place::split_key(&id)?;
+    Some((table, place.to_vec()))
+}
+
+fn guard_read_keys(
+    meta: &DbHead, lineage_keys: &rtdb_keys::lineage::LineageKeys, head_time: Timestamp,
+    request: &GuardedWrite, keys: &mut BTreeSet<ReadKey>,
+) {
     for guard in request.requires.iter().chain(&request.guards) {
         match guard {
             Guard::Version { table, id, valid_at, .. } => {
@@ -2392,61 +2691,105 @@ pub(super) fn read_keys(
             Guard::Unchanged(_) => {}
         }
     }
+}
+
+fn catalog_read_keys(catalog: &[CatalogEffect], keys: &mut BTreeSet<ReadKey>) {
+    for effect in catalog {
+        if let CatalogEffect::Declare {
+            table,
+            change: Declaration::Schema(_)
+                | Declaration::Index(_)
+                | Declaration::SideIndex(_)
+                | Declaration::DropIndex(_)
+                | Declaration::Visibility(_)
+                | Declaration::Place(_),
+        } = effect {
+            keys.insert(whole_table(table));
+        }
+    }
+}
+
+fn written_row_read_key(
+    snapshot: &rtdb_fold_persisted::snapshot::Snapshot, head_time: Timestamp,
+    table: &TableRef, id: &EntityId, locality: Option<&EntityId>, valid: Option<ValidTime>,
+) -> Option<ReadKey> {
+    let rows = rtdb_value::id::RowIids::new(snapshot.lineage_keys().table(table), snapshot.placement(table).clone());
+    rows.of(id, locality).map(|iid| row_read(table, iid, crate::valid_time::least_start(valid, head_time).min(head_time)))
+}
+
+fn erased_row_read_keys(
+    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, learned: bool,
+    table: &TableRef, id: &EntityId, locality: Option<&EntityId>,
+) -> impl Iterator<Item = ReadKey> {
+    let rows = rtdb_value::id::RowIids::new(snapshot.lineage_keys().table(table), snapshot.placement(table).clone());
+    let iid = rows.of(id, locality);
+    let asks = learned || meta.visibility_columns(table).next().is_some();
+    let shown = iid.filter(|_| asks).map(|iid| ReadKey::Shown(shown_read(meta, snapshot, table, iid)));
+    iid.map(|iid| row_read(table, iid, Timestamp::MIN)).into_iter().chain(shown)
+}
+
+fn put_row_read_keys(
+    snapshot: &rtdb_fold_persisted::snapshot::Snapshot, head_time: Timestamp,
+    table: &TableRef, rows: &[Row], keys: &mut BTreeSet<ReadKey>,
+) {
+    let row_iids = rtdb_value::id::RowIids::new(snapshot.lineage_keys().table(table), snapshot.placement(table).clone());
+    let column = row_iids.locality_column().map(str::to_owned);
+    keys.extend(rows.iter().filter_map(|row| {
+        let locality = column.as_deref().and_then(|col| match row.cells.get(col) {
+            Some(Cell::Value(value)) => match value.owned_entity_id() { Ok(id) => Some(id), Err(_) => None },
+            _ => None,
+        });
+        written_row_read_key(snapshot, head_time, table, &row.id, locality.as_ref(), row.valid)
+    }));
+}
+
+fn row_effect_read_keys(
+    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, head_time: Timestamp,
+    learned: bool, effect: &RowEffect, keys: &mut BTreeSet<ReadKey>,
+) {
+    match effect {
+        RowEffect::Put { table, rows, .. } => { put_row_read_keys(snapshot, head_time, table, rows, keys); constrained(meta, table, keys); }
+        RowEffect::Delete { table, ids, valid } => {
+            keys.extend(ids.iter().filter_map(|id| written_row_read_key(snapshot, head_time, table, id, None, *valid)));
+            constrained(meta, table, keys);
+        }
+        RowEffect::DeletePlaced { table, rows, valid } => {
+            keys.extend(rows.iter().filter_map(|row| written_row_read_key(snapshot, head_time, table, &row.id, Some(&row.locality), *valid)));
+            constrained(meta, table, keys);
+        }
+        RowEffect::Erase { table, ids, .. } => {
+            keys.extend(ids.iter().flat_map(|id| erased_row_read_keys(meta, snapshot, learned, table, id, None)));
+            constrained(meta, table, keys);
+        }
+        RowEffect::ErasePlaced { table, rows, .. } => {
+            keys.extend(rows.iter().flat_map(|row| erased_row_read_keys(meta, snapshot, learned, table, &row.id, Some(&row.locality))));
+            constrained(meta, table, keys);
+        }
+    }
+}
+
+/// The keys every decision of `request` reads before it can say anything: its receipt, the rows
+/// its guards and writes name, and the tables its whole-table predicates scan.
+/// A written row of a placed table is read at the place its locality value gives it (SHARD-v1 §7); one whose locality
+/// value the request does not name is left to the decision, which refuses it or asks for the read it keyed.
+pub(super) fn read_keys(
+    meta: &DbHead, snapshot: &rtdb_fold_persisted::snapshot::Snapshot, request: &GuardedWrite, authority: Option<WriteAuthority<'_>>,
+) -> BTreeSet<ReadKey> {
+    let lineage_keys = snapshot.lineage_keys();
+    let head_time = meta.head().system_time;
+    let learned = snapshot.contains_table(&crate::typed::routers::router_models_table());
+    let mut keys = BTreeSet::new();
+    let namespace = authority.map(|authority| authority.receipt_namespace);
+    keys.insert(ReceiptRow::read_key_at(request.anchor, namespace, &request.key));
+    guard_read_keys(meta, lineage_keys, head_time, request, &mut keys);
     if let Some(adapter) = &request.adapter {
         super::adapter_resolve::read_keys(lineage_keys, &|table| snapshot.placement(table).clone(), adapter, meta, &mut keys);
         router_reads(snapshot, &mut keys);
-        for table in adapter.submit.tables() {
-            constrained(meta, &table.table_ref(), &mut keys);
-        }
+        for table in adapter.submit.tables() { constrained(meta, &table.table_ref(), &mut keys); }
     }
     for branch in [&request.then, &request.otherwise] {
-        for effect in &branch.catalog {
-            match effect {
-                CatalogEffect::Declare {
-                    table,
-                    change: Declaration::Schema(_)
-                        | Declaration::Index(_)
-                        | Declaration::SideIndex(_)
-                        | Declaration::DropIndex(_)
-                        | Declaration::Visibility(_)
-                        | Declaration::Place(_),
-                } => {
-                    keys.insert(whole_table(table));
-                }
-                CatalogEffect::Declare { .. } => {}
-            }
-        }
-        for effect in &branch.rows {
-            match effect {
-                RowEffect::Put { table, rows: put, .. } => {
-                    let column = rows(table).locality_column().map(str::to_owned);
-                    keys.extend(put.iter().filter_map(|row| {
-                        let locality = column.as_deref().and_then(|column| match row.cells.get(column) {
-                            Some(Cell::Value(value)) => value.owned_entity_id().ok(),
-                            _ => None,
-                        });
-                        written(table, &row.id, locality.as_ref(), row.valid)
-                    }));
-                    constrained(meta, table, &mut keys);
-                }
-                RowEffect::Delete { table, ids, valid } => {
-                    keys.extend(ids.iter().filter_map(|id| written(table, id, None, *valid)));
-                    constrained(meta, table, &mut keys);
-                }
-                RowEffect::DeletePlaced { table, rows: deleted, valid } => {
-                    keys.extend(deleted.iter().filter_map(|row| written(table, &row.id, Some(&row.locality), *valid)));
-                    constrained(meta, table, &mut keys);
-                }
-                RowEffect::Erase { table, ids, .. } => {
-                    keys.extend(ids.iter().flat_map(|id| erased(table, id, None)));
-                    constrained(meta, table, &mut keys);
-                }
-                RowEffect::ErasePlaced { table, rows, .. } => {
-                    keys.extend(rows.iter().flat_map(|row| erased(table, &row.id, Some(&row.locality))));
-                    constrained(meta, table, &mut keys);
-                }
-            }
-        }
+        catalog_read_keys(&branch.catalog, &mut keys);
+        for effect in &branch.rows { row_effect_read_keys(meta, snapshot, head_time, learned, effect, &mut keys); }
     }
     keys
 }

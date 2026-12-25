@@ -18,6 +18,8 @@ pub use capture::{CommittedCapture, OverlaidCapture};
 pub mod context;
 mod execution;
 mod cursor;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cursor_step;
 mod operators;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod limit_bounds;

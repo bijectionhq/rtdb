@@ -28,6 +28,7 @@ use sha2::{Digest, Sha256};
 pub use rtdb_keys::keyrings::SealingKeyring;
 pub use rtdb_seal::LeaseStopped as LeaseEnded;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod locator;
 
 use locator::{LOCATOR_BYTES, Located};

@@ -7,6 +7,7 @@ use vstd::prelude::*;
 mod birth;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod birth_image;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fork_genesis;
 pub mod fork_pins;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -207,12 +208,16 @@ impl ForkGenesis {
 
 fn shown(opening: Option<&ForkFilterOpening>) -> Result<Option<FilterDigest>> { opening.map(ForkFilterOpening::digest).transpose() }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
 fn imported_catalog() -> Anomaly { invalid("An imported genesis cannot carry a fork catalog") }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
 fn unsigned_cut() -> Anomaly { invalid("A fork catalog requires a signed parent cut") }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
 fn unsigned_cap() -> Anomaly { invalid("The fork cut time disagrees with the pinned catalog cap") }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_BIRTH)))]
 fn unopened_filter() -> Anomaly { invalid("The fork entry does not open its signed filter digest") }
 
 pub fn fork_filter_salt(record_salt: &[u8; 32]) -> [u8; 32] {

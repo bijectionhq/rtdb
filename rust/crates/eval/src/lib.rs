@@ -23,6 +23,8 @@ pub mod parameters;
 pub mod program;
 pub mod run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod run_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_mask;
 pub mod selection;
 pub mod errors;

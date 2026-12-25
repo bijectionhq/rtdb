@@ -11,13 +11,14 @@ use rtdb_value::{coord::{DatabaseId, Lsn, Version}, error::Result};
 
 use super::birth::{FilterDigest, ForkPoint, ForkedBirth};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use super::birth::ForkOrigin;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ForkCatalog {
     pub through: Lsn,
     pub root: [u8; 32],
@@ -27,13 +28,14 @@ pub struct ForkCatalog {
 /// The signed origin and the catalog pinned by its genesis entry.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ForkGenesis {
     origin: ForkedBirth,
     catalog: ForkCatalog,
     point: ForkPoint,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 broadcast use vstd::laws_eq::group_laws_eq;
@@ -62,25 +64,25 @@ impl ForkGenesis {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl ForkGenesis {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.birth()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.birth()))]
     pub fn origin(self) -> ForkedBirth { self.origin }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.reads()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.reads()))]
     pub fn catalog(self) -> ForkCatalog { self.catalog }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.starts_at().cut.basis.database))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.starts_at().cut.basis.database))]
     pub fn parent(self) -> DatabaseId { self.point.cut.basis.database }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.starts_at().cut.basis.version))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.starts_at().cut.basis.version))]
     pub fn selected_version(self) -> Version { self.point.cut.basis.version }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.starts_at().filter))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.starts_at().filter))]
     pub fn filter(self) -> Option<FilterDigest> { self.point.filter }
 
     /// The genesis of a child of `origin` on `catalog`. `shown` is the digest of the filter that the entry shows.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is Ok) == may_start(origin, catalog, shown),
         out matches Ok(genesis) ==> {
             &&& genesis.birth() == origin && genesis.reads() == catalog
@@ -91,7 +93,7 @@ impl ForkGenesis {
     pub(super) fn check(origin: ForkedBirth, catalog: ForkCatalog, shown: Option<FilterDigest>) -> Result<Self> {
         if origin.imported_root().is_some() { return Err(super::imported_catalog()); }
         let from = origin.origin();
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|other: ForkOrigin| #[trigger] origin.comes_from(other) implies other == from by {
                 origin.comes_from_one(other, from);
@@ -107,7 +109,7 @@ impl ForkGenesis {
             (None, None) => true,
             (Some(signed), Some(shown)) => {
                 let same = signed.0 == shown.0;
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     if same { assert(signed.0@ =~= shown.0@); }
                     if signed.0@ == shown.0@ { assert(signed.0 =~= shown.0); }
@@ -117,7 +119,7 @@ impl ForkGenesis {
             _ => false,
         };
         if !opened { return Err(super::unopened_filter()); }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { let _ = (origin.comes_from(from), from.cut_at()); }
         Ok(Self { origin, catalog, point })
     }

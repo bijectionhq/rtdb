@@ -9,7 +9,9 @@
 pub mod claims;
 pub mod ending;
 pub mod lease;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lease_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod writer_kind;
 
 use crate::{answer_step::{Content, compared, found, read_back}, keyrings::{KeyringCommit, ObjectErasure}, retirement::Retired, unit_store::UnitStore};

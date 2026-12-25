@@ -11,6 +11,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::common_type::{CommonZone, Number, common_number, common_zone, finer_unit};
 use crate::operator_type::{Arithmetic, Kind, Operator, Span, operator_of};
+use crate::types_step::{
+    self, CoalesceAction, ComparePairVerdict, DecimalCastVerdict, IntervalResultUnit,
+    IntervalUnitKind, IntervalUnitsVerdict, LubFinalize, PrecisionVerdict, ScalarCompareClass,
+};
 
 /// Only reachable COALESCE arguments contribute result types.
 /// An unbound parameter cannot rule out later arguments.
@@ -20,13 +24,22 @@ pub fn try_coalesce_type<E>(
     let mut result = LogicalType::Nothing;
     for ty in types {
         let ty = ty?;
-        if ty == LogicalType::Nothing { continue; }
-        for leg in ty.legs() {
-            if leg != LogicalType::Null { result = result.join(&leg); }
+        match types_step::coalesce_leg_action(ty == LogicalType::Nothing, ty.nullable()) {
+            CoalesceAction::SkipNothing => continue,
+            CoalesceAction::JoinAndStop => {
+                join_nonnull_legs(&mut result, &ty);
+                return Ok(result);
+            }
+            CoalesceAction::JoinAndContinue => join_nonnull_legs(&mut result, &ty),
         }
-        if !ty.nullable() { return Ok(result); }
     }
     Ok(result.maybe())
+}
+
+fn join_nonnull_legs(result: &mut LogicalType, ty: &LogicalType) {
+    for leg in ty.legs() {
+        if leg != LogicalType::Null { *result = result.join(&leg); }
+    }
 }
 
 pub fn coalesce_type(types: impl IntoIterator<Item = LogicalType>) -> LogicalType {
@@ -54,6 +67,17 @@ pub enum IntervalField {
 }
 
 impl IntervalField {
+    fn unit_kind(self) -> IntervalUnitKind {
+        match self {
+            Self::Year => IntervalUnitKind::Year,
+            Self::Month => IntervalUnitKind::Month,
+            Self::Day => IntervalUnitKind::Day,
+            Self::Hour => IntervalUnitKind::Hour,
+            Self::Minute => IntervalUnitKind::Minute,
+            Self::Second => IntervalUnitKind::Second,
+        }
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Year => "YEAR",
@@ -89,57 +113,31 @@ pub struct IntervalQualifier {
 
 impl IntervalQualifier {
     pub fn year_month(&self) -> bool {
-        matches!(self.start, IntervalField::Year | IntervalField::Month)
+        types_step::interval_is_year_month(self.start.unit_kind())
     }
 
     pub fn result_type(&self, source: &LogicalType) -> LogicalType {
-        let is_int = matches!(
-            source,
-            LogicalType::Scalar(
-                ScalarType::I8
-                    | ScalarType::I16
-                    | ScalarType::I32
-                    | ScalarType::I64
-                    | ScalarType::U8
-                    | ScalarType::U16
-                    | ScalarType::U32
-                    | ScalarType::U64
-            )
-        );
-        let scalar = if self.year_month() {
-            ScalarType::Interval(IntervalUnit::YearMonth)
-        } else if (self.end.is_none() && matches!(source, LogicalType::Scalar(ScalarType::Utf8)))
-            || is_int
-            || self.fractional_precision.unwrap_or(0) <= 6
-        {
-            ScalarType::IntervalMonthDayMicro
-        } else {
-            ScalarType::Interval(IntervalUnit::MonthDayNano)
+        let is_int = matches!(source, LogicalType::Scalar(s) if is_integer_scalar(s));
+        let single_utf8 = self.end.is_none() && matches!(source, LogicalType::Scalar(ScalarType::Utf8));
+        let scalar = match types_step::interval_result_unit(self.year_month(), single_utf8, is_int, self.fractional_precision) {
+            IntervalResultUnit::YearMonth => ScalarType::Interval(IntervalUnit::YearMonth),
+            IntervalResultUnit::MonthDayMicro => ScalarType::IntervalMonthDayMicro,
+            IntervalResultUnit::MonthDayNano => ScalarType::Interval(IntervalUnit::MonthDayNano),
         };
         LogicalType::Scalar(scalar)
     }
 
     pub fn validate_units(&self) -> Result<()> {
-        use IntervalField as F;
-        let Some(end) = self.end else { return Ok(()); };
-        let valid = matches!(
-            (self.start, end),
-            (F::Year, F::Month)
-                | (F::Day, F::Hour | F::Minute | F::Second)
-                | (F::Hour, F::Minute | F::Second)
-                | (F::Minute, F::Second)
-        );
-        if valid {
-            return Ok(());
-        }
-        let message = match self.start {
-            F::Year => "If YEAR specified as the interval start field, MONTH must be the end field.",
-            F::Month => "MONTH is not permitted as the interval start field.",
-            _ => "Interval end field must have less significance than the start field.",
+        let message = match types_step::interval_units_verdict(self.start.unit_kind(), self.end.map(IntervalField::unit_kind)) {
+            IntervalUnitsVerdict::Valid => return Ok(()),
+            IntervalUnitsVerdict::YearNeedsMonth => "If YEAR specified as the interval start field, MONTH must be the end field.",
+            IntervalUnitsVerdict::MonthCannotStart => "MONTH is not permitted as the interval start field.",
+            IntervalUnitsVerdict::EndNotLessSignificant => "Interval end field must have less significance than the start field.",
         };
+        let end_name = self.end.map_or("", IntervalField::name);
         Err(Anomaly::from_code(crate::errors::INVALID_INTERVAL_UNITS, message)
             .with_context("start-unit", self.start.name().into())
-            .with_context("end-unit", end.name().into()))
+            .with_context("end-unit", end_name.into()))
     }
 
     pub fn validate_source(&self, source: &LogicalType) -> Result<()> {
@@ -157,59 +155,87 @@ impl IntervalQualifier {
     fn resolve_precisions(
         &mut self, leg: &LogicalType, mut option: impl FnMut(IntervalPrecision) -> Result<Option<i64>>,
     ) -> Result<()> {
-        use IntervalField as F;
-        if matches!(leg, LogicalType::Scalar(
-            ScalarType::I8 | ScalarType::I16 | ScalarType::I32 | ScalarType::I64
-                | ScalarType::U8 | ScalarType::U16 | ScalarType::U32 | ScalarType::U64
-        )) {
-            if let Some(end) = self.end {
-                return Err(Anomaly::from_code(crate::errors::ATTEMPTING_TO_CAST_INT_TO_MULTI_FIELD_INTERVAL, "Cannot cast integer to a multi field interval")
-                    .with_context("start-field", self.start.name().into())
-                    .with_context("end-field", end.name().into()));
-            }
-            return Ok(());
+        if matches!(leg, LogicalType::Scalar(s) if is_integer_scalar(s)) {
+            return self.reject_multi_field_int_cast();
         }
         self.require_duration_compatibility(leg)?;
         let text = matches!(leg, LogicalType::Scalar(ScalarType::Utf8));
         if text { self.validate_units()?; }
-        let leading = option(IntervalPrecision::Leading)?.ok_or_else(|| {
-            Anomaly::from_code(crate::errors::INVALID_INTERVAL_PRECISION, "Interval cast requires leading-precision")
-        })?;
-        if !(1..=8).contains(&leading) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_INTERVAL_PRECISION, if leading < 1 {
-                    "The minimum leading field precision is 1."
-                } else {
-                    "The maximum leading field precision is 8."
-                })
-            .with_context("precision", leading.into()));
-        }
-        self.leading_precision = Some(leading);
+        self.resolve_leading_precision(&mut option)?;
         if !text { self.validate_units()?; }
-        let consume_fraction_before_family_check = self.end == Some(F::Second) || self.start == F::Second && text;
-        if consume_fraction_before_family_check {
+        self.resolve_fractional_precision(leg, text, &mut option)
+    }
+
+    fn resolve_fractional_precision(
+        &mut self, leg: &LogicalType, text: bool, option: &mut impl FnMut(IntervalPrecision) -> Result<Option<i64>>,
+    ) -> Result<()> {
+        let early = types_step::interval_consume_fraction_early(
+            self.end == Some(IntervalField::Second), self.start == IntervalField::Second, text,
+        );
+        if early {
             let fraction = option(IntervalPrecision::Fractional)?.ok_or_else(missing_interval_fraction)?;
             fractional_precision(fraction, true)?;
             self.fractional_precision = Some(fraction);
         }
-        if matches!(leg, LogicalType::Scalar(ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro)) {
-            let source_ym = matches!(leg, LogicalType::Scalar(ScalarType::Interval(IntervalUnit::YearMonth)));
-            if self.year_month() != source_ym {
-                return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_CAST, if source_ym {
-                    "Cannot cast a Year-Month interval with a non Year-Month interval qualifier"
-                } else {
-                    "Cannot cast a non Year-Month interval with a Year-Month interval qualifier"
-                }));
-            }
-        }
-        let needs_fraction = !self.year_month() && (self.end.is_some() || !text || self.start == F::Second);
-        if needs_fraction && !consume_fraction_before_family_check {
+        self.check_interval_family(leg)?;
+        if types_step::interval_needs_late_fraction(
+            self.year_month(), self.end.is_some(), text, self.start == IntervalField::Second, early,
+        ) {
             self.fractional_precision = Some(option(IntervalPrecision::Fractional)?.ok_or_else(missing_interval_fraction)?);
         }
         Ok(())
     }
 
+    fn reject_multi_field_int_cast(&self) -> Result<()> {
+        if let Some(end) = self.end {
+            return Err(Anomaly::from_code(
+                crate::errors::ATTEMPTING_TO_CAST_INT_TO_MULTI_FIELD_INTERVAL,
+                "Cannot cast integer to a multi field interval",
+            )
+            .with_context("start-field", self.start.name().into())
+            .with_context("end-field", end.name().into()));
+        }
+        Ok(())
+    }
+
+    fn resolve_leading_precision(
+        &mut self, option: &mut impl FnMut(IntervalPrecision) -> Result<Option<i64>>,
+    ) -> Result<()> {
+        let leading = option(IntervalPrecision::Leading)?.ok_or_else(|| {
+            Anomaly::from_code(crate::errors::INVALID_INTERVAL_PRECISION, "Interval cast requires leading-precision")
+        })?;
+        let message = match types_step::leading_precision_verdict(leading) {
+            PrecisionVerdict::Valid => {
+                self.leading_precision = Some(leading);
+                return Ok(());
+            }
+            PrecisionVerdict::BelowMin => "The minimum leading field precision is 1.",
+            PrecisionVerdict::AboveMax => "The maximum leading field precision is 8.",
+        };
+        Err(Anomaly::from_code(crate::errors::INVALID_INTERVAL_PRECISION, message).with_context("precision", leading.into()))
+    }
+
+    fn check_interval_family(&self, leg: &LogicalType) -> Result<()> {
+        if !matches!(leg, LogicalType::Scalar(ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro)) {
+            return Ok(());
+        }
+        let source_ym = matches!(leg, LogicalType::Scalar(ScalarType::Interval(IntervalUnit::YearMonth)));
+        if !types_step::interval_family_matches(self.year_month(), source_ym) {
+            let message = if source_ym {
+                "Cannot cast a Year-Month interval with a non Year-Month interval qualifier"
+            } else {
+                "Cannot cast a non Year-Month interval with a Year-Month interval qualifier"
+            };
+            return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_CAST, message));
+        }
+        Ok(())
+    }
+
     fn require_duration_compatibility(&self, leg: &LogicalType) -> Result<()> {
-        if matches!(leg, LogicalType::Scalar(ScalarType::Duration(_))) && self.year_month() {
+        if !types_step::duration_to_interval_allowed(
+            matches!(leg, LogicalType::Scalar(ScalarType::Duration(_))),
+            self.year_month(),
+        ) {
             return Err(Anomaly::from_code(crate::errors::INVALID_CAST, "Cannot cast a duration to a year-month interval"));
         }
         Ok(())
@@ -283,22 +309,17 @@ impl DeferredInterval {
 
 /// Checks a fractional-second precision in 0..=9.
 pub fn fractional_precision(precision: i64, interval: bool) -> Result<u32> {
-    if !(0..=9).contains(&precision) {
-        return Err(Anomaly::from_code(
-            if interval {
-                crate::errors::INVALID_INTERVAL_FRACTIONAL_PRECISION
-            } else {
-                crate::errors::INVALID_FRACTIONAL_PRECISION
-            },
-            if precision < 0 {
-                "The minimum fractional seconds precision is 0."
-            } else {
-                "The maximum fractional seconds precision is 9."
-            },
-        )
-        .with_context("fractional-precision", precision.into()));
-    }
-    Ok(precision as u32)
+    let message = match types_step::fractional_precision_verdict(precision) {
+        PrecisionVerdict::Valid => return Ok(precision as u32),
+        PrecisionVerdict::BelowMin => "The minimum fractional seconds precision is 0.",
+        PrecisionVerdict::AboveMax => "The maximum fractional seconds precision is 9.",
+    };
+    let code = if interval {
+        crate::errors::INVALID_INTERVAL_FRACTIONAL_PRECISION
+    } else {
+        crate::errors::INVALID_FRACTIONAL_PRECISION
+    };
+    Err(Anomaly::from_code(code, message).with_context("fractional-precision", precision.into()))
 }
 
 /// Default decimal type when precision is unspecified.
@@ -413,57 +434,59 @@ impl CastTarget {
     /// Normalizes a fixed logical type into the canonical [`CastTarget`] representation.
     pub fn fixed(data_type: LogicalType) -> Self {
         match data_type {
-            LogicalType::Scalar(ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro) => {
-                Self::IntervalDefault
-            }
-            LogicalType::Scalar(ScalarType::RegClass) => Self::RegClass,
-            LogicalType::Scalar(ScalarType::RegProc) => Self::RegProc,
-            LogicalType::Scalar(ScalarType::Oid) => Self::Oid,
-            LogicalType::Scalar(ScalarType::Decimal {
-                precision,
-                scale,
-                bit_width,
-            }) => Self::Decimal {
-                precision,
-                scale,
-                bit_width,
-            },
-            LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => Self::Timestamp {
-                unit,
-                timezone: match timezone {
-                    Some(z) => CastTimezone::Explicit(z),
-                    None => CastTimezone::Local,
-                },
-                precision: None,
-            },
-            LogicalType::Scalar(ScalarType::Time { unit, .. }) => Self::Time {
-                unit,
-                precision: None,
-            },
-            LogicalType::Scalar(ScalarType::Duration(unit)) => Self::Duration {
-                unit,
-                precision: None,
-            },
-            LogicalType::List {
-                kind: ListKind::List,
-                element,
-            } => Self::List(Box::new(Self::fixed(*element))),
+            LogicalType::Scalar(scalar) => Self::fixed_scalar(scalar),
+            LogicalType::List { kind: ListKind::List, element } => Self::List(Box::new(Self::fixed(*element))),
             other => Self::Logical(other),
         }
+    }
+
+    fn fixed_scalar(scalar: ScalarType) -> Self {
+        match scalar {
+            ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro => Self::IntervalDefault,
+            ScalarType::RegClass => Self::RegClass,
+            ScalarType::RegProc => Self::RegProc,
+            ScalarType::Oid => Self::Oid,
+            ScalarType::Decimal { precision, scale, bit_width } => Self::Decimal { precision, scale, bit_width },
+            other => Self::fixed_temporal_scalar(other),
+        }
+    }
+
+    fn fixed_temporal_scalar(scalar: ScalarType) -> Self {
+        match scalar {
+            ScalarType::Timestamp { unit, timezone } => Self::fixed_timestamp(unit, timezone),
+            ScalarType::Time { unit, .. } => Self::Time { unit, precision: None },
+            ScalarType::Duration(unit) => Self::Duration { unit, precision: None },
+            other => Self::Logical(LogicalType::Scalar(other)),
+        }
+    }
+
+    fn fixed_timestamp(unit: TimeUnit, timezone: Option<String>) -> Self {
+        let timezone = match timezone {
+            Some(z) => CastTimezone::Explicit(z),
+            None => CastTimezone::Local,
+        };
+        Self::Timestamp { unit, timezone, precision: None }
     }
 
     /// The target of an SQL cast to `data_type`, also where a client declares the type of a parameter.
     pub fn sql(data_type: LogicalType) -> Self {
         match data_type {
             LogicalType::Maybe(inner) => Self::sql(*inner),
-            LogicalType::Scalar(ScalarType::I8) => Self::SqlInteger(SqlInteger::I8),
-            LogicalType::Scalar(ScalarType::I16) => Self::SqlInteger(SqlInteger::I16),
-            LogicalType::Scalar(ScalarType::I32) => Self::SqlInteger(SqlInteger::I32),
-            LogicalType::Scalar(ScalarType::I64) => Self::SqlInteger(SqlInteger::I64),
-            LogicalType::Scalar(ScalarType::F32) => Self::SqlReal,
-            LogicalType::Scalar(ScalarType::Utf8) => Self::SqlText,
+            LogicalType::Scalar(scalar) => Self::sql_scalar(scalar),
             LogicalType::List { kind: ListKind::List, element } => Self::List(Box::new(Self::sql(*element))),
             other => Self::fixed(other),
+        }
+    }
+
+    fn sql_scalar(scalar: ScalarType) -> Self {
+        match scalar {
+            ScalarType::I8 => Self::SqlInteger(SqlInteger::I8),
+            ScalarType::I16 => Self::SqlInteger(SqlInteger::I16),
+            ScalarType::I32 => Self::SqlInteger(SqlInteger::I32),
+            ScalarType::I64 => Self::SqlInteger(SqlInteger::I64),
+            ScalarType::F32 => Self::SqlReal,
+            ScalarType::Utf8 => Self::SqlText,
+            other => Self::fixed_scalar(other),
         }
     }
 
@@ -499,23 +522,20 @@ impl CastTarget {
 
     /// Constructs a decimal cast target, checking RTDB's 64-digit precision limit.
     pub fn decimal(precision: Option<i64>, scale: Option<i64>) -> Result<Self> {
-        let Some(precision) = precision else {
-            return Ok(Self::DecimalDefault);
-        };
-        if precision > 64 {
-            return Err(Anomaly::from_code(crate::errors::UNSUPPORTED_PRECISION, format!("Unsupported precision: {precision}")));
+        match types_step::decimal_cast_spec(precision, scale) {
+            DecimalCastVerdict::Default => Ok(Self::DecimalDefault),
+            DecimalCastVerdict::UnsupportedPrecision => Err(Anomaly::from_code(
+                crate::errors::UNSUPPORTED_PRECISION,
+                format!("Unsupported precision: {}", precision.map_or(0, |p| p)),
+            )),
+            DecimalCastVerdict::Overflow => Err(Anomaly::from_code(
+                OVERFLOW_ERROR,
+                "Decimal precision or scale exceeds signed 32 bits",
+            )),
+            DecimalCastVerdict::Explicit { precision, scale, bit_width } => {
+                Ok(Self::Decimal { precision, scale, bit_width })
+            }
         }
-        let precision = i32::try_from(precision).map_err(|_| {
-            Anomaly::from_code(OVERFLOW_ERROR, "Decimal precision exceeds signed 32 bits")
-        })?;
-        let scale = i32::try_from(scale.unwrap_or(0)).map_err(|_| {
-            Anomaly::from_code(OVERFLOW_ERROR, "Decimal scale exceeds signed 32 bits")
-        })?;
-        Ok(Self::Decimal {
-            precision,
-            scale,
-            bit_width: if precision <= 32 { 128 } else { 256 },
-        })
     }
 
     /// Binds a `CastTimezone::Session` target to an explicit zone string.
@@ -544,48 +564,48 @@ impl CastTarget {
     pub fn logical_type(&self) -> LogicalType {
         match self {
             Self::Logical(ty) => ty.clone(),
-            Self::SqlInteger(integer) => LogicalType::Scalar(integer.scalar_type()),
-            Self::SqlReal => LogicalType::Scalar(ScalarType::F32),
             Self::ExplicitLogical(ty) => ty.unencoded(),
             Self::WithTemporalPrecision { target, .. } | Self::SqlTemporal { target, .. } => target.logical_type(),
-            Self::DecimalDefault => default_decimal_type(),
-            Self::Decimal {
-                precision,
-                scale,
-                bit_width,
-                ..
-            } => LogicalType::Scalar(ScalarType::Decimal {
-                precision: *precision,
-                scale: *scale,
-                bit_width: *bit_width,
-            }),
-            Self::SqlText => LogicalType::Scalar(ScalarType::Utf8),
-            Self::Timestamp { unit, timezone, .. } => LogicalType::Scalar(ScalarType::Timestamp {
-                unit: *unit,
-                timezone: match timezone {
-                    CastTimezone::Local => None,
-                    CastTimezone::Session => Some("UTC".to_owned()),
-                    CastTimezone::Explicit(z) => Some(z.clone()),
-                },
-            }),
-            Self::Time { unit, .. } => {
-                let bit_width = match unit {
-                    TimeUnit::Second | TimeUnit::Millisecond => 32,
-                    TimeUnit::Microsecond | TimeUnit::Nanosecond => 64,
-                };
-                LogicalType::Scalar(ScalarType::Time {
-                    unit: *unit,
-                    bit_width,
-                })
-            }
-            Self::Duration { unit, .. } => LogicalType::Scalar(ScalarType::Duration(*unit)),
-            Self::IntervalDefault => LogicalType::Scalar(ScalarType::IntervalMonthDayMicro),
+            Self::List(element) => LogicalType::list(element.logical_type()),
             Self::Interval(q) => q.result_type(&LogicalType::Scalar(ScalarType::Utf8)),
             Self::DeferredInterval(q) => q.result_type(&LogicalType::Scalar(ScalarType::Utf8)),
-            Self::List(element) => LogicalType::list(element.logical_type()),
+            _ => self.scalar_logical_type(),
+        }
+    }
+
+    fn scalar_logical_type(&self) -> LogicalType {
+        match self {
+            Self::SqlInteger(integer) => LogicalType::Scalar(integer.scalar_type()),
+            Self::SqlReal => LogicalType::Scalar(ScalarType::F32),
+            Self::SqlText => LogicalType::Scalar(ScalarType::Utf8),
+            Self::DecimalDefault => default_decimal_type(),
+            Self::Decimal { precision, scale, bit_width } => LogicalType::Scalar(ScalarType::Decimal {
+                precision: *precision, scale: *scale, bit_width: *bit_width,
+            }),
+            _ => self.catalog_or_temporal_logical_type(),
+        }
+    }
+
+    fn catalog_or_temporal_logical_type(&self) -> LogicalType {
+        match self {
             Self::RegClass => LogicalType::Scalar(ScalarType::RegClass),
             Self::RegProc => LogicalType::Scalar(ScalarType::RegProc),
             Self::Oid => LogicalType::Scalar(ScalarType::Oid),
+            _ => self.temporal_logical_type(),
+        }
+    }
+
+    fn temporal_logical_type(&self) -> LogicalType {
+        match self {
+            Self::Timestamp { unit, timezone, .. } => LogicalType::Scalar(ScalarType::Timestamp {
+                unit: *unit, timezone: cast_timezone_string(timezone),
+            }),
+            Self::Time { unit, .. } => LogicalType::Scalar(ScalarType::Time {
+                unit: *unit,
+                bit_width: types_step::time_unit_bit_width(matches!(unit, TimeUnit::Second | TimeUnit::Millisecond)),
+            }),
+            Self::Duration { unit, .. } => LogicalType::Scalar(ScalarType::Duration(*unit)),
+            _ => LogicalType::Scalar(ScalarType::IntervalMonthDayMicro),
         }
     }
 
@@ -594,150 +614,54 @@ impl CastTarget {
         if *source == LogicalType::Nothing {
             return LogicalType::Nothing;
         }
-        let results: Vec<LogicalType> = source
-            .legs()
-            .into_iter()
-            .map(|leg| {
-                if leg == LogicalType::Null {
-                    return leg;
-                }
-                match self {
-                    Self::DecimalDefault => {
-                        if matches!(leg, LogicalType::Scalar(ScalarType::Decimal { .. })) {
-                            leg
-                        } else {
-                            default_decimal_type()
-                        }
-                    }
-                    Self::Interval(q) => q.result_type(&leg),
-                    Self::DeferredInterval(q) => q.result_type(&leg),
-                    Self::IntervalDefault => match leg {
-                        LogicalType::Scalar(
-                            ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro,
-                        ) => leg,
-                        LogicalType::Scalar(ScalarType::Duration(TimeUnit::Nanosecond)) => {
-                            LogicalType::Scalar(ScalarType::Interval(IntervalUnit::MonthDayNano))
-                        }
-                        _ => LogicalType::Scalar(ScalarType::IntervalMonthDayMicro),
-                    },
-                    Self::List(element) => {
-                        let inner_src = match leg {
-                            LogicalType::List { element, .. } => *element,
-                            LogicalType::Scalar(ScalarType::Utf8) => {
-                                LogicalType::Scalar(ScalarType::Utf8).maybe()
-                            }
-                            _ => LogicalType::Nothing,
-                        };
-                        LogicalType::list(element.result_type(&inner_src))
-                    }
-                    _ => self.logical_type(),
-                }
-            })
-            .collect();
+        let results: Vec<LogicalType> = source.legs().into_iter().map(|leg| self.result_leg_type(leg)).collect();
         LogicalType::join_all(&results)
+    }
+
+    fn result_leg_type(&self, leg: LogicalType) -> LogicalType {
+        if leg == LogicalType::Null { return leg; }
+        match self {
+            Self::DecimalDefault => decimal_default_leg(leg),
+            Self::Interval(q) => q.result_type(&leg),
+            Self::DeferredInterval(q) => q.result_type(&leg),
+            Self::IntervalDefault => interval_default_leg(leg),
+            Self::List(element) => LogicalType::list(element.result_type(&list_cast_inner_source(leg))),
+            _ => self.logical_type(),
+        }
     }
 
     /// Validates source-leg precision and temporal/interval compatibility.
     pub fn validate_source(&self, source: &LogicalType) -> Result<()> {
         match self {
-            Self::Time { precision, .. } => {
-                for leg in source.legs() {
-                    if matches!(leg, LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli)) {
-                        return Err(Anomaly::from_code(crate::errors::CAST_ERROR, format!("Unsupported cast: {leg:?} -> {:?}", self.logical_type())));
-                    }
-                    if matches!(leg, LogicalType::Scalar(ScalarType::Utf8)) {
-                        if let Some(p) = precision {
-                            fractional_precision(*p, false)?;
-                        }
-                    }
-                }
-                Ok(())
-            }
-            Self::Timestamp { precision, .. } => {
-                for leg in source.legs() {
-                    if matches!(leg, LogicalType::Scalar(ScalarType::Utf8)) {
-                        if let Some(p) = precision {
-                            fractional_precision(*p, false)?;
-                        }
-                    }
-                }
-                Ok(())
-            }
-            Self::Duration { precision, .. } => {
-                for leg in source.legs() {
-                    if let LogicalType::Scalar(ScalarType::Interval(
-                        unit @ (IntervalUnit::YearMonth | IntervalUnit::DayTime),
-                    )) = leg
-                    {
-                        let name = if unit == IntervalUnit::YearMonth {
-                            "year-month"
-                        } else {
-                            "day-time"
-                        };
-                        return Err(Anomaly::from_code(crate::errors::INVALID_CAST, format!("Cannot cast a {name} interval to a duration"))
-                        .with_context("interval-unit", name.into()));
-                    }
-                    if matches!(
-                        leg,
-                        LogicalType::Scalar(
-                            ScalarType::Utf8
-                                | ScalarType::Interval(_)
-                                | ScalarType::IntervalMonthDayMicro
-                        )
-                    ) {
-                        if let Some(p) = precision {
-                            fractional_precision(*p, false)?;
-                        }
-                    }
-                }
-                Ok(())
-            }
+            Self::Time { precision, .. } => self.validate_time_source(source, *precision),
+            Self::Timestamp { precision, .. } => validate_timestamp_source(source, *precision),
+            Self::Duration { precision, .. } => validate_duration_source(source, *precision),
             Self::SqlTemporal { target, .. } => target.validate_source(source),
             Self::Interval(q) => q.validate_source(source),
-            Self::DeferredInterval(q) => {
-                for leg in source.legs() {
-                    if !matches!(leg, LogicalType::Null | LogicalType::Nothing) {
-                        q.resolve(&leg)?;
-                    }
-                }
-                Ok(())
-            },
-            Self::WithTemporalPrecision { target, precision } => {
-                target.validate_source(source)?;
-                if source.legs().iter().any(|leg| target.consumes_temporal_precision(leg)) {
-                    fractional_precision(precision.planning()?, false)?;
-                }
-                Ok(())
-            },
-            Self::ExplicitLogical(written) => {
-                let target = written.unencoded();
-                for leg in source.legs().into_iter().filter(|leg| *leg != LogicalType::Null) {
-                    if matches!(target, LogicalType::Maybe(_)) || leg == target {
-                        return Err(Anomaly::from_code(crate::errors::CAST_ERROR, format!("Unsupported cast: {leg:?} -> {written:?}")));
-                    }
-                }
-                Ok(())
-            }
-            Self::List(element) => {
-                for leg in source.legs() {
-                    match leg {
-                        LogicalType::List {
-                            kind: ListKind::List,
-                            element: inner,
-                        } => element.validate_source(&inner)?,
-                        LogicalType::Scalar(ScalarType::Utf8) => {
-                            if matches!(element.as_ref(), Self::Logical(LogicalType::Maybe(_))) {
-                                return Err(Anomaly::from_code(crate::errors::CAST_ERROR, "A text array requires a concrete element cast"));
-                            }
-                            element.validate_source(&LogicalType::Scalar(ScalarType::Utf8).maybe())?
-                        }
-                        _ => (),
-                    }
-                }
-                Ok(())
-            }
+            _ => self.validate_composite_or_deferred_source(source),
+        }
+    }
+
+    fn validate_composite_or_deferred_source(&self, source: &LogicalType) -> Result<()> {
+        match self {
+            Self::DeferredInterval(q) => validate_deferred_interval_source(q, source),
+            Self::WithTemporalPrecision { target, precision } => validate_deferred_precision_source(target, *precision, source),
+            Self::ExplicitLogical(written) => validate_explicit_logical_source(written, source),
+            Self::List(element) => validate_list_source(element, source),
             _ => Ok(()),
         }
+    }
+
+    fn validate_time_source(&self, source: &LogicalType, precision: Option<i64>) -> Result<()> {
+        for leg in source.legs() {
+            if matches!(leg, LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli)) {
+                return Err(Anomaly::from_code(crate::errors::CAST_ERROR, format!("Unsupported cast: {leg:?} -> {:?}", self.logical_type())));
+            }
+            if matches!(leg, LogicalType::Scalar(ScalarType::Utf8)) && let Some(p) = precision {
+                fractional_precision(p, false)?;
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn consumes_temporal_precision(&self, source: &LogicalType) -> bool {
@@ -748,12 +672,12 @@ impl CastTarget {
     }
 
     pub fn with_deferred_temporal_precision(self, precision: DeferredPrecision) -> Result<Self> {
-        match precision {
-            DeferredPrecision::Number { planning, execution: Some(execution) } if planning == execution => {
-                self.with_precision(execution)
-            },
-            _ => Ok(Self::WithTemporalPrecision { target: Box::new(self), precision }),
+        if let DeferredPrecision::Number { planning, execution } = precision
+            && let Some(exec) = types_step::deferred_precision_inline(planning, execution)
+        {
+            return self.with_precision(exec);
         }
+        Ok(Self::WithTemporalPrecision { target: Box::new(self), precision })
     }
 
     pub(crate) fn with_precision(&self, precision: i64) -> Result<Self> {
@@ -829,22 +753,24 @@ pub fn is_temporal_scalar(ty: &ScalarType) -> bool {
 
 /// The type that two scalar types compute in, the same in either order, or none ([`crate::common_type`]).
 pub fn promote_scalar(left: &ScalarType, right: &ScalarType) -> Option<ScalarType> {
-    if left == right {
-        return Some(left.clone());
-    }
-    if let (Some(left), Some(right)) = (number_of(left), number_of(right)) {
-        return common_number(left, right).map(scalar_of);
+    if left == right { return Some(left.clone()); }
+    if let (Some(l), Some(r)) = (number_of(left), number_of(right)) {
+        return common_number(l, r).map(scalar_of);
     }
     if is_temporal_scalar(left) && is_temporal_scalar(right) {
         return unify_temporal(left, right);
     }
+    promote_non_numeric_scalar(left, right)
+}
+
+fn promote_non_numeric_scalar(left: &ScalarType, right: &ScalarType) -> Option<ScalarType> {
     match (left, right) {
         (ScalarType::Binary, ScalarType::FixedSizeBinary(_))
         | (ScalarType::FixedSizeBinary(_), ScalarType::Binary)
         | (ScalarType::FixedSizeBinary(_), ScalarType::FixedSizeBinary(_)) => Some(ScalarType::Binary),
         (ScalarType::Time { unit: a, .. }, ScalarType::Time { unit: b, .. }) => {
             let unit = finer_unit(*a, *b);
-            let bit_width = if matches!(unit, TimeUnit::Second | TimeUnit::Millisecond) { 32 } else { 64 };
+            let bit_width = types_step::time_unit_bit_width(matches!(unit, TimeUnit::Second | TimeUnit::Millisecond));
             Some(ScalarType::Time { unit, bit_width })
         }
         (ScalarType::Duration(a), ScalarType::Duration(b)) => Some(ScalarType::Duration(finer_unit(*a, *b))),
@@ -853,16 +779,38 @@ pub fn promote_scalar(left: &ScalarType, right: &ScalarType) -> Option<ScalarTyp
 }
 
 pub(crate) fn number_of(ty: &ScalarType) -> Option<Number> {
+    integer_number_of(ty).or_else(|| float_or_decimal_number_of(ty))
+}
+
+fn integer_number_of(ty: &ScalarType) -> Option<Number> {
+    signed_number_of(ty).or_else(|| unsigned_number_of(ty))
+}
+
+fn signed_number_of(ty: &ScalarType) -> Option<Number> {
     use ScalarType as S;
     Some(match ty {
         S::I8 => Number::Signed(Width::W8),
         S::I16 => Number::Signed(Width::W16),
         S::I32 => Number::Signed(Width::W32),
         S::I64 => Number::Signed(Width::W64),
+        _ => return None,
+    })
+}
+
+fn unsigned_number_of(ty: &ScalarType) -> Option<Number> {
+    use ScalarType as S;
+    Some(match ty {
         S::U8 => Number::Unsigned(Width::W8),
         S::U16 => Number::Unsigned(Width::W16),
         S::U32 => Number::Unsigned(Width::W32),
         S::U64 => Number::Unsigned(Width::W64),
+        _ => return None,
+    })
+}
+
+fn float_or_decimal_number_of(ty: &ScalarType) -> Option<Number> {
+    use ScalarType as S;
+    Some(match ty {
         S::F16 => Number::Half,
         S::F32 => Number::Real,
         S::F64 => Number::Double,
@@ -872,20 +820,31 @@ pub(crate) fn number_of(ty: &ScalarType) -> Option<Number> {
 }
 
 fn scalar_of(number: Number) -> ScalarType {
-    use ScalarType as S;
     match number {
-        Number::Signed(Width::W8) => S::I8,
-        Number::Signed(Width::W16) => S::I16,
-        Number::Signed(Width::W32) => S::I32,
-        Number::Signed(Width::W64) => S::I64,
-        Number::Unsigned(Width::W8) => S::U8,
-        Number::Unsigned(Width::W16) => S::U16,
-        Number::Unsigned(Width::W32) => S::U32,
-        Number::Unsigned(Width::W64) => S::U64,
-        Number::Half => S::F16,
-        Number::Real => S::F32,
-        Number::Double => S::F64,
-        Number::Decimal { precision, scale, bit_width } => S::Decimal { precision, scale, bit_width },
+        Number::Signed(width) => signed_scalar_of(width),
+        Number::Unsigned(width) => unsigned_scalar_of(width),
+        Number::Half => ScalarType::F16,
+        Number::Real => ScalarType::F32,
+        Number::Double => ScalarType::F64,
+        Number::Decimal { precision, scale, bit_width } => ScalarType::Decimal { precision, scale, bit_width },
+    }
+}
+
+fn signed_scalar_of(width: Width) -> ScalarType {
+    match width {
+        Width::W8 => ScalarType::I8,
+        Width::W16 => ScalarType::I16,
+        Width::W32 => ScalarType::I32,
+        Width::W64 => ScalarType::I64,
+    }
+}
+
+fn unsigned_scalar_of(width: Width) -> ScalarType {
+    match width {
+        Width::W8 => ScalarType::U8,
+        Width::W16 => ScalarType::U16,
+        Width::W32 => ScalarType::U32,
+        Width::W64 => ScalarType::U64,
     }
 }
 
@@ -917,18 +876,132 @@ pub fn unify_temporal(left: &ScalarType, right: &ScalarType) -> Option<ScalarTyp
 }
 
 fn kind_of(ty: &ScalarType) -> Option<Kind> {
+    temporal_kind_of(ty).or_else(|| number_of(ty).map(Kind::Number))
+}
+
+fn temporal_kind_of(ty: &ScalarType) -> Option<Kind> {
     use ScalarType as S;
     Some(match ty {
         S::DateDay | S::DateMilli => Kind::Date,
         S::Timestamp { unit, timezone } => Kind::Timestamp { unit: *unit, zoned: timezone.is_some() },
         S::Time { unit, .. } => Kind::Time(*unit),
         S::Duration(unit) => Kind::Duration(*unit),
+        other => return interval_kind_of(other),
+    })
+}
+
+fn interval_kind_of(ty: &ScalarType) -> Option<Kind> {
+    use ScalarType as S;
+    Some(match ty {
         S::Interval(IntervalUnit::YearMonth) => Kind::Interval(Span::Months),
         S::Interval(IntervalUnit::DayTime) => Kind::Interval(Span::Days),
         S::Interval(IntervalUnit::MonthDayNano) => Kind::Interval(Span::Nano),
         S::IntervalMonthDayMicro => Kind::Interval(Span::Micro),
-        _ => Kind::Number(number_of(ty)?),
+        _ => return None,
     })
+}
+
+fn cast_timezone_string(timezone: &CastTimezone) -> Option<String> {
+    match timezone {
+        CastTimezone::Local => None,
+        CastTimezone::Session => Some("UTC".to_owned()),
+        CastTimezone::Explicit(z) => Some(z.clone()),
+    }
+}
+
+fn decimal_default_leg(leg: LogicalType) -> LogicalType {
+    if matches!(leg, LogicalType::Scalar(ScalarType::Decimal { .. })) { leg } else { default_decimal_type() }
+}
+
+fn interval_default_leg(leg: LogicalType) -> LogicalType {
+    match leg {
+        LogicalType::Scalar(ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro) => leg,
+        LogicalType::Scalar(ScalarType::Duration(TimeUnit::Nanosecond)) => {
+            LogicalType::Scalar(ScalarType::Interval(IntervalUnit::MonthDayNano))
+        }
+        _ => LogicalType::Scalar(ScalarType::IntervalMonthDayMicro),
+    }
+}
+
+fn list_cast_inner_source(leg: LogicalType) -> LogicalType {
+    match leg {
+        LogicalType::List { element, .. } => *element,
+        LogicalType::Scalar(ScalarType::Utf8) => LogicalType::Scalar(ScalarType::Utf8).maybe(),
+        _ => LogicalType::Nothing,
+    }
+}
+
+fn validate_timestamp_source(source: &LogicalType, precision: Option<i64>) -> Result<()> {
+    for leg in source.legs() {
+        if matches!(leg, LogicalType::Scalar(ScalarType::Utf8)) && let Some(p) = precision {
+            fractional_precision(p, false)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_duration_source(source: &LogicalType, precision: Option<i64>) -> Result<()> {
+    for leg in source.legs() {
+        reject_unsupported_duration_interval(&leg)?;
+        if matches!(leg, LogicalType::Scalar(ScalarType::Utf8 | ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro))
+            && let Some(p) = precision
+        {
+            fractional_precision(p, false)?;
+        }
+    }
+    Ok(())
+}
+
+fn reject_unsupported_duration_interval(leg: &LogicalType) -> Result<()> {
+    let LogicalType::Scalar(ScalarType::Interval(unit @ (IntervalUnit::YearMonth | IntervalUnit::DayTime))) = leg else {
+        return Ok(());
+    };
+    let name = if *unit == IntervalUnit::YearMonth { "year-month" } else { "day-time" };
+    Err(Anomaly::from_code(crate::errors::INVALID_CAST, format!("Cannot cast a {name} interval to a duration"))
+        .with_context("interval-unit", name.into()))
+}
+
+fn validate_deferred_interval_source(q: &DeferredInterval, source: &LogicalType) -> Result<()> {
+    for leg in source.legs() {
+        if !matches!(leg, LogicalType::Null | LogicalType::Nothing) {
+            q.resolve(&leg)?;
+        }
+    }
+    Ok(())
+}
+
+fn validate_deferred_precision_source(target: &CastTarget, precision: DeferredPrecision, source: &LogicalType) -> Result<()> {
+    target.validate_source(source)?;
+    if source.legs().iter().any(|leg| target.consumes_temporal_precision(leg)) {
+        fractional_precision(precision.planning()?, false)?;
+    }
+    Ok(())
+}
+
+fn validate_explicit_logical_source(written: &LogicalType, source: &LogicalType) -> Result<()> {
+    let target = written.unencoded();
+    for leg in source.legs().into_iter().filter(|leg| *leg != LogicalType::Null) {
+        if matches!(target, LogicalType::Maybe(_)) || leg == target {
+            return Err(Anomaly::from_code(crate::errors::CAST_ERROR, format!("Unsupported cast: {leg:?} -> {written:?}")));
+        }
+    }
+    Ok(())
+}
+
+fn validate_list_source(element: &CastTarget, source: &LogicalType) -> Result<()> {
+    for leg in source.legs() {
+        match leg {
+            LogicalType::List { kind: ListKind::List, element: inner } => element.validate_source(&inner)?,
+            LogicalType::Scalar(ScalarType::Utf8) => {
+                if matches!(element, CastTarget::Logical(LogicalType::Maybe(_))) {
+                    return Err(Anomaly::from_code(crate::errors::CAST_ERROR, "A text array requires a concrete element cast"));
+                }
+                element.validate_source(&LogicalType::Scalar(ScalarType::Utf8).maybe())?;
+            }
+            _ => (),
+        }
+    }
+    Ok(())
 }
 
 /// The type of `left op right`, or none where nothing computes it ([`crate::operator_type`]).
@@ -980,44 +1053,46 @@ pub fn least_upper_bound(types: &[LogicalType]) -> Option<LogicalType> {
     let mut nullable = false;
     let mut current: Option<LogicalType> = None;
     for ty in types {
-        match ty {
-            LogicalType::Nothing => continue,
-            LogicalType::Null => {
-                nullable = true;
-                continue;
-            }
-            LogicalType::Scalar(_) => {
-                current = match current {
-                    None => Some(ty.clone()),
-                    Some(acc) => Some(lub_nonnull(&acc, ty)?),
-                };
-                continue;
-            }
-            LogicalType::Maybe(inner) if matches!(inner.as_ref(), LogicalType::Scalar(_)) => {
-                nullable = true;
-                current = match current {
-                    None => Some(inner.as_ref().clone()),
-                    Some(acc) => Some(lub_nonnull(&acc, inner)?),
-                };
-                continue;
-            }
-            _ => {}
-        }
-        for leg in ty.legs() {
-            if leg == LogicalType::Null {
-                nullable = true;
-                continue;
-            }
-            current = match current {
-                None => Some(leg),
-                Some(acc) => Some(lub_nonnull(&acc, &leg)?),
-            };
-        }
+        lub_fold_type(&mut current, &mut nullable, ty)?;
     }
-    match current {
-        None => Some(if nullable { LogicalType::Null } else { LogicalType::Nothing }),
-        Some(ty) => Some(if nullable { ty.maybe() } else { ty }),
+    Some(match types_step::lub_finalize_nullability(current.is_some(), nullable) {
+        LubFinalize::Nothing => LogicalType::Nothing,
+        LubFinalize::Null => LogicalType::Null,
+        LubFinalize::NonNull => current?,
+        LubFinalize::Maybe => current?.maybe(),
+    })
+}
+
+fn lub_fold_type(current: &mut Option<LogicalType>, nullable: &mut bool, ty: &LogicalType) -> Option<()> {
+    match ty {
+        LogicalType::Nothing => Some(()),
+        LogicalType::Null => { *nullable = true; Some(()) }
+        LogicalType::Scalar(_) => lub_merge_nonnull(current, ty),
+        LogicalType::Maybe(inner) if matches!(inner.as_ref(), LogicalType::Scalar(_)) => {
+            *nullable = true;
+            lub_merge_nonnull(current, inner)
+        }
+        _ => lub_fold_legs(current, nullable, ty),
     }
+}
+
+fn lub_fold_legs(current: &mut Option<LogicalType>, nullable: &mut bool, ty: &LogicalType) -> Option<()> {
+    for leg in ty.legs() {
+        if leg == LogicalType::Null {
+            *nullable = true;
+            continue;
+        }
+        lub_merge_nonnull(current, &leg)?;
+    }
+    Some(())
+}
+
+fn lub_merge_nonnull(current: &mut Option<LogicalType>, leg: &LogicalType) -> Option<()> {
+    *current = match current.take() {
+        None => Some(leg.clone()),
+        Some(acc) => Some(lub_nonnull(&acc, leg)?),
+    };
+    Some(())
 }
 
 fn lub_nonnull(left: &LogicalType, right: &LogicalType) -> Option<LogicalType> {
@@ -1045,7 +1120,10 @@ pub fn validate_comparison_types(left: &LogicalType, right: &LogicalType) -> Res
 }
 
 fn validate_vector_order_family(ty: &LogicalType) -> Result<()> {
-    if ty.contains_scalar(&ScalarType::Utf8) && ty.any_scalar_leg(is_numeric_scalar) {
+    if types_step::vector_order_mixes_text_and_number(
+        ty.contains_scalar(&ScalarType::Utf8),
+        ty.any_scalar_leg(is_numeric_scalar),
+    ) {
         return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "An ordered vector cannot mix text and numbers"));
     }
     Ok(())
@@ -1054,15 +1132,15 @@ fn validate_vector_order_family(ty: &LogicalType) -> Result<()> {
 /// Validates the operands of an explicit scalar comparator.
 pub(crate) fn validate_scalar_comparison_types(left: &LogicalType, right: &LogicalType) -> Result<()> {
     validate_comparison_pairs(left, right, |left, right| {
-        use ScalarType as S;
-        match (left, right) {
-            (LogicalType::Scalar(S::Uri), LogicalType::Scalar(S::Uri)) => Ok(()),
-            (LogicalType::Scalar(S::Utf8), LogicalType::Scalar(numeric))
-            | (LogicalType::Scalar(numeric), LogicalType::Scalar(S::Utf8)) if is_numeric_scalar(numeric) => {
-                Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "A scalar comparator cannot mix text and numbers"))
-            }
-            _ => validate_comparable_pair(left, right),
+        if let (LogicalType::Scalar(ls), LogicalType::Scalar(rs)) = (left, right)
+            && types_step::scalar_comparison_mixes_text_and_number(
+                matches!(ls, ScalarType::Utf8), is_numeric_scalar(ls),
+                matches!(rs, ScalarType::Utf8), is_numeric_scalar(rs),
+            )
+        {
+            return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "A scalar comparator cannot mix text and numbers"));
         }
+        validate_comparable_pair(left, right)
     })
 }
 
@@ -1094,94 +1172,119 @@ fn validate_comparison_pairs(
     right: &LogicalType,
     validate: impl Fn(&LogicalType, &LogicalType) -> Result<()>,
 ) -> Result<()> {
-    if matches!(left, LogicalType::Null | LogicalType::Nothing)
-        || matches!(right, LogicalType::Null | LogicalType::Nothing)
-    {
+    if is_null_only(left) || is_null_only(right) {
         return Ok(());
     }
     if matches!(left, LogicalType::Scalar(_)) && matches!(right, LogicalType::Scalar(_)) {
         return validate(left, right);
     }
+    validate_comparison_leg_pairs(left, right, &validate)
+}
+
+fn validate_comparison_leg_pairs(
+    left: &LogicalType,
+    right: &LogicalType,
+    validate: &impl Fn(&LogicalType, &LogicalType) -> Result<()>,
+) -> Result<()> {
     for l in left.legs() {
+        if l == LogicalType::Null { continue; }
         for r in right.legs() {
-            if l == LogicalType::Null || r == LogicalType::Null {
-                continue;
-            }
-            validate(&l, &r)?;
+            if r != LogicalType::Null { validate(&l, &r)?; }
         }
     }
     Ok(())
 }
 
+fn scalar_compare_class(ty: &ScalarType) -> ScalarCompareClass {
+    match ty {
+        ScalarType::Bool => ScalarCompareClass::Bool,
+        ScalarType::Utf8 => ScalarCompareClass::Utf8,
+        ScalarType::Keyword => ScalarCompareClass::Keyword,
+        ScalarType::Uuid => ScalarCompareClass::Uuid,
+        ScalarType::Uri => ScalarCompareClass::Uri,
+        ScalarType::Binary | ScalarType::FixedSizeBinary(_) => ScalarCompareClass::Binary,
+        ScalarType::F16 => ScalarCompareClass::HalfFloat,
+        _ => scalar_compare_temporal_or_numeric(ty),
+    }
+}
+
+fn scalar_compare_temporal_or_numeric(ty: &ScalarType) -> ScalarCompareClass {
+    match ty {
+        ScalarType::Time { .. } => ScalarCompareClass::Time,
+        ScalarType::Duration(_) => ScalarCompareClass::Duration,
+        ScalarType::Interval(_) | ScalarType::IntervalMonthDayMicro => scalar_compare_interval_class(ty),
+        _ if is_numeric_scalar(ty) => ScalarCompareClass::Numeric,
+        _ if is_temporal_scalar(ty) => ScalarCompareClass::Temporal,
+        _ => ScalarCompareClass::Other,
+    }
+}
+
+fn scalar_compare_interval_class(ty: &ScalarType) -> ScalarCompareClass {
+    match ty {
+        ScalarType::Interval(IntervalUnit::YearMonth) => ScalarCompareClass::IntervalYM,
+        ScalarType::Interval(IntervalUnit::DayTime) => ScalarCompareClass::IntervalDT,
+        ScalarType::Interval(IntervalUnit::MonthDayNano) => ScalarCompareClass::IntervalMDN,
+        ScalarType::IntervalMonthDayMicro => ScalarCompareClass::IntervalMDM,
+        _ => ScalarCompareClass::Other,
+    }
+}
+
 fn validate_comparable_pair(left: &LogicalType, right: &LogicalType) -> Result<()> {
-    use ScalarType as S;
     let mismatch = || {
         Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, format!("Cannot compare incompatible types {left:?} and {right:?}"))
     };
     let (LogicalType::Scalar(ls), LogicalType::Scalar(rs)) = (left, right) else {
         return Err(mismatch());
     };
-    match (ls, rs) {
-        (S::Bool, S::Bool)
-        | (S::Utf8, S::Utf8)
-        | (S::Keyword, S::Keyword)
-        | (S::Uuid, S::Uuid)
-        // By their normal form, as they are equal.
-        | (S::Uri, S::Uri)
-        | (S::Binary | S::FixedSizeBinary(_), S::Binary | S::FixedSizeBinary(_))
-        | (S::Time { .. }, S::Time { .. })
-        | (S::Duration(_), S::Duration(_)) => Ok(()),
-        (a, b) if is_numeric_scalar(a) && is_numeric_scalar(b) && !matches!(a, S::F16) && !matches!(b, S::F16) => {
-            Ok(())
-        }
-        // Numbers and text have independent positions in the generic value order.
-        (S::Utf8, numeric) | (numeric, S::Utf8)
-            if is_numeric_scalar(numeric) && !matches!(numeric, S::F16) => Ok(()),
-        (a, b) if is_temporal_scalar(a) && is_temporal_scalar(b) => Ok(()),
-        (S::Interval(IntervalUnit::YearMonth), S::Interval(IntervalUnit::YearMonth))
-        | (S::Interval(IntervalUnit::MonthDayNano), S::Interval(IntervalUnit::MonthDayNano))
-        | (S::IntervalMonthDayMicro, S::IntervalMonthDayMicro) => Ok(()),
-        (S::Interval(IntervalUnit::DayTime), S::Interval(IntervalUnit::DayTime)) => Err(mismatch()),
-        (
-            S::Interval(_) | S::IntervalMonthDayMicro,
-            S::Interval(_) | S::IntervalMonthDayMicro,
-        ) => Err(Anomaly::from_code(crate::errors::CANNOT_COMPARE_DIFFERENT_UNIT_INTERVALS, "Cannot compare intervals with different units")),
-        _ => Err(mismatch()),
+    match types_step::comparable_pair_verdict(scalar_compare_class(ls), scalar_compare_class(rs)) {
+        ComparePairVerdict::Ok => Ok(()),
+        ComparePairVerdict::DifferentUnitIntervals => Err(Anomaly::from_code(
+            crate::errors::CANNOT_COMPARE_DIFFERENT_UNIT_INTERVALS,
+            "Cannot compare intervals with different units",
+        )),
+        ComparePairVerdict::Incompatible => Err(mismatch()),
     }
+}
+
+fn is_scalar_or_null(ty: &LogicalType) -> bool {
+    matches!(ty, LogicalType::Scalar(_) | LogicalType::Null | LogicalType::Nothing)
 }
 
 /// Validates SQL equality legality across two logical types (refusing Set/Set equality).
 pub fn validate_equality_types(left: &LogicalType, right: &LogicalType) -> Result<()> {
-    if matches!(left, LogicalType::Scalar(_) | LogicalType::Null | LogicalType::Nothing)
-        && matches!(right, LogicalType::Scalar(_) | LogicalType::Null | LogicalType::Nothing)
-    {
+    if types_step::equality_short_circuit_ok(is_scalar_or_null(left), is_scalar_or_null(right)) {
         return Ok(());
     }
     for l in left.legs() {
+        if l == LogicalType::Null { continue; }
         for r in right.legs() {
-            if l == LogicalType::Null || r == LogicalType::Null {
-                continue;
-            }
-            if matches!(l, LogicalType::List { kind: ListKind::Set, .. })
-                && matches!(r, LogicalType::List { kind: ListKind::Set, .. })
-            {
-                return Err(Anomaly::from_code(crate::errors::SET_EQUALITY, "Equality is not defined on Set values"));
-            }
-            if let (
-                LogicalType::List { element: le, .. },
-                LogicalType::List { element: re, .. },
-            ) = (&l, &r)
-            {
-                validate_equality_types(le, re)?;
-            }
-            if let (LogicalType::Struct(lf), LogicalType::Struct(rf)) = (&l, &r) {
-                for (name, lt) in lf {
-                    if let Some(rt) = rf.get(name) {
-                        validate_equality_types(lt, rt)?;
-                    }
-                }
-            }
+            if r != LogicalType::Null { validate_equality_pair(&l, &r)?; }
         }
+    }
+    Ok(())
+}
+
+fn validate_equality_pair(l: &LogicalType, r: &LogicalType) -> Result<()> {
+    if matches!(l, LogicalType::List { kind: ListKind::Set, .. })
+        && matches!(r, LogicalType::List { kind: ListKind::Set, .. })
+    {
+        return Err(Anomaly::from_code(crate::errors::SET_EQUALITY, "Equality is not defined on Set values"));
+    }
+    if let (LogicalType::List { element: le, .. }, LogicalType::List { element: re, .. }) = (l, r) {
+        validate_equality_types(le, re)?;
+    }
+    if let (LogicalType::Struct(lf), LogicalType::Struct(rf)) = (l, r) {
+        validate_struct_equality(lf, rf)?;
+    }
+    Ok(())
+}
+
+fn validate_struct_equality(
+    lf: &rtdb_value::ordered::StructFields<LogicalType>,
+    rf: &rtdb_value::ordered::StructFields<LogicalType>,
+) -> Result<()> {
+    for (name, lt) in lf {
+        if let Some(rt) = rf.get(name) { validate_equality_types(lt, rt)?; }
     }
     Ok(())
 }

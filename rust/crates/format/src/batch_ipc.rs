@@ -23,6 +23,8 @@ mod frames;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fragment;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod ipc_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod run_limit;
@@ -105,7 +107,7 @@ impl RegisteredSchema {
     }
 
     fn matches_arrow_batch(&self, batch: &ColumnBatch) -> bool {
-        if batch.columns.len() != self.column_layouts.len() {
+        if !ipc_step::schema_column_count_matches(batch.columns.len(), self.column_layouts.len()) {
             return false;
         }
         batch.columns.iter().zip(self.column_layouts.iter()).all(|(column, (expected_field, expected_logical))| {
@@ -368,7 +370,8 @@ pub fn encode_batch_with_registered_schema_stream(
     memory: &Arc<MemoryBudget>,
     out: &mut FragmentBytes,
 ) -> Result<()> {
-    let inline = (!emitted.contains(&registered.id)).then_some(registered.schema_ipc_bytes.as_ref());
+    let inline = ipc_step::inline_schema_needed(emitted.contains(&registered.id))
+        .then_some(registered.schema_ipc_bytes.as_ref());
     encode_batch_with_registered_schema_inner(batch, registered, inline, memory, out)?;
     emitted.insert(registered.id);
     Ok(())
@@ -436,30 +439,33 @@ pub fn encode_batch_compact_stream(
     Ok(ids)
 }
 
+fn selected_frame_limit(batch: &ColumnBatch, boundaries: &mut [bool]) -> Result<usize> {
+    // Rows selected from several run-end sources are copied into one run-end array, whose run ends must hold its length.
+    let mut frame_rows = usize::MAX;
+    for column in &batch.columns {
+        let Column::Selected(selected) = column else { continue; };
+        selected.fragment_boundaries(boundaries);
+        for (_, field, _) in selected.source_layouts() {
+            let column = ColumnTree::of(field)
+                .ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "A selected column has a type that no Arrow column has"))?;
+            frame_rows = ipc_step::narrow_frame_limit(frame_rows, most_rows(&column));
+        }
+    }
+    Ok(frame_rows)
+}
+
 fn for_each_frame_range(
     batch: &ColumnBatch,
     memory: &Arc<MemoryBudget>,
     mut emit: impl FnMut(Range<usize>) -> Result<()>,
 ) -> Result<()> {
-    let selected = batch.columns.iter().filter_map(|column| match column {
-        Column::Selected(selected) => Some(selected),
-        _ => None,
-    });
-    if batch.len == 0 || selected.clone().next().is_none() {
+    let has_selected = batch.columns.iter().any(|column| matches!(column, Column::Selected(_)));
+    if matches!(ipc_step::frame_range_mode(batch.len, has_selected), ipc_step::FrameRangeMode::SingleFrame) {
         return emit(0..batch.len);
     }
     let _reservation = memory.reserve(batch.len)?;
     let mut boundaries = vec![false; batch.len];
-    // Rows selected from several run-end sources are copied into one run-end array, whose run ends must hold its length.
-    let mut frame_rows = usize::MAX;
-    for selected in selected {
-        selected.fragment_boundaries(&mut boundaries);
-        for (_, field, _) in selected.source_layouts() {
-            let column = ColumnTree::of(field)
-                .ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "A selected column has a type that no Arrow column has"))?;
-            frame_rows = frame_rows.min(most_rows(&column));
-        }
-    }
+    let frame_rows = selected_frame_limit(batch, &mut boundaries)?;
     let mut frames = fragment::Frames::of(&boundaries, frame_rows);
     while let Some(rows) = frames.next_frame() { emit(rows)?; }
     Ok(())
@@ -487,15 +493,15 @@ fn fragment_arrow_error(error: ArrowError) -> Anomaly {
 
 fn frame_slice(array: &ArrayRef, field: &ArrowField, rows: Range<usize>, memory: &Arc<MemoryBudget>,
     reservations: &mut Vec<Arc<MemoryReservation>>) -> Option<(ArrayRef, Option<usize>)> {
-    if rows.len() == array.len() {
-        return Some((Arc::clone(array), None));
+    match ipc_step::slice_strategy(rows.len(), array.len(), nested_layout(array.data_type())) {
+        ipc_step::SliceStrategy::WholeArray => Some((Arc::clone(array), None)),
+        ipc_step::SliceStrategy::ZeroCopySlice => Some((array.slice(rows.start, rows.len()), None)),
+        ipc_step::SliceStrategy::CompactNested => {
+            let (array, reservation, body) = slice::prepare(array.as_ref(), field, rows, memory)?;
+            reservations.push(reservation);
+            Some((array, Some(body)))
+        }
     }
-    if !nested_layout(array.data_type()) {
-        return Some((array.slice(rows.start, rows.len()), None));
-    }
-    let (array, reservation, body) = slice::prepare(array.as_ref(), field, rows, memory)?;
-    reservations.push(reservation);
-    Some((array, Some(body)))
 }
 
 struct PreparedFrame {
@@ -504,35 +510,45 @@ struct PreparedFrame {
     _reservations: Vec<Arc<MemoryReservation>>,
 }
 
+fn prepare_frame_column(
+    column: &Column,
+    batch_len: usize,
+    rows: Range<usize>,
+    memory: &Arc<MemoryBudget>,
+    reservations: &mut Vec<Arc<MemoryReservation>>,
+) -> Result<(ArrayRef, Arc<ArrowField>, Option<LogicalType>, Option<usize>)> {
+    match column {
+        Column::Arrow { array, field, logical } if array.len() == batch_len => {
+            let (array, body) = if let Some(slice) = frame_slice(array, field, rows.clone(), memory, reservations) {
+                slice
+            } else {
+                let (compact, reservation) = compact_arrow_rows(array.as_ref(), field, rows, memory)?;
+                reservations.push(reservation);
+                (compact, None)
+            };
+            Ok((array, Arc::clone(field), logical.clone(), body))
+        }
+        Column::Selected(selected) => {
+            if let Some(((source, field, logical), source_rows)) = selected.fragment_source(rows.clone())
+                && let Some((array, body)) = frame_slice(&source, &field, source_rows, memory, reservations) {
+                Ok((array, field, logical, body))
+            } else {
+                let ((array, field, logical), reservation) = selected.fragment_vector(rows, memory)?;
+                reservations.push(reservation);
+                Ok((array, field, logical, None))
+            }
+        }
+        _ => Err(invalid(crate::errors::FRAGMENT_ENCODE, "Fragment column lacks its packed Arrow vector")),
+    }
+}
+
 fn prepare_frame_record(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudget>) -> Result<PreparedFrame> {
     let mut reservations = Vec::new();
     let mut fields = Vec::with_capacity(batch.columns.len());
     let mut arrays = Vec::with_capacity(batch.columns.len());
     let mut slice_bodies = Vec::with_capacity(batch.columns.len());
     for (position, column) in batch.columns.iter().enumerate() {
-        let (array, field, logical, body) = match column {
-            Column::Arrow { array, field, logical } if array.len() == batch.len => {
-                let (array, body) = if let Some(slice) = frame_slice(array, field, rows.clone(), memory, &mut reservations) {
-                    slice
-                } else {
-                    let (compact, reservation) = compact_arrow_rows(array.as_ref(), field, rows.clone(), memory)?;
-                    reservations.push(reservation);
-                    (compact, None)
-                };
-                (array, Arc::clone(field), logical.clone(), body)
-            }
-            Column::Selected(selected) => {
-                if let Some(((source, field, logical), source_rows)) = selected.fragment_source(rows.clone())
-                    && let Some((array, body)) = frame_slice(&source, &field, source_rows, memory, &mut reservations) {
-                    (array, field, logical, body)
-                } else {
-                    let ((array, field, logical), reservation) = selected.fragment_vector(rows.clone(), memory)?;
-                    reservations.push(reservation);
-                    (array, field, logical, None)
-                }
-            }
-            _ => return Err(invalid(crate::errors::FRAGMENT_ENCODE, "Fragment column lacks its packed Arrow vector")),
-        };
+        let (array, field, logical, body) = prepare_frame_column(column, batch.len, rows.clone(), memory, &mut reservations)?;
         fields.push(wire_field(position, &field, logical.as_ref())?);
         arrays.push(array);
         slice_bodies.push(body);
@@ -566,7 +582,7 @@ fn encode_frame(batch: &ColumnBatch, rows: Range<usize>, memory: &Arc<MemoryBudg
             Some(bytes) => bytes,
             None => array.to_data().get_slice_memory_size().map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?,
         };
-        bytes.checked_mul(4).and_then(|bytes| bound.checked_add(bytes))
+        ipc_step::scratch_bound_step(bound, bytes)
             .ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "IPC allocation bound overflow"))
     })?;
     let _encoding = memory.reserve(scratch)?;
@@ -631,7 +647,7 @@ fn encode_compact_frame(
     let PreparedFrame { record, slice_bodies, _reservations } = prepare_frame_record(batch, rows, memory)?;
     let registered = registry.register_wire_schema(record.schema_ref())?;
     let inline_schema = match &emitted {
-        Some(seen) if !seen.contains(&registered.id) => Some(registered.schema_ipc_bytes.as_ref()),
+        Some(seen) if ipc_step::inline_schema_needed(seen.contains(&registered.id)) => Some(registered.schema_ipc_bytes.as_ref()),
         _ => None,
     };
     write_compact_record(&record, &slice_bodies, &registered, inline_schema, memory, out)?;
@@ -657,7 +673,7 @@ fn write_compact_record(
             Some(bytes) => bytes,
             None => array.to_data().get_slice_memory_size().map_err(|error| invalid(crate::errors::FRAGMENT_ENCODE, error))?,
         };
-        bytes.checked_mul(4).and_then(|bytes| bound.checked_add(bytes))
+        ipc_step::scratch_bound_step(bound, bytes)
             .ok_or_else(|| invalid(crate::errors::FRAGMENT_ENCODE, "IPC allocation bound overflow"))
     })?;
     let _encoding = memory.reserve(scratch)?;
@@ -767,15 +783,41 @@ fn decode_fragment_frames(
         let length = frames::frame_length(rest.as_slice()).ok_or_else(|| malformed("A fragment frame is truncated"))?;
         let frame = rest.slice_with_length(8, length);
         rest.advance(8 + length);
-        if frames::is_compact(frame.as_slice()) {
-            decode_compact_fragment(frame, resolver, &mut stream_schemas, memory, retain, &mut batches, &mut observe)?;
-        } else if retain {
-            decode_retained_fragment(frame, memory, &mut batches, &mut observe)?;
-        } else {
-            decode_copied_fragment(&frame, memory, &mut batches)?;
+        match ipc_step::fragment_dispatch(frames::is_compact(frame.as_slice()), retain) {
+            ipc_step::FragmentDispatch::Compact =>
+                decode_compact_fragment(frame, resolver, &mut stream_schemas, memory, retain, &mut batches, &mut observe)?,
+            ipc_step::FragmentDispatch::Retained =>
+                decode_retained_fragment(frame, memory, &mut batches, &mut observe)?,
+            ipc_step::FragmentDispatch::Copied =>
+                decode_copied_fragment(&frame, memory, &mut batches)?,
         }
     }
     Ok(batches)
+}
+
+fn resolve_compact_schema(
+    inline_schema: Option<&[u8]>,
+    schema_id: SchemaId,
+    resolver: &dyn SchemaResolver,
+    stream_schemas: &mut BTreeMap<SchemaId, Arc<RegisteredSchema>>,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Arc<RegisteredSchema>> {
+    let malformed = |message: &str| invalid(crate::errors::FRAGMENT_DECODE, message);
+    let Some(schema) = inline_schema else {
+        return stream_schemas.get(&schema_id).cloned()
+            .or_else(|| resolver.resolve(schema_id))
+            .ok_or_else(|| malformed("Unknown compact fragment schema id"));
+    };
+    let scratch_bound = ipc_step::compact_schema_scratch_bound(schema.len())
+        .ok_or_else(|| malformed("Compact fragment schema exceeds addressable memory"))?;
+    let _schema_scratch = memory.reserve(scratch_bound)?;
+    let registered = Arc::new(RegisteredSchema::from_schema_message(schema)?);
+    if registered.id != schema_id {
+        return Err(malformed("Compact fragment schema id disagrees with its schema message"));
+    }
+    stream_schemas.insert(schema_id, Arc::clone(&registered));
+    resolver.register(Arc::clone(&registered));
+    Ok(registered)
 }
 
 fn decode_compact_fragment(
@@ -790,33 +832,16 @@ fn decode_compact_fragment(
     let malformed = |message: &str| invalid(crate::errors::FRAGMENT_DECODE, message);
     let bytes = frame.as_slice();
     let head = frames::read_compact(bytes).map_err(|why| malformed(why.reason()))?;
-    let schema_id = SchemaId(head.schema_id);
-    let registered = match head.schema {
-        None => stream_schemas.get(&schema_id).cloned()
-            .or_else(|| resolver.resolve(schema_id))
-            .ok_or_else(|| malformed("Unknown compact fragment schema id"))?,
-        Some(schema) => {
-            let scratch_bound = schema.len().checked_mul(16)
-                .and_then(|bytes| bytes.checked_add(8192))
-                .ok_or_else(|| malformed("Compact fragment schema exceeds addressable memory"))?;
-            let _schema_scratch = memory.reserve(scratch_bound)?;
-            let registered = Arc::new(RegisteredSchema::from_schema_message(schema)?);
-            if registered.id != schema_id {
-                return Err(malformed("Compact fragment schema id disagrees with its schema message"));
-            }
-            stream_schemas.insert(schema_id, Arc::clone(&registered));
-            resolver.register(Arc::clone(&registered));
-            registered
-        }
-    };
+    let registered = resolve_compact_schema(head.schema, SchemaId(head.schema_id), resolver, stream_schemas, memory)?;
     let stream = if retain {
         OwnedStream::read_buffer_with_schema(frame.slice(head.body), Arc::clone(&registered.decoded_schema), memory)
             .map_err(fragment_decode_error)?
     } else {
-        OwnedStream::read_with_schema(bytes.get(head.body..).unwrap_or_default(), Arc::clone(&registered.decoded_schema), memory)
+        let body = bytes.get(head.body..).ok_or_else(|| malformed("Compact fragment body offset out of range"))?;
+        OwnedStream::read_with_schema(body, Arc::clone(&registered.decoded_schema), memory)
             .map_err(fragment_decode_error)?
     };
-    if stream.pages().is_empty() {
+    if !ipc_step::compact_stream_has_pages(stream.pages().len()) {
         return Err(malformed("A compact fragment frame carries no record batch"));
     }
     for page in stream.into_pages() {
@@ -848,45 +873,53 @@ fn decode_copied_fragment(frame: &[u8], memory: &Arc<MemoryBudget>, batches: &mu
     Ok(())
 }
 
-fn decode_fragment_batch(page: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
+fn decode_fragment_column(
+    field: &ArrowField,
+    array: &ArrayRef,
+    backing: &[Arc<MemoryReservation>],
+    reservation: &mut Arc<MemoryReservation>,
+    memory: &Arc<MemoryBudget>,
+) -> Result<Column> {
     let malformed = |message: &str| invalid(crate::errors::FRAGMENT_DECODE, message);
     let overflow = || malformed("Fragment column metadata exceeds addressable memory");
+    if field.metadata().get(COLUMN_KEY).map(String::as_str) != Some("arrow") {
+        return Err(malformed("A fragment column has no Arrow encoding"));
+    }
+    if !field.metadata().contains_key(NAME_KEY) { return Err(malformed("A fragment column has no name")); }
+    let logical_bytes = field.metadata().get(LOGICAL_KEY).map_or(0, String::len);
+    let bound = ipc_step::column_decode_bound(field.size(), logical_bytes).ok_or_else(overflow)?;
+    let nested = nested_layout(array.data_type());
+    let mut owner = if nested {
+        memory.reserve_with_backing(bound, backing.iter().cloned())?
+    } else {
+        memory.reserve(bound)?
+    };
+    let mut metadata = field.metadata().clone();
+    metadata.remove(COLUMN_KEY);
+    let name = metadata.remove(NAME_KEY).ok_or_else(|| malformed("A fragment column has no name"))?;
+    let logical = metadata.remove(LOGICAL_KEY).map(|logical| serde_json::from_str::<LogicalType>(&logical))
+        .transpose().map_err(|error| invalid(crate::errors::FRAGMENT_DECODE, error))?;
+    let field = Arc::new(field.clone().with_name(name).with_metadata(metadata));
+    let logical_retained = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?;
+    let bytes = ipc_step::column_settled_bytes(logical_retained, field.size(), nested, size_of::<Arc<MemoryReservation>>())
+        .ok_or_else(overflow)?;
+    let lease = sole_grant(&mut owner)?;
+    lease.settle_to(bytes)?;
+    if !nested {
+        sole_grant(reservation)?.absorb(lease)?;
+    }
+    Ok(fragment_column(Arc::clone(array), field, logical, &owner))
+}
+
+fn decode_fragment_batch(page: FundedBatch, memory: &Arc<MemoryBudget>) -> Result<ColumnBatch> {
+    let overflow = || invalid(crate::errors::FRAGMENT_DECODE, "Fragment column metadata exceeds addressable memory");
     let record = page.as_record_batch();
     let backing = page_backing(&page);
-    let base = record.num_columns().checked_mul(size_of::<Column>())
-        .and_then(|bytes| bytes.checked_add(256)).ok_or_else(overflow)?;
+    let base = ipc_step::batch_base_reservation(record.num_columns(), size_of::<Column>()).ok_or_else(overflow)?;
     let mut reservation = memory.reserve_with_backing(base, backing.iter().cloned())?;
     let mut columns = Vec::with_capacity(record.num_columns());
     for (field, array) in record.schema_ref().fields().iter().zip(record.columns()) {
-        if field.metadata().get(COLUMN_KEY).map(String::as_str) != Some("arrow") {
-            return Err(malformed("A fragment column has no Arrow encoding"));
-        }
-        if !field.metadata().contains_key(NAME_KEY) { return Err(malformed("A fragment column has no name")); }
-        let logical_bytes = field.metadata().get(LOGICAL_KEY).map_or(0, String::len);
-        let bound = field.size().checked_mul(2)
-            .and_then(|bytes| bytes.checked_add(logical_bytes.checked_mul(32)?))
-            .and_then(|bytes| bytes.checked_add(512)).ok_or_else(overflow)?;
-        let nested = nested_layout(array.data_type());
-        let mut owner = if nested {
-            memory.reserve_with_backing(bound, backing.iter().cloned())?
-        } else {
-            memory.reserve(bound)?
-        };
-        let mut metadata = field.metadata().clone();
-        metadata.remove(COLUMN_KEY);
-        let name = metadata.remove(NAME_KEY).ok_or_else(|| malformed("A fragment column has no name"))?;
-        let logical = metadata.remove(LOGICAL_KEY).map(|logical| serde_json::from_str::<LogicalType>(&logical))
-            .transpose().map_err(|error| invalid(crate::errors::FRAGMENT_DECODE, error))?;
-        let field = Arc::new(field.as_ref().clone().with_name(name).with_metadata(metadata));
-        let backing = if nested { size_of::<Arc<MemoryReservation>>() } else { 0 };
-        let bytes = logical.as_ref().map_or(Ok(0), LogicalType::retained_bytes)?.checked_add(field.size())
-            .and_then(|bytes| bytes.checked_add(512 + backing)).ok_or_else(overflow)?;
-        let lease = sole_grant(&mut owner)?;
-        lease.settle_to(bytes)?;
-        if !nested {
-            sole_grant(&mut reservation)?.absorb(lease)?;
-        }
-        columns.push(fragment_column(Arc::clone(array), field, logical, &owner));
+        columns.push(decode_fragment_column(field.as_ref(), array, &backing, &mut reservation, memory)?);
     }
     Ok(ColumnBatch::sharing(columns, record.num_rows(), reservation))
 }

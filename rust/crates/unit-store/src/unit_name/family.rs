@@ -65,7 +65,8 @@ fn named(part: &[u8], label: &str) -> bool {
 /// A storage domain refuses every unrecognized family before reaching the provider.
 /// Plaintext families identify the reason the object holds no application data.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum KeyFamily {
     /// `~objects/`: data files, derived artefacts and directory pages, create-only.
     Object,
@@ -101,7 +102,8 @@ pub enum KeyFamily {
 /// redeemer refuses it (`Logkeeper.Lease.ended_not_usable`). Erasure and the floor
 /// advance still retire the witness.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Custody {
     Durable,
     Ephemeral,

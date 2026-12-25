@@ -27,6 +27,8 @@ mod text_place_step;
 pub mod text_room;
 pub mod request;
 pub mod log_entry;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod log_entry_step;
 pub mod record_effect;
 pub mod follower;
 pub mod replay;

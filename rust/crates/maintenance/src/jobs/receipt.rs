@@ -5,18 +5,19 @@
 
 use rtdb_value::{retry_identity::{earlier_horizon, expired}, timestamp::Timestamp};
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use {rtdb_value::retry_identity::{Deadlines, column, reached}, vstd::prelude::*};
 
 /// Independent obligations visible in one published receipt catalog.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ReceiptWork {
     pub rewrite_pending: bool,
     pub next_witness: Option<Timestamp>,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 pub(crate) open spec fn obligations<T>(
@@ -34,7 +35,7 @@ pub(crate) open spec fn obligations<T>(
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|item: &T| #[trigger] call_requires(read, (item,)),
     ensures forall|deadlines: Deadlines<T>| #[trigger] column(read, deadlines)
         ==> obligations(files@, deadlines, files@.len() as int, floor, out),
@@ -44,7 +45,7 @@ pub(super) fn from_summaries<T, Read: Fn(&T) -> Option<Timestamp>>(
 ) -> ReceiptWork {
     let mut work = ReceiptWork { rewrite_pending: false, next_witness: None };
     let mut at = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= files@.len(),
             forall|item: &T| #[trigger] call_requires(read, (item,)),

@@ -11,28 +11,20 @@
 use std::collections::BTreeMap;
 
 use rtdb_value::{keyed::Ascending, timestamp::Timestamp};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use rtdb_value::keyed::{Ordered, Shown, between};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
 
 use super::{join_step::note, mark_step::EraseMark};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use super::join_step::{at, met, one_more_is_met, pairs_walk, sound, walks};
 
 /// A missed erase has no recorded deadline.
-#[cfg(not(all(verus_keep_ghost, not(feature = "verus"))))]
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Unrecorded;
-
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-verus! {
-
-#[derive(Clone, Copy)]
-pub(super) struct Unrecorded;
-
-}
 
 /// The admission times of the erases that a row may miss: above the first, where there is one, and at or below the second.
 pub(super) type Span = (Option<Timestamp>, Timestamp);
@@ -40,15 +32,20 @@ pub(super) type Span = (Option<Timestamp>, Timestamp);
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
+impl Ordered for Timestamp {
+    open spec fn below(&self, other: &Self) -> bool { self.0 < other.0 }
+}
+
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
 broadcast use {
     axiom_key_obeys_cmp_spec_meaning,
     lemma_btree_map_get_ensures_if_obeys_cmp_concrete_eq,
     lemma_btree_map_insert_ensures_if_obeys_cmp_concrete_eq,
 };
-
-impl Ordered for Timestamp {
-    open spec fn below(&self, other: &Self) -> bool { self.0 < other.0 }
-}
 
 pub(super) open spec fn within(span: Span, time: Timestamp) -> bool {
     (span.0 matches Some(after) ==> after.0 < time.0) && time.0 <= span.1.0
@@ -109,7 +106,7 @@ proof fn a_longer_list_lists_it_too<K, V, F: Fn(&K, &V) -> Option<Span>>(ask: F,
 }
 
 /// The earlier of two deadlines.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     no_later(out, one), no_later(out, other), out == one || out == other,
 ))]
 fn earlier_of(one: Option<Timestamp>, other: Option<Timestamp>) -> Option<Timestamp> {
@@ -121,7 +118,7 @@ fn earlier_of(one: Option<Timestamp>, other: Option<Timestamp>) -> Option<Timest
 }
 
 /// The erases that masks with the mark `held` may miss of a row that newer masks give the mark `ours`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == match held {
         Some(held) => if held.reaches(ours.time, ours.version, ours.ordinal) { None } else { Some((Some(held.time), ours.time)) },
         None => Some((None::<Timestamp>, ours.time)),
@@ -134,14 +131,14 @@ pub(super) fn mark_span(ours: EraseMark, held: Option<EraseMark>) -> Option<Span
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures !out))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out))]
 fn never(_ours: (), _held: ()) -> bool { false }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out))]
 fn each(_time: &Timestamp, _until: &Timestamp) -> bool { true }
 
 /// Lists the span of every entry that has one.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires sound(old(spans)), sound(entries), forall|key: K, value: V| #[trigger] call_requires(span, (&key, &value)),
     ensures
         sound(final(spans)),
@@ -150,11 +147,11 @@ fn each(_time: &Timestamp, _until: &Timestamp) -> bool { true }
 ))]
 pub(super) fn missed_spans<K: Ord, V, F: Fn(&K, &V) -> Option<Span>>(spans: &mut BTreeMap<Span, ()>, entries: &BTreeMap<K, V>, span: F) {
     let walk = entries.iter();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost all = walk.remaining(); let ghost before = spans@; }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { pairs_walk(all, entries@); }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
         invariant
             iter.seq() == all, walks(all, entries@), sound(&*spans),
             forall|key: K, value: V| #[trigger] call_requires(span, (&key, &value)),
@@ -162,11 +159,11 @@ pub(super) fn missed_spans<K: Ord, V, F: Fn(&K, &V) -> Option<Span>>(spans: &mut
             forall|other: Span| before.contains_key(other) ==> #[trigger] spans@.contains_key(other),
     ))]
     for (key, value) in walk {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost was = spans@; }
         let said = span(key, value);
         if let Some(found) = said { note(spans, found, (), never); }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             let upto = iter.index@ as int;
             one_more_is_met(all, upto);
@@ -181,7 +178,7 @@ pub(super) fn missed_spans<K: Ord, V, F: Fn(&K, &V) -> Option<Span>>(spans: &mut
             }
         }
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|key: K| #[trigger] entries@.contains_key(key) implies lists(span, key, entries@[key], spans@) by {
             assert(met(all, all.len() as int, key));
@@ -190,7 +187,7 @@ pub(super) fn missed_spans<K: Ord, V, F: Fn(&K, &V) -> Option<Span>>(spans: &mut
 }
 
 /// The earliest of `sofar` and of the deadlines that `deadline` gives the entries. An entry that it refuses refuses all.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires sound(entries), forall|key: K, value: V| #[trigger] call_requires(deadline, (&key, &value)),
     ensures
         out matches Ok(kept) ==> {
@@ -206,12 +203,12 @@ pub(super) fn earliest_of<K: Ord, V, F: Fn(&K, &V) -> Result<Option<Timestamp>, 
     entries: &BTreeMap<K, V>, sofar: Option<Timestamp>, deadline: F,
 ) -> Result<Option<Timestamp>, Unrecorded> {
     let walk = entries.iter();
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost all = walk.remaining(); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { pairs_walk(all, entries@); }
     let mut kept = sofar;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
         invariant
             iter.seq() == all, walks(all, entries@), no_later(kept, sofar),
             forall|key: K, value: V| #[trigger] call_requires(deadline, (&key, &value)),
@@ -220,7 +217,7 @@ pub(super) fn earliest_of<K: Ord, V, F: Fn(&K, &V) -> Result<Option<Timestamp>, 
                 && call_ensures(deadline, (&key, &entries@[key]), Ok::<Option<Timestamp>, Unrecorded>(kept)),
     ))]
     for (key, value) in walk {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             one_more_is_met(all, iter.index@ as int);
             assert(*all[iter.index@ as int].0 == *key);
@@ -230,7 +227,7 @@ pub(super) fn earliest_of<K: Ord, V, F: Fn(&K, &V) -> Result<Option<Timestamp>, 
         let said = match res {
             Ok(said) => said,
             Err(Unrecorded) => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     assert(res is Err);
                     let u: Unrecorded = res->Err_0;
@@ -241,10 +238,10 @@ pub(super) fn earliest_of<K: Ord, V, F: Fn(&K, &V) -> Result<Option<Timestamp>, 
                 return Err(Unrecorded);
             }
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost was = kept; }
         kept = earlier_of(kept, said);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             let upto = iter.index@ as int;
             assert(respects(deadline, *key, *value, kept));
@@ -253,7 +250,7 @@ pub(super) fn earliest_of<K: Ord, V, F: Fn(&K, &V) -> Result<Option<Timestamp>, 
             }
         }
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|key: K| #[trigger] entries@.contains_key(key) implies respects(deadline, key, entries@[key], kept) by {
             assert(met(all, all.len() as int, key));
@@ -263,7 +260,7 @@ pub(super) fn earliest_of<K: Ord, V, F: Fn(&K, &V) -> Result<Option<Timestamp>, 
 }
 
 /// The same over a list.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|entry: B| #[trigger] call_requires(deadline, (&entry,)),
     ensures
         out matches Ok(kept) ==> {
@@ -277,7 +274,7 @@ pub(super) fn earliest_of<K: Ord, V, F: Fn(&K, &V) -> Result<Option<Timestamp>, 
 pub(super) fn earliest_in<B, F: Fn(&B) -> Result<Option<Timestamp>, Unrecorded>>(entries: &[B], deadline: F) -> Result<Option<Timestamp>, Unrecorded> {
     let mut kept: Option<Timestamp> = None;
     let mut next = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             next <= entries@.len(), forall|entry: B| #[trigger] call_requires(deadline, (&entry,)),
             forall|i: int| 0 <= i < next ==> respects_one(deadline, #[trigger] entries@[i], kept),
@@ -290,7 +287,7 @@ pub(super) fn earliest_in<B, F: Fn(&B) -> Result<Option<Timestamp>, Unrecorded>>
         let said = match res {
             Ok(said) => said,
             Err(Unrecorded) => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     assert(res is Err);
                     let u: Unrecorded = res->Err_0;
@@ -301,10 +298,10 @@ pub(super) fn earliest_in<B, F: Fn(&B) -> Result<Option<Timestamp>, Unrecorded>>
                 return Err(Unrecorded);
             }
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost was = kept; }
         kept = earlier_of(kept, said);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(respects_one(deadline, entries@[next as int], kept));
             assert forall|i: int| 0 <= i < next + 1 implies respects_one(deadline, #[trigger] entries@[i], kept) by {
@@ -317,7 +314,7 @@ pub(super) fn earliest_in<B, F: Fn(&B) -> Result<Option<Timestamp>, Unrecorded>>
 }
 
 /// The earliest deadline of an erase recorded in the span. The erase at its end must have a record.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Err <==> recorded.held(span.1) is None,
     out matches Ok(earliest) ==> {
         &&& forall|time: Timestamp| #![trigger recorded.held(time)] within(span, time) || time == span.1 ==> no_later(Some(earliest), recorded.held(time))
@@ -331,7 +328,7 @@ pub(super) fn span_deadline<M: Ascending<Timestamp, Timestamp>>(recorded: &M, sp
         None => return Err(Unrecorded),
     };
     let mut after = first;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             span == (first, last), no_later(Some(earliest), recorded.held(last)), recorded.held(last) is Some,
             first matches Some(first) ==> (after matches Some(after) && first.0 <= after.0),
@@ -345,7 +342,7 @@ pub(super) fn span_deadline<M: Ascending<Timestamp, Timestamp>>(recorded: &M, sp
         let (time, until) = match recorded.first_where(from, Some(&last), each) {
             Some((time, until)) => (*time, *until),
             None => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     assert forall|other: Timestamp| #![trigger recorded.held(other)] within(span, other) || other == last
                         implies no_later(Some(earliest), recorded.held(other)) by {
@@ -355,7 +352,7 @@ pub(super) fn span_deadline<M: Ascending<Timestamp, Timestamp>>(recorded: &M, sp
                 return Ok(earliest);
             }
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(within(span, time) && recorded.held(time) == Some(until));
             assert forall|other: Timestamp| #![trigger recorded.held(other)] within((after, last), other) && other.0 < time.0

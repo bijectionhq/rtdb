@@ -29,6 +29,8 @@ mod patch;
 pub mod parameters;
 pub mod side_index;
 mod explain;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod explain_step;
 
 pub use allocation::{expression_allocation_bound, local_relation_allocation_bound, relation_allocation_bound, schema_allocation_bound};
 pub use backfill::{BackfilledColumn, DroppedTable};

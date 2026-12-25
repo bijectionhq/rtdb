@@ -22,16 +22,21 @@ use rtdb_value::{lapse::WitnessedLower, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod beside_loss;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_edge;
 mod body;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod chain;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod child_edit_run;
 mod custody;
 pub mod hold_fence;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lineage_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod membership;
 mod stored;
 pub mod lost_holds;

@@ -1,0 +1,1458 @@
+{
+  "summary": "Pure state-machine, validation, framing, and accounting steps carved from columnar/builders, format/{event,batch_ipc}, and fold-persisted/{head,persisted/timeseries_store,snapshot}.",
+  "caller_sources": [
+    "rust/crates/columnar/src/builders.rs",
+    "rust/crates/format/src/event.rs",
+    "rust/crates/format/src/batch_ipc.rs",
+    "rust/crates/fold-persisted/src/head.rs",
+    "rust/crates/fold-persisted/src/persisted/timeseries_store.rs",
+    "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::builder_step::bitmap_clear_count": "rust/crates/columnar/src/builders/builder_step.rs",
+    "proof::builder_step::bitmap_growth_needed": "rust/crates/columnar/src/builders/builder_step.rs",
+    "proof::builder_step::bitmap_needs_byte": "rust/crates/columnar/src/builders/builder_step.rs",
+    "proof::builder_step::bitmap_null_buffer_omitted": "rust/crates/columnar/src/builders/builder_step.rs",
+    "proof::builder_step::buffer_new_len": "rust/crates/columnar/src/builders/builder_step.rs",
+    "proof::builder_step::dict_interner_accumulate": "rust/crates/columnar/src/builders/builder_step.rs",
+    "proof::builder_step::dict_release_needed": "rust/crates/columnar/src/builders/builder_step.rs",
+    "proof::builder_step::fixed_binary_byte_capacity": "rust/crates/columnar/src/builders/builder_step.rs",
+    "proof::builder_step::fixed_binary_nulls_end": "rust/crates/columnar/src/builders/builder_step.rs",
+    "proof::builder_step::fixed_binary_value_fits": "rust/crates/columnar/src/builders/builder_step.rs",
+    "proof::builder_step::fixed_binary_width_valid": "rust/crates/columnar/src/builders/builder_step.rs",
+    "proof::builder_step::map_lengths_equal": "rust/crates/columnar/src/builders/builder_step.rs",
+    "proof::builder_step::run_next_len": "rust/crates/columnar/src/builders/builder_step.rs",
+    "proof::event_step::decision_binding_len_valid": "rust/crates/format/src/event/event_step.rs",
+    "proof::event_step::digest_copy_len": "rust/crates/format/src/event/event_step.rs",
+    "proof::event_step::document_allocation_step": "rust/crates/format/src/event/event_step.rs",
+    "proof::event_step::document_bytes_step": "rust/crates/format/src/event/event_step.rs",
+    "proof::event_step::event_admission_nonempty": "rust/crates/format/src/event/event_step.rs",
+    "proof::event_step::event_has_put_document": "rust/crates/format/src/event/event_step.rs",
+    "proof::event_step::is_exact_image_phase": "rust/crates/format/src/event/event_step.rs",
+    "proof::event_step::is_writer_phase": "rust/crates/format/src/event/event_step.rs",
+    "proof::event_step::put_identity_mode": "rust/crates/format/src/event/event_step.rs",
+    "proof::event_step::shows_delete_units": "rust/crates/format/src/event/event_step.rs",
+    "proof::event_step::stored_event_bytes": "rust/crates/format/src/event/event_step.rs",
+    "proof::head_step::birth_census_matches": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::head_step::census_edit_version_advances": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::head_step::cold_archive_precheck_valid": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::head_step::cold_archives_already_empty": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::head_step::cold_meta_update": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::head_step::cold_successor_verdict": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::head_step::edited_census_matches": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::head_step::has_own_erase_above": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::head_step::holds_cold_successor_state": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::head_step::lineage_mask_census_matches": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::head_step::may_have_written_since_any": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::head_step::publish_clears_batch_history": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::head_step::reflects_any_erase_above": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::head_step::restore_live_empty": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::head_step::reuse_successors": "rust/crates/fold-persisted/src/head/head_step.rs",
+    "proof::ipc_step::batch_base_reservation": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+    "proof::ipc_step::column_decode_bound": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+    "proof::ipc_step::column_settled_bytes": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+    "proof::ipc_step::compact_schema_scratch_bound": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+    "proof::ipc_step::compact_stream_has_pages": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+    "proof::ipc_step::fragment_dispatch": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+    "proof::ipc_step::frame_range_mode": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+    "proof::ipc_step::inline_schema_needed": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+    "proof::ipc_step::narrow_frame_limit": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+    "proof::ipc_step::schema_column_count_matches": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+    "proof::ipc_step::scratch_bound_step": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+    "proof::ipc_step::slice_strategy": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+    "proof::snapshot_step::applied_group_gate": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::canonical_iids_eligible": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::drops_update_needed": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::erase_history_action": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::mask_install_action": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::private_overlay_emits_none": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::reads_past_root_state": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::saturating_add_usize": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::saturating_mul_usize": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::snapshot_contains_table": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::staged_shape": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::staged_write_applies_to_section": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::transaction_time_visible": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::snapshot_step::with_masks_noop": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+    "proof::store_step::block_base_retraction_allowed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::block_extents_match": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::block_row_count_fits_u32": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::block_strictly_newer": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::delta_put_stamp_valid": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::edit_time_monotonic": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::erase_mark_valid": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::feed_event_position_valid": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::history_floor_in_bounds": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::manifest_is_empty_state": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::series_floor_matches_manifest": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::settled_edit_is_sound": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::settled_sample_decode_needed": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::table_names_nonempty": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+    "proof::store_step::transaction_follows_floor": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs"
+  },
+  "controls": {
+    "w8_builder_bitmap_clear_count_always_zero": {
+      "defect": "Reports zero clear bits even when appending false bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    if value {\n        0\n    } else {\n        count\n    }",
+          "replace": "    if value {\n        0\n    } else {\n        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "function": "bitmap_clear_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_builder_bitmap_growth_needed_ge": {
+      "defect": "Triggers growth when required_bytes equals current_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    required_bytes > current_bytes\n}",
+          "replace": "    required_bytes >= current_bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "function": "bitmap_growth_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_builder_bitmap_needs_byte_wrong_mod": {
+      "defect": "Checks modulo 16 instead of 8 for bitmap byte boundaries.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    bit_index % 8 == 0\n}",
+          "replace": "    bit_index % 16 == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "function": "bitmap_needs_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_builder_bitmap_null_omitted_always_true": {
+      "defect": "Omits validity bitmap even when nulls are present.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    false_count == 0\n}",
+          "replace": "    false_count <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "function": "bitmap_null_buffer_omitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_builder_buffer_new_len_strict": {
+      "defect": "Rejects exact usize::MAX boundary on buffer length growth.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    if count <= usize::MAX - current {\n        Some(current + count)",
+          "replace": "    if count < usize::MAX - current {\n        Some(current + count)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "function": "buffer_new_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_builder_dict_accumulate_drops_added": {
+      "defect": "Drops added bytes when accumulating interner usage.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    if added <= usize::MAX - held {\n        held + added\n    } else {\n        usize::MAX\n    }",
+          "replace": "    if added <= usize::MAX - held {\n        held\n    } else {\n        usize::MAX\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "function": "dict_interner_accumulate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_builder_dict_release_skips_one_byte": {
+      "defect": "Skips releasing a 1-byte dictionary interner charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    held > 0\n}",
+          "replace": "    held > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "function": "dict_release_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_builder_fixed_binary_accepts_short": {
+      "defect": "Accepts shorter byte slices than declared fixed width.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    value_len == width\n}",
+          "replace": "    value_len <= width\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "function": "fixed_binary_value_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_builder_fixed_binary_capacity_always_none": {
+      "defect": "Always reports overflow for FixedSizeBinary capacity.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    match capacity.checked_mul(width) {\n        Some(v) => Some(v),\n        None => None,\n    }",
+          "replace": "    match capacity.checked_mul(width) {\n        Some(_) => None,\n        None => None,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "function": "fixed_binary_byte_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_builder_fixed_binary_nulls_ignores_add": {
+      "defect": "Drops null-run byte increment and returns current_len.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    buffer_new_len(current_len, add)\n}",
+          "replace": "    Some(current_len)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "function": "fixed_binary_nulls_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_builder_fixed_binary_rejects_zero": {
+      "defect": "Rejects zero-width FixedSizeBinary arrays.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    if byte_width < 0 {\n        None\n    } else {\n        Some(byte_width as usize)\n    }",
+          "replace": "    if byte_width <= 0 {\n        None\n    } else {\n        Some(byte_width as usize)\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "function": "fixed_binary_width_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_builder_map_lengths_accepts_more_values": {
+      "defect": "Allows fewer map keys than map values.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    keys_len == values_len\n}",
+          "replace": "    keys_len <= values_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "function": "map_lengths_equal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_builder_run_next_len_allows_zero": {
+      "defect": "Admits zero-length runs in RunArray builder.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "find": "    if run_length == 0 {\n        return None;\n    }\n    buffer_new_len(logical_len, run_length)",
+          "replace": "    buffer_new_len(logical_len, run_length)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/builders/builder_step.rs",
+          "function": "run_next_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_event_admission_accepts_empty": {
+      "defect": "Accepts zero-length admission payloads.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "find": "    len > 0\n}",
+          "replace": "    len >= 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "function": "event_admission_nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_event_decision_binding_accepts_short": {
+      "defect": "Accepts decision bindings shorter than 64 bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "find": "    len == DECISION_BINDING_LEN\n}",
+          "replace": "    len <= DECISION_BINDING_LEN\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "function": "decision_binding_len_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_event_digest_copy_len_off_by_one": {
+      "defect": "Copies one too few digest bytes into a 32-byte change key.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "find": "    if digest_offset <= CHANGE_KEY_LEN {\n        CHANGE_KEY_LEN - digest_offset\n    } else {\n        0\n    }",
+          "replace": "    if digest_offset < CHANGE_KEY_LEN {\n        CHANGE_KEY_LEN - digest_offset - 1\n    } else {\n        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "function": "digest_copy_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_event_doc_alloc_drops_overhead": {
+      "defect": "Omits the 512-byte per-field overhead in document allocation bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "find": "    let with_overhead = match with_name.checked_add(512) {",
+          "replace": "    let with_overhead = match with_name.checked_add(0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "function": "document_allocation_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_event_doc_bytes_drops_cell": {
+      "defect": "Ignores cell_bytes when accumulating decoded document bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "find": "    accumulated.checked_add(cell_bytes)\n}",
+          "replace": "    Some(accumulated)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "function": "document_bytes_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_event_has_put_doc_ignores_op": {
+      "defect": "Reports a put document for non-Put operations.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "find": "    has_put_leg && is_put_op\n}",
+          "replace": "    has_put_leg\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "function": "event_has_put_document",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_event_is_exact_image_phase_wrong_const": {
+      "defect": "Matches WRITER_CHANGE_PHASE instead of EXACT_IMAGE_CHANGE_PHASE.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "find": "    first_byte == EXACT_IMAGE_CHANGE_PHASE\n}",
+          "replace": "    first_byte == WRITER_CHANGE_PHASE\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "function": "is_exact_image_phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_event_is_writer_phase_wrong_const": {
+      "defect": "Matches phase 0 instead of WRITER_CHANGE_PHASE.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "find": "    first_byte == WRITER_CHANGE_PHASE\n}",
+          "replace": "    first_byte == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "function": "is_writer_phase",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_event_put_identity_ignores_entity_key": {
+      "defect": "Uses PlainEntityId even when an entity key is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "find": "    } else if has_entity_key {\n        PutIdentityMode::OwnedEntityKey\n    } else {",
+          "replace": "    } else if has_entity_key {\n        PutIdentityMode::PlainEntityId\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "function": "put_identity_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_event_shows_delete_units_ignores_op": {
+      "defect": "Exposes delete units for non-delete operations.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "find": "    is_delete && retains_admission && row_valid\n}",
+          "replace": "    retains_admission && row_valid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "function": "shows_delete_units",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_event_stored_bytes_drops_beside": {
+      "defect": "Drops side-column bytes from stored_event_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "find": "    with_header.checked_add(beside)\n}",
+          "replace": "    Some(with_header)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/event/event_step.rs",
+          "function": "stored_event_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_birth_census_ignores_deferred": {
+      "defect": "Accepts a birth census when no deferred boundary exists.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    has_deferred && time_matches && moment_matches && register_matches\n}",
+          "replace": "    time_matches && moment_matches && register_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "birth_census_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_census_edit_allows_same_version": {
+      "defect": "Allows census register edit without strictly advancing version.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    active_version == previous && next_version > previous\n}",
+          "replace": "    active_version == previous && next_version >= previous\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "census_edit_version_advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_cold_archive_ignores_restore": {
+      "defect": "Allows cold archive replacement that predates a restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    !manifest_reused && !predates_restore\n}",
+          "replace": "    !manifest_reused\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "cold_archive_precheck_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_cold_archives_empty_ignores_snapshot": {
+      "defect": "Skips clearing snapshot cold archives when meta is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    meta_empty && snapshot_empty\n}",
+          "replace": "    meta_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "cold_archives_already_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_cold_meta_ignores_successor": {
+      "defect": "Returns Unchanged for a cold successor publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    } else if has_successor {\n        ColdMetaUpdate::Successor\n    } else {",
+          "replace": "    } else if has_successor {\n        ColdMetaUpdate::Unchanged\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "cold_meta_update",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_cold_successor_admits_predated": {
+      "defect": "Admits a cold successor planned before the last restore.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    } else if predates_restore {\n        ColdSuccessorVerdict::PredatesRestore\n    } else {",
+          "replace": "    } else if predates_restore {\n        ColdSuccessorVerdict::Admit\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "cold_successor_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_edited_census_ignores_time": {
+      "defect": "Accepts an edited census with a mismatched cut time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    register_matches && time_matches\n}",
+          "replace": "    register_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "edited_census_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_has_own_erase_allows_equal": {
+      "defect": "Reports an own erase above position when last_erase equals position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    own_last_erase > position\n}",
+          "replace": "    own_last_erase >= position\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "has_own_erase_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_holds_cold_successor_ignores_predecessor": {
+      "defect": "Reports successor held even when predecessor is still present.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    has_successor && !has_predecessor\n}",
+          "replace": "    has_successor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "holds_cold_successor_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_lineage_mask_census_allows_regression": {
+      "defect": "Allows lineage-mask census moment time to regress.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    register_matches && time_matches && census_moment >= before_moment\n}",
+          "replace": "    register_matches && time_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "lineage_mask_census_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_may_have_written_drops_overlay": {
+      "defect": "Ignores overlay segments in write-candidate disjunction.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    live_newer || catalog_newer || has_overlay\n}",
+          "replace": "    live_newer || catalog_newer\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "may_have_written_since_any",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_publish_clears_batch_with_tail": {
+      "defect": "Clears batch history even when the publish carries a tail.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    !has_tail && is_batches_table\n}",
+          "replace": "    is_batches_table\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "publish_clears_batch_history",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_reflects_erase_ignores_lineage": {
+      "defect": "Ignores reflected lineage erases above position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    own_last_erase > position || reflects_lineage\n}",
+          "replace": "    own_last_erase > position\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "reflects_any_erase_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_restore_live_allows_one_row": {
+      "defect": "Allows folding a restore with one unflushed live row.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    live_rows == 0\n}",
+          "replace": "    live_rows <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "restore_live_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_head_reuse_successors_ignores_next": {
+      "defect": "Reuses prior scope even when new successors apply.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "find": "    same_ptr || (prior_none_apply && next_none_apply)\n}",
+          "replace": "    same_ptr || prior_none_apply\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/head/head_step.rs",
+          "function": "reuse_successors",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_batch_base_res_drops_256": {
+      "defect": "Drops the 256-byte base overhead from decoded batch reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    cols.checked_add(256)\n}",
+          "replace": "    cols.checked_add(0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "batch_base_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_col_decode_bound_wrong_logical_factor": {
+      "defect": "Scales logical bytes by 16 instead of 32 in column decode bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    let logical_part = match logical_bytes.checked_mul(32) {",
+          "replace": "    let logical_part = match logical_bytes.checked_mul(16) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "column_decode_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_col_settled_ignores_nested_backing": {
+      "defect": "Omits reservation Arc backing size for nested columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    let backing = if nested { reservation_arc_size } else { 0 };",
+          "replace": "    let backing = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "column_settled_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_compact_schema_scratch_drops_base": {
+      "defect": "Drops the 8192-byte base scratch allowance for compact schema decode.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    scaled.checked_add(8192)\n}",
+          "replace": "    scaled.checked_add(0)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "compact_schema_scratch_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_compact_stream_accepts_empty": {
+      "defect": "Accepts compact fragment streams with zero record-batch pages.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    page_count > 0\n}",
+          "replace": "    page_count >= 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "compact_stream_has_pages",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_fragment_dispatch_ignores_retain": {
+      "defect": "Routes non-retained IPC frames to Retained instead of Copied.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    } else if retain {\n        FragmentDispatch::Retained\n    } else {\n        FragmentDispatch::Copied",
+          "replace": "    } else if retain {\n        FragmentDispatch::Retained\n    } else {\n        FragmentDispatch::Retained"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "fragment_dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_frame_range_mode_ignores_empty": {
+      "defect": "Splits zero-row selected batches instead of emitting a single frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    if batch_len == 0 || !has_selected {\n        FrameRangeMode::SingleFrame",
+          "replace": "    if !has_selected {\n        FrameRangeMode::SingleFrame"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "frame_range_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_inline_schema_always_false": {
+      "defect": "Never emits inline DEF schema even on first occurrence.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    !already_emitted\n}",
+          "replace": "    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "inline_schema_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_narrow_frame_limit_ignores_candidate": {
+      "defect": "Ignores smaller candidate limit when narrowing frame rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    if candidate < current {\n        candidate\n    } else {\n        current\n    }",
+          "replace": "    if candidate < current {\n        current\n    } else {\n        current\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "narrow_frame_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_schema_col_count_le": {
+      "defect": "Accepts fewer batch columns than schema layouts.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    batch_cols == layout_cols\n}",
+          "replace": "    batch_cols <= layout_cols\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "schema_column_count_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_scratch_bound_wrong_factor": {
+      "defect": "Multiplies column bytes by 2 instead of 4 in IPC scratch bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    let scaled = match column_bytes.checked_mul(4) {",
+          "replace": "    let scaled = match column_bytes.checked_mul(2) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "scratch_bound_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_ipc_slice_strategy_zero_copies_nested": {
+      "defect": "Zero-copy slices nested columns instead of compacting them.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "find": "    } else if !nested {\n        SliceStrategy::ZeroCopySlice\n    } else {\n        SliceStrategy::CompactNested",
+          "replace": "    } else if !nested {\n        SliceStrategy::ZeroCopySlice\n    } else {\n        SliceStrategy::ZeroCopySlice"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/ipc_step.rs",
+          "function": "slice_strategy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_applied_group_allows_overlays": {
+      "defect": "Admits committed writes while staged overlays are active.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "    if !layered_empty {\n        AppliedGroupGate::HasStagedOverlay",
+          "replace": "    if !layered_empty {\n        AppliedGroupGate::Admit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "applied_group_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_canonical_iids_ignores_tries": {
+      "defect": "Claims canonical IIDs even when serving tries are present.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "    !has_current_tries && all_segments_canonical\n}",
+          "replace": "    all_segments_canonical\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "canonical_iids_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_contains_table_ignores_layered": {
+      "defect": "Ignores layered overlays when testing table presence.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "    in_catalog || has_applied || has_layered\n}",
+          "replace": "    in_catalog || has_applied\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "snapshot_contains_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_drops_update_ignores_existing": {
+      "defect": "Skips clearing existing drops when incoming drops is None.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "    existing_some || incoming_some\n}",
+          "replace": "    incoming_some\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "drops_update_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_erase_history_skips_project": {
+      "defect": "Skips re-projecting masks when erase history differs.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "    } else {\n        EraseHistoryAction::ProjectMasksUpdateHistory\n    }",
+          "replace": "    } else {\n        EraseHistoryAction::KeepMasksUpdateHistory\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "erase_history_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_mask_install_skips_admitted": {
+      "defect": "Skips recording admitted mask when same pointer has no admitted mask yet.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "    } else {\n        MaskInstallAction::RecordAdmittedOnly\n    }",
+          "replace": "    } else {\n        MaskInstallAction::KeepUnchanged\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "mask_install_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_private_overlay_emits_on_empty": {
+      "defect": "Emits None overlay marker for an empty private layer.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "    is_private && row_count > 0\n}",
+          "replace": "    is_private\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "private_overlay_emits_none",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_reads_past_root_ignores_cap": {
+      "defect": "Reports reads_past_root even when a position cap is active.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "    has_overlays && !has_position_cap\n}",
+          "replace": "    has_overlays\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "reads_past_root_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_sat_add_drops_b": {
+      "defect": "Drops b in saturating_add_usize.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "    if b <= usize::MAX - a {\n        a + b\n    } else {\n        usize::MAX\n    }",
+          "replace": "    if b <= usize::MAX - a {\n        a\n    } else {\n        usize::MAX\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "saturating_add_usize",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_sat_mul_returns_zero_on_overflow": {
+      "defect": "Returns 0 instead of usize::MAX on saturating multiplication overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "    match a.checked_mul(b) {\n        Some(v) => v,\n        None => usize::MAX,\n    }",
+          "replace": "    match a.checked_mul(b) {\n        Some(v) => v,\n        None => 0,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "saturating_mul_usize",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_staged_shape_merges_single": {
+      "defect": "Routes single staged write into multi-write coalescing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "    } else if len == 1 {\n        StagedShape::Single",
+          "replace": "    } else if len == 1 {\n        StagedShape::Coalesced"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "staged_shape",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_staged_write_ignores_generation": {
+      "defect": "Applies staged writes from generations prior to section_generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "    has_rows && !predates_generation\n}",
+          "replace": "    has_rows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "staged_write_applies_to_section",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_tx_time_visible_ignores_cap": {
+      "defect": "Exposes transaction_time even when an earlier cap narrowed caps.time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "        (Some(t), Some(c)) => t == c,",
+          "replace": "        (Some(_), Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "transaction_time_visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_snapshot_with_masks_noop_ignores_existing": {
+      "defect": "Treats with_masks as no-op even when existing admitted mask is Some.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "find": "    same_erased_ptr && incoming_admitted_none && existing_admitted_none\n}",
+          "replace": "    same_erased_ptr && incoming_admitted_none\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/snapshot_step.rs",
+          "function": "with_masks_noop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_base_retraction_always_allowed": {
+      "defect": "Allows non-empty base retractions on blocks created above retained_floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "    created_at <= retained_floor || base_is_empty\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "block_base_retraction_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_block_allows_duplicate_version": {
+      "defect": "Allows a duplicate creation version equal to the prior block.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "        Some(prior) => prior < next_created,",
+          "replace": "        Some(prior) => prior <= next_created,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "block_strictly_newer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_delta_put_allows_expired": {
+      "defect": "Admits sample expiring exactly at cut_time.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "    match expires_micros {\n        Some(end) => end > cut_time,\n        None => true,\n    }\n}",
+          "replace": "    match expires_micros {\n        Some(end) => end >= cut_time,\n        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "delta_put_stamp_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_edit_time_ignores_time_regression": {
+      "defect": "Allows commit timestamps in edit_times to regress.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "    match last {\n        Some((last_at, last_time)) => last_at < at && last_time <= time,\n        None => true,\n    }\n}",
+          "replace": "    match last {\n        Some((last_at, _)) => last_at < at,\n        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "edit_time_monotonic",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_erase_mark_allows_duplicate": {
+      "defect": "Admits duplicate erase mark entries for the same table.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "    if oldest == 0 || oldest < retained_floor || already_present {",
+          "replace": "    if oldest == 0 || oldest < retained_floor {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "erase_mark_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_extents_ignores_columns": {
+      "defect": "Ignores required sample columns when checking block extents.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "    extents_rows == entry_rows && has_columns\n}",
+          "replace": "    extents_rows == entry_rows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "block_extents_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_feed_event_allows_duplicate_ordinal": {
+      "defect": "Allows repeated (version, ordinal) pair in retained feed events.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "    match previous {\n        Some((p_at, p_ord)) => p_at < at || (p_at == at && p_ord < ordinal),\n        None => true,\n    }\n}",
+          "replace": "    match previous {\n        Some((p_at, p_ord)) => p_at < at || (p_at == at && p_ord <= ordinal),\n        None => true,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "feed_event_position_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_history_floor_ignores_head": {
+      "defect": "Allows retained_floor to exceed head.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "    retained_floor >= floor && retained_floor <= head\n}",
+          "replace": "    retained_floor >= floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "history_floor_in_bounds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_manifest_empty_ignores_edit_times": {
+      "defect": "Considers manifest empty even when edit_times is non-empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "        && erased_empty\n        && edit_times_empty\n}",
+          "replace": "        && erased_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "manifest_is_empty_state",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_row_count_strict_u32": {
+      "defect": "Rejects block with exactly u32::MAX rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "    row_count <= u32::MAX as usize\n}",
+          "replace": "    row_count < u32::MAX as usize\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "block_row_count_fits_u32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_series_floor_allows_lower": {
+      "defect": "Accepts a series floor below the manifest's retained floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "    store_floor == manifest_floor\n}",
+          "replace": "    store_floor <= manifest_floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "series_floor_matches_manifest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_settled_decode_ignores_floor": {
+      "defect": "Skips decoding a block created exactly at floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "    crossing_undone || created_at == floor\n}",
+          "replace": "    crossing_undone\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "settled_sample_decode_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_settled_edit_ignores_sentinel": {
+      "defect": "Validates series-less edits via is_valid instead of erased sentinel.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "    if names_no_series {\n        is_erased_sentinel\n    } else {\n        is_valid\n    }",
+          "replace": "    if names_no_series {\n        is_valid\n    } else {\n        is_valid\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "settled_edit_is_sound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_table_names_allows_empty_table": {
+      "defect": "Accepts empty table name when schema name is non-empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "    schema_len > 0 && table_len > 0\n}",
+          "replace": "    schema_len > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "table_names_nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_store_tx_allows_equal_floor": {
+      "defect": "Allows transaction version equal to retained_floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "find": "    version > retained_floor\n}",
+          "replace": "    version >= retained_floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/store_step.rs",
+          "function": "transaction_follows_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,262 @@
+//! Pure verified state-decision and validation steps for `timeseries_store.rs`.
+//!
+//! Covers block row-count bounds, strict block creation monotonicity, declared
+//! extent checks, base-retraction floor rules, history floor bounds, manifest
+//! emptiness, transaction-version ordering, erase-mark/feed-event/edit-time
+//! decode monotonicity, delta cut stamp validation, table-name non-emptiness,
+//! and settled-block decode triggers.
+//!
+//! `verification/verus/w8_ffc_steps` mounts this file and `rust/crates/fold-persisted` verifies it in place.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Whether a block's row count fits inside the wire `u32` slot index space.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (row_count <= u32::MAX as usize),
+))]
+pub fn block_row_count_fits_u32(row_count: usize) -> bool {
+    row_count <= u32::MAX as usize
+}
+
+/// Whether a new block's creation version strictly follows the prior block's creation version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        prior_created is None ==> out,
+        prior_created matches Some(p) ==> (out <==> p < next_created),
+))]
+pub fn block_strictly_newer(prior_created: Option<u64>, next_created: u64) -> bool {
+    match prior_created {
+        Some(prior) => prior < next_created,
+        None => true,
+    }
+}
+
+/// Whether decoded block extents agree with the declared row count and required sample columns.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (extents_rows == entry_rows && has_columns),
+))]
+pub fn block_extents_match(extents_rows: usize, entry_rows: usize, has_columns: bool) -> bool {
+    extents_rows == entry_rows && has_columns
+}
+
+/// Whether a block's base retraction bitmap is permitted relative to the retained floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (created_at <= retained_floor || base_is_empty),
+))]
+pub fn block_base_retraction_allowed(
+    created_at: u64,
+    retained_floor: u64,
+    base_is_empty: bool,
+) -> bool {
+    created_at <= retained_floor || base_is_empty
+}
+
+/// Whether the manifest's retained floor lies within `[floor, head]`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (floor <= retained_floor && retained_floor <= head),
+))]
+pub fn history_floor_in_bounds(retained_floor: u64, floor: u64, head: u64) -> bool {
+    retained_floor >= floor && retained_floor <= head
+}
+
+/// Whether every field of an `InstantSeriesManifest` is at its empty initial state.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (
+            retained_floor == 0u64
+            && events_empty
+            && tables_empty
+            && series_empty
+            && erased_empty
+            && edit_times_empty
+        ),
+))]
+pub fn manifest_is_empty_state(
+    retained_floor: u64,
+    events_empty: bool,
+    tables_empty: bool,
+    series_empty: bool,
+    erased_empty: bool,
+    edit_times_empty: bool,
+) -> bool {
+    retained_floor == 0
+        && events_empty
+        && tables_empty
+        && series_empty
+        && erased_empty
+        && edit_times_empty
+}
+
+/// Whether an incoming transaction version strictly follows the manifest's retained floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (version > retained_floor),
+))]
+pub fn transaction_follows_floor(version: u64, retained_floor: u64) -> bool {
+    version > retained_floor
+}
+
+/// Validates a decoded erase mark's oldest version against the retained floor, table registration, and uniqueness.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (
+            oldest > 0u64
+            && oldest >= retained_floor
+            && !already_present
+            && match registered_at {
+                Some(reg) => reg <= oldest,
+                None => false,
+            }
+        ),
+))]
+pub fn erase_mark_valid(
+    oldest: u64,
+    retained_floor: u64,
+    registered_at: Option<u64>,
+    already_present: bool,
+) -> bool {
+    if oldest == 0 || oldest < retained_floor || already_present {
+        return false;
+    }
+    match registered_at {
+        Some(reg) => reg <= oldest,
+        None => false,
+    }
+}
+
+/// Validates a decoded feed event's `(version, ordinal)` against the floor, registration, and strict ascending order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (
+            at > 0u64
+            && at >= retained_floor
+            && match registered_at {
+                Some(reg) => reg <= at,
+                None => false,
+            }
+            && match previous {
+                Some((p_at, p_ord)) => p_at < at || (p_at == at && p_ord < ordinal),
+                None => true,
+            }
+        ),
+))]
+pub fn feed_event_position_valid(
+    at: u64,
+    ordinal: u64,
+    retained_floor: u64,
+    previous: Option<(u64, u64)>,
+    registered_at: Option<u64>,
+) -> bool {
+    if at == 0 || at < retained_floor {
+        return false;
+    }
+    let reg_ok = match registered_at {
+        Some(reg) => reg <= at,
+        None => false,
+    };
+    if !reg_ok {
+        return false;
+    }
+    match previous {
+        Some((p_at, p_ord)) => p_at < at || (p_at == at && p_ord < ordinal),
+        None => true,
+    }
+}
+
+/// Validates a decoded `(version, time)` edit-time entry against the floor and monotone version/time order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (
+            at > 0u64
+            && at >= retained_floor
+            && match last {
+                Some((last_at, last_time)) => last_at < at && last_time <= time,
+                None => true,
+            }
+        ),
+))]
+pub fn edit_time_monotonic(
+    at: u64,
+    time: i64,
+    retained_floor: u64,
+    last: Option<(u64, i64)>,
+) -> bool {
+    if at == 0 || at < retained_floor {
+        return false;
+    }
+    match last {
+        Some((last_at, last_time)) => last_at < at && last_time <= time,
+        None => true,
+    }
+}
+
+/// Validates one `Op::Put` sample's cut stamp (`accepted_micros`, absence of relative expiry, and strict future expiry).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <==> (
+            accepted_matches
+            && !has_expires_after
+            && match expires_micros {
+                Some(end) => end > cut_time,
+                None => true,
+            }
+        ),
+))]
+pub fn delta_put_stamp_valid(
+    accepted_matches: bool,
+    has_expires_after: bool,
+    expires_micros: Option<i64>,
+    cut_time: i64,
+) -> bool {
+    if !accepted_matches || has_expires_after {
+        return false;
+    }
+    match expires_micros {
+        Some(end) => end > cut_time,
+        None => true,
+    }
+}
+
+/// Whether both schema and table names are non-empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (schema_len > 0usize && table_len > 0usize),
+))]
+pub fn table_names_nonempty(schema_len: usize, table_len: usize) -> bool {
+    schema_len > 0 && table_len > 0
+}
+
+/// Whether a per-series store's retained floor matches its owning manifest's floor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (store_floor == manifest_floor),
+))]
+pub fn series_floor_matches_manifest(store_floor: u64, manifest_floor: u64) -> bool {
+    store_floor == manifest_floor
+}
+
+/// Whether verifying settled block ends requires decoding the block's samples.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (crossing_undone || created_at == floor),
+))]
+pub fn settled_sample_decode_needed(crossing_undone: bool, created_at: u64, floor: u64) -> bool {
+    crossing_undone || created_at == floor
+}
+
+/// Whether a retained feed edit is sound: series-less edits must match the erased sentinel, otherwise `edit.valid()`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        names_no_series ==> (out <==> is_erased_sentinel),
+        !names_no_series ==> (out <==> is_valid),
+))]
+pub fn settled_edit_is_sound(
+    names_no_series: bool,
+    is_erased_sentinel: bool,
+    is_valid: bool,
+) -> bool {
+    if names_no_series {
+        is_erased_sentinel
+    } else {
+        is_valid
+    }
+}

@@ -37,6 +37,8 @@ pub mod placement;
 mod place_run;
 pub mod pool_heads;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pool_heads_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod quarantine_bound;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod fork_list_step;

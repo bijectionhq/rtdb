@@ -2,6 +2,7 @@
 
 use rtdb_value::{coord::TimedCut as Cut, labels::DecisionVisibility};
 use rtdb_value::walks;
+use super::candidate_step::{self, LabelledPutGate, PlacementTransition, SideIndexAction, SingleLabelAction, VisibilityDeclareAction};
 use super::db_writer::{DbHead, Reads, Version, visible};
 use super::keyed_row::PlacedWrite;
 use rtdb_value::id::{Addressed, Keyed, PlacedBy};
@@ -134,7 +135,9 @@ impl Rows for Candidate<'_> {
         let prior = if own.is_some_and(|own| own.erased) { &[][..] } else { self.view.reads.standing_events(table, id, at)? };
         let generation = self.meta.table(table).map_or(0, |definition| definition.generation);
         if let Some(version) = own.into_iter().flat_map(|own| own.versions.iter().rev())
-            .find(|version| version.valid.contains(at) && (version.put.is_none() || self.cut.basis.position() >= generation))
+            .find(|version| candidate_step::local_version_visible(
+                version.valid.contains(at), version.put.is_some(), self.cut.basis.position(), generation,
+            ))
         {
             return version.put.map(|_| version.materialize(self)).transpose();
         }
@@ -296,21 +299,29 @@ impl<'a> Candidate<'a> {
     /// Fixes `table`'s placement class. The class it holds already changes nothing; any other change is refused
     /// [`rtdb_value::id::PLACEMENT_IMMUTABLE`], as is placing a table that holds a definition or a row from before this
     /// transaction, or one this transaction wrote first.
-    fn place(&mut self, table: &TableRef, class: &rtdb_value::id::PlacementClass) -> Result<()> {
-        let held = self.placement(table);
-        if held == *class { return Ok(()); }
+    fn check_place_vacant(&self, table: &TableRef) -> Result<()> {
         let immutable = |message: String| Anomaly::from_code(rtdb_catalog::errors::PLACEMENT_IMMUTABLE, message);
-        if !held.is_home() || class.is_home() {
-            return Err(immutable(format!("Table {table} keeps the placement class it was declared with")));
-        }
         if self.view.meta().definition(table, self.view.meta().head().basis).is_some()
             || self.touched.contains(table) || !self.entities(table)?.is_empty()
         {
             return Err(immutable(format!("Table {table} already holds rows or a definition at home, and its class is immutable")));
         }
-        self.placements.insert(table.clone(), class.clone());
-        self.effects.push(Effect::Place { table: table.clone(), placement: class.clone() });
         Ok(())
+    }
+
+    fn place(&mut self, table: &TableRef, class: &rtdb_value::id::PlacementClass) -> Result<()> {
+        let held = self.placement(table);
+        let immutable = |message: String| Anomaly::from_code(rtdb_catalog::errors::PLACEMENT_IMMUTABLE, message);
+        match candidate_step::placement_transition(held == *class, held.is_home(), class.is_home()) {
+            PlacementTransition::NoOp => Ok(()),
+            PlacementTransition::RefuseImmutable => Err(immutable(format!("Table {table} keeps the placement class it was declared with"))),
+            PlacementTransition::Admit => {
+                self.check_place_vacant(table)?;
+                self.placements.insert(table.clone(), class.clone());
+                self.effects.push(Effect::Place { table: table.clone(), placement: class.clone() });
+                Ok(())
+            }
+        }
     }
 
     /// The decision: its metadata, which the head folds ahead of its rows (Pass B §3.4), then its row effects in
@@ -352,100 +363,113 @@ impl<'a> Candidate<'a> {
         self.fold_tallies()
     }
 
+    fn prepare_adapter_put(
+        &mut self, table: &TableRef, id: &EntityId, valid: Option<ValidTime>, cells: &mut StructFields<Value>, cut: Cut,
+    ) -> std::result::Result<(Interval, Option<Timestamp>), NotApplied> {
+        if let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table)
+            && let Some(def) = rtdb_typed::erase::binding::system_definition(&name)
+        {
+            let def = rtdb_typed::model::Defined::fresh(def);
+            super::adapter_resolve::require_vacant_unit_binding(self.view, &def, id, cut.system_time)?;
+        }
+        // An erase by unit reaches the rows of a dropped table, and posts their changes as any erase does.
+        let definition = if rtdb_typed::seek::is_changes(table) { self.erase_definition(table)? } else { self.write_definition(table)? };
+        self.check_adapter_put_visibility(&definition, cells, valid)?;
+        let valid = effective_valid(valid, cut.system_time)?;
+        cells.sort_keys();
+        let expires_at = self.admit_put_cells(table, id, valid, &definition, cells)?;
+        Ok((valid, expires_at))
+    }
+
+    fn check_adapter_put_visibility(
+        &self, definition: &BranchTable, cells: &StructFields<Value>, valid: Option<ValidTime>,
+    ) -> Result<()> {
+        let Some(visibility) = &definition.visibility else { return Ok(()); };
+        match candidate_step::labelled_put_valid(true, cells.contains_key(&visibility.column), valid.is_some_and(ValidTime::is_literal), true) {
+            LabelledPutGate::Admit => Ok(()),
+            LabelledPutGate::InvalidLabel => Err(invalid_label()),
+            LabelledPutGate::InvalidTimeOrCells => Err(labelled_time_error()),
+        }
+    }
+
+    fn execute_adapter_erase_versions(
+        &mut self, table: TableRef, id: EntityId, versions: Vec<rtdb_fold_core::erasure::EraseMark>, ends_visible: bool,
+    ) -> Result<()> {
+        self.erase_definition(&table)?;
+        self.remember_erased(&table, &id)?;
+        let iid = self.view.reads.entity_iid(&table, &id)?;
+        let kept_counts = if ends_visible { self.kept_counts(&table, &id, iid, &versions)? } else { BTreeSet::new() };
+        self.effects.push(Effect::EraseVersions {
+            table: table.clone(), id, iid, versions, ends_visible, kept_counts,
+        });
+        self.touched.insert(table);
+        Ok(())
+    }
+
+    fn execute_adapter_op(&mut self, op: super::adapter_resolve::LoweredOp, cut: Cut) -> std::result::Result<(), NotApplied> {
+        use super::adapter_resolve::LoweredOp;
+        match op {
+            LoweredOp::Catalog(_) | LoweredOp::TypedStorage { .. } => self.execute_adapter_decl(op)?,
+            LoweredOp::Delete { table, id, locality, valid, units } => {
+                rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
+                self.execute_delete(&table, [(&id, locality.as_ref())], valid, cut, &units)?;
+            }
+            LoweredOp::Row(effect) => self.execute_row(&effect, cut, &DecisionVisibility::unrestricted())?,
+            LoweredOp::EraseVersions { table, id, versions, ends_visible, .. } =>
+                self.execute_adapter_erase_versions(table, id, versions, ends_visible)?,
+            LoweredOp::FoldExpired { table, place, projection, events } => {
+                if !super::adapter_resolve::verify_expiry_transfers(self.view, &table, projection, &events, cut.system_time)? {
+                    return Err(super::db_writer::kept_event_forged("An expiry fold names a different event than its ordered predecessor").into());
+                }
+                self.effects.push(Effect::FoldExpired { table, place, projection, events });
+            }
+            LoweredOp::Put { .. } | LoweredOp::CloseUnits(_) => return Err(crate::errors::invalid_record().into()),
+        }
+        Ok(())
+    }
+
+    fn execute_adapter_decl(&mut self, op: super::adapter_resolve::LoweredOp) -> std::result::Result<(), NotApplied> {
+        use super::adapter_resolve::LoweredOp;
+        match op {
+            LoweredOp::Catalog(effect) => {
+                let CatalogEffect::Declare { table, .. } = &effect;
+                self.execute_catalog(&effect, true).map_err(|error| NotApplied::declaring(table, error))
+            }
+            LoweredOp::TypedStorage { table, columns, domain } =>
+                self.define_typed_storage(&table, &columns, domain).map_err(|error| NotApplied::declaring(&table, error)),
+            _ => Err(crate::errors::invalid_record().into()),
+        }
+    }
+
     /// Applies the operations that a typed submission or a decision of the database's own lowers to.
     pub(super) fn execute_adapter(
         &mut self, ops: super::adapter_resolve::Lowered, author: Author,
     ) -> std::result::Result<(), NotApplied> {
+        use super::adapter_resolve::LoweredOp;
         self.author = author;
         let cut = self.terms();
         for op in ops {
             match op {
-                super::adapter_resolve::LoweredOp::Catalog(effect) => {
-                    let CatalogEffect::Declare { table, .. } = &effect;
-                    self.execute_catalog(&effect, true).map_err(|error| NotApplied::declaring(table, error))?;
-                }
-                super::adapter_resolve::LoweredOp::TypedStorage { table, columns, domain } =>
-                    self.define_typed_storage(&table, &columns, domain).map_err(|error| NotApplied::declaring(&table, error))?,
-                super::adapter_resolve::LoweredOp::Put { table, id, valid, mut cells } => {
-                    if let Some(name) = rtdb_typed::model::TableName::new(&table.schema, &table.table)
-                        && let Some(def) = rtdb_typed::erase::binding::system_definition(&name)
-                    {
-                        let def = rtdb_typed::model::Defined::fresh(def);
-                        super::adapter_resolve::require_vacant_unit_binding(self.view, &def, &id, cut.system_time)?;
-                    }
-                    // An erase by unit reaches the rows of a dropped table, and posts their changes as any erase does.
-                    let definition = if rtdb_typed::seek::is_changes(&table) { self.erase_definition(&table)? } else { self.write_definition(&table)? };
-                    if let Some(visibility) = &definition.visibility {
-                        if !cells.contains_key(&visibility.column) { return Err(invalid_label().into()); }
-                        if !valid.is_some_and(ValidTime::is_literal) { return Err(labelled_time_error().into()); }
-                    }
-                    let valid = effective_valid(valid, cut.system_time)?;
-                    cells.sort_keys();
-                    let expires_at = self.admit_put_cells(&table, &id, valid, &definition, &mut cells)?;
+                LoweredOp::Put { table, id, valid, mut cells } => {
+                    let (valid, expires_at) = self.prepare_adapter_put(&table, &id, valid, &mut cells, cut)?;
                     self.key_placed(&table, &id, Some(&cells))?;
                     // No write lands a row carrying a unit an erase ordered at or before this decision closed.
                     let units = erased_units::row_units(cells.get(rtdb_typed::model::UNITS));
                     rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
                     self.write(&table, id, valid, Written::Put(cells, expires_at))?;
                 }
-                super::adapter_resolve::LoweredOp::Delete { table, id, locality, valid, units } => {
-                    rtdb_typed::erase::check_units(&*self, units.iter().map(Vec::as_slice))?;
-                    self.execute_delete(&table, [(&id, locality.as_ref())], valid, cut, &units)?;
-                }
-                super::adapter_resolve::LoweredOp::Row(effect) =>
-                    self.execute_row(&effect, cut, &DecisionVisibility::unrestricted())?,
-                super::adapter_resolve::LoweredOp::EraseVersions { table, id, versions, ends_visible, .. } => {
-                    self.erase_definition(&table)?;
-                    self.remember_erased(&table, &id)?;
-                    let iid = self.view.reads.entity_iid(&table, &id)?;
-                    let kept_counts = if ends_visible { self.kept_counts(&table, &id, iid, &versions)? } else { BTreeSet::new() };
-                    self.effects.push(Effect::EraseVersions {
-                        table: table.clone(),
-                        id,
-                        iid,
-                        versions,
-                        ends_visible,
-                        kept_counts,
-                    });
-                    self.touched.insert(table.clone());
-                }
-                super::adapter_resolve::LoweredOp::CloseUnits(units) => {
+                LoweredOp::CloseUnits(units) => {
                     for unit in units {
                         self.close_unit(&unit)?;
                     }
                 }
-                super::adapter_resolve::LoweredOp::FoldExpired { table, place, projection, events } => {
-                    if !super::adapter_resolve::verify_expiry_transfers(self.view, &table, projection, &events, cut.system_time)? {
-                        return Err(super::db_writer::kept_event_forged("An expiry fold names a different event than its ordered predecessor").into());
-                    }
-                    self.effects.push(Effect::FoldExpired {
-                        table, place, projection, events,
-                    });
-                }
+                other => self.execute_adapter_op(other, cut)?,
             }
         }
         Ok(self.fold_tallies()?)
     }
 
-    pub(super) fn record_binding_premises(
-        &mut self, verdicts: &[rtdb_typed::erase::binding::CarrierBinding],
-    ) -> Result<()> {
-        use rtdb_typed::erase::binding::CarrierBindingVerdict;
-
-        let mut lineage = Vec::new();
-        let mut attached = BTreeSet::new();
-        let verdicts: Vec<_> = verdicts.iter().filter_map(|verdict| match &verdict.verdict {
-            CarrierBindingVerdict::LineageAttach(attach) => {
-                if attached.insert((attach.unit, attach.descendant)) { lineage.push(attach); }
-                None
-            }
-            CarrierBindingVerdict::Binding { decision, adopted_from } if adopted_from.is_some() =>
-                Some((verdict, *decision, *adopted_from)),
-            CarrierBindingVerdict::Binding { .. } => None,
-        }).collect();
-        self.effects.extend(lineage.into_iter().map(|attach| Effect::LineageAttach(attach.clone())));
-        if verdicts.is_empty() { return Ok(()); }
-        let carriers: BTreeSet<_> = verdicts.iter().map(|(verdict, _, _)| &verdict.carrier).collect();
+    fn collect_carrier_cells(&self, carriers: &BTreeSet<&rtdb_typed::submit::Key>) -> Result<BTreeMap<rtdb_typed::submit::Key, RowCell>> {
         let mut cells_by_key = BTreeMap::new();
         for effect in &self.effects {
             let Effect::Put { table, cells, .. } = effect else { continue; };
@@ -456,67 +480,136 @@ impl<'a> Candidate<'a> {
                 cells_by_key.insert(key, cell);
             }
         }
+        Ok(cells_by_key)
+    }
+
+    fn partition_binding_verdicts<'v>(
+        verdicts: &'v [rtdb_typed::erase::binding::CarrierBinding],
+    ) -> (Vec<&'v rtdb_typed::erase::binding::LineageAttach>, Vec<(&'v rtdb_typed::erase::binding::CarrierBinding, rtdb_value::coord::Cut, Option<rtdb_value::coord::DatabaseId>)>) {
+        use rtdb_typed::erase::binding::CarrierBindingVerdict;
+        let mut lineage = Vec::new();
+        let mut attached = BTreeSet::new();
+        let mut premises = Vec::new();
+        for verdict in verdicts {
+            match &verdict.verdict {
+                CarrierBindingVerdict::LineageAttach(attach) => {
+                    if attached.insert((attach.unit, attach.descendant)) { lineage.push(attach); }
+                }
+                CarrierBindingVerdict::Binding { decision, adopted_from } if adopted_from.is_some() =>
+                    premises.push((verdict, *decision, *adopted_from)),
+                CarrierBindingVerdict::Binding { .. } => {}
+            }
+        }
+        (lineage, premises)
+    }
+
+    pub(super) fn record_binding_premises(
+        &mut self, verdicts: &[rtdb_typed::erase::binding::CarrierBinding],
+    ) -> Result<()> {
+        let (lineage, verdicts) = Self::partition_binding_verdicts(verdicts);
+        self.effects.extend(lineage.into_iter().map(|attach| Effect::LineageAttach(attach.clone())));
+        if verdicts.is_empty() { return Ok(()); }
+        let carriers: BTreeSet<_> = verdicts.iter().map(|(verdict, _, _)| &verdict.carrier).collect();
+        let cells_by_key = self.collect_carrier_cells(&carriers)?;
         let mut recorded = BTreeSet::new();
         for (verdict, decision, adopted_from) in verdicts {
             let carrier = *cells_by_key.get(&verdict.carrier).ok_or_else(crate::errors::invalid_record)?;
-            let point = verdict.point;
-            if recorded.insert((carrier, point, adopted_from)) {
-                self.effects.push(Effect::BindingPremise { carrier, point, decision, adopted_from });
+            if recorded.insert((carrier, verdict.point, adopted_from)) {
+                self.effects.push(Effect::BindingPremise { carrier, point: verdict.point, decision, adopted_from });
             }
         }
         Ok(())
+    }
+
+    fn load_kept_definition(&self, table: &TableRef) -> Result<Option<(rtdb_typed::model::Defined, Vec<(String, rtdb_index::projection::Projection, bool, rtdb_index::section::SectionKey)>)>> {
+        use crate::typed::cells;
+        use rtdb_typed::{index_projection, model::TableName};
+        let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(None); };
+        let id = EntityId::Binary(cells::definition_id(&name));
+        let Some(stored) = self.row(&cells::definitions(), &id, self.cut.system_time)?.and_then(|row| row.cells) else { return Ok(None); };
+        let defined = cells::decode_definition(&stored)?;
+        let kept: Vec<_> = index_projection::maintained_keys(&defined, 0, self.cut.system_time.0)
+            .filter(|(_, projection, _, _)| index_projection::keeps_on_erase(projection))
+            .map(|(name, projection, added, section)| (name.to_owned(), projection, added, section))
+            .collect();
+        Ok((!kept.is_empty()).then_some((defined, kept)))
+    }
+
+    fn load_kept_visible_row(
+        &self, table: &TableRef, row_id: &EntityId, iid: rtdb_value::id::Iid, expires: bool,
+    ) -> Result<Option<(Version, Option<i64>)>> {
+        let unread = self.view.reads.aside(table, iid, self.cut.system_time)?;
+        if !unread.is_empty() {
+            tracing::error!(table = %table, %iid, columns = ?unread,
+                "An erase takes a row with a cell that no reader decodes. The totals that keep erased rows count one row too few");
+            return Ok(None);
+        }
+        let Some(visible) = self.row(table, row_id, self.cut.system_time)? else { return Ok(None); };
+        let Some(stored) = visible.cells.as_ref() else { return Ok(None); };
+        let deadline = if expires { crate::typed::cells::expiry(stored)? } else { None };
+        Ok(Some((visible, deadline)))
+    }
+
+    fn erased_source_version(
+        &self, table: &TableRef, iid: rtdb_value::id::Iid, visible: &Version, stored: &StructFields<Value>,
+    ) -> Result<rtdb_index::projection::VersionId> {
+        let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
+        let events = self.view.reads.believed(table, iid, self.cut.system_time)?;
+        let source = events.iter().find(|source| source.system_from == visible.system_from && source.valid_time == visible.valid
+            && super::db_writer::event_version(source) == visible.position
+            && matches!(&source.operation, rtdb_format::event::StoredOperation::Put(cells) if crate::record_effect::same_image(cells, stored))).ok_or_else(forged)?;
+        Ok(rtdb_fold_persisted::index::derive::version_of(source))
+    }
+
+    fn load_kept_target(
+        &self, table: &TableRef, row_id: &EntityId, iid: rtdb_value::id::Iid,
+    ) -> Result<Option<(rtdb_typed::model::Defined, Vec<(String, rtdb_index::projection::Projection, bool, rtdb_index::section::SectionKey)>, Version, Option<i64>)>> {
+        let Some((defined, kept)) = self.load_kept_definition(table)? else { return Ok(None); };
+        let Some((visible, deadline)) = self.load_kept_visible_row(table, row_id, iid, defined.def.expires)? else { return Ok(None); };
+        Ok(Some((defined, kept, visible, deadline)))
     }
 
     /// Derive the carry from the exact version the erase ends, using the table generation's committed coverage.
     fn kept_counts(
         &self, table: &TableRef, row_id: &EntityId, iid: rtdb_value::id::Iid, versions: &[rtdb_fold_core::erasure::EraseMark],
     ) -> Result<BTreeSet<KeptCount>> {
-        use crate::typed::cells;
-        use rtdb_typed::{index_projection, model::TableName};
-        use rtdb_index::{derive::ProjectableImage, kept_total::KeptEvent};
+        use rtdb_typed::index_projection;
 
-        let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(BTreeSet::new()); };
-        let id = EntityId::Binary(cells::definition_id(&name));
-        let Some(stored) = self.row(&cells::definitions(), &id, self.cut.system_time)?.and_then(|row| row.cells)
-            else { return Ok(BTreeSet::new()); };
-        let defined = cells::decode_definition(&stored)?;
-        let mut kept: Vec<_> = index_projection::maintained_keys(&defined, 0, self.cut.system_time.0)
-            .filter(|(_, projection, _, _)| index_projection::keeps_on_erase(projection)).collect();
-        if kept.is_empty() { return Ok(BTreeSet::new()); }
         // The group and the sums of a kept event come from the row. A row that lacks a cell carries none, and no group is guessed.
-        let unread = self.view.reads.aside(table, iid, self.cut.system_time)?;
-        if !unread.is_empty() {
-            tracing::error!(table = %table, %iid, columns = ?unread,
-                "An erase takes a row with a cell that no reader decodes. The totals that keep erased rows count one row too few");
-            return Ok(BTreeSet::new());
-        }
-        let Some(visible) = self.row(table, row_id, self.cut.system_time)? else { return Ok(BTreeSet::new()); };
-        let Some(stored) = visible.cells.as_ref() else { return Ok(BTreeSet::new()); };
-        let deadline = if defined.def.expires { cells::expiry(stored)? } else { None };
+        let Some((defined, mut kept, visible, deadline)) = self.load_kept_target(table, row_id, iid)? else { return Ok(BTreeSet::new()); };
         kept.retain(|(_, projection, _, _)| index_projection::counts_erased(projection, deadline, self.cut.system_time.0));
         if kept.is_empty() { return Ok(BTreeSet::new()); }
         let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
-        let EntityId::Binary(key) = row_id else { return Err(forged()); };
-        let (place, _) = rtdb_value::place::split_key(key).ok_or_else(forged)?;
-        let events = self.view.reads.believed(table, iid, self.cut.system_time)?;
-        let source = events.iter().find(|source| source.system_from == visible.system_from && source.valid_time == visible.valid
-            && super::db_writer::event_version(source) == visible.position
-            && matches!(&source.operation, rtdb_format::event::StoredOperation::Put(cells) if crate::record_effect::same_image(cells, stored))).ok_or_else(forged)?;
-        let version = rtdb_fold_persisted::index::derive::version_of(source);
+        let stored = visible.cells.as_ref().ok_or_else(forged)?;
+        let version = self.erased_source_version(table, iid, &visible, stored)?;
         if !versions.iter().any(|mark| mark.time == visible.system_from && mark.version == version.version && mark.ordinal == version.ordinal) {
             return Err(forged());
         }
-        let image = index_projection::Image { row: cells::row(&defined, key, visible.valid, stored)?, version };
+        self.build_kept_counts(table, &defined, row_id, &visible, version, deadline, kept)
+    }
+
+    fn build_kept_counts(
+        &self, table: &TableRef, defined: &rtdb_typed::model::Defined, row_id: &EntityId,
+        visible: &Version, version: rtdb_index::projection::VersionId, deadline: Option<i64>,
+        kept: Vec<(String, rtdb_index::projection::Projection, bool, rtdb_index::section::SectionKey)>,
+    ) -> Result<BTreeSet<KeptCount>> {
+        use crate::typed::cells;
+        use rtdb_typed::index_projection;
+        use rtdb_index::{derive::ProjectableImage, kept_total::KeptEvent};
+        let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
+        let EntityId::Binary(key) = row_id else { return Err(forged()); };
+        let (place, _) = rtdb_value::place::split_key(key).ok_or_else(forged)?;
+        let stored = visible.cells.as_ref().ok_or_else(forged)?;
+        let image = index_projection::Image { row: cells::row(defined, key, visible.valid, stored)?, version };
         let generation = self.meta.table(table).ok_or_else(forged)?.generation;
-        kept.into_iter().map(|(name, projection, added, section)| {
+        kept.into_iter().map(|(index, projection, added, section)| {
             let group = index_projection::kept_group(&defined, &projection, &image.project(added))?;
             let event = Some(KeptEvent {
                 database: self.cut.basis.database_id(), ended_at: self.cut.basis.position(),
-                owner: rtdb_value::coord::HOME_OWNER,
-                table: table.clone(), generation, projection: section.identity, place: place.to_vec(),
-                version, deadline,
+                owner: rtdb_value::coord::HOME_OWNER, table: table.clone(), generation,
+                projection: section.identity, place: place.to_vec(), version, deadline,
             });
-            Ok(KeptCount { index: name.to_owned(), projection: section.identity, event, group })
+            Ok(KeptCount { index, projection: section.identity, event, group })
         }).collect()
     }
 
@@ -562,23 +655,21 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn execute_row(&mut self, effect: &RowEffect, cut: Cut, visibility: &DecisionVisibility) -> Result<()> {
-        match effect {
-            RowEffect::Put { table, rows, if_absent } => {
-                let definition = self.write_definition(table)?;
-                for row in rows {
-                    let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
-                    self.key_placed(table, &row.id, Some(&cells))?;
-                    if *if_absent && self.present(table, &row.id, valid, visibility)? {
-                        return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The put overlaps an existing row"));
-                    }
-                    self.write(table, row.id.clone(), valid, Written::Put(cells, expires_at))?;
-                }
+    fn execute_put_rows(&mut self, table: &TableRef, rows: &[Row], if_absent: bool, visibility: &DecisionVisibility) -> Result<()> {
+        let definition = self.write_definition(table)?;
+        for row in rows {
+            let (valid, cells, expires_at) = self.put_cells(table, &definition, row)?;
+            self.key_placed(table, &row.id, Some(&cells))?;
+            if if_absent && self.present(table, &row.id, valid, visibility)? {
+                return Err(Anomaly::from_code(crate::errors::ALREADY_PRESENT, "The put overlaps an existing row"));
             }
-            RowEffect::Delete { table, ids, valid } =>
-                self.execute_delete(table, ids.iter().map(|id| (id, None)), *valid, cut, &BTreeSet::new())?,
-            RowEffect::DeletePlaced { table, rows, valid } =>
-                self.execute_delete(table, rows.iter().map(|row| (&row.id, Some(&row.locality))), *valid, cut, &BTreeSet::new())?,
+            self.write(table, row.id.clone(), valid, Written::Put(cells, expires_at))?;
+        }
+        Ok(())
+    }
+
+    fn execute_erase_effect(&mut self, effect: &RowEffect) -> Result<()> {
+        match effect {
             RowEffect::Erase { table, ids, .. } => {
                 let definition = self.erase_definition(table)?;
                 for id in ids {
@@ -593,8 +684,20 @@ impl<'a> Candidate<'a> {
                     self.erase_entity(table, &row.id, &definition)?;
                 }
             }
+            _ => {}
         }
         Ok(())
+    }
+
+    fn execute_row(&mut self, effect: &RowEffect, cut: Cut, visibility: &DecisionVisibility) -> Result<()> {
+        match effect {
+            RowEffect::Put { table, rows, if_absent } => self.execute_put_rows(table, rows, *if_absent, visibility),
+            RowEffect::Delete { table, ids, valid } =>
+                self.execute_delete(table, ids.iter().map(|id| (id, None)), *valid, cut, &BTreeSet::new()),
+            RowEffect::DeletePlaced { table, rows, valid } =>
+                self.execute_delete(table, rows.iter().map(|row| (&row.id, Some(&row.locality))), *valid, cut, &BTreeSet::new()),
+            RowEffect::Erase { .. } | RowEffect::ErasePlaced { .. } => self.execute_erase_effect(effect),
+        }
     }
 
     fn execute_catalog(&mut self, effect: &CatalogEffect, typed: bool) -> Result<()> {
@@ -613,21 +716,24 @@ impl<'a> Candidate<'a> {
         }
     }
 
+    fn check_put_row_visibility(&self, definition: &BranchTable, row: &Row) -> Result<()> {
+        let Some(visibility) = &definition.visibility else { return Ok(()); };
+        let has_label = matches!(row.cells.get(&visibility.column), Some(Cell::Value(_)));
+        let valid_literal = row.valid.is_some_and(ValidTime::is_literal);
+        let all_literal = row.cells.values().all(|cell| matches!(cell, Cell::Value(_)));
+        match candidate_step::labelled_put_valid(true, has_label, valid_literal, all_literal) {
+            LabelledPutGate::Admit => Ok(()),
+            LabelledPutGate::InvalidLabel => Err(invalid_label()),
+            LabelledPutGate::InvalidTimeOrCells => Err(labelled_time_error()),
+        }
+    }
+
     /// A put's valid interval, its stored cells (with `_id` and the written basis), and when the table's TTL expires it.
     fn put_cells(&mut self, table: &TableRef, definition: &BranchTable, row: &Row)
         -> Result<(Interval, StructFields<Value>, Option<Timestamp>)>
     {
         let cut = self.terms();
-        if let Some(visibility) = &definition.visibility
-            && !matches!(row.cells.get(&visibility.column), Some(Cell::Value(_)))
-        {
-            return Err(invalid_label());
-        }
-        if definition.visibility.is_some() && (!row.valid.is_some_and(ValidTime::is_literal)
-            || row.cells.values().any(|cell| !matches!(cell, Cell::Value(_))))
-        {
-            return Err(labelled_time_error());
-        }
+        self.check_put_row_visibility(definition, row)?;
         let valid = effective_valid(row.valid, cut.system_time)?;
         let resolve = |(name, value): (&String, &Cell)| (name.clone(), value.resolve(cut));
         let mut cells = if row.cells.keys().is_sorted() {
@@ -778,7 +884,7 @@ impl<'a> Candidate<'a> {
         let every = self.scope.is_none();
         let admits = |label: &[u8]| self.scope.is_some_and(|scope| scope.write.contains(label));
         let may_change = |label: &Option<Vec<u8>>| write_gate::may_change(write_gate::Written::Row(label.as_deref()), every, admits);
-        if !every && labels.is_empty() || !labels.iter().all(may_change) {
+        if !candidate_step::scoped_labels_admitted(every, labels.is_empty(), labels.iter().all(may_change)) {
             return Err(write_scope_error());
         }
         Ok(())
@@ -788,7 +894,7 @@ impl<'a> Candidate<'a> {
     fn affect_labels(&mut self, definition: &BranchTable, labels: BTreeSet<Option<Vec<u8>>>) -> Result<()> {
         self.affected_labels.extend(labels.into_iter().flatten());
         self.single_label |= definition.single_label_per_tx;
-        if self.single_label && self.affected_labels.len() > 1 {
+        if candidate_step::single_label_exceeded(self.single_label, self.affected_labels.len()) {
             return Err(Anomaly::from_code(crate::errors::MIXED_VISIBILITY_LABELS, "The transaction must use a single visibility label"));
         }
         Ok(())
@@ -821,7 +927,7 @@ impl<'a> Candidate<'a> {
     fn erase_definition(&self, table: &TableRef) -> Result<BranchTable> {
         validate_table(table)?;
         let definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
-        if self.scope.is_some() && definition.visibility.is_none() {
+        if !candidate_step::scoped_table_definition_admitted(self.scope.is_some(), definition.visibility.is_some()) {
             return Err(write_scope_error());
         }
         Ok(definition)
@@ -844,7 +950,8 @@ impl<'a> Candidate<'a> {
 
     fn write_definition(&self, table: &TableRef) -> Result<BranchTable> {
         let definition = self.definition(table);
-        if self.scope.is_some() && !definition.as_ref().is_ok_and(|def| def.visibility.is_some()) {
+        let has_vis = definition.as_ref().is_ok_and(|def| def.visibility.is_some());
+        if !candidate_step::scoped_table_definition_admitted(self.scope.is_some(), has_vis) {
             return Err(write_scope_error());
         }
         definition
@@ -880,198 +987,216 @@ impl<'a> Candidate<'a> {
         )
     }
 
+    fn declare_schema(&self, table: &TableRef, definition: &mut BranchTable, columns: &StructFields<LogicalType>) -> Result<()> {
+        for name in columns.keys().filter(|name| *name != "_id") { validate_column(name)?; }
+        let schema = definition.schema.declare(columns)?;
+        if let Some(visibility) = &definition.visibility { validate_label_column(&schema, visibility)?; }
+        if std::mem::take(&mut definition.dropped) {
+            // The dropped table's erasability and history access were its history's; the table declared anew declares its own.
+            definition.erasable = false;
+            definition.history = rtdb_fold_persisted::meta::HistoryAccess::Current;
+        } else if !definition.schema.is_declared() {
+            self.require_history_conforms(table, &BranchTable { schema: schema.clone(), ..definition.clone() })?;
+        }
+        definition.schema = schema;
+        Ok(())
+    }
+
+    fn index_name_conflicts_primary(&self, table: &TableRef, name: &str) -> bool {
+        self.meta.tables(self.cut.basis).any(|(other, def)| {
+            (other != table && def.indexes.contains_key(name))
+                || def.side_indexes.contains_key(name)
+                || def.staged_side_indexes.contains_key(name)
+        })
+    }
+
+    fn validate_existing_index_keys(&self, table: &TableRef, index: &IndexDefinition) -> Result<()> {
+        for (_, history) in self.entities(table)? {
+            for cells in history.iter().filter_map(|version| version.cells.as_ref()) {
+                if let Some(cell) = cells.get(&index.column) { validate_index_key(&index.column, cell)?; }
+            }
+        }
+        Ok(())
+    }
+
+    fn declare_index(&self, table: &TableRef, definition: &mut BranchTable, index: &IndexDefinition) -> Result<()> {
+        let columns = index.columns().collect::<BTreeSet<_>>();
+        if !candidate_step::index_columns_valid(index.name.is_empty(), columns.len(), index.additional_columns.len()) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "An index needs a name and distinct columns"));
+        }
+        for name in columns.into_iter().filter(|name| *name != "_id") { validate_column(name)?; }
+        if self.index_name_conflicts_primary(table, &index.name) {
+            return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already covers another table"));
+        }
+        if definition.indexes.get(&index.name).is_some_and(|old| old != index) {
+            return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different definition"));
+        }
+        if index.uses_byte_keys(&definition.schema) { self.validate_existing_index_keys(table, index)?; }
+        definition.indexes.insert(index.name.clone(), index.clone());
+        Ok(())
+    }
+
+    fn validate_side_index_shape(&self, table: &TableRef, side: &SideIndexDeclaration) -> Result<()> {
+        use rtdb_format::{spatial_index_spec::{SPATIAL_KIND, SpatialSpec}, vector_index_spec::{VECTOR_KIND, VectorSpec}};
+        rtdb_format::derived::IndexDeclaration::validate_name(&side.name)?;
+        let unique = side.columns.iter().collect::<BTreeSet<_>>().len();
+        if !candidate_step::side_index_columns_valid(side.columns.len(), unique) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "A side index requires 1 to 16 distinct stored columns"));
+        }
+        if side.kind == VECTOR_KIND { VectorSpec::validate_partition_columns(&side.partition_columns)?; }
+        else if side.kind == SPATIAL_KIND { SpatialSpec::validate_partition_columns(&side.partition_columns)?; }
+        for column in side.columns.iter().chain(&side.partition_columns) { validate_column(column)?; }
+        Ok(())
+    }
+
+    fn index_name_conflicts_side(&self, table: &TableRef, name: &str) -> bool {
+        self.meta.tables(self.cut.basis).any(|(other, def)| {
+            def.indexes.contains_key(name)
+                || (other != table && (def.side_indexes.contains_key(name) || def.staged_side_indexes.contains_key(name)))
+        })
+    }
+
+    fn declare_side_index(&self, table: &TableRef, definition: &mut BranchTable, side: &SideIndexDeclaration, cut: Cut) -> Result<bool> {
+        self.validate_side_index_shape(table, side)?;
+        if self.index_name_conflicts_side(table, &side.name) {
+            return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different definition"));
+        }
+        let next = rtdb_format::derived::IndexDeclaration {
+            table: table.clone(), name: side.name.clone(), kind: side.kind.clone(), columns: side.columns.clone(),
+            partition_columns: side.partition_columns.clone(), generation: cut.basis.position(), spec: side.spec.clone(),
+        };
+        let prior = definition.side_indexes.get(&side.name);
+        let held = definition.staged_side_indexes.get(&side.name).filter(|stage| stage.lease.valid_at(cut.system_time.0));
+        let action = candidate_step::side_index_action(
+            prior.is_some(), prior.is_some_and(|p| p.same_definition(&next)), side.prepare.is_some(),
+            side.prepare.as_ref().is_some_and(|l| l.valid_at(cut.system_time.0)),
+            rtdb_fold_persisted::index::sql::maintained_kind(&next.kind), held.is_some(),
+            held.zip(side.prepare.as_ref()).is_some_and(|(h, l)| h.lease.owner == l.owner),
+            held.is_some_and(|h| h.declaration.same_definition(&next)),
+        );
+        apply_side_index_action(definition, side, next, cut, action)
+    }
+
+    fn declare_ttl(definition: &mut BranchTable, ttl: Option<u64>, cut: Cut) -> Result<()> {
+        if !candidate_step::ttl_allowed(definition.visibility.is_some(), ttl.is_some()) { return Err(labelled_time_error()); }
+        if let Some(ttl) = ttl { expiry(cut.system_time, ttl)?; }
+        definition.ttl_micros = ttl;
+        Ok(())
+    }
+
+    fn declare_constraint(table: &TableRef, definition: &mut BranchTable, name: &str, range: Option<&CountRange>) -> Result<()> {
+        if name.is_empty() { return Err(Anomaly::from_code(crate::errors::INVALID_CONSTRAINT, "A constraint needs a name")); }
+        if let Some(range) = range {
+            if !candidate_step::range_constraint_target_valid(&range.table == table, definition.indexes.contains_key(&range.index)) {
+                return Err(Anomaly::from_code(crate::errors::INVALID_CONSTRAINT, "Declare the constraint's range index on the same table"));
+            }
+            if definition.grouped_constraints.contains_key(name) {
+                return Err(Anomaly::from_code(crate::errors::CONSTRAINT_EXISTS, "The name belongs to a grouped constraint"));
+            }
+            definition.constraints.insert(name.to_owned(), range.clone());
+        } else {
+            definition.constraints.remove(name);
+            definition.grouped_constraints.remove(name);
+        }
+        Ok(())
+    }
+
+    fn declare_grouped_constraint(definition: &mut BranchTable, name: &str, rule: &GroupedCount) -> Result<()> {
+        if !candidate_step::grouped_constraint_valid(name.is_empty(), rule.prefix_bytes == Some(0)) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_CONSTRAINT, "A grouped constraint needs a name and a positive prefix width"));
+        }
+        validate_column(&rule.column)?;
+        for column in rule.equals.keys() { validate_column(column)?; }
+        if definition.constraints.contains_key(name) {
+            return Err(Anomaly::from_code(crate::errors::CONSTRAINT_EXISTS, "The name belongs to a range constraint"));
+        }
+        definition.grouped_constraints.insert(name.to_owned(), rule.clone());
+        Ok(())
+    }
+
+    fn table_holds_live_rows(&self, table: &TableRef) -> Result<bool> {
+        Ok(self.entities(table)?.iter().any(|(_, history)| history.iter().any(|version| version.cells.is_some())))
+    }
+
+    fn declare_visibility(&self, table: &TableRef, definition: &mut BranchTable, visibility: &Visibility) -> Result<bool> {
+        if let Some(builtin) = Visibility::builtin(table) {
+            if builtin == visibility { return Ok(true); }
+            return Err(Anomaly::from_code(crate::errors::VISIBILITY_DECLARATION, "The kernel table keeps its visibility column"));
+        }
+        validate_label_column(&definition.schema, visibility)?;
+        let same = definition.visibility.as_ref() == Some(visibility);
+        let needs_row_check = candidate_step::visibility_declare_action(definition.ttl_micros.is_some(), same, definition.visibility.is_some(), false)
+            == VisibilityDeclareAction::Admit;
+        let holds_rows = needs_row_check && self.table_holds_live_rows(table)?;
+        match candidate_step::visibility_declare_action(definition.ttl_micros.is_some(), same, definition.visibility.is_some(), holds_rows) {
+            VisibilityDeclareAction::RefuseTtlConflict => Err(labelled_time_error()),
+            VisibilityDeclareAction::NoOp => Ok(false),
+            VisibilityDeclareAction::RefuseImmutableOrNonEmpty => Err(Anomaly::from_code(
+                crate::errors::VISIBILITY_DECLARATION, "Declare a stable visibility column before writing the table",
+            )),
+            VisibilityDeclareAction::Admit => { definition.visibility = Some(visibility.clone()); Ok(false) }
+        }
+    }
+
+    fn declare_drop_index(definition: &mut BranchTable, name: &str) -> Result<()> {
+        if definition.constraints.values().any(|range| range.index == name) {
+            return Err(Anomaly::from_code(crate::errors::INDEX_IN_USE, "A constraint of the table ranges over the index"));
+        }
+        if !candidate_step::drop_index_removed(
+            definition.indexes.remove(name).is_some(),
+            definition.side_indexes.remove(name).is_some(),
+            definition.staged_side_indexes.remove(name).is_some(),
+        ) {
+            return Err(Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "The table has no index of that name"));
+        }
+        Ok(())
+    }
+
+    fn declare_single_label(&mut self, definition: &mut BranchTable) -> Result<()> {
+        match candidate_step::single_label_action(definition.visibility.is_some(), self.affected_labels.len()) {
+            SingleLabelAction::RefuseNoVisibility => Err(Anomaly::from_code(crate::errors::VISIBILITY_COLUMN_REQUIRED, "The table requires a visibility column")),
+            SingleLabelAction::RefuseMixedLabels => Err(Anomaly::from_code(crate::errors::MIXED_VISIBILITY_LABELS, "The transaction must use a single visibility label")),
+            SingleLabelAction::Admit => {
+                definition.single_label_per_tx = true;
+                self.single_label = true;
+                Ok(())
+            }
+        }
+    }
+
+    fn apply_policy_declaration(&mut self, table: &TableRef, definition: &mut BranchTable, change: &Declaration, cut: Cut) -> Result<bool> {
+        match change {
+            Declaration::Drop => { *definition = dropped_storage(std::mem::take(definition), cut.basis.position()); Ok(false) }
+            Declaration::Visibility(visibility) => self.declare_visibility(table, definition, visibility),
+            Declaration::Erasable => { definition.erasable = true; Ok(false) }
+            Declaration::History(access) => { definition.history = *access; Ok(false) }
+            Declaration::DropIndex(name) => Self::declare_drop_index(definition, name).map(|()| false),
+            Declaration::SingleLabelPerTx => self.declare_single_label(definition).map(|()| false),
+            _ => Err(Anomaly::from_code(crate::errors::PLACEMENT_DECLARATION, "A placement is fixed apart from the table's definition")),
+        }
+    }
+
+    fn apply_declaration(&mut self, table: &TableRef, definition: &mut BranchTable, change: &Declaration, cut: Cut) -> Result<bool> {
+        match change {
+            Declaration::Schema(columns) => self.declare_schema(table, definition, columns).map(|()| false),
+            Declaration::Index(index) => self.declare_index(table, definition, index).map(|()| false),
+            Declaration::SideIndex(side) => self.declare_side_index(table, definition, side, cut),
+            Declaration::Ttl(ttl) => Self::declare_ttl(definition, *ttl, cut).map(|()| false),
+            Declaration::Constraint { name, range } => Self::declare_constraint(table, definition, name, range.as_ref()).map(|()| false),
+            Declaration::GroupedConstraint { name, rule } => Self::declare_grouped_constraint(definition, name, rule).map(|()| false),
+            other => self.apply_policy_declaration(table, definition, other, cut),
+        }
+    }
+
     fn declare(&mut self, table: &TableRef, change: &Declaration) -> Result<()> {
         validate_table(table)?;
         let cut = self.terms();
         let previous = self.meta.table(table).cloned();
         let mut definition = self.meta.definition(table, self.cut.basis).cloned().unwrap_or_default();
-        if definition.dropped && !matches!(change, Declaration::Schema(_)) {
+        if !candidate_step::dropped_redeclare_allowed(definition.dropped, matches!(change, Declaration::Schema(_))) {
             return Err(Anomaly::from_code(crate::errors::UNKNOWN_TABLE, "Redeclaring a dropped table requires its schema").with_table(table));
         }
-        match change {
-            Declaration::Schema(columns) => {
-                for name in columns.keys().filter(|name| *name != "_id") {
-                    validate_column(name)?;
-                }
-                let schema = definition.schema.declare(columns)?;
-                if let Some(visibility) = &definition.visibility {
-                    validate_label_column(&schema, visibility)?;
-                }
-                if std::mem::take(&mut definition.dropped) {
-                    // The dropped table's erasability and history access were its history's; the table declared anew declares its own.
-                    definition.erasable = false;
-                    definition.history = rtdb_fold_persisted::meta::HistoryAccess::Current;
-                } else if !definition.schema.is_declared() {
-                    self.require_history_conforms(table, &BranchTable { schema: schema.clone(), ..definition.clone() })?;
-                }
-                definition.schema = schema;
-            }
-            Declaration::Index(index) => {
-                if index.name.is_empty() {
-                    return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "An index needs a name"));
-                }
-                let columns = index.columns().collect::<BTreeSet<_>>();
-                if columns.len() != 1 + index.additional_columns.len() {
-                    return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "Index columns must be distinct"));
-                }
-                for name in columns.into_iter().filter(|name| *name != "_id") {
-                    validate_column(name)?;
-                }
-                if self.meta.tables(self.cut.basis).any(|(other, definition)| {
-                    (other != table && definition.indexes.contains_key(&index.name))
-                        || definition.side_indexes.contains_key(&index.name)
-                        || definition.staged_side_indexes.contains_key(&index.name)
-                }) {
-                    return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already covers another table"));
-                }
-                if definition.indexes.get(&index.name).is_some_and(|old| old != index) {
-                    return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different definition"));
-                }
-                if index.uses_byte_keys(&definition.schema) {
-                    for (_, history) in self.entities(table)? {
-                        for cells in history.iter().filter_map(|version| version.cells.as_ref()) {
-                            if let Some(cell) = cells.get(&index.column) {
-                                validate_index_key(&index.column, cell)?;
-                            }
-                        }
-                    }
-                }
-                definition.indexes.insert(index.name.clone(), index.clone());
-            }
-            Declaration::SideIndex(side) => {
-                rtdb_format::derived::IndexDeclaration::validate_name(&side.name)?;
-                if !(1..=16).contains(&side.columns.len())
-                    || side.columns.iter().collect::<BTreeSet<_>>().len() != side.columns.len()
-                {
-                    return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "A side index requires 1 to 16 distinct stored columns"));
-                }
-                use rtdb_format::{spatial_index_spec::{SPATIAL_KIND, SpatialSpec}, vector_index_spec::{VECTOR_KIND, VectorSpec}};
-                if side.kind == VECTOR_KIND {
-                    VectorSpec::validate_partition_columns(&side.partition_columns)?;
-                } else if side.kind == SPATIAL_KIND {
-                    SpatialSpec::validate_partition_columns(&side.partition_columns)?;
-                }
-                for column in side.columns.iter().chain(&side.partition_columns) {
-                    validate_column(column)?;
-                }
-                if self.meta.tables(self.cut.basis).any(|(other, definition)| {
-                    definition.indexes.contains_key(&side.name)
-                        || (other != table && (definition.side_indexes.contains_key(&side.name)
-                            || definition.staged_side_indexes.contains_key(&side.name)))
-                }) {
-                    return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different definition"));
-                }
-                let next = rtdb_format::derived::IndexDeclaration {
-                    table: table.clone(),
-                    name: side.name.clone(),
-                    kind: side.kind.clone(),
-                    columns: side.columns.clone(),
-                    partition_columns: side.partition_columns.clone(),
-                    generation: cut.basis.position(),
-                    spec: side.spec.clone(),
-                };
-                if let Some(prior) = definition.side_indexes.get(&side.name) {
-                    if side.prepare.is_some() || !prior.same_definition(&next) {
-                        return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An active index already uses this name"));
-                    }
-                    return Ok(());
-                }
-                let held = definition.staged_side_indexes.get(&side.name)
-                    .filter(|stage| stage.lease.valid_at(cut.system_time.0));
-                if let Some(lease) = &side.prepare {
-                    if !lease.valid_at(cut.system_time.0) || !rtdb_fold_persisted::index::sql::maintained_kind(&next.kind) {
-                        return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "Index preparation requires a maintained projection and a live lease"));
-                    }
-                    if held.is_some_and(|prior| prior.lease.owner != lease.owner) {
-                        return Err(Anomaly::from_code(crate::errors::SQL_INDEX_BUILDING, "Another owner holds this index stage"));
-                    }
-                    rtdb_fold_persisted::index::sql::targets(&next, definition.generation)?;
-                    definition.staged_side_indexes.insert(side.name.clone(), rtdb_fold_persisted::side_index_stage::SideIndexStage {
-                        declaration: next, lease: lease.clone(),
-                    });
-                } else {
-                    if held.is_some_and(|prior| !prior.declaration.same_definition(&next)) {
-                        return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different staged definition"));
-                    }
-                    definition.staged_side_indexes.remove(&side.name);
-                    definition.side_indexes.insert(side.name.clone(), next);
-                }
-            }
-            Declaration::Ttl(ttl) => {
-                if definition.visibility.is_some() && ttl.is_some() { return Err(labelled_time_error()); }
-                if let Some(ttl) = ttl { expiry(cut.system_time, *ttl)?; }
-                definition.ttl_micros = *ttl;
-            }
-            Declaration::Constraint { name, range } => {
-                if name.is_empty() {
-                    return Err(Anomaly::from_code(crate::errors::INVALID_CONSTRAINT, "A constraint needs a name"));
-                }
-                if let Some(range) = range {
-                    if &range.table != table || !definition.indexes.contains_key(&range.index) {
-                        return Err(Anomaly::from_code(crate::errors::INVALID_CONSTRAINT, "Declare the constraint's range index on the same table"));
-                    }
-                    if definition.grouped_constraints.contains_key(name) {
-                        return Err(Anomaly::from_code(crate::errors::CONSTRAINT_EXISTS, "The name belongs to a grouped constraint"));
-                    }
-                    definition.constraints.insert(name.clone(), range.clone());
-                } else {
-                    definition.constraints.remove(name);
-                    definition.grouped_constraints.remove(name);
-                }
-            }
-            Declaration::GroupedConstraint { name, rule } => {
-                if name.is_empty() || rule.prefix_bytes == Some(0) {
-                    return Err(Anomaly::from_code(crate::errors::INVALID_CONSTRAINT, "A grouped constraint needs a name and a positive prefix width"));
-                }
-                validate_column(&rule.column)?;
-                for column in rule.equals.keys() { validate_column(column)?; }
-                if definition.constraints.contains_key(name) {
-                    return Err(Anomaly::from_code(crate::errors::CONSTRAINT_EXISTS, "The name belongs to a range constraint"));
-                }
-                definition.grouped_constraints.insert(name.clone(), rule.clone());
-            }
-            Declaration::Drop => definition = dropped_storage(definition, cut.basis.position()),
-            Declaration::Visibility(visibility) => {
-                if let Some(builtin) = Visibility::builtin(table) {
-                    if builtin == visibility { return Ok(()); }
-                    return Err(Anomaly::from_code(crate::errors::VISIBILITY_DECLARATION, "The kernel table keeps its visibility column"));
-                }
-                validate_label_column(&definition.schema, visibility)?;
-                if definition.ttl_micros.is_some() { return Err(labelled_time_error()); }
-                if definition.visibility.as_ref() != Some(visibility) {
-                    // A deletion holds no label, and it stays in the history when a drop ends the table that held the row.
-                    let holds_rows = self.entities(table)?.iter()
-                        .any(|(_, history)| history.iter().any(|version| version.cells.is_some()));
-                    if definition.visibility.is_some() || holds_rows {
-                        return Err(Anomaly::from_code(crate::errors::VISIBILITY_DECLARATION, "Declare a stable visibility column before writing the table"));
-                    }
-                    definition.visibility = Some(visibility.clone());
-                }
-            }
-            Declaration::Erasable => definition.erasable = true,
-            Declaration::History(access) => definition.history = *access,
-            Declaration::DropIndex(name) => {
-                if definition.constraints.values().any(|range| range.index == *name) {
-                    return Err(Anomaly::from_code(crate::errors::INDEX_IN_USE, "A constraint of the table ranges over the index"));
-                }
-                if definition.indexes.remove(name).is_none() && definition.side_indexes.remove(name).is_none()
-                    && definition.staged_side_indexes.remove(name).is_none()
-                {
-                    return Err(Anomaly::from_code(crate::errors::UNKNOWN_INDEX, "The table has no index of that name"));
-                }
-            }
-            Declaration::Place(_) => return Err(Anomaly::from_code(crate::errors::PLACEMENT_DECLARATION, "A placement is fixed apart from the table's definition")),
-            Declaration::SingleLabelPerTx => {
-                if definition.visibility.is_none() {
-                    return Err(Anomaly::from_code(crate::errors::VISIBILITY_COLUMN_REQUIRED, "The table requires a visibility column"));
-                }
-                definition.single_label_per_tx = true;
-                if self.affected_labels.len() > 1 {
-                    return Err(Anomaly::from_code(crate::errors::MIXED_VISIBILITY_LABELS, "The transaction must use a single visibility label"));
-                }
-                self.single_label = true;
-            }
-        }
+        if self.apply_declaration(table, &mut definition, change, cut)? { return Ok(()); }
         self.define(table, &definition)?;
         self.count_declared_groups(table, previous.as_ref(), &definition)?;
         self.recount_declared_indexes(table, &definition)?;
@@ -1101,6 +1226,53 @@ impl<'a> Candidate<'a> {
     }
 }
 
+fn check_staged_side_definition(
+    held: Option<&rtdb_fold_persisted::side_index_stage::SideIndexStage>,
+    next: &rtdb_format::derived::IndexDeclaration,
+) -> Result<()> {
+    if held.is_some_and(|prior| !prior.declaration.same_definition(next)) {
+        return Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different staged definition"));
+    }
+    Ok(())
+}
+
+fn stage_side_index(
+    definition: &mut BranchTable, side: &SideIndexDeclaration, next: rtdb_format::derived::IndexDeclaration, cut: Cut,
+) -> Result<bool> {
+    let held = definition.staged_side_indexes.get(&side.name).filter(|stage| stage.lease.valid_at(cut.system_time.0));
+    if let Some(lease) = &side.prepare {
+        if !lease.valid_at(cut.system_time.0) || !rtdb_fold_persisted::index::sql::maintained_kind(&next.kind) {
+            return Err(Anomaly::from_code(crate::errors::INVALID_INDEX, "Index preparation requires a maintained projection and a live lease"));
+        }
+        if held.is_some_and(|prior| prior.lease.owner != lease.owner) {
+            return Err(Anomaly::from_code(crate::errors::SQL_INDEX_BUILDING, "Another owner holds this index stage"));
+        }
+        check_staged_side_definition(held, &next)?;
+        rtdb_fold_persisted::index::sql::targets(&next, definition.generation)?;
+        definition.staged_side_indexes.insert(side.name.clone(), rtdb_fold_persisted::side_index_stage::SideIndexStage { declaration: next, lease: lease.clone() });
+        return Ok(false);
+    }
+    Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An index with that name already has a different staged definition"))
+}
+
+fn apply_side_index_action(
+    definition: &mut BranchTable, side: &SideIndexDeclaration, next: rtdb_format::derived::IndexDeclaration, cut: Cut, action: SideIndexAction,
+) -> Result<bool> {
+    match action {
+        SideIndexAction::IdempotentNoOp => Ok(true),
+        SideIndexAction::RefuseActiveConflict => Err(Anomaly::from_code(crate::errors::INDEX_EXISTS, "An active index already uses this name")),
+        SideIndexAction::RefuseInvalidPrepare
+        | SideIndexAction::RefuseOtherOwnerStage
+        | SideIndexAction::RefuseStagedMismatch
+        | SideIndexAction::Stage => stage_side_index(definition, side, next, cut),
+        SideIndexAction::Activate => {
+            definition.staged_side_indexes.remove(&side.name);
+            definition.side_indexes.insert(side.name.clone(), next);
+            Ok(false)
+        }
+    }
+}
+
 fn require_constraint_clearance(visibility: &DecisionVisibility, governed: bool, fixed_label: Option<&[u8]>) -> Result<()> {
     visibility.require(governed, fixed_label).map_err(|_| constraint_above_writer())
 }
@@ -1112,9 +1284,7 @@ fn constraint_above_writer() -> Anomaly {
     Anomaly::from_code(Kind::Forbidden(ForbiddenKind::ConstraintAboveWriter).code(), "The constraint is above the writer")
 }
 
-/// Sweep half-open intervals in time order. The smallest active ordinal is the newest
-/// version, including a delete. Keep every boundary even if the winning version stays put.
-fn visible_segments(history: &[Version], within: Interval) -> impl Iterator<Item = (Timestamp, Timestamp, &Version)> {
+fn collect_segment_edges(history: &[Version], within: Interval) -> Vec<(Timestamp, bool, usize)> {
     let mut edges = Vec::with_capacity(history.len() * 2);
     for (index, version) in history.iter().enumerate() {
         if let Some(valid) = version.valid.intersection(within) {
@@ -1123,7 +1293,13 @@ fn visible_segments(history: &[Version], within: Interval) -> impl Iterator<Item
         }
     }
     edges.sort_unstable();
-    let mut edges = edges.into_iter().peekable();
+    edges
+}
+
+/// Sweep half-open intervals in time order. The smallest active ordinal is the newest
+/// version, including a delete. Keep every boundary even if the winning version stays put.
+fn visible_segments(history: &[Version], within: Interval) -> impl Iterator<Item = (Timestamp, Timestamp, &Version)> {
+    let mut edges = collect_segment_edges(history, within).into_iter().peekable();
     let mut active = BTreeSet::new();
     std::iter::from_fn(move || {
         while let Some((from, starts, index)) = edges.next() {
@@ -1158,84 +1334,90 @@ pub(super) fn effective_valid(valid: Option<ValidTime>, time: Timestamp) -> Resu
 /// `Declaration::Visibility` / `Schema` / `Index` / `Place`, or typed adapter submissions). When every guard, write
 /// and constraint explicitly stays at or above a tighter bound, the run selector may soundly skip dated historical
 /// runs whose recency does not pass `min(floor, cut.system_time)`.
-pub(super) fn read_valid_from(meta: &DbHead, request: &GuardedWrite, cut: Cut) -> Timestamp {
-    if request.adapter.is_some() {
-        return Timestamp::MIN;
+fn tighten_floor(floor: &mut Timestamp, candidate: Timestamp) {
+    *floor = Timestamp(candidate_step::tighten_valid_floor(floor.0, candidate.0));
+}
+
+fn fold_table_constraint_floor(meta: &DbHead, table: &TableRef, floor: &mut Timestamp) {
+    let Some(definition) = meta.table(table) else { return; };
+    for range in definition.constraints.values() {
+        if let Some(at) = range.valid_at { tighten_floor(floor, at); }
     }
-    let mut floor = cut.system_time;
+    for rule in definition.grouped_constraints.values() {
+        if let Some(at) = rule.valid_at { tighten_floor(floor, at); }
+    }
+}
+
+fn read_valid_from_guards(request: &GuardedWrite, floor: &mut Timestamp) -> bool {
     for guard in request.requires.iter().chain(&request.guards) {
         match guard {
-            Guard::Unchanged(_) => return Timestamp::MIN,
-            Guard::Version { valid_at, .. } => {
-                if let Some(at) = *valid_at { floor = floor.min(at); }
-            }
-            Guard::CountAtMost { range, .. } => {
-                if let Some(at) = range.valid_at { floor = floor.min(at); }
-            }
+            Guard::Unchanged(_) => return false,
+            Guard::Version { valid_at, .. } => if let Some(at) = *valid_at { tighten_floor(floor, at); },
+            Guard::CountAtMost { range, .. } => if let Some(at) = range.valid_at { tighten_floor(floor, at); },
         }
     }
-    let fold_table_constraints = |table: &TableRef, floor: &mut Timestamp| {
-        if let Some(definition) = meta.table(table) {
-            for range in definition.constraints.values() {
-                if let Some(at) = range.valid_at { *floor = (*floor).min(at); }
+    true
+}
+
+fn read_valid_from_catalog(meta: &DbHead, catalog: &[CatalogEffect], floor: &mut Timestamp) -> bool {
+    for effect in catalog {
+        let CatalogEffect::Declare { table, change } = effect;
+        match change {
+            Declaration::Schema(_) | Declaration::Index(_) | Declaration::Visibility(_) | Declaration::Place(_) => return false,
+            Declaration::Constraint { range: Some(range), .. } => {
+                fold_table_constraint_floor(meta, table, floor);
+                if let Some(at) = range.valid_at { tighten_floor(floor, at); }
             }
-            for rule in definition.grouped_constraints.values() {
-                if let Some(at) = rule.valid_at { *floor = (*floor).min(at); }
+            Declaration::GroupedConstraint { rule, .. } => {
+                fold_table_constraint_floor(meta, table, floor);
+                if let Some(at) = rule.valid_at { tighten_floor(floor, at); }
             }
+            _ => fold_table_constraint_floor(meta, table, floor),
         }
-    };
+    }
+    true
+}
+
+fn read_valid_from_rows(meta: &DbHead, rows: &[RowEffect], cut: Cut, floor: &mut Timestamp) -> bool {
+    for effect in rows {
+        match effect {
+            RowEffect::Put { table, rows, .. } => {
+                fold_table_constraint_floor(meta, table, floor);
+                for row in rows { tighten_floor(floor, crate::valid_time::least_start(row.valid, cut.system_time)); }
+            }
+            RowEffect::Delete { table, valid, .. } | RowEffect::DeletePlaced { table, valid, .. } => {
+                fold_table_constraint_floor(meta, table, floor);
+                tighten_floor(floor, crate::valid_time::least_start(*valid, cut.system_time));
+            }
+            RowEffect::Erase { .. } | RowEffect::ErasePlaced { .. } => return false,
+        }
+    }
+    true
+}
+
+pub(super) fn read_valid_from(meta: &DbHead, request: &GuardedWrite, cut: Cut) -> Timestamp {
+    if request.adapter.is_some() { return Timestamp::MIN; }
+    let mut floor = cut.system_time;
+    if !read_valid_from_guards(request, &mut floor) { return Timestamp::MIN; }
     for branch in [&request.then, &request.otherwise] {
-        for effect in &branch.catalog {
-            match effect {
-                CatalogEffect::Declare {
-                    change: Declaration::Schema(_)
-                        | Declaration::Index(_)
-                        | Declaration::Visibility(_)
-                        | Declaration::Place(_),
-                    ..
-                } => return Timestamp::MIN,
-                CatalogEffect::Declare { table, change } => {
-                    fold_table_constraints(table, &mut floor);
-                    match change {
-                        Declaration::Constraint { range: Some(range), .. } => {
-                            if let Some(at) = range.valid_at { floor = floor.min(at); }
-                        }
-                        Declaration::GroupedConstraint { rule, .. } => {
-                            if let Some(at) = rule.valid_at { floor = floor.min(at); }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
-        for effect in &branch.rows {
-            match effect {
-                RowEffect::Put { table, rows, .. } => {
-                    fold_table_constraints(table, &mut floor);
-                    for row in rows {
-                        floor = floor.min(crate::valid_time::least_start(row.valid, cut.system_time));
-                    }
-                }
-                RowEffect::Delete { table, valid, .. } | RowEffect::DeletePlaced { table, valid, .. } => {
-                    fold_table_constraints(table, &mut floor);
-                    floor = floor.min(crate::valid_time::least_start(*valid, cut.system_time));
-                }
-                RowEffect::Erase { .. } | RowEffect::ErasePlaced { .. } => return Timestamp::MIN,
-            }
+        if !read_valid_from_catalog(meta, &branch.catalog, &mut floor)
+            || !read_valid_from_rows(meta, &branch.rows, cut, &mut floor)
+        {
+            return Timestamp::MIN;
         }
     }
     floor
 }
 
 fn validate_table(table: &TableRef) -> Result<()> {
-    if table.schema.is_empty() || table.table.is_empty() {
+    if !candidate_step::table_name_parts_valid(table.schema.is_empty(), table.table.is_empty()) {
         return Err(Anomaly::from_code(crate::errors::INVALID_TABLE, "A table needs a schema and name"));
     }
     Ok(())
 }
 
 fn validate_column(name: &str) -> Result<()> {
-    if name.is_empty() || SystemColumn::is_reserved_name(name) {
+    if !candidate_step::column_name_valid(name.is_empty(), SystemColumn::is_reserved_name(name)) {
         return Err(Anomaly::from_code(rtdb_fold_persisted::errors::RESERVED_FIELD, format!("Invalid document column {name}")));
     }
     Ok(())
@@ -1245,12 +1427,12 @@ fn validate_label_column(schema: &rtdb_fold_persisted::history::TableSchema, vis
     use rtdb_value::logical::ScalarType;
 
     validate_column(&visibility.column)?;
-    let columns = schema.columns();
-    match columns.get(&visibility.column) {
-        Some(LogicalType::Scalar(ScalarType::Binary | ScalarType::FixedSizeBinary(_))) => Ok(()),
-        None if !schema.is_declared() => Ok(()),
-        _ => Err(invalid_label()),
+    let column = schema.columns().get(&visibility.column);
+    let is_binary = matches!(column, Some(LogicalType::Scalar(ScalarType::Binary | ScalarType::FixedSizeBinary(_))));
+    if !candidate_step::label_column_type_valid(column.is_some(), is_binary, schema.is_declared()) {
+        return Err(invalid_label());
     }
+    Ok(())
 }
 
 fn validate_cells(definition: &BranchTable, cells: &StructFields<Value>) -> Result<()> {
@@ -1278,7 +1460,7 @@ fn a_put_refuses_a_lifetime_no_read_can_judge() {
 }
 
 fn validate_index_key(name: &str, cell: &Value) -> Result<()> {
-    if !matches!(cell, Value::Null | Value::Undefined) && db_writer::index_key(cell).is_none() {
+    if !candidate_step::index_key_value_valid(matches!(cell, Value::Null | Value::Undefined), db_writer::index_key(cell).is_some()) {
         return Err(Anomaly::from_code(crate::errors::INDEX_KEY, format!("Index column {name} requires a binary or text value")));
     }
     Ok(())

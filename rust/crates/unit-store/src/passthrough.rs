@@ -10,9 +10,11 @@ use uuid::Uuid;
 use rtdb_blob::{error::Error, key::ObjectKey, error::Result};
 use rtdb_value::error::{Anomaly, Code};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record_frame;
 use record_frame::Unread;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod root_name;
 use root_name::RootName;
 

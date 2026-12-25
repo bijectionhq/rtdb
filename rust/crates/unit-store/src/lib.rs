@@ -20,9 +20,12 @@ mod unit_store_step;
 
 pub mod allocation;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod digest_step;
 pub mod artefact_io;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod copy_trust;
 pub mod layout;
 pub mod memory;

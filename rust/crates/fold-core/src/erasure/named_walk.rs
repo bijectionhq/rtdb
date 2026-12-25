@@ -8,11 +8,11 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_value::{id::Iid, keyed::Ascending, timestamp::Timestamp};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use rtdb_value::{byte_order_keys::{byte_order, two_byte_strings}, keyed::{Ordered, Shown, between}};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use std::cmp::Ordering;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 use super::mark_step::EraseMark;
@@ -20,7 +20,7 @@ use super::mark_step::EraseMark;
 /// A named version: its row and its place.
 pub(super) type NamedKey = (Iid, EraseMark);
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// The first place comes before the second: by time, then by version, then by ordinal.
@@ -74,7 +74,7 @@ pub(super) open spec fn tells_of(list: Seq<(EraseMark, u64)>, place: EraseMark, 
 
 /// The first named version of `iid` beyond `after` that passes the test, with the version of the erase that named it. `None` only
 /// where no named version of the row beyond `after` passes.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|place: EraseMark, admitted: u64| #[trigger] call_requires(test, (place, admitted)),
     ensures match out {
         Some((place, admitted)) => {
@@ -100,7 +100,7 @@ pub(super) fn first_named<M: Ascending<NamedKey, (Timestamp, u64)>, T: Fn(EraseM
             if let Some(erase) = versions.get(&(iid, least)) {
                 let admitted = erase.1;
                 if test(least, admitted) {
-                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                    #[cfg(verus_keep_ghost)]
                     proof! { assert forall|other: EraseMark| !#[trigger] precedes(other, least) by {} }
                     return Some((least, admitted));
                 }
@@ -109,14 +109,14 @@ pub(super) fn first_named<M: Ascending<NamedKey, (Timestamp, u64)>, T: Fn(EraseM
         }
     };
     let last = EraseMark { time: Timestamp(i64::MAX), version: u64::MAX, ordinal: u64::MAX };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     let test_g: Ghost<T> = verus_exec_expr! { Ghost(test) };
     let passes = {
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(said => ensures call_ensures(test_g@, (key.1, erase.1), said)))]
+        #[cfg_attr(verus_keep_ghost, verus_spec(said => ensures call_ensures(test_g@, (key.1, erase.1), said)))]
         |key: &NamedKey, erase: &(Timestamp, u64)| -> bool { test(key.1, erase.1) }
     };
     let found = versions.first_where(Some(&(iid, from)), Some(&(iid, last)), passes);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|other: EraseMark| #![trigger versions.held((iid, other))]
             versions.held((iid, other)) is Some && beyond(after, other)
@@ -136,7 +136,7 @@ pub(super) fn first_named<M: Ascending<NamedKey, (Timestamp, u64)>, T: Fn(EraseM
     }
     match found {
         Some((key, erase)) => {
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+            #[cfg(verus_keep_ghost)]
             proof! {
                 the_bounds_hold_one_row(iid, from, *key);
                 assert(*key == (iid, key.1));
@@ -147,11 +147,11 @@ pub(super) fn first_named<M: Ascending<NamedKey, (Timestamp, u64)>, T: Fn(EraseM
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out))]
 pub(super) fn any(_place: EraseMark, _admitted: u64) -> bool { true }
 
 /// The named versions of `iid`, ascending, each with the version of the erase that named it. Every one is listed, and each once.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     forall|place: EraseMark| #![trigger versions.held((iid, place))] versions.held((iid, place)) matches Some(erase)
         ==> tells_of(out@, place, erase.1),
     forall|i: int| 0 <= i < out@.len() ==> (versions.held((iid, (#[trigger] out@[i]).0)) matches Some(erase) && erase.1 == out@[i].1),
@@ -160,7 +160,7 @@ pub(super) fn any(_place: EraseMark, _admitted: u64) -> bool { true }
 pub(super) fn all_named<M: Ascending<NamedKey, (Timestamp, u64)>>(versions: &M, iid: Iid) -> Vec<(EraseMark, u64)> {
     let mut list: Vec<(EraseMark, u64)> = Vec::new();
     let mut after: Option<EraseMark> = None;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             forall|place: EraseMark| #![trigger versions.held((iid, place))]
                 (versions.held((iid, place)) matches Some(erase) ==> (!beyond(after, place) ==> tells_of(list@, place, erase.1))),
@@ -177,7 +177,7 @@ pub(super) fn all_named<M: Ascending<NamedKey, (Timestamp, u64)>>(versions: &M, 
         let (place, admitted) = match first_named(versions, iid, after, any) {
             Some(found) => found,
             None => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     assert forall|place: EraseMark| #![trigger versions.held((iid, place))] versions.held((iid, place)) is Some
                         implies tells_of(list@, place, versions.held((iid, place))->Some_0.1) by {
@@ -187,10 +187,10 @@ pub(super) fn all_named<M: Ascending<NamedKey, (Timestamp, u64)>>(versions: &M, 
                 return list;
             }
         };
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost was = list@; }
         list.push((place, admitted));
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert(list@[was.len() as int] == (place, admitted));
             assert forall|other: EraseMark| #![trigger versions.held((iid, other))]

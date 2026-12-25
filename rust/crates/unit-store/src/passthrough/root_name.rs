@@ -14,7 +14,8 @@ use vstd::{prelude::*, string::is_ascii_spec_bytes, utf8::{self, encode_utf8}};
 
 /// What the name of a root object says.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RootName {
     /// The one root that a database is born with. Its name is below every root that a writer can name.
     Birth,

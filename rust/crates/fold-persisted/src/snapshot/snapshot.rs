@@ -7,6 +7,7 @@ use rtdb_value::byte_sum::ByteSum;
 use crate::snapshot::hold::SnapshotMemos;
 use crate::snapshot::{ShownRows, TableDrops};
 use crate::snapshot::read_caps::{check_time, Change, OutOfHistory, ReadCaps};
+use crate::snapshot::snapshot_step;
 
 use {
     rtdb_value::{error::{Anomaly, Result}, logical::LogicalType, id::{StatsSeed, TableIids, TableRef}, timestamp::Timestamp, coord::Version, position::TransactionKey},
@@ -40,15 +41,17 @@ impl LayeredTable {
     fn index_overlays<'a>(
         &'a self, key: &'a rtdb_index::section::SectionKey,
     ) -> impl Iterator<Item = Option<&'a [rtdb_index::section::SignedEntry]>> + 'a {
-        let private = (matches!(self.source, LayerSource::Private) && self.rows.row_count() > 0).then_some(None);
+        let is_private = matches!(self.source, LayerSource::Private);
+        let private = snapshot_step::private_overlay_emits_none(is_private, self.rows.row_count()).then_some(None);
         let staged = match &self.source {
             LayerSource::Private => &[][..],
             LayerSource::Staged(writes) => writes.as_ref(),
         };
         private.into_iter().chain(
             staged.iter().filter(move |write| {
-                write.tables().get(&key.table).is_some_and(|w| w.row_count() > 0)
-                    && !u64::try_from(write.tx_key().tx_id.0).is_ok_and(|at| at < key.generation)
+                let has_rows = write.tables().get(&key.table).is_some_and(|w| w.row_count() > 0);
+                let predates = u64::try_from(write.tx_key().tx_id.0).is_ok_and(|at| at < key.generation);
+                snapshot_step::staged_write_applies_to_section(has_rows, predates)
             }).map(move |write| write.index().get(key).map(Vec::as_slice)),
         )
     }
@@ -145,9 +148,11 @@ impl VisibleState {
     }
 
     fn contains_table(&self, table: &TableRef) -> bool {
-        self.table_catalog.tables().contains_key(table)
-            || self.applied_segments(table).next().is_some()
-            || self.layered.contains_key(table)
+        snapshot_step::snapshot_contains_table(
+            self.table_catalog.tables().contains_key(table),
+            self.applied_segments(table).next().is_some(),
+            self.layered.contains_key(table),
+        )
     }
 
 }
@@ -236,13 +241,17 @@ impl Snapshot {
     /// The same snapshot reading under `erased` on its receiving history.
     pub fn with_lineage_erasures(mut self, erased: Arc<LineageErasures>) -> Self {
         let admitted = Some(Arc::clone(&erased));
-        if Arc::ptr_eq(&self.visible.erased, &erased) {
-            if self.visible.admitted.is_none() {
+        match snapshot_step::mask_install_action(
+            Arc::ptr_eq(&self.visible.erased, &erased),
+            self.visible.admitted.is_some(),
+        ) {
+            snapshot_step::MaskInstallAction::KeepUnchanged => self,
+            snapshot_step::MaskInstallAction::RecordAdmittedOnly => {
                 self.visible = Arc::new(VisibleState { admitted, ..(*self.visible).clone() });
+                self
             }
-            return self;
+            snapshot_step::MaskInstallAction::ProjectAndInstall => self.masked_by(erased, admitted),
         }
-        self.masked_by(erased, admitted)
     }
 
     /// The same snapshot with the rows its masks hide shown again, for a caller that applies those masks itself. The patches of
@@ -255,7 +264,13 @@ impl Snapshot {
     /// This snapshot under `masks`, taken from another view of its head.
     pub(crate) fn with_masks(self, masks: SnapshotMasks) -> Self {
         let SnapshotMasks { erased, admitted } = masks;
-        if Arc::ptr_eq(&self.visible.erased, &erased) && admitted.is_none() && self.visible.admitted.is_none() { return self; }
+        if snapshot_step::with_masks_noop(
+            Arc::ptr_eq(&self.visible.erased, &erased),
+            admitted.is_none(),
+            self.visible.admitted.is_none(),
+        ) {
+            return self;
+        }
         self.masked_by(erased, admitted)
     }
 
@@ -273,9 +288,13 @@ impl Snapshot {
     }
 
     pub(crate) fn with_erase_history(mut self, history: &Arc<DbHead>) -> Self {
-        if self.mask_history.as_ref().is_some_and(|previous| Arc::ptr_eq(previous, history)) { return self; }
+        let same_ptr = self.mask_history.as_ref().is_some_and(|previous| Arc::ptr_eq(previous, history));
         let same_history = self.mask_history.as_ref().is_some_and(|previous| previous.same_erase_history(history));
-        let erased = if same_history { Arc::clone(&self.visible.erased) } else { project_masks(history, Arc::clone(&self.visible.erased)) };
+        let erased = match snapshot_step::erase_history_action(same_ptr, same_history) {
+            snapshot_step::EraseHistoryAction::SamePtrNoop => return self,
+            snapshot_step::EraseHistoryAction::KeepMasksUpdateHistory => Arc::clone(&self.visible.erased),
+            snapshot_step::EraseHistoryAction::ProjectMasksUpdateHistory => project_masks(history, Arc::clone(&self.visible.erased)),
+        };
         self.visible = Arc::new(VisibleState { erased, ..(*self.visible).clone() });
         self.mask_history = Some(Arc::clone(history));
         self
@@ -326,9 +345,12 @@ impl Snapshot {
         while let Some(read) = reads.next().await {
             let (issuer, subjects) = read?;
             let exact = subjects.versions.values().flat_map(BTreeMap::values).map(BTreeSet::len).sum::<usize>();
-            let named = subjects.tables.values().map(BTreeMap::len).sum::<usize>().saturating_add(exact);
+            let tables_count = subjects.tables.values().map(BTreeMap::len).sum::<usize>();
+            let named = snapshot_step::saturating_add_usize(tables_count, exact);
             // A named version takes a mask, a boundary and its place in the boundary.
-            charges.push(memory.reserve(named.saturating_mul(3).saturating_mul(SUBJECT_BYTES as usize))?);
+            let slots = snapshot_step::saturating_mul_usize(named, 3);
+            let charge = snapshot_step::saturating_mul_usize(slots, SUBJECT_BYTES as usize);
+            charges.push(memory.reserve(charge)?);
             rows.record_boundaries(issuer, &subjects);
         }
         let rows = Arc::new(rows);
@@ -348,7 +370,8 @@ impl Snapshot {
 
         let Some(mut left) = self.left_rows(tables, memory).await? else { return Ok((Arc::clone(&self.visible.erased), None)) };
         // The copy is for this question alone and counts against it, beside the rows.
-        left.charges.push(memory.reserve(self.visible.erased.subjects().saturating_mul(SUBJECT_BYTES as usize))?);
+        let copy_charge = snapshot_step::saturating_mul_usize(self.visible.erased.subjects(), SUBJECT_BYTES as usize);
+        left.charges.push(memory.reserve(copy_charge)?);
         let whole = Arc::new(self.visible.erased.with_left_rows(tables, &left.rows));
         let whole = match &self.mask_history {
             Some(history) => project_masks(history, whole),
@@ -413,7 +436,9 @@ impl Snapshot {
     pub fn has_overlays(&self) -> bool { !self.visible.layered.is_empty() }
 
     /// Whether the layers over this snapshot may lie above the cut of its root: a capped snapshot shows none that does.
-    pub(crate) fn reads_past_root(&self) -> bool { self.has_overlays() && self.visible.caps.position.is_none() }
+    pub(crate) fn reads_past_root(&self) -> bool {
+        snapshot_step::reads_past_root_state(self.has_overlays(), self.visible.caps.position.is_some())
+    }
 
     /// Maximum number of staged/private layers stacked on any single table in this snapshot.
     #[cfg(any(test, feature = "test-support"))]
@@ -451,7 +476,12 @@ impl Snapshot {
     /// The time an open transaction decides at, where this is its own read and no earlier cap narrows it.
     /// It is later than the cut the read was admitted at, whether or not the transaction has written yet.
     pub fn transaction_time(&self) -> Option<Timestamp> {
-        self.visible.transaction_time.filter(|_| self.visible.caps.time == self.visible.transaction_time)
+        let tx = self.visible.transaction_time;
+        if snapshot_step::transaction_time_visible(tx.map(|t| t.0), self.visible.caps.time.map(|t| t.0)) {
+            tx
+        } else {
+            None
+        }
     }
 
     pub(crate) fn with_position_cap(mut self, cap: Version) -> Self {
@@ -492,7 +522,7 @@ impl Snapshot {
     }
 
     pub(crate) fn with_drops(mut self, drops: Option<Arc<TableDrops>>) -> Self {
-        if self.visible.drops.is_some() || drops.is_some() {
+        if snapshot_step::drops_update_needed(self.visible.drops.is_some(), drops.is_some()) {
             self.visible = Arc::new(VisibleState { drops, ..(*self.visible).clone() });
         }
         self
@@ -660,8 +690,9 @@ impl Snapshot {
     /// A serving trie, a mismatched ID, or an unverified live segment leaves the relationship unproved.
     pub fn has_canonical_entity_iids(&self, table: &TableRef) -> bool {
         let iids = self.iids(table);
-        !self.visible.trie_catalog.has_current_tries(table)
-            && self.iter_segments(table).all(|segment| segment.has_canonical_entity_iids(&iids))
+        let has_tries = self.visible.trie_catalog.has_current_tries(table);
+        let all_canonical = !has_tries && self.iter_segments(table).all(|segment| segment.has_canonical_entity_iids(&iids));
+        snapshot_step::canonical_iids_eligible(has_tries, all_canonical)
     }
 
     pub fn declared_columns(&self, table: &TableRef) -> StructFields<LogicalType> {
@@ -737,6 +768,33 @@ impl Snapshot {
     /// finds and freezes it; [`Self::with_staged`] only layers a decided write over the durable head.
     pub fn with_applied(&self, write: &StagedWrite) -> Result<Self> { self.with_applied_group(&[write]) }
 
+    fn check_write_predecessors(mut expected: Option<TransactionKey>, writes: &[&StagedWrite]) -> bool {
+        for write in writes {
+            if write.predecessor() != expected {
+                return false;
+            }
+            expected = Some(write.tx_key());
+        }
+        true
+    }
+
+    fn register_writes_in_catalog(table_catalog: &mut Arc<TableCatalog>, writes: &[&StagedWrite]) -> Result<()> {
+        let mut catalog_owned: Option<TableCatalog> = None;
+        for write in writes {
+            let catalog_ref = match catalog_owned.as_ref() {
+                Some(owned) => owned,
+                None => table_catalog.as_ref(),
+            };
+            if write.registers_tables(catalog_ref) {
+                catalog_owned = Some(write.register_tables(catalog_ref)?);
+            }
+        }
+        if let Some(catalog) = catalog_owned {
+            *table_catalog = Arc::new(catalog);
+        }
+        Ok(())
+    }
+
     /// This snapshot with a contiguous group of committed transactions applied to its durable live index in one step.
     pub fn with_applied_group(&self, writes: &[&StagedWrite]) -> Result<Self> {
         let Some(last) = writes.last() else { return Ok(self.clone()) };
@@ -749,27 +807,16 @@ impl Snapshot {
                 trie_catalog: _, staged_times: _, transaction_time: _, read_floor: _, lineage_keys: _, erased: _, admitted: _,
                 label_columns: _, drops: _, remask: _, memos: _, looked_up: _,
             } = visible;
-            if !layered.is_empty() {
-                return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "A committed write applies under no staged overlay"));
-            }
-            let mut expected = *basis;
-            for write in writes {
-                if write.predecessor() != expected {
-                    return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "A committed write does not follow the snapshot basis"));
-                }
-                expected = Some(write.tx_key());
+            let chained = Self::check_write_predecessors(*basis, writes);
+            match snapshot_step::applied_group_gate(layered.is_empty(), chained) {
+                snapshot_step::AppliedGroupGate::HasStagedOverlay =>
+                    return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "A committed write applies under no staged overlay")),
+                snapshot_step::AppliedGroupGate::BasisMismatch =>
+                    return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "A committed write does not follow the snapshot basis")),
+                snapshot_step::AppliedGroupGate::Admit => {}
             }
             *durable = Arc::new(durable.apply_group(writes)?);
-            let mut catalog_owned: Option<TableCatalog> = None;
-            for write in writes {
-                let catalog_ref = catalog_owned.as_ref().unwrap_or(&**table_catalog);
-                if write.registers_tables(catalog_ref) {
-                    catalog_owned = Some(write.register_tables(catalog_ref)?);
-                }
-            }
-            if let Some(catalog) = catalog_owned {
-                *table_catalog = Arc::new(catalog);
-            }
+            Self::register_writes_in_catalog(table_catalog, writes)?;
             // The clock that ordered the writes gives the basis, so the two cannot part.
             *basis = durable.latest_completed_tx();
             caps.time = Some(last.tx_key().system_time);
@@ -820,65 +867,73 @@ impl Snapshot {
         self.visible.staged_times.range(..=pos).next_back().map(|(&position, &time)| (position, time))
     }
 
+    fn record_staged_write_meta(visible: &mut VisibleState, write: &StagedWrite) -> Result<TransactionKey> {
+        if write.predecessor() != visible.basis {
+            return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "Staged overlay does not follow the snapshot basis"));
+        }
+        if write.registers_tables(&visible.table_catalog) {
+            visible.table_catalog = Arc::new(write.register_tables(&visible.table_catalog)?);
+        }
+        let tx = write.tx_key();
+        let position = u64::try_from(tx.tx_id.0)
+            .map_err(|error| Anomaly::from_code(crate::errors::QUERY_BASIS, error.to_string()))?;
+        visible.staged_times.insert(position, tx.system_time);
+        visible.basis = Some(tx);
+        visible.caps.time = Some(tx.system_time);
+        Ok(tx)
+    }
+
+    fn stage_single_write(visible: &mut VisibleState, write: &Arc<StagedWrite>) -> Result<()> {
+        if write.predecessor() != visible.basis {
+            return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "Staged overlay does not follow the snapshot basis"));
+        }
+        let source = LayerSource::Staged(Arc::from([Arc::clone(write)]));
+        for (table, segment) in write.staged_segments()? {
+            visible.layered.entry(table.clone()).or_default().push(LayeredTable {
+                rows: Arc::clone(segment),
+                source: source.clone(),
+            });
+        }
+        Self::record_staged_write_meta(visible, write)?;
+        Ok(())
+    }
+
+    fn stage_coalesced_writes(visible: &mut VisibleState, staged: &[Arc<StagedWrite>]) -> Result<()> {
+        // Coalesce multi-write staged suffixes into one LiveTable per touched table,
+        // eliminating O(W) trie builds on publish and O(W) layer scans on prefetch.
+        let mut by_table: BTreeMap<&TableRef, (Vec<(&crate::live::TableWrite, Timestamp)>, Vec<Arc<StagedWrite>>)> = BTreeMap::new();
+        for write in staged {
+            let tx = Self::record_staged_write_meta(visible, write)?;
+            for (table, table_write) in write.tables() {
+                let entry = by_table.entry(table).or_default();
+                entry.0.push((table_write, tx.system_time));
+                entry.1.push(Arc::clone(write));
+            }
+        }
+        for (table, (table_writes, source_writes)) in by_table {
+            let coalesced = LiveTable::new(table.clone(), rtdb_format::trie::TrieConfig::default())
+                .append_group(&table_writes, false)?;
+            visible.layered.entry(table.clone()).or_default().push(LayeredTable {
+                rows: Arc::new(coalesced),
+                source: LayerSource::Staged(Arc::from(source_writes)),
+            });
+        }
+        Ok(())
+    }
+
     pub fn with_staged(&self, staged: &[Arc<StagedWrite>]) -> Result<Self> {
         let mut next = self.clone();
-        if staged.is_empty() { return Ok(next); }
-        next.mutate_visible(|visible| {
-            if let [write] = staged {
-                if write.predecessor() != visible.basis {
-                    return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "Staged overlay does not follow the snapshot basis"));
-                }
-                let source = LayerSource::Staged(Arc::from([Arc::clone(write)]));
-                for (table, segment) in write.staged_segments()? {
-                    visible.layered.entry(table.clone()).or_default().push(LayeredTable {
-                        rows: Arc::clone(segment),
-                        source: source.clone(),
-                    });
-                }
-                if write.registers_tables(&visible.table_catalog) {
-                    visible.table_catalog = Arc::new(write.register_tables(&visible.table_catalog)?);
-                }
-                let tx = write.tx_key();
-                let position = u64::try_from(tx.tx_id.0)
-                    .map_err(|error| Anomaly::from_code(crate::errors::QUERY_BASIS, error.to_string()))?;
-                visible.staged_times.insert(position, tx.system_time);
-                visible.basis = Some(tx);
-                visible.caps.time = Some(tx.system_time);
-                return Ok(());
+        match (snapshot_step::staged_shape(staged.len()), staged) {
+            (snapshot_step::StagedShape::Empty, _) => Ok(next),
+            (snapshot_step::StagedShape::Single, [write]) => {
+                next.mutate_visible(|visible| Self::stage_single_write(visible, write))?;
+                Ok(next)
             }
-            // Coalesce multi-write staged suffixes into one LiveTable per touched table,
-            // eliminating O(W) trie builds on publish and O(W) layer scans on prefetch.
-            let mut by_table: BTreeMap<&TableRef, (Vec<(&crate::live::TableWrite, Timestamp)>, Vec<Arc<StagedWrite>>)> = BTreeMap::new();
-            for write in staged {
-                if write.predecessor() != visible.basis {
-                    return Err(Anomaly::from_code(crate::errors::OVERLAY_ORDER, "Staged overlay does not follow the snapshot basis"));
-                }
-                let tx = write.tx_key();
-                let position = u64::try_from(tx.tx_id.0)
-                    .map_err(|error| Anomaly::from_code(crate::errors::QUERY_BASIS, error.to_string()))?;
-                for (table, table_write) in write.tables() {
-                    let entry = by_table.entry(table).or_default();
-                    entry.0.push((table_write, tx.system_time));
-                    entry.1.push(Arc::clone(write));
-                }
-                if write.registers_tables(&visible.table_catalog) {
-                    visible.table_catalog = Arc::new(write.register_tables(&visible.table_catalog)?);
-                }
-                visible.staged_times.insert(position, tx.system_time);
-                visible.basis = Some(tx);
-                visible.caps.time = Some(tx.system_time);
+            _ => {
+                next.mutate_visible(|visible| Self::stage_coalesced_writes(visible, staged))?;
+                Ok(next)
             }
-            for (table, (table_writes, source_writes)) in by_table {
-                let coalesced = LiveTable::new(table.clone(), rtdb_format::trie::TrieConfig::default())
-                    .append_group(&table_writes, false)?;
-                visible.layered.entry(table.clone()).or_default().push(LayeredTable {
-                    rows: Arc::new(coalesced),
-                    source: LayerSource::Staged(Arc::from(source_writes)),
-                });
-            }
-            Ok(())
-        })?;
-        Ok(next)
+        }
     }
 }
 

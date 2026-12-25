@@ -11,6 +11,7 @@ use rtdb_index::projection::RouterScheme;
 use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
+use super::typed_step::{self, DefineMutationKind, IndexOptionsVerdict, UnionSelectorVerdict};
 use super::{array, each_once, invalid, known, listed, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, HolderRow, PutTimes, SelectorRow, TotalForm, ValidEnds}, proto, required, unboxed};
 use super::column_types::{column_type, column_type_said};
 pub(crate) use super::stored_deadlines::{cancelled_deadline, row_deadline, row_deadline_cancelled};
@@ -65,96 +66,107 @@ fn column_type_of(ty: Option<proto::TypedColumnType>) -> Result<ColumnType> {
     column_type_said(&required(ty, "a column type")?).map_err(invalid)
 }
 
-fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
+fn index_def_kind(kind: &IndexKind) -> proto::typed_index_def::Kind {
     use proto::typed_index_def::{Kind, Ordered, Total};
-    proto::TypedIndexDef {
-        name: Some(index.name.clone()),
-        kind: Some(match &index.kind {
-            IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
-            IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire, bound } => Kind::Total(Total {
-                group_by: group_by.clone(), sums: sums.clone(), keeps_erased: Some(*keeps_erased),
-                limit: Some(match bound {
-                    None => Limit::Unbounded(proto::Empty {}),
-                    Some(bound) => Limit::Bound(proto::typed_index_def::total::Bound {
-                        sum: bound.sum.clone(), max: Some(bound.max), scope: bound.scope.clone(),
-                    }),
+    match kind {
+        IndexKind::Ordered { columns } => Kind::Ordered(Ordered { columns: columns.clone() }),
+        IndexKind::Total { group_by, sums, keeps_erased, overflow, on_expire, bound } => Kind::Total(Total {
+            group_by: group_by.clone(), sums: sums.clone(), keeps_erased: Some(*keeps_erased),
+            limit: Some(match bound {
+                None => Limit::Unbounded(proto::Empty {}),
+                Some(bound) => Limit::Bound(proto::typed_index_def::total::Bound {
+                    sum: bound.sum.clone(), max: Some(bound.max), scope: bound.scope.clone(),
                 }),
-                overflow: Some(self::overflow(*overflow)),
-                on_expire: Some(self::on_expire(*on_expire)),
             }),
-            IndexKind::Text { column, .. } => Kind::Text(column.clone()),
-            IndexKind::Vector { column, router: RouterScheme::LearnedPerPlace, .. } => Kind::Vector(column.clone()),
-            IndexKind::Spatial { column, .. } => Kind::Spatial(column.clone()),
+            overflow: Some(self::overflow(*overflow)),
+            on_expire: Some(self::on_expire(*on_expire)),
         }),
-        text_analyzer: match &index.kind {
-            IndexKind::Text { analyzer, .. } if *analyzer != Default::default() => Some((*analyzer).into()),
-            _ => None,
-        },
-        text_filter_fields: match &index.kind {
-            IndexKind::Text { filter_fields, .. } => filter_fields.clone(),
-            _ => Vec::new(),
-        },
-        vector_filter_fields: match &index.kind {
-            IndexKind::Vector { filter_fields, .. } => filter_fields.clone(),
-            _ => Vec::new(),
-        },
-        vector_recall: match &index.kind {
-            IndexKind::Vector { recall, .. } => recall.map(|target| target.0),
-            _ => None,
-        },
-        vector_model: match &index.kind {
-            IndexKind::Vector { model, .. } => model.clone(),
-            _ => None,
-        },
-        spatial_partition_fields: match &index.kind {
-            IndexKind::Spatial { partition_fields, .. } => partition_fields.clone(),
-            _ => Vec::new(),
-        },
+        IndexKind::Text { column, .. } => Kind::Text(column.clone()),
+        IndexKind::Vector { column, router: RouterScheme::LearnedPerPlace, .. } => Kind::Vector(column.clone()),
+        IndexKind::Spatial { column, .. } => Kind::Spatial(column.clone()),
     }
+}
+
+fn index_def(index: &IndexDef) -> proto::TypedIndexDef {
+    let mut wire = proto::TypedIndexDef {
+        name: Some(index.name.clone()),
+        kind: Some(index_def_kind(&index.kind)),
+        ..Default::default()
+    };
+    match &index.kind {
+        IndexKind::Text { analyzer, filter_fields, .. } => {
+            wire.text_analyzer = (*analyzer != Default::default()).then(|| (*analyzer).into());
+            wire.text_filter_fields = filter_fields.clone();
+        }
+        IndexKind::Vector { filter_fields, recall, model, .. } => {
+            wire.vector_filter_fields = filter_fields.clone();
+            wire.vector_recall = recall.map(|target| target.0);
+            wire.vector_model = model.clone();
+        }
+        IndexKind::Spatial { partition_fields, .. } => wire.spatial_partition_fields = partition_fields.clone(),
+        IndexKind::Ordered { .. } | IndexKind::Total { .. } => {}
+    }
+    wire
+}
+
+fn total_index_kind_of(total: proto::typed_index_def::Total) -> Result<IndexKind> {
+    let TotalForm { keeps_erased, overflow, on_expire, bound } = kept_fields::total(&total);
+    Ok(IndexKind::Total {
+        keeps_erased: required(keeps_erased, "whether a total keeps what was erased")?,
+        bound: limit_of("the bound of a total", bound).map_err(|refused| invalid(refused.to_string()))?.map(|bound| {
+            let max = required(bound.max, "the most of a total's bound")?;
+            Ok::<_, rtdb_value::error::Anomaly>(rtdb_typed::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
+        }).transpose()?,
+        on_expire: known(words::on_expire_said(required(on_expire, "a total's expiry policy")?),
+            "A total requires a recognized expiry policy")?,
+        overflow: known(words::overflow_said(required(overflow, "a total's overflow policy")?),
+            "A total requires a recognized overflow policy")?,
+        group_by: total.group_by, sums: total.sums,
+    })
+}
+
+fn index_kind_flags(kind: &proto::typed_index_def::Kind) -> (bool, bool, bool) {
+    use proto::typed_index_def::Kind;
+    (matches!(kind, Kind::Text(_)), matches!(kind, Kind::Vector(_)), matches!(kind, Kind::Spatial(_)))
+}
+
+fn check_index_def_options(kind: &proto::typed_index_def::Kind, index: &proto::TypedIndexDef) -> Result<()> {
+    let (is_text, is_vector, is_spatial) = index_kind_flags(kind);
+    let vector_opts_empty = index.vector_filter_fields.is_empty() && index.vector_recall.is_none() && index.vector_model.is_none();
+    match typed_step::index_options_consistent(
+        is_text, index.text_filter_fields.is_empty(), is_vector, vector_opts_empty,
+        is_spatial, index.spatial_partition_fields.is_empty(),
+    ) {
+        IndexOptionsVerdict::Valid => Ok(()),
+        IndexOptionsVerdict::RequiresText => Err(invalid("text filter fields require a text index")),
+        IndexOptionsVerdict::RequiresVector => Err(invalid("vector options require a vector index")),
+        IndexOptionsVerdict::RequiresSpatial => Err(invalid("spatial partition fields require a spatial index")),
+    }
+}
+
+fn text_index_kind_of(column: String, analyzer: Option<i32>, filter_fields: Vec<String>) -> Result<IndexKind> {
+    let analyzer = match analyzer {
+        Some(raw) => raw.try_into().map_err(|message: String| invalid(message))?,
+        None => Default::default(),
+    };
+    Ok(IndexKind::Text { column, analyzer, filter_fields })
 }
 
 fn index_def_of(index: proto::TypedIndexDef) -> Result<IndexDef> {
     use proto::typed_index_def::Kind;
-    let kind = required(index.kind, "an index's kind")?;
-    if !matches!(&kind, Kind::Text(_)) && !index.text_filter_fields.is_empty() {
-        return Err(invalid("text filter fields require a text index"));
-    }
-    if !matches!(&kind, Kind::Vector(_)) && (!index.vector_filter_fields.is_empty() || index.vector_recall.is_some() || index.vector_model.is_some()) {
-        return Err(invalid("vector options require a vector index"));
-    }
-    if !matches!(&kind, Kind::Spatial(_)) && !index.spatial_partition_fields.is_empty() {
-        return Err(invalid("spatial partition fields require a spatial index"));
-    }
-    Ok(IndexDef {
-        name: required(index.name, "an index's name")?,
-        kind: match kind {
-            Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
-            Kind::Total(total) => { let TotalForm { keeps_erased, overflow, on_expire, bound } = kept_fields::total(&total); IndexKind::Total {
-                keeps_erased: required(keeps_erased, "whether a total keeps what was erased")?,
-                bound: limit_of("the bound of a total", bound).map_err(|refused| invalid(refused.to_string()))?.map(|bound| {
-                    let max = required(bound.max, "the most of a total's bound")?;
-                    Ok::<_, rtdb_value::error::Anomaly>(rtdb_typed::model::TotalBound::new(bound.sum.clone(), max, bound.scope.clone()))
-                }).transpose()?,
-                on_expire: known(words::on_expire_said(required(on_expire, "a total's expiry policy")?),
-                    "A total requires a recognized expiry policy")?,
-                overflow: known(words::overflow_said(required(overflow, "a total's overflow policy")?),
-                    "A total requires a recognized overflow policy")?,
-                group_by: total.group_by, sums: total.sums,
-            } }
-            Kind::Text(column) => IndexKind::Text {
-                column,
-                analyzer: index.text_analyzer.map(TryInto::try_into).transpose()
-                    .map_err(|message: String| invalid(message))?.unwrap_or_default(),
-                filter_fields: index.text_filter_fields,
-            },
-            Kind::Vector(column) => IndexKind::Vector {
-                column, filter_fields: index.vector_filter_fields, recall: index.vector_recall.map(F64),
-                model: index.vector_model,
-                router: RouterScheme::LearnedPerPlace,
-            },
-            Kind::Spatial(column) => IndexKind::Spatial { column, partition_fields: index.spatial_partition_fields },
+    let kind = required(index.kind.clone(), "an index's kind")?;
+    check_index_def_options(&kind, &index)?;
+    let kind = match kind {
+        Kind::Ordered(ordered) => IndexKind::Ordered { columns: ordered.columns },
+        Kind::Total(total) => total_index_kind_of(total)?,
+        Kind::Text(column) => text_index_kind_of(column, index.text_analyzer, index.text_filter_fields)?,
+        Kind::Vector(column) => IndexKind::Vector {
+            column, filter_fields: index.vector_filter_fields, recall: index.vector_recall.map(F64),
+            model: index.vector_model, router: RouterScheme::LearnedPerPlace,
         },
-    })
+        Kind::Spatial(column) => IndexKind::Spatial { column, partition_fields: index.spatial_partition_fields },
+    };
+    Ok(IndexDef { name: required(index.name, "an index's name")?, kind })
 }
 
 fn column_def(column: &ColumnDef) -> proto::TypedColumnDef {
@@ -198,7 +210,7 @@ pub(crate) fn table_def(def: &TableDef, visibility: Option<&Visibility>) -> prot
 
 fn domain_of(domain: proto::TypedDomainDecl) -> Result<rtdb_value::domain::DomainDecl> {
     let partitioned = required(domain.partitioned, "a domain's partitioning")?;
-    if !partitioned && !domain.partition_columns.is_empty() {
+    if !typed_step::domain_partition_valid(partitioned, domain.partition_columns.is_empty()) {
         return Err(invalid("A whole domain names no partition column"));
     }
     let decl = rtdb_value::domain::DomainDecl {
@@ -242,9 +254,30 @@ fn compare_of(op: Option<i32>) -> Result<Compare> {
     known(words::compare_said(required(op, "a comparison's operator")?), "A tx outcome record names no comparison")
 }
 
-fn filter(node: &Filter) -> proto::Filter {
-    use proto::filter::{Compare as ProtoCompare, Contains, Filters, In, Keyset as ProtoKeyset, Kind, Prefix};
-    let kind = match node {
+fn encode_place_set_selector(selector: &PlaceSetSelector) -> proto::filter::place_set_union::Selector {
+    match selector {
+        PlaceSetSelector::Indexed { family, membership } => proto::filter::place_set_union::Selector {
+            family: Some(family.clone()), membership: Some(place_set(membership, None).into()),
+            exact_destination: None, interval_set: None,
+        },
+        PlaceSetSelector::IndexedIntervals { registry, intervals } => proto::filter::place_set_union::Selector {
+            family: None, membership: Some(membership_registry(registry).into()), exact_destination: None,
+            interval_set: Some(proto::filter::place_set_union::IntervalSet {
+                intervals: intervals.iter().map(|interval| proto::filter::place_set_union::Interval {
+                    family: Some(interval.family.clone()),
+                    range: Some(membership_bounds(interval.lower.as_deref(), interval.upper.as_deref())),
+                }).collect(),
+            }),
+        },
+        PlaceSetSelector::ExactDestination(place) => proto::filter::place_set_union::Selector {
+            family: None, membership: None, exact_destination: Some(place.clone()), interval_set: None,
+        },
+    }
+}
+
+fn encode_leaf_filter(node: &Filter) -> Option<proto::filter::Kind> {
+    use proto::filter::{Compare as ProtoCompare, Contains, In, Keyset as ProtoKeyset, Kind, Prefix};
+    Some(match node {
         Filter::Compare { column: on, op, value: operand } => Kind::Compare(ProtoCompare {
             column: Some(column(on)), op: Some(compare(*op)), value: Some(value(operand)),
         }),
@@ -254,37 +287,27 @@ fn filter(node: &Filter) -> proto::Filter {
         Filter::Contains { column: on, value: operand } => Kind::Contains(Contains { column: Some(column(on)), value: Some(value(operand)) }),
         Filter::Keyset { order, key, side } => Kind::Keyset(ProtoKeyset {
             order: order.iter().map(|key| proto::OrderKey { column: Some(column(&key.column)), descending: Some(key.descending) }).collect(),
-            key: key.0.iter().map(value).collect(),
-            side: Some(words::side(*side)),
+            key: key.0.iter().map(value).collect(), side: Some(words::side(*side)),
         }),
-        Filter::And(filters) => Kind::And(Filters { filters: filters.iter().map(self::filter).collect() }),
-        Filter::Or(filters) => Kind::Or(Filters { filters: filters.iter().map(self::filter).collect() }),
-        Filter::Not(negated) => Kind::Not(self::filter(negated).into()),
-        Filter::PlaceSet { membership, residual } => Kind::PlaceSet(place_set(membership, residual.as_deref()).into()),
-        Filter::PlaceSetUnion { union, residual } => Kind::PlaceSetUnion(proto::filter::PlaceSetUnion {
-            selectors: union.selectors().map(|selector| match selector {
-                PlaceSetSelector::Indexed { family, membership } => proto::filter::place_set_union::Selector {
-                    family: Some(family.clone()),
-                    membership: Some(place_set(membership, None).into()),
-                    exact_destination: None, interval_set: None,
-                },
-                PlaceSetSelector::IndexedIntervals { registry, intervals } => proto::filter::place_set_union::Selector {
-                    family: None,
-                    membership: Some(membership_registry(registry).into()),
-                    exact_destination: None,
-                    interval_set: Some(proto::filter::place_set_union::IntervalSet {
-                        intervals: intervals.iter().map(|interval| proto::filter::place_set_union::Interval {
-                            family: Some(interval.family.clone()),
-                            range: Some(membership_bounds(interval.lower.as_deref(), interval.upper.as_deref())),
-                        }).collect(),
-                    }),
-                },
-                PlaceSetSelector::ExactDestination(place) => proto::filter::place_set_union::Selector {
-                    family: None, membership: None, exact_destination: Some(place.clone()), interval_set: None,
-                },
-            }).collect(),
-            residual: residual.as_deref().map(|operand| filter(operand).into()),
-        }.into()),
+        _ => return None,
+    })
+}
+
+fn filter(node: &Filter) -> proto::Filter {
+    use proto::filter::{Filters, Kind};
+    let kind = match encode_leaf_filter(node) {
+        Some(kind) => kind,
+        None => match node {
+            Filter::And(filters) => Kind::And(Filters { filters: filters.iter().map(self::filter).collect() }),
+            Filter::Or(filters) => Kind::Or(Filters { filters: filters.iter().map(self::filter).collect() }),
+            Filter::Not(negated) => Kind::Not(self::filter(negated).into()),
+            Filter::PlaceSet { membership, residual } => Kind::PlaceSet(place_set(membership, residual.as_deref()).into()),
+            Filter::PlaceSetUnion { union, residual } => Kind::PlaceSetUnion(proto::filter::PlaceSetUnion {
+                selectors: union.selectors().map(encode_place_set_selector).collect(),
+                residual: residual.as_deref().map(|operand| filter(operand).into()),
+            }.into()),
+            _ => return proto::Filter { kind: None },
+        },
     };
     proto::Filter { kind: Some(kind) }
 }
@@ -328,7 +351,7 @@ fn membership_registry(registry: &MembershipRegistry) -> proto::filter::PlaceSet
 fn indexed_membership_of(mut set: proto::filter::PlaceSet) -> Result<IndexedMembership> {
     use proto::filter::place_set::OrderedSelector;
 
-    if set.ordered_selector.is_some() && !set.group.is_empty() {
+    if typed_step::membership_group_conflicts_ordered(set.ordered_selector.is_some(), set.group.is_empty()) {
         return Err(invalid("A membership group cannot accompany a prefix or range"));
     }
     let selector = match set.ordered_selector.take() {
@@ -362,24 +385,64 @@ fn residual_of(residual: Option<impl Into<Box<proto::Filter>>>) -> Result<Option
     residual.map(|operand| filter_of(unboxed::<proto::Filter>(operand)).map(Box::new)).transpose()
 }
 
-fn filter_of(filter: proto::Filter) -> Result<Filter> {
+fn decode_membership_interval(interval: proto::filter::place_set_union::Interval) -> Result<MembershipInterval> {
+    let family = required(interval.family, "an interval family")?;
+    let (lower, upper) = membership_bounds_of(required(interval.range, "an interval range")?)?;
+    Ok(MembershipInterval { family, lower, upper })
+}
+
+fn decode_indexed_intervals(
+    membership: Option<proto::filter::PlaceSet>, interval_set: Option<proto::filter::place_set_union::IntervalSet>,
+) -> Result<PlaceSetSelector> {
+    let intervals = required(interval_set, "an interval set")?.intervals.into_iter().map(decode_membership_interval).collect::<Result<Vec<_>>>()?;
+    Ok(PlaceSetSelector::IndexedIntervals {
+        registry: membership_registry_of(required(membership, "a selector membership")?)?,
+        intervals: MembershipIntervalSet::new(intervals).ok_or_else(|| invalid("Membership intervals must be nonempty, ordered and disjoint"))?,
+    })
+}
+
+fn decode_union_selector(selector: proto::filter::place_set_union::Selector) -> Result<PlaceSetSelector> {
+    let membership = selector.membership.map(unboxed::<proto::filter::PlaceSet>);
+    let (residual_none, ordered_none, group_empty) = membership.as_ref().map_or((true, true, true), |m| {
+        (m.residual.is_none(), m.ordered_selector.is_none(), m.group.is_empty())
+    });
+    let family_empty = selector.family.as_ref().map_or(true, Vec::is_empty);
+    match typed_step::union_selector_verdict(
+        selector.exact_destination.is_some(), selector.family.is_some(), family_empty, membership.is_some(),
+        selector.interval_set.is_some(), residual_none, ordered_none, group_empty,
+    ) {
+        UnionSelectorVerdict::ExactDestination => Ok(PlaceSetSelector::ExactDestination(required(selector.exact_destination, "an exact destination")?)),
+        UnionSelectorVerdict::Indexed => Ok(PlaceSetSelector::Indexed {
+            family: required(selector.family, "a selector family")?,
+            membership: indexed_membership_of(required(membership, "a selector membership")?)?,
+        }),
+        UnionSelectorVerdict::IndexedIntervals => decode_indexed_intervals(membership, selector.interval_set),
+        UnionSelectorVerdict::InvalidResidual => Err(invalid("A union selector has no residual")),
+        UnionSelectorVerdict::InvalidIntervalMembership => Err(invalid("A membership interval set must supply only registry fields in membership")),
+        UnionSelectorVerdict::InvalidShape => Err(invalid("A union selector needs an exact destination or a family and registry interval")),
+    }
+}
+
+fn decode_keyset_filter(keyset: proto::filter::Keyset) -> Result<Filter> {
+    let order = keyset.order.into_iter().map(|key| Ok(OrderKey {
+        column: column_of(key.column)?, descending: required(key.descending, "an order key's direction")?,
+    })).collect::<Result<_>>()?;
+    let side = known(words::side_said(required(keyset.side, "a keyset's side")?), "A tx outcome record names no keyset side")?;
+    Ok(Filter::Keyset { order, key: Keyset(values_of(keyset.key)?), side })
+}
+
+fn decode_place_set_union(set: proto::filter::PlaceSetUnion) -> Result<Filter> {
+    let selectors = set.selectors.into_iter().map(decode_union_selector).collect::<Result<Vec<_>>>()?;
+    Ok(Filter::PlaceSetUnion {
+        union: PlaceSetUnion::new(selectors).ok_or_else(|| invalid("An empty place-set union"))?,
+        residual: residual_of(set.residual)?,
+    })
+}
+
+fn decode_compound_filter(kind: proto::filter::Kind) -> Result<Filter> {
     use proto::filter::Kind;
-    let filters = |filters: Vec<proto::Filter>| filters.into_iter().map(filter_of).collect::<Result<Vec<_>>>();
-    Ok(match required(filter.kind, "a filter's kind")? {
-        Kind::Compare(compare) => Filter::Compare {
-            column: column_of(compare.column)?, op: compare_of(compare.op)?, value: value_of(compare.value)?,
-        },
-        Kind::In(within) => Filter::In { column: column_of(within.column)?, values: values_of(within.values)? },
-        Kind::Prefix(prefix) => Filter::Prefix { column: column_of(prefix.column)?, prefix: value_of(prefix.prefix)? },
-        Kind::IsNull(on) => Filter::IsNull(column_of(Some(on))?),
-        Kind::Contains(contains) => Filter::Contains { column: column_of(contains.column)?, value: value_of(contains.value)? },
-        Kind::Keyset(keyset) => Filter::Keyset {
-            order: keyset.order.into_iter().map(|key| Ok(OrderKey {
-                column: column_of(key.column)?, descending: required(key.descending, "an order key's direction")?,
-            })).collect::<Result<_>>()?,
-            key: Keyset(values_of(keyset.key)?),
-            side: known(words::side_said(required(keyset.side, "a keyset's side")?), "A tx outcome record names no keyset side")?,
-        },
+    let filters = |list: Vec<proto::Filter>| list.into_iter().map(filter_of).collect::<Result<Vec<_>>>();
+    Ok(match kind {
         Kind::And(and) => Filter::And(filters(and.filters)?),
         Kind::Or(or) => Filter::Or(filters(or.filters)?),
         Kind::Not(negated) => Filter::Not(Box::new(filter_of(unboxed::<proto::Filter>(negated))?)),
@@ -388,40 +451,23 @@ fn filter_of(filter: proto::Filter) -> Result<Filter> {
             let residual = residual_of(set.residual.take())?;
             Filter::PlaceSet { membership: indexed_membership_of(set)?, residual }
         }
-        Kind::PlaceSetUnion(set) => {
-            let set = unboxed::<proto::filter::PlaceSetUnion>(set);
-            let selectors = set.selectors.into_iter().map(|selector| {
-                match (selector.exact_destination, selector.family, selector.membership, selector.interval_set) {
-                    (Some(place), None, None, None) => Ok(PlaceSetSelector::ExactDestination(place)),
-                    (None, Some(family), Some(membership), None) if !family.is_empty() => {
-                        let membership = unboxed::<proto::filter::PlaceSet>(membership);
-                        if membership.residual.is_some() { return Err(invalid("A union selector has no residual")); }
-                        Ok(PlaceSetSelector::Indexed { family, membership: indexed_membership_of(membership)? })
-                    }
-                    (None, None, Some(membership), Some(set)) => {
-                        let membership = unboxed::<proto::filter::PlaceSet>(membership);
-                        if membership.residual.is_some() || membership.ordered_selector.is_some() || !membership.group.is_empty() {
-                            return Err(invalid("A membership interval set must supply only registry fields in membership"));
-                        }
-                        let intervals = set.intervals.into_iter().map(|interval| {
-                            let family = required(interval.family, "an interval family")?;
-                            let (lower, upper) = membership_bounds_of(required(interval.range, "an interval range")?)?;
-                            Ok(MembershipInterval { family, lower, upper })
-                        }).collect::<Result<Vec<_>>>()?;
-                        Ok(PlaceSetSelector::IndexedIntervals {
-                            registry: membership_registry_of(membership)?,
-                            intervals: MembershipIntervalSet::new(intervals)
-                                .ok_or_else(|| invalid("Membership intervals must be nonempty, ordered and disjoint"))?,
-                        })
-                    }
-                    _ => Err(invalid("A union selector needs an exact destination or a family and registry interval")),
-                }
-            }).collect::<Result<Vec<_>>>()?;
-            Filter::PlaceSetUnion {
-                union: PlaceSetUnion::new(selectors).ok_or_else(|| invalid("An empty place-set union"))?,
-                residual: residual_of(set.residual)?,
-            }
-        }
+        Kind::PlaceSetUnion(set) => decode_place_set_union(unboxed::<proto::filter::PlaceSetUnion>(set))?,
+        _ => return Err(invalid("a filter's kind")),
+    })
+}
+
+fn filter_of(filter: proto::Filter) -> Result<Filter> {
+    use proto::filter::Kind;
+    Ok(match required(filter.kind, "a filter's kind")? {
+        Kind::Compare(compare) => Filter::Compare {
+            column: column_of(compare.column)?, op: compare_of(compare.op)?, value: value_of(compare.value)?,
+        },
+        Kind::In(within) => Filter::In { column: column_of(within.column)?, values: values_of(within.values)? },
+        Kind::Prefix(prefix) => Filter::Prefix { column: column_of(prefix.column)?, prefix: value_of(prefix.prefix)? },
+        Kind::IsNull(on) => Filter::IsNull(column_of(Some(on))?),
+        Kind::Contains(contains) => Filter::Contains { column: column_of(contains.column)?, value: value_of(contains.value)? },
+        Kind::Keyset(keyset) => decode_keyset_filter(keyset)?,
+        other => decode_compound_filter(other)?,
     })
 }
 
@@ -617,46 +663,48 @@ pub(super) fn stage_lease(owner: &[u8], expires_at_micros: i64) -> proto::TypedS
 pub(super) fn stage_lease_of(lease: Option<proto::TypedStageLease>) -> Result<StageLease> {
     let lease = required(lease, "a stage lease")?;
     let owner = required(lease.owner, "a stage owner")?;
-    if owner.len() > StageLease::MAX_OWNER_BYTES {
+    if !typed_step::stage_owner_len_valid(owner.len(), StageLease::MAX_OWNER_BYTES) {
         return Err(invalid("A stage owner exceeds the lease owner limit"));
     }
     Ok(StageLease { owner, expires_at_micros: required(lease.expires_at_micros, "a stage lease's expiry")? })
 }
 
-fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::ReactionEdit {
-    use proto::reaction_edit::{Advance, Edit, Enroll, EnrollKeyed, KeyHashRange, Places, Repartition, Withdraw, enroll::Members, enroll_keyed::By, withdraw::Owed};
-    use rtdb_typed::{changes::KeySelector, submit::reaction::{OwedWork, ReactionMutation}};
+fn encode_reaction_enroll(interest: &rtdb_typed::submit::reaction::ReactionInterest) -> proto::reaction_edit::Edit {
+    use proto::reaction_edit::{Edit, Enroll, EnrollKeyed, KeyHashRange, Places, enroll::Members, enroll_keyed::By};
+    use rtdb_typed::changes::KeySelector;
     use rtdb_value::place::Selector;
 
+    let range = |range: rtdb_domain::cell::KeyHashRange| KeyHashRange { start: Some(range.start()), end: Some(range.end()) };
+    let enrollment = Enroll {
+        id: Some(interest.id.as_bytes().to_vec()), table: Some(table(&interest.table)),
+        members: Some(match reach(interest.members.as_ref()) {
+            Reach::Everything => Members::EveryPlace(proto::Empty {}),
+            Reach::To(Selector::Places(places)) => Members::Places(Places { place: places.iter().cloned().collect() }),
+            Reach::To(Selector::Family(family)) => Members::Family(family.clone()),
+        }),
+        range: interest.range.map(range),
+    };
+    match interest.keyed() {
+        None => Edit::Enroll(enrollment),
+        Some(keyed) => Edit::EnrollKeyed(EnrollKeyed {
+            enrollment: Some(enrollment), lane_count: Some(keyed.lane_count().get()),
+            by: Some(match keyed.key() {
+                KeySelector::RowId => By::RowId(proto::Empty {}),
+                KeySelector::DeclaredColumn(column) => By::DeclaredColumn(column.clone()),
+            }),
+        }),
+    }
+}
+
+fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::ReactionEdit {
+    use proto::reaction_edit::{Advance, Edit, Repartition, Withdraw, withdraw::Owed};
+    use rtdb_typed::submit::reaction::{OwedWork, ReactionMutation};
+
     let edit = match edit {
-        ReactionMutation::Enroll(interest) => {
-            let range = |range: rtdb_domain::cell::KeyHashRange| KeyHashRange { start: Some(range.start()), end: Some(range.end()) };
-            let enrollment = Enroll {
-                id: Some(interest.id.as_bytes().to_vec()), table: Some(table(&interest.table)),
-                members: Some(match reach(interest.members.as_ref()) {
-                    Reach::Everything => Members::EveryPlace(proto::Empty {}),
-                    Reach::To(Selector::Places(places)) => Members::Places(Places { place: places.iter().cloned().collect() }),
-                    Reach::To(Selector::Family(family)) => Members::Family(family.clone()),
-                }),
-                range: interest.range.map(range),
-            };
-            match interest.keyed() {
-                None => Edit::Enroll(enrollment),
-                Some(keyed) => Edit::EnrollKeyed(EnrollKeyed {
-                    enrollment: Some(enrollment), lane_count: Some(keyed.lane_count().get()),
-                    by: Some(match keyed.key() {
-                        KeySelector::RowId => By::RowId(proto::Empty {}),
-                        KeySelector::DeclaredColumn(column) => By::DeclaredColumn(column.clone()),
-                    }),
-                }),
-            }
-        }
+        ReactionMutation::Enroll(interest) => encode_reaction_enroll(interest),
         ReactionMutation::Withdraw { id, owed } => Edit::Withdraw(Withdraw {
             id: Some(id.as_bytes().to_vec()),
-            owed: Some(match owed {
-                OwedWork::Refuse => Owed::Refuse,
-                OwedWork::GiveUp => Owed::GiveUp,
-            } as i32),
+            owed: Some(match owed { OwedWork::Refuse => Owed::Refuse, OwedWork::GiveUp => Owed::GiveUp } as i32),
         }),
         ReactionMutation::Advance { interest, place, event, through, lost } => Edit::Advance(Advance {
             id: Some(interest.as_bytes().to_vec()), place: Some(place.clone()),
@@ -670,52 +718,72 @@ fn reaction(edit: &rtdb_typed::submit::reaction::ReactionMutation) -> proto::Rea
     proto::ReactionEdit { edit: Some(edit) }
 }
 
-fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction::ReactionMutation> {
-    use proto::reaction_edit::{Edit, Enroll, enroll::Members, enroll_keyed::By, withdraw::Owed};
-    use rtdb_domain::cell::KeyHashRange;
-    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{OwedWork, ReactionInterest, ReactionMutation}};
-    use rtdb_value::{coord::Version, place::Selector};
+fn reaction_uuid_of(bytes: Option<Vec<u8>>) -> Result<uuid::Uuid> {
+    Ok(uuid::Uuid::from_bytes(array(required(bytes, "reaction id")?, "reaction id")?))
+}
 
-    let id = |bytes| Ok::<_, rtdb_value::error::Anomaly>(uuid::Uuid::from_bytes(array(required(bytes, "reaction id")?, "reaction id")?));
-    let members = |members| -> Result<Option<Selector>> { match required(members, "a reaction's members")? {
+fn reaction_members_of(members: Option<proto::reaction_edit::enroll::Members>) -> Result<Option<rtdb_value::place::Selector>> {
+    use proto::reaction_edit::enroll::Members;
+    use rtdb_value::place::Selector;
+    match required(members, "a reaction's members")? {
         Members::Places(places) => Ok(Some(Selector::Places(set_of(places.place, "reaction member places")?))),
         Members::Family(family) => Ok(Some(Selector::Family(family))),
         Members::EveryPlace(_) => Ok(None),
-    } };
-    let range = |range: proto::reaction_edit::KeyHashRange| {
-        KeyHashRange::new(required(range.start, "hash range start")?, required(range.end, "hash range end")?)
-            .ok_or_else(|| invalid("Invalid reaction hash range"))
+    }
+}
+
+fn reaction_hash_range_of(range: proto::reaction_edit::KeyHashRange) -> Result<rtdb_domain::cell::KeyHashRange> {
+    rtdb_domain::cell::KeyHashRange::new(required(range.start, "hash range start")?, required(range.end, "hash range end")?)
+        .ok_or_else(|| invalid("Invalid reaction hash range"))
+}
+
+fn reaction_enroll_keyed_of(enroll: proto::reaction_edit::EnrollKeyed) -> Result<rtdb_typed::submit::reaction::ReactionMutation> {
+    use proto::reaction_edit::{Enroll, enroll_keyed::By};
+    use rtdb_typed::{changes::{KeySelector, lanes::LaneCount}, submit::reaction::{ReactionInterest, ReactionMutation}};
+
+    let Enroll { id: interest, table, members: places, range: ordered } = required(enroll.enrollment, "a keyed reaction enrollment")?;
+    if ordered.is_some() { return Err(invalid("A keyed enrollment cannot include an ordinary reaction range")); }
+    let key = match required(enroll.by, "a reaction key selector")? {
+        By::RowId(_) => KeySelector::RowId,
+        By::DeclaredColumn(column) => KeySelector::DeclaredColumn(column),
     };
+    Ok(ReactionMutation::Enroll(ReactionInterest::new_keyed(
+        reaction_uuid_of(interest)?, table_name_of(table)?, reaction_members_of(places)?,
+        key, LaneCount::try_from(required(enroll.lane_count, "a keyed reaction lane count")?)?,
+    )?))
+}
+
+fn reaction_withdraw_of(withdraw: proto::reaction_edit::Withdraw) -> Result<rtdb_typed::submit::reaction::ReactionMutation> {
+    use proto::reaction_edit::withdraw::Owed;
+    use rtdb_typed::submit::reaction::{OwedWork, ReactionMutation};
+
+    let owed = match Owed::try_from(required(withdraw.owed, "what happens to work still owed")?) {
+        Ok(Owed::Refuse) => OwedWork::Refuse,
+        Ok(Owed::GiveUp) => OwedWork::GiveUp,
+        _ => return Err(invalid("A withdrawal states what happens to work still owed")),
+    };
+    Ok(ReactionMutation::Withdraw { id: reaction_uuid_of(withdraw.id)?, owed })
+}
+
+fn reaction_of(wire: proto::ReactionEdit) -> Result<rtdb_typed::submit::reaction::ReactionMutation> {
+    use proto::reaction_edit::Edit;
+    use rtdb_typed::{changes::lanes::LaneCount, submit::reaction::{ReactionInterest, ReactionMutation}};
+    use rtdb_value::coord::Version;
+
     let edit = match required(wire.edit, "a reaction edit")? {
-        Edit::Enroll(enroll) => {
-            ReactionMutation::Enroll(ReactionInterest::new(id(enroll.id)?, table_name_of(enroll.table)?,
-                members(enroll.members)?, enroll.range.map(range).transpose()?)?)
-        }
-        Edit::EnrollKeyed(enroll) => {
-            let Enroll { id: interest, table, members: places, range: ordered } = required(enroll.enrollment, "a keyed reaction enrollment")?;
-            if ordered.is_some() { return Err(invalid("A keyed enrollment cannot include an ordinary reaction range")); }
-            let key = match required(enroll.by, "a reaction key selector")? {
-                By::RowId(_) => KeySelector::RowId,
-                By::DeclaredColumn(column) => KeySelector::DeclaredColumn(column),
-            };
-            ReactionMutation::Enroll(ReactionInterest::new_keyed(id(interest)?, table_name_of(table)?, members(places)?,
-                key, LaneCount::try_from(required(enroll.lane_count, "a keyed reaction lane count")?)?)?)
-        }
-        Edit::Withdraw(withdraw) => ReactionMutation::Withdraw {
-            id: id(withdraw.id)?,
-            owed: match Owed::try_from(required(withdraw.owed, "what happens to work still owed")?) {
-                Ok(Owed::Refuse) => OwedWork::Refuse,
-                Ok(Owed::GiveUp) => OwedWork::GiveUp,
-                Ok(Owed::Unspecified) | Err(_) => return Err(invalid("A withdrawal states what happens to work still owed")),
-            },
-        },
+        Edit::Enroll(enroll) => ReactionMutation::Enroll(ReactionInterest::new(
+            reaction_uuid_of(enroll.id)?, table_name_of(enroll.table)?,
+            reaction_members_of(enroll.members)?, enroll.range.map(reaction_hash_range_of).transpose()?,
+        )?),
+        Edit::EnrollKeyed(enroll) => reaction_enroll_keyed_of(enroll)?,
+        Edit::Withdraw(withdraw) => reaction_withdraw_of(withdraw)?,
         Edit::Advance(advance) => ReactionMutation::Advance {
-            interest: id(advance.id)?, place: required(advance.place, "a reaction member place")?,
-            event: id(advance.event_id)?, through: Version(required(advance.through, "a reaction cursor position")?),
+            interest: reaction_uuid_of(advance.id)?, place: required(advance.place, "a reaction member place")?,
+            event: reaction_uuid_of(advance.event_id)?, through: Version(required(advance.through, "a reaction cursor position")?),
             lost: advance.lost.map(lost_history_of).transpose()?,
         },
         Edit::Repartition(repartition) => ReactionMutation::Repartition {
-            id: id(repartition.id)?,
+            id: reaction_uuid_of(repartition.id)?,
             expected_generation: Version(required(repartition.expected_generation, "the expected layout generation")?),
             lane_count: LaneCount::try_from(required(repartition.lane_count, "a keyed reaction lane count")?)?,
         },
@@ -816,24 +884,40 @@ fn canonical_lane_edits_keep_the_guard_firing_and_receipt() {
 }
 
 fn valid_global_key(key: Vec<u8>) -> Result<Vec<u8>> {
-    if key.is_empty() || key.len() > rtdb_typed::model::MAX_KEY_BYTES {
+    if !typed_step::global_key_len_valid(key.len(), rtdb_typed::model::MAX_KEY_BYTES) {
         return Err(invalid("A named global needs a nonempty bounded key"));
     }
     Ok(key)
 }
 
-pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
-    use proto::mutation::{Delete, DropTable, Kind, Put, Retract};
-    let kind = match mutation {
+fn encode_erase_units(erase: &EraseUnits) -> proto::EraseUnits {
+    use proto::legal_hold::At;
+    proto::EraseUnits {
+        units: set(&erase.units),
+        permit: Some(erase.permit.to_vec()),
+        spared: Some(match reach(erase.hold.as_ref()) {
+            Reach::Everything => Spared::NoHold(proto::Empty {}),
+            Reach::To(hold) => Spared::Hold(proto::LegalHold {
+                id: Some(hold.id.clone()),
+                at: Some(match &hold.at { HoldAt::Place(place) => At::Place(place.clone()), HoldAt::Source => At::SourcePlace(proto::Empty {}) }),
+                on: hold.on.iter().map(|(unit, held)| proto::legal_hold::On { unit: Some(unit.clone()), stands: Some(*held == HeldUnit::Stands) }).collect(),
+                rows: hold.rows.iter().map(|(named, id)| proto::legal_hold::Row { table: Some(table(named)), id: Some(id.clone()) }).collect(),
+            }),
+        }),
+        requested_at: erase.requested_at.map(|at| at.0),
+    }
+}
+
+fn encode_schema_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind> {
+    use proto::mutation::{DropTable, Kind};
+    Some(match mutation {
         Mutation::Define(def) => Kind::Define(table_def(def, None)),
         Mutation::DefineGoverned { def, visibility } => Kind::Define(table_def(def, Some(visibility))),
         Mutation::DefineWithCoverage { def, visibility, uncovered_fields } => Kind::Define(proto::TypedTableDef {
-            uncovered_fields: uncovered_fields.iter().cloned().collect(),
-            ..table_def(def, visibility.as_ref())
+            uncovered_fields: uncovered_fields.iter().cloned().collect(), ..table_def(def, visibility.as_ref())
         }),
         Mutation::PrepareIndex { def, lease } => Kind::PrepareIndex(proto::mutation::PrepareIndex {
-            def: Some(table_def(def, None)),
-            lease: Some(stage_lease(&lease.owner, lease.expires_at_micros)),
+            def: Some(table_def(def, None)), lease: Some(stage_lease(&lease.owner, lease.expires_at_micros)),
         }),
         Mutation::ExpireIndexStage(expiry) => Kind::ExpireIndexStage(proto::mutation::ExpireIndexStage {
             table: Some(table(&expiry.table)), name: Some(expiry.name.clone()),
@@ -842,6 +926,13 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
         Mutation::DropTable { table: dropped, permit } => Kind::DropTable(DropTable {
             table: Some(table(dropped)), permit: Some(permit.to_vec()),
         }),
+        _ => return None,
+    })
+}
+
+fn encode_row_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind> {
+    use proto::mutation::{Delete, Kind, Put, Retract};
+    Some(match mutation {
         Mutation::Put { table: put, row } => Kind::Put(Put { table: Some(table(put)), row: Some(put_row(row)) }),
         Mutation::PutBound { table: put, row, bindings } => Kind::PutBound(proto::mutation::PutBound {
             carrier: Some(Put { table: Some(table(put)), row: Some(put_row(row)) }),
@@ -859,32 +950,27 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
             column: Some(d.column.clone()), delta: Some(d.delta), min_bound: d.min_bound, max_bound: d.max_bound,
         }),
         Mutation::Add(add) => Kind::Add(bounded_add(add)),
-        Mutation::InstantSeries(edit) => Kind::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::encode_edit(edit)),
-        Mutation::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal {
-            key: Some(key.clone()), value_digest: Some(value_digest.to_vec()),
-        }),
+        _ => return None,
+    })
+}
+
+fn encode_control_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind> {
+    use proto::mutation::Kind;
+    Some(match mutation {
+        Mutation::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal { key: Some(key.clone()), value_digest: Some(value_digest.to_vec()) }),
         Mutation::Fence(operation) => Kind::Fence(rtdb_fold_persisted::history::encode_fence_operation(operation)),
-        Mutation::Erase(erase) => Kind::Erase(proto::EraseUnits {
-            units: set(&erase.units),
-            permit: Some(erase.permit.to_vec()),
-            spared: Some(match reach(erase.hold.as_ref()) { Reach::Everything => Spared::NoHold(proto::Empty {}), Reach::To(hold) => {
-                use proto::legal_hold::At;
-                let at = match &hold.at {
-                    HoldAt::Place(place) => At::Place(place.clone()),
-                    HoldAt::Source => At::SourcePlace(proto::Empty {}),
-                };
-                Spared::Hold(proto::LegalHold {
-                    id: Some(hold.id.clone()), at: Some(at),
-                    on: hold.on.iter().map(|(unit, held)| proto::legal_hold::On {
-                        unit: Some(unit.clone()), stands: Some(*held == HeldUnit::Stands),
-                    }).collect(),
-                    rows: hold.rows.iter().map(|(named, id)| proto::legal_hold::Row { table: Some(table(named)), id: Some(id.clone()) }).collect(),
-                })
-            } }),
-            requested_at: erase.requested_at.map(|at| at.0),
-        }),
+        Mutation::Erase(erase) => Kind::Erase(encode_erase_units(erase)),
         Mutation::RowDeadline(edit) => Kind::RowDeadline(row_deadline_edit(edit)),
         Mutation::Reaction(edit) => Kind::Reaction(reaction(edit)),
+        Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
+        Mutation::Observe(observation) => Kind::Observe(guard(observation)),
+        _ => return None,
+    })
+}
+
+fn encode_maintenance_mutation(mutation: &Mutation) -> Option<proto::mutation::Kind> {
+    use proto::mutation::Kind;
+    Some(match mutation {
         Mutation::SweepExpired(entries) => Kind::SweepExpired(proto::mutation::SweepExpired {
             entries: entries.iter().map(|entry| proto::mutation::sweep_expired::Entry {
                 table: Some(table(&entry.table)), key: Some(entry.key.clone()), expires: Some(entry.expires),
@@ -899,78 +985,97 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
             table: Some(table(&page.table)), index: Some(page.index.clone()), generation: Some(page.generation), basis: Some(page.basis),
             after: page.after.clone(), through: page.through.clone(), keys: page.keys.clone(),
         }),
-        Mutation::RequireUnique(condition) => Kind::RequireUnique(unique(condition)),
         Mutation::AddOwnerCounter(add) => Kind::AddOwnerCounter(rtdb_fold_persisted::history::encode_owner_counter_add(add)),
         Mutation::SettleOwnerCounter(settlement) => Kind::SettleOwnerCounter(
             rtdb_fold_persisted::history::encode_owner_counter_settlement(settlement)),
-        Mutation::Observe(observation) => Kind::Observe(guard(observation)),
-    };
+        Mutation::InstantSeries(edit) => Kind::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::encode_edit(edit)),
+        _ => return None,
+    })
+}
+
+pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
+    let kind = encode_schema_mutation(mutation)
+        .or_else(|| encode_row_mutation(mutation))
+        .or_else(|| encode_control_mutation(mutation))
+        .or_else(|| encode_maintenance_mutation(mutation));
     let bound_debits = match mutation {
         Mutation::Put { row, .. } | Mutation::PutBound { row, .. } => bound_debits(&row.bound_debits),
         _ => Vec::new(),
     };
-    proto::Mutation { kind: Some(kind), bound_debits }
+    proto::Mutation { kind, bound_debits }
 }
 
-pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
-    use proto::mutation::Kind;
-    let kind = required(mutation.kind, "a mutation's kind")?;
-    if !mutation.bound_debits.is_empty() && !matches!(&kind, Kind::Put(_) | Kind::PutBound(_)) {
-        return Err(invalid("Outer bound debits require a put"));
+fn decode_define_mutation(mut def: proto::TypedTableDef) -> Result<Mutation> {
+    let visibility = visibility_of(&def)?;
+    let uncovered_fields = uncovered_fields(std::mem::take(&mut def.uncovered_fields))?;
+    let def = table_def_of(Some(def))?;
+    Ok(match typed_step::define_mutation_kind(uncovered_fields.is_empty(), visibility.is_some()) {
+        DefineMutationKind::WithCoverage => Mutation::DefineWithCoverage { def, visibility, uncovered_fields },
+        DefineMutationKind::Governed => Mutation::DefineGoverned { def, visibility: required(visibility, "a visibility column")? },
+        DefineMutationKind::Plain => Mutation::Define(def),
+    })
+}
+
+fn decode_prepare_index_mutation(stage: proto::mutation::PrepareIndex) -> Result<Mutation> {
+    let definition = required(stage.def, "a stage's target definition")?;
+    if !typed_step::prepare_index_coverage_valid(visibility_of(&definition)?.is_some(), definition.uncovered_fields.is_empty()) {
+        return Err(invalid("A stage retains the table's visibility and coverage"));
     }
-    let debits = bound_debits_of(mutation.bound_debits)?;
+    Ok(Mutation::PrepareIndex { def: table_def_of(Some(definition))?, lease: stage_lease_of(stage.lease)? })
+}
+
+fn decode_legal_hold(hold: proto::LegalHold) -> Result<Hold> {
+    use proto::legal_hold::At;
+    let at = match required(hold.at, "a legal hold's placement")? {
+        At::Place(place) => HoldAt::Place(place),
+        At::SourcePlace(_) => HoldAt::Source,
+    };
+    let on = hold.on.into_iter().map(|on| Ok((
+        required(on.unit, "a held unit")?,
+        if required(on.stands, "whether a held unit stands")? { HeldUnit::Stands } else { HeldUnit::MayBeGone },
+    ))).collect::<Result<Vec<_>>>()?;
+    if !on.is_sorted_by(|(left, _), (right, _)| left < right) { return Err(invalid("A hold's units are out of order")); }
+    let rows = hold.rows.into_iter().map(|row| Ok((
+        table_name_of(row.table)?, required(row.id, "a held row's id")?,
+    ))).collect::<Result<Vec<_>>>()?;
+    if !rows.is_sorted_by(|left, right| left < right) { return Err(invalid("A hold's rows are out of order")); }
+    Ok(Hold { id: required(hold.id, "a legal hold's id")?, at, on: on.into_iter().collect(), rows: rows.into_iter().collect() })
+}
+
+fn decode_erase_mutation(erase: proto::EraseUnits) -> Result<Mutation> {
+    let hold = limit_of("the hold of an erase", kept_fields::erase_hold(&erase))
+        .map_err(|refused| invalid(refused.to_string()))?.cloned().map(decode_legal_hold).transpose()?;
+    Ok(Mutation::Erase(EraseUnits {
+        hold,
+        units: set_of(erase.units, "an erase's units")?,
+        permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
+        requested_at: erase.requested_at.map(Timestamp),
+    }))
+}
+
+fn decode_retract_mutation(retract: proto::mutation::Retract) -> Result<Mutation> {
+    let Ends { from, to } = kept_fields::retract(&retract);
+    let limit = |field, told| limit_of(field, told).map_err(|refused| invalid(refused.to_string()));
+    Ok(Mutation::Retract {
+        table: table_name_of(retract.table)?, place: required(retract.place, "a retract's place")?,
+        id: required(retract.id, "a retract's id")?, from: limit("a retract's start", from)?,
+        to: limit("a retract's end", to)?, units: removal_units(retract.units)?,
+    })
+}
+
+fn decode_row_mutation(kind: proto::mutation::Kind, debits: rtdb_typed::submit::BoundDebits) -> Result<Mutation> {
+    use proto::mutation::Kind;
     Ok(match kind {
-        Kind::Define(mut def) => {
-            let visibility = visibility_of(&def)?;
-            let uncovered_fields = uncovered_fields(std::mem::take(&mut def.uncovered_fields))?;
-            let def = table_def_of(Some(def))?;
-            if !uncovered_fields.is_empty() {
-                Mutation::DefineWithCoverage { def, visibility, uncovered_fields }
-            } else { match visibility {
-                Some(visibility) => Mutation::DefineGoverned { def, visibility },
-                None => Mutation::Define(def),
-            } }
-        }
-        Kind::PrepareIndex(stage) => {
-            let definition = required(stage.def, "a stage's target definition")?;
-            if visibility_of(&definition)?.is_some() || !definition.uncovered_fields.is_empty() {
-                return Err(invalid("A stage retains the table's visibility and coverage"));
-            }
-            let def = table_def_of(Some(definition))?;
-            Mutation::PrepareIndex { def, lease: stage_lease_of(stage.lease)? }
-        }
-        Kind::ExpireIndexStage(expiry) => Mutation::ExpireIndexStage(rtdb_typed::model::IndexStageExpiry {
-            table: table_name_of(expiry.table)?, name: required(expiry.name, "an expiring stage's name")?,
-            expires_at_micros: required(expiry.expires_at_micros, "a stage expiry's time")?,
-            stamp: required(expiry.stamp, "an expiring stage's stamp")?.try_into().map_err(|_| invalid("A stage stamp has 32 bytes"))?,
-        }),
-        Kind::DropTable(drop) => Mutation::DropTable {
-            table: table_name_of(drop.table)?, permit: array(required(drop.permit, "a drop's permit")?, "drop permit")?,
-        },
         Kind::Put(put) => Mutation::Put { table: table_name_of(put.table)?, row: PutRow { bound_debits: debits, ..put_row_of(put.row)? } },
         Kind::PutBound(bound) => {
             let carrier = required(bound.carrier, "a bound put's carrier")?;
-            let bindings = binding_refs_of(bound.bindings)?;
-            Mutation::PutBound { table: table_name_of(carrier.table)?, row: PutRow { bound_debits: debits, ..put_row_of(carrier.row)? }, bindings }
+            Mutation::PutBound { table: table_name_of(carrier.table)?, row: PutRow { bound_debits: debits, ..put_row_of(carrier.row)? }, bindings: binding_refs_of(bound.bindings)? }
         }
         Kind::Delete(delete) => Mutation::Delete {
-            table: table_name_of(delete.table)?,
-            place: required(delete.place, "a delete's place")?,
-            id: required(delete.id, "a delete's id")?,
-            units: removal_units(delete.units)?,
+            table: table_name_of(delete.table)?, place: required(delete.place, "a delete's place")?,
+            id: required(delete.id, "a delete's id")?, units: removal_units(delete.units)?,
         },
-        Kind::Retract(retract) => {
-            let Ends { from, to } = kept_fields::retract(&retract);
-            let limit = |field, told| limit_of(field, told).map_err(|refused| invalid(refused.to_string()));
-            Mutation::Retract {
-                table: table_name_of(retract.table)?,
-                place: required(retract.place, "a retract's place")?,
-                id: required(retract.id, "a retract's id")?,
-                from: limit("a retract's start", from)?,
-                to: limit("a retract's end", to)?,
-                units: removal_units(retract.units)?,
-            }
-        }
+        Kind::Retract(retract) => decode_retract_mutation(retract)?,
         Kind::Delta(d) => {
             let DeltaFields { delta, min_bound, max_bound } = kept_fields::delta(&d);
             Mutation::Delta(rtdb_typed::submit::FieldDelta {
@@ -979,41 +1084,32 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             })
         }
         Kind::Add(add) => Mutation::Add(bounded_add_of(add)?),
-        Kind::InstantSeries(edit) => Mutation::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::decode_edit(edit)?),
+        other => decode_control_mutation(other)?,
+    })
+}
+
+fn decode_control_mutation(kind: proto::mutation::Kind) -> Result<Mutation> {
+    use proto::mutation::Kind;
+    Ok(match kind {
         Kind::SetGlobal(wire) => Mutation::SetGlobal {
             key: valid_global_key(required(wire.key, "a named global key")?)?,
             value_digest: array(required(wire.value_digest, "a named global value digest")?, "global value digest")?,
         },
         Kind::Fence(operation) => Mutation::Fence(rtdb_fold_persisted::history::decode_fence_operation(operation)?),
-        Kind::Erase(erase) => Mutation::Erase(EraseUnits {
-            hold: limit_of("the hold of an erase", kept_fields::erase_hold(&erase)).map_err(|refused| invalid(refused.to_string()))?.cloned().map(|hold| {
-                use proto::legal_hold::At;
-                let at = match required(hold.at, "a legal hold's placement")? {
-                    At::Place(place) => HoldAt::Place(place),
-                    At::SourcePlace(_) => HoldAt::Source,
-                };
-                let on = hold.on.into_iter().map(|on| Ok((
-                    required(on.unit, "a held unit")?,
-                    if required(on.stands, "whether a held unit stands")? { HeldUnit::Stands } else { HeldUnit::MayBeGone },
-                ))).collect::<Result<Vec<_>>>()?;
-                if !on.is_sorted_by(|(left, _), (right, _)| left < right) { return Err(invalid("A hold's units are out of order")); }
-                let rows = hold.rows.into_iter().map(|row| Ok((
-                    table_name_of(row.table)?, required(row.id, "a held row's id")?,
-                ))).collect::<Result<Vec<_>>>()?;
-                if !rows.is_sorted_by(|left, right| left < right) { return Err(invalid("A hold's rows are out of order")); }
-                Ok::<_, rtdb_value::error::Anomaly>(Hold { id: required(hold.id, "a legal hold's id")?, at, on: on.into_iter().collect(), rows: rows.into_iter().collect() })
-            }).transpose()?,
-            units: set_of(erase.units, "an erase's units")?,
-            permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
-            requested_at: erase.requested_at.map(Timestamp),
-        }),
+        Kind::Erase(erase) => decode_erase_mutation(erase)?,
         Kind::RowDeadline(edit) => Mutation::RowDeadline(row_deadline_edit_of(edit)?),
         Kind::Reaction(edit) => Mutation::Reaction(reaction_of(edit)?),
         Kind::RequireUnique(condition) => Mutation::RequireUnique(unique_of(condition)?),
-        Kind::AddOwnerCounter(add) => Mutation::AddOwnerCounter(rtdb_fold_persisted::history::decode_owner_counter_add(add)?),
-        Kind::SettleOwnerCounter(settlement) => Mutation::SettleOwnerCounter(
-            rtdb_fold_persisted::history::decode_owner_counter_settlement(settlement)?),
         Kind::Observe(observation) => Mutation::Observe(guard_of(observation)?),
+        other => decode_maintenance_mutation(other)?,
+    })
+}
+
+fn decode_maintenance_mutation(kind: proto::mutation::Kind) -> Result<Mutation> {
+    use proto::mutation::Kind;
+    Ok(match kind {
+        Kind::AddOwnerCounter(add) => Mutation::AddOwnerCounter(rtdb_fold_persisted::history::decode_owner_counter_add(add)?),
+        Kind::SettleOwnerCounter(settlement) => Mutation::SettleOwnerCounter(rtdb_fold_persisted::history::decode_owner_counter_settlement(settlement)?),
         Kind::ReclaimBounds(page) => Mutation::ReclaimBounds(page.rows.into_iter().map(|row| {
             Ok(rtdb_typed::submit::LedgerRow { table: table_name_of(row.table)?, key: required(row.key, "a bound row's key")? })
         }).collect::<Result<_>>()?),
@@ -1022,12 +1118,34 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
             generation: required(page.generation, "a seeded bound's generation")?, basis: required(page.basis, "a seeding page's basis")?,
             after: page.after, through: page.through, keys: page.keys,
         }),
-        Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| {
-            Ok(rtdb_typed::submit::ExpiryEntry {
-                table: table_name_of(entry.table)?, key: required(entry.key, "an expiry's key")?,
-                expires: required(entry.expires, "an expiry's instant")?,
-            })
-        }).collect::<Result<_>>()?),
+        Kind::SweepExpired(sweep) => Mutation::SweepExpired(sweep.entries.into_iter().map(|entry| Ok(rtdb_typed::submit::ExpiryEntry {
+            table: table_name_of(entry.table)?, key: required(entry.key, "an expiry's key")?,
+            expires: required(entry.expires, "an expiry's instant")?,
+        })).collect::<Result<_>>()?),
+        Kind::InstantSeries(edit) => Mutation::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::decode_edit(edit)?),
+        _ => return Err(invalid("a mutation's kind")),
+    })
+}
+
+pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
+    use proto::mutation::Kind;
+    let kind = required(mutation.kind, "a mutation's kind")?;
+    if !typed_step::outer_bound_debits_allowed(mutation.bound_debits.is_empty(), matches!(&kind, Kind::Put(_) | Kind::PutBound(_))) {
+        return Err(invalid("Outer bound debits require a put"));
+    }
+    let debits = bound_debits_of(mutation.bound_debits)?;
+    Ok(match kind {
+        Kind::Define(def) => decode_define_mutation(def)?,
+        Kind::PrepareIndex(stage) => decode_prepare_index_mutation(stage)?,
+        Kind::ExpireIndexStage(expiry) => Mutation::ExpireIndexStage(rtdb_typed::model::IndexStageExpiry {
+            table: table_name_of(expiry.table)?, name: required(expiry.name, "an expiring stage's name")?,
+            expires_at_micros: required(expiry.expires_at_micros, "a stage expiry's time")?,
+            stamp: required(expiry.stamp, "an expiring stage's stamp")?.try_into().map_err(|_| invalid("A stage stamp has 32 bytes"))?,
+        }),
+        Kind::DropTable(drop) => Mutation::DropTable {
+            table: table_name_of(drop.table)?, permit: array(required(drop.permit, "a drop's permit")?, "drop permit")?,
+        },
+        other => decode_row_mutation(other, debits)?,
     })
 }
 
@@ -1106,7 +1224,7 @@ fn scoped_unique_of(condition: proto::ScopedUnique) -> Result<ScopedUnique> {
     let table = table_name_of(condition.table)?;
     let index = required(condition.index, "a scoped claim index")?;
     let scope = required(condition.scope, "a claim scope")?;
-    if condition.held_log.is_none() && condition.held_through.is_none() && tuples.is_empty() {
+    if typed_step::scoped_unique_is_awaiting(condition.held_log.is_some(), condition.held_through.is_some(), tuples.is_empty()) {
         return ScopedUnique::awaiting(table, index, scope).ok_or_else(|| invalid("Invalid scoped uniqueness address"));
     }
     let held_at = rtdb_value::coord::LogCut {
@@ -1269,7 +1387,7 @@ pub(crate) fn alternative_arm(submit: &Submit) -> Option<proto::RequestArm> {
 /// `submit`'s guards and condition, without the adds [`primary_arm`] has. `None` where it has neither.
 pub(crate) fn request_premises(submit: &Submit) -> Option<proto::RequestPremises> {
     use proto::alternative::Condition as Wire;
-    if submit.guards.is_empty() && submit.alternative.is_none() { return None; }
+    if !typed_step::has_request_premises(submit.guards.is_empty(), submit.alternative.is_some()) { return None; }
     Some(proto::RequestPremises {
         guards: submit.guards.iter().map(guard).collect(),
         condition: submit.alternative.as_ref().map(|alternative| {
@@ -1303,7 +1421,7 @@ pub(crate) fn row_deadline_cancelled_of(cancelled: proto::RowDeadlineCancelled) 
 
 pub(crate) fn cancelled_deadline_of(cancelled: proto::CancelledDeadline) -> Result<rtdb_typed::submit::CancelledDeadline> {
     let armed = cancelled_schedule_said(cancelled.armed).map_err(invalid)?;
-    if armed.event_id.is_nil() || !rtdb_history::row_deadline::valid_time(armed.at_micros) {
+    if !typed_step::cancelled_deadline_valid(armed.event_id.is_nil(), rtdb_history::row_deadline::valid_time(armed.at_micros)) {
         return Err(invalid("A cancelled deadline's schedule is invalid"));
     }
     Ok(rtdb_typed::submit::CancelledDeadline { address: address_said(cancelled.address).map_err(invalid)?, armed })
@@ -1375,7 +1493,8 @@ fn lineage_of(lineage: Option<proto::Lineage>) -> Result<Lineage> {
                     owner, expires_at_micros, seed: stage.seed,
                 })
             }).collect::<Result<Vec<_>>>()?;
-            if staged.iter().map(|stage| &stage.index.name).collect::<BTreeSet<_>>().len() != staged.len() {
+            let unique_staged = staged.iter().map(|stage| &stage.index.name).collect::<BTreeSet<_>>().len();
+            if !typed_step::staged_indexes_unique(unique_staged, staged.len()) {
                 return Err(invalid("A tx outcome record stages one index twice"));
             }
             let bounds = each_once(evolves.bounds, |bound| Ok((
@@ -1403,9 +1522,8 @@ pub(crate) fn kept_group(group: &rtdb_index::kept_total::KeptGroup) -> proto::fo
 
 pub(crate) fn kept_group_of(group: proto::folded_expiry::Group, place: &[u8]) -> Result<rtdb_index::kept_total::KeptGroup> {
     let ordered_group = required(group.ordered_group, "a kept carry's ordered group")?;
-    if !rtdb_value::index_key::split_ordered_place(&ordered_group).is_some_and(|(name, _)| name == place)
-        || group.sums_i128.len() > rtdb_typed::model::MAX_COLUMNS
-    {
+    let place_matches = rtdb_value::index_key::split_ordered_place(&ordered_group).is_some_and(|(name, _)| name == place);
+    if !typed_step::kept_group_valid(place_matches, group.sums_i128.len(), rtdb_typed::model::MAX_COLUMNS) {
         return Err(invalid("A kept carry must match its event's place and have a bounded measure width"));
     }
     let sums = group.sums_i128.into_iter().map(|sum| array(sum, "a kept carry coefficient").map(i128::from_be_bytes))
@@ -1425,76 +1543,89 @@ pub(crate) fn folded_expiry(name: &TableName, place: &[u8], projection: &[u8; 32
     }
 }
 
+fn decode_expired_event(
+    event: proto::folded_expiry::Event, place: &[u8], prior_key: Option<&[u8]>,
+) -> Result<ExpiredEvent> {
+    let key = required(event.key, "an expired event's key")?;
+    let (place_matches, id_len) = rtdb_value::place::split_key(&key).map_or((false, 0), |(name, id)| (name == place, id.len()));
+    let strictly_ascending = prior_key.is_none_or(|prior| prior < key.as_slice());
+    if !typed_step::folded_expiry_key_valid(place_matches, id_len, rtdb_typed::model::MAX_KEY_BYTES, strictly_ascending) {
+        return Err(invalid("An expiry fold's keys must be distinct, ordered and at its place"));
+    }
+    let source = version_at_of(required(event.version, "an expired event's version")?)?;
+    let version = rtdb_index::projection::VersionId {
+        iid: array(required(event.iid, "an expired event's iid")?, "iid")?,
+        system_from: source.system_from.0, version: source.version, ordinal: source.ordinal,
+    };
+    let group = event.group.map(|group| kept_group_of(group, place)).transpose()?;
+    Ok(ExpiredEvent { key, version, deadline: required(event.deadline_micros, "an expired event's deadline")?, group })
+}
+
 pub(crate) fn folded_expiry_of(fold: proto::FoldedExpiry) -> Result<(TableName, Vec<u8>, [u8; 32], BTreeSet<ExpiredEvent>)> {
     let place = required(fold.place, "an expiry fold's place")?;
-    if place.is_empty() || place.len() > rtdb_typed::model::MAX_KEY_BYTES || fold.events.is_empty() {
+    if !typed_step::folded_expiry_header_valid(place.len(), rtdb_typed::model::MAX_KEY_BYTES, fold.events.is_empty()) {
         return Err(invalid("An expiry fold needs a place and at least one event"));
     }
     let mut events = BTreeSet::<ExpiredEvent>::new();
     for event in fold.events {
-        let key = required(event.key, "an expired event's key")?;
-        if !rtdb_value::place::split_key(&key).is_some_and(|(name, id)| name == place && !id.is_empty()
-            && id.len() <= rtdb_typed::model::MAX_KEY_BYTES)
-            || events.last().is_some_and(|prior| prior.key >= key)
-        {
-            return Err(invalid("An expiry fold's keys must be distinct, ordered and at its place"));
-        }
-        let source = version_at_of(required(event.version, "an expired event's version")?)?;
-        let version = rtdb_index::projection::VersionId {
-            iid: array(required(event.iid, "an expired event's iid")?, "iid")?,
-            system_from: source.system_from.0, version: source.version,
-            ordinal: source.ordinal,
-        };
-        let group = event.group.map(|group| kept_group_of(group, &place)).transpose()?;
-        events.insert(ExpiredEvent { key, version, deadline: required(event.deadline_micros, "an expired event's deadline")?, group });
+        let decoded = decode_expired_event(event, &place, events.last().map(|prior| prior.key.as_slice()))?;
+        events.insert(decoded);
     }
     Ok((table_name_of(fold.table)?, place, array(required(fold.projection, "an expiry fold's projection")?, "projection")?, events))
 }
 
-/// `write` as a submit frame carries it.
-pub(crate) fn write(write: &Write) -> proto::Write {
-    use proto::write::{Define, Delete, EndExpiries, Erase, Kind, Put};
-    let kind = match write {
-        Write::Define { def, lineage: stands, visibility, uncovered_fields } => Kind::Define(Define {
-            def: Some(proto::TypedTableDef {
-                uncovered_fields: uncovered_fields.iter().cloned().collect(),
-                ..table_def(def, visibility.as_ref())
-            }), lineage: Some(lineage(stands)),
+fn encode_delete_write(written: &TableName, key: &[u8], valid: DeleteValidTime, units: &BTreeSet<Vec<u8>>) -> proto::write::Delete {
+    proto::write::Delete {
+        units_count: Some(units.len() as u64), units: set(units), table: Some(table(written)), key: Some(key.to_vec()),
+        valid: Some(match valid {
+            DeleteValidTime::Interval(valid) => Valid::ValidInterval(valid_time(valid)),
+            DeleteValidTime::All => Valid::All(proto::Empty {}),
+            DeleteValidTime::FromCommit => Valid::FromCommit(proto::Empty {}),
         }),
-        Write::Drop(dropped) => Kind::Drop(table(dropped)),
-        Write::Put { table: written, row: version } => Kind::Put(Put { table: Some(table(written)), row: Some(row(version)) }),
-        Write::Delete { table: written, key, valid, units } => Kind::Delete(Delete {
-            units_count: Some(units.len() as u64),
-            units: set(units),
-            table: Some(table(written)), key: Some(key.clone()),
-            valid: Some(match valid {
-                DeleteValidTime::Interval(valid) => Valid::ValidInterval(valid_time(*valid)),
-                DeleteValidTime::All => Valid::All(proto::Empty {}),
-                DeleteValidTime::FromCommit => Valid::FromCommit(proto::Empty {}),
-            }),
-        }),
-        Write::Erase { table: written, key, permit, units, versions, ends_visible, expiries } => Kind::Erase(Erase {
-            table: Some(table(written)),
-            key: Some(key.clone()),
-            permit: Some(permit.to_vec()),
-            units: set(units),
-            versions: versions.iter().map(version_at).collect(),
-            ends_visible: Some(*ends_visible),
-            expiries: expiries.iter().copied().collect(),
-            units_count: Some(units.len() as u64),
-            versions_count: Some(versions.len() as u64),
-            expiries_count: Some(expiries.len() as u64),
-        }),
+    }
+}
+
+fn encode_erase_write(
+    written: &TableName, key: &[u8], permit: &[u8; 32], units: &BTreeSet<Vec<u8>>,
+    versions: &[VersionAt], ends_visible: bool, expiries: &BTreeSet<i64>,
+) -> proto::write::Erase {
+    proto::write::Erase {
+        table: Some(table(written)), key: Some(key.to_vec()), permit: Some(permit.to_vec()),
+        units: set(units), versions: versions.iter().map(version_at).collect(), ends_visible: Some(ends_visible),
+        expiries: expiries.iter().copied().collect(), units_count: Some(units.len() as u64),
+        versions_count: Some(versions.len() as u64), expiries_count: Some(expiries.len() as u64),
+    }
+}
+
+fn encode_meta_write(write: &Write) -> Option<proto::write::Kind> {
+    use proto::write::{EndExpiries, Kind};
+    Some(match write {
         Write::InstantSeries(edit) => Kind::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::encode_edit(edit)),
-        Write::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal {
-            key: Some(key.clone()), value_digest: Some(value_digest.to_vec()),
-        }),
+        Write::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal { key: Some(key.clone()), value_digest: Some(value_digest.to_vec()) }),
         Write::EndExpiries { table: ended, key, expiries } => Kind::EndExpiries(EndExpiries {
             table: Some(table(ended)), key: Some(key.clone()), expiries: expiries.iter().copied().collect(),
         }),
         Write::FoldExpired { table, place, projection, events } => Kind::FoldedExpiry(folded_expiry(table, place, projection, events)),
+        _ => return None,
+    })
+}
+
+/// `write` as a submit frame carries it.
+pub(crate) fn write(write: &Write) -> proto::Write {
+    use proto::write::{Define, Kind, Put};
+    let kind = match write {
+        Write::Define { def, lineage: stands, visibility, uncovered_fields } => Some(Kind::Define(Define {
+            def: Some(proto::TypedTableDef { uncovered_fields: uncovered_fields.iter().cloned().collect(), ..table_def(def, visibility.as_ref()) }),
+            lineage: Some(lineage(stands)),
+        })),
+        Write::Drop(dropped) => Some(Kind::Drop(table(dropped))),
+        Write::Put { table: written, row: version } => Some(Kind::Put(Put { table: Some(table(written)), row: Some(row(version)) })),
+        Write::Delete { table: written, key, valid, units } => Some(Kind::Delete(encode_delete_write(written, key, *valid, units))),
+        Write::Erase { table: written, key, permit, units, versions, ends_visible, expiries } =>
+            Some(Kind::Erase(encode_erase_write(written, key, permit, units, versions, *ends_visible, expiries))),
+        other => encode_meta_write(other),
     };
-    proto::Write { kind: Some(kind) }
+    proto::Write { kind }
 }
 
 /// The units a removal carries: none, or a canonical set.
@@ -1508,58 +1639,78 @@ fn ends_of(ends: Vec<i64>) -> Result<BTreeSet<i64>> {
     Ok(ends.into_iter().collect())
 }
 
-pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
-    use proto::write::Kind;
-    Ok(match required(write.kind, "a write's kind")? {
-        Kind::Define(define) => {
-            let mut def = required(define.def, "a typed table definition")?;
-            let visibility = visibility_of(&def)?;
-            let uncovered_fields = uncovered_fields(std::mem::take(&mut def.uncovered_fields))?;
-            let def = table_def_of(Some(def))?;
-            def.validate().map_err(invalid)?;
-            Write::Define { def, lineage: lineage_of(define.lineage)?, visibility, uncovered_fields }
+fn decode_define_write(define: proto::write::Define) -> Result<Write> {
+    let mut def = required(define.def, "a typed table definition")?;
+    let visibility = visibility_of(&def)?;
+    let uncovered_fields = uncovered_fields(std::mem::take(&mut def.uncovered_fields))?;
+    let def = table_def_of(Some(def))?;
+    def.validate().map_err(invalid)?;
+    Ok(Write::Define { def, lineage: lineage_of(define.lineage)?, visibility, uncovered_fields })
+}
+
+fn decode_delete_write(delete: proto::write::Delete) -> Result<Write> {
+    let valid = match required(delete.valid, "the valid time that a delete ends")? {
+        Valid::All(_) => DeleteValidTime::All,
+        Valid::FromCommit(_) => DeleteValidTime::FromCommit,
+        Valid::ValidInterval(wire) => {
+            let valid = valid_time_of(Some(wire))?;
+            let to = match valid.to { Some(to) => to, None => i64::MAX };
+            if !typed_step::retract_interval_nonempty(valid.from, to) { return Err(invalid("A retract interval must be nonempty")); }
+            DeleteValidTime::Interval(valid)
         }
-        Kind::Drop(dropped) => Write::Drop(table_name_of(Some(dropped))?),
-        Kind::Put(put) => Write::Put { table: table_name_of(put.table)?, row: row_of(put.row)? },
-        Kind::Delete(delete) => Write::Delete {
-            table: table_name_of(delete.table)?, key: required(delete.key, "a delete's key")?,
-            units: removal_units(listed(delete.units_count, delete.units, "a delete's units")?)?,
-            valid: match required(delete.valid, "the valid time that a delete ends")? {
-                Valid::All(_) => DeleteValidTime::All,
-                Valid::FromCommit(_) => DeleteValidTime::FromCommit,
-                Valid::ValidInterval(wire) => {
-                    let valid = valid_time_of(Some(wire))?;
-                    if valid.from >= valid.to.unwrap_or(i64::MAX) { return Err(invalid("A retract interval must be nonempty")); }
-                    DeleteValidTime::Interval(valid)
-                }
-            },
-        },
-        Kind::Erase(erase) => Write::Erase {
-            table: table_name_of(erase.table)?,
-            key: required(erase.key, "an erase's key")?,
-            permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
-            units: set_of(listed(erase.units_count, erase.units, "an erase's units")?, "an erase's units")?,
-            versions: listed(erase.versions_count, erase.versions, "an erase's versions")?.into_iter().map(version_at_of).collect::<Result<_>>()?,
-            ends_visible: required(erase.ends_visible, "an erase's visibility flag")?,
-            expiries: ends_of(listed(erase.expiries_count, erase.expiries, "an erase's expiries")?)?,
-        },
+    };
+    Ok(Write::Delete {
+        table: table_name_of(delete.table)?, key: required(delete.key, "a delete's key")?,
+        units: removal_units(listed(delete.units_count, delete.units, "a delete's units")?)?, valid,
+    })
+}
+
+fn decode_erase_write(erase: proto::write::Erase) -> Result<Write> {
+    Ok(Write::Erase {
+        table: table_name_of(erase.table)?, key: required(erase.key, "an erase's key")?,
+        permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
+        units: set_of(listed(erase.units_count, erase.units, "an erase's units")?, "an erase's units")?,
+        versions: listed(erase.versions_count, erase.versions, "an erase's versions")?.into_iter().map(version_at_of).collect::<Result<_>>()?,
+        ends_visible: required(erase.ends_visible, "an erase's visibility flag")?,
+        expiries: ends_of(listed(erase.expiries_count, erase.expiries, "an erase's expiries")?)?,
+    })
+}
+
+fn decode_end_expiries_write(ended: proto::write::EndExpiries) -> Result<Write> {
+    if !typed_step::end_expiries_nonempty(ended.expiries.len()) {
+        return Err(invalid("A sweep's end of expiry entries names at least one"));
+    }
+    Ok(Write::EndExpiries {
+        table: table_name_of(ended.table)?, key: required(ended.key, "an ended expiry's key")?, expiries: ends_of(ended.expiries)?,
+    })
+}
+
+fn decode_meta_write(kind: proto::write::Kind) -> Result<Write> {
+    use proto::write::Kind;
+    Ok(match kind {
         Kind::InstantSeries(edit) => Write::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::decode_edit(edit)?),
         Kind::SetGlobal(change) => Write::SetGlobal {
             key: valid_global_key(required(change.key, "a named global key")?)?,
             value_digest: array(required(change.value_digest, "a named global value digest")?, "global value digest")?,
         },
-        Kind::EndExpiries(ended) => {
-            if ended.expiries.is_empty() { return Err(invalid("A sweep's end of expiry entries names at least one")); }
-            Write::EndExpiries {
-                table: table_name_of(ended.table)?,
-                key: required(ended.key, "an ended expiry's key")?,
-                expiries: ends_of(ended.expiries)?,
-            }
-        }
+        Kind::EndExpiries(ended) => decode_end_expiries_write(ended)?,
         Kind::FoldedExpiry(fold) => {
             let (table, place, projection, events) = folded_expiry_of(fold)?;
             Write::FoldExpired { table, place, projection, events }
         }
+        _ => return Err(invalid("a write's kind")),
+    })
+}
+
+pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
+    use proto::write::Kind;
+    Ok(match required(write.kind, "a write's kind")? {
+        Kind::Define(define) => decode_define_write(define)?,
+        Kind::Drop(dropped) => Write::Drop(table_name_of(Some(dropped))?),
+        Kind::Put(put) => Write::Put { table: table_name_of(put.table)?, row: row_of(put.row)? },
+        Kind::Delete(delete) => decode_delete_write(delete)?,
+        Kind::Erase(erase) => decode_erase_write(erase)?,
+        other => decode_meta_write(other)?,
     })
 }
 

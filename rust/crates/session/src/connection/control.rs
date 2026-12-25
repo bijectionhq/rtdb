@@ -16,9 +16,12 @@ use tokio_util::sync::CancellationToken;
 use crate::{QueryCapture, node_runtime::Database, session::{Session, QueryBasis}};
 use crate::session::{AccessSettings, CommitMode, CommitResult, OptionUpdate, ReadOnlySettings, ReadWriteSettings, TransactionSettings};
 use crate::txn::basis::Asks;
+use control_step::{CommitControlAction, ControlAskKind, CopyTargetArity, FloatListKind, PackedListStep, SelectedListStep};
 use set::{Asked, Declared};
 use show_step::{ProgressAsked, Shown, needs_progress_authority, progress_shown};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod control_step;
 mod set;
 mod show_step;
 
@@ -85,22 +88,22 @@ impl<'a> ControlEval<'a> {
     fn selected_parameter_cell(&self, expression: &Expr) -> Result<Option<rtdb_columnar::ArrowCell<'a>>> {
         match expression {
             Expr::Parameter { index, .. } => Ok(self.parameters.arrow_cell(*index)),
-            Expr::Coalesce(items) => {
-                for item in items {
-                    if let Some(cell) = self.selected_parameter_cell(item)? {
-                        if !(cell.is_null()? && !cell.is_undefined()?) {
-                            return Ok(Some(cell));
-                        }
-                    } else if matches!(item, Expr::Literal(Value::Null | Value::Undefined)) {
-                        continue;
-                    } else {
-                        return Ok(None);
-                    }
-                }
-                Ok(None)
-            }
+            Expr::Coalesce(items) => self.selected_coalesce_cell(items),
             _ => Ok(None),
         }
+    }
+
+    fn selected_coalesce_cell(&self, items: &[Expr]) -> Result<Option<rtdb_columnar::ArrowCell<'a>>> {
+        for item in items {
+            if let Some(cell) = self.selected_parameter_cell(item)? {
+                if control_step::parameter_cell_selected(cell.is_null()?, cell.is_undefined()?) {
+                    return Ok(Some(cell));
+                }
+            } else if !matches!(item, Expr::Literal(Value::Null | Value::Undefined)) {
+                return Ok(None);
+            }
+        }
+        Ok(None)
     }
 }
 
@@ -121,9 +124,9 @@ impl CopyTarget {
     /// The table to write. One without a schema is in the first of the search path, like the target of an `INSERT`.
     pub fn resolve(self, format: Option<CopyFormat>, search_path: &[String]) -> Result<(TableRef, CopyFormat)> {
         let format = format.ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_COPY_FORMAT, "COPY IN requires a valid format: 'arrow-file', 'arrow-stream', 'transit-json', 'transit-msgpack'").with_context("format", serde_json::Value::Null))?;
-        let table = match self.0.as_slice() {
-            [table] => TableRef::new(rtdb_sql::written_schema(search_path), table.normalized()),
-            [schema, table] => TableRef::new(schema.normalized(), table.normalized()),
+        let table = match (control_step::copy_target_arity(self.0.len()), self.0.as_slice()) {
+            (CopyTargetArity::TableOnly, [table]) => TableRef::new(rtdb_sql::written_schema(search_path), table.normalized()),
+            (CopyTargetArity::SchemaAndTable, [schema, table]) => TableRef::new(schema.normalized(), table.normalized()),
             _ => return Err(crate::statement_read::protocol_violation("COPY table requires a table or schema.table")),
         };
         Ok((table, format))
@@ -166,19 +169,7 @@ impl<'a> SessionControl<'a> {
             ControlStatement::Commit(_) => ControlKind::Commit,
             ControlStatement::Rollback => ControlKind::Rollback,
             ControlStatement::CloseAll => ControlKind::CloseAll,
-            ControlStatement::SetTimeZone(_) => ControlKind::SetTimeZone,
-            ControlStatement::SetClockTime(_) => ControlKind::SetClockTime,
-            ControlStatement::SetAwaitToken(_) => ControlKind::SetAwaitToken,
-            ControlStatement::SetParameter { .. } => ControlKind::SetParameter,
-            ControlStatement::Reset(_) => ControlKind::Reset,
-            ControlStatement::Discard(DiscardTarget::All) => ControlKind::DiscardAll,
-            ControlStatement::Show { name } => ControlKind::Show(name),
-            ControlStatement::ShowTransactionIsolationLevel => ControlKind::ShowTransactionIsolationLevel,
-            ControlStatement::ShowSessionParameter { .. } => ControlKind::ShowSessionParameter,
-            ControlStatement::Execute { name, .. } => ControlKind::Execute(name),
-            ControlStatement::CopyIn { .. } => ControlKind::CopyIn,
-            ControlStatement::CopyOut { query } => ControlKind::CopyOut { query },
-            _ => ControlKind::Other,
+            other => control_kind_session_or_query(other),
         }
     }
 
@@ -199,28 +190,53 @@ impl<'a> SessionControl<'a> {
     }
 }
 
+fn control_kind_session_or_query(statement: &ControlStatement) -> ControlKind<'_> {
+    match statement {
+        ControlStatement::SetTimeZone(_) => ControlKind::SetTimeZone,
+        ControlStatement::SetClockTime(_) => ControlKind::SetClockTime,
+        ControlStatement::SetAwaitToken(_) => ControlKind::SetAwaitToken,
+        ControlStatement::SetParameter { .. } => ControlKind::SetParameter,
+        ControlStatement::Reset(_) => ControlKind::Reset,
+        ControlStatement::Discard(DiscardTarget::All) => ControlKind::DiscardAll,
+        other => control_kind_show_or_protocol(other),
+    }
+}
+
+fn control_kind_show_or_protocol(statement: &ControlStatement) -> ControlKind<'_> {
+    match statement {
+        ControlStatement::Show { name } => ControlKind::Show(name),
+        ControlStatement::ShowTransactionIsolationLevel => ControlKind::ShowTransactionIsolationLevel,
+        ControlStatement::ShowSessionParameter { .. } => ControlKind::ShowSessionParameter,
+        ControlStatement::Execute { name, .. } => ControlKind::Execute(name),
+        ControlStatement::CopyIn { .. } => ControlKind::CopyIn,
+        ControlStatement::CopyOut { query } => ControlKind::CopyOut { query },
+        _ => ControlKind::Other,
+    }
+}
+
 pub fn control_schema(statement: &ControlStatement) -> Result<Option<Schema>> {
     let text = LogicalType::Scalar(ScalarType::Utf8);
     let fields = match statement {
         ControlStatement::ShowTransactionIsolationLevel => vec![("transaction_isolation", text)],
         ControlStatement::ShowSessionParameter { name } => vec![(name.as_str(), text.maybe())],
-        ControlStatement::Show { name } => {
-            let integer = LogicalType::Scalar(ScalarType::I64).maybe();
-            let instant = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
-            match name.as_str() {
-                "clock_time" => vec![(name.as_str(), instant)],
-                "snapshot_token" | "timezone"
-                | "rtdb_bounded_retry" => vec![(name.as_str(), text)],
-                "standard_conforming_strings" => vec![(name.as_str(), LogicalType::Scalar(ScalarType::Bool).maybe())],
-                "latest_submitted_tx" => vec![("tx_id", integer), ("system_time", instant.maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.maybe())],
-                "latest_completed_txs" => vec![("db_name", text), ("part", LogicalType::Scalar(ScalarType::I32)), ("tx_id", integer), ("system_time", instant.maybe())],
-                _ => vec![(name.as_str(), text.maybe())],
-            }
-        }
+        ControlStatement::Show { name } => show_control_schema_fields(name.as_str(), text),
         _ => return Ok(None),
     };
     let mut binder = Binder::default();
     Schema::new(fields.into_iter().map(|(name, ty)| binder.field(name, None, ty)).collect::<Result<Vec<_>>>()?).map(Some)
+}
+
+fn show_control_schema_fields(name: &str, text: LogicalType) -> Vec<(&str, LogicalType)> {
+    let integer = LogicalType::Scalar(ScalarType::I64).maybe();
+    let instant = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+    match name {
+        "clock_time" => vec![(name, instant)],
+        "snapshot_token" | "timezone" | "rtdb_bounded_retry" => vec![(name, text)],
+        "standard_conforming_strings" => vec![(name, LogicalType::Scalar(ScalarType::Bool).maybe())],
+        "latest_submitted_tx" => vec![("tx_id", integer), ("system_time", instant.maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.maybe())],
+        "latest_completed_txs" => vec![("db_name", text), ("part", LogicalType::Scalar(ScalarType::I32)), ("tx_id", integer), ("system_time", instant.maybe())],
+        _ => vec![(name, text.maybe())],
+    }
 }
 
 impl Session {
@@ -374,6 +390,13 @@ impl Session {
         let allocation = self.admit_control_arguments(arguments)?;
         let admitted = admitted_values(arguments)?;
         let arguments = admitted.as_deref().map_or(arguments, Parameters::Values);
+        self.dispatch_control(statement, arguments, arrow_execute, allocation, cancellation).await
+    }
+
+    async fn dispatch_control(
+        &mut self, statement: &ControlStatement, arguments: Parameters<'_>, arrow_execute: bool,
+        allocation: Arc<EvaluationScope>, cancellation: &CancellationToken,
+    ) -> Result<ControlResult> {
         match statement {
             ControlStatement::Begin(options) => self.declare_transaction(options, Declared::Begin, arguments, allocation, cancellation).await,
             ControlStatement::SetTransaction(options) => self.declare_transaction(options, Declared::SetTransaction, arguments, allocation, cancellation).await,
@@ -381,6 +404,15 @@ impl Session {
             ControlStatement::SetClockTime(clock) => self.set_control(Asked::Clock(clock), arguments, allocation, cancellation).await,
             ControlStatement::SetAwaitToken(token) => self.set_control(Asked::AwaitToken(token), arguments, allocation, cancellation).await,
             ControlStatement::SetParameter { name, value } => self.set_control(Asked::Parameter { name, value }, arguments, allocation, cancellation).await,
+            other => self.dispatch_control_session(other, arguments, arrow_execute, allocation, cancellation).await,
+        }
+    }
+
+    async fn dispatch_control_session(
+        &mut self, statement: &ControlStatement, arguments: Parameters<'_>, arrow_execute: bool,
+        allocation: Arc<EvaluationScope>, cancellation: &CancellationToken,
+    ) -> Result<ControlResult> {
+        match statement {
             ControlStatement::Commit(mode) => self.commit_control(*mode, allocation).await,
             ControlStatement::Rollback => { self.state.rollback_tx()?; Ok(command("ROLLBACK", allocation)) }
             // The cursors are the front end's. One that keeps any between two statements closes them on this kind.
@@ -389,14 +421,33 @@ impl Session {
             ControlStatement::UnlistenAll => Ok(command("UNLISTEN", allocation)),
             ControlStatement::SetSessionCharacteristics(access) => { self.state.set_session_characteristics(*access)?; Ok(command("SET SESSION CHARACTERISTICS", allocation)) }
             ControlStatement::Reset(target) => { self.reset_control(target)?; Ok(command("RESET", allocation)) }
+            other => self.dispatch_control_show_or_protocol(other, arguments, arrow_execute, allocation, cancellation).await,
+        }
+    }
+
+    async fn dispatch_control_show_or_protocol(
+        &mut self, statement: &ControlStatement, arguments: Parameters<'_>, arrow_execute: bool,
+        allocation: Arc<EvaluationScope>, cancellation: &CancellationToken,
+    ) -> Result<ControlResult> {
+        match statement {
             ControlStatement::Discard(target) => { self.discard_control(*target)?; Ok(command(discard_tag(*target), allocation)) }
             ControlStatement::ShowTransactionIsolationLevel => self.show_transaction_isolation_level(cancellation).await.map(ControlResult::Rows),
             ControlStatement::ShowSessionParameter { name } => self.show(name, false, cancellation).await.map(ControlResult::Rows),
             ControlStatement::Show { name } => self.show(name, statement.requires_read_transaction(), cancellation).await.map(ControlResult::Rows),
+            other => self.dispatch_control_protocol(other, arguments, arrow_execute, allocation, cancellation).await,
+        }
+    }
+
+    async fn dispatch_control_protocol(
+        &mut self, statement: &ControlStatement, arguments: Parameters<'_>, arrow_execute: bool,
+        allocation: Arc<EvaluationScope>, cancellation: &CancellationToken,
+    ) -> Result<ControlResult> {
+        match statement {
             ControlStatement::Prepare { name, source } => prepare_control(name, source, allocation),
             ControlStatement::Execute { name, arguments: expressions } => self.execute_prepared_control(name, expressions, arguments, arrow_execute, allocation, cancellation).await,
             ControlStatement::CopyOut { .. } => Err(Anomaly::from_code(crate::errors::COPY_OUT_FRONTEND, "COPY TO STDOUT uses the PgWire protocol")),
             ControlStatement::CopyIn { table, format } => copy_control(table, *format, allocation),
+            _ => Err(invalid("Unexpected control statement variant")),
         }
     }
 
@@ -413,7 +464,7 @@ impl Session {
 
     async fn commit_control(&mut self, mode: Option<ControlCommitMode>, allocation: Arc<EvaluationScope>) -> Result<ControlResult> {
         // As in PostgreSQL, a COMMIT after a failure that the client was told is a rollback, and its tag says so.
-        if self.state.failure_is_told() {
+        if matches!(control_step::commit_control_action(self.state.failure_is_told()), CommitControlAction::RollbackToldFailure) {
             self.state.rollback_tx()?;
             return Ok(command("ROLLBACK", allocation));
         }
@@ -443,7 +494,9 @@ impl Session {
     ) -> Result<ControlResult> {
         let context = self.query_context_with(cancellation, false).await?;
         let bound = control_argument_bytes(arguments, 8192)?;
-        let _scratch = context.memory.reserve(size(bound, expressions.len().checked_mul(8192).ok_or_else(|| invalid("EXECUTE allocation size overflow"))?)?)?;
+        let scratch_bytes = control_step::execute_scratch_bytes(bound, expressions.len())
+            .ok_or_else(|| invalid("EXECUTE allocation size overflow"))?;
+        let _scratch = context.memory.reserve(scratch_bytes)?;
         let eval = ControlEval {
             session: &context.session_env,
             instant: context.statement_instant,
@@ -458,11 +511,7 @@ impl Session {
             allocation.reserve(name.len())?;
             return Ok(ControlResult::ExecuteArrow { name: name.to_owned(), arguments, allocation });
         }
-        let arguments = expressions.iter().map(|expression| eval.eval(expression)).collect::<Result<Vec<_>>>()?;
-        let actual = arguments.iter().try_fold(0usize, |bytes, value| size(bytes, value.retained_bytes()?))?;
-        let reservation = context.memory.reserve(size(actual, size(name.len(), 256)?)?)?;
-        allocation.reserve(name.len())?;
-        Ok(ControlResult::Execute { name: name.to_owned(), arguments, reservation, allocation })
+        eval_execute_values(name, expressions, &eval, &context.memory, allocation)
     }
 
     fn control_context<'a>(
@@ -486,7 +535,7 @@ impl Session {
     }
 
     async fn show_transaction_isolation_level(&mut self, cancellation: &CancellationToken) -> Result<QueryCursor> {
-        let isolation = if self.state.is_read_write() { "serializable" } else { "read committed" };
+        let isolation = if control_step::show_isolation_is_serializable(self.state.is_read_write()) { "serializable" } else { "read committed" };
         let context = self.query_context_with(cancellation, true).await?;
         let reservation = context.memory.reserve(8192)?;
         let mut binder = Binder::default();
@@ -494,71 +543,143 @@ impl Session {
         QueryCursor::from_rows(schema, vec![vec![Value::Utf8(isolation.into())]], context, reservation)
     }
 
-    async fn show(&mut self, name: &str, checked: bool, cancellation: &CancellationToken) -> Result<QueryCursor> {
-        let context = if checked { self.query_context_with(cancellation, true).await? } else {
+    async fn show_context(&mut self, checked: bool, cancellation: &CancellationToken) -> Result<Arc<QueryContext>> {
+        if checked {
+            self.query_context_with(cancellation, true).await
+        } else {
             let basis = self.state.inspection_basis()?;
-            self.state.service.inspection_context(self.state.database(), &basis, self.state.application_name(), cancellation).await?
-        };
-        let mut bound = 8192usize;
-        let setting = self.state.settings().show(name);
-        if let Some(value) = &setting { bound = size(bound, value.len().checked_mul(4).ok_or_else(|| invalid("SHOW allocation size overflow"))?)?; }
-        let progress = progress_shown(shown(name), checked);
-        let await_token = if progress.await_token { self.state.effective_await_token()? } else { None };
-        if let Some(token) = &await_token { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
-        let snapshot_token = if progress.snapshot_token {
-            Some(context.snapshot_token().map(str::to_owned).ok_or_else(|| {
-                Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "No SQL snapshot token is present on this statement")
-            })?)
-        } else { None };
-        if let Some(token) = &snapshot_token { bound = size(bound, token.len().checked_mul(4).ok_or_else(|| invalid("SHOW token size overflow"))?)?; }
-        let error = match self.state.last_submitted() { Some(tx) if progress.last_error => tx.encoded_error()?, _ => None };
-        if let Some(error) = &error { bound = size(bound, error.as_ref().len().checked_mul(4).ok_or_else(|| invalid("SHOW error size overflow"))?)?; }
-        let databases = if progress.databases {
-            self.state.service.admit_await_floor(self.state.effective_read_floor())?;
-            self.state.service.visible_databases()?
-        } else { Default::default() };
-        for name in databases.keys() { bound = size(bound, size(8192, name.len().checked_mul(4).ok_or_else(|| invalid("SHOW database name size overflow"))?)?)?; }
-        let reservation = context.memory.reserve(bound)?;
-        let text = LogicalType::Scalar(ScalarType::Utf8);
-        let integer = LogicalType::Scalar(ScalarType::I64);
-        let instant = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
-        let (fields, rows) = match name {
-            "snapshot_token" if checked => (vec![(name, text.clone())], vec![vec![Value::Utf8(snapshot_token.unwrap_or_default())]]),
-            "clock_time" if checked => {
-                let zone = Some(self.state.effective_timezone().to_owned());
-                (vec![(name, LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: zone.clone() }))],
-                 vec![vec![Value::timestamp(context.current_time.as_micros()?.0, TimeUnit::Microsecond, zone)?]])
-            }
-            "timezone" => (vec![(name, if checked { text.clone() } else { text.clone().maybe() })], vec![vec![Value::Utf8(self.state.effective_timezone().into())]]),
-            "transaction_read_only" => (vec![(name, text.clone().maybe())], vec![vec![Value::Utf8(if self.state.shows_read_only() { "on" } else { "off" }.into())]]),
-            "application_name" => (vec![(name, text.clone().maybe())], vec![vec![Value::Utf8(self.state.application_name().into())]]),
-            "rtdb_bounded_retry" => (vec![(name, text.clone())], vec![vec![Value::Utf8("1".into())]]),
-            "await_token" => (vec![(name, text.clone().maybe())], vec![vec![await_token.map_or(Value::Null, Value::Utf8)]]),
-            // No session has another value: `SET` refuses it (`settings/known.rs`).
-            "standard_conforming_strings" => (vec![(name, LogicalType::Scalar(ScalarType::Bool).maybe())], vec![vec![Value::Bool(true)]]),
-            "latest_submitted_tx" => {
-                let fields = vec![("tx_id", integer.clone().maybe()), ("system_time", instant.clone().maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.clone().maybe())];
-                let rows = self.state.last_submitted().map(|tx| {
-                    let key = tx.tx_key();
-                    vec![Value::I64(key.tx_id.0), timestamp(key.system_time), Value::Bool(tx.committed()), error.as_ref().map_or(Value::Null, |error| Value::Utf8(String::from_utf8_lossy(error.as_ref()).into_owned())), await_token.map_or(Value::Null, Value::Utf8)]
-                }).into_iter().collect();
-                (fields, rows)
-            }
-            "latest_completed_txs" => {
-                let fields = vec![("db_name", text.clone()), ("part", LogicalType::Scalar(ScalarType::I32)), ("tx_id", integer.clone().maybe()), ("system_time", instant.clone().maybe())];
-                let rows = databases.keys().map(|name| {
-                    let key = context.catalog.database(name)?.partitions().first().and_then(|partition| partition.snapshot().tx_basis());
-                    Ok(vec![Value::Utf8(name.clone()), Value::I32(0), key.map_or(Value::Null, |key| Value::I64(key.tx_id.0)), key.map_or(Value::Null, |key| timestamp(key.system_time))])
-                }).collect::<Result<Vec<_>>>()?;
-                (fields, rows)
-            }
-            _ => (vec![(name, text.maybe())], vec![vec![setting.map_or(Value::Null, Value::Utf8)]]),
-        };
+            self.state.service.inspection_context(self.state.database(), &basis, self.state.application_name(), cancellation).await
+        }
+    }
+
+    async fn show(&mut self, name: &str, checked: bool, cancellation: &CancellationToken) -> Result<QueryCursor> {
+        let context = self.show_context(checked, cancellation).await?;
+        let data = self.collect_show_data(name, checked, &context)?;
+        let reservation = context.memory.reserve(data.bound)?;
+        let (fields, rows) = self.build_show_rows(name, checked, &context, data)?;
         let mut binder = Binder::default();
         let schema = Schema::new(fields.into_iter().map(|(name, ty)| binder.field(name, None, ty)).collect::<Result<Vec<_>>>()?)?;
         QueryCursor::from_rows(schema, rows, context, reservation)
     }
 
+    fn collect_show_data(&self, name: &str, checked: bool, context: &QueryContext) -> Result<ShowData<impl AsRef<[u8]>>> {
+        let progress = progress_shown(shown(name), checked);
+        let setting = self.state.settings().show(name);
+        let await_token = if progress.await_token { self.state.effective_await_token()? } else { None };
+        let snapshot_token = if progress.snapshot_token { Some(show_snapshot_token(context)?) } else { None };
+        let error = match self.state.last_submitted() { Some(tx) if progress.last_error => tx.encoded_error()?, _ => None };
+        let databases = self.visible_show_databases(progress.databases)?;
+        let bound = compute_show_bound(setting.as_deref(), await_token.as_deref(), snapshot_token.as_deref(), error.as_ref().map(|e| e.as_ref().len()), &databases)?;
+        Ok(ShowData { setting, await_token, snapshot_token, error, databases, bound })
+    }
+
+    fn visible_show_databases(&self, load: bool) -> Result<Vec<String>> {
+        if !load { return Ok(Vec::new()); }
+        self.state.service.admit_await_floor(self.state.effective_read_floor())?;
+        Ok(self.state.service.visible_databases()?.into_keys().collect())
+    }
+
+    fn build_show_rows<'a, E: AsRef<[u8]>>(&self, name: &'a str, checked: bool, context: &QueryContext, data: ShowData<E>) -> Result<(Vec<(&'a str, LogicalType)>, Vec<Vec<Value>>)> {
+        let text = LogicalType::Scalar(ScalarType::Utf8);
+        match name {
+            "snapshot_token" if checked => Ok((vec![(name, text)], vec![vec![Value::Utf8(data.snapshot_token.map_or_else(String::new, |s| s))]])),
+            "clock_time" if checked => self.show_clock_time_rows(name, context),
+            "timezone" => Ok((vec![(name, if checked { text } else { text.maybe() })], vec![vec![Value::Utf8(self.state.effective_timezone().into())]])),
+            _ => self.build_show_rows_session_or_extra(name, context, data, text),
+        }
+    }
+
+    fn build_show_rows_session_or_extra<'a, E: AsRef<[u8]>>(&self, name: &'a str, context: &QueryContext, data: ShowData<E>, text: LogicalType) -> Result<(Vec<(&'a str, LogicalType)>, Vec<Vec<Value>>)> {
+        match name {
+            "transaction_read_only" => Ok((vec![(name, text.maybe())], vec![vec![Value::Utf8(if self.state.shows_read_only() { "on" } else { "off" }.into())]])),
+            "application_name" => Ok((vec![(name, text.maybe())], vec![vec![Value::Utf8(self.state.application_name().into())]])),
+            _ => self.build_show_rows_extra(name, context, data, text),
+        }
+    }
+
+    fn show_clock_time_rows<'a>(&self, name: &'a str, context: &QueryContext) -> Result<(Vec<(&'a str, LogicalType)>, Vec<Vec<Value>>)> {
+        let zone = Some(self.state.effective_timezone().to_owned());
+        let ty = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: zone.clone() });
+        let value = Value::timestamp(context.current_time.as_micros()?.0, TimeUnit::Microsecond, zone)?;
+        Ok((vec![(name, ty)], vec![vec![value]]))
+    }
+
+    fn build_show_rows_extra<'a, E: AsRef<[u8]>>(&self, name: &'a str, context: &QueryContext, data: ShowData<E>, text: LogicalType) -> Result<(Vec<(&'a str, LogicalType)>, Vec<Vec<Value>>)> {
+        match name {
+            "rtdb_bounded_retry" => Ok((vec![(name, text)], vec![vec![Value::Utf8("1".into())]])),
+            "await_token" => Ok((vec![(name, text.maybe())], vec![vec![data.await_token.map_or(Value::Null, Value::Utf8)]])),
+            // No session has another value: `SET` refuses it (`settings/known.rs`).
+            "standard_conforming_strings" => Ok((vec![(name, LogicalType::Scalar(ScalarType::Bool).maybe())], vec![vec![Value::Bool(true)]])),
+            "latest_submitted_tx" => Ok(self.show_latest_submitted_rows(data, text)),
+            "latest_completed_txs" => show_latest_completed_rows(context, &data.databases, text),
+            _ => Ok((vec![(name, text.maybe())], vec![vec![data.setting.map_or(Value::Null, Value::Utf8)]])),
+        }
+    }
+
+    fn show_latest_submitted_rows<E: AsRef<[u8]>>(&self, data: ShowData<E>, text: LogicalType) -> (Vec<(&'static str, LogicalType)>, Vec<Vec<Value>>) {
+        let integer = LogicalType::Scalar(ScalarType::I64);
+        let instant = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+        let fields = vec![("tx_id", integer.maybe()), ("system_time", instant.maybe()), ("committed", LogicalType::Scalar(ScalarType::Bool).maybe()), ("error", text.clone().maybe()), ("await_token", text.maybe())];
+        let rows = self.state.last_submitted().map(|tx| {
+            let key = tx.tx_key();
+            let err = data.error.as_ref().map_or(Value::Null, |error| Value::Utf8(String::from_utf8_lossy(error.as_ref()).into_owned()));
+            vec![Value::I64(key.tx_id.0), timestamp(key.system_time), Value::Bool(tx.committed()), err, data.await_token.map_or(Value::Null, Value::Utf8)]
+        }).into_iter().collect();
+        (fields, rows)
+    }
+
+}
+
+struct ShowData<E> {
+    setting: Option<String>,
+    await_token: Option<String>,
+    snapshot_token: Option<String>,
+    error: Option<E>,
+    databases: Vec<String>,
+    bound: usize,
+}
+
+fn eval_execute_values(
+    name: &str, expressions: &[Expr], eval: &ControlEval<'_>, memory: &Arc<MemoryBudget>, allocation: Arc<EvaluationScope>,
+) -> Result<ControlResult> {
+    let arguments = expressions.iter().map(|expression| eval.eval(expression)).collect::<Result<Vec<_>>>()?;
+    let actual = arguments.iter().try_fold(0usize, |bytes, value| size(bytes, value.retained_bytes()?))?;
+    let total = control_step::execute_values_reserve_bytes(actual, name.len()).ok_or_else(oversized)?;
+    let reservation = memory.reserve(total)?;
+    allocation.reserve(name.len())?;
+    Ok(ControlResult::Execute { name: name.to_owned(), arguments, reservation, allocation })
+}
+
+fn show_snapshot_token(context: &QueryContext) -> Result<String> {
+    context.snapshot_token().map(str::to_owned).ok_or_else(|| {
+        Anomaly::from_code(crate::errors::INVALID_SNAPSHOT_TOKEN, "No SQL snapshot token is present on this statement")
+    })
+}
+
+fn compute_show_bound(
+    setting: Option<&str>, await_token: Option<&str>, snapshot_token: Option<&str>,
+    error_len: Option<usize>, databases: &[String],
+) -> Result<usize> {
+    let mut bound = 8192usize;
+    if let Some(value) = setting { bound = control_step::show_field_bound_add(bound, value.len()).ok_or_else(|| invalid("SHOW allocation size overflow"))?; }
+    if let Some(token) = await_token { bound = control_step::show_field_bound_add(bound, token.len()).ok_or_else(|| invalid("SHOW token size overflow"))?; }
+    if let Some(token) = snapshot_token { bound = control_step::show_field_bound_add(bound, token.len()).ok_or_else(|| invalid("SHOW token size overflow"))?; }
+    if let Some(len) = error_len { bound = control_step::show_field_bound_add(bound, len).ok_or_else(|| invalid("SHOW error size overflow"))?; }
+    for name in databases { bound = control_step::show_db_bound_add(bound, name.len()).ok_or_else(|| invalid("SHOW database name size overflow"))?; }
+    Ok(bound)
+}
+
+fn show_latest_completed_rows(
+    context: &QueryContext, databases: &[String], text: LogicalType,
+) -> Result<(Vec<(&'static str, LogicalType)>, Vec<Vec<Value>>)> {
+    let integer = LogicalType::Scalar(ScalarType::I64);
+    let instant = LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".into()) });
+    let fields = vec![("db_name", text), ("part", LogicalType::Scalar(ScalarType::I32)), ("tx_id", integer.maybe()), ("system_time", instant.maybe())];
+    let rows = databases.iter().map(|name| {
+        let key = context.catalog.database(name)?.partitions().first().and_then(|partition| partition.snapshot().tx_basis());
+        Ok(vec![Value::Utf8(name.clone()), Value::I32(0), key.map_or(Value::Null, |key| Value::I64(key.tx_id.0)), key.map_or(Value::Null, |key| timestamp(key.system_time))])
+    }).collect::<Result<Vec<_>>>()?;
+    Ok((fields, rows))
 }
 
 fn progress_asked(statement: &ControlStatement) -> ProgressAsked {
@@ -609,10 +730,11 @@ fn shown(name: &str) -> Shown {
 }
 
 fn asks(statement: &ControlStatement, options: ControlExecutionOptions) -> Asks {
-    match statement {
-        ControlStatement::Commit(_) | ControlStatement::Rollback => Asks::End,
-        show if options.allow_failed_inspection && show.is_show() && !show.requires_read_transaction() => Asks::Inspection,
-        _ => Asks::Work,
+    let is_end = matches!(statement, ControlStatement::Commit(_) | ControlStatement::Rollback);
+    match control_step::control_asks_kind(is_end, options.allow_failed_inspection, statement.is_show(), statement.requires_read_transaction()) {
+        ControlAskKind::End => Asks::End,
+        ControlAskKind::Inspection => Asks::Inspection,
+        ControlAskKind::Work => Asks::Work,
     }
 }
 
@@ -683,23 +805,48 @@ async fn evaluate_transaction_settings(
         entropy,
         catalog,
     };
-    let instant = |value| {
-        if matches!(value, Value::Null | Value::Undefined) { Ok(None) } else { rtdb_lang::timestamp_micros(&value, &timezone).map(Some) }
-    };
     let access = match &options.access {
         None => None,
-        Some(ControlAccessOptions::ReadOnly(options)) => Some(AccessSettings::ReadOnly(ReadOnlySettings {
-            snapshot_token: update_string(options.snapshot_token.as_ref(), &eval, "Transaction token").await?, snapshot_time: update(options.snapshot_time.as_ref(), &eval, instant).await?,
-            clock_time: clock_update(options.clock_time.as_ref(), &eval).await?, await_token: update_string(options.await_token.as_ref(), &eval, "Transaction token").await?,
-        })),
-        Some(ControlAccessOptions::ReadWrite(options)) => Some(AccessSettings::ReadWrite(ReadWriteSettings {
-            key: None,
-            system_time: update(options.system_time.as_ref(), &eval, instant).await?,
-            user_metadata: update(options.metadata.as_ref(), &eval, |value| match value { Value::Null | Value::Undefined => Ok(None), value => UserMetadata::new(value, memory).map(Some) }).await?,
-            asynchronous: update(options.asynchronous.as_ref(), &eval, |value| match value { Value::Null | Value::Undefined => Ok(None), Value::Bool(value) => Ok(Some(value)), _ => Err(invalid("ASYNC requires a boolean")) }).await?,
-        })),
+        Some(ControlAccessOptions::ReadOnly(opts)) => Some(eval_readonly_settings(opts, &eval, &timezone).await?),
+        Some(ControlAccessOptions::ReadWrite(opts)) => Some(eval_readwrite_settings(opts, &eval, &timezone, memory).await?),
     };
     Ok(TransactionSettings { access, timezone: timezone_update })
+}
+
+async fn eval_readonly_settings(
+    options: &rtdb_plan::ReadOnlyOptions, eval: &ControlEval<'_>, timezone: &str,
+) -> Result<AccessSettings> {
+    let instant = |value| eval_optional_timestamp(value, timezone);
+    Ok(AccessSettings::ReadOnly(ReadOnlySettings {
+        snapshot_token: update_string(options.snapshot_token.as_ref(), eval, "Transaction token").await?,
+        snapshot_time: update(options.snapshot_time.as_ref(), eval, instant).await?,
+        clock_time: clock_update(options.clock_time.as_ref(), eval).await?,
+        await_token: update_string(options.await_token.as_ref(), eval, "Transaction token").await?,
+    }))
+}
+
+async fn eval_readwrite_settings(
+    options: &rtdb_plan::ReadWriteOptions, eval: &ControlEval<'_>, timezone: &str, memory: &Arc<MemoryBudget>,
+) -> Result<AccessSettings> {
+    let instant = |value| eval_optional_timestamp(value, timezone);
+    Ok(AccessSettings::ReadWrite(ReadWriteSettings {
+        key: None,
+        system_time: update(options.system_time.as_ref(), eval, instant).await?,
+        user_metadata: update(options.metadata.as_ref(), eval, |value| eval_optional_metadata(value, memory)).await?,
+        asynchronous: update(options.asynchronous.as_ref(), eval, eval_optional_async).await?,
+    }))
+}
+
+fn eval_optional_timestamp(value: Value, timezone: &str) -> Result<Option<Timestamp>> {
+    if matches!(value, Value::Null | Value::Undefined) { Ok(None) } else { rtdb_lang::timestamp_micros(&value, timezone).map(Some) }
+}
+
+fn eval_optional_metadata(value: Value, memory: &Arc<MemoryBudget>) -> Result<Option<UserMetadata>> {
+    match value { Value::Null | Value::Undefined => Ok(None), value => UserMetadata::new(value, memory).map(Some) }
+}
+
+fn eval_optional_async(value: Value) -> Result<Option<bool>> {
+    match value { Value::Null | Value::Undefined => Ok(None), Value::Bool(value) => Ok(Some(value)), _ => Err(invalid("ASYNC requires a boolean")) }
 }
 
 async fn update<T>(option: Option<&ControlValue>, context: &ControlEval<'_>, convert: impl FnOnce(Value) -> Result<Option<T>>) -> Result<OptionUpdate<T>> {
@@ -757,20 +904,31 @@ async fn clock_update(option: Option<&ControlValue>, context: &ControlEval<'_>) 
 fn string(value: Value, option: &str) -> Result<Option<String>> {
     match value { Value::Null | Value::Undefined => Ok(None), Value::Utf8(value) => Ok(Some(value)), _ => Err(invalid(format!("{option} requires a string"))) }
 }
-fn control_requires_catalog(expression: &Expr, arguments: Parameters<'_>) -> bool {
-    fn regclass(value: &Value) -> bool { match value {
+fn value_contains_regclass(value: &Value) -> bool {
+    match value {
         Value::RegClass(_) => true,
-        Value::Set(values) => values.iter().any(regclass),
-        Value::List(values) | Value::FixedSizeList(values) => matches!(values.view(), rtdb_value::list_value::ListView::Values(values) if values.iter().any(regclass)),
-        Value::Struct(fields) => fields.values().any(regclass),
-        Value::Map { entries, .. } => entries.iter().any(|(key, value)| regclass(key) || regclass(value)),
+        Value::Set(values) => values.iter().any(value_contains_regclass),
+        Value::List(values) | Value::FixedSizeList(values) => list_contains_regclass(values.view()),
+        Value::Struct(fields) => fields.values().any(value_contains_regclass),
+        Value::Map { entries, .. } => map_contains_regclass(entries),
         _ => false,
-    } }
+    }
+}
+
+fn list_contains_regclass(view: rtdb_value::list_value::ListView<'_>) -> bool {
+    matches!(view, rtdb_value::list_value::ListView::Values(values) if values.iter().any(value_contains_regclass))
+}
+
+fn map_contains_regclass(entries: &[(Value, Value)]) -> bool {
+    entries.iter().any(|(key, value)| value_contains_regclass(key) || value_contains_regclass(value))
+}
+
+fn control_requires_catalog(expression: &Expr, arguments: Parameters<'_>) -> bool {
     if expression.volatility() >= rtdb_lang::Volatility::Stable { return true; }
     let mut required = false;
     expression.visit(&mut |expr| {
         if let Expr::Parameter { index, .. } = expr {
-            required |= arguments.known(*index).is_some_and(regclass)
+            required |= arguments.known(*index).is_some_and(value_contains_regclass)
                 || arguments.arrow_cell(*index).is_some_and(arrow_contains_regclass);
         }
     });
@@ -781,12 +939,13 @@ fn arrow_contains_regclass(cell: rtdb_columnar::ArrowCell<'_>) -> bool {
     let Ok(ty) = cell.logical_type() else { return false; };
     match ty {
         LogicalType::Scalar(ScalarType::RegClass) => true,
-        ty if regclass_type(&ty) => {
-            cell.structure().is_some_and(|mut children| children.any(arrow_contains_regclass))
-                || cell.sequence().is_some_and(|mut children| children.any(arrow_contains_regclass))
-        }
+        ty if regclass_type(&ty) => arrow_children_contain_regclass(cell),
         _ => false,
     }
+}
+fn arrow_children_contain_regclass(cell: rtdb_columnar::ArrowCell<'_>) -> bool {
+    cell.structure().is_some_and(|mut children| children.any(arrow_contains_regclass))
+        || cell.sequence().is_some_and(|mut children| children.any(arrow_contains_regclass))
 }
 fn regclass_type(ty: &LogicalType) -> bool {
     match ty {
@@ -801,85 +960,101 @@ fn regclass_type(ty: &LogicalType) -> bool {
 fn control_argument_bytes(arguments: Parameters<'_>, base: usize) -> Result<usize> {
     (0..arguments.width()).try_fold(base, |bytes, index| {
         let retained = if let Some(cell) = arguments.arrow_cell(index) {
-            let payload = if let Some((values, range)) = cell.float_list_span() {
-                let width = match values {
-                    rtdb_value::list_value::ListView::F32(_) => 4,
-                    rtdb_value::list_value::ListView::F64(_) => 8,
-                    _ => 16,
-                };
-                let len = range.len();
-                size(256, size(len.checked_mul(width).ok_or_else(|| invalid("Control allocation size overflow"))?, len.div_ceil(8))?)?
-            } else { cell.payload_bytes()? };
-            size(std::mem::size_of::<Value>(), payload)?
+            arrow_arg_retained_bytes(cell)?
         } else {
-            arguments.get(index)?.map(Value::retained_bytes).transpose()?.unwrap_or(0)
+            arguments.get(index)?.map(Value::retained_bytes).transpose()?.map_or(0, |b| b)
         };
         size(bytes, retained)
     })
 }
 
+fn arrow_arg_retained_bytes(cell: rtdb_columnar::ArrowCell<'_>) -> Result<usize> {
+    let payload = if let Some((values, range)) = cell.float_list_span() {
+        let kind = match values {
+            rtdb_value::list_value::ListView::F32(_) => FloatListKind::F32,
+            rtdb_value::list_value::ListView::F64(_) => FloatListKind::F64,
+            _ => FloatListKind::Other,
+        };
+        control_step::float_list_payload_bytes(range.len(), kind)
+            .ok_or_else(|| invalid("Control allocation size overflow"))?
+    } else {
+        cell.payload_bytes()?
+    };
+    size(std::mem::size_of::<Value>(), payload)
+}
+
 async fn execute_arguments(expressions: &[Expr], eval: &ControlEval<'_>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope) -> Result<FundedBatch> {
     use arrow_schema::Schema as ArrowSchema;
 
-    let schema_charge = memory.reserve(size(256, expressions.len().checked_mul(512).ok_or_else(|| invalid("EXECUTE allocation size overflow"))?)?)?;
+    let schema_bytes = control_step::execute_schema_charge_bytes(expressions.len())
+        .ok_or_else(|| invalid("EXECUTE allocation size overflow"))?;
+    let schema_charge = memory.reserve(schema_bytes)?;
     let mut fields = Vec::with_capacity(expressions.len());
     let mut columns = Vec::with_capacity(expressions.len());
     for (position, expression) in expressions.iter().enumerate() {
         let name = format!("?_{position}");
-        if let Expr::Parameter { index, .. } = expression
-            && let Some(cell) = eval.parameters.arrow_cell(*index)
-            && cell.float_list_span().is_some()
-        {
-            let cell = cell.physical()?;
-            allocation.reserve(cell.observed_type_bytes()?)?;
-            let source = cell.field.clone().with_name(&name);
-            let observed = cell.observed_type()?;
-            let target = match &observed {
-                LogicalType::List { element, .. } if matches!(element.as_ref(), LogicalType::Nothing | LogicalType::Null) => source.clone(),
-                _ => rtdb_columnar::to_field(&name, &observed)?,
-            };
-            let array = cell.array.slice(cell.row, 1);
-            if source.data_type() == target.data_type() {
-                fields.push(target);
-                columns.push(bounded_column(memory, array.get_array_memory_size(), || Ok(array))?);
-                continue;
-            }
-            if let Ok(bound) = rtdb_columnar::arrow_relayout_bound(array.as_ref(), &source, &target) {
-                let _scratch = memory.reserve(bound)?;
-                if let Ok((field, array)) = rtdb_columnar::relayout_arrow_column(array, &source, &target) {
-                    fields.push(field);
-                    columns.push(bounded_column(memory, array.get_array_memory_size(), || Ok(array))?);
-                    continue;
-                }
-            }
-        }
-        if let Expr::Parameter { index, .. } = expression
-            && let Some(cell) = eval.parameters.arrow_cell(*index)
-            && let Some((field, array)) = execute_scalar_cell(&name, cell, memory)?
-        {
-            fields.push(field);
-            columns.push(array);
-            continue;
-        }
-        if let Some(cell) = eval.selected_parameter_cell(expression)?
-            && let Some((field, array)) = selected_execute_list(&name, cell, memory, allocation)?
-        {
-            fields.push(field);
-            columns.push(array);
-            continue;
-        }
-        let value = eval.eval(expression)?;
-        let logical = value.logical_type();
-        let field = rtdb_columnar::to_field(&name, &logical)?;
-        let values = std::slice::from_ref(&value);
-        let column = match packed_execute_list(&field, &value, memory)? {
-            Some(column) => column,
-            None => rtdb_columnar::copy_funded_column(&logical, values, memory)?,
-        };
+        let (field, column) = execute_one_argument(&name, expression, eval, memory, allocation)?;
         fields.push(field);
         columns.push(column);
     }
     Ok(FundedBatch::from_columns(Arc::new(ArrowSchema::new(fields)), columns, 1)?.with_schema_reservation(schema_charge))
+}
+
+fn execute_one_argument(
+    name: &str, expression: &Expr, eval: &ControlEval<'_>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope,
+) -> Result<(arrow_schema::Field, FundedColumn)> {
+    if let Expr::Parameter { index, .. } = expression && let Some(cell) = eval.parameters.arrow_cell(*index) {
+        if let Some(col) = try_execute_float_list_param(name, cell, memory, allocation)? { return Ok(col); }
+        if let Some(col) = execute_scalar_cell(name, cell, memory)? { return Ok(col); }
+    }
+    if let Some(cell) = eval.selected_parameter_cell(expression)?
+        && let Some(col) = selected_execute_list(name, cell, memory, allocation)?
+    {
+        return Ok(col);
+    }
+    execute_evaluated_argument(name, expression, eval, memory)
+}
+
+fn try_execute_float_list_param(
+    name: &str, cell: rtdb_columnar::ArrowCell<'_>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope,
+) -> Result<Option<(arrow_schema::Field, FundedColumn)>> {
+    if cell.float_list_span().is_none() { return Ok(None); }
+    let cell = cell.physical()?;
+    allocation.reserve(cell.observed_type_bytes()?)?;
+    let source = cell.field.clone().with_name(name);
+    let observed = cell.observed_type()?;
+    let target = match &observed {
+        LogicalType::List { element, .. } if matches!(element.as_ref(), LogicalType::Nothing | LogicalType::Null) => source.clone(),
+        _ => rtdb_columnar::to_field(name, &observed)?,
+    };
+    let array = cell.array.slice(cell.row, 1);
+    if source.data_type() == target.data_type() {
+        return Ok(Some((target, bounded_column(memory, array.get_array_memory_size(), || Ok(array))?)));
+    }
+    try_relayout_float_list(array, &source, &target, memory)
+}
+
+fn try_relayout_float_list(
+    array: arrow_array::ArrayRef, source: &arrow_schema::Field, target: &arrow_schema::Field, memory: &Arc<MemoryBudget>,
+) -> Result<Option<(arrow_schema::Field, FundedColumn)>> {
+    let Ok(bound) = rtdb_columnar::arrow_relayout_bound(array.as_ref(), source, target) else { return Ok(None); };
+    let _scratch = memory.reserve(bound)?;
+    let Ok((field, array)) = rtdb_columnar::relayout_arrow_column(array, source, target) else { return Ok(None); };
+    Ok(Some((field, bounded_column(memory, array.get_array_memory_size(), || Ok(array))?)))
+}
+
+fn execute_evaluated_argument(
+    name: &str, expression: &Expr, eval: &ControlEval<'_>, memory: &Arc<MemoryBudget>,
+) -> Result<(arrow_schema::Field, FundedColumn)> {
+    let value = eval.eval(expression)?;
+    let logical = value.logical_type();
+    let field = rtdb_columnar::to_field(name, &logical)?;
+    let values = std::slice::from_ref(&value);
+    let column = match packed_execute_list(&field, &value, memory)? {
+        Some(column) => column,
+        None => rtdb_columnar::copy_funded_column(&logical, values, memory)?,
+    };
+    Ok((field, column))
 }
 
 /// Builds one EXECUTE argument column under its declared construction bound.
@@ -887,26 +1062,33 @@ fn bounded_column(memory: &Arc<MemoryBudget>, bound: usize, build: impl FnOnce()
     rtdb_columnar::kernel::run_bounded_array(&[], bound, memory, build)
 }
 
+fn is_plain_execute_scalar(field: &arrow_schema::Field) -> bool {
+    use arrow_schema::DataType;
+    field.metadata().is_empty() && matches!(field.data_type(),
+        DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
+        | DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::Binary
+        | DataType::Date32 | DataType::Date64 | DataType::Time32(_) | DataType::Time64(_)
+        | DataType::Timestamp(..) | DataType::Duration(_) | DataType::FixedSizeBinary(_)
+    )
+}
+
+fn execute_scalar_extension(field: &arrow_schema::Field) -> Option<ScalarType> {
+    use arrow_schema::DataType;
+    match (field.data_type(), field.extension_type_name().and_then(rtdb_columnar::ExtensionType::from_name)) {
+        (DataType::FixedSizeBinary(16), Some(rtdb_columnar::ExtensionType::Uuid)) => Some(ScalarType::Uuid),
+        (DataType::Utf8, Some(rtdb_columnar::ExtensionType::Keyword)) => Some(ScalarType::Keyword),
+        _ => None,
+    }
+}
+
 fn execute_scalar_cell(
     name: &str, cell: rtdb_columnar::ArrowCell<'_>, memory: &Arc<MemoryBudget>,
 ) -> Result<Option<(arrow_schema::Field, FundedColumn)>> {
     use arrow_array::NullArray;
     use arrow_schema::{DataType, Field};
-    use rtdb_value::logical::ScalarType;
 
-    let data_type = cell.field.data_type();
-    let plain = cell.field.metadata().is_empty() && matches!(data_type,
-        DataType::Boolean | DataType::Int8 | DataType::Int16 | DataType::Int32 | DataType::Int64
-        | DataType::Float16 | DataType::Float32 | DataType::Float64 | DataType::Utf8 | DataType::Binary
-        | DataType::Date32 | DataType::Date64 | DataType::Time32(_) | DataType::Time64(_)
-        | DataType::Timestamp(..) | DataType::Duration(_) | DataType::FixedSizeBinary(_)
-    );
-    let extension = match (data_type, cell.field.extension_type_name().and_then(rtdb_columnar::ExtensionType::from_name)) {
-        (DataType::FixedSizeBinary(16), Some(rtdb_columnar::ExtensionType::Uuid)) => Some(ScalarType::Uuid),
-        (DataType::Utf8, Some(rtdb_columnar::ExtensionType::Keyword)) => Some(ScalarType::Keyword),
-        _ => None,
-    };
-    if !plain && extension.is_none() {
+    let extension = execute_scalar_extension(cell.field);
+    if !control_step::execute_scalar_eligible(is_plain_execute_scalar(cell.field), extension.is_some()) {
         return Ok(None);
     }
     if cell.is_null()? {
@@ -917,10 +1099,9 @@ fn execute_scalar_cell(
     let arrays = [cell.array];
     let picks = [(0, cell.row)];
     let bound = rtdb_columnar::kernel::interleave_arrays_bound(&arrays, &picks)?;
-    let field = if let Some(extension) = extension {
-        rtdb_columnar::to_field(name, &LogicalType::Scalar(extension))?
-    } else {
-        Field::new(name, data_type.clone(), false)
+    let field = match extension {
+        Some(ext) => rtdb_columnar::to_field(name, &LogicalType::Scalar(ext))?,
+        None => Field::new(name, cell.field.data_type().clone(), false),
     };
     let array = bounded_column(memory, bound, || rtdb_columnar::copy_selected_cells(&arrays, &picks))?;
     Ok(Some((field, array)))
@@ -929,7 +1110,6 @@ fn execute_scalar_cell(
 fn selected_execute_list(
     name: &str, cell: rtdb_columnar::ArrowCell<'_>, memory: &Arc<MemoryBudget>, allocation: &EvaluationScope,
 ) -> Result<Option<(arrow_schema::Field, FundedColumn)>> {
-    use arrow_array::{Array, ArrayRef, NullArray, cast::AsArray, types::{Float32Type, Float64Type}};
     use arrow_schema::DataType;
 
     let Some((source, values, range)) = cell.sequence_range() else { return Ok(None); };
@@ -940,27 +1120,35 @@ fn selected_execute_list(
     let field = rtdb_columnar::to_field(name, &cell.observed_type()?)?;
     let Some((item, width)) = execute_list_layout(&field) else { return Ok(None); };
     let len = range.len();
-    let compact_bound = size(1024, len.checked_mul(16).ok_or_else(|| invalid("EXECUTE allocation size overflow"))?)?;
-    let retained = size(values.get_array_memory_size(), 512)?;
-    let bound = if retained <= compact_bound { retained } else { compact_bound };
-    let array = bounded_column(memory, bound, || {
-        // A computed float list is a fresh canonical argument, including the bytes beneath invalid components.
-        macro_rules! float_child {
-            ($ty:ty) => {{
-                let array = values.as_primitive::<$ty>().slice(range.start, len);
-                if array.null_count() != 0 || retained > compact_bound { Arc::new(array.iter().collect::<arrow_array::PrimitiveArray<$ty>>()) }
-                else { Arc::new(array) }
-            }};
-        }
-        let child: ArrayRef = match item.data_type() {
-            DataType::Null => Arc::new(NullArray::new(len)),
-            DataType::Float32 => float_child!(Float32Type),
-            DataType::Float64 => float_child!(Float64Type),
-            _ => return Err(invalid("An EXECUTE float list has elements of another type")),
-        };
-        wrap_execute_list(item, width, child)
-    })?;
+    let has_nulls = values.slice(range.start, len).null_count() != 0;
+    let SelectedListStep::Admit { bound, must_compact } = control_step::selected_list_bound_step(len, values.get_array_memory_size(), has_nulls) else {
+        return Err(invalid("EXECUTE allocation size overflow"));
+    };
+    let array = bounded_column(memory, bound, || build_selected_float_list(item, width, values, range.start, len, must_compact))?;
     Ok(Some((field, array)))
+}
+
+fn build_selected_float_list(
+    item: &arrow_schema::FieldRef, width: Option<i32>, values: &dyn arrow_array::Array,
+    start: usize, len: usize, must_compact: bool,
+) -> Result<arrow_array::ArrayRef> {
+    use arrow_array::{ArrayRef, NullArray, cast::AsArray, types::{Float32Type, Float64Type}};
+    use arrow_schema::DataType;
+    // A computed float list is a fresh canonical argument, including the bytes beneath invalid components.
+    macro_rules! float_child {
+        ($ty:ty) => {{
+            let array = values.as_primitive::<$ty>().slice(start, len);
+            if must_compact { Arc::new(array.iter().collect::<arrow_array::PrimitiveArray<$ty>>()) }
+            else { Arc::new(array) }
+        }};
+    }
+    let child: ArrayRef = match item.data_type() {
+        DataType::Null => Arc::new(NullArray::new(len)),
+        DataType::Float32 => float_child!(Float32Type),
+        DataType::Float64 => float_child!(Float64Type),
+        _ => return Err(invalid("An EXECUTE float list has elements of another type")),
+    };
+    wrap_execute_list(item, width, child)
 }
 
 fn packed_execute_list(field: &arrow_schema::Field, value: &Value, memory: &Arc<MemoryBudget>) -> Result<Option<FundedColumn>> {
@@ -970,19 +1158,20 @@ fn packed_execute_list(field: &arrow_schema::Field, value: &Value, memory: &Arc<
     let Some((item, width)) = execute_list_layout(field) else { return Ok(None); };
     let (Value::List(list) | Value::FixedSizeList(list)) = value else { return Ok(None); };
     let Some((source, child)) = list.packed_column() else { return Ok(None); };
-    if source.data_type() != item.data_type() || source.metadata() != item.metadata() || child.is_empty() {
-        return Ok(None);
+    let is_float = matches!(child.data_type(), DataType::Float32 | DataType::Float64);
+    match control_step::packed_list_step(
+        source.data_type() == item.data_type(),
+        source.metadata() == item.metadata(),
+        child.is_empty(),
+        is_float,
+        child.null_count() != 0,
+        child.get_array_memory_size(),
+        child.len(),
+    ) {
+        PackedListStep::Fallback => Ok(None),
+        PackedListStep::Overflow => Err(invalid("EXECUTE allocation size overflow")),
+        PackedListStep::Use { bound } => bounded_column(memory, bound, || wrap_execute_list(item, width, child)).map(Some),
     }
-    if matches!(child.data_type(), DataType::Float32 | DataType::Float64) && child.null_count() != 0 {
-        return Ok(None);
-    }
-    let bound = size(child.get_array_memory_size(), 512)?;
-    if matches!(child.data_type(), DataType::Float32 | DataType::Float64)
-        && bound > size(1024, child.len().checked_mul(16).ok_or_else(|| invalid("EXECUTE allocation size overflow"))?)?
-    {
-        return Ok(None);
-    }
-    bounded_column(memory, bound, || wrap_execute_list(item, width, child)).map(Some)
 }
 
 fn execute_list_layout(field: &arrow_schema::Field) -> Option<(&arrow_schema::FieldRef, Option<i32>)> {
@@ -990,7 +1179,7 @@ fn execute_list_layout(field: &arrow_schema::Field) -> Option<(&arrow_schema::Fi
 
     match field.data_type() {
         DataType::List(item) => Some((item, None)),
-        DataType::FixedSizeList(item, width) if *width > 0 => Some((item, Some(*width))),
+        DataType::FixedSizeList(item, width) if control_step::execute_list_fixed_width_valid(*width) => Some((item, Some(*width))),
         _ => None,
     }
 }
@@ -1019,8 +1208,8 @@ fn cancelled() -> Anomaly { Anomaly::from_code(rtdb_query_operators::errors::QUE
 /// How far the write of a control statement may be when it is stopped: only a COMMIT hands one to a writer. EXECUTE and COPY
 /// answer what the frontend runs next, and that has its own end.
 fn stopped_write(statement: &ControlStatement) -> WriteState {
-    match statement {
-        ControlStatement::Commit(_) => WriteState::MaybeHeld,
+    let is_commit = match statement {
+        ControlStatement::Commit(_) => true,
         ControlStatement::Begin(_)
         | ControlStatement::SetTransaction(_)
         | ControlStatement::Rollback
@@ -1039,7 +1228,12 @@ fn stopped_write(statement: &ControlStatement) -> WriteState {
         | ControlStatement::Execute { .. }
         | ControlStatement::CopyIn { .. }
         | ControlStatement::CopyOut { .. }
-        | ControlStatement::ShowSessionParameter { .. } => WriteState::NotSent,
+        | ControlStatement::ShowSessionParameter { .. } => false,
+    };
+    if control_step::control_stopped_write_maybe_held(is_commit) {
+        WriteState::MaybeHeld
+    } else {
+        WriteState::NotSent
     }
 }
 

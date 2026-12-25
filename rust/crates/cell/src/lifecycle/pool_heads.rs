@@ -47,6 +47,7 @@ use super::end_run::{self, Settlement};
 use super::move_fence::{MoveFence, move_id};
 use super::node_heads::waits_for_counters;
 use super::place_run::{self, At};
+use super::pool_heads_step;
 use super::succession::{EndRoute, MoveRefusal, MoveStep, end_route, move_refusal};
 use crate::PoolLogs;
 use crate::decide::QuietWindow;
@@ -80,20 +81,15 @@ impl Committed {
     }
 }
 
-/// The committed [`Standing`] of `head`. A `Live` head answers its annex's control section; an
-/// `End` head answers the decision its [`EndCause`] records. `sealed_evidence` is the digest of the
-/// terminal-seal evidence record, read only for a `seal_terminal` `End`.
-fn terminal_standing(head: &Versioned<Head>, sealed_evidence: Option<[u8; 32]>) -> Result<Standing> {
-    let Head::End { end, cause, .. } = &head.value else { return Err(log_error(Refusal::InvalidBasis)); };
-    let end_position = end.0;
-    let decision = match cause {
+fn terminal_decision_of_cause(cause: &EndCause, end_position: u64, sealed_evidence: Option<[u8; 32]>) -> Result<TerminalDecision> {
+    match cause {
         EndCause::Lost { successor: Some((_, successor)) } => {
-            TerminalDecision::Lost { successor: uuid::Uuid::from_u128(successor.0), end_position }
+            Ok(TerminalDecision::Lost { successor: uuid::Uuid::from_u128(successor.0), end_position })
         }
         EndCause::Lost { successor: None } => {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::STANDING_STEP, "A declared loss ended with no successor"));
+            Err(Anomaly::from_code(rtdb_cell_records::errors::STANDING_STEP, "A declared loss ended with no successor"))
         }
-        cause if crate::decide::dropped(cause) => TerminalDecision::Dropped { end_position },
+        cause if crate::decide::dropped(cause) => Ok(TerminalDecision::Dropped { end_position }),
         EndCause::Terminal { memo, .. } => {
             let Some(TerminalMemo { successor, capture_digest }) = TerminalMemo::decode(memo) else {
                 return Err(Anomaly::from_code(rtdb_store::errors::FORMAT_UNSUPPORTED, "Unknown terminal memo layout"));
@@ -101,20 +97,24 @@ fn terminal_standing(head: &Versioned<Head>, sealed_evidence: Option<[u8; 32]>) 
             let evidence_digest = sealed_evidence.ok_or_else(|| {
                 Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The terminal decision's evidence is not readable yet; retry")
             })?;
-            TerminalDecision::Sealed { successor, capture_digest, end_position, evidence_digest }
+            Ok(TerminalDecision::Sealed { successor, capture_digest, end_position, evidence_digest })
         }
         EndCause::Split { successors } => {
             let evidence_digest = sealed_evidence.ok_or_else(|| {
                 Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED, "The split terminal decision's evidence is not readable yet; retry")
             })?;
-            let children = successors
-                .iter()
-                .map(|(db, digest)| (uuid::Uuid::from_u128(db.db.0), *digest))
-                .collect();
-            TerminalDecision::Split { children, end_position, evidence_digest }
+            let children = successors.iter().map(|(db, digest)| (uuid::Uuid::from_u128(db.db.0), *digest)).collect();
+            Ok(TerminalDecision::Split { children, end_position, evidence_digest })
         }
-    };
-    Ok(Standing::Ended(decision))
+    }
+}
+
+/// The committed [`Standing`] of `head`. A `Live` head answers its annex's control section; an
+/// `End` head answers the decision its [`EndCause`] records. `sealed_evidence` is the digest of the
+/// terminal-seal evidence record, read only for a `seal_terminal` `End`.
+fn terminal_standing(head: &Versioned<Head>, sealed_evidence: Option<[u8; 32]>) -> Result<Standing> {
+    let Head::End { end, cause, .. } = &head.value else { return Err(log_error(Refusal::InvalidBasis)); };
+    Ok(Standing::Ended(terminal_decision_of_cause(cause, end.0, sealed_evidence)?))
 }
 
 /// The `End` a parked database seals for `decision` at its recorded `through`.
@@ -221,60 +221,123 @@ pub(crate) fn ended_over_restore(bytes: &[u8]) -> bool {
     matches!(serde_json::from_slice(bytes), Ok(PreparedTerminal::Drop { over_restore: Some(_), .. }))
 }
 
+fn decode_parked_drop_envelope(
+    db: Db,
+    head: &Versioned<Head>,
+    end: Lsn,
+    selected_none: bool,
+    predecessor: u64,
+    database: Db,
+    cut: u64,
+    evidence: DropEvidence,
+) -> Result<(DropEvidence, Option<BatchSeal>)> {
+    let quarantine_ok = !matches!(&evidence, DropEvidence::Named { scope: DropScope::Quarantined { version, .. }, .. } if *version != predecessor);
+    if pool_heads_step::parked_drop_envelope_valid(selected_none, database == db, follows(head.version.0, predecessor), cut == end.0, quarantine_ok) {
+        Ok((evidence, None))
+    } else {
+        Err(terminal_unsettled())
+    }
+}
+
 pub(crate) fn decode_drop_envelope(address: &DbRef, head: &Versioned<Head>, bytes: &[u8]) -> Result<(DropEvidence, Option<BatchSeal>)> {
     let db = Db(uuid::Uuid::from_u128(address.db.0));
     let Head::End { end, root, cause: EndCause::Terminal { last, memo, held: selected }, .. } = &head.value else {
         return Err(terminal_unsettled());
     };
-    if !memo.is_empty() || head.pool != address.pool { return Err(terminal_unsettled()); }
+    if !pool_heads_step::drop_envelope_header_valid(memo.is_empty(), head.pool == address.pool) {
+        return Err(terminal_unsettled());
+    }
     let prepared = serde_json::from_slice(bytes).map_err(|_| terminal_unsettled())?;
     match (prepared, root, last) {
-        (PreparedTerminal::Drop { predecessor, database, cut, evidence, .. }, Some(_), None)
-            if selected.is_none() && database == db && follows(head.version.0, predecessor) && cut == end.0
-                && !matches!(&evidence, DropEvidence::Named { scope: DropScope::Quarantined { version, .. }, .. }
-                    if *version != predecessor) => Ok((evidence, None)),
-        (PreparedTerminal::HeldDrop { predecessor, held, sent, evidence }, None, Some(last)) => {
-            let DropEvidence::Named { scope: DropScope::Quarantined { version, evidence_digest }, .. } = &evidence
-                else { return Err(terminal_unsettled()); };
-            let batch = BatchSeal::decode(&held).ok_or_else(terminal_unsettled)?;
-            // Reconstruct from the actual last genesis. The incident directory
-            // may already have been collected when register cleanup retries.
-            let incident = rtdb_cell_records::records::QuarantineEvidenceRecord {
-                database: db, genesis: last.bytes(), held: Some(held), sent,
-            };
-            if *version != predecessor || !follows(head.version.0, predecessor)
-                || incident.digest() != *evidence_digest || !head.value.matches_held_terminal(address, &batch)
-            {
-                return Err(terminal_unsettled());
-            }
-            Ok((evidence, Some(batch)))
+        (PreparedTerminal::Drop { predecessor, database, cut, evidence, .. }, Some(_), None) => {
+            decode_parked_drop_envelope(db, head, *end, selected.is_none(), predecessor, database, cut, evidence)
         }
-        (PreparedTerminal::HotDrop { predecessor, database, cut, held, incident, evidence }, None, Some(last))
-            if database == db && follows(head.version.0, predecessor) && cut == end.0 =>
-        {
-            let (ordered, named) = match &evidence {
-                DropEvidence::Named { scope: DropScope::Quarantined { version, evidence_digest }, .. } =>
-                    (Ordered::Quarantine { replaced: *version == predecessor }, Some(evidence_digest)),
-                DropEvidence::Named { scope: DropScope::Ordinary, .. } => (Ordered::Ordinary, None),
-                DropEvidence::Unbound { .. } | DropEvidence::ForkDiscard { .. } => (Ordered::ByNobody, None),
-            };
-            let kept = incident.map_or(Incident::None, |incident| Incident::Kept {
-                of_this: incident.database == db, named: named == Some(&incident.digest()),
-            });
-            if !fits_incident(ordered, kept) { return Err(terminal_unsettled()); }
-            let Some(held) = held else {
-                return if selected.is_none() && last.db == *address && *end == last.predecessor_end() {
-                    Ok((evidence, None))
-                } else {
-                    Err(terminal_unsettled())
-                };
-            };
-            let batch = BatchSeal::decode(&held).ok_or_else(terminal_unsettled)?;
-            if !head.value.matches_held_terminal(address, &batch) { return Err(terminal_unsettled()); }
-            Ok((evidence, Some(batch)))
+        (PreparedTerminal::HeldDrop { predecessor, held, sent, evidence }, None, Some(last)) => {
+            decode_held_drop_envelope(address, db, head, last, predecessor, held, sent, evidence)
+        }
+        (PreparedTerminal::HotDrop { predecessor, database, cut, held, incident, evidence }, None, Some(last)) => {
+            decode_hot_drop_envelope(address, db, head, *end, selected.is_none(), last, predecessor, database, cut, held, incident, evidence)
         }
         _ => Err(terminal_unsettled()),
     }
+}
+
+fn decode_held_drop_envelope(
+    address: &DbRef,
+    db: Db,
+    head: &Versioned<Head>,
+    last: &SegmentGenesis,
+    predecessor: u64,
+    held: Vec<u8>,
+    sent: Vec<u8>,
+    evidence: DropEvidence,
+) -> Result<(DropEvidence, Option<BatchSeal>)> {
+    let DropEvidence::Named { scope: DropScope::Quarantined { version, evidence_digest }, .. } = &evidence
+        else { return Err(terminal_unsettled()); };
+    let batch = BatchSeal::decode(&held).ok_or_else(terminal_unsettled)?;
+    // Reconstruct from the actual last genesis. The incident directory
+    // may already have been collected when register cleanup retries.
+    let incident = rtdb_cell_records::records::QuarantineEvidenceRecord {
+        database: db, genesis: last.bytes(), held: Some(held), sent,
+    };
+    if *version != predecessor || !follows(head.version.0, predecessor)
+        || incident.digest() != *evidence_digest || !head.value.matches_held_terminal(address, &batch)
+    {
+        return Err(terminal_unsettled());
+    }
+    Ok((evidence, Some(batch)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn decode_hot_drop_envelope(
+    address: &DbRef,
+    db: Db,
+    head: &Versioned<Head>,
+    end: Lsn,
+    selected_none: bool,
+    last: &SegmentGenesis,
+    predecessor: u64,
+    database: Db,
+    cut: u64,
+    held: Option<Vec<u8>>,
+    incident: Option<Box<QuarantineEvidenceRecord>>,
+    evidence: DropEvidence,
+) -> Result<(DropEvidence, Option<BatchSeal>)> {
+    if !pool_heads_step::parked_drop_envelope_valid(true, database == db, follows(head.version.0, predecessor), cut == end.0, true) {
+        return Err(terminal_unsettled());
+    }
+    let (ordered, named) = match &evidence {
+        DropEvidence::Named { scope: DropScope::Quarantined { version, evidence_digest }, .. } =>
+            (Ordered::Quarantine { replaced: *version == predecessor }, Some(evidence_digest)),
+        DropEvidence::Named { scope: DropScope::Ordinary, .. } => (Ordered::Ordinary, None),
+        DropEvidence::Unbound { .. } | DropEvidence::ForkDiscard { .. } => (Ordered::ByNobody, None),
+    };
+    let kept = incident.map_or(Incident::None, |incident| Incident::Kept {
+        of_this: incident.database == db, named: named == Some(&incident.digest()),
+    });
+    if !fits_incident(ordered, kept) { return Err(terminal_unsettled()); }
+    decode_hot_drop_tail(address, head, end, selected_none, last, held, evidence)
+}
+
+fn decode_hot_drop_tail(
+    address: &DbRef,
+    head: &Versioned<Head>,
+    end: Lsn,
+    selected_none: bool,
+    last: &SegmentGenesis,
+    held: Option<Vec<u8>>,
+    evidence: DropEvidence,
+) -> Result<(DropEvidence, Option<BatchSeal>)> {
+    let Some(held) = held else {
+        return if pool_heads_step::hot_drop_empty_tail_valid(selected_none, last.db == *address, end == last.predecessor_end()) {
+            Ok((evidence, None))
+        } else {
+            Err(terminal_unsettled())
+        };
+    };
+    let batch = BatchSeal::decode(&held).ok_or_else(terminal_unsettled)?;
+    if !head.value.matches_held_terminal(address, &batch) { return Err(terminal_unsettled()); }
+    Ok((evidence, Some(batch)))
 }
 
 /// The log position of the final cut that `evidence` names by its version. The frame that it keeps states both numbers. Only
@@ -293,15 +356,25 @@ fn kept_cut(
     Ok(at)
 }
 
+fn terminal_cause_of(evidence: &rtdb_cell_records::records::TerminalSealEvidenceRecord) -> TerminalCause {
+    if evidence.is_split() {
+        TerminalCause::Split { children: evidence.split_children.clone(), source: evidence.split_source }
+    } else {
+        TerminalCause::Successor(Db(evidence.successor))
+    }
+}
+
+fn needs_sealed_terminal_evidence(head: &Head) -> bool {
+    let is_terminal_memo = matches!(head, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty());
+    let is_split = matches!(head, Head::End { cause: EndCause::Split { .. }, .. });
+    pool_heads_step::sealed_terminal_needs_evidence(is_terminal_memo, is_split)
+}
+
 /// The evidence named by the committed End, including its keeper-witnessed hold.
 pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versioned<Head>)
     -> Result<Option<rtdb_cell_records::records::TerminalSealEvidenceRecord>>
 {
-    let needs_evidence = matches!(
-        &head.value,
-        Head::End { cause: EndCause::Terminal { memo, .. }, .. } if !memo.is_empty()
-    ) || matches!(&head.value, Head::End { cause: EndCause::Split { .. }, .. });
-    if !needs_evidence {
+    if !needs_sealed_terminal_evidence(&head.value) {
         return Ok(None);
     }
     let registers = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
@@ -310,13 +383,8 @@ pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versi
     let prepared: PreparedTerminal = serde_json::from_slice(&envelope).map_err(|_| terminal_unsettled())?;
     let PreparedTerminal::Successor { predecessor, evidence } = prepared else { return Err(terminal_unsettled()); };
     if !follows(head.version.0, predecessor) { return Err(terminal_unsettled()); }
-    let cause = if evidence.is_split() {
-        TerminalCause::Split { children: evidence.split_children.clone(), source: evidence.split_source }
-    } else {
-        TerminalCause::Successor(Db(evidence.successor))
-    };
     let recorded = RecordedTerminalDecision {
-        cause,
+        cause: terminal_cause_of(&evidence),
         expected: TerminalCut { position: kept_cut(log, db, &evidence)?.0, time_micros: evidence.cut_time_micros },
         capture_digest: evidence.capture_digest,
         retain_for: evidence.retain_for,
@@ -325,7 +393,7 @@ pub(crate) async fn open_sealed_terminal(log: &DatabaseLog, db: Db, head: &Versi
         return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_EVIDENCE_UNSETTLED,
             "The versioned terminal evidence disagrees with the committed End"));
     }
-    if (evidence.retain_for > 0) != evidence.retain_until_micros.is_some() {
+    if !pool_heads_step::terminal_retention_consistent(evidence.retain_for, evidence.retain_until_micros.is_some()) {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::TERMINAL_RETENTION,
             "The sealed terminal decision and its retention deadline disagree"));
     }
@@ -356,9 +424,6 @@ fn unread_ledgers(refused: Option<&Anomaly>) -> Ledgers {
     refused.map_or(Ledgers::Whole, |refused| Ledgers::Unread { for_good: FailedRead::of(refused).is_final() })
 }
 
-/// Refuses where the ledgers cannot be judged: an outage does not end a head that a writer could still park. An entry that is
-/// only not read now is such an outage, unless the order in `evidence` gives the owed counters up. That statement is the way
-/// to the end of a database whose key home nobody can repair, and the refusal names it.
 async fn unparkable(db: Db, committed: &Committed, ledgers: LedgerReads<'_>, evidence: &DropEvidence) -> Result<Option<Unparkable>> {
     if !matches!(&committed.head.value, Head::Hot { .. }) || committed.standing.is_quarantined() { return Ok(None); }
     if only_ends(&committed.head) { return Ok(Some(Unparkable::LastVersions)); }
@@ -420,6 +485,23 @@ async fn fenced_tail(log: &DatabaseLog, db: Db, segment: &SegmentRef) -> Result<
     Ok((end, Some(batch)))
 }
 
+fn collect_disputed_guesses(
+    segment: &SegmentRef,
+    incident: &QuarantineEvidenceRecord,
+    latest: Option<BatchSeal>,
+) -> Vec<BatchSeal> {
+    // Neither batch of an incident of an earlier segment is signed for this one.
+    let disputed = [incident.held.as_deref(), Some(incident.sent.as_slice())].map(|seal| {
+        seal.and_then(BatchSeal::decode).filter(|batch| {
+            pool_heads_step::disputed_batch_candidate_valid(
+                batch.previous_last < batch.last, segment.signed(batch), latest != Some(*batch),
+            )
+        })
+    });
+    // The plan tries the last one first: the newest seal, then the sent batch, then the held one.
+    disputed.into_iter().chain([latest]).flatten().collect()
+}
+
 /// Fences the disputed segment of a quarantined database, so nothing more commits, and answers that it is empty or which
 /// batches may be its last one.
 ///
@@ -441,13 +523,7 @@ async fn disputed_tails(
     };
     if empty { return Ok(place_run::Told::Bare); }
     let latest = log.segments.latest_seal(&segment).await.ok().flatten();
-    // Neither batch of an incident of an earlier segment is signed for this one.
-    let disputed = [incident.held.as_deref(), Some(incident.sent.as_slice())].map(|seal| {
-        seal.and_then(BatchSeal::decode)
-            .filter(|batch| batch.previous_last < batch.last && segment.signed(batch) && latest != Some(*batch))
-    });
-    // The plan tries the last one first: the newest seal, then the sent batch, then the held one.
-    Ok(place_run::Told::Guesses(disputed.into_iter().chain([latest]).flatten().collect()))
+    Ok(place_run::Told::Guesses(collect_disputed_guesses(&segment, incident, latest)))
 }
 
 fn seal_bytes(batch: BatchSeal) -> Vec<u8> {
@@ -509,6 +585,21 @@ struct EndSeal<'a> {
 /// [`end_run`] decides what follows each answer.
 /// A head or selection that cannot be read, a `Superseded` answer (never given for an End) and sends exhausted without
 /// a settlement leave the outcome unknown: [`end_unsettled`] or [`terminal_unsettled`], never a refusal.
+fn finish_seal_end(
+    db: Db,
+    next: &Next,
+    end: std::result::Result<Versioned<Head>, end_run::Unfinished<Versioned<Head>, Refusal, WriteError, Anomaly>>,
+) -> Result<std::result::Result<Versioned<Head>, Refusal>> {
+    match end {
+        Ok(head) => Ok(Ok(head)),
+        Err(end_run::Unfinished::Refused(refusal)) => Ok(Err(refusal)),
+        Err(end_run::Unfinished::Passed(head)) => Ok(Err(Refusal::HeadMoved { current: Box::new(head) })),
+        Err(end_run::Unfinished::Unsettled(sent)) => Err(end_unsettled(db, next, &sent)),
+        Err(end_run::Unfinished::Unclear | end_run::Unfinished::Mixed) => Err(seal_unsettled(db)),
+        Err(end_run::Unfinished::Failed(error)) => Err(error),
+    }
+}
+
 pub(in crate::lifecycle) async fn seal_end(
     log: &DatabaseLog, db: Db, expected: HeadVersion, next: Next, envelope: Bytes, held: Option<BatchSeal>,
 ) -> Result<std::result::Result<Versioned<Head>, Refusal>> {
@@ -520,14 +611,7 @@ pub(in crate::lifecycle) async fn seal_end(
     let sealing = drive(lent(end_run::begin::<_, Refusal, WriteError, Anomaly>(SEAL_ATTEMPTS - 1), SealSends::default()), port);
     let Ok((end, _)) = own_write(sealing, |ended| matches!(ended,
         Ok((Err(end_run::Unfinished::Refused(_) | end_run::Unfinished::Passed(_)), _)))).await;
-    match end {
-        Ok(head) => Ok(Ok(head)),
-        Err(end_run::Unfinished::Refused(refusal)) => Ok(Err(refusal)),
-        Err(end_run::Unfinished::Passed(head)) => Ok(Err(Refusal::HeadMoved { current: Box::new(head) })),
-        Err(end_run::Unfinished::Unsettled(sent)) => Err(end_unsettled(db, &seal.next, &sent)),
-        Err(end_run::Unfinished::Unclear | end_run::Unfinished::Mixed) => Err(seal_unsettled(db)),
-        Err(end_run::Unfinished::Failed(error)) => Err(error),
-    }
+    finish_seal_end(db, &seal.next, end)
 }
 
 /// Logkeeper's settlement of an unanswered seal, as the plans name it.
@@ -548,35 +632,9 @@ async fn end_act(
     seal: &EndSeal<'_>, act: end_run::Act<Versioned<Head>>, sends: &mut SealSends,
 ) -> Result<end_run::Told<Versioned<Head>, Refusal, WriteError, Anomaly>> {
     use end_run::{Act, Told};
-    let EndSeal { log, db, expected, next, envelope, held } = seal;
-    let expected = *expected;
+    let EndSeal { log, expected, next, envelope, held, .. } = seal; let expected = *expected;
     Ok(match act {
-        Act::Send => {
-            let send = async {
-                match *held {
-                    Some(batch) => log.seal_held_terminal_at(expected, batch, envelope.clone()).await,
-                    None => log.seal_terminal_at(expected, next.clone(), envelope.clone()).await,
-                }
-            };
-            let unsettled = match sends.send(send).await {
-                Ok(Ok(Sealed::Settled(head))) => {
-                    if let Some(batch) = *held {
-                        rtdb_log::checked_head(log, &head.value)?;
-                        require_held_selection(&log.db, &head, envelope, batch)?;
-                    }
-                    return Ok(Told::Sealed(head));
-                }
-                Ok(Ok(Sealed::Hot { .. })) => {
-                    return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL, "An End seal installed a Hot head"));
-                }
-                Ok(Err(refusal @ (Refusal::HeadMoved { .. } | Refusal::Ended { .. }))) => WriteError::Definite(refusal),
-                Ok(Err(refusal)) => return Ok(Told::Refused(refusal)),
-                Err(unsettled) => unsettled,
-            };
-            tracing::debug!(target: "rtdb_multi::cell", %db, sent = ?unsettled,
-                "An End seal's outcome is unsettled, and the head is read for it");
-            Told::Unsettled(unsettled)
-        }
+        Act::Send => return end_act_send(seal, sends).await,
         Act::Look => {
             let Ok(observed) = log.observe_head().await else { return Ok(Told::Silent) };
             rtdb_log::checked_head(log, &observed.head.value)?;
@@ -586,16 +644,44 @@ async fn end_act(
             Told::Seen { says, ended_next, head: observed.head }
         }
         Act::Select(head) => {
-            let scope = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?;
-            let selected = scope.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal)
-                .await.map_err(terminal_unread)?;
+            let selected = log.scoped_heads.as_ref().ok_or_else(terminal_unsettled)?.read_control_record(&log.db, &head.annex, rtdb_log::head_annex::ControlKind::Terminal).await.map_err(terminal_unread)?;
             let same = selected == *envelope;
-            if same && let Some(batch) = *held {
-                require_held_selection(&log.db, &head, &selected, batch)?;
-            }
+            if same && let Some(batch) = *held { require_held_selection(&log.db, &head, &selected, batch)?; }
             Told::Selected { same, head }
         }
     })
+}
+
+async fn end_act_send(
+    seal: &EndSeal<'_>, sends: &mut SealSends,
+) -> Result<end_run::Told<Versioned<Head>, Refusal, WriteError, Anomaly>> {
+    use end_run::Told;
+    let EndSeal { log, db, expected, next, envelope, held } = seal;
+    let expected = *expected;
+    let send = async {
+        match *held {
+            Some(batch) => log.seal_held_terminal_at(expected, batch, envelope.clone()).await,
+            None => log.seal_terminal_at(expected, next.clone(), envelope.clone()).await,
+        }
+    };
+    let unsettled = match sends.send(send).await {
+        Ok(Ok(Sealed::Settled(head))) => {
+            if let Some(batch) = *held {
+                rtdb_log::checked_head(log, &head.value)?;
+                require_held_selection(&log.db, &head, envelope, batch)?;
+            }
+            return Ok(Told::Sealed(head));
+        }
+        Ok(Ok(Sealed::Hot { .. })) => {
+            return Err(Anomaly::from_code(rtdb_cell_records::errors::SEAL, "An End seal installed a Hot head"));
+        }
+        Ok(Err(refusal @ (Refusal::HeadMoved { .. } | Refusal::Ended { .. }))) => WriteError::Definite(refusal),
+        Ok(Err(refusal)) => return Ok(Told::Refused(refusal)),
+        Err(unsettled) => unsettled,
+    };
+    tracing::debug!(target: "rtdb_multi::cell", %db, sent = ?unsettled,
+        "An End seal's outcome is unsettled, and the head is read for it");
+    Ok(Told::Unsettled(unsettled))
 }
 
 /// An End seal that no read settled, after its last send. A declared loss that ended because keepers gave no answer says so.
@@ -655,6 +741,26 @@ impl PoolHeads {
 
     fn log(&self, db: Db) -> DatabaseLog { self.own.database(db.0) }
 
+    async fn read_end_standing(&self, db: Db, observed: &HeadObservation) -> Result<Standing> {
+        let log = self.log(db);
+        if matches!(&observed.head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()) {
+            self.open_drop(db, &observed.head).await?;
+        }
+        if matches!(&observed.head.value, Head::End { cause: EndCause::Lost { .. }, .. }) {
+            // The head itself names the successor. Whoever needs the order is told that its record is damaged.
+            if let Err(unread) = self.open_loss(db, &observed.head).await
+                    && unread.code != rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED
+            {
+                return Err(unread);
+            }
+        }
+        let standing: Standing = {
+            let sealed = open_sealed_terminal(&log, db, &observed.head).await?.map(|evidence| evidence.digest());
+            terminal_standing(&observed.head, sealed)?
+        };
+        Ok(standing)
+    }
+
     /// `db`'s checked committed head, or `None` before its birth.
     pub async fn read(&self, db: Db) -> Result<Option<Committed>> {
         let log = self.log(db);
@@ -669,19 +775,7 @@ impl PoolHeads {
             return Err(self.records.departure(&self.cell, &self.pool, db, &observed.head).await?.refusal());
         }
         let standing = if matches!(&observed.head.value, Head::End { .. }) {
-            if matches!(&observed.head.value, Head::End { cause: EndCause::Terminal { memo, .. }, .. } if memo.is_empty()) {
-                self.open_drop(db, &observed.head).await?;
-            }
-            if matches!(&observed.head.value, Head::End { cause: EndCause::Lost { .. }, .. }) {
-                // The head itself names the successor. Whoever needs the order is told that its record is damaged.
-                if let Err(unread) = self.open_loss(db, &observed.head).await
-                    && unread.code != rtdb_cell_records::errors::TERMINAL_EVIDENCE_DAMAGED
-                {
-                    return Err(unread);
-                }
-            }
-            let sealed = open_sealed_terminal(&log, db, &observed.head).await?.map(|evidence| evidence.digest());
-            terminal_standing(&observed.head, sealed)?
+            self.read_end_standing(db, &observed).await?
         } else {
             Standing::read_live(&log, &observed.head).await?
         };
@@ -713,8 +807,8 @@ impl PoolHeads {
             return Err(terminal_unsettled());
         };
         if database != db || !follows(head.version.0, predecessor)
-            || predecessor != cut.head_version || order.successor.0.as_u128() != successor.0 || pool != &head.pool
-            || !order.evidence.is_complete()
+            || predecessor != cut.head_version || order.successor.0.as_u128() != successor.0
+            || !pool_heads_step::loss_envelope_tail_valid(pool == &head.pool, order.evidence.is_complete())
         {
             return Err(terminal_unsettled());
         }
@@ -797,35 +891,47 @@ impl PoolHeads {
             WriterAdmission::Serving { .. } => (None, None),
         };
         let barred = takes_no_suspension(committed.standing.is_quarantined(), unparkable, suspended.is_some());
+        self.check_drop_freeze_and_writer(db, committed, unparkable, record, suspended, fence, barred, hidden)?;
+        if record.holds.fence_told().is_some_and(|told| {
+            !drop_fence_step(told.fence.map(|at| at.0), told.read.map(|at| at.0), fence.map(|at| at.0), barred)
+        }) {
+            return Err(rtdb_writer::errors::writer_epoch_stale(
+                &self.log(db).db, drop_epoch_for(suspended, committed.writer_epoch),
+                format!("The hold decision for the drop of {db} was not taken over the suspension that stands. Read its legal \
+                    holds now, and carry the version of the suspension's fence in the decision{}",
+                    restore_drop_detail(hidden, suspended, committed.writer_epoch, fence)),
+            ));
+        }
+        record.holds.require_restore(db, hidden)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn check_drop_freeze_and_writer(
+        &self,
+        db: Db,
+        committed: &Committed,
+        unparkable: Option<Unparkable>,
+        record: &rtdb_cell_records::records::DropRecord,
+        suspended: Option<u64>,
+        fence: Option<Version>,
+        barred: bool,
+        hidden: Option<[u8; 32]>,
+    ) -> Result<()> {
         if names_no_freeze(
             unparkable, suspended.is_some(), record.origin.scope_epoch.is_some_and(|named| named != committed.writer_epoch),
             record.holds.fence_told().is_some_and(|told| told.fence.is_some()),
         ) {
             return Err(self.order_precedes_commits(db, committed.writer_epoch));
         }
-        // Nothing reads or suspends a head that a restore hides. So only a refusal tells the suspension that an order over it names.
-        let over_restore = || hidden.map_or_else(String::new, |_| format!(
-            ". While the restore hides the head, nobody can suspend it or read its suspension. The order names writer epoch {}, and the fence \
-             in the hold decision is {}", suspended.unwrap_or(committed.writer_epoch),
-            fence.map_or_else(|| "null".to_owned(), |fence| fence.0.to_string()),
-        ));
         if record.origin.scope_epoch.is_some_and(|named| !drop_writer_step(named, committed.writer_epoch, suspended, barred)) {
             return Err(rtdb_writer::errors::writer_epoch_stale(
                 &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
                 format!("The drop of {db} names a writer epoch that is not frozen, or that has moved. Suspend the database, look at \
-                    its legal holds again and order the drop with the suspended epoch{}", over_restore()),
+                    its legal holds again and order the drop with the suspended epoch{}",
+                    restore_drop_detail(hidden, suspended, committed.writer_epoch, fence)),
             ));
         }
-        if record.holds.fence_told().is_some_and(|told| {
-            !drop_fence_step(told.fence.map(|at| at.0), told.read.map(|at| at.0), fence.map(|at| at.0), barred)
-        }) {
-            return Err(rtdb_writer::errors::writer_epoch_stale(
-                &self.log(db).db, suspended.unwrap_or(committed.writer_epoch),
-                format!("The hold decision for the drop of {db} was not taken over the suspension that stands. Read its legal \
-                    holds now, and carry the version of the suspension's fence in the decision{}", over_restore()),
-            ));
-        }
-        record.holds.require_restore(db, hidden)
+        Ok(())
     }
 
     /// The parked base under a restore that nobody can finish, the log that can end the database there, and why nobody can.
@@ -958,6 +1064,17 @@ impl PoolHeads {
         Ok(order_may_precede_commits(&committed, unparkable, evidence, tail.as_ref()))
     }
 
+    fn finish_drop_unfinished(&self, db: Db, writer_epoch: u64, unfinished: place_run::Unfinished<Anomaly>) -> Anomaly {
+        match unfinished {
+            place_run::Unfinished::NotParked => not_parked(db),
+            place_run::Unfinished::Late => self.order_precedes_commits(db, writer_epoch),
+            place_run::Unfinished::NoQuorum => Anomaly::from_code(rtdb_log::errors::REFUSED_UNAVAILABLE, format!(
+                "{db}: no quorum of fenced keepers was seen to hold one last batch of its disputed segment; the Drop can be retried")),
+            place_run::Unfinished::Unsettled => seal_unsettled(db),
+            place_run::Unfinished::Failed(error) => error,
+        }
+    }
+
     /// Seals `db`'s Drop over its parked head. A quarantined head, and one that no writer can park, ends straight from `Hot`:
     /// at the incident's held batch if a keeper quorum corroborates it on the current segment, else at the end the
     /// keepers' fence recovers. So a quarantined database can always be dropped once its keepers answer, also when a
@@ -976,31 +1093,36 @@ impl PoolHeads {
         let route = end_route(
             crate::decide::stage(&committed.head.value), matches!(&selected, DropScope::Quarantined { .. }), unparkable.is_some(),
         );
-        let (incident, held) = match (route, &committed.head.value, &selected) {
-            (EndRoute::Disputed, Head::Hot { genesis, .. }, DropScope::Quarantined { evidence_digest, .. }) => {
-                let incident = self.records.read_quarantine_evidence(&self.cell, db, evidence_digest).await?;
-                if genesis.db != log.db {
-                    return Err(head_moved(db, "the disputed segment is in another pool"));
-                }
-                let named = matches!(&evidence, DropEvidence::Named { .. });
-                let held = incident.held.is_some() && named && genesis.bytes() == incident.genesis;
-                (Some(incident), held)
-            }
-            _ => (None, false),
-        };
+        let (incident, held) = self.load_disputed_drop_incident(db, &log, route, &committed.head.value, &selected, &evidence).await?;
         let judged = JudgedDrop { log: &log, db, committed: &committed, unparkable, incident: incident.as_ref(), evidence: &evidence };
         let port = |act| async move {
             Ok::<_, Infallible>(self.place_act(judged, act).await.unwrap_or_else(place_run::Told::Failed))
         };
         let Ok(end) = drive(place_run::begin(route, held), port).await;
-        end.map_err(|unfinished| match unfinished {
-            place_run::Unfinished::NotParked => not_parked(db),
-            place_run::Unfinished::Late => self.order_precedes_commits(db, committed.writer_epoch),
-            place_run::Unfinished::NoQuorum => Anomaly::from_code(rtdb_log::errors::REFUSED_UNAVAILABLE, format!(
-                "{db}: no quorum of fenced keepers was seen to hold one last batch of its disputed segment; the Drop can be retried")),
-            place_run::Unfinished::Unsettled => seal_unsettled(db),
-            place_run::Unfinished::Failed(error) => error,
-        })
+        end.map_err(|unfinished| self.finish_drop_unfinished(db, committed.writer_epoch, unfinished))
+    }
+
+    async fn load_disputed_drop_incident(
+        &self,
+        db: Db,
+        log: &DatabaseLog,
+        route: EndRoute,
+        head: &Head,
+        selected: &DropScope,
+        evidence: &DropEvidence,
+    ) -> Result<(Option<QuarantineEvidenceRecord>, bool)> {
+        match (route, head, selected) {
+            (EndRoute::Disputed, Head::Hot { genesis, .. }, DropScope::Quarantined { evidence_digest, .. }) => {
+                let incident = self.records.read_quarantine_evidence(&self.cell, db, evidence_digest).await?;
+                if genesis.db != log.db {
+                    return Err(head_moved(db, "the disputed segment is in another pool"));
+                }
+                let named = matches!(evidence, DropEvidence::Named { .. });
+                let held = incident.held.is_some() && named && genesis.bytes() == incident.genesis;
+                Ok((Some(incident), held))
+            }
+            _ => Ok((None, false)),
+        }
     }
 
     /// Carries out one act of the Drop in `judged`. An error says nothing of whether a write landed.
@@ -1009,13 +1131,7 @@ impl PoolHeads {
     ) -> Result<place_run::Told<HeldBatch, BatchSeal, SealOutcome, Anomaly>> {
         let JudgedDrop { log, db, committed, unparkable, incident, evidence } = judged;
         match (act, &committed.head.value, incident) {
-            (place_run::Act::End(At::Recorded), head, _) => {
-                let through = head.recorded();
-                let prepared = PreparedTerminal::Drop {
-                    predecessor: committed.version(), database: db, cut: through.0, over_restore: None, evidence: evidence.clone(),
-                };
-                self.end_dropped(judged, through, prepared, None).await
-            }
+            (place_run::Act::End(at), _, _) => self.place_end_act(judged, at).await,
             (place_run::Act::Corroborate, Head::Hot { genesis, .. }, Some(QuarantineEvidenceRecord { held: Some(held), .. })) => {
                 let batch = corroborated_batch(log, genesis, held).await;
                 Ok(place_run::Told::Corroborated(batch.map(|batch| (held.clone(), batch))))
@@ -1026,13 +1142,31 @@ impl PoolHeads {
                 let late = order_may_precede_commits(committed, unparkable, evidence, tail.as_ref());
                 Ok(place_run::Told::Fenced { tail, late })
             }
-            (place_run::Act::End(At::Held((held, batch))), _, Some(incident)) => {
+            _ => Err(not_parked(db)),
+        }
+    }
+
+    async fn place_end_act(
+        &self,
+        judged: JudgedDrop<'_>,
+        at: At<HeldBatch, BatchSeal>,
+    ) -> Result<place_run::Told<HeldBatch, BatchSeal, SealOutcome, Anomaly>> {
+        let JudgedDrop { db, committed, incident, evidence, .. } = judged;
+        match (at, &committed.head.value, incident) {
+            (At::Recorded, head, _) => {
+                let through = head.recorded();
+                let prepared = PreparedTerminal::Drop {
+                    predecessor: committed.version(), database: db, cut: through.0, over_restore: None, evidence: evidence.clone(),
+                };
+                self.end_dropped(judged, through, prepared, None).await
+            }
+            (At::Held((held, batch)), _, Some(incident)) => {
                 let prepared = PreparedTerminal::HeldDrop {
                     predecessor: committed.version(), held, sent: incident.sent.clone(), evidence: evidence.clone(),
                 };
                 self.end_dropped(judged, batch.last, prepared, Some(batch)).await
             }
-            (place_run::Act::End(At::Fenced(tail) | At::Disputed(tail)), Head::Hot { genesis, .. }, incident) => {
+            (At::Fenced(tail) | At::Disputed(tail), Head::Hot { genesis, .. }, incident) => {
                 let through = tail.map_or(genesis.predecessor_end(), |batch| batch.last);
                 let prepared = PreparedTerminal::HotDrop {
                     predecessor: committed.version(), database: db, cut: through.0, held: tail.map(seal_bytes),
@@ -1079,6 +1213,22 @@ impl PoolHeads {
         Ok(committed)
     }
 
+    async fn settle_commit_standing_err(
+        &self, db: Db, expected_version: u64, next: &Standing, error: WriteError,
+    ) -> Result<SealOutcome> {
+        if let WriteError::Definite(Refusal::HeadMoved { current }) = error {
+            return Err(head_moved(db, format!("found version {}", current.version.0)));
+        }
+        // An unsettled annex put is settled by re-reading the annex. A head that cannot be read settles
+        // nothing, so the put's own answer stands: its read failure is never the refusal of an unknown put.
+        match self.read(db).await {
+            Ok(Some(reread)) if pool_heads_step::standing_reread_confirms_commit(
+                reread.standing == *next, reread.version(), expected_version,
+            ) => Ok(reread.sealed()),
+            _ => Err(rtdb_log::write_error(error)),
+        }
+    }
+
     /// Commits `next` as `db`'s `Standing` by versioned CAS of the annex's control section on the
     /// `Live` head at `expected_version`. A head already carrying `next` answers it unchanged.
     pub async fn commit_standing(&self, db: Db, expected_version: u64, next: &Standing) -> Result<SealOutcome> {
@@ -1098,27 +1248,17 @@ impl PoolHeads {
                 lsn: head.value.recorded().0,
                 writer_epoch: committed.writer_epoch,
             }),
-            Err(WriteError::Definite(Refusal::HeadMoved { current })) => {
-                Err(head_moved(db, format!("found version {}", current.version.0)))
-            }
-            Err(error) => {
-                // An unsettled annex put is settled by re-reading the annex. A head that cannot be read settles
-                // nothing, so the put's own answer stands: its read failure is never the refusal of an unknown put.
-                match self.read(db).await {
-                    Ok(Some(reread)) if reread.standing == *next && reread.version() > expected_version => Ok(reread.sealed()),
-                    _ => Err(rtdb_log::write_error(error)),
-                }
-            }
+            Err(error) => self.settle_commit_standing_err(db, expected_version, next, error).await,
         }
     }
 
-    /// Seals `End` for `decision` over `db`'s parked (`Cold`) head at `expected_version`. A retry that
-    /// finds the `End` this decision records answers it.
-    pub async fn end_parked(&self, db: Db, expected_version: u64, decision: &TerminalDecision) -> Result<SealOutcome> {
+    async fn expect_parked_for_end(
+        &self, db: Db, expected_version: u64, decision: &TerminalDecision,
+    ) -> Result<std::result::Result<Committed, SealOutcome>> {
         let committed = self.read(db).await?.ok_or_else(no_head)?;
         if let Standing::Ended(ended) = &committed.standing {
             return if ended == decision {
-                Ok(committed.sealed())
+                Ok(Err(committed.sealed()))
             } else {
                 Err(Anomaly::from_code(STANDING_STATE, format!("{db} has ended otherwise")))
             };
@@ -1130,6 +1270,16 @@ impl PoolHeads {
         if end_route(crate::decide::stage(&committed.head.value), false, false) != EndRoute::Parked {
             return Err(not_parked(db));
         }
+        Ok(Ok(committed))
+    }
+
+    /// Seals `End` for `decision` over `db`'s parked (`Cold`) head at `expected_version`. A retry that
+    /// finds the `End` this decision records answers it.
+    pub async fn end_parked(&self, db: Db, expected_version: u64, decision: &TerminalDecision) -> Result<SealOutcome> {
+        let committed = match self.expect_parked_for_end(db, expected_version, decision).await? {
+            Ok(committed) => committed,
+            Err(sealed) => return Ok(sealed),
+        };
         let next = self.ending_for_decision(db, decision, committed.head.value.recorded()).await?;
         let envelope = match decision {
             TerminalDecision::Sealed { evidence_digest, .. } | TerminalDecision::Split { evidence_digest, .. } => {
@@ -1198,6 +1348,44 @@ impl PoolHeads {
         })
     }
 
+    fn selected_resume_epoch(current: &Standing) -> Option<u64> {
+        match current {
+            Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { selected, .. }, .. } => Some(selected.successor_epoch),
+            _ => None,
+        }
+    }
+
+    fn check_resume_write_predecessor(
+        db: Db,
+        observed: &HeadObservation,
+        current: &Standing,
+        write: &ResumeWrite,
+    ) -> Result<()> {
+        let selected_epoch = Self::selected_resume_epoch(current);
+        match write {
+            ResumeWrite::Select => Ok(()),
+            ResumeWrite::Complete => {
+                let successor_epoch = selected_epoch.ok_or_else(terminal_unsettled)?;
+                if !pool_heads_step::resume_complete_predecessor_valid(
+                    observed.writer_epoch.0 == successor_epoch,
+                    matches!(&observed.head.value, Head::Hot { .. }),
+                ) {
+                    return Err(head_moved(db, "the selected Resume successor is not installed"));
+                }
+                Ok(())
+            }
+            ResumeWrite::Withdraw => {
+                if !pool_heads_step::resume_withdraw_predecessor_valid(
+                    selected_epoch.is_some(),
+                    matches!(&observed.head.value, Head::Cold(_)),
+                ) {
+                    return Err(head_moved(db, "no Resume without a writer is selected"));
+                }
+                Ok(())
+            }
+        }
+    }
+
     /// The head at `expected_version` that `write` replaces. It only reads.
     async fn resume_predecessor(
         log: &DatabaseLog, db: Db, expected_version: u64, write: &ResumeWrite,
@@ -1208,24 +1396,7 @@ impl PoolHeads {
         if observed.head.version.0 != expected_version { return Err(head_moved(db, "the Resume predecessor changed")); }
         let current = Standing::read_live(log, &observed.head).await?;
         current.require_unquarantined(db)?;
-        let selected = match &current {
-            Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { selected, .. }, .. } => Some(selected),
-            _ => None,
-        };
-        match write {
-            ResumeWrite::Select => {}
-            ResumeWrite::Complete => {
-                let selected = selected.ok_or_else(terminal_unsettled)?;
-                if observed.writer_epoch.0 != selected.successor_epoch || !matches!(&observed.head.value, Head::Hot { .. }) {
-                    return Err(head_moved(db, "the selected Resume successor is not installed"));
-                }
-            }
-            ResumeWrite::Withdraw => {
-                if selected.is_none() || !matches!(&observed.head.value, Head::Cold(_)) {
-                    return Err(head_moved(db, "no Resume without a writer is selected"));
-                }
-            }
-        }
+        Self::check_resume_write_predecessor(db, &observed, &current, write)?;
         Ok(observed)
     }
 
@@ -1241,9 +1412,10 @@ impl PoolHeads {
         let mut attempt = 1;
         loop {
             match self.judge_incident(db, mark, &incident).await {
-                Err(error) if attempt < INCIDENT_ATTEMPTS
-                    && error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::HeadMoved)) =>
-                {
+                Err(error) if pool_heads_step::quarantine_retry_continues(
+                    attempt, INCIDENT_ATTEMPTS,
+                    error.is(&rtdb_value::error::Kind::Conflict(rtdb_value::error::ConflictKind::HeadMoved)),
+                ) => {
                     attempt += 1;
                 }
                 judged => return judged,
@@ -1256,9 +1428,35 @@ impl PoolHeads {
         let evidence = super::equivocation::evidence(db, report);
         let evidence_digest = evidence.digest();
         let key = self.records.quarantine_evidence_key(&self.cell, db, &evidence_digest)?;
-        let _ = self.records.quarantine_evidence().create(&key, &evidence).await?;
+        self.records.quarantine_evidence().create(&key, &evidence).await?;
         self.record_quarantine(db, rtdb_cell_records::standing::Quarantine { evidence_digest, verified_through: None }).await?;
         Ok(())
+    }
+
+    async fn quarantine_live_head(
+        &self,
+        local: &DatabaseLog,
+        db: Db,
+        observed: &HeadObservation,
+        mark: rtdb_cell_records::standing::Quarantine,
+    ) -> Result<SealOutcome> {
+        use rtdb_cell_records::standing::StandingEvent;
+        let current = Standing::read_live(local, &observed.head).await?;
+        let resuming = matches!(&current, Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { .. }, .. });
+        let event = if pool_heads_step::incident_quarantine_unseated_resume(resuming, matches!(&observed.head.value, Head::Cold(_))) {
+            let next_head_version = next_u64(observed.head.version.0, || log_error(Refusal::Exhausted))?;
+            StandingEvent::QuarantineUnseatedResume { mark, next_head_version }
+        } else {
+            StandingEvent::RecordQuarantine(mark)
+        };
+        let next = current.step(event).map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
+        if resuming {
+            let changed = local.quarantine_resume(observed, next.encode()?).await.map_err(rtdb_log::write_error)?;
+            return Ok(SealOutcome::Sealed {
+                version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch.0,
+            });
+        }
+        self.commit_standing(db, observed.head.version.0, &next).await
     }
 
     /// One judgment of `incident` against one head revision, with the mark it decides written at that revision.
@@ -1296,22 +1494,7 @@ impl PoolHeads {
                 version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch.0,
             });
         }
-        let current = Standing::read_live(&local, &observed.head).await?;
-        let resuming = matches!(&current, Standing::Live { service: rtdb_cell_records::standing::Service::Resuming { .. }, .. });
-        let event = if resuming && matches!(&observed.head.value, Head::Cold(_)) {
-            let next_head_version = next_u64(observed.head.version.0, || log_error(Refusal::Exhausted))?;
-            StandingEvent::QuarantineUnseatedResume { mark, next_head_version }
-        } else {
-            StandingEvent::RecordQuarantine(mark)
-        };
-        let next = current.step(event).map_err(rtdb_cell_records::standing::StandingRefusal::into_anomaly)?;
-        if resuming {
-            let changed = local.quarantine_resume(&observed, next.encode()?).await.map_err(rtdb_log::write_error)?;
-            return Ok(SealOutcome::Sealed {
-                version: changed.version.0, lsn: changed.value.recorded().0, writer_epoch: observed.writer_epoch.0,
-            });
-        }
-        self.commit_standing(db, observed.head.version.0, &next).await
+        self.quarantine_live_head(&local, db, &observed, mark).await
     }
 
     /// Refuses the move of `db` to `to` for good on its source's head ([`move_refusal`]), or fails while the move can still be
@@ -1378,8 +1561,13 @@ impl PoolHeads {
         Ok(fence.cut.head_version)
     }
 
+    async fn attach_move_phase(&self, db: Db) -> Result<rtdb_cell_records::records::MovePhase> {
+        use rtdb_cell_records::records::MovePhase;
+        Ok(if self.records.read_route(&self.cell, db).await?.is_some() { MovePhase::MarkSource } else { MovePhase::Adopt })
+    }
+
     pub(super) async fn read_for_attach(&self, db: Db) -> Result<Option<Committed>> {
-        use rtdb_cell_records::records::{MoveAuthority, MoveGuard, MovePhase};
+        use rtdb_cell_records::records::{MoveAuthority, MoveGuard};
         let log = self.log(db);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
@@ -1390,19 +1578,15 @@ impl PoolHeads {
         let Some((fence, phase)) = MoveFence::open(&log, &observed).await? else {
             return self.read(db).await;
         };
-        if !matches!(&fence.authority, MoveAuthority::PreparedFork(_)) || phase != MoveStep::Adopted
-            || fence.destination != self.pool
-        {
+        if !pool_heads_step::attach_move_fence_valid(
+            matches!(&fence.authority, MoveAuthority::PreparedFork(_)),
+            phase == MoveStep::Adopted,
+            fence.destination == self.pool,
+        ) {
             return Err(rtdb_log::moving(fence.id()?));
         }
-        let phase = if self.records.read_route(&self.cell, db).await?.is_some() {
-            MovePhase::MarkSource
-        } else {
-            MovePhase::Adopt
-        };
-        MoveGuard::new(
-            &self.records, &self.cell, db, &fence.source, &self.pool, &fence.authority, phase,
-        ).check().await?;
+        let phase = self.attach_move_phase(db).await?;
+        MoveGuard::new(&self.records, &self.cell, db, &fence.source, &self.pool, &fence.authority, phase).check().await?;
         // A quarantined fork attaches too, as one that stays in its pool does, and then waits for its resolution. Only the
         // published route ends the move, and no End passes a selected Move, so refusing here would keep the mark for good.
         Ok(Some(Committed {
@@ -1411,19 +1595,29 @@ impl PoolHeads {
         }))
     }
 
+    fn check_retire_unborn_occupied(
+        log: &DatabaseLog,
+        retirement: &RetireUnborn,
+        record: logkeeper_contract::HeadOccupied,
+    ) -> Result<RetireOutcome> {
+        if !pool_heads_step::retire_unborn_occupied_matches(
+            record.db.same_database(&log.db), record.feed_key == retirement.feed_key,
+        ) {
+            return Err(fork_conflict());
+        }
+        Ok(RetireOutcome::Occupied)
+    }
+
     /// Retires `child`, a reserved fork never born, by the keepers' create-only fence keyed by its
     /// reserved feed key and `order`, answering [`RetireOutcome::Unborn`] with the fence receipt's
     /// bytes, or [`RetireOutcome::Occupied`] when `child` was already born (so its discard verifies
     /// its birth and ends it by drop).
     pub async fn retire_unborn(&self, child: Db, order: ForkDiscard, expected_feed_key: &[u8]) -> Result<RetireOutcome> {
         let named = self.records.named(&self.cell, child).await?.ok_or_else(fork_conflict)?.value;
-        if named.feed_key != expected_feed_key {
-            return Err(fork_conflict());
-        }
+        if named.feed_key != expected_feed_key { return Err(fork_conflict()); }
         let feed_key = FeedKey::new(named.feed_key).ok_or_else(fork_conflict)?;
         let log = self.log(child);
-        let retirement =
-            RetireUnborn { child: log.db.clone(), feed_key, reservation: order.reservation, decision: order.decision };
+        let retirement = RetireUnborn { child: log.db.clone(), feed_key, reservation: order.reservation, decision: order.decision };
         let retired = own_write(log.heads.retire_unborn(retirement.clone()), |answer| matches!(answer,
             Err(WriteError::Definite(_)) | Ok(RetireUnbornOutcome::Occupied(_)))).await;
         match retired.map_err(rtdb_log::write_error)? {
@@ -1431,12 +1625,7 @@ impl PoolHeads {
                 Ok(RetireOutcome::Unborn(receipt.bytes()))
             }
             RetireUnbornOutcome::RetiredUnborn(_) => Err(fork_conflict()),
-            RetireUnbornOutcome::Occupied(record) => {
-                if !record.db.same_database(&log.db) || record.feed_key != retirement.feed_key {
-                    return Err(fork_conflict());
-                }
-                Ok(RetireOutcome::Occupied)
-            }
+            RetireUnbornOutcome::Occupied(record) => Self::check_retire_unborn_occupied(&log, &retirement, record),
         }
     }
 
@@ -1462,6 +1651,16 @@ impl PoolHeads {
         }
     }
 
+    async fn abandoned_birth_feed_key(&self, db: Db) -> Result<FeedKey> {
+        let feed_bytes = match self.records.named(&self.cell, db).await? {
+            Some(named) if !named.value.feed_key.is_empty() => named.value.feed_key,
+            _ => rtdb_log::feed_key::at_birth(b"rtdb-abandoned-birth", db.0),
+        };
+        FeedKey::new(feed_bytes)
+            .or_else(|| FeedKey::new(rtdb_log::feed_key::at_birth(b"rtdb-abandoned-birth", db.0)))
+            .ok_or_else(fork_conflict)
+    }
+
     /// Durably fences an abandoned birth that never created a Logkeeper head, using Logkeeper's create-only
     /// `retire_unborn` slot. If a head already occupies the slot (concurrent birth won), answers
     /// [`super::acts::AbandonedUnborn::Occupied`]; if an earlier discard or cleanup already fenced the slot unborn,
@@ -1471,8 +1670,6 @@ impl PoolHeads {
     /// The head slot is one per storage domain (Logkeeper's `head_key` leaves the pool out), so the fence proves that no pool
     /// of the domain has a head for `db`, and none ever gets one.
     pub async fn retire_abandoned_unborn(&self, db: Db) -> Result<super::acts::AbandonedUnborn> {
-        use sha2::{Digest as _, Sha256};
-
         let log = self.log(db);
         match log.head().await {
             Ok(_) => return Ok(super::acts::AbandonedUnborn::Occupied),
@@ -1480,25 +1677,8 @@ impl PoolHeads {
             Err(Refusal::NotFound) => {}
             Err(error) => return Err(log_error(error)),
         }
-        let feed_bytes = match self.records.named(&self.cell, db).await? {
-            Some(named) if !named.value.feed_key.is_empty() => named.value.feed_key,
-            _ => rtdb_log::feed_key::at_birth(b"rtdb-abandoned-birth", db.0),
-        };
-        let feed_key = FeedKey::new(feed_bytes)
-            .or_else(|| FeedKey::new(rtdb_log::feed_key::at_birth(b"rtdb-abandoned-birth", db.0)))
-            .ok_or_else(fork_conflict)?;
-        let hash = |label: &[u8]| -> [u8; 32] {
-            let mut hasher = Sha256::new();
-            hasher.update(label);
-            hasher.update(db.0.as_bytes());
-            hasher.finalize().into()
-        };
-        let retirement = RetireUnborn {
-            child: log.db.clone(),
-            feed_key,
-            reservation: hash(b"rtdb/abandoned-birth-reservation"),
-            decision: hash(b"rtdb/abandoned-birth-decision"),
-        };
+        let feed_key = self.abandoned_birth_feed_key(db).await?;
+        let retirement = abandoned_birth_retirement(&log, db, feed_key);
         match log.heads.retire_unborn(retirement).await {
             Ok(RetireUnbornOutcome::RetiredUnborn(_)) => Ok(super::acts::AbandonedUnborn::Retired),
             Ok(RetireUnbornOutcome::Occupied(_)) => Ok(super::acts::AbandonedUnborn::Occupied),
@@ -1529,6 +1709,38 @@ impl PoolHeads {
     /// The declared-loss wait, from the keepers' required limits (never 0 ms) and the rate this host's clock runs within.
     pub fn quiet_window(&self) -> Result<QuietWindow> {
         QuietWindow::from_limits(self.own.limits, self.own.policy_floor().max_rate_ppm)
+    }
+}
+
+fn drop_epoch_for(suspended: Option<u64>, writer_epoch: u64) -> u64 {
+    match suspended { Some(epoch) => epoch, None => writer_epoch }
+}
+
+fn restore_drop_detail(hidden: Option<[u8; 32]>, suspended: Option<u64>, writer_epoch: u64, fence: Option<Version>) -> String {
+    // Nothing reads or suspends a head that a restore hides. So only a refusal tells the suspension that an order over it names.
+    if hidden.is_none() {
+        return String::new();
+    }
+    let fence_str = match fence { Some(fence) => fence.0.to_string(), None => "null".to_owned() };
+    format!(
+        ". While the restore hides the head, nobody can suspend it or read its suspension. The order names writer epoch {}, and the fence \
+         in the hold decision is {}", drop_epoch_for(suspended, writer_epoch), fence_str,
+    )
+}
+
+fn abandoned_birth_retirement(log: &DatabaseLog, db: Db, feed_key: FeedKey) -> RetireUnborn {
+    use sha2::{Digest as _, Sha256};
+    let hash = |label: &[u8]| -> [u8; 32] {
+        let mut hasher = Sha256::new();
+        hasher.update(label);
+        hasher.update(db.0.as_bytes());
+        hasher.finalize().into()
+    };
+    RetireUnborn {
+        child: log.db.clone(),
+        feed_key,
+        reservation: hash(b"rtdb/abandoned-birth-reservation"),
+        decision: hash(b"rtdb/abandoned-birth-decision"),
     }
 }
 

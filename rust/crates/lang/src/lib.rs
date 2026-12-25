@@ -85,6 +85,8 @@ pub mod text_kernel;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod told;
 pub mod types;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod types_step;
 pub mod value_ops;
 pub mod volatility;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

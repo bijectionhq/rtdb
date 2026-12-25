@@ -6,22 +6,22 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_value::big_endian;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use crate::symmetric::{HmacSha256, HmacSha256Context};
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 pub trait Digest {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 impl<K> Digest for K {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 pub trait Taken {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 impl<R> Taken for R {}
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 pub trait Digest {
@@ -99,22 +99,22 @@ pub proof fn behind_domain(domain: Seq<u8>, one: Seq<u8>, other: Seq<u8>)
 } // verus!
 
 /// A digest that is still taking its message.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub trait Running: Taken + Sized {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         final(self).taken() == old(self).taken() + bytes@,
         forall|message: Seq<u8>| #[trigger] final(self).answer(message) == old(self).answer(message),
     ))]
     fn take(&mut self, bytes: &[u8]);
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == self.answer(self.taken())))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == self.answer(self.taken())))]
     fn end(self) -> [u8; 32];
 }
 
 /// A key that digests messages.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub trait Keyed<R: Running>: Digest {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.taken() == Seq::<u8>::empty(),
         forall|message: Seq<u8>| #[trigger] out.answer(message) == self.digest(message),
     ))]
@@ -122,20 +122,38 @@ pub trait Keyed<R: Running>: Digest {
 }
 
 /// Believed of the HMAC of `aws-lc-rs`, which has no proof here: a context signs all the bytes that it was given, in order and
-/// however they were cut, under the key that it was made with. `the_pieces_of_a_message_do_not_change_its_digest` tests it.
+/// however they were cut, under the key that it was made with, a new context was given nothing, and two contexts of one key do
+/// not see each other. `the_pieces_of_a_message_do_not_change_its_digest` tests it.
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl Running for HmacSha256Context {
-    fn take(&mut self, bytes: &[u8]) { self.update(bytes); }
-    fn end(self) -> [u8; 32] { self.sign() }
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
+mod believed {
+    use super::{HmacSha256, HmacSha256Context, Keyed, Running};
+
+    #[cfg(all(verus_keep_ghost, feature = "verus"))]
+    vstd::prelude::verus! {
+        #[verifier::external]
+        impl super::Taken for HmacSha256Context {
+            open spec fn taken(&self) -> vstd::seq::Seq<u8> { vstd::seq::Seq::empty() }
+            open spec fn answer(&self, _message: vstd::seq::Seq<u8>) -> vstd::seq::Seq<u8> { vstd::seq::Seq::empty() }
+        }
+
+        #[verifier::external]
+        impl super::Digest for HmacSha256 {
+            open spec fn digest(&self, _message: vstd::seq::Seq<u8>) -> vstd::seq::Seq<u8> { vstd::seq::Seq::empty() }
+        }
+    }
+
+    impl Running for HmacSha256Context {
+        fn take(&mut self, bytes: &[u8]) { self.update(bytes); }
+        fn end(self) -> [u8; 32] { self.sign() }
+    }
+
+    impl Keyed<HmacSha256Context> for HmacSha256 {
+        fn begin(&self) -> HmacSha256Context { self.context() }
+    }
 }
 
-/// Believed of the same HMAC: a new context was given nothing, and two contexts of one key do not see each other.
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-impl Keyed<HmacSha256Context> for HmacSha256 {
-    fn begin(&self) -> HmacSha256Context { self.context() }
-}
-
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
     final(run).taken() == old(run).taken() + framed(bytes@),
     forall|message: Seq<u8>| #[trigger] final(run).answer(message) == old(run).answer(message),
 ))]
@@ -143,11 +161,11 @@ fn take_framed<R: Running>(run: &mut R, bytes: &[u8]) {
     let length = big_endian::encode(bytes.len() as u64);
     run.take(&length);
     run.take(bytes);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(run.taken() =~= old(run).taken() + framed(bytes@)); }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(ensures
     final(run).taken() == old(run).taken() + tagged(tag, payload@),
     forall|message: Seq<u8>| #[trigger] final(run).answer(message) == old(run).answer(message),
 ))]
@@ -159,7 +177,7 @@ fn take_tagged<R: Running>(run: &mut R, tag: u8, payload: &[u8]) {
     run.take(&length);
     run.take(&kind);
     run.take(payload);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert(kind@ =~= seq![tag]);
         assert(run.taken() =~= old(run).taken() + tagged(tag, payload@));
@@ -167,7 +185,7 @@ fn take_tagged<R: Running>(run: &mut R, tag: u8, payload: &[u8]) {
 }
 
 /// The digest of the row of `schema.table` whose key is `payload` of the kind `tag`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == key.digest(row_message(domain@, schema@, table@, tag, payload@)),
 ))]
 pub fn row<R: Running, K: Keyed<R>>(key: &K, domain: &[u8], schema: &[u8], table: &[u8], tag: u8, payload: &[u8]) -> [u8; 32] {
@@ -176,13 +194,13 @@ pub fn row<R: Running, K: Keyed<R>>(key: &K, domain: &[u8], schema: &[u8], table
     take_framed(&mut run, schema);
     take_framed(&mut run, table);
     take_tagged(&mut run, tag, payload);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(run.taken() =~= row_message(domain@, schema@, table@, tag, payload@)); }
     run.end()
 }
 
 /// The digest of the place of `group` whose locality is `payload` of the kind `tag`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == key.digest(place_message(domain@, group@, tag, payload@)),
 ))]
 pub fn place<R: Running, K: Keyed<R>>(key: &K, domain: &[u8], group: &[u8], tag: u8, payload: &[u8]) -> [u8; 32] {
@@ -190,13 +208,13 @@ pub fn place<R: Running, K: Keyed<R>>(key: &K, domain: &[u8], group: &[u8], tag:
     run.take(domain);
     take_framed(&mut run, group);
     take_tagged(&mut run, tag, payload);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(run.taken() =~= place_message(domain@, group@, tag, payload@)); }
     run.end()
 }
 
 /// The digest of `cell` under `name`, a column or a constraint of `schema.table`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out@ == key.digest(value_message(domain@, schema@, table@, name@, cell@)),
 ))]
 pub fn value<R: Running, K: Keyed<R>>(key: &K, domain: &[u8], schema: &[u8], table: &[u8], name: &[u8], cell: &[u8]) -> [u8; 32] {
@@ -206,40 +224,40 @@ pub fn value<R: Running, K: Keyed<R>>(key: &K, domain: &[u8], schema: &[u8], tab
     take_framed(&mut run, table);
     take_framed(&mut run, name);
     take_framed(&mut run, cell);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(run.taken() =~= value_message(domain@, schema@, table@, name@, cell@)); }
     run.end()
 }
 
 /// The payload that names the key range from `start` to `end`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == range_payload(start@, end@)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == range_payload(start@, end@)))]
 pub(crate) fn range(start: &[u8], end: &[u8]) -> Vec<u8> {
     let mut payload = Vec::new();
     payload.extend_from_slice(&big_endian::encode(start.len() as u64));
     payload.extend_from_slice(start);
     payload.extend_from_slice(end);
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(payload@ =~= range_payload(start@, end@)); }
     payload
 }
 
 /// The first sixteen bytes of a digest.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == digest@.take(16)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == digest@.take(16)))]
 pub(crate) fn first_sixteen(digest: [u8; 32]) -> [u8; 16] {
     let first = [
         digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
         digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15],
     ];
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(first@ =~= digest@.take(16)); }
     first
 }
 
 /// The first four bytes of a digest.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == digest@.take(4)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == digest@.take(4)))]
 pub fn first_four(digest: [u8; 32]) -> [u8; 4] {
     let first = [digest[0], digest[1], digest[2], digest[3]];
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(first@ =~= digest@.take(4)); }
     first
 }

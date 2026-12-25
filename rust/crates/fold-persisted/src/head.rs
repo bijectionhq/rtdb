@@ -25,6 +25,8 @@ use crate::history::RestoreRecord;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cold_input;
 mod frontier;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod head_step;
 mod rewritten;
 mod row_lookup;
 mod sketches;
@@ -129,9 +131,10 @@ impl HeadState {
     /// count that. A later cap holds every archived manifest whole (`ColdArchiveIndex::lies_under`). A read
     /// may skip a manifest by the caps of its newest run only because of both (Verus area `cold_skip`).
     pub fn check_cold_archive(&self, cold: &rtdb_catalog::ColdReplacement) -> Result<()> {
-        if self.meta.cold_manifest_keys().contains(&cold.summary.manifest_key)
-            || self.meta.restored_after(cold.root.frontier.0)
-        {
+        if !head_step::cold_archive_precheck_valid(
+            self.meta.cold_manifest_keys().contains(&cold.summary.manifest_key),
+            self.meta.restored_after(cold.root.frontier.0),
+        ) {
             return Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, "Cold replacement predates restore or reuses a manifest"));
         }
         for entry in &cold.manifest.entries {
@@ -152,19 +155,24 @@ impl HeadState {
     /// them as before (S5 in `spec/index.allium`): nothing else of the head constrains it.
     pub fn check_cold_successor(&self, cold: &rtdb_catalog::ColdSuccessor) -> Result<()> {
         let refused = |message: &str| Err(Anomaly::from_code(rtdb_catalog::errors::COLD_MANIFEST, message.to_owned()));
-        if !self.cold_archive(&cold.table).is_some_and(|archive| archive.manifests.contains(&cold.summary)) {
-            return refused("A cold manifest's successor names a manifest this head's archive does not hold");
+        let holds = self.cold_archive(&cold.table).is_some_and(|archive| archive.manifests.contains(&cold.summary));
+        match head_step::cold_successor_verdict(holds, self.meta.restored_after(cold.root.frontier.0)) {
+            head_step::ColdSuccessorVerdict::Admit => Ok(()),
+            head_step::ColdSuccessorVerdict::MissingPredecessor =>
+                refused("A cold manifest's successor names a manifest this head's archive does not hold"),
+            head_step::ColdSuccessorVerdict::PredatesRestore =>
+                refused("A cold manifest's successor predates a restore"),
         }
-        if self.meta.restored_after(cold.root.frontier.0) {
-            return refused("A cold manifest's successor predates a restore");
-        }
-        Ok(())
     }
 
     /// Whether this head's archive already holds the successor `cold` publishes in place of its predecessor.
     pub fn holds_cold_successor(&self, cold: &rtdb_catalog::ColdSuccessor) -> bool {
-        self.cold_archive(&cold.table).is_some_and(|archive| archive.manifests.contains(&cold.successor_summary)
-            && !archive.manifests.contains(&cold.summary))
+        self.cold_archive(&cold.table).is_some_and(|archive| {
+            head_step::holds_cold_successor_state(
+                archive.manifests.contains(&cold.successor_summary),
+                archive.manifests.contains(&cold.summary),
+            )
+        })
     }
 
     /// Replaces `table`'s [`rtdb_catalog::ColdArchiveRoot`] on this head and its snapshot view.
@@ -434,7 +442,7 @@ impl HeadState {
     /// This head reading its files through `successors` for the reading database.
     pub fn following(&self, successors: Arc<dyn rtdb_catalog::Successors>) -> Self {
         let prior = self.catalog().successors();
-        if Arc::ptr_eq(prior, &successors) || (prior.none_apply() && successors.none_apply()) {
+        if head_step::reuse_successors(Arc::ptr_eq(prior, &successors), prior.none_apply(), successors.none_apply()) {
             return self.clone();
         }
         let snapshot = self.snapshot().clone().with_trie_catalog(Arc::new(TrieCatalog::default()));
@@ -505,9 +513,10 @@ impl HeadState {
     /// A flush can overshoot the last write. Private and staged rows need
     /// inspection even when both durable frontiers are quiet.
     pub fn may_have_written_since(&self, table: &TableRef, after: Version) -> bool {
-        self.live().last_writes().get(table).is_some_and(|at| at.tx_id.0 > i64::try_from(after.0).unwrap_or(i64::MAX))
-            || self.catalog().flushed(table).is_some_and(|through| through > after)
-            || self.snapshot().overlay_segments(table).next().is_some()
+        let live_newer = self.live().last_writes().get(table).is_some_and(|at| at.tx_id.0 > i64::try_from(after.0).unwrap_or(i64::MAX));
+        let catalog_newer = self.catalog().flushed(table).is_some_and(|through| through > after);
+        let has_overlay = self.snapshot().overlay_segments(table).next().is_some();
+        head_step::may_have_written_since_any(live_newer, catalog_newer, has_overlay)
     }
 
     /// Loads the leaves of `tables` through the page cache and puts their files in the snapshot's view.
@@ -555,7 +564,7 @@ impl HeadState {
     /// under its cap, and the catalog advanced to the record, so a job planned on the next root is not taken for one
     /// planned before the restore. The head's live index must be empty, every row flushed into the files the cap reaches.
     pub fn restored(&self, restore: RestoreRecord) -> Result<Self> {
-        if self.live().row_count() != 0 {
+        if !head_step::restore_live_empty(self.live().row_count()) {
             return Err(Anomaly::from_code(crate::errors::RESTORE_UNFLUSHED, "A restore folds only over a head with every row flushed"));
         }
         let catalog = Arc::new(self.catalog().resident_step(Version(restore.at), &CatalogEvent::Advance)?
@@ -625,9 +634,13 @@ impl HeadState {
     pub async fn load_birth_census(&self, snapshot: &crate::sections::CensusSnapshot) -> Result<crate::census::CensusFold> {
         let owed = self.meta.census_fold();
         let census = self.read_census_snapshot(snapshot.base_digest()?).await?;
-        if owed.deferred_boundary().is_none_or(|cut| census.time() != cut.system_time)
-            || census.moment_time() != owed.moment_time() || census.aggregate().register() != self.meta.census_register()
-        {
+        let deferred = owed.deferred_boundary();
+        if !head_step::birth_census_matches(
+            deferred.is_some(),
+            deferred.is_some_and(|cut| census.time() == cut.system_time),
+            census.moment_time() == owed.moment_time(),
+            census.aggregate().register() == self.meta.census_register(),
+        ) {
             return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The persisted birth census disagrees with the inherited cut or register"));
         }
         Ok(census)
@@ -637,11 +650,14 @@ impl HeadState {
         &self, previous: u32, declaration: &rtdb_format::census::CensusRegister,
         snapshot: &crate::sections::CensusSnapshot,
     ) -> Result<crate::census::CensusFold> {
-        if self.meta.census_register().version() != previous || declaration.version() <= previous {
+        if !head_step::census_edit_version_advances(self.meta.census_register().version(), previous, declaration.version()) {
             return Err(Anomaly::from_code(crate::errors::REGISTER_VERSION, "A census edit must advance the active register version"));
         }
         let census = self.read_census_snapshot(snapshot.base_digest()?).await?;
-        if census.aggregate().register() != declaration || census.time() != self.meta.census_fold().time() {
+        if !head_step::edited_census_matches(
+            census.aggregate().register() == declaration,
+            census.time() == self.meta.census_fold().time(),
+        ) {
             return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The persisted register census disagrees with the cut or declaration"));
         }
         Ok(census)
@@ -720,9 +736,12 @@ impl HeadState {
         let digest = snapshot.base_digest()?;
         let census = self.read_census_snapshot(digest).await?;
         let before = self.meta.census_fold();
-        if census.aggregate().register() != before.aggregate().register() || census.time() != before.time()
-            || census.moment_time() < before.moment_time()
-        {
+        if !head_step::lineage_mask_census_matches(
+            census.aggregate().register() == before.aggregate().register(),
+            census.time() == before.time(),
+            census.moment_time().0,
+            before.moment_time().0,
+        ) {
             return Err(Anomaly::from_code(crate::errors::SNAPSHOT_MISMATCH, "The lineage mask census disagrees with the cut or register"));
         }
         let derived = self.census_for_lineage_masks(census.moment_time(), masks)?;
@@ -802,7 +821,7 @@ impl HeadState {
         &self, previous: u32, declaration: rtdb_format::census::CensusRegister, at: Timestamp,
         buffers: &Arc<rtdb_unit_store::cache::BufferPool>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<crate::census::CensusFold> {
-        if self.meta.census_register().version() != previous || declaration.version() <= previous {
+        if !head_step::census_edit_version_advances(self.meta.census_register().version(), previous, declaration.version()) {
             return Err(Anomaly::from_code(crate::errors::REGISTER_VERSION, "A census edit must advance the active register version"));
         }
         let cut = Cut { system_time: self.meta.census_fold().time(), ..self.cut() };
@@ -886,22 +905,29 @@ impl HeadState {
         with_registry(catalog, registry)
     }
 
-    /// `catalog` with the statistics of the rows a flush's `Publish` of `table` moved out of the live index folded into
-    /// its stats page: the row count, the column types and the column sketches under the lineage's stats seed.
-    /// Writer and follower fold the same frozen rows, so their stats pages agree.
-    fn with_tail_statistics(&self, catalog: BoundedCatalog, table: &TableRef, lo: Version, hi: Version) -> Result<BoundedCatalog> {
-        let tx = |at: Version| i64::try_from(at.0).map(TxId)
-            .map_err(|_| Anomaly::from_code(crate::errors::HEAD_STEP, "A publication tail exceeds the transaction id range"));
-        let tail = self.live().tail_tables(table, tx(hi)?);
-        if tail.is_empty() { return Ok(catalog); }
-        let seed = self.snapshot().lineage_keys().stats_seed();
+    fn fold_tail_metadata(
+        tail: &[Arc<crate::live::LiveTable>],
+        seed: rtdb_value::id::StatsSeed,
+    ) -> Result<(rtdb_catalog::TableMeta, bool)> {
         let mut delta = rtdb_catalog::TableMeta::default();
         let mut erased = false;
-        for live in &tail {
+        for live in tail {
             let (metadata, _reservation) = live.block_metadata(seed)?;
             delta = delta.fold(&metadata)?;
             erased |= live.holds_erase()?;
         }
+        Ok((delta, erased))
+    }
+
+    /// `catalog` with the statistics of the rows a flush's `Publish` of `table` moved out of the live index folded into
+    /// its stats page: the row count, the column types and the column sketches under the lineage's stats seed.
+    /// Writer and follower fold the same frozen rows, so their stats pages agree.
+    fn with_tail_statistics(&self, catalog: BoundedCatalog, table: &TableRef, lo: Version, hi: Version) -> Result<BoundedCatalog> {
+        let tx = i64::try_from(hi.0).map(TxId)
+            .map_err(|_| Anomaly::from_code(crate::errors::HEAD_STEP, "A publication tail exceeds the transaction id range"))?;
+        let tail = self.live().tail_tables(table, tx);
+        if tail.is_empty() { return Ok(catalog); }
+        let (mut delta, erased) = Self::fold_tail_metadata(&tail, self.snapshot().lineage_keys().stats_seed())?;
         let dropped = catalog.table_catalog().metadata(table).and_then(|meta| meta.sketches_dropped);
         let sketches = tail_sketches(lo, catalog.last_erase(table), dropped.map(|drop| drop.at), erased);
         if !matches!(sketches, TailSketches::Join) { delta.hlls.clear(); }
@@ -917,40 +943,46 @@ impl HeadState {
         catalog.with_table_catalog(Arc::new(schema))
     }
 
-    fn with_catalog_event(&self, catalog: BoundedCatalog, event: &CatalogEvent) -> Result<Self> {
+    fn published_table_for(catalog: &BoundedCatalog, event: &CatalogEvent) -> Result<Option<TableRef>> {
+        let CatalogEvent::Publish(record) = event else { return Ok(None); };
+        let table = catalog.published_table(record).map_err(|refusal| {
+            Anomaly::from_code(crate::errors::HEAD_STEP, format!("The catalog folded a publication it cannot resolve: {:?}", refusal.0))
+        })?;
+        Ok(Some(table.clone()))
+    }
+
+    fn catalog_event_view(
+        &self, catalog: &BoundedCatalog, event: &CatalogEvent, published: Option<&TableRef>,
+    ) -> Result<Arc<TrieCatalog>> {
         let before = self.snapshot().trie_catalog_ref();
-        let published = match event {
-            CatalogEvent::Publish(record) => Some(catalog.published_table(record).map_err(|refusal|
-                Anomaly::from_code(crate::errors::HEAD_STEP, format!("The catalog folded a publication it cannot resolve: {:?}", refusal.0)))?.clone()),
-            _ => None,
-        };
-        let view = match (event, &published) {
-            (CatalogEvent::Publish(_), Some(table)) => match catalog.resident_tries(table) {
-                Some(tries) => Arc::new(before.with_live_tries(table.clone(), scan_tries(&tries, &self.meta)?)?),
-                // A reader that follows successors drops the table from the view; its next read loads it through
-                // `make_resident`, which follows them.
-                None => Arc::new(before.retaining(|resident| resident != table)),
-            }
-            _ => Arc::clone(before),
-        };
-        let absorbed = match event {
-            CatalogEvent::Publish(record) => match record.publication().tail {
-                Some((_, hi)) => absorbed(self.cut().basis.database, self.live(), &catalog, published.as_ref(), hi)?,
-                None => None,
-            },
-            _ => None,
-        };
-        let catalog = match event {
-            CatalogEvent::Publish(record) => match record.publication().tail {
-                Some((lo, hi)) => match &published {
-                    Some(table) => self.with_tail_statistics(catalog, table, lo, hi)?,
-                    None => catalog,
-                },
-                None => catalog,
+        let (CatalogEvent::Publish(_), Some(table)) = (event, published) else { return Ok(Arc::clone(before)); };
+        match catalog.resident_tries(table) {
+            Some(tries) => Ok(Arc::new(before.with_live_tries(table.clone(), scan_tries(&tries, &self.meta)?)?)),
+            // A reader that follows successors drops the table from the view; its next read loads it through
+            // `make_resident`, which follows them.
+            None => Ok(Arc::new(before.retaining(|resident| resident != table))),
+        }
+    }
+
+    fn catalog_event_absorbed(
+        &self, catalog: &BoundedCatalog, event: &CatalogEvent, published: Option<&TableRef>,
+    ) -> Result<Option<LiveIndex>> {
+        let CatalogEvent::Publish(record) = event else { return Ok(None); };
+        let Some((_, hi)) = record.publication().tail else { return Ok(None); };
+        absorbed(self.cut().basis.database, self.live(), catalog, published, hi)
+    }
+
+    fn catalog_event_stats(
+        &self, catalog: BoundedCatalog, event: &CatalogEvent, published: Option<&TableRef>,
+    ) -> Result<BoundedCatalog> {
+        match event {
+            CatalogEvent::Publish(record) => match (record.publication().tail, published) {
+                (Some((lo, hi)), Some(table)) => self.with_tail_statistics(catalog, table, lo, hi),
+                _ => Ok(catalog),
             },
             // Whether or not this replica can read the table's sketches, so that every replica names the same pages.
             CatalogEvent::Erase(taint) if catalog.table_catalog().metadata(taint.table()).is_some() =>
-                catalog.with_table_catalog(Arc::new(catalog.table_catalog().without_sketches(taint.table())))?,
+                catalog.with_table_catalog(Arc::new(catalog.table_catalog().without_sketches(taint.table()))),
             CatalogEvent::DropSketches(tables) => {
                 let mut registry = catalog.table_catalog().as_ref().clone();
                 for dropped in tables {
@@ -958,50 +990,81 @@ impl HeadState {
                         format!("A sketch drop names the unregistered table oid {}", dropped.oid)))?;
                     registry = registry.with_sketches_dropped(&table, catalog.at(), Timestamp(dropped.through));
                 }
-                with_registry(catalog, registry)?
+                with_registry(catalog, registry)
             }
-            _ => catalog,
-        };
-        let catalog = match (event, &published) {
+            _ => Ok(catalog),
+        }
+    }
+
+    fn catalog_event_sketches_and_declarations(
+        &self, catalog: BoundedCatalog, event: &CatalogEvent, published: Option<&TableRef>, absorbed: Option<&LiveIndex>,
+    ) -> Result<BoundedCatalog> {
+        let catalog = match (event, published) {
             (CatalogEvent::Publish(record), Some(table)) if record.absorbs_erase_rewrite() => {
-                let absorbed = catalog.absorbed_sketches(record).ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_STEP,
+                let absorbed_sketches = catalog.absorbed_sketches(record).ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_STEP,
                     "An erase-absorbing publication was folded before its outputs' column sketches were read"))?;
-                let registry = catalog.table_catalog().with_sketches_joined(table, absorbed.sketches())?;
+                let registry = catalog.table_catalog().with_sketches_joined(table, absorbed_sketches.sketches())?;
                 with_registry(catalog, registry)?
             }
             _ => catalog,
         }.without_absorbed_sketches();
-        let catalog = if let Some(flushed) = absorbed.as_ref().and_then(LiveIndex::flushed) {
-            let mut declarations = self.live().schema_only_through(flushed.tx_id).peekable();
-            if declarations.peek().is_some() {
-                let registry = catalog.table_catalog().with_declarations(declarations)?;
-                catalog.with_table_catalog(Arc::new(registry))?
-            } else {
-                catalog
-            }
-        } else {
-            catalog
+        let Some(flushed) = absorbed.and_then(LiveIndex::flushed) else { return Ok(catalog); };
+        let mut declarations = self.live().schema_only_through(flushed.tx_id).peekable();
+        if declarations.peek().is_none() { return Ok(catalog); }
+        let registry = catalog.table_catalog().with_declarations(declarations)?;
+        catalog.with_table_catalog(Arc::new(registry))
+    }
+
+    fn catalog_event_live(
+        &self, event: &CatalogEvent, published: Option<&TableRef>, absorbed: Option<LiveIndex>,
+    ) -> Arc<LiveIndex> {
+        let mut live = match absorbed {
+            Some(live) => Arc::new(live),
+            None => Arc::clone(self.snapshot().live_ref()),
         };
-        let mut live = absorbed.map_or_else(|| Arc::clone(self.snapshot().live_ref()), Arc::new);
-        if let (CatalogEvent::Publish(record), Some(table)) = (event, &published)
-            && record.publication().tail.is_none() && *table == rtdb_fold_core::temporal::time_map::batches_table()
+        if let (CatalogEvent::Publish(record), Some(table)) = (event, published)
+            && head_step::publish_clears_batch_history(
+                record.publication().tail.is_some(),
+                *table == rtdb_fold_core::temporal::time_map::batches_table(),
+            )
         {
             live = Arc::new((*live).clone().without_batch_history());
         }
+        live
+    }
+
+    fn catalog_event_meta(&self, event: &CatalogEvent) -> Result<Arc<DbHead>> {
+        let CatalogEvent::Publish(record) = event else { return Ok(Arc::clone(&self.meta)); };
+        let replacement = record.cold_replacement();
+        let successor = record.cold_successor();
+        match (head_step::cold_meta_update(replacement.is_some(), successor.is_some()), replacement, successor) {
+            (head_step::ColdMetaUpdate::Replacement, Some(cold), _) => {
+                self.check_cold_archive(cold)?;
+                let mut archive = match self.cold_archive(&cold.table) {
+                    Some(existing) => existing.clone(),
+                    None => rtdb_catalog::ColdArchiveRoot::default(),
+                };
+                archive.push_summary(cold.summary.clone())?;
+                Ok(Arc::new(self.meta.with_cold_archive(cold.table.clone(), archive)?))
+            }
+            (head_step::ColdMetaUpdate::Successor, _, Some(cold)) => {
+                self.check_cold_successor(cold)?;
+                Ok(Arc::new(self.meta.replace_cold_manifest(&cold.table, &cold.summary.manifest_key, cold.successor_summary.clone())?))
+            }
+            _ => Ok(Arc::clone(&self.meta)),
+        }
+    }
+
+    fn with_catalog_event(&self, catalog: BoundedCatalog, event: &CatalogEvent) -> Result<Self> {
+        let published = Self::published_table_for(&catalog, event)?;
+        let view = self.catalog_event_view(&catalog, event, published.as_ref())?;
+        let absorbed = self.catalog_event_absorbed(&catalog, event, published.as_ref())?;
+        let catalog = self.catalog_event_stats(catalog, event, published.as_ref())?;
+        let catalog = self.catalog_event_sketches_and_declarations(catalog, event, published.as_ref(), absorbed.as_ref())?;
+        let live = self.catalog_event_live(event, published.as_ref(), absorbed);
         let snapshot = Snapshot::new(view, Arc::clone(catalog.table_catalog()), live, self.snapshot().lineage_keys().clone())
             .with_masks(self.snapshot().masks());
-        let record = match event { CatalogEvent::Publish(record) => Some(record), _ => None };
-        let meta = if let Some(cold) = record.and_then(rtdb_catalog::PublishRecord::cold_replacement) {
-            self.check_cold_archive(cold)?;
-            let mut archive = self.cold_archive(&cold.table).cloned().unwrap_or_default();
-            archive.push_summary(cold.summary.clone())?;
-            Arc::new(self.meta.with_cold_archive(cold.table.clone(), archive)?)
-        } else if let Some(cold) = record.and_then(rtdb_catalog::PublishRecord::cold_successor) {
-            self.check_cold_successor(cold)?;
-            Arc::new(self.meta.replace_cold_manifest(&cold.table, &cold.summary.manifest_key, cold.successor_summary.clone())?)
-        } else {
-            Arc::clone(&self.meta)
-        };
+        let meta = self.catalog_event_meta(event)?;
         let next = Self::new(snapshot, Arc::new(catalog), meta);
         debug_assert_eq!(next.meta.census_aggregate(), self.meta.census_aggregate());
         Ok(next)
@@ -1049,12 +1112,16 @@ impl HeadState {
     pub fn coverage(&self, cut: Version) -> Result<Coverage> { coverage(self.cut().basis.database, self.live(), self.catalog(), cut) }
 
     pub fn has_erase_above(&self, position: u64) -> bool {
-        self.meta.erasure().last_erase() > position
+        head_step::has_own_erase_above(self.meta.erasure().last_erase(), position)
     }
 
     /// Whether an erase took effect on this history above `position`: an own one, or an issuer's that a lineage mask applied.
     pub fn reflects_erase_above(&self, position: u64) -> bool {
-        self.has_erase_above(position) || self.meta.erasure().reflects_lineage_erase_above(position)
+        head_step::reflects_any_erase_above(
+            self.meta.erasure().last_erase(),
+            position,
+            self.meta.erasure().reflects_lineage_erase_above(position),
+        )
     }
 
     /// Only an extension on the same restore line can supply a held reader's missing erase admissions.
@@ -1132,7 +1199,10 @@ fn absorbed(
 #[allow(clippy::expect_used, reason = "The index admits only validated archives, and a snapshot without one would hide the cold rows.")]
 fn attach_cold_archives(snapshot: Snapshot, meta: &DbHead) -> Snapshot {
     let archives = meta.cold_index().tables();
-    if archives.is_empty() && snapshot.trie_catalog().cold_archives().next().is_none() {
+    if head_step::cold_archives_already_empty(
+        archives.is_empty(),
+        snapshot.trie_catalog().cold_archives().next().is_none(),
+    ) {
         return snapshot;
     }
     let tries = snapshot.trie_catalog().with_cold_archives(archives)

@@ -50,6 +50,8 @@ pub use adapter_resolve::{
 pub use rtdb_index_witness::footprint::Use;
 mod candidate;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod candidate_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -122,6 +124,8 @@ pub(crate) mod judged;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod one_step;
 pub(crate) mod state;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod state_step;
 pub use state::{
     Applied, MovedAppend, PreparedAppend, RebindableAppend, ReboundAppend, Resolved, TransactState, read_keys_for_write,
 };

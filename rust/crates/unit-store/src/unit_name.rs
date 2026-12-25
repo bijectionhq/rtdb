@@ -3,6 +3,7 @@ use rtdb_blob::{FamilySpace, error::Error, key::ObjectKey, error::Result};
 use crate::page_view::PageView;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family;
 pub use family::{Custody, KeyFamily};
 

@@ -11,15 +11,15 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_value::budget::count_admits;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 pub trait Ledger {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 impl<A> Ledger for A {}
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 pub trait Ledger {
@@ -38,9 +38,9 @@ impl Held {
 }
 
 /// Where a reservation takes its bytes.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub trait Account<R>: Ledger + Sized {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires old(self).stands(),
         ensures
             final(self).stands(),
@@ -51,7 +51,7 @@ pub trait Account<R>: Ledger + Sized {
     fn take(&mut self, bytes: usize) -> Result<(), R>;
 
     /// Nobody gives back more than was taken, and so nothing goes back twice.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         requires old(self).stands(), bytes <= old(self).taken(),
         ensures
             final(self).stands(),
@@ -61,7 +61,7 @@ pub trait Account<R>: Ledger + Sized {
     fn give_back(&mut self, bytes: usize);
 
     /// The refusal of a total that no count holds.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures
         final(self).stands() == old(self).stands(),
         final(self).most() == old(self).most(),
         final(self).taken() == old(self).taken(),
@@ -70,7 +70,7 @@ pub trait Account<R>: Ledger + Sized {
 }
 
 /// What a counter that shows `used` shows after `bytes` more, or nothing where that passes its limit.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == if used + bytes <= limit { Some((used + bytes) as usize) } else { None::<usize> },
 ))]
 pub(crate) fn admitted(used: usize, bytes: usize, limit: usize) -> Option<usize> {
@@ -79,18 +79,19 @@ pub(crate) fn admitted(used: usize, bytes: usize, limit: usize) -> Option<usize>
 
 /// The bytes that one owner holds. Its account is its own, and shows exactly these bytes.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Held { bytes: usize }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Held {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.spec_bytes() == 0))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.spec_bytes() == 0))]
     pub(crate) fn nothing() -> Self { Self { bytes: 0 } }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.spec_bytes()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.spec_bytes()))]
     pub(crate) fn bytes(&self) -> usize { self.bytes }
 
     /// Takes `more` beside what is held.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires old(account).stands(), old(account).taken() == old(self).spec_bytes(),
         ensures
             final(account).stands(), final(account).taken() == final(self).spec_bytes(),
@@ -113,7 +114,7 @@ impl Held {
     }
 
     /// Holds at least `bytes`.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires old(account).stands(), old(account).taken() == old(self).spec_bytes(),
         ensures
             final(account).stands(), final(account).taken() == final(self).spec_bytes(),
@@ -127,7 +128,7 @@ impl Held {
     }
 
     /// Holds at most `bytes`, and gives the rest back.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         requires old(account).stands(), old(account).taken() == old(self).spec_bytes(),
         ensures
             final(account).stands(), final(account).taken() == final(self).spec_bytes(),
@@ -143,7 +144,7 @@ impl Held {
     }
 
     /// Holds exactly `bytes`.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires old(account).stands(), old(account).taken() == old(self).spec_bytes(),
         ensures
             final(account).stands(), final(account).taken() == final(self).spec_bytes(),
@@ -162,7 +163,7 @@ impl Held {
     }
 
     /// Hands `bytes` of what is held to a second owner. Nothing changes where less is held.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out is Some <==> bytes <= old(self).spec_bytes(),
         out matches Some(part) ==> part.spec_bytes() == bytes
             && final(self).spec_bytes() + part.spec_bytes() == old(self).spec_bytes(),
@@ -175,7 +176,7 @@ impl Held {
     }
 
     /// Takes over all that `other` holds. Nothing changes where no count holds the sum.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         final(self).spec_bytes() + final(other).spec_bytes() == old(self).spec_bytes() + old(other).spec_bytes(),
         out == (old(self).spec_bytes() + old(other).spec_bytes() <= usize::MAX),
         out ==> final(other).spec_bytes() == 0,

@@ -3,6 +3,7 @@
 use std::{collections::BTreeSet, marker::PhantomData, num::NonZeroU64, sync::{Arc, LazyLock}, time::Duration};
 
 use bytes::{Buf, Bytes};
+use super::data_step::{self, AnswerWitnessKind};
 use super::order_step::{ArchiveAsk, ArchiveFault, FeedAsk, FeedFault, PinOrder, RedemptionFault, archive_fault, feed_fault, pin_order, redemption_fault};
 use prost::{Message, Name};
 use rtdb_adapter_api::evidence::retired_wire::{Walked, check_request_fields};
@@ -38,7 +39,7 @@ pub(crate) fn with_scratch<T>(use_buffer: impl FnOnce(&mut Vec<u8>) -> T) -> T {
     SCRATCH.with(|slot| {
         let mut bytes = slot.take();
         let result = use_buffer(&mut bytes);
-        if bytes.capacity() <= 64 * 1024 {
+        if data_step::scratch_buffer_reusable(bytes.capacity()) {
             bytes.clear();
             slot.set(bytes);
         }
@@ -171,7 +172,7 @@ fn section_resume_bytes(queries: &[proto::Query]) -> usize {
 }
 
 fn family_resume_bytes(query: &proto::Query, scan: &proto::query::FamilySubjects) -> usize {
-    if !(1..=MAX_FAMILY_SUBJECT_CURSOR_BYTES).contains(&scan.after.len()) { return 0; }
+    if !data_step::family_cursor_len_valid(scan.after.len(), MAX_FAMILY_SUBJECT_CURSOR_BYTES) { return 0; }
     let field_bytes = prost::encoding::bytes::encoded_len(3, &scan.after);
     let scan_bytes = scan.encoded_len();
     let scan_extra = field_bytes + prost::length_delimiter_len(scan_bytes)
@@ -184,11 +185,18 @@ fn family_resume_bytes(query: &proto::Query, scan: &proto::query::FamilySubjects
 impl ReadFrame for proto::ReadRequest {
     fn resume_budget() -> usize { section_resume_budget() }
     fn resume_bytes(&self) -> usize {
-        if let [query] = self.queries.as_slice()
-            && query.section_after.is_none()
-            && let Some(proto::query::Shape::FamilySubjects(scan)) = &query.shape
-        {
-            return family_resume_bytes(query, scan);
+        let single_family = match self.queries.as_slice() {
+            [query] => match &query.shape {
+                Some(proto::query::Shape::FamilySubjects(scan)) => Some((query, scan)),
+                _ => None,
+            },
+            _ => None,
+        };
+        let has_section = self.queries.first().is_some_and(|query| query.section_after.is_some());
+        if data_step::read_uses_family_resume(self.queries.len(), has_section, single_family.is_some()) {
+            if let Some((query, scan)) = single_family {
+                return family_resume_bytes(query, scan);
+            }
         }
         section_resume_bytes(&self.queries)
     }
@@ -339,6 +347,20 @@ pub enum PinFeedOrder {
     UnboundDatabase,
 }
 
+fn decode_pin_feed_order(request: &proto::PinFeedRequest) -> PinFeedOrder {
+    let classed = rtdb_history::history_pin::PinClass::from_number(request.pin_class).is_ok();
+    let settlement = typed_wire::feed_pin_terms(request);
+    // With an identity, a cursor, an expiry, a class and a valid settlement, the codec can refuse only the database identifier.
+    let hold = FeedPinRequest::try_from(request);
+    match (pin_order(request.until_micros.is_some(), classed, settlement.is_ok(), hold.is_ok()), hold, settlement) {
+        (PinOrder::Record, Ok(hold), Ok(settlement)) => PinFeedOrder::Record(hold, settlement),
+        (PinOrder::MissingExpiry, _, _) => PinFeedOrder::MissingExpiry,
+        (PinOrder::Unclassed, _, _) => PinFeedOrder::Unclassed,
+        (PinOrder::InvalidSettlement, _, _) => PinFeedOrder::InvalidSettlement,
+        (PinOrder::UnboundDatabase | PinOrder::Record, _, _) => PinFeedOrder::UnboundDatabase,
+    }
+}
+
 impl TryFrom<&proto::PinFeedRequest> for DecodedPinFeed {
     type Error = Status;
 
@@ -346,17 +368,7 @@ impl TryFrom<&proto::PinFeedRequest> for DecodedPinFeed {
         let PinForm { pin_id, after } = carried::pin(request);
         present("pin_feed.pin_id", pin_id).map_err(field_refused)?;
         present("pin_feed.after", after).map_err(field_refused)?;
-        let classed = rtdb_history::history_pin::PinClass::from_number(request.pin_class).is_ok();
-        let settlement = typed_wire::feed_pin_terms(request).ok();
-        // With an identity, a cursor, an expiry, a class and a valid settlement, the codec can refuse only the database identifier.
-        let hold = FeedPinRequest::try_from(request).ok();
-        let order = match (pin_order(request.until_micros.is_some(), classed, settlement.is_some(), hold.is_some()), hold, settlement) {
-            (PinOrder::Record, Some(hold), Some(settlement)) => PinFeedOrder::Record(hold, settlement),
-            (PinOrder::MissingExpiry, _, _) => PinFeedOrder::MissingExpiry,
-            (PinOrder::Unclassed, _, _) => PinFeedOrder::Unclassed,
-            (PinOrder::InvalidSettlement, _, _) => PinFeedOrder::InvalidSettlement,
-            (PinOrder::UnboundDatabase | PinOrder::Record, _, _) => PinFeedOrder::UnboundDatabase,
-        };
+        let order = decode_pin_feed_order(request);
         Ok(Self { name: request.database.clone(), reply_id: request.database_id.clone(), order })
     }
 }
@@ -483,6 +495,17 @@ pub struct DecodedChangesOpen {
     pub work: rtdb_typed::read::ReadReport,
 }
 
+fn feed_fault_status(fault: FeedFault) -> Status {
+    invalid_request_status(match fault {
+        FeedFault::Event => "invalid event cursor",
+        FeedFault::EndsBeforeStart => "a bounded change feed ends after its opening cursor",
+        FeedFault::AccountWithoutPin => "a cursor account requires cursor enrollment",
+        FeedFault::TwoPins => "a change feed binds at most one pin",
+        FeedFault::OwnerEnrolls => "an owner feed uses an already admitted named pin",
+        FeedFault::NothingToContinue => "a reader who holds nothing resumes no event, enrolls no cursor and opens no owner feed",
+    })
+}
+
 impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
     type Error = Status;
 
@@ -504,15 +527,11 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             holds_nothing: open.holds_nothing,
         };
         if let Some(fault) = feed_fault(ask) {
-            return Err(invalid_request_status(match fault {
-                FeedFault::Event => "invalid event cursor",
-                FeedFault::EndsBeforeStart => "a bounded change feed ends after its opening cursor",
-                FeedFault::AccountWithoutPin => "a cursor account requires cursor enrollment",
-                FeedFault::TwoPins => "a change feed binds at most one pin",
-                FeedFault::OwnerEnrolls => "an owner feed uses an already admitted named pin",
-                FeedFault::NothingToContinue => "a reader who holds nothing resumes no event, enrolls no cursor and opens no owner feed",
-            }));
+            return Err(feed_fault_status(fault));
         }
+        let cut_evidence = data_step::changes_open_needs_cut_evidence(
+            open.require_seal_evidence, through.is_some(), owner_scope.is_some(),
+        );
         Ok(Self {
             name: open.database.clone(),
             database,
@@ -521,7 +540,7 @@ impl TryFrom<&proto::ChangesOpen> for DecodedChangesOpen {
             event_limits: open.event_pages.as_ref().map(|options| ChangeLimits {
                 groups: 0, events: options.limit_events, bytes: options.limit_bytes,
             }),
-            cut_evidence: open.require_seal_evidence || through.is_some() || owner_scope.is_some(),
+            cut_evidence,
             cursor_pin_id,
             cursor_account: open.cursor_account.as_ref().map(rtdb_adapter_api::typed::feed_pin_account).transpose()?,
             owner_scope,
@@ -628,15 +647,83 @@ fn read_fault(fault: ReadFault) -> Status {
 
 impl DecodedRead {
     pub fn records_all_place_series(&self) -> bool {
-        self.witness == AnswerWitness::Recorded && self.queries.as_ref().is_ok_and(|queries| {
-            queries.iter().any(|query| query.query.is_all_place_series())
-        })
+        let (queries_ok, has_all_place) = match &self.queries {
+            Ok(queries) => (true, queries.iter().any(|query| query.query.is_all_place_series())),
+            Err(_) => (false, false),
+        };
+        data_step::read_records_all_place_series(self.witness == AnswerWitness::Recorded, queries_ok, has_all_place)
     }
 
     pub fn strict_scan(&self) -> bool {
-        self.queries.as_ref().is_ok_and(|queries| {
-            matches!(queries.as_slice(), [query] if query.query.is_strict_scan())
-        })
+        let (queries_ok, count, first_strict) = match &self.queries {
+            Ok(queries) => (true, queries.len(), queries.first().is_some_and(|q| q.query.is_strict_scan())),
+            Err(_) => (false, 0, false),
+        };
+        data_step::read_is_strict_scan(queries_ok, count, first_strict)
+    }
+}
+
+fn validate_read_query_tables(queries: &[proto::Query]) -> std::result::Result<bool, Status> {
+    let mut describes = false;
+    for query in queries {
+        match &query.shape {
+            Some(proto::query::Shape::Describe(describe)) => {
+                table(describe.table.as_ref())?;
+                describes = true;
+            }
+            Some(proto::query::Shape::Fuse(fuse)) => {
+                for component in &fuse.components { table(component.table.as_ref())?; }
+            }
+            Some(proto::query::Shape::SpatialJoin(proto::query::SpatialJoin { right, .. })
+                | proto::query::Shape::NearestJoin(proto::query::NearestJoin { right, .. })) => {
+                table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?;
+                table(right.as_ref().and_then(|right| right.table.as_ref()))?;
+            }
+            Some(_) => table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?,
+            None => return Err(invalid_request_status("a query names its shape")),
+        }
+    }
+    Ok(describes)
+}
+
+fn check_read_redemption(request: &proto::ReadRequest, at: ReadAt) -> std::result::Result<(), Status> {
+    let redeems_count = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::CountContributors(_))));
+    if let Some(fault) = redemption_fault(redeems_count, request.queries.len(), at.exact().is_some(), request.record_answers) {
+        return Err(invalid_request_status(match fault {
+            RedemptionFault::NotTheCount => "count contributor redemption requires one query at its exact cut",
+            RedemptionFault::Unrecorded => "count contributor redemption is a transactional read and records answers",
+        }));
+    }
+    Ok(())
+}
+
+fn is_complete_query_shape(query: &proto::Query) -> bool {
+    matches!(query.shape,
+        Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_)
+            | proto::query::Shape::LiveMin(_) | proto::query::Shape::EmptyRange(_)))
+}
+
+fn judge_read_cut_evidence(request: &proto::ReadRequest, at: ReadAt) -> std::result::Result<bool, Status> {
+    let strict_scan = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::StrictScan(_))));
+    judge(at.into(), ReadAsks {
+        one_query: request.queries.len() == 1,
+        strict_scan,
+        cut_evidence: request.require_cut_evidence,
+        signed_cut: request.signed_cut.is_some(),
+        staged: request.queries.iter().any(stages),
+        resumed: request.queries.iter().any(|query| query.section_after.is_some()),
+        complete: request.queries.iter().any(is_complete_query_shape),
+        epochs: request.expect_epochs.is_some(),
+        recorded: request.record_answers,
+        unwitnessed: request.unwitnessed,
+    }).map_err(read_fault)
+}
+
+fn decode_read_witness(unwitnessed: bool, record_answers: bool) -> AnswerWitness {
+    match data_step::answer_witness_kind(unwitnessed, record_answers) {
+        AnswerWitnessKind::Unasked => AnswerWitness::Unasked,
+        AnswerWitnessKind::Recorded => AnswerWitness::Recorded,
+        AnswerWitnessKind::Inline => AnswerWitness::Inline,
     }
 }
 
@@ -655,59 +742,17 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
         };
         require_pair(at != ReadAt::Head, Bound::Needs, database.is_some(), "a selected typed read cut requires a database id")?;
         let query_count = request.queries.len();
-        let bound = rtdb_typed::model::MAX_QUERIES;
-        require_at_most(query_count, bound, proto::refusal::LimitKind::BatchSize, "a read names at most 64 queries")?;
-        let mut describes = false;
-        for query in &request.queries {
-            match &query.shape {
-                Some(proto::query::Shape::Describe(describe)) => {
-                    table(describe.table.as_ref())?;
-                    describes = true;
-                }
-                Some(proto::query::Shape::Fuse(fuse)) => {
-                    for component in &fuse.components { table(component.table.as_ref())?; }
-                }
-                Some(proto::query::Shape::SpatialJoin(proto::query::SpatialJoin { right, .. })
-                    | proto::query::Shape::NearestJoin(proto::query::NearestJoin { right, .. })) => {
-                    table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?;
-                    table(right.as_ref().and_then(|right| right.table.as_ref()))?;
-                }
-                Some(_) => table(query.predicate.as_ref().and_then(|predicate| predicate.table.as_ref()))?,
-                None => return Err(invalid_request_status("a query names its shape")),
-            }
-        }
-        let redeems_count = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::CountContributors(_))));
-        if let Some(fault) = redemption_fault(redeems_count, query_count, at.exact().is_some(), request.record_answers) {
-            return Err(invalid_request_status(match fault {
-                RedemptionFault::NotTheCount => "count contributor redemption requires one query at its exact cut",
-                RedemptionFault::Unrecorded => "count contributor redemption is a transactional read and records answers",
-            }));
-        }
-        let strict_scan = request.queries.iter().any(|query| matches!(query.shape, Some(proto::query::Shape::StrictScan(_))));
-        let cut_evidence = judge(at.into(), ReadAsks {
-            one_query: query_count == 1,
-            strict_scan,
-            cut_evidence: request.require_cut_evidence,
-            signed_cut: request.signed_cut.is_some(),
-            staged: request.queries.iter().any(stages),
-            resumed: request.queries.iter().any(|query| query.section_after.is_some()),
-            complete: request.queries.iter().any(|query| matches!(query.shape,
-                Some(proto::query::Shape::CompleteCount(_) | proto::query::Shape::CompleteGroups(_)
-                    | proto::query::Shape::LiveMin(_) | proto::query::Shape::EmptyRange(_)))),
-            epochs: request.expect_epochs.is_some(),
-            recorded: request.record_answers,
-            unwitnessed: request.unwitnessed,
-        }).map_err(read_fault)?;
-        let witness = if request.unwitnessed {
-            AnswerWitness::Unasked
-        } else if request.record_answers {
-            AnswerWitness::Recorded
-        } else {
-            AnswerWitness::Inline
-        };
+        require_at_most(query_count, rtdb_typed::model::MAX_QUERIES, proto::refusal::LimitKind::BatchSize, "a read names at most 64 queries")?;
+        let describes = validate_read_query_tables(&request.queries)?;
+        check_read_redemption(request, at)?;
+        let cut_evidence = judge_read_cut_evidence(request, at)?;
+        let witness = decode_read_witness(request.unwitnessed, request.record_answers);
         let signed_cut = request.signed_cut.as_ref().map(HeldSegment::try_from).transpose()?;
         let epochs = crate::protocol::epochs::expectation(request.expect_epochs.as_ref())?;
-        require(request.max_page_bytes != Some(0), "max_page_bytes must be positive")?;
+        require(data_step::max_page_bytes_valid(request.max_page_bytes), "max_page_bytes must be positive")?;
+        let wait_ms = data_step::clamp_read_wait_millis(
+            request.wait_millis, crate::protocol::fields::MAX_READ_WAIT.as_millis() as u64,
+        );
         Ok(Self {
             name: request.database.clone(),
             database,
@@ -716,7 +761,7 @@ impl TryFrom<&proto::ReadRequest> for DecodedRead {
             describes,
             cut_evidence,
             signed_cut,
-            wait: Duration::from_millis(u64::from(request.wait_millis)).min(crate::protocol::fields::MAX_READ_WAIT),
+            wait: Duration::from_millis(wait_ms),
             work: request.report_work.into(),
             query_count,
             query_digest: rtdb_adapter_api::evidence::read_selection::query_digest(&request.queries),
@@ -745,9 +790,11 @@ impl TryFrom<&proto::SignedCutRequest> for HeldSegment {
 impl HeldSegment {
     /// `signed` without a genesis the caller already holds.
     pub fn without_held(self, signed: proto::SignedCut) -> proto::SignedCut {
-        match self.0 {
-            Some(held) if held.as_slice() == signed.segment_id.as_ref() => proto::SignedCut { genesis: bytes::Bytes::new(), ..signed },
-            _ => signed,
+        let matches_seg = self.0.is_some_and(|held| held.as_slice() == signed.segment_id.as_ref());
+        if data_step::held_segment_matches_signed(self.0.is_some(), matches_seg) {
+            proto::SignedCut { genesis: bytes::Bytes::new(), ..signed }
+        } else {
+            signed
         }
     }
 }
@@ -899,7 +946,7 @@ impl TryFrom<proto::SealedReadRequest> for DecodedSealedRead {
                 None => return Err(Malformed(invalid_request_status("a query names its shape"))),
             }
         }
-        require(request.max_page_bytes != Some(0), "max_page_bytes must be positive").map_err(Malformed)?;
+        require(data_step::max_page_bytes_valid(request.max_page_bytes), "max_page_bytes must be positive").map_err(Malformed)?;
         let queries = typed_wire::queries(&request.queries).map_err(|status| InvalidPredicate(database, proto::refusal::InvalidPredicateDetail::from_status(status)))?;
         Ok(Self {
             database,
@@ -1112,12 +1159,13 @@ pub fn database(bytes: &[u8]) -> std::result::Result<DatabaseId, Status> {
 
 /// Whether the query, a component of its fusion or the right side of its spatial or nearest join reads over staged edits.
 fn stages(query: &proto::Query) -> bool {
-    query.staged.is_some() || match &query.shape {
+    let child_staged = match &query.shape {
         Some(proto::query::Shape::Fuse(fuse)) => fuse.components.iter().any(|component| component.staged.is_some()),
         Some(proto::query::Shape::SpatialJoin(join)) => join.right.as_ref().is_some_and(|right| right.staged.is_some()),
         Some(proto::query::Shape::NearestJoin(join)) => join.right.as_ref().is_some_and(|right| right.staged.is_some()),
         _ => false,
-    }
+    };
+    data_step::query_has_staged_edits(query.staged.is_some(), child_staged)
 }
 
 #[cfg(test)]

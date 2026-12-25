@@ -44,8 +44,11 @@ use crate::unit_store::ProviderBackend;
 use rtdb_effects::plan::{drive, lent};
 use rtdb_value::{codec::{image, read_image}, error::Anomaly};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fence_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod hold_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reserve_run;
 mod stored;
 

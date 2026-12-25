@@ -6,13 +6,19 @@
 use bytes::Bytes;
 use rtdb_blob::{CreateOutcome, ReplaceOutcome, Tag, error::{Error, Result as StorageResult}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admission;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod close_run;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod codec;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod gate;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pay_run;
 mod permanent;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod send_run;
 pub(crate) use permanent::FLOOR;
 pub use gate::RetirementState;

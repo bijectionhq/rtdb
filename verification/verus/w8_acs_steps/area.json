@@ -1,0 +1,1306 @@
+{
+  "summary": "Pure Verus-verified state machines and decision steps carved out of adapter-server (data/adapter, verbs, protocol/decode/data), cell (lifecycle/pool_heads), cell-records (records/routes), and s3 (blob_store).",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/data/adapter.rs",
+    "rust/crates/adapter-server/src/verbs.rs",
+    "rust/crates/adapter-server/src/protocol/decode/data.rs",
+    "rust/crates/cell/src/lifecycle/pool_heads.rs",
+    "rust/crates/cell-records/src/records/routes.rs",
+    "rust/crates/s3/src/blob_store.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::adapter_step::all_place_series_admitted": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::adapter_step::count_redemption_invalid_witness": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::adapter_step::should_collect_read_witnesses": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::adapter_step::complete_aggregate_witness_admitted": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::adapter_step::empty_range_witness_refused": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::adapter_step::speculative_cursor_refused": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::adapter_step::post_confirm_witness_missing": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::adapter_step::read_cut_refusal_kind": "rust/crates/adapter-server/src/data/adapter_step.rs",
+    "proof::verbs_step::strict_scan_certificate_valid": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+    "proof::verbs_step::read_page_basis_matches": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+    "proof::verbs_step::read_stream_should_stop": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+    "proof::verbs_step::event_key_is_digest": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+    "proof::verbs_step::register_indexed_admitted": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+    "proof::verbs_step::authority_chain_within_limit": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+    "proof::verbs_step::authority_renewal_admitted": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+    "proof::verbs_step::pin_feed_dispatch": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+    "proof::verbs_step::sealed_rows_page_admitted": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+    "proof::verbs_step::watch_event_valid": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+    "proof::data_step::scratch_buffer_reusable": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::family_cursor_len_valid": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::read_uses_family_resume": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::changes_open_needs_cut_evidence": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::answer_witness_kind": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::max_page_bytes_valid": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::read_records_all_place_series": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::read_is_strict_scan": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::query_has_staged_edits": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::held_segment_matches_signed": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::data_step::clamp_read_wait_millis": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+    "proof::pool_heads_step::terminal_retention_consistent": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::sealed_terminal_needs_evidence": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::drop_envelope_header_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::parked_drop_envelope_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::hot_drop_empty_tail_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::disputed_batch_candidate_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::loss_envelope_tail_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::standing_reread_confirms_commit": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::resume_complete_predecessor_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::resume_withdraw_predecessor_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::incident_quarantine_unseated_resume": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::attach_move_fence_valid": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::retire_unborn_occupied_matches": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::pool_heads_step::quarantine_retry_continues": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+    "proof::routes_step::move_guard_fork_authorized": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+    "proof::routes_step::import_reference_admitted": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+    "proof::routes_step::route_pool_is_open": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+    "proof::routes_step::next_route_position": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+    "proof::routes_step::route_page_within_budget": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+    "proof::routes_step::should_trim_journal": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+    "proof::routes_step::holds_incoming_dues_decision": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+    "proof::routes_step::retire_pool_action": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+    "proof::routes_step::forget_route_action": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+    "proof::routes_step::release_route_move_matches": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+    "proof::blob_store_step::physical_key_len_valid": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::read_range_action": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::empty_range_fits_size": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::range_read_len_matches": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::endpoint_url_admitted": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::sdk_error_action": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::version_marker_fields_valid": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::version_marker_precedes": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::version_page_continuation_action": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::version_boundary_valid": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::version_page_bound_valid": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::version_request_scope_matches": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::child_request_scope_matches": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::child_pagination_step": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::owned_upload_head_matches": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::ended_upload_verdict": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::clamp_s3_list_limit": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::blob_store_step::erase_delete_error_action": "rust/crates/s3/src/blob_store_step.rs",
+    "proof::laws::adapter_read_series_and_speculative_sound": "verification/verus/w8_acs_steps/laws.rs",
+    "proof::laws::verbs_strict_scan_certificate_and_stop": "verification/verus/w8_acs_steps/laws.rs",
+    "proof::laws::decode_data_bounds_fail_closed": "verification/verus/w8_acs_steps/laws.rs",
+    "proof::laws::pool_heads_terminal_retention_and_header": "verification/verus/w8_acs_steps/laws.rs",
+    "proof::laws::routes_pool_closure_and_position_bound": "verification/verus/w8_acs_steps/laws.rs",
+    "proof::laws::s3_list_limit_and_range_sound": "verification/verus/w8_acs_steps/laws.rs"
+  },
+  "controls": {
+    "w8_adapter_series_allows_speculative": {
+      "defect": "All-place series admission ignores speculative flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "    !records_all_place || (has_writer_epoch && has_catalog && !is_speculative)\n}",
+          "replace": "    !records_all_place || (has_writer_epoch && has_catalog)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "function": "all_place_series_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_adapter_redemption_ignores_undone": {
+      "defect": "Count redemption witness error ignores CutUndone.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "    redeems_count && (cut_retired || cut_undone)\n}",
+          "replace": "    redeems_count && cut_retired\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "function": "count_redemption_invalid_witness",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_adapter_collect_witnesses_unwitnessed": {
+      "defect": "Witness collection runs even on unwitnessed reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "    !unwitnessed && !redeems_count && (local_sections || !is_speculative)\n}",
+          "replace": "    !redeems_count && (local_sections || !is_speculative)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "function": "should_collect_read_witnesses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_adapter_complete_agg_ignores_carrier": {
+      "defect": "Complete aggregate admission allows missing carrier.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "    !complete || local_sections || indexed_members || exact_dest || placed_summary\n}",
+          "replace": "    !complete || local_sections || indexed_members || exact_dest\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "function": "complete_aggregate_witness_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_adapter_empty_range_allows_no_witness": {
+      "defect": "Unoccupied empty-range refusal returns false.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "    is_unoccupied_empty_range && !has_witness\n}",
+          "replace": "    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "function": "empty_range_witness_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_adapter_speculative_cursor_allowed": {
+      "defect": "Speculative read permits retained continuation cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "    is_speculative && has_retained_cursor\n}",
+          "replace": "    has_retained_cursor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "function": "speculative_cursor_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_adapter_post_confirm_ignores_redeems": {
+      "defect": "Post-confirm witness check fires on count redemption.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "    !redeems_count && !has_witness && recorded_empty && has_memberships\n}",
+          "replace": "    !has_witness && recorded_empty && has_memberships\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "function": "post_confirm_witness_missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_adapter_read_cut_refusal_skips_seal": {
+      "defect": "Cut refusal drops SealUnavailable when seal position is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "find": "    } else if seal_unavail && has_seal_pos {\n        ReadCutRefusalKind::SealUnavailable",
+          "replace": "    } else if false && seal_unavail && has_seal_pos {\n        ReadCutRefusalKind::SealUnavailable"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/data/adapter_step.rs",
+          "function": "read_cut_refusal_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_verbs_strict_scan_skips_window": {
+      "defect": "Strict scan certificate check ignores scan_window.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "find": "    !strict_scan || has_scan_window\n}",
+          "replace": "    !strict_scan\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "function": "strict_scan_certificate_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_verbs_read_basis_skips_edep": {
+      "defect": "Read basis check ignores EDEP evidence mismatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "find": "    db_matches && speculative_matches && cut_matches && evidence_matches\n        && version_matches && digest_matches && edep_matches\n}",
+          "replace": "    db_matches && speculative_matches && cut_matches && evidence_matches\n        && version_matches && digest_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "function": "read_page_basis_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_verbs_read_stream_ignores_strict_scan": {
+      "defect": "Read stream does not stop after a strict-scan page.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "find": "    complete || strict_scan\n}",
+          "replace": "    complete\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "function": "read_stream_should_stop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_verbs_event_key_allows_short": {
+      "defect": "Event key digest length accepts >= 32 instead of exact 32.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "find": "    len == 32\n}",
+          "replace": "    len >= 32\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "function": "event_key_is_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_verbs_register_indexed_allows_holds_nothing": {
+      "defect": "Indexed registration allowed on holds_nothing feed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "find": "    !holds_nothing\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "function": "register_indexed_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_verbs_authority_chain_strict_lt": {
+      "defect": "Authority chain check rejects exact max_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "find": "    chain_len <= max_bytes\n}",
+          "replace": "    chain_len < max_bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "function": "authority_chain_within_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_verbs_authority_renewal_skips_same": {
+      "defect": "Authority renewal ignores same_authority match.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "find": "    same_authority && renewed\n}",
+          "replace": "    renewed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "function": "authority_renewal_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_verbs_pin_feed_skips_out_of_window": {
+      "defect": "Missing expiry routes to InvalidRequest instead of OutOfWindow.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "find": "    } else if is_missing_expiry {\n        PinFeedDispatch::OutOfWindow",
+          "replace": "    } else if is_missing_expiry {\n        PinFeedDispatch::InvalidRequest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "function": "pin_feed_dispatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_verbs_sealed_rows_allows_indexed": {
+      "defect": "Plain row page admitted on indexed sealed changes request.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "find": "    !request_indexed\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "function": "sealed_rows_page_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_verbs_watch_event_ignores_db": {
+      "defect": "Watch event validation skips database_id check.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "find": "    db_matches && has_event\n}",
+          "replace": "    has_event\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/verbs_step.rs",
+          "function": "watch_event_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_decode_scratch_allows_oversize": {
+      "defect": "Scratch buffer retention allows oversized buffers.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    capacity <= 65536\n}",
+          "replace": "    capacity <= 131072\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "function": "scratch_buffer_reusable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_decode_family_cursor_allows_empty": {
+      "defect": "Family cursor length check accepts empty cursor.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    1 <= len && len <= max_len\n}",
+          "replace": "    len <= max_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "function": "family_cursor_len_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_decode_family_resume_ignores_section": {
+      "defect": "Family resume budget used even when section_after is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    query_count == 1 && !has_section_after && is_family_subjects\n}",
+          "replace": "    query_count == 1 && is_family_subjects\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "function": "read_uses_family_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_decode_changes_open_skips_owner": {
+      "defect": "Owner-scoped change feed omits cut evidence requirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    require_seal_evidence || has_through || has_owner_scope\n}",
+          "replace": "    require_seal_evidence || has_through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "function": "changes_open_needs_cut_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_decode_witness_ignores_unwitnessed": {
+      "defect": "Answer witness mode records answers even when unwitnessed is set.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    if unwitnessed {\n        AnswerWitnessKind::Unasked\n    } else if record_answers {",
+          "replace": "    if record_answers {\n        AnswerWitnessKind::Recorded\n    } else if unwitnessed {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "function": "answer_witness_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_decode_max_page_bytes_allows_zero": {
+      "defect": "max_page_bytes validation allows Some(0).",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    !matches!(max_page_bytes, Some(0u64))\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "function": "max_page_bytes_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_decode_all_place_ignores_recorded": {
+      "defect": "All-place series check ignores recorded witness requirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    is_recorded && queries_ok && has_all_place_series\n}",
+          "replace": "    queries_ok && has_all_place_series\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "function": "read_records_all_place_series",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_decode_strict_scan_allows_multi": {
+      "defect": "Strict scan check allows multiple queries.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    queries_ok && query_count == 1 && first_is_strict_scan\n}",
+          "replace": "    queries_ok && query_count >= 1 && first_is_strict_scan\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "function": "read_is_strict_scan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_decode_staged_ignores_child": {
+      "defect": "Staged edit check ignores child component staged edits.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    top_staged || child_staged\n}",
+          "replace": "    top_staged\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "function": "query_has_staged_edits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_decode_held_segment_ignores_presence": {
+      "defect": "Held segment check elides genesis without a held segment.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    has_held && matches_segment\n}",
+          "replace": "    matches_segment\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "function": "held_segment_matches_signed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_decode_wait_unclamped": {
+      "defect": "Read wait clamp returns asked value above max_millis.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "find": "    if asked <= max_millis {\n        asked\n    } else {\n        max_millis\n    }",
+          "replace": "    if asked <= max_millis {\n        asked\n    } else {\n        asked\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/decode/data_step.rs",
+          "function": "clamp_read_wait_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_retention_allows_missing_deadline": {
+      "defect": "Terminal retention check accepts retain_for > 0 without deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    (retain_for > 0) == has_retain_until\n}",
+          "replace": "    retain_for == 0 || has_retain_until || true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "terminal_retention_consistent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_sealed_skips_split": {
+      "defect": "Sealed terminal evidence check skips Split endings.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    is_terminal_with_memo || is_split\n}",
+          "replace": "    is_terminal_with_memo\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "sealed_terminal_needs_evidence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_drop_header_ignores_pool": {
+      "defect": "Drop envelope header check ignores pool match.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    memo_empty && pool_matches\n}",
+          "replace": "    memo_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "drop_envelope_header_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_parked_drop_ignores_quarantine_version": {
+      "defect": "Parked drop check skips quarantine version match.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    selected_none && db_matches && version_follows && cut_matches && quarantine_version_ok\n}",
+          "replace": "    selected_none && db_matches && version_follows && cut_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "parked_drop_envelope_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_hot_drop_empty_ignores_end": {
+      "defect": "HotDrop empty tail ignores end == predecessor_end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    selected_none && db_matches && end_eq_predecessor\n}",
+          "replace": "    selected_none && db_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "hot_drop_empty_tail_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_disputed_batch_ignores_signed": {
+      "defect": "Disputed batch candidate skips segment signature check.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    previous_lt_last && signed_for_segment && differs_from_latest\n}",
+          "replace": "    previous_lt_last && differs_from_latest\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "disputed_batch_candidate_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_loss_tail_ignores_complete": {
+      "defect": "Loss envelope validation ignores evidence completeness.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    pool_matches && evidence_complete\n}",
+          "replace": "    pool_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "loss_envelope_tail_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_standing_reread_allows_same_version": {
+      "defect": "Standing reread confirms commit at unchanged version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    standing_matches && reread_version > expected_version\n}",
+          "replace": "    standing_matches && reread_version >= expected_version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "standing_reread_confirms_commit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_resume_complete_allows_cold": {
+      "defect": "Resume completion allows non-Hot head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    epoch_matches && is_hot\n}",
+          "replace": "    epoch_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "resume_complete_predecessor_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_resume_withdraw_allows_hot": {
+      "defect": "Resume withdrawal allows non-Cold head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    has_selected && is_cold\n}",
+          "replace": "    has_selected\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "resume_withdraw_predecessor_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_unseated_resume_allows_hot": {
+      "defect": "Unseated resume quarantine triggers on Hot heads.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    is_resuming && is_cold\n}",
+          "replace": "    is_resuming\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "incident_quarantine_unseated_resume",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_attach_fence_ignores_dest": {
+      "defect": "Attach move fence check ignores destination pool match.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    is_prepared_fork && is_adopted && dest_matches\n}",
+          "replace": "    is_prepared_fork && is_adopted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "attach_move_fence_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_retire_occupied_ignores_feed_key": {
+      "defect": "Retire unborn occupied check ignores feed key match.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    same_db && same_feed_key\n}",
+          "replace": "    same_db\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "retire_unborn_occupied_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_pool_heads_quarantine_retry_allows_at_max": {
+      "defect": "Quarantine retry continues when attempt == max_attempts.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "find": "    attempt < max_attempts && is_head_moved\n}",
+          "replace": "    attempt <= max_attempts && is_head_moved\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/pool_heads_step.rs",
+          "function": "quarantine_retry_continues",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_routes_fork_guard_ignores_first_gen": {
+      "defect": "PreparedFork MarkSource guard ignores first-generation requirement.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "find": "    (is_adopt && is_birth_reserved && pool_matches)\n        || (!is_adopt && is_routed && first_generation && pool_matches)\n}",
+          "replace": "    (is_adopt && is_birth_reserved && pool_matches)\n        || (!is_adopt && is_routed && pool_matches)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "function": "move_guard_fork_authorized",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_routes_import_ref_ignores_incarnation": {
+      "defect": "Import reference check ignores incarnation == admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "find": "    is_birth_reserved || (is_routed && first_generation && incarnation_eq_admitted)\n}",
+          "replace": "    is_birth_reserved || (is_routed && first_generation)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "function": "import_reference_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_routes_pool_open_ignores_draining": {
+      "defect": "Pool open check ignores draining status.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "find": "    !is_draining && !is_retired\n}",
+          "replace": "    !is_retired\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "function": "route_pool_is_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_routes_next_pos_skips_increment": {
+      "defect": "Next route position returns tip instead of tip + 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "find": "    if tip < u64::MAX {\n        Some(tip + 1)\n    } else {",
+          "replace": "    if tip < u64::MAX {\n        Some(tip)\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "function": "next_route_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_routes_page_budget_allows_equal_max": {
+      "defect": "Route page budget allows following_len == max_entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "find": "    following_len < max_entries && consecutive\n}",
+          "replace": "    following_len <= max_entries && consecutive\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "function": "route_page_within_budget",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_routes_trim_journal_at_one": {
+      "defect": "Journal trim triggers at floor == 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "find": "    floor > 1\n}",
+          "replace": "    floor >= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "function": "should_trim_journal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_routes_incoming_dues_ignores_managed": {
+      "defect": "Incoming dues check ignores managed relocation filter.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "find": "    (is_birth_reserved && dest_matches)\n        || (is_admitted_move && is_managed_relocation && (dest_matches || src_matches))\n}",
+          "replace": "    (is_birth_reserved && dest_matches)\n        || (is_admitted_move && (dest_matches || src_matches))\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "function": "holds_incoming_dues_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_routes_retire_skips_drain": {
+      "defect": "Pool retirement closes pool without draining first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "find": "    } else if !is_draining {\n        RetirePoolAction::StartDrain\n    } else {",
+          "replace": "    } else if !is_draining {\n        RetirePoolAction::ClosePool\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "function": "retire_pool_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_routes_forget_route_skips_conflict": {
+      "defect": "Forget route returns Done on matching moving route.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "find": "    } else if !is_routed && is_moving && stamp_matches {\n        ForgetRouteAction::Conflict",
+          "replace": "    } else if !is_routed && is_moving && stamp_matches {\n        ForgetRouteAction::Done"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "function": "forget_route_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_routes_release_move_ignores_owner": {
+      "defect": "Release route move ignores relocation owner match.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "find": "    from_matches && owner_matches\n}",
+          "replace": "    from_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-records/src/records/routes/routes_step.rs",
+          "function": "release_route_move_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_key_len_allows_1025": {
+      "defect": "Physical key length check allows 1025-byte keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    len <= 1024\n}",
+          "replace": "    len <= 1025\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "physical_key_len_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_range_treats_empty_as_bounded": {
+      "defect": "Empty byte range classified as Bounded instead of Empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    } else if start == end {\n        ReadRangeAction::Empty",
+          "replace": "    } else if start == end {\n        ReadRangeAction::Bounded"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "read_range_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_empty_range_strict_lt": {
+      "defect": "Empty range fit rejects end == object_size.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    end <= object_size\n}",
+          "replace": "    end < object_size\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "empty_range_fits_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_range_len_allows_short": {
+      "defect": "Range read length check accepts short reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    got == end - start\n}",
+          "replace": "    got <= end - start\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "range_read_len_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_endpoint_allows_query": {
+      "defect": "Endpoint validation ignores query string.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    is_https && has_host && user_empty && !has_password && !has_query && !has_fragment\n}",
+          "replace": "    is_https && has_host && user_empty && !has_password && !has_fragment\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "endpoint_url_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_sdk_error_throttle_beats_denied": {
+      "defect": "Throttling overrides PermissionDenied in SDK error classification.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    if denied {\n        SdkErrorAction::PermissionDenied\n    } else if is_throttled {\n        SdkErrorAction::IoLaneFull",
+          "replace": "    if is_throttled {\n        SdkErrorAction::IoLaneFull\n    } else if denied {\n        SdkErrorAction::PermissionDenied"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "sdk_error_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_version_marker_skips_prefix": {
+      "defect": "Version marker decode ignores prefix match.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    position_nonempty && prefix_matches && marker_starts_with_position && (marker_eq_position || version_nonempty)\n}",
+          "replace": "    position_nonempty && marker_starts_with_position && (marker_eq_position || version_nonempty)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "version_marker_fields_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_version_precedes_ignores_diff": {
+      "defect": "Version marker precedes accepts repeated version at same key.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    name_gt_position || (name_eq_position && prev_has_version && curr_has_version && version_differs)\n}",
+          "replace": "    name_gt_position || (name_eq_position && prev_has_version && curr_has_version)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "version_marker_precedes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_version_tail_allows_end_with_version": {
+      "defect": "Non-truncated version page accepts stray next_version_id_marker.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "        (Some(false), false, false) => VersionPageTail::End,",
+          "replace": "        (Some(false), false, _) => VersionPageTail::End,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "version_page_continuation_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_version_boundary_ignores_last_entry": {
+      "defect": "Version boundary check ignores matches_last_entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    if has_last && has_version {\n        marker_starts_with_last && matches_last_entry\n    } else {",
+          "replace": "    if has_last && has_version {\n        marker_starts_with_last\n    } else {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "version_boundary_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_version_bound_allows_zero": {
+      "defect": "Version page bound check allows zero max_keys.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    bound > 0 && returned <= bound as usize\n}",
+          "replace": "    bound >= 0 && returned <= bound as usize\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "version_page_bound_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_version_scope_ignores_encoding": {
+      "defect": "Version request scope check ignores unrequested encoding_type.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    bucket_ok && prefix_ok && key_marker_ok && version_marker_ok\n        && encoding_none && delimiter_empty && common_prefixes_empty && entries_under_prefix\n}",
+          "replace": "    bucket_ok && prefix_ok && key_marker_ok && version_marker_ok\n        && delimiter_empty && common_prefixes_empty && entries_under_prefix\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "version_request_scope_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_child_scope_ignores_start_after": {
+      "defect": "Child request scope check ignores start_after.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    bucket_ok && prefix_ok && delimiter_ok && token_ok && start_after_empty && next_token_advances\n}",
+          "replace": "    bucket_ok && prefix_ok && delimiter_ok && token_ok && next_token_advances\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "child_request_scope_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_child_pagination_treats_untruncated_cursor_consistent": {
+      "defect": "Conflicting untruncated cursor marked consistent.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "        match is_truncated {\n            Some(true) => ChildPaginationStep::MoreConsistent,\n            _ => ChildPaginationStep::MoreInconsistent,\n        }",
+          "replace": "        match is_truncated {\n            Some(true) | Some(false) => ChildPaginationStep::MoreConsistent,\n            _ => ChildPaginationStep::MoreInconsistent,\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "child_pagination_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_owned_upload_ignores_op": {
+      "defect": "Owned upload HEAD check ignores operation_id match.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    meta_size == expected_size && op_matches\n}",
+          "replace": "    meta_size == expected_size\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "owned_upload_head_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_ended_upload_ignores_op_match": {
+      "defect": "Ended upload settlement treats other-op matching content as ContentAndOpMatch.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    } else if op_matches {\n        EndedUploadVerdict::ContentAndOpMatch\n    } else {\n        EndedUploadVerdict::ContentOnlyMatch",
+          "replace": "    } else if op_matches {\n        EndedUploadVerdict::ContentAndOpMatch\n    } else {\n        EndedUploadVerdict::ContentAndOpMatch"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "ended_upload_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_list_limit_allows_zero": {
+      "defect": "S3 list limit clamp returns 0 for limit == 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "    if limit < 1 {\n        1\n    } else if limit > 1000 {",
+          "replace": "    if limit < 1 {\n        0\n    } else if limit > 1000 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "clamp_s3_list_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w8_s3_erase_allows_null_version_hold": {
+      "defect": "Erase delete error records retention hold on null version.",
+      "mutate": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "find": "            if !is_null_version && has_retention_hold {\n                EraseDeleteAction::RecordHold",
+          "replace": "            if has_retention_hold {\n                EraseDeleteAction::RecordHold"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/s3/src/blob_store_step.rs",
+          "function": "erase_delete_error_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

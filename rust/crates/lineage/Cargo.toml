@@ -11,7 +11,7 @@ verify = true
 
 [features]
 test-support = []
-verus = ["rtdb-budget/verus", "rtdb-format/verus", "rtdb-store/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
+verus = ["rtdb-budget/verus", "rtdb-effects/verus", "rtdb-format/verus", "rtdb-store/verus", "rtdb-unit-store/verus", "rtdb-value/verus"]
 
 [dependencies]
 async-trait.workspace = true

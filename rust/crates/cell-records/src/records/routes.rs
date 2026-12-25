@@ -16,6 +16,9 @@ pub(crate) mod appender;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod phase_step;
 use phase_step::Phase;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod routes_step;
+use routes_step::{ForgetRouteAction, RetirePoolAction};
 mod transition;
 
 /// The newest route changes each pool keeps.
@@ -167,25 +170,38 @@ impl<'a> MoveGuard<'a> {
 
     pub fn authority(&self) -> &'a MoveAuthority { self.authority }
 
-    pub async fn check(&self) -> Result<()> {
-        let superseded = || Anomaly::from_code(crate::errors::MOVE_CONFLICT,
-            format!("{}'s route no longer selects this move act", self.database));
-        if let MoveAuthority::PreparedFork(owner) = self.authority {
-            let disposition = self.records.fork_disposition(self.from, self.database).await?;
-            if !disposition.is_some_and(|record| matches!(record.value,
-                ForkDisposition::Attaching { binding } if &binding.owner == owner))
-            {
-                return Err(superseded());
-            }
-        }
-        let key = self.records.route_key(self.cell, self.database)?;
-        let Some(slot) = self.records.routes().read(&key).await? else {
-            return Err(superseded());
+    fn superseded(&self) -> Anomaly {
+        Anomaly::from_code(
+            crate::errors::MOVE_CONFLICT,
+            format!("{}'s route no longer selects this move act", self.database),
+        )
+    }
+
+    async fn check_fork_disposition(&self) -> Result<()> {
+        let MoveAuthority::PreparedFork(owner) = self.authority else { return Ok(()) };
+        let disposition = self.records.fork_disposition(self.from, self.database).await?;
+        let holds = disposition.is_some_and(|record| {
+            matches!(record.value, ForkDisposition::Attaching { binding } if &binding.owner == owner)
+        });
+        if !holds { return Err(self.superseded()); }
+        Ok(())
+    }
+
+    fn fork_slot_authorized(&self, state: &RouteState) -> bool {
+        let MoveAuthority::PreparedFork(_) = self.authority else { return false };
+        let is_adopt = matches!(self.phase, MovePhase::Adopt);
+        let (is_birth_reserved, is_routed, first_gen, pool_matches) = match state {
+            RouteState::BirthReserved(destination) => (true, false, false, destination.pool() == self.to),
+            RouteState::Routed(destination) => (
+                false, true, destination.route.generation == RouteGeneration::FIRST, &destination.route.pool == self.to,
+            ),
+            _ => (false, false, false, false),
         };
-        if slot.value.intent.is_some() {
-            return Err(superseded());
-        }
-        let authorized = match (self.authority, self.phase, slot.value.state()) {
+        routes_step::move_guard_fork_authorized(is_adopt, is_birth_reserved, is_routed, first_gen, pool_matches)
+    }
+
+    fn route_slot_authorized(&self, state: &RouteState) -> bool {
+        match (self.authority, self.phase, state) {
             (MoveAuthority::Route(proof), phase, RouteState::Moving { source, to, admission, .. }) => {
                 let selected = match (phase, admission) {
                     (MovePhase::Adopt, Admission::DestinationAdmitted { reference }) => Some(*reference),
@@ -195,16 +211,18 @@ impl<'a> MoveGuard<'a> {
                 source.route.stamp() == proof.source && selected == Some(proof.destination)
                     && &source.route.pool == self.from && to == self.to
             }
-            (MoveAuthority::PreparedFork(_), MovePhase::Adopt, RouteState::BirthReserved(destination)) => {
-                destination.pool() == self.to
-            }
-            (MoveAuthority::PreparedFork(_), MovePhase::MarkSource, RouteState::Routed(destination)) => {
-                destination.route.generation == RouteGeneration::FIRST && &destination.route.pool == self.to
-            }
-            _ => false,
+            _ => self.fork_slot_authorized(state),
+        }
+    }
+
+    pub async fn check(&self) -> Result<()> {
+        self.check_fork_disposition().await?;
+        let key = self.records.route_key(self.cell, self.database)?;
+        let Some(slot) = self.records.routes().read(&key).await? else {
+            return Err(self.superseded());
         };
-        if !authorized {
-            return Err(superseded());
+        if slot.value.intent.is_some() || !self.route_slot_authorized(slot.value.state()) {
+            return Err(self.superseded());
         }
         Ok(())
     }
@@ -222,12 +240,17 @@ impl RouteState {
     /// PublishBirth carries the reservation into the first route incarnation.
     /// A plain Claim or a move back to the same pool has a different admission.
     fn import_reference(&self) -> Option<PoolReference> {
-        match self {
-            Self::BirthReserved(reference) => Some(reference.clone()),
-            Self::Routed(placed) if placed.route.generation == RouteGeneration::FIRST
-                && placed.route.incarnation == placed.admitted => Some(placed.reference()),
-            _ => None,
-        }
+        let (is_birth, is_routed, first_gen, same_admitted, candidate) = match self {
+            Self::BirthReserved(reference) => (true, false, false, false, Some(reference.clone())),
+            Self::Routed(placed) => (
+                false, true, placed.route.generation == RouteGeneration::FIRST,
+                placed.route.incarnation == placed.admitted, Some(placed.reference()),
+            ),
+            _ => (false, false, false, false, None),
+        };
+        routes_step::import_reference_admitted(is_birth, is_routed, first_gen, same_admitted)
+            .then_some(candidate)
+            .flatten()
     }
 }
 
@@ -551,14 +574,19 @@ impl ControlRecords {
     /// An admitted move holds source claims while the destination stages them, and holds destination claims until publication.
     pub async fn holds_incoming_dues(&self, cell: &Cell, pool: &Pool, database: Db) -> Result<bool> {
         let slot = self.routes().read(&self.route_key(cell, database)?).await?;
-        Ok(slot.is_some_and(|slot| match slot.value.state {
-            RouteState::Moving {
-                source, to, relocation: Relocation::Lifecycle(_) | Relocation::Balance(_),
-                admission: Admission::DestinationAdmitted { .. }, ..
-            } => to == *pool || source.route.pool == *pool,
-            RouteState::BirthReserved(destination) => destination.pool == *pool,
-            _ => false,
-        }))
+        let Some(slot) = slot else { return Ok(false) };
+        let (is_birth, is_admitted, is_managed, dest_matches, src_matches) = match slot.value.state {
+            RouteState::Moving { source, to, relocation, admission } => (
+                false,
+                matches!(admission, Admission::DestinationAdmitted { .. }),
+                matches!(relocation, Relocation::Lifecycle(_) | Relocation::Balance(_)),
+                to == *pool,
+                source.route.pool == *pool,
+            ),
+            RouteState::BirthReserved(destination) => (true, false, false, destination.pool == *pool, false),
+            _ => (false, false, false, false, false),
+        };
+        Ok(routes_step::holds_incoming_dues_decision(is_birth, is_admitted, is_managed, dest_matches, src_matches))
     }
 
     fn route_page_key(&self, cell: &Cell, pool: &Pool, position: RoutePosition) -> Result<RegisterKey> {
@@ -620,33 +648,38 @@ impl ControlRecords {
         Ok(())
     }
 
+    async fn settle_route_projection(&self, cell: &Cell, projection: &RouteProjection) -> Result<()> {
+        let key = self.route_key(cell, projection.database)?;
+        if let Some(slot) = self.routes().read(&key).await?
+            && slot.value.intent.as_ref().is_some_and(|intent| intent.nonce == projection.intent)
+        {
+            if let Some(reference) = &projection.add {
+                let indexed = IndexedRoute { database: projection.database, admitted: reference.admitted };
+                let key = self.pool_reference_key(cell, projection.database, reference)?;
+                self.pool_references().create(&key, &indexed).await?;
+            }
+            self.clear_route_intent(&slot, projection.state.clone()).await?;
+        }
+        if let Some(reference) = &projection.remove {
+            let key = self.pool_reference_key(cell, projection.database, reference)?;
+            self.pool_references().delete(&key).await?;
+        }
+        Ok(())
+    }
+
     async fn settle_route_entry(&self, cell: &Cell, entry: &RouteEntry) -> Result<()> {
         match &entry.event {
             RouteEvent::PoolClosed { pool } => {
                 let closed = ClosedRoutePool { pool: pool.clone(), position: entry.position };
-                let _ = self.route_pool_closures().create(&self.route_pool_closure_key(cell, pool)?, &closed).await?;
+                self.route_pool_closures().create(&self.route_pool_closure_key(cell, pool)?, &closed).await?;
             }
             RouteEvent::PoolDraining { pool } => {
                 let closed = ClosedRoutePool { pool: pool.clone(), position: entry.position };
-                let _ = self.route_pool_drains().create(&self.route_pool_drain_key(cell, pool)?, &closed).await?;
+                self.route_pool_drains().create(&self.route_pool_drain_key(cell, pool)?, &closed).await?;
             }
             RouteEvent::Route { .. } | RouteEvent::BirthReserved { .. } => {
                 let projection = entry.projection.as_ref().ok_or_else(|| unavailable("Route entry has no projection"))?;
-                let key = self.route_key(cell, projection.database)?;
-                if let Some(slot) = self.routes().read(&key).await?
-                    && slot.value.intent.as_ref().is_some_and(|intent| intent.nonce == projection.intent)
-                {
-                    if let Some(reference) = &projection.add {
-                        let indexed = IndexedRoute { database: projection.database, admitted: reference.admitted };
-                        let key = self.pool_reference_key(cell, projection.database, reference)?;
-                        let _ = self.pool_references().create(&key, &indexed).await?;
-                    }
-                    self.clear_route_intent(&slot, projection.state.clone()).await?;
-                }
-                if let Some(reference) = &projection.remove {
-                    let key = self.pool_reference_key(cell, projection.database, reference)?;
-                    self.pool_references().delete(&key).await?;
-                }
+                self.settle_route_projection(cell, projection).await?;
             }
         }
         Ok(())
@@ -685,18 +718,28 @@ impl ControlRecords {
         match self.route_journal_bounds().cas(expected, &next).await? {
             CasOutcome::Conflict => Ok(false),
             CasOutcome::Applied(_) => {
-                // The page stands from here, and the next reader of its tip settles it.
-                let settled: AfterApply<()> = async {
-                    self.project_route_page(cell, pool, &next.page).await?;
-                    if floor > RoutePosition(1) {
-                        self.trim_route_journal(cell, pool, floor).await?;
-                    }
-                    Ok(())
-                }.await;
-                settled?;
+                self.settle_applied_route_page(cell, pool, &next.page, floor).await?;
                 Ok(true)
             }
         }
+    }
+
+    async fn settle_applied_route_page(
+        &self, cell: &Cell, pool: &Pool, page: &RouteJournalPage, floor: RoutePosition,
+    ) -> Result<()> {
+        if !routes_step::route_page_within_budget(page.following.len(), ROUTE_PAGE_ENTRIES, true) {
+            return Err(unavailable("Route journal page is oversized"));
+        }
+        // The page stands from here, and the next reader of its tip settles it.
+        let settled: AfterApply<()> = async {
+            self.project_route_page(cell, pool, page).await?;
+            if routes_step::should_trim_journal(floor.0) {
+                self.trim_route_journal(cell, pool, floor).await?;
+            }
+            Ok(())
+        }.await;
+        settled?;
+        Ok(())
     }
 
     fn route_pool_closure_key(&self, cell: &Cell, pool: &Pool) -> Result<RegisterKey> {
@@ -739,7 +782,9 @@ impl ControlRecords {
     }
 
     async fn route_pool_open(&self, cell: &Cell, pool: &Pool) -> Result<bool> {
-        Ok(self.route_pool_draining(cell, pool).await?.is_none() && self.route_pool_retired(cell, pool).await?.is_none())
+        let is_draining = self.route_pool_draining(cell, pool).await?.is_some();
+        let is_retired = self.route_pool_retired(cell, pool).await?.is_some();
+        Ok(routes_step::route_pool_is_open(is_draining, is_retired))
     }
 
     pub async fn drain_route_pool(&self, cell: &Cell, pool: &Pool) -> Result<appender::JournalReply> {
@@ -758,11 +803,15 @@ impl ControlRecords {
     async fn drain_route_pool_at(
         &self, cell: &Cell, pool: &Pool, observed: Option<&Tagged<RouteJournalBounds>>, tenure: Option<Uuid>,
     ) -> Result<Option<appender::JournalReply>> {
-        if let Some(retired) = self.route_pool_retired(cell, pool).await? {
-            return Ok(Some(appender::JournalReply::Retired(retired.position)));
-        }
-        if let Some(draining) = self.route_pool_draining(cell, pool).await? {
-            return Ok(Some(appender::JournalReply::Draining(draining.position)));
+        let retired = self.route_pool_retired(cell, pool).await?;
+        let draining = match &retired {
+            Some(_) => None,
+            None => self.route_pool_draining(cell, pool).await?,
+        };
+        match routes_step::retire_pool_action(retired.is_some(), false, draining.is_some()) {
+            RetirePoolAction::AlreadyClosed => return Ok(retired.map(|r| appender::JournalReply::Retired(r.position))),
+            RetirePoolAction::ClosePool => return Ok(draining.map(|d| appender::JournalReply::Draining(d.position))),
+            RetirePoolAction::StartDrain | RetirePoolAction::RefuseNotEmpty => {}
         }
         let position = next_position(observed)?;
         let entry = RouteEntry { position, event: RouteEvent::PoolDraining { pool: pool.clone() }, projection: None };
@@ -1038,7 +1087,7 @@ impl ControlRecords {
         let RouteState::Moving {
             source, relocation: owner, admission: Admission::Published { destination }, ..
         } = &slot.value.state else { return Ok(()) };
-        if source.route.pool == *from && owner == relocation {
+        if routes_step::release_route_move_matches(source.route.pool == *from, owner == relocation) {
             let reference = self.pool_reference_key(cell, database, &source.reference())?;
             // Only marker completion removes this token. A later admission has its own token.
             self.pool_references().delete(&reference).await?;
@@ -1048,11 +1097,18 @@ impl ControlRecords {
     }
 
     pub async fn forget_route(&self, cell: &Cell, pool: &Pool, database: Db, stamp: RouteStamp) -> Result<()> {
-        self.transit_route(cell, database, Some(pool), |current| Ok(match current {
-            RouteState::Routed(placed) if placed.route.pool == *pool && placed.route.stamp() == stamp => RouteStep::Vacate,
-            RouteState::Moving { .. } if current.routed().is_some_and(|route| route.stamp() == stamp) => return Err(conflict(database)),
-            _ => RouteStep::Done(()),
-        })).await
+        self.transit_route(cell, database, Some(pool), |current| {
+            let (is_routed, is_moving, pool_matches, stamp_matches) = match current {
+                RouteState::Routed(placed) => (true, false, placed.route.pool == *pool, placed.route.stamp() == stamp),
+                RouteState::Moving { .. } => (false, true, false, current.routed().is_some_and(|r| r.stamp() == stamp)),
+                _ => (false, false, false, false),
+            };
+            match routes_step::forget_route_action(is_routed, is_moving, pool_matches, stamp_matches) {
+                ForgetRouteAction::Vacate => Ok(RouteStep::Vacate),
+                ForgetRouteAction::Conflict => Err(conflict(database)),
+                ForgetRouteAction::Done => Ok(RouteStep::Done(())),
+            }
+        }).await
     }
 
     pub(super) async fn release_route_replacement(&self, cell: &Cell, previous: Db, successor: Db) -> Result<()> {
@@ -1072,7 +1128,7 @@ impl ControlRecords {
 fn next_position(observed: Option<&Tagged<RouteJournalBounds>>) -> Result<RoutePosition> {
     let tip = observed.map_or(RoutePosition::ORIGIN, |bounds| bounds.value.page.tip());
     let next = tip.next();
-    if next == tip {
+    if routes_step::next_route_position(tip.0).is_none() {
         return Err(unavailable("Route journal positions exhausted"));
     }
     Ok(next)

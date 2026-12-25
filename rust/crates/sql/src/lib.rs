@@ -14,6 +14,8 @@ mod expression;
 mod window;
 mod subquery;
 mod parse;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod parse_step;
 mod types;
 mod control;
 mod literal_admission;

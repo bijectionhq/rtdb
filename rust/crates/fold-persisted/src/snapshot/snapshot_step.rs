@@ -1,0 +1,223 @@
+//! Pure verified state-decision and accounting steps for `snapshot.rs`.
+//!
+//! Covers layered index-overlay filtering, table presence, lineage-mask and
+//! erase-history installation transitions, overlay root-visibility and drops
+//! gates, committed-group admission, staged-write coalescing dispatch,
+//! saturating ledger-read memory charges, canonical IID eligibility, and
+//! open-transaction time visibility.
+//!
+//! `verification/verus/w8_ffc_steps` mounts this file and `rust/crates/fold-persisted` verifies it in place.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Whether a private overlay layer emits an unindexed `None` marker for side-index overlays.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (is_private && row_count > 0u32),
+))]
+pub fn private_overlay_emits_none(is_private: bool, row_count: u32) -> bool {
+    is_private && row_count > 0
+}
+
+/// Whether a staged write's rows for a table apply to a side-index section of the current generation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (has_rows && !predates_generation),
+))]
+pub fn staged_write_applies_to_section(
+    has_rows: bool,
+    predates_generation: bool,
+) -> bool {
+    has_rows && !predates_generation
+}
+
+/// Whether a snapshot contains a table across its catalog, applied live segments, or overlays.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (in_catalog || has_applied || has_layered),
+))]
+pub fn snapshot_contains_table(in_catalog: bool, has_applied: bool, has_layered: bool) -> bool {
+    in_catalog || has_applied || has_layered
+}
+
+/// Transition for `Snapshot::with_lineage_erasures`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum MaskInstallAction {
+    KeepUnchanged,
+    RecordAdmittedOnly,
+    ProjectAndInstall,
+}
+
+/// Selects how `with_lineage_erasures` updates the snapshot's active and admitted masks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is KeepUnchanged <==> (same_erased_ptr && has_admitted),
+        out is RecordAdmittedOnly <==> (same_erased_ptr && !has_admitted),
+        out is ProjectAndInstall <==> !same_erased_ptr,
+))]
+pub fn mask_install_action(same_erased_ptr: bool, has_admitted: bool) -> MaskInstallAction {
+    if !same_erased_ptr {
+        MaskInstallAction::ProjectAndInstall
+    } else if has_admitted {
+        MaskInstallAction::KeepUnchanged
+    } else {
+        MaskInstallAction::RecordAdmittedOnly
+    }
+}
+
+/// Whether `Snapshot::with_masks` is a no-op because the active mask pointer and unset admission match.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (same_erased_ptr && incoming_admitted_none && existing_admitted_none),
+))]
+pub fn with_masks_noop(
+    same_erased_ptr: bool,
+    incoming_admitted_none: bool,
+    existing_admitted_none: bool,
+) -> bool {
+    same_erased_ptr && incoming_admitted_none && existing_admitted_none
+}
+
+/// Transition for `Snapshot::with_erase_history`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum EraseHistoryAction {
+    SamePtrNoop,
+    KeepMasksUpdateHistory,
+    ProjectMasksUpdateHistory,
+}
+
+/// Selects whether `with_erase_history` returns unchanged, keeps masks, or re-projects masks.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is SamePtrNoop <==> same_ptr,
+        out is KeepMasksUpdateHistory <==> (!same_ptr && same_history),
+        out is ProjectMasksUpdateHistory <==> (!same_ptr && !same_history),
+))]
+pub fn erase_history_action(same_ptr: bool, same_history: bool) -> EraseHistoryAction {
+    if same_ptr {
+        EraseHistoryAction::SamePtrNoop
+    } else if same_history {
+        EraseHistoryAction::KeepMasksUpdateHistory
+    } else {
+        EraseHistoryAction::ProjectMasksUpdateHistory
+    }
+}
+
+/// Whether layered overlays may read past the root cut (uncapped position with active overlays).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (has_overlays && !has_position_cap),
+))]
+pub fn reads_past_root_state(has_overlays: bool, has_position_cap: bool) -> bool {
+    has_overlays && !has_position_cap
+}
+
+/// Whether updating table drops must clone and replace `VisibleState`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (existing_some || incoming_some),
+))]
+pub fn drops_update_needed(existing_some: bool, incoming_some: bool) -> bool {
+    existing_some || incoming_some
+}
+
+/// Admission verdict for applying a committed group of writes onto a snapshot.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum AppliedGroupGate {
+    Admit,
+    HasStagedOverlay,
+    BasisMismatch,
+}
+
+/// Validates that no staged overlays exist and every write follows the expected basis chain.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is HasStagedOverlay <==> !layered_empty,
+        out is BasisMismatch <==> (layered_empty && !predecessors_match),
+        out is Admit <==> (layered_empty && predecessors_match),
+))]
+pub fn applied_group_gate(layered_empty: bool, predecessors_match: bool) -> AppliedGroupGate {
+    if !layered_empty {
+        AppliedGroupGate::HasStagedOverlay
+    } else if !predecessors_match {
+        AppliedGroupGate::BasisMismatch
+    } else {
+        AppliedGroupGate::Admit
+    }
+}
+
+/// Dispatch shape for `Snapshot::with_staged`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum StagedShape {
+    Empty,
+    Single,
+    Coalesced,
+}
+
+/// Selects empty no-op, single-write fast path, or multi-write coalescing for `with_staged`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Empty <==> (len == 0usize),
+        out is Single <==> (len == 1usize),
+        out is Coalesced <==> (len > 1usize),
+))]
+pub fn staged_shape(len: usize) -> StagedShape {
+    if len == 0 {
+        StagedShape::Empty
+    } else if len == 1 {
+        StagedShape::Single
+    } else {
+        StagedShape::Coalesced
+    }
+}
+
+/// Saturating addition of two `usize` counts for ledger-read memory charging.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (a as int + b as int <= usize::MAX as int) ==> out as int == a as int + b as int,
+        (a as int + b as int > usize::MAX as int) ==> out == usize::MAX,
+))]
+pub fn saturating_add_usize(a: usize, b: usize) -> usize {
+    if b <= usize::MAX - a {
+        a + b
+    } else {
+        usize::MAX
+    }
+}
+
+/// Saturating multiplication of two `usize` counts for ledger-read memory charging.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (a as int * b as int <= usize::MAX as int) ==> out as int == a as int * b as int,
+        (a as int * b as int > usize::MAX as int) ==> out == usize::MAX,
+))]
+pub fn saturating_mul_usize(a: usize, b: usize) -> usize {
+    match a.checked_mul(b) {
+        Some(v) => v,
+        None => usize::MAX,
+    }
+}
+
+/// Whether a table's scan inputs guarantee canonical entity IIDs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!has_current_tries && all_segments_canonical),
+))]
+pub fn canonical_iids_eligible(has_current_tries: bool, all_segments_canonical: bool) -> bool {
+    !has_current_tries && all_segments_canonical
+}
+
+/// Whether an open transaction's own decision time is visible under the current system-time cap.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (tx_time is Some && tx_time == cap_time),
+))]
+pub fn transaction_time_visible(tx_time: Option<i64>, cap_time: Option<i64>) -> bool {
+    match (tx_time, cap_time) {
+        (Some(t), Some(c)) => t == c,
+        _ => false,
+    }
+}

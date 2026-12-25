@@ -41,6 +41,8 @@ pub(crate) mod kept_fields;
 pub(crate) mod nesting;
 pub(crate) mod refusal;
 pub(crate) mod typed;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod typed_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod column_types;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

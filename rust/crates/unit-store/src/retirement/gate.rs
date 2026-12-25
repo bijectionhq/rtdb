@@ -25,7 +25,8 @@ pub enum Job {
 /// Read-only projection of a permanent admission. No observation here
 /// authorizes closing an open name or recreating a missing register.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RetirementState {
     Open,
     Owed,

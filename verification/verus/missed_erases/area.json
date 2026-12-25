@@ -80,7 +80,7 @@
       "mutate": [
         {
           "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
-          "find": "            assert(entries@.contains_key(*key) && entries@[*key] == *value);\n        }\n        let res = deadline(key, value);\n        let said = match res {\n            Ok(said) => said,\n            Err(Unrecorded) => {\n                #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n                proof! {\n                    assert(res is Err);\n                    let u: Unrecorded = res->Err_0;\n                    assert(u == Unrecorded);\n                    assert(res == Err::<Option<Timestamp>, Unrecorded>(Unrecorded));\n                    assert(call_ensures(deadline, (&*key, &entries@[*key]), Err::<Option<Timestamp>, Unrecorded>(Unrecorded)));\n                }\n                return Err(Unrecorded);\n            }\n        };",
+          "find": "            assert(entries@.contains_key(*key) && entries@[*key] == *value);\n        }\n        let res = deadline(key, value);\n        let said = match res {\n            Ok(said) => said,\n            Err(Unrecorded) => {\n                #[cfg(verus_keep_ghost)]\n                proof! {\n                    assert(res is Err);\n                    let u: Unrecorded = res->Err_0;\n                    assert(u == Unrecorded);\n                    assert(res == Err::<Option<Timestamp>, Unrecorded>(Unrecorded));\n                    assert(call_ensures(deadline, (&*key, &entries@[*key]), Err::<Option<Timestamp>, Unrecorded>(Unrecorded)));\n                }\n                return Err(Unrecorded);\n            }\n        };",
           "replace": "            assert(entries@.contains_key(*key) && entries@[*key] == *value);\n        }\n        let res = deadline(key, value);\n        let said = match res {\n            Ok(said) => said,\n            Err(Unrecorded) => None,\n        };"
         }
       ],
@@ -97,8 +97,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
-          "find": "        kept = earlier_of(kept, said);\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! {\n            let upto",
-          "replace": "        kept = said;\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! {\n            let upto"
+          "find": "        kept = earlier_of(kept, said);\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            let upto",
+          "replace": "        kept = said;\n        #[cfg(verus_keep_ghost)]\n        proof! {\n            let upto"
         }
       ],
       "expect": [

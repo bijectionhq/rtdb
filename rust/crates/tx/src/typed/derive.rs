@@ -44,6 +44,7 @@ use rtdb_value::{
 
 use crate::text_name_step::{Correction, Said, Unheld, forgets, unheld_correction};
 use crate::text_place_step::{self, Held, PlaceStep, Written, fits};
+use super::derive_step::{self, AssertedEventAction, RegistryReadPlan, ReplayTextAction, UnheldNameKind};
 use super::{cells, routers::{committed_routers, router_generations_table, router_models_table}};
 use rtdb_index::router::CommittedRouter;
 use rtdb_typed::erase::row_ends::{self, Ending, VersionName};
@@ -136,19 +137,30 @@ fn columnar_image(defined: &Defined, event: &EventRef<'_>) -> Result<Image> {
 /// The versions of one row whose entries are asserted at the head of `history` (newest first), as every read takes it:
 /// a version hidden by the lineage's erase ledgers is gone and one named exactly is a delete over its own slice, a put
 /// before the table's `generation` belongs to an earlier table, and nothing before an erase stays.
+fn classify_history_event<'e>(
+    table: &TableRef, generation: u64, event: &'e StoredEvent, erasures: &LineageErasures,
+) -> (AssertedEventAction, Option<&'e rtdb_value::ordered::StructFields<Stored>>, bool) {
+    let erases = matches!(event.operation, StoredOperation::Erase);
+    let slot = erasures.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal());
+    let (stored_put, predates_gen) = match &event.operation {
+        StoredOperation::Put(stored) => (Some(stored), rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored))),
+        _ => (None, false),
+    };
+    let action = derive_step::classify_asserted_event(erases, slot == Some(Slot::Erased), slot.is_none(), stored_put.is_some(), predates_gen);
+    (action, stored_put, erases)
+}
+
 fn asserted(
     defined: &Defined, table: &TableRef, generation: u64, history: &[StoredEvent], erasures: &LineageErasures,
 ) -> Result<Vec<Asserted<Image>>> {
     let mut timeline = Timeline::new();
     let mut asserted = Vec::new();
     for event in history {
-        let erases = matches!(event.operation, StoredOperation::Erase);
-        let slot = erasures.slot(table, event.iid, event.system_from, event.header().version().transaction_version().0, event.header().ordinal());
-        if !erases && slot == Some(Slot::Erased) { continue; }
-        let stored = match &event.operation {
-            StoredOperation::Put(stored) if rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored)) => continue,
-            StoredOperation::Put(stored) if slot.is_none() => Some(stored),
-            StoredOperation::Put(_) | StoredOperation::Delete(_) | StoredOperation::Redacted | StoredOperation::Erase => None,
+        let (action, stored_put, erases) = classify_history_event(table, generation, event, erasures);
+        let stored = match action {
+            AssertedEventAction::SkipErased | AssertedEventAction::SkipPriorGeneration => continue,
+            AssertedEventAction::ShowPut => stored_put,
+            AssertedEventAction::HideOther => None,
         };
         let remaining = timeline.take(Edit {
             lo: event.valid_time.lower().0, hi: event.valid_time.upper().0, shows: stored.is_some(), erases,
@@ -161,18 +173,9 @@ fn asserted(
     Ok(asserted)
 }
 
-/// The typed definitions at the write's basis, with those the write itself puts or deletes in the registry.
-fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTreeMap<TableName, Defined>> {
-    let mut definitions = BTreeMap::new();
-    let mut named: BTreeMap<Iid, TableName> = BTreeMap::new();
-    for events in histories.catalog_rows(&cells::definitions())? {
-        if let Some(event) = events.first() && let StoredOperation::Put(stored) = &event.operation {
-            let defined = cells::decode_definition(stored)?;
-            named.insert(event.iid, defined.def.table.clone());
-            definitions.insert(defined.def.table.clone(), defined);
-        }
-    }
-    let Some(batch) = write.tables().get(&cells::definitions()).and_then(|registry| registry.batch()) else { return Ok(definitions) };
+fn apply_written_definitions(
+    batch: &rtdb_fold_persisted::live::IndexBatch, definitions: &mut BTreeMap<TableName, Defined>, named: &mut BTreeMap<Iid, TableName>,
+) -> Result<()> {
     for row in 0..batch.len() {
         let event = batch.view().borrow_event(row)?;
         let header = event.header();
@@ -186,6 +189,23 @@ fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTre
                 if let Some(table) = named.remove(&header.iid) { definitions.remove(&table); }
             }
         }
+    }
+    Ok(())
+}
+
+/// The typed definitions at the write's basis, with those the write itself puts or deletes in the registry.
+fn definitions(write: &StagedWrite, histories: &dyn RowHistories) -> Result<BTreeMap<TableName, Defined>> {
+    let mut definitions = BTreeMap::new();
+    let mut named: BTreeMap<Iid, TableName> = BTreeMap::new();
+    for events in histories.catalog_rows(&cells::definitions())? {
+        if let Some(event) = events.first() && let StoredOperation::Put(stored) = &event.operation {
+            let defined = cells::decode_definition(stored)?;
+            named.insert(event.iid, defined.def.table.clone());
+            definitions.insert(defined.def.table.clone(), defined);
+        }
+    }
+    if let Some(batch) = write.tables().get(&cells::definitions()).and_then(|registry| registry.batch()) {
+        apply_written_definitions(batch, &mut definitions, &mut named)?;
     }
     Ok(definitions)
 }
@@ -288,23 +308,35 @@ pub(crate) struct TextIndexes {
 }
 
 impl TextIndexes {
+    fn add_typed_indexes(&mut self, definitions: &BTreeMap<TableName, Defined>, meta: &rtdb_fold_persisted::history::DbHead, time: i64) {
+        for (name, defined) in definitions {
+            let table = name.table_ref();
+            let generation = meta.table(&table).map_or(0, |definition| definition.generation);
+            self.typed.extend(index_targets(defined, generation, time)
+                .filter(|target| matches!(target.projection.kind, Kind::Text { .. }))
+                .map(|target| statistics_names(&target.key, &target.projection)));
+            self.tables.insert(table);
+        }
+    }
+
+    fn add_sql_indexes(&mut self, meta: &rtdb_fold_persisted::history::DbHead, time: i64) {
+        for (table, definition) in meta.tables(meta.head().basis) {
+            let targets = match rtdb_fold_persisted::index::sql::maintained_targets(table, definition, time) {
+                Ok(targets) => targets,
+                Err(_) => Vec::new(),
+            };
+            self.sql.extend(targets.iter()
+                .filter(|target| matches!(target.projection.kind, Kind::SqlText { .. }))
+                .map(|target| statistics_names(&target.key, &target.projection)));
+        }
+    }
+
     pub(crate) fn of(
         definitions: &BTreeMap<TableName, Defined>, meta: &rtdb_fold_persisted::history::DbHead, time: i64,
     ) -> Self {
         let mut indexes = Self::default();
-        for (name, defined) in definitions {
-            let table = name.table_ref();
-            let generation = meta.table(&table).map_or(0, |definition| definition.generation);
-            indexes.typed.extend(index_targets(defined, generation, time)
-                .filter(|target| matches!(target.projection.kind, Kind::Text { .. }))
-                .map(|target| statistics_names(&target.key, &target.projection)));
-            indexes.tables.insert(table);
-        }
-        for (table, definition) in meta.tables(meta.head().basis) {
-            indexes.sql.extend(rtdb_fold_persisted::index::sql::maintained_targets(table, definition, time).unwrap_or_default().iter()
-                .filter(|target| matches!(target.projection.kind, Kind::SqlText { .. }))
-                .map(|target| statistics_names(&target.key, &target.projection)));
-        }
+        indexes.add_typed_indexes(definitions, meta, time);
+        indexes.add_sql_indexes(meta, time);
         indexes
     }
 
@@ -312,35 +344,35 @@ impl TextIndexes {
         self.typed.iter().find(|names| names.contains(key)).map(Vec::as_slice)
     }
 
+    fn other_name_counts(own: Option<&Vec<SectionKey>>, meta: &rtdb_fold_persisted::history::DbHead) -> bool {
+        own.is_some_and(|names| names.iter().skip(1).any(|other| meta.counts_text_place_under_both(other, other)))
+    }
+
     /// Which name `key` is, for a correction of numbers that `meta` does not hold, and what is to be done with it.
     fn unheld(&self, meta: &rtdb_fold_persisted::history::DbHead, key: &SectionKey) -> Correction {
         let own = self.typed.iter().chain(&self.sql).find(|names| names.first() == Some(key));
-        let name = if own.is_some() {
-            Unheld::Own
-        } else if self.typed_names(key).is_some() {
-            Unheld::Other
-        } else if self.tables.contains(&key.table) || meta.table(&key.table).is_none_or(|definition| definition.dropped) {
-            Unheld::Undeclared
-        } else {
-            Unheld::Unexplained
+        let known_or_dropped = self.tables.contains(&key.table) || meta.table(&key.table).is_none_or(|definition| definition.dropped);
+        let name = match derive_step::classify_unheld_name(own.is_some(), self.typed_names(key).is_some(), known_or_dropped) {
+            UnheldNameKind::Own => Unheld::Own,
+            UnheldNameKind::Other => Unheld::Other,
+            UnheldNameKind::Undeclared => Unheld::Undeclared,
+            UnheldNameKind::Unexplained => Unheld::Unexplained,
         };
-        // A name beside itself: whether it counts any place.
-        let other_counts = own.is_some_and(|names| names.iter().skip(1).any(|other| meta.counts_text_place_under_both(other, other)));
-        unheld_correction(name, other_counts)
+        unheld_correction(name, Self::other_name_counts(own, meta))
     }
 
-    /// The part of a replayed record's `evidence` that `meta` can fold.
-    ///
-    /// An erase of rows that no statistics count makes each build count the place under its own name, and the record keeps no
-    /// numbers. So a later record of another build corrects numbers that this build never saw. They are left out, and what is
-    /// held of that index misses the erase and is forgotten. An index that is no longer declared has no name to know it by, so
-    /// what is held of such indexes at the place is forgotten too.
-    ///
-    /// A build that does not know this build's name goes on holding the numbers under it, and its erase corrects them beside its
-    /// own. Here its first write ended them, so their correction is left out while the index is counted under another name.
-    ///
-    /// Otherwise a replay holds every number that the author of a record held of a SQL index or under this build's own name. A
-    /// correction of any of these that is not held is never left out, and the fold refuses it.
+    fn forgotten_for_correction(
+        &self, meta: &rtdb_fold_persisted::history::DbHead, key: &SectionKey, place: &[u8], correction: Correction,
+    ) -> Option<Vec<SectionKey>> {
+        match (correction, self.typed_names(key)) {
+            (Correction::Refuse, _) => None,
+            (Correction::LeaveOut, _) => Some(Vec::new()),
+            (Correction::Forget, Some(names)) => Some(names.iter().filter(|name| *name != key).cloned().collect()),
+            (Correction::Forget, None) => Some(meta.text_checkpoints_at(&key.table, place).map(|(held, _)| held)
+                .filter(|held| self.typed_names(held).is_none()).cloned().collect()),
+        }
+    }
+
     pub(crate) fn foldable(
         &self, meta: &mut rtdb_fold_persisted::history::DbHead, evidence: &TextEraseCorrections,
     ) -> Result<TextEraseCorrections> {
@@ -349,13 +381,7 @@ impl TextIndexes {
         let judged: Vec<_> = unheld.iter().map(|(key, place)| (key, place, self.unheld(meta, key))).collect();
         let mut foreign = BTreeSet::new();
         for (key, place, correction) in judged {
-            let forgotten: Vec<_> = match (correction, self.typed_names(key)) {
-                (Correction::Refuse, _) => continue,
-                (Correction::LeaveOut, _) => Vec::new(),
-                (Correction::Forget, Some(names)) => names.iter().filter(|name| *name != key).cloned().collect(),
-                (Correction::Forget, None) => meta.text_checkpoints_at(&key.table, place).map(|(held, _)| held)
-                    .filter(|held| self.typed_names(held).is_none()).cloned().collect(),
-            };
+            let Some(forgotten) = self.forgotten_for_correction(meta, key, place, correction) else { continue };
             for name in &forgotten { meta.begin_text_statistics(name); }
             // The record can correct a forgotten name too, and that has nothing to correct any more.
             foreign.extend(forgotten);
@@ -388,6 +414,21 @@ pub(crate) fn index_name(
 /// Forgets the statistics of every text projection a definition of `write` begins to maintain, before a row of the same
 /// write folds into them ([`rtdb_fold_persisted::history::DbHead::begin_text_statistics`]), and those of every one that the
 /// registry of `write` no longer declares.
+fn forget_dropped_text_statistics(
+    previous: &BTreeMap<TableName, Defined>, definitions: &BTreeMap<TableName, Defined>,
+    base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
+) {
+    for (name, defined) in previous {
+        let table = name.table_ref();
+        let held = base.meta.table(&table).map_or(0, |definition| definition.generation);
+        let generation = meta.table(&table).map_or(0, |definition| definition.generation);
+        let next = definitions.get(name);
+        if derive_step::table_definition_unchanged(next == Some(defined), generation, held) { continue; }
+        let kept: BTreeSet<_> = next.into_iter().flat_map(|next| declared_text_names(next, generation)).collect();
+        for key in declared_text_names(defined, held).filter(|key| !kept.contains(key)) { meta.begin_text_statistics(&key); }
+    }
+}
+
 fn begin_text_statistics(
     write: &StagedWrite, definitions: &BTreeMap<TableName, Defined>, histories: &dyn RowHistories, time: i64,
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
@@ -395,15 +436,7 @@ fn begin_text_statistics(
     let registry = cells::definitions();
     if write.tables().get(&registry).and_then(|written| written.batch()).is_none() { return Ok(()); }
     let previous = registry_definitions(histories.catalog_rows(&registry)?.into_iter().filter_map(|events| events.first()))?;
-    for (name, defined) in &previous {
-        let table = name.table_ref();
-        let held = base.meta.table(&table).map_or(0, |definition| definition.generation);
-        let generation = meta.table(&table).map_or(0, |definition| definition.generation);
-        let next = definitions.get(name);
-        if next == Some(defined) && generation == held { continue; }
-        let kept: BTreeSet<_> = next.into_iter().flat_map(|next| declared_text_names(next, generation)).collect();
-        for key in declared_text_names(defined, held).filter(|key| !kept.contains(key)) { meta.begin_text_statistics(&key); }
-    }
+    forget_dropped_text_statistics(&previous, definitions, base, meta);
     for (name, next) in definitions {
         let generation = meta.table(&name.table_ref()).map_or(0, |definition| definition.generation);
         for key in begun_text_sections(previous.get(name), next, generation, time) { meta.begin_text_statistics(&key); }
@@ -420,8 +453,34 @@ pub(crate) fn begun_text_tables(
     let previous = registry_definitions(histories.catalog_rows(&registry)?.into_iter().filter_map(|events| events.first()))?;
     Ok(definitions(write, histories)?.into_iter().filter(|(name, next)| {
         let generation = meta.table(&name.table_ref()).map_or(0, |definition| definition.generation);
-        !next.def.valid_time() && !begun_text_sections(previous.get(name), next, generation, time).is_empty()
+        let begun = begun_text_sections(previous.get(name), next, generation, time);
+        derive_step::begun_text_table_eligible(next.def.valid_time(), begun.is_empty())
     }).map(|(_, next)| next).collect())
+}
+
+fn collect_uncounted_history(
+    defined: &Defined, table: &TableRef, generation: u64, history: &[StoredEvent],
+    targets: &[IndexTarget<'_, ColumnDef>], visibility: Option<&Visibility>, snapshot: &Snapshot,
+    meta: &rtdb_fold_persisted::history::DbHead, at: TimedCut,
+    uncounted: &mut crate::index_derive::UncountedRows, room: &mut rtdb_log::segment_log::RecordRoom,
+) -> Result<()> {
+    let column = visibility.map(|held| held.column.as_str());
+    let position = at.basis.position();
+    let labels = history.iter().filter_map(|event| statistics_label(event, visibility, snapshot)).collect::<BTreeMap<_, _>>();
+    let held = asserted(defined, table, generation, history, snapshot.lineage_erasures())?;
+    let mut entries = Vec::new();
+    for target in targets {
+        for version in &held {
+            signed(target, (position, at.system_time.0), &version.image, Sign::Plus, &version.remaining, true, &mut entries);
+        }
+        for (place, sources) in text_source_deltas(position, at.system_time.0, &entries, &labels, snapshot, &target.key)? {
+            if !crate::index_derive::counts_held(meta, &target.key, &place, column) {
+                crate::index_derive::add_uncounted(uncounted, &target.key, place, sources, room)?;
+            }
+        }
+        entries.clear();
+    }
+    Ok(())
 }
 
 /// The counts that later writes record of the rows that the table of `defined` has now, for each place and text index
@@ -435,23 +494,9 @@ pub(crate) fn uncounted_rows(
     if !snapshot.contains_table(&table) { return Ok(uncounted); }
     let generation = meta.table(&table).map_or(0, |definition| definition.generation);
     let visibility = meta.visibility(&table).cloned();
-    let column = visibility.as_ref().map(|held| held.column.as_str());
     let targets: Vec<_> = index_targets(defined, generation, time).filter(|target| matches!(target.projection.kind, Kind::Text { .. })).collect();
-    let position = at.basis.position();
-    let mut entries = Vec::new();
     for history in histories.catalog_rows(&table)? {
-        let labels = history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)).collect::<BTreeMap<_, _>>();
-        let held = asserted(defined, &table, generation, history, snapshot.lineage_erasures())?;
-        for target in &targets {
-            for version in &held {
-                signed(target, (position, at.system_time.0), &version.image, Sign::Plus, &version.remaining, true, &mut entries);
-            }
-            for (place, sources) in text_source_deltas(position, at.system_time.0, &entries, &labels, snapshot, &target.key)? {
-                if crate::index_derive::counts_held(meta, &target.key, &place, column) { continue; }
-                crate::index_derive::add_uncounted(&mut uncounted, &target.key, place, sources, room)?;
-            }
-            entries.clear();
-        }
+        collect_uncounted_history(defined, &table, generation, history, &targets, visibility.as_ref(), snapshot, meta, at, &mut uncounted, room)?;
     }
     Ok(uncounted)
 }
@@ -559,6 +604,352 @@ pub(crate) enum TextPublication<'a> {
     Derived,
 }
 
+fn retiring_places_of(publication: &TextPublication<'_>) -> BTreeSet<(TableRef, Vec<u8>)> {
+    match publication {
+        TextPublication::Author { erases, .. } => erases.keys().map(|(key, place)| (key.table.clone(), place.clone())).collect(),
+        TextPublication::Replay(_) | TextPublication::Derived => BTreeSet::new(),
+    }
+}
+
+fn table_index_targets<'d>(
+    defined: &'d Defined, table: &TableRef, generation: u64, time: i64, routers: &'d [CommittedRouter],
+) -> Result<Vec<IndexTarget<'d, ColumnDef>>> {
+    let mut indexes: Vec<_> = index_targets(defined, generation, time).collect();
+    for router in routers.iter().filter(|router| {
+        derive_step::router_matches_table_generation(router.key.generation, generation, router.key.table == *table)
+    }) {
+        indexes.extend(router_target(defined, router, time)?);
+    }
+    Ok(indexes)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn derive_table_batch(
+    defined: &Defined, table: &TableRef, generation: u64, at: u64, time: i64,
+    batch: &rtdb_fold_persisted::live::IndexBatch, histories: &dyn RowHistories,
+    snapshot: &Snapshot, visibility: Option<&Visibility>, epoch_eligible: bool, track_expiry: bool,
+    indexes: &[IndexTarget<'_, ColumnDef>], delta: &mut IndexDelta,
+    automatic_expiries: &mut Option<ExpiryChanges<'_>>,
+) -> Result<BTreeMap<VersionId, TextLabel>> {
+    let erasures = snapshot.lineage_erasures();
+    let occupancy = occupancy::key(table.clone());
+    delta.entry(occupancy.clone()).or_default();
+    let derives_images = !indexes.is_empty() || track_expiry;
+    for target in indexes { delta.entry(target.key.clone()).or_default(); }
+    let mut rows: BTreeMap<Iid, Vec<Asserted<Image>>> = BTreeMap::new();
+    let mut stood: BTreeMap<Iid, RowEnds> = BTreeMap::new();
+    let mut labels = BTreeMap::new();
+    let mut occupied = Vec::new();
+    let view = batch.view();
+    if !batch.is_empty() {
+        for row in 0..batch.len() {
+            let event = view.borrow_event(row)?;
+            let header = event.header();
+            if header.op == EventOp::Put {
+                occupied.push(columnar_occupancy(defined, &event, Some(at))?);
+            }
+            if !derives_images { continue; }
+            let held = load_row_held(&mut rows, &mut stood, &mut labels, defined, table, generation, header.iid, histories, snapshot, visibility, epoch_eligible, track_expiry, erasures)?;
+            let put = derive_put_image(defined, &event, epoch_eligible, visibility, snapshot, &mut labels)?;
+            let span = event_derive_span(&header);
+            rtdb_index::derive::derive_event(held, span, put, Some((at, time)), indexes, delta);
+        }
+    }
+    delta.entry(occupancy).or_default().extend(occupied);
+    record_row_expiries(table, &rows, &mut stood, track_expiry, automatic_expiries)?;
+    Ok(labels)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn load_row_held<'r>(
+    rows: &'r mut BTreeMap<Iid, Vec<Asserted<Image>>>, stood: &mut BTreeMap<Iid, RowEnds>,
+    labels: &mut BTreeMap<VersionId, TextLabel>, defined: &Defined, table: &TableRef, generation: u64,
+    iid: Iid, histories: &dyn RowHistories, snapshot: &Snapshot, visibility: Option<&Visibility>,
+    epoch_eligible: bool, track_expiry: bool, erasures: &LineageErasures,
+) -> Result<&'r mut Vec<Asserted<Image>>> {
+    match rows.entry(iid) {
+        std::collections::btree_map::Entry::Occupied(entry) => Ok(entry.into_mut()),
+        std::collections::btree_map::Entry::Vacant(entry) => {
+            let history = histories.believed(table, iid, Timestamp::MIN)?;
+            if epoch_eligible {
+                labels.extend(history.iter().filter_map(|event| statistics_label(event, visibility, snapshot)));
+            }
+            let held = asserted(defined, table, generation, history, erasures)?;
+            if track_expiry { stood.insert(iid, RowEnds::of(&held)); }
+            Ok(entry.insert(held))
+        }
+    }
+}
+
+fn derive_put_image(
+    defined: &Defined, event: &EventRef<'_>, epoch_eligible: bool, visibility: Option<&Visibility>,
+    snapshot: &Snapshot, labels: &mut BTreeMap<VersionId, TextLabel>,
+) -> Result<Option<Image>> {
+    if event.header().op != EventOp::Put { return Ok(None); }
+    let image = columnar_image(defined, event)?;
+    if epoch_eligible {
+        let label = visibility.and_then(|vis| cells::event_visibility_label(event, &vis.column))
+            .map(|label| snapshot.lineage_keys().text_statistics_label(label));
+        labels.insert(image.version, label);
+    }
+    Ok(Some(image))
+}
+
+fn event_derive_span(header: &rtdb_value::time::EventHeader) -> (i64, i64) {
+    match header.op {
+        EventOp::Erase => (i64::MIN, i64::MAX),
+        _ => (header.valid_time.lower().0, header.valid_time.upper().0),
+    }
+}
+
+fn record_row_expiries(
+    table: &TableRef, rows: &BTreeMap<Iid, Vec<Asserted<Image>>>, stood: &mut BTreeMap<Iid, RowEnds>,
+    track_expiry: bool, automatic_expiries: &mut Option<ExpiryChanges<'_>>,
+) -> Result<()> {
+    if track_expiry && let Some(changes) = automatic_expiries {
+        for (iid, held) in rows {
+            let before = stood.remove(iid).ok_or_else(crate::errors::invalid_record)?;
+            changes.move_row(table, *iid, &before, &RowEnds::of(held));
+        }
+    }
+    Ok(())
+}
+
+fn replay_only_seeds(
+    recorded: &BTreeMap<SectionKey, BTreeMap<Vec<u8>, TextWriteEdit>>, key: &SectionKey,
+) -> bool {
+    recorded.get(key).is_none_or(|places| places.values().all(|edit| matches!(edit, TextWriteEdit::Seed { .. })))
+}
+
+fn replay_publishable_places<'p>(
+    meta: &rtdb_fold_persisted::history::DbHead, target_key: &SectionKey, name: &SectionKey,
+    places: &'p BTreeMap<Vec<u8>, TextWriteEdit>,
+    text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+) -> Result<Vec<(&'p Vec<u8>, &'p TextWriteEdit)>> {
+    let mut out = Vec::new();
+    for (place, edit) in places {
+        let action = derive_step::replay_text_edit_action(
+            text_erase.is_some_and(|evidence| evidence.covers(name, place)),
+            name == target_key,
+            matches!(edit, TextWriteEdit::Advance(_)),
+            meta.text_epochs(name, place).is_some(),
+        );
+        match action {
+            ReplayTextAction::RefuseConflict => return Err(crate::errors::invalid_record()),
+            ReplayTextAction::SkipOtherBuildUncounted => continue,
+            ReplayTextAction::Publish => out.push((place, edit)),
+        }
+    }
+    Ok(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn seed_text_edit(
+    defined: &Defined, table: &TableRef, target: &IndexTarget<'_, ColumnDef>, place: &[u8],
+    changes: SourceDeltas, histories: &dyn RowHistories, base: &HeadState,
+    visibility: Option<&Visibility>,
+) -> Result<TextWriteEdit> {
+    let snapshot = base.snapshot();
+    let previous = if snapshot.contains_table(table) { histories.place_rows(table, place)? } else { Vec::new() };
+    let baseline = base.cut();
+    let sources = place_sources(defined, target, place, baseline, previous, snapshot.lineage_erasures(), snapshot, visibility)?;
+    Ok(TextWriteEdit::Seed { baseline, sources, changes })
+}
+
+fn author_text_written(
+    meta: &rtdb_fold_persisted::history::DbHead, table: &TableRef, key: &SectionKey, place: &[u8],
+    visibility_column: Option<&str>, text_publication: &TextPublication<'_>,
+    retiring_places: &BTreeSet<(TableRef, Vec<u8>)>,
+    text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+) -> Written {
+    let held = typed_held(meta.current_text_checkpoint(key, place, visibility_column));
+    let joins = matches!(text_publication, TextPublication::Author { erases, .. } if erases.contains_key(&(key.clone(), place.to_vec())));
+    let retiring = retiring_places.contains(&(table.clone(), place.to_vec()))
+        || text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, place));
+    Written { held, shared: meta.holds_text_partials(key, place), joins, retiring }
+}
+
+fn record_author_text_write(
+    text_publication: &mut TextPublication<'_>, key: &SectionKey, place: &[u8], edit: &TextWriteEdit,
+) {
+    if let TextPublication::Author { writes, .. } = text_publication {
+        writes.entry(key.clone()).or_default().insert(place.to_vec(), edit.clone());
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn derive_table_text_epochs(
+    defined: &Defined, table: &TableRef, indexes: &[IndexTarget<'_, ColumnDef>], at: u64, time: i64,
+    delta: &IndexDelta, labels: &BTreeMap<VersionId, TextLabel>, base: &HeadState,
+    meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&Visibility>,
+    retiring_places: &BTreeSet<(TableRef, Vec<u8>)>,
+    replay: Option<&BTreeMap<SectionKey, BTreeMap<Vec<u8>, TextWriteEdit>>>,
+    text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+    text_publication: &mut TextPublication<'_>, histories: &dyn RowHistories,
+    consumed: &mut BTreeSet<SectionKey>, unnamed: &mut BTreeSet<(TableRef, u64)>,
+) -> Result<()> {
+    let text_targets: Vec<_> = indexes.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. })).collect();
+    if replay.is_some() {
+        derive_replay_text_epochs(&text_targets, meta, visibility, replay, text_erase, consumed, unnamed)
+    } else {
+        derive_author_text_epochs(
+            defined, table, indexes, at, time, delta, labels, base, meta, visibility,
+            retiring_places, text_erase, text_publication, histories,
+        )
+    }
+}
+
+fn derive_replay_text_epochs(
+    text_targets: &[&IndexTarget<'_, ColumnDef>],
+    meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&Visibility>,
+    replay: Option<&BTreeMap<SectionKey, BTreeMap<Vec<u8>, TextWriteEdit>>>,
+    text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+    consumed: &mut BTreeSet<SectionKey>, unnamed: &mut BTreeSet<(TableRef, u64)>,
+) -> Result<()> {
+    let visibility_column = visibility.map(|held| held.column.as_str());
+    for target in text_targets {
+        if let Some(recorded) = replay {
+            let only_seeds = replay_only_seeds(recorded, &target.key);
+            if author_forgot(&target.key, only_seeds, text_erase) { forget_name_left_behind(meta, &target.key, &target.projection); }
+            let name = recorded_name(&target.key, &target.projection, recorded);
+            if name.is_none() { unnamed.insert((target.key.table.clone(), target.key.generation)); }
+            if let Some(name) = name && let Some(places) = recorded.get(&name) {
+                keep_only_name(meta, &target.key, &target.projection, &name);
+                for (place, edit) in replay_publishable_places(meta, &target.key, &name, places, text_erase)? {
+                    publish_text_edit(meta, &name, place, visibility_column, edit.clone())?;
+                }
+                consumed.insert(name);
+            }
+            continue;
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn derive_author_text_epochs(
+    defined: &Defined, table: &TableRef, indexes: &[IndexTarget<'_, ColumnDef>], at: u64, time: i64,
+    delta: &IndexDelta, labels: &BTreeMap<VersionId, TextLabel>, base: &HeadState,
+    meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&Visibility>,
+    retiring_places: &BTreeSet<(TableRef, Vec<u8>)>,
+    text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+    text_publication: &mut TextPublication<'_>, histories: &dyn RowHistories,
+) -> Result<()> {
+    for target in indexes.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. })) {
+        author_text_target(
+            defined, table, target, at, time, delta, labels, base, meta, visibility,
+            retiring_places, text_erase, text_publication, histories,
+        )?;
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn author_text_non_join_edit(
+    step: PlaceStep, defined: &Defined, table: &TableRef, target: &IndexTarget<'_, ColumnDef>,
+    at: u64, place: &[u8], changes: SourceDeltas, histories: &dyn RowHistories,
+    base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&Visibility>,
+) -> Result<Option<TextWriteEdit>> {
+    match step {
+        PlaceStep::Partial => { meta.fold_text_partial(&target.key, place, rtdb_value::coord::Version(at), &changes)?; Ok(None) }
+        PlaceStep::Advance | PlaceStep::Reconcile => Ok(Some(TextWriteEdit::Advance(changes))),
+        PlaceStep::Count => seed_text_edit(defined, table, target, place, changes, histories, base, visibility).map(Some),
+        PlaceStep::Leave | PlaceStep::Join => Ok(None),
+    }
+}
+
+fn keep_authored_text_name(
+    text_publication: &TextPublication<'_>, meta: &mut rtdb_fold_persisted::history::DbHead,
+    target: &IndexTarget<'_, ColumnDef>,
+) {
+    if let TextPublication::Author { writes, .. } = text_publication && writes.contains_key(&target.key) {
+        keep_only_name(meta, &target.key, &target.projection, &target.key);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn author_text_target(
+    defined: &Defined, table: &TableRef, target: &IndexTarget<'_, ColumnDef>, at: u64, time: i64,
+    delta: &IndexDelta, labels: &BTreeMap<VersionId, TextLabel>, base: &HeadState,
+    meta: &mut rtdb_fold_persisted::history::DbHead, visibility: Option<&Visibility>,
+    retiring_places: &BTreeSet<(TableRef, Vec<u8>)>,
+    text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+    mut text_publication: &mut TextPublication<'_>, histories: &dyn RowHistories,
+) -> Result<()> {
+    let (snapshot, visibility_column) = (base.snapshot(), visibility.map(|held| held.column.as_str()));
+    if author_forgot(&target.key, true, text_erase) { forget_name_left_behind(meta, &target.key, &target.projection); }
+    let entries = delta.get(&target.key).ok_or_else(crate::errors::invalid_record)?;
+    for (place, changes) in text_source_deltas(at, time, entries, &labels, snapshot, &target.key)? {
+        if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
+        let written = author_text_written(meta, table, &target.key, &place, visibility_column, text_publication, retiring_places, text_erase);
+        let edit = match text_place_step::step(written) {
+            PlaceStep::Leave => continue,
+            PlaceStep::Join => { crate::index_derive::join_erase(&mut text_publication, &target.key, &place, changes); continue; }
+            step => match author_text_non_join_edit(step, defined, table, target, at, &place, changes, histories, base, meta, visibility)? {
+                Some(edit) => edit,
+                None => continue,
+            },
+        };
+        record_author_text_write(text_publication, &target.key, &place, &edit);
+        publish_text_edit(meta, &target.key, &place, visibility_column, edit)?;
+    }
+    keep_authored_text_name(text_publication, meta, target);
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+fn derive_one_typed_table(
+    table: &TableRef, definitions: &BTreeMap<TableName, Defined>, write: &StagedWrite, at: u64, time: i64,
+    histories: &dyn RowHistories, base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
+    routers: &[CommittedRouter], retiring_places: &BTreeSet<(TableRef, Vec<u8>)>,
+    replay: Option<&BTreeMap<SectionKey, BTreeMap<Vec<u8>, TextWriteEdit>>>,
+    text_erase: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+    text_publication: &mut TextPublication<'_>, automatic_expiries: &mut Option<ExpiryChanges<'_>>,
+    delta: &mut IndexDelta, consumed: &mut BTreeSet<SectionKey>, unnamed: &mut BTreeSet<(TableRef, u64)>,
+) -> Result<()> {
+    let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(()); };
+    let Some(defined) = definitions.get(&name) else { return Ok(()); };
+    let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) else { return Ok(()); };
+    let generation = meta.table(table).map_or(0, |definition| definition.generation);
+    let epoch_eligible = !defined.def.valid_time();
+    let visibility = meta.visibility(table).cloned();
+    let track_expiry = derive_step::expiry_tracking_enabled(defined.def.expires, automatic_expiries.is_some());
+    let indexes = table_index_targets(defined, table, generation, time, routers)?;
+    let labels = derive_table_batch(
+        defined, table, generation, at, time, batch, histories, base.snapshot(), visibility.as_ref(),
+        epoch_eligible, track_expiry, &indexes, delta, automatic_expiries,
+    )?;
+    if epoch_eligible {
+        derive_table_text_epochs(
+            defined, table, &indexes, at, time, delta, &labels, base, meta, visibility.as_ref(),
+            retiring_places, replay, text_erase, text_publication, histories, consumed, unnamed,
+        )?;
+    }
+    Ok(())
+}
+
+fn finish_empty_typed_write(
+    write: &StagedWrite, histories: &dyn RowHistories, base: &HeadState,
+    meta: &mut rtdb_fold_persisted::history::DbHead,
+    replay: Option<&BTreeMap<SectionKey, BTreeMap<Vec<u8>, TextWriteEdit>>>,
+    automatic_expiries: Option<ExpiryChanges<'_>>,
+) -> Result<()> {
+    if !derive_step::empty_typed_replay_valid(replay.is_some(), replay.is_none_or(BTreeMap::is_empty)) {
+        return Err(crate::errors::invalid_record());
+    }
+    if let Some(expiries) = automatic_expiries && expiries.erases_typed_rows() {
+        expiries.end_unwritten_rows(&definitions(write, histories)?, histories, base, meta)?;
+    }
+    Ok(())
+}
+
+fn replay_projections<'a>(publication: &TextPublication<'a>) -> Option<&'a BTreeMap<SectionKey, BTreeMap<Vec<u8>, TextWriteEdit>>> {
+    match publication {
+        TextPublication::Replay(updates) => Some(updates.projections()),
+        TextPublication::Author { .. } | TextPublication::Derived => None,
+    }
+}
+
 /// The signed entries `write`, committed at position `at`, derives for every index of every typed table it writes,
 /// keyed by section under each table's generation (`generation`). Each table's events apply in their order over the
 /// versions `histories` holds at the write's basis.
@@ -570,173 +961,23 @@ pub(crate) fn derive_write(
     mut text_publication: TextPublication<'_>,
     mut automatic_expiries: Option<ExpiryChanges<'_>>,
 ) -> Result<IndexDelta> {
-    let snapshot = base.snapshot();
     let typed: Vec<&TableRef> = write.tables().keys().filter(|table| TableName::new(&table.schema, &table.table).is_some()).collect();
     let mut delta = IndexDelta::new();
-    let replay = match text_publication {
-        TextPublication::Replay(updates) => Some(updates.projections()),
-        _ => None,
-    };
+    let replay = replay_projections(&text_publication);
     if typed.is_empty() {
-        if replay.is_some_and(|updates| !updates.is_empty()) { return Err(crate::errors::invalid_record()); }
-        if let Some(expiries) = automatic_expiries && expiries.erases_typed_rows() {
-            expiries.end_unwritten_rows(&definitions(write, histories)?, histories, base, meta)?;
-        }
+        finish_empty_typed_write(write, histories, base, meta, replay, automatic_expiries)?;
         return Ok(delta);
     }
-    let retiring_places: BTreeSet<_> = match &text_publication {
-        TextPublication::Author { erases, .. } => erases.keys().map(|(key, place)| {
-            (key.table.clone(), place.clone())
-        }).collect(),
-        TextPublication::Replay(_) | TextPublication::Derived => BTreeSet::new(),
-    };
+    let retiring_places = retiring_places_of(&text_publication);
     let definitions = definitions(write, histories)?;
-    let erasures = snapshot.lineage_erasures();
     let time = write.tx_key().system_time.0;
     begin_text_statistics(write, &definitions, histories, time, base, meta)?;
     let (mut consumed, mut unnamed) = (BTreeSet::new(), BTreeSet::new());
     for table in typed {
-        let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
-        let Some(defined) = definitions.get(&name) else { continue };
-        let generation = meta.table(table).map_or(0, |definition| definition.generation);
-        // Each owner publishes the epochs of the places it holds in its own head, placed or not (SHARD-v2 ix-stats, R36).
-        let epoch_eligible = !defined.def.valid_time();
-        let visibility = meta.visibility(table).cloned();
-        let track_expiry = defined.def.expires && automatic_expiries.is_some();
-
-        let mut indexes: Vec<_> = index_targets(defined, generation, time).collect();
-        for router in routers.iter().filter(|router| router.key.generation == generation && router.key.table == *table) {
-            indexes.extend(router_target(defined, router, time)?);
-        }
-        let occupancy = occupancy::key(table.clone());
-        delta.entry(occupancy.clone()).or_default();
-        let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) else { continue };
-        let derives_images = !indexes.is_empty() || track_expiry;
-        for target in &indexes { delta.entry(target.key.clone()).or_default(); }
-        let mut rows: BTreeMap<Iid, Vec<Asserted<Image>>> = BTreeMap::new();
-        let mut stood: BTreeMap<Iid, RowEnds> = BTreeMap::new();
-        let mut labels = BTreeMap::new();
-        let mut occupied = Vec::new();
-        let view = batch.view();
-        for row in 0..batch.len() {
-            let event = view.borrow_event(row)?;
-            let header = event.header();
-            if header.op == EventOp::Put {
-                occupied.push(columnar_occupancy(defined, &event, Some(at))?);
-            }
-            if !derives_images { continue; }
-            let held = match rows.entry(header.iid) {
-                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::btree_map::Entry::Vacant(entry) => {
-                    let history = histories.believed(table, header.iid, Timestamp::MIN)?;
-                    if epoch_eligible {
-                        labels.extend(history.iter().filter_map(|event| statistics_label(event, visibility.as_ref(), snapshot)));
-                    }
-                    let held = asserted(defined, table, generation, history, erasures)?;
-                    if track_expiry {
-                        stood.insert(header.iid, RowEnds::of(&held));
-                    }
-                    entry.insert(held)
-                }
-            };
-            let put = if header.op == EventOp::Put {
-                let image = columnar_image(defined, &event)?;
-                if epoch_eligible {
-                    let label = visibility.as_ref().and_then(|visibility| cells::event_visibility_label(&event, &visibility.column))
-                        .map(|label| snapshot.lineage_keys().text_statistics_label(label));
-                    labels.insert(image.version, label);
-                }
-                Some(image)
-            } else {
-                None
-            };
-            let span = match header.op {
-                EventOp::Erase => (i64::MIN, i64::MAX),
-                _ => (header.valid_time.lower().0, header.valid_time.upper().0),
-            };
-            rtdb_index::derive::derive_event(held, span, put, Some((at, time)), &indexes, &mut delta);
-        }
-        delta.entry(occupancy).or_default().extend(occupied);
-        if track_expiry && let Some(changes) = &mut automatic_expiries {
-            for (iid, held) in &rows {
-                let before = stood.remove(iid).ok_or_else(crate::errors::invalid_record)?;
-                changes.move_row(table, *iid, &before, &RowEnds::of(held));
-            }
-        }
-        if epoch_eligible {
-            let visibility_column = visibility.as_ref().map(|held| held.column.as_str());
-            for target in indexes.iter().filter(|target| matches!(target.projection.kind, Kind::Text { .. })) {
-                // The numbers count for the name they were recorded under. A record of another build says nothing of this
-                // build's, whose next writer counts the rows.
-                if let Some(recorded) = replay {
-                    let only_seeds = recorded.get(&target.key)
-                        .is_none_or(|places| places.values().all(|edit| matches!(edit, TextWriteEdit::Seed { .. })));
-                    if author_forgot(&target.key, only_seeds, text_erase) {
-                        forget_name_left_behind(meta, &target.key, &target.projection);
-                    }
-                    let name = recorded_name(&target.key, &target.projection, recorded);
-                    if name.is_none() { unnamed.insert((target.key.table.clone(), target.key.generation)); }
-                    if let Some(name) = name && let Some(places) = recorded.get(&name) {
-                        keep_only_name(meta, &target.key, &target.projection, &name);
-                        for (place, edit) in places {
-                            if text_erase.is_some_and(|evidence| evidence.covers(&name, place)) {
-                                return Err(crate::errors::invalid_record());
-                            }
-                            // Another build counted this place at an erase, so its record moves numbers that no record tells.
-                            if name != target.key && matches!(edit, TextWriteEdit::Advance(_)) && meta.text_epochs(&name, place).is_none() {
-                                continue;
-                            }
-                            publish_text_edit(meta, &name, place, visibility_column, edit.clone())?;
-                        }
-                        consumed.insert(name);
-                    }
-                    continue;
-                }
-                if author_forgot(&target.key, true, text_erase) { forget_name_left_behind(meta, &target.key, &target.projection); }
-                let entries = delta.get(&target.key).ok_or_else(crate::errors::invalid_record)?;
-                for (place, changes) in text_source_deltas(at, time, entries, &labels, snapshot, &target.key)? {
-                    if text_erase.is_some_and(|evidence| evidence.covers(&target.key, &place)) { continue; }
-                    let held = typed_held(meta.current_text_checkpoint(&target.key, &place, visibility_column));
-                    let edit = match text_place_step::step(Written {
-                        held,
-                        shared: meta.holds_text_partials(&target.key, &place),
-                        joins: matches!(&text_publication, TextPublication::Author { erases, .. }
-                            if erases.contains_key(&(target.key.clone(), place.clone()))),
-                        retiring: retiring_places.contains(&(table.clone(), place.clone()))
-                            || text_erase.is_some_and(|evidence| evidence.has_sources() && evidence.covers_place(table, &place)),
-                    }) {
-                        PlaceStep::Leave => continue,
-                        // The same-cut changes of a place this decision erases at join its correction, at a shared place too.
-                        PlaceStep::Join => {
-                            crate::index_derive::join_erase(&mut text_publication, &target.key, &place, changes);
-                            continue;
-                        }
-                        PlaceStep::Partial => {
-                            meta.fold_text_partial(&target.key, &place, rtdb_value::coord::Version(at), &changes)?;
-                            continue;
-                        }
-                        PlaceStep::Advance | PlaceStep::Reconcile => TextWriteEdit::Advance(changes),
-                        PlaceStep::Count => {
-                            let previous = if snapshot.contains_table(table) {
-                                histories.place_rows(table, &place)?
-                            } else {
-                                Vec::new()
-                            };
-                            let baseline = base.cut();
-                            let sources = place_sources(defined, target, &place, baseline, previous, erasures, snapshot, visibility.as_ref())?;
-                            TextWriteEdit::Seed { baseline, sources, changes }
-                        }
-                    };
-                    if let TextPublication::Author { writes, .. } = &mut text_publication {
-                        writes.entry(target.key.clone()).or_default().insert(place.clone(), edit.clone());
-                    }
-                    publish_text_edit(meta, &target.key, &place, visibility_column, edit)?;
-                }
-                if let TextPublication::Author { writes, .. } = &text_publication && writes.contains_key(&target.key) {
-                    keep_only_name(meta, &target.key, &target.projection, &target.key);
-                }
-            }
-        }
+        derive_one_typed_table(
+            table, &definitions, write, at, time, histories, base, meta, routers, &retiring_places,
+            replay, text_erase, &mut text_publication, &mut automatic_expiries, &mut delta, &mut consumed, &mut unnamed,
+        )?;
     }
     if let Some(recorded) = replay && recorded.len() != consumed.len() {
         return Err(unread_statistics(recorded, &consumed, &unnamed));
@@ -825,53 +1066,68 @@ impl RowEnds {
 /// writes, all at `at`; and every table it defines or drops, changed as a whole. With the write's index delta, they are what a
 /// reservation's footprint is judged against ([`rtdb_typed::reservation::Check::defer_with_occupancy`]), as the embedded owner judges the
 /// effects of its own decision. A version an erase hid at the basis is no image, as every read takes it.
+fn record_wholesale_definition_changes(
+    write: &StagedWrite, at_version: rtdb_value::coord::Version, histories: &dyn RowHistories,
+    changes: &mut BTreeMap<TableName, rtdb_typed::submit::TableChanges>,
+) -> Result<()> {
+    let registry = cells::definitions();
+    let Some(batch) = write.tables().get(&registry).and_then(|written| written.batch()) else { return Ok(()); };
+    for row in 0..batch.len() {
+        let event = batch.view().borrow_event(row)?;
+        let header = event.header();
+        let definition = if header.op == EventOp::Put {
+            Some(cells::decode_definition_bytes(cells::event_binary(&event, cells::DEFINITION_CELL))?)
+        } else {
+            histories.believed(&registry, header.iid, header.valid_time.lower())?.iter().find_map(|prior| match &prior.operation {
+                StoredOperation::Put(stored) => Some(cells::decode_definition(stored)),
+                _ => None,
+            }).transpose()?
+        };
+        if let Some(defined) = definition {
+            changes.entry(defined.def.table.clone()).or_default().wholesale = Some(at_version);
+        }
+    }
+    Ok(())
+}
+
+fn collect_table_candidate_images(
+    defined: &Defined, table: &TableRef, generation: u64, batch: &rtdb_fold_persisted::live::IndexBatch,
+    at_version: rtdb_value::coord::Version, histories: &dyn RowHistories, erasures: &LineageErasures,
+    change: &mut rtdb_typed::submit::TableChanges,
+) -> Result<()> {
+    let mut seen = BTreeSet::new();
+    let view = batch.view();
+    for row in 0..batch.len() {
+        let event = view.borrow_event(row)?;
+        let header = event.header();
+        if seen.insert(header.iid) {
+            let history = histories.believed(table, header.iid, Timestamp::MIN)?;
+            for prior in asserted(defined, table, generation, history, erasures)? {
+                change.images.push((at_version, prior.image.row));
+            }
+        }
+        if header.op == EventOp::Put {
+            change.images.push((at_version, columnar_image(defined, &event)?.row));
+        }
+    }
+    Ok(())
+}
+
 pub fn candidate_changes(
     write: &StagedWrite, at: u64, histories: &dyn RowHistories, base: &HeadState,
 ) -> Result<BTreeMap<TableName, rtdb_typed::submit::TableChanges>> {
     let at_version = rtdb_value::coord::Version(at);
     let mut changes: BTreeMap<TableName, rtdb_typed::submit::TableChanges> = BTreeMap::new();
-    let registry = cells::definitions();
-    if let Some(batch) = write.tables().get(&registry).and_then(|written| written.batch()) {
-        for row in 0..batch.len() {
-            let event = batch.view().borrow_event(row)?;
-            let header = event.header();
-            let definition = if header.op == EventOp::Put {
-                Some(cells::decode_definition_bytes(cells::event_binary(&event, cells::DEFINITION_CELL))?)
-            } else {
-                histories.believed(&registry, header.iid, header.valid_time.lower())?.iter().find_map(|prior| match &prior.operation {
-                    StoredOperation::Put(stored) => Some(cells::decode_definition(stored)),
-                    _ => None,
-                }).transpose()?
-            };
-            if let Some(defined) = definition {
-                changes.entry(defined.def.table.clone()).or_default().wholesale = Some(at_version);
-            }
-        }
-    }
+    record_wholesale_definition_changes(write, at_version, histories, &mut changes)?;
     let definitions = definitions(write, histories)?;
-    let snapshot = base.snapshot();
-    let erasures = snapshot.lineage_erasures();
+    let erasures = base.snapshot().lineage_erasures();
     for (table, written) in write.tables() {
         let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
         let Some(defined) = definitions.get(&name) else { continue };
         let Some(batch) = written.batch() else { continue };
         let generation = base.meta.table(table).map_or(0, |definition| definition.generation);
         let change = changes.entry(name).or_default();
-        let mut seen = BTreeSet::new();
-        let view = batch.view();
-        for row in 0..batch.len() {
-            let event = view.borrow_event(row)?;
-            let header = event.header();
-            if seen.insert(header.iid) {
-                let history = histories.believed(table, header.iid, Timestamp::MIN)?;
-                for prior in asserted(defined, table, generation, history, erasures)? {
-                    change.images.push((at_version, prior.image.row));
-                }
-            }
-            if header.op == EventOp::Put {
-                change.images.push((at_version, columnar_image(defined, &event)?.row));
-            }
-        }
+        collect_table_candidate_images(defined, table, generation, batch, at_version, histories, erasures, change)?;
     }
     Ok(changes)
 }
@@ -915,30 +1171,37 @@ pub(crate) fn republish_erased_corpora(
     base: &HeadState, meta: &mut rtdb_fold_persisted::history::DbHead,
     corrected: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
 ) -> Result<()> {
-    use crate::record_effect::Effect;
-    use rtdb_fold_core::erasure::EraseMark;
-    use std::collections::BTreeSet;
+    let (places, held) = collect_erased_places(effects, meta, corrected);
+    if places.is_empty() { return Ok(()); }
+    let snapshot = base.snapshot();
+    let cut = meta.head();
+    let erasures = erased_lineage_overlay(write, effects, snapshot, cut)?;
+    let definitions = definitions(write, histories)?;
+    republish_erased_places(&places, &held, &definitions, write, snapshot, histories, &erasures, cut, meta)
+}
 
+fn collect_erased_places<'e>(
+    effects: &'e [crate::record_effect::Effect], meta: &mut rtdb_fold_persisted::history::DbHead,
+    corrected: Option<&rtdb_fold_persisted::sections::TextEraseCorrections>,
+) -> (BTreeSet<(&'e TableRef, Vec<u8>)>, BTreeSet<(&'e TableRef, Vec<u8>)>) {
     let mut places = BTreeSet::new();
     let mut held = BTreeSet::new();
     for effect in effects.iter().filter(|effect| effect.is_erase()) {
         if let Some((table, place)) = crate::text_erase::erased_epoch_place(effect) {
             if corrected.is_some_and(|evidence| evidence.covers_place(table, &place)) { continue; }
-            // A shared place's partials and published history are never cleared, and its statistics never recounted from
-            // this owner's rows: the erased rows' contributions leave the partial of the owner of their cells (SHARD-v2 R57
-            // §3.1, R51).
             if meta.holds_text_place_partials(table, &place) { continue; }
-            if meta.text_checkpoints_at(table, &place).next().is_some() {
-                held.insert((table, place.clone()));
-            }
+            if meta.text_checkpoints_at(table, &place).next().is_some() { held.insert((table, place.clone())); }
             meta.clear_text_place_epochs(table, &place);
             places.insert((table, place));
         }
     }
-    if places.is_empty() { return Ok(()); }
+    (places, held)
+}
 
-    let snapshot = base.snapshot();
-    let cut = meta.head();
+fn erased_lineage_overlay(
+    write: &StagedWrite, effects: &[crate::record_effect::Effect], snapshot: &Snapshot, cut: TimedCut,
+) -> Result<LineageErasures> {
+    use crate::record_effect::Effect;
     let mut erasures = snapshot.lineage_erasures().as_ref().clone();
     for (table, iid, ordinal) in write.erases()? {
         erasures.erase_through(&table, iid, EraseMark { time: cut.system_time, version: cut.basis.position(), ordinal });
@@ -950,20 +1213,32 @@ pub(crate) fn republish_erased_corpora(
             }
         }
     }
+    Ok(erasures)
+}
 
-    let definitions = definitions(write, histories)?;
+fn republish_place_targets<'d>(
+    table: &TableRef, definitions: &'d BTreeMap<TableName, Defined>, meta: &rtdb_fold_persisted::history::DbHead, cut: TimedCut,
+) -> Option<(&'d Defined, Vec<IndexTarget<'d, ColumnDef>>)> {
+    let name = TableName::new(&table.schema, &table.table)?;
+    let defined = definitions.get(&name)?;
+    if defined.def.valid_time() { return None; }
+    let generation = meta.table(table).map_or(0, |definition| definition.generation);
+    let targets: Vec<_> = index_targets(defined, generation, cut.system_time.0)
+        .filter(|target| matches!(target.projection.kind, Kind::Text { .. })).collect();
+    (!targets.is_empty()).then_some((defined, targets))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn republish_erased_places(
+    places: &BTreeSet<(&TableRef, Vec<u8>)>, held: &BTreeSet<(&TableRef, Vec<u8>)>,
+    definitions: &BTreeMap<TableName, Defined>, write: &StagedWrite, snapshot: &Snapshot,
+    histories: &dyn RowHistories, erasures: &LineageErasures, cut: TimedCut,
+    meta: &mut rtdb_fold_persisted::history::DbHead,
+) -> Result<()> {
     for (table, place) in places {
-        let Some(name) = TableName::new(&table.schema, &table.table) else { continue };
-        let Some(defined) = definitions.get(&name) else { continue };
-        if defined.def.valid_time() { continue; }
-        let visibility = meta.visibility(&table).cloned();
-        let generation = meta.table(table).map_or(0, |definition| definition.generation);
-        let mut targets = index_targets(defined, generation, cut.system_time.0)
-            .filter(|target| matches!(target.projection.kind, Kind::Text { .. })).peekable();
-        if targets.peek().is_none() { continue; }
+        let Some((defined, targets)) = republish_place_targets(table, definitions, meta, cut) else { continue };
+        let visibility = meta.visibility(table).cloned();
         let rows = place_after_erase(table, &place, write, snapshot, histories)?;
-        // A placed owner republishes only a place it holds: one it had epochs for or still has rows at. An erase decided
-        // over a place another owner holds publishes nothing here (SHARD-v2 ix-stats, R36).
         if meta.placed() && rows.is_empty() && !held.contains(&(table, place.clone())) { continue; }
         for target in targets {
             let epoch = place_corpus(defined, &target, &place, cut, rows.values().cloned(), &erasures, snapshot, visibility.as_ref())?;
@@ -973,11 +1248,9 @@ pub(crate) fn republish_erased_corpora(
     Ok(())
 }
 
-fn place_after_erase<'a>(
-    table: &TableRef, place: &[u8], write: &StagedWrite, snapshot: &Snapshot, histories: &'a dyn RowHistories,
+fn load_base_place_rows<'a>(
+    table: &TableRef, place: &[u8], snapshot: &Snapshot, histories: &'a dyn RowHistories,
 ) -> Result<BTreeMap<Iid, std::borrow::Cow<'a, [StoredEvent]>>> {
-    use rtdb_value::place::split_key;
-
     let mut rows = BTreeMap::new();
     if snapshot.contains_table(table) {
         for history in histories.place_rows(table, place)? {
@@ -986,13 +1259,23 @@ fn place_after_erase<'a>(
             }
         }
     }
+    Ok(rows)
+}
+
+fn is_put_at_place(event: &StoredEvent, place: &[u8]) -> bool {
+    matches!(&event.operation, StoredOperation::Put(cells)
+        if matches!(cells.get(ID), Some(Stored::Binary(key))
+            if rtdb_value::place::split_key(key).is_some_and(|(here, _)| here == place)))
+}
+
+fn place_after_erase<'a>(
+    table: &TableRef, place: &[u8], write: &StagedWrite, snapshot: &Snapshot, histories: &'a dyn RowHistories,
+) -> Result<BTreeMap<Iid, std::borrow::Cow<'a, [StoredEvent]>>> {
+    let mut rows = load_base_place_rows(table, place, snapshot, histories)?;
     if let Some(batch) = write.tables().get(table).and_then(|written| written.batch()) {
         for ordinal in 0..batch.len() {
             let event = batch.view().read_event(ordinal)?;
-            let inserted_here = matches!(&event.operation, StoredOperation::Put(cells)
-                if matches!(cells.get(ID), Some(Stored::Binary(key))
-                    if split_key(key).is_some_and(|(here, _)| here == place)));
-            if inserted_here || rows.contains_key(&event.iid) {
+            if derive_step::place_after_erase_takes_event(is_put_at_place(&event, place), rows.contains_key(&event.iid)) {
                 rows.entry(event.iid).or_default().to_mut().push(event);
             }
         }
@@ -1036,7 +1319,8 @@ fn registry_from_events<E>(
     for event in events {
         let event = event?;
         let candidate = header(&event);
-        if newest.get(&candidate.iid).is_none_or(|held| header(held).precedence() < candidate.precedence()) {
+        let existing = newest.get(&candidate.iid);
+        if derive_step::event_replaces_newest(existing.is_some(), existing.is_some_and(|held| header(held).precedence() < candidate.precedence())) {
             newest.insert(candidate.iid, event);
         }
     }
@@ -1123,6 +1407,75 @@ fn occupancy_section(events: &[StoredEvent]) -> Result<Section> {
 /// source version even when an invisible replacement caused its retraction.
 /// A bounded aggregate observes every signed prefix in its range, including
 /// prefixes outside the answer's validity and expiry clocks, and passes no window.
+fn witness_event_position_valid(event: &StoredEvent, after_pos: u64) -> bool {
+    let (has_pos, nonneg, at) = match event.position {
+        Some(pos) => match u64::try_from(pos.transaction.0) {
+            Ok(at) => (true, true, at),
+            Err(_) => (true, false, 0),
+        },
+        None => (false, false, 0),
+    };
+    derive_step::witness_event_after_valid(has_pos, nonneg, at, after_pos)
+}
+
+fn collect_witness_target_commits(
+    defined: &Defined, target: &IndexTarget<'_, ColumnDef>, delta: &IndexDelta,
+    admitted: &BTreeSet<VersionId>, window: Option<ValidSlice>, live_at: Timestamp,
+    commits: &mut BTreeMap<u64, IndexDelta>,
+) {
+    let sliced = carries_valid_slices(&target.projection);
+    let current_text = matches!(target.projection.kind, Kind::Text { .. }) && !defined.def.valid_time();
+    for entry in delta.get(&target.key).into_iter().flatten().filter(|entry| admitted.contains(&entry.version)) {
+        if sliced && let Some(window) = window && witness_entry_slice_excluded(entry, current_text, window, live_at) {
+            continue;
+        }
+        commits.entry(entry.at).or_default().entry(target.key.clone()).or_default().push(entry.clone());
+    }
+}
+
+fn witness_entry_slice_excluded(entry: &SignedEntry, current_text: bool, window: ValidSlice, live_at: Timestamp) -> bool {
+    let valid_at_commit = |slice: ValidSlice| {
+        if current_text { slice.from <= entry.time && entry.time < slice.to }
+        else { slice.from < window.to && window.from < slice.to }
+    };
+    let (has_expiry, expiry) = match entry.payload.last_chunk::<8>() {
+        Some(bytes) => (true, i64::from_be_bytes(*bytes)),
+        None => (false, 0),
+    };
+    !ValidSlice::split(&entry.key).is_some_and(|(_, slice)| valid_at_commit(slice))
+        || derive_step::witness_entry_expired(has_expiry, expiry, live_at.0)
+}
+
+fn witness_section_window(
+    valid: Option<rtdb_typed::filter::ValidSelect>, moving_valid_time: bool,
+) -> Option<ValidSlice> {
+    valid.map(|valid| if moving_valid_time { rtdb_typed::filter::ValidSelect::All } else { valid }.section_window())
+}
+
+fn witness_index_targets<'d>(
+    defined: &'d Defined, generation: u64, after: TimedCut,
+    footprint: &rtdb_index_witness::witness::DerivedFootprint<SummaryWitness>,
+) -> Vec<IndexTarget<'d, ColumnDef>> {
+    let sections: BTreeSet<_> = footprint.sections().collect();
+    index_targets(defined, generation, after.system_time.0).filter(|target| sections.contains(&target.key)).collect()
+}
+
+fn check_witness_committed_positions(events: &[&StoredEvent], after: TimedCut) -> Result<()> {
+    if events.iter().filter(|event| crate::record_effect::event_after(event, after))
+        .any(|event| !witness_event_position_valid(event, after.basis.position()))
+    {
+        return Err(rtdb_index::read_token::DerivedReadToken::invalid());
+    }
+    Ok(())
+}
+
+fn witness_admitted_versions(events: &[&StoredEvent], access: RowAccess<'_>, label_column: Option<&str>) -> BTreeSet<VersionId> {
+    events.iter().filter_map(|event| {
+        let StoredOperation::Put(stored) = &event.operation else { return None };
+        access.admits_cell(label_column.and_then(|column| stored.get(column))).then(|| version_of(event))
+    }).collect()
+}
+
 pub fn witness_commits(
     defined: &Defined, generation: u64, events: Vec<impl std::borrow::Borrow<StoredEvent>>, after: TimedCut,
     valid: Option<rtdb_typed::filter::ValidSelect>, access: RowAccess<'_>, label_column: Option<&str>, footprint: &rtdb_index_witness::witness::DerivedFootprint<SummaryWitness>,
@@ -1130,43 +1483,16 @@ pub fn witness_commits(
     let events = events.iter().map(std::borrow::Borrow::borrow).collect::<Vec<_>>();
     let time = footprint.total_time();
     let live_at = time.map_or(after.system_time, |time| time.frame.live_at);
-    let window = valid.map(|valid| {
-        let valid = if time.is_some_and(|time| time.frame.moving_valid_time) { rtdb_typed::filter::ValidSelect::All } else { valid };
-        valid.section_window()
-    });
+    let window = witness_section_window(valid, time.is_some_and(|time| time.frame.moving_valid_time));
     let committed = |event: &StoredEvent| crate::record_effect::event_after(event, after);
-    if events.iter().filter(|event| committed(event)).any(|event| {
-        event.position.is_none_or(|position| u64::try_from(position.transaction.0)
-            .map_or(true, |at| at <= after.basis.position()))
-    }) {
-        return Err(rtdb_index::read_token::DerivedReadToken::invalid());
-    }
-    let sections: std::collections::BTreeSet<_> = footprint.sections().collect();
-    let indexes: Vec<_> = index_targets(defined, generation, after.system_time.0).filter(|target| sections.contains(&target.key)).collect();
-    let admitted: std::collections::BTreeSet<_> = events.iter().filter_map(|event| {
-        let StoredOperation::Put(stored) = &event.operation else { return None };
-        access.admits_cell(label_column.and_then(|column| stored.get(column))).then(|| version_of(event))
-    }).collect();
+    check_witness_committed_positions(&events, after)?;
+    let indexes = witness_index_targets(defined, generation, after, footprint);
+    let admitted = witness_admitted_versions(&events, access, label_column);
     let delta = derive_events(&indexes, events.iter().copied(), |event| Ok(committed(event)), |event| retained_image(defined, generation, event))?;
     let mut commits = BTreeMap::<u64, IndexDelta>::new();
     for target in indexes {
-        let sliced = carries_valid_slices(&target.projection);
-        let current_text = matches!(target.projection.kind, Kind::Text { .. }) && !defined.def.valid_time();
-        let live_at = footprint.live_at(&target.key).unwrap_or(live_at);
-        for entry in delta.get(&target.key).into_iter().flatten().filter(|entry| admitted.contains(&entry.version)) {
-            if sliced && window.is_some_and(|window| {
-                let valid_at_commit = |slice: ValidSlice| {
-                    if current_text { slice.from <= entry.time && entry.time < slice.to }
-                    else { slice.from < window.to && window.from < slice.to }
-                };
-                !ValidSlice::split(&entry.key).is_some_and(|(_, slice)| valid_at_commit(slice))
-                    || entry.payload.last_chunk::<8>().is_some_and(|expiry| i64::from_be_bytes(*expiry) <= live_at.0)
-            })
-            {
-                continue;
-            }
-            commits.entry(entry.at).or_default().entry(target.key.clone()).or_default().push(entry.clone());
-        }
+        let target_live_at = footprint.live_at(&target.key).map_or(live_at, |t| t);
+        collect_witness_target_commits(defined, &target, &delta, &admitted, window, target_live_at, &mut commits);
     }
     Ok(commits)
 }
@@ -1174,7 +1500,9 @@ pub fn witness_commits(
 /// The retained put as the typed projection reads it, excluding rows from an earlier table generation.
 fn retained_image(defined: &Defined, generation: u64, event: &StoredEvent) -> Result<Option<Image>> {
     match &event.operation {
-        StoredOperation::Put(stored) if !rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored)) => {
+        StoredOperation::Put(stored)
+            if derive_step::retained_put_in_generation(true, rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored))) =>
+        {
             image(defined, event, stored).map(Some)
         }
         _ => Ok(None),
@@ -1310,52 +1638,61 @@ fn detached_stage_identities(
 }
 
 impl TypedProjections {
+    async fn check_backfill_maintained(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, table: &TableRef, identity: [u8; 32], generation: u64,
+    ) -> Result<()> {
+        let cut = head.cut();
+        let maintained = self.maintained_for(head, storage, cut, cut.system_time, Some(table)).await?;
+        if !maintained.keys.iter().any(|key| key.identity == identity && key.generation == generation) {
+            return Err(section_publication_moved());
+        }
+        Ok(())
+    }
+
+    async fn retiring_identities(
+        head: &HeadState, table: &TableRef, retired: &BTreeSet<rtdb_value::object::PhysicalObjectName>,
+    ) -> Result<BTreeSet<[u8; 32]>> {
+        if retired.is_empty() { return Ok(BTreeSet::new()); }
+        let tries = head.catalog().tries(table).await?;
+        Ok(tries.files().iter().flat_map(|file| file.descriptor.index_objects())
+            .filter_map(|(identity, name)| retired.contains(&name).then_some(identity)).collect())
+    }
+
+    fn retired_publication_files(record: &rtdb_catalog::PublishRecord) -> BTreeSet<rtdb_value::object::PhysicalObjectName> {
+        use rtdb_catalog::Retirement;
+        record.retirements().iter().filter_map(|retirement| match retirement {
+            Retirement::File(name) => Some(*name),
+            Retirement::Version { .. } => None,
+        }).collect()
+    }
+
     /// A retirement planned at a catalog root must still be safe at the writer's ordering point.
     pub async fn check_section_publication(
         &self, head: &HeadState, storage: &Arc<BufferPool>, record: &rtdb_catalog::PublishRecord,
     ) -> Result<()> {
-        use rtdb_catalog::Retirement;
-        use rtdb_value::error::PublicationMoveCause;
-
-        let retired: BTreeSet<_> = record.retirements().iter().filter_map(|retirement| match retirement {
-            Retirement::File(name) => Some(*name),
-            Retirement::Version { .. } => None,
-        }).collect();
+        let retired = Self::retired_publication_files(record);
         let backfill = record.index_backfill();
         let added: BTreeSet<_> = record.wire().outputs.iter().flat_map(|file| file.index_objects())
             .map(|(identity, _)| identity).collect();
-        if retired.is_empty() && added.is_empty() && backfill.is_none() { return Ok(()); }
+        if !derive_step::section_publication_needs_check(retired.is_empty(), added.is_empty(), backfill.is_some()) { return Ok(()); }
         let Ok(table) = head.catalog().published_table(record) else { return Ok(()) };
-        let moved = || Anomaly::publication_moved(PublicationMoveCause::Root,
-            "Index section publication no longer matches the ordered table definition");
         if let Some((identity, generation)) = backfill {
-            let cut = head.cut();
-            let maintained = self.maintained_for(head, storage, cut, cut.system_time, Some(table)).await?;
-            if !maintained.keys.iter().any(|key| key.identity == identity && key.generation == generation) {
-                return Err(moved());
-            }
+            self.check_backfill_maintained(head, storage, table, identity, generation).await?;
         }
-        let retiring: BTreeSet<_> = if retired.is_empty() {
-            BTreeSet::new()
-        } else {
-            let tries = head.catalog().tries(table).await?;
-            tries.files().iter().flat_map(|file| file.descriptor.index_objects())
-                .filter_map(|(identity, name)| retired.contains(&name).then_some(identity)).collect()
-        };
-        if !retiring.is_empty() || !added.is_empty() {
+        let retiring = Self::retiring_identities(head, table, &retired).await?;
+        if derive_step::section_publication_needs_detached_check(retiring.is_empty(), added.is_empty()) {
             let mut detached = self.detached_stages(head, storage, table).await?;
             detached.extend(rtdb_fold_persisted::index::sql::detached_ordered(&head.meta, table, head.cut())?);
-            if !retiring.is_subset(&detached) || !added.is_disjoint(&detached) {
-                return Err(moved());
+            if !derive_step::section_publication_detached_valid(retiring.is_subset(&detached), added.is_disjoint(&detached)) {
+                return Err(section_publication_moved());
             }
         }
         Ok(())
     }
 
-    async fn maintained_for(
-        &self, head: &HeadState, storage: &Arc<BufferPool>, cut: rtdb_value::coord::TimedCut,
-        lease_time: Timestamp, table: Option<&TableRef>,
-    ) -> Result<Maintained> {
+    async fn read_maintained_registry_and_routers(
+        head: &HeadState, storage: &Arc<BufferPool>, cut: rtdb_value::coord::TimedCut, table: Option<&TableRef>,
+    ) -> Result<(BTreeMap<TableName, Defined>, Vec<CommittedRouter>)> {
         use crate::record_effect::whole_table;
         use rtdb_fold_persisted::persisted::ReadKey;
         let registry = cells::definitions();
@@ -1364,53 +1701,79 @@ impl TypedProjections {
             let id = cells::definition_id(&table);
             rtdb_columnar::EntityIdRef::Binary(&id).iid_in(&head.snapshot().lineage_keys().table(&registry))
         });
+        let plan = derive_step::registry_read_plan(table.is_some(), point.is_some());
         let mut keys = BTreeSet::new();
-        match (table, point) {
-            (None, _) => { keys.insert(whole_table(&registry)); }
-            (Some(_), Some(iid)) => { keys.insert(ReadKey::Point { table: registry.clone(), iid }); }
-            (Some(_), None) => {}
+        match (plan, point) {
+            (RegistryReadPlan::WholeTable, _) => { keys.insert(whole_table(&registry)); }
+            (RegistryReadPlan::Point, Some(iid)) => { keys.insert(ReadKey::Point { table: registry.clone(), iid }); }
+            _ => {}
         }
         let routed = head.snapshot().contains_table(&router_tables[0]);
         if routed { keys.extend(router_tables.iter().map(whole_table)); }
         let reads = rtdb_fold_persisted::persisted::read_with_limit(head, storage, &keys, cut, REGISTRY_READ_BYTES).await?;
-        let definitions = match (table, point) {
-            (_, Some(iid)) => registry_definitions(reads.point(&registry, iid)?)?,
-            (None, None) => registry_definitions(reads.range(&registry, &[], &[])?.iter().flat_map(|(_, events)| events))?,
-            (Some(_), None) => BTreeMap::new(),
+        let definitions = match (plan, point) {
+            (RegistryReadPlan::Point, Some(iid)) => registry_definitions(reads.point(&registry, iid)?)?,
+            (RegistryReadPlan::WholeTable, _) => registry_definitions(reads.range(&registry, &[], &[])?.iter().flat_map(|(_, events)| events))?,
+            _ => BTreeMap::new(),
         };
         let routers = if routed {
             committed_routers(&reads.catalog_rows(&router_tables[0])?, &reads.catalog_rows(&router_tables[1])?, head.snapshot())?
         } else { Vec::new() };
-        let time = cut.system_time;
+        Ok((definitions, routers))
+    }
+
+    fn router_section_key(
+        head: &HeadState, cut: rtdb_value::coord::TimedCut, lease_time: Timestamp,
+        definitions: &BTreeMap<TableName, Defined>, router: &CommittedRouter,
+    ) -> Result<Option<SectionKey>> {
+        let scope = &router.generation.id().scope;
+        let Some(name) = TableName::new(&scope.table.schema, &scope.table.table) else { return Ok(None); };
+        let Some(defined) = definitions.get(&name) else { return Ok(None); };
+        let gen_matches = head.meta.definition_at_version(&scope.table, cut.basis.version())
+            .is_some_and(|def| def.generation == scope.table_generation);
+        Ok((gen_matches && router_target(defined, router, lease_time.0)?.is_some()).then(|| router.key.clone()))
+    }
+
+    fn collect_maintained_section_keys(
+        head: &HeadState, cut: rtdb_value::coord::TimedCut, lease_time: Timestamp,
+        definitions: &BTreeMap<TableName, Defined>, routers: &[CommittedRouter], sql: &SqlDerivation,
+        table: Option<&TableRef>,
+    ) -> Result<Vec<SectionKey>> {
         let mut keys: Vec<_> = definitions.values().flat_map(|defined| {
             let table = defined.def.table.table_ref();
             let generation = head.meta.definition_at_version(&table, cut.basis.version()).map_or(0, |definition| definition.generation);
             std::iter::once(occupancy::key(table))
                 .chain(maintained_keys(defined, generation, lease_time.0).map(|(.., key)| key)).collect::<Vec<_>>()
         }).collect();
-        for router in &routers {
-            let scope = &router.generation.id().scope;
-            let Some(name) = TableName::new(&scope.table.schema, &scope.table.table) else { continue };
-            let Some(defined) = definitions.get(&name) else { continue };
-            if head.meta.definition_at_version(&scope.table, cut.basis.version()).is_some_and(|definition| definition.generation == scope.table_generation)
-                && router_target(defined, router, lease_time.0)?.is_some()
-            {
-                keys.push(router.key.clone());
-            }
+        for router in routers {
+            if let Some(key) = Self::router_section_key(head, cut, lease_time, definitions, router)? { keys.push(key); }
+            if sql.router_target(router)?.is_some() { keys.push(router.key.clone()); }
         }
+        keys.extend(sql.keys().cloned());
+        keys.retain(|key| table.is_none_or(|table| &key.table == table));
+        Ok(keys)
+    }
+
+    async fn maintained_for(
+        &self, head: &HeadState, storage: &Arc<BufferPool>, cut: rtdb_value::coord::TimedCut,
+        lease_time: Timestamp, table: Option<&TableRef>,
+    ) -> Result<Maintained> {
+        let (definitions, routers) = Self::read_maintained_registry_and_routers(head, storage, cut, table).await?;
+        let time = cut.system_time;
         // The SQL declarations resolve here beside the typed definitions, at the same cut: one resolution path.
         let declarations = rtdb_fold_persisted::index::declarations_at(&head.meta, cut.basis.version());
         let sql = SqlDerivation::at(&head.meta, head.snapshot(), cut.basis.version(), lease_time, table)?;
-        keys.extend(sql.keys().cloned());
-        for router in &routers {
-            if sql.router_target(router)?.is_some() {
-                keys.push(router.key.clone());
-            }
-        }
-        keys.retain(|key| table.is_none_or(|table| &key.table == table));
+        let keys = Self::collect_maintained_section_keys(head, cut, lease_time, &definitions, &routers, &sql, table)?;
         let typed = RoutedDerivation { base: TypedDerivation { cut_time: time, definitions }, routers };
         Ok(Maintained { keys, derivation: Box::new(DatabaseDerivation { typed, sql }), declarations })
     }
+}
+
+fn section_publication_moved() -> Anomaly {
+    Anomaly::publication_moved(
+        rtdb_value::error::PublicationMoveCause::Root,
+        "Index section publication no longer matches the ordered table definition",
+    )
 }
 
 #[cfg(test)]

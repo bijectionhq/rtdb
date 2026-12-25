@@ -8,6 +8,7 @@
 use acknowledge_step::{Event, Reach, may_acknowledge};
 use answer_step::{Met, Next, Progress, handoff_fits, pin_fits, proceed, progress, restore_meets, rose};
 use submitted::{Ordered, submit_reply};
+use verbs_step::PinFeedDispatch;
 use watch_step::{WatchAsk, WatchBounds, WatchVerdict, watch_command};
 use rtdb_typed::interest::PlaceFamilyRows;
 use rtdb_typed::read::ReadReport;
@@ -94,6 +95,19 @@ pub struct Submitted {
     pub next: Option<SubmitSession>,
 }
 
+fn build_submit_reply(
+    database: Bytes,
+    resolved: Result<SubmitResult, proto::Refusal>,
+) -> Result<proto::SubmitReply, Status> {
+    use proto::submit_reply::Outcome;
+    match resolved {
+        Ok(result) => submit_reply(Ordered::Submit, database, result).map_err(|error| status_after_handoff(Verb::Submit, error)),
+        Err(refusal) => Ok(proto::SubmitReply {
+            database_id: database, outcome: Some(Outcome::Refusal(refusal)), refusal_site: None, refusal_evidence: None,
+        }),
+    }
+}
+
 impl SubmitSession {
     /// The session bound to the writer captured at its admission.
     pub fn new(writer: WriterBinding) -> Self {
@@ -121,12 +135,7 @@ impl SubmitSession {
             }
             Err(reason) => (Err(proto::Refusal::for_verb(Verb::Submit, reason, false)), None),
         };
-        let mut reply = match resolved {
-            Ok(result) => submit_reply(Ordered::Submit, database, result).map_err(|error| status_after_handoff(Verb::Submit, error))?,
-            Err(refusal) => proto::SubmitReply {
-                database_id: database, outcome: Some(Outcome::Refusal(refusal)), refusal_site: None, refusal_evidence: None,
-            },
-        };
+        let mut reply = build_submit_reply(database, resolved)?;
         if let (Some(Outcome::Refusal(refusal)), Some(work)) = (&mut reply.outcome, work) {
             refusal.work.push(proto::QueryWork {
                 submit: Some(proto::SubmitWork {
@@ -147,6 +156,86 @@ impl SubmitSession {
     }
 }
 
+type ReadBasis = (
+    proto::Cut,
+    Option<proto::ReadEvidence>,
+    Option<u64>,
+    Bytes,
+    Option<typed_wire::SpeculativeReadHeader>,
+    Option<proto::EdepEvidence>,
+);
+
+fn check_read_page_seal(
+    cut: &proto::Cut,
+    evidence: Option<&proto::ReadEvidence>,
+    require_cut_evidence: bool,
+    strict_scan: bool,
+) -> Result<(), Status> {
+    fields::read_provenance(cut, evidence, require_cut_evidence)?;
+    let has_window = evidence
+        .and_then(|evidence| evidence.certificate.as_ref())
+        .is_some_and(|certificate| certificate.scan_window.is_some());
+    if !verbs_step::strict_scan_certificate_valid(strict_scan, has_window) {
+        return Err(internal_status("strict scan is missing its window certificate", RefusalEffect::NotApplied));
+    }
+    if require_cut_evidence && cut.position != Some(0) && !strict_scan {
+        fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), proto::SealKind::Exact)?;
+    }
+    Ok(())
+}
+
+fn check_read_page(
+    bound: DatabaseId,
+    asked: ReadCut,
+    query_count: usize,
+    report_work: bool,
+    require_cut_evidence: bool,
+    strict_scan: bool,
+    page: &proto::ReadPage,
+    basis: &mut Option<ReadBasis>,
+) -> Result<(), Status> {
+    data::read_page(page, query_count, report_work)?;
+    let cut = page.cut.as_ref()
+        .ok_or_else(|| internal_status("adapter read is missing its cut", RefusalEffect::NotApplied))?;
+    let evidence = page.evidence.as_ref();
+    let speculative = page.speculative.as_ref().map(typed_wire::SpeculativeReadHeader::try_from).transpose()
+        .map_err(|_| internal_status("invalid speculative read header", RefusalEffect::NotApplied))?;
+    if !may_leave(asked, data::page_cut(page)?) {
+        return Err(internal_status("adapter read answered at another cut than its request asks", RefusalEffect::NotApplied));
+    }
+    check_read_page_seal(cut, evidence, require_cut_evidence, strict_scan)?;
+    let admitted = basis.get_or_insert_with(|| {
+        (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone(), speculative, page.edep_evidence.clone())
+    });
+    if !verbs_step::read_page_basis_matches(
+        cut.database_id.as_ref() == bound.0,
+        admitted.4 == speculative,
+        &admitted.0 == cut,
+        admitted.1.as_ref() == evidence,
+        admitted.2 == page.register_version,
+        admitted.3 == page.register_digest,
+        admitted.5 == page.edep_evidence,
+    ) {
+        return Err(internal_status("adapter read changed its admitted cut or evidence", RefusalEffect::NotApplied));
+    }
+    Ok(())
+}
+
+async fn start_read_stream<F>(
+    bound: DatabaseId,
+    expected_database: Option<DatabaseId>,
+    reader: impl FnOnce(DecodedRead) -> F,
+    request: DecodedRead,
+) -> Outcome<ReadStream>
+where
+    F: Future<Output = Outcome<ReadStream>>,
+{
+    if let Some(database) = expected_database {
+        admit(bound, &database.0)?;
+    }
+    reader(request).await
+}
+
 /// The replies of one admitted read on the route bound to `bound`: its pages at one admitted cut, through the
 /// terminal page, or one refusal. A malformed request is refused before the route opens anything.
 pub(crate) fn read<'a, F>(
@@ -160,23 +249,12 @@ where
     use proto::read_reply::Outcome;
 
     Ok(async_stream::try_stream! {
-        let query_count = request.query_count;
-        let expected_database = request.database;
-        let strict_scan = request.strict_scan();
-        let asked = ReadCut::from(request.at);
-        let require_cut_evidence = request.cut_evidence;
-        let work = request.work.clone();
+        let (query_count, expected_database, strict_scan) = (request.query_count, request.database, request.strict_scan());
+        let (asked, require_cut_evidence, work) = (ReadCut::from(request.at), request.cut_evidence, request.work.clone());
         let report_work = work.enabled();
-        let database_id = to_wire(expected_database.unwrap_or(bound));
+        let database_id = to_wire(match expected_database { Some(db) => db, None => bound });
         let reply = |outcome| proto::ReadReply { database_id: database_id.clone(), outcome: Some(outcome) };
-        let admitted = match expected_database {
-            Some(database) => admit(bound, &database.0),
-            None => Ok(()),
-        };
-        let started = match admitted {
-            Ok(()) => reader(request).await,
-            Err(rebound) => Err(rebound),
-        };
+        let started = start_read_stream(bound, expected_database, reader, request).await;
         let mut responses = match started {
             Ok(responses) => responses,
             Err(reason) => {
@@ -197,41 +275,11 @@ where
                     break;
                 }
             };
-            data::read_page(&page, query_count, report_work)?;
-            let cut = page.cut.as_ref()
-                .ok_or_else(|| internal_status("adapter read is missing its cut", RefusalEffect::NotApplied))?;
-            let evidence = page.evidence.as_ref();
-            let speculative = page.speculative.as_ref().map(typed_wire::SpeculativeReadHeader::try_from).transpose()
-                .map_err(|_| internal_status("invalid speculative read header", RefusalEffect::NotApplied))?;
-            if !may_leave(asked, data::page_cut(&page)?) {
-                Err(internal_status("adapter read answered at another cut than its request asks", RefusalEffect::NotApplied))?;
-            }
-            fields::read_provenance(cut, evidence, require_cut_evidence)?;
-            if strict_scan && evidence.and_then(|evidence| evidence.certificate.as_ref())
-                .is_none_or(|certificate| certificate.scan_window.is_none())
-            {
-                Err(internal_status("strict scan is missing its window certificate", RefusalEffect::NotApplied))?;
-            }
-            if require_cut_evidence && cut.position != Some(0) && !strict_scan {
-                fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), proto::SealKind::Exact)?;
-            }
-            let admitted = basis.get_or_insert_with(|| {
-                (cut.clone(), evidence.cloned(), page.register_version, page.register_digest.clone(), speculative, page.edep_evidence.clone())
-            });
-            if cut.database_id.as_ref() != bound.0
-                || admitted.4 != speculative
-                || &admitted.0 != cut
-                || admitted.1.as_ref() != evidence
-                || admitted.2 != page.register_version
-                || admitted.3 != page.register_digest
-                || admitted.5 != page.edep_evidence
-            {
-                Err(internal_status("adapter read changed its admitted cut or evidence", RefusalEffect::NotApplied))?;
-            }
+            check_read_page(bound, asked, query_count, report_work, require_cut_evidence, strict_scan, &page, &mut basis)?;
             let complete = page.complete;
             crate::protocol::status::observe_read_edep(&work, &page)?;
             yield reply(Outcome::Page(page));
-            if complete || strict_scan {
+            if verbs_step::read_stream_should_stop(complete, strict_scan) {
                 break;
             }
         }
@@ -263,7 +311,7 @@ fn reach(through: &FeedCursor, after: &FeedCursor) -> Reach {
 /// Whether a reader that acknowledged `last` may acknowledge `cursor` once the feed has delivered through `delivered`.
 fn acknowledges(cursor: &FeedCursor, last: &FeedCursor, delivered: &FeedCursor, splits: bool) -> bool {
     let event = cursor.event.as_ref()
-        .map_or(Event::None, |event| Event::Named { key_is_digest: event.event_key.len() == 32 });
+        .map_or(Event::None, |event| Event::Named { key_is_digest: verbs_step::event_key_is_digest(event.event_key.len()) });
     may_acknowledge(
         cursor.position, event, splits, last.position, reach(cursor, last), delivered.position, reach(delivered, cursor),
     )
@@ -743,6 +791,28 @@ pub fn change_feed<P: ChangeFeedPort>(
 /// What one interest costs its feed beyond its encoded selection, held four times over.
 const INTEREST_OVERHEAD: usize = 512;
 
+fn lane_cursor_for_target(target: &Target, id: InterestId) -> Option<proto::ReactionLaneCursor> {
+    match target {
+        Target::Keyed(keyed) if keyed.rows.binding.is_some() => Some(typed_wire::changes::keyed::lane_cursor_to_wire(&keyed.lane, id)),
+        _ => None,
+    }
+}
+
+fn admit_interest_form<A>(
+    open: &DecodedChangesOpen,
+    positioned: bool,
+    interest: &proto::Interest,
+    interests: &InterestIndex<A>,
+    id: InterestId,
+) -> Outcome<()> {
+    // A lane or a witnessed answer is something that its opener holds.
+    let form = FeedForm { of_owner: open.owner_scope.is_some(), holds_nothing: open.holds_nothing, positioned };
+    if !registers(form, interest_kind(interest.target.as_ref()), interests.target(id).is_some()) {
+        return Err(proto::refusal::Reason::InvalidRequest(Default::default()));
+    }
+    Ok(())
+}
+
 /// Registers `interest` in `interests` under the authority `registration` names, admitted by `port`, charged to
 /// `memory`; when that authority lapses. A malformed selection is refused `InvalidRequest`, a live id `InvalidRequest`,
 /// a registration past the feed's memory `Overloaded{CHANGE_FEED_BYTES}`, and one the port does not admit with its
@@ -761,11 +831,7 @@ async fn register<P: ChangeFeedPort>(
     let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
     let id = interest.id.ok_or_else(invalid)?;
     let positioned = open.event_limits.is_some();
-    // A lane or a witnessed answer is something that its opener holds.
-    let form = FeedForm { of_owner: open.owner_scope.is_some(), holds_nothing: open.holds_nothing, positioned };
-    if !registers(form, interest_kind(interest.target.as_ref()), interests.target(id).is_some()) {
-        return Err(invalid());
-    }
+    admit_interest_form(open, positioned, interest, interests, id)?;
     let bytes = registration.encoded_len();
     if matches!(&interest.target, Some(proto::interest::Target::Selection(_)))
         && bytes > rtdb_index::read_token::READ_ENVELOPE_BYTES
@@ -781,22 +847,67 @@ async fn register<P: ChangeFeedPort>(
     let mut charge = memory.try_reserve(4 * (INTEREST_OVERHEAD + bytes)).ok_or_else(change_feed_bytes_refusal)?;
     let reservation = Arc::get_mut(&mut charge).ok_or(proto::refusal::Reason::Internal(proto::Empty {}))?;
     let target = match interest.target.as_ref().ok_or_else(invalid)? {
+        proto::interest::Target::HeldAnswer(sealed) => {
+            let witness = port.admit_held_witness(admission, sealed, None, positioned, reservation, report).await?;
+            Target::Witnessed(witness)
+        }
+        proto::interest::Target::HeldAnswerWithRecipe(answer) => {
+            let witness = port.admit_held_witness(
+                admission, &answer.handle, Some(&answer.answer_recipe), positioned, reservation, report,
+            ).await?;
+            Target::Witnessed(witness)
+        }
+        other => register_other_target(port, admission, interest, other, after, open, positioned, reservation, report).await?,
+    };
+    let lapses_at = admission.lapses_at;
+    let lane_cursor = lane_cursor_for_target(&target, id);
+    interests.register_target(id, target, handle, Some(charge)).map_err(|_| invalid())?;
+    Ok((lapses_at, lane_cursor))
+}
+
+async fn register_selection_target<P: ChangeFeedPort>(
+    port: &P,
+    admission: &Admission<P::Authority>,
+    interest: &proto::Interest,
+    after: &FeedCursor,
+    open: &DecodedChangesOpen,
+    positioned: bool,
+    reservation: &mut rtdb_budget::memory::MemoryReservation,
+    report: &ReadReport,
+) -> Outcome<Target> {
+    let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
+    let selection = fields::interest(interest).and_then(typed_wire::change_selection).map_err(|error| {
+        crate::protocol::status::decode_status_refusal(&error).and_then(|refusal| refusal.reason).unwrap_or_else(invalid)
+    })?;
+    Ok(match selection {
+        typed_wire::ChangeSelection::Rows(selection) => {
+            port.admit(admission, &selection).await?;
+            Target::Selection(selection)
+        }
+        typed_wire::ChangeSelection::Indexed(_) if !verbs_step::register_indexed_admitted(open.holds_nothing) => return Err(invalid()),
+        typed_wire::ChangeSelection::Indexed(selection) => {
+            let basis = after.position.saturating_sub(u64::from(after.event.is_some()));
+            let witness = port.admit_indexed_selection(admission, selection, basis, positioned, reservation, report).await?;
+            Target::Witnessed(witness)
+        }
+    })
+}
+
+async fn register_other_target<P: ChangeFeedPort>(
+    port: &P,
+    admission: &Admission<P::Authority>,
+    interest: &proto::Interest,
+    target: &proto::interest::Target,
+    after: &FeedCursor,
+    open: &DecodedChangesOpen,
+    positioned: bool,
+    reservation: &mut rtdb_budget::memory::MemoryReservation,
+    report: &ReadReport,
+) -> Outcome<Target> {
+    let invalid = || proto::refusal::Reason::InvalidRequest(Default::default());
+    Ok(match target {
         proto::interest::Target::Selection(_) => {
-            let selection = fields::interest(interest).and_then(typed_wire::change_selection).map_err(|error| {
-                crate::protocol::status::decode_status_refusal(&error).and_then(|refusal| refusal.reason).unwrap_or_else(invalid)
-            })?;
-            match selection {
-                typed_wire::ChangeSelection::Rows(selection) => {
-                    port.admit(admission, &selection).await?;
-                    Target::Selection(selection)
-                }
-                typed_wire::ChangeSelection::Indexed(_) if open.holds_nothing => return Err(invalid()),
-                typed_wire::ChangeSelection::Indexed(selection) => {
-                    let basis = after.position.saturating_sub(u64::from(after.event.is_some()));
-                    let witness = port.admit_indexed_selection(admission, selection, basis, positioned, reservation, report).await?;
-                    Target::Witnessed(witness)
-                }
-            }
+            register_selection_target(port, admission, interest, after, open, positioned, reservation, report).await?
         }
         proto::interest::Target::LatestRows(selection) => {
             let table = typed_wire::table(selection.table.as_ref()).map_err(|_| invalid())?;
@@ -821,24 +932,8 @@ async fn register<P: ChangeFeedPort>(
         proto::interest::Target::Witnessed(sealed) => {
             Target::Witnessed(port.admit_witness(admission, sealed, positioned, report).await?)
         }
-        proto::interest::Target::HeldAnswer(sealed) => {
-            let witness = port.admit_held_witness(admission, sealed, None, positioned, reservation, report).await?;
-            Target::Witnessed(witness)
-        }
-        proto::interest::Target::HeldAnswerWithRecipe(answer) => {
-            let witness = port.admit_held_witness(
-                admission, &answer.handle, Some(&answer.answer_recipe), positioned, reservation, report,
-            ).await?;
-            Target::Witnessed(witness)
-        }
-    };
-    let lapses_at = admission.lapses_at;
-    let lane_cursor = match &target {
-        Target::Keyed(keyed) if keyed.rows.binding.is_some() => Some(typed_wire::changes::keyed::lane_cursor_to_wire(&keyed.lane, id)),
-        _ => None,
-    };
-    interests.register_target(id, target, handle, Some(charge)).map_err(|_| invalid())?;
-    Ok((lapses_at, lane_cursor))
+        proto::interest::Target::HeldAnswer(_) | proto::interest::Target::HeldAnswerWithRecipe(_) => return Err(invalid()),
+    })
 }
 
 /// Admits and charges a credential once. The existing entry is replaced only after successful renewal.
@@ -857,7 +952,7 @@ async fn set_authority<P: ChangeFeedPort>(
         return Err(invalid());
     }
     let credential = credential.ok_or_else(invalid)?;
-    if credential.capability_chain.len() > rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES {
+    if !verbs_step::authority_chain_within_limit(credential.capability_chain.len(), rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES) {
         return Err(proto::refusal::Reason::LimitExceeded(proto::refusal::LimitExceeded {
             kind: proto::refusal::LimitKind::CapabilityChainBytes.into(),
             limit: Some(rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES as u64),
@@ -868,9 +963,9 @@ async fn set_authority<P: ChangeFeedPort>(
     let admission = port.admit_authority(credential).await?;
     let lapses_at = admission.lapses_at.map(WallTime::as_micros);
     if let Some(previous) = previous {
-        if !port.same_authority(&previous.authority, &admission.authority)
-            || !interests.renew_authority(handle, admission, Some(charge))
-        {
+        let same = port.same_authority(&previous.authority, &admission.authority);
+        let renewed = same && interests.renew_authority(handle, admission, Some(charge));
+        if !verbs_step::authority_renewal_admitted(same, renewed) {
             return Err(proto::refusal::Reason::Forbidden(proto::Empty {}));
         }
     } else if !interests.register_authority(handle, admission, Some(charge)) {
@@ -916,6 +1011,35 @@ where
     })
 }
 
+fn pin_feed_refusal_reason(bound: DatabaseId, dispatch: PinFeedDispatch) -> proto::refusal::Reason {
+    match dispatch {
+        PinFeedDispatch::OutOfWindow => proto::refusal::Reason::OutOfWindow(proto::refusal::OutOfWindow {
+            latest_until_micros: None, earliest_until_micros: None,
+        }),
+        PinFeedDispatch::InvalidRequest => proto::refusal::Reason::InvalidRequest(Default::default()),
+        PinFeedDispatch::Rebound | PinFeedDispatch::Record => rebound(bound),
+    }
+}
+
+async fn dispatch_pin_feed_order<F>(
+    bound: DatabaseId,
+    order: PinFeedOrder,
+    record: impl FnOnce(FeedPinRequest, rtdb_adapter_api::typed::FeedPinTerms) -> F,
+) -> (WriteOutcome<(Version, proto::Cut)>, bool)
+where
+    F: Future<Output = WriteOutcome<proto::Cut>>,
+{
+    match order {
+        PinFeedOrder::MissingExpiry => (Err(WriteRefused::settled(pin_feed_refusal_reason(bound, verbs_step::pin_feed_dispatch(false, true, false)))), false),
+        PinFeedOrder::Unclassed | PinFeedOrder::InvalidSettlement => (Err(WriteRefused::settled(pin_feed_refusal_reason(bound, verbs_step::pin_feed_dispatch(false, false, true)))), false),
+        PinFeedOrder::UnboundDatabase => (Err(WriteRefused::settled(rebound(bound))), false),
+        PinFeedOrder::Record(hold, settlement) => {
+            let (cut, handed_off) = write_at_bound(bound, Some(hold.database), || record(hold, settlement)).await;
+            (cut.map(|cut| (hold.after, cut)), handed_off)
+        }
+    }
+}
+
 /// Records a feed pin on the admitted log and returns its applied cut, which follows the cursor.
 /// The pin expires once the folded keeper-witnessed lower bound reaches its deadline.
 pub async fn pin_feed<F>(
@@ -927,19 +1051,7 @@ where
     F: Future<Output = WriteOutcome<proto::Cut>>,
 {
     use proto::pin_feed_reply::Outcome;
-    let (recorded, after_handoff) = match request.order {
-        PinFeedOrder::MissingExpiry => (Err(WriteRefused::settled(proto::refusal::Reason::OutOfWindow(
-            proto::refusal::OutOfWindow {
-                latest_until_micros: None, earliest_until_micros: None,
-            },
-        ))), false),
-        PinFeedOrder::Unclassed | PinFeedOrder::InvalidSettlement => (Err(WriteRefused::settled(proto::refusal::Reason::InvalidRequest(Default::default()))), false),
-        PinFeedOrder::UnboundDatabase => (Err(WriteRefused::settled(rebound(bound))), false),
-        PinFeedOrder::Record(hold, settlement) => {
-            let (cut, handed_off) = write_at_bound(bound, Some(hold.database), || record(hold, settlement)).await;
-            (cut.map(|cut| (hold.after, cut)), handed_off)
-        }
-    };
+    let (recorded, after_handoff) = dispatch_pin_feed_order(bound, request.order, record).await;
     let post = |error| status_after_handoff(Verb::PinFeed, error);
     let outcome = match recorded {
         Ok((after, cut)) => {
@@ -1331,6 +1443,36 @@ pub async fn sealed_changes(
     sealed_changes_reply(range, &report, answer)
 }
 
+fn check_sealed_rows_page(
+    page: &proto::RowChangePage,
+    request: SealedChangeRange,
+    interests: &InterestIndex,
+) -> Result<(), Status> {
+    if !verbs_step::sealed_rows_page_admitted(request.indexed) {
+        return Err(internal_status("missing indexed registry frontier", RefusalEffect::NotApplied));
+    }
+    directory::sealed_change_page(page, request, interests)
+}
+
+fn check_sealed_restore_meets(cap: u64, at: u64, after: u64) -> Result<(), Status> {
+    if !restore_meets(cap, at, after) {
+        return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
+    }
+    Ok(())
+}
+
+fn finish_sealed_changes_reply(
+    database_id: Bytes,
+    outcome: proto::sealed_changes_reply::Outcome,
+    release: Option<(Cleared<()>, AnswerRelease)>,
+) -> UnaryAnswer<proto::SealedChangesReply> {
+    let reply = proto::SealedChangesReply { database_id, outcome: Some(outcome) };
+    match release {
+        Some((closure, release)) => UnaryAnswer::cleared(closure.over(reply), release),
+        None => UnaryAnswer::refused(reply),
+    }
+}
+
 /// A sealed-changes answer as its reply, checked against the request: a page under an Exact seal of its cut, or the
 /// marker of the restore the cursor sits in, each released by the release its read minted; or a refusal with the erase that
 /// `report` observed.
@@ -1346,10 +1488,7 @@ pub(crate) fn sealed_changes_reply(
     });
     let (outcome, release) = match answer {
         Ok((SealedChangeResponse::Rows(RowChangeResponse::Page(page)), interests, release)) => {
-            if request.indexed {
-                return Err(internal_status("missing indexed registry frontier", RefusalEffect::NotApplied));
-            }
-            directory::sealed_change_page(&page, request, &interests)?;
+            check_sealed_rows_page(&page, request, &interests)?;
             (Outcome::Page(page), Some(release))
         }
         Ok((SealedChangeResponse::Indexed(page), interests, release)) => {
@@ -1361,18 +1500,12 @@ pub(crate) fn sealed_changes_reply(
             (Outcome::RegistryChanged(terminal), Some(release))
         }
         Ok((SealedChangeResponse::Rows(RowChangeResponse::Restored { cap, at, cap_time_micros }), _, release)) => {
-            if !restore_meets(cap, at, request.after) {
-                return Err(internal_status("invalid adapter changes restore position", RefusalEffect::NotApplied));
-            }
+            check_sealed_restore_meets(cap, at, request.after)?;
             (Outcome::Restored(carried::restored_message(RestoredForm { cap, at, cap_time: cap_time_micros })), Some(release))
         }
         Err(reason) => (Outcome::Refusal(read_refusal_with_work(Verb::SealedChanges, reason, report)), None),
     };
-    let reply = proto::SealedChangesReply { database_id, outcome: Some(outcome) };
-    Ok(match release {
-        Some((closure, release)) => UnaryAnswer::cleared(closure.over(reply), release),
-        None => UnaryAnswer::refused(reply),
-    })
+    Ok(finish_sealed_changes_reply(database_id, outcome, release))
 }
 
 pub async fn sealed_read(
@@ -1817,7 +1950,7 @@ impl WatchSubscription {
     fn replies(self) -> BoxStream<'static, Result<WatchFrame, Status>> {
         match self {
             Self::Database { database_id, events } => events.map(move |event| match event {
-                Ok((event, release)) if event.database_id == database_id && event.event.is_some() => {
+                Ok((event, release)) if verbs_step::watch_event_valid(event.database_id == database_id, event.event.is_some()) => {
                     Ok(WatchFrame::Event(event, release))
                 }
                 Ok(_) => Err(internal_status("The subscription returned an invalid event", RefusalEffect::NotApplied)),
@@ -1991,6 +2124,8 @@ pub(crate) mod lifecycle;
 pub(crate) mod submitted;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod submitted_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod verbs_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod watch_step;
 

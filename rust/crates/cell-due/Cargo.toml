@@ -16,6 +16,7 @@ verus = [
     "rtdb-blob/verus",
     "rtdb-budget/verus",
     "rtdb-cell-records/verus",
+    "rtdb-effects/verus",
     "rtdb-history/verus",
     "rtdb-store/verus",
     "rtdb-typed/verus",

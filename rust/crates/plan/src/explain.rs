@@ -2,6 +2,9 @@ use rtdb_value::ordered::StructFields;
 use rtdb_value::byte_sum::ByteSum;
 use std::{alloc::Layout, cell::RefCell, collections::{BTreeMap, BTreeSet}, mem::size_of, sync::Arc};
 use rtdb_budget::{memory::{MemoryBudget, MemoryReservation}, paid::PaidVec};
+use crate::explain_step::{
+    self, AdmitStep, BetweenOpTag, GrowthStep, JsonEscape, ListViewStep, PublishStep, SinkGrowth, WorkPhase,
+};
 use crate::{AggregateFunction, BinaryOp, ColumnId, Expr, Field, JoinKind, PhysicalNode, PhysicalOperator as Op, Scan, ScanPath, Schema, TableSource, UnaryOp};
 use rtdb_value::{id::Keyword, list_value::ListView, logical::{ListKind, LogicalType, ScalarType}, error::Result, order::PredicateOrder, ordered::StructFieldsIter, value::Value};
 
@@ -39,7 +42,8 @@ pub fn explain_analyze_schema() -> Result<Schema> {
 pub struct ExplainPlan { pub schema: Schema, rows: Arc<Vec<Vec<Value>>>, retained_bytes: usize, _reservation: Arc<MemoryReservation> }
 impl ExplainPlan {
     pub fn new(physical: &PhysicalNode, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
-        let base = crate::relation_allocation_bound(physical.logical())?.checked_mul(8).and_then(|bytes| bytes.checked_add(depth_bound(physical, 0).ok()?)).ok_or_else(size_error)?;
+        let relation_bound = crate::relation_allocation_bound(physical.logical())?;
+        let base = explain_step::explain_base_bound(relation_bound, depth_bound(physical, 0)?).ok_or_else(size_error)?;
         with_work(memory, base, |work| {
             let descriptor = describe(physical, work)?;
             let mut rows = WorkRows::new(work);
@@ -52,7 +56,7 @@ impl ExplainPlan {
             rows.publish(schema, retained_bytes)
         })
     }
-    pub fn copy_bound(&self) -> Result<usize> { ByteSum::of(self.retained_bytes).times(2).with(ByteSum::of(self.rows.len()).times(512)).bytes_or(size_error) }
+    pub fn copy_bound(&self) -> Result<usize> { explain_step::explain_copy_bound(self.retained_bytes, self.rows.len()).ok_or_else(size_error) }
     pub fn rows(&self) -> &[Vec<Value>] { &self.rows }
     pub fn recharged(&self, memory: &Arc<MemoryBudget>) -> Result<Arc<Self>> {
         let reservation = memory.reserve(self._reservation.bytes())?;
@@ -84,10 +88,15 @@ impl ExplainWork {
     fn admit(&self, bytes: usize) -> Result<()> {
         let mut state = self.state.borrow_mut();
         let WorkState::Building { reservation, base_bytes, cumulative_buffers } = &mut *state else { return Err(region_error()); };
-        let next = add(*cumulative_buffers, bytes)?;
-        Arc::get_mut(reservation).ok_or_else(region_error)?.cover(add(*base_bytes, next)?)?;
-        *cumulative_buffers = next;
-        Ok(())
+        match explain_step::work_admit_step(WorkPhase::Building, *base_bytes, *cumulative_buffers, bytes) {
+            AdmitStep::Admit { next_cumulative, cover_bytes } => {
+                Arc::get_mut(reservation).ok_or_else(region_error)?.cover(cover_bytes)?;
+                *cumulative_buffers = next_cumulative;
+                Ok(())
+            }
+            AdmitStep::RegionClosed => Err(region_error()),
+            AdmitStep::SizeOverflow => Err(size_error()),
+        }
     }
     fn check(&self, other: &Self) -> Result<()> { if std::ptr::eq(self, other) { Ok(()) } else { Err(region_error()) } }
     fn pieces<'work>(&'work self, pieces: &[RenderPiece<'_, 'work>]) -> Result<WorkText<'work>> {
@@ -139,13 +148,16 @@ impl ExplainWork {
         self.list(pending)
     }
     fn push_output<T>(&self, values: &mut Vec<T>, value: T) -> Result<()> {
-        if values.len() == values.capacity() {
-            let capacity = values.capacity().checked_mul(2).ok_or_else(size_error)?.max(8);
-            self.admit(array_bytes::<T>(capacity)?)?;
-            let mut replacement = Vec::new();
-            replacement.try_reserve_exact(capacity).map_err(|_| allocation_error())?;
-            replacement.append(values);
-            *values = replacement;
+        match explain_step::output_vec_growth(values.len(), values.capacity()) {
+            GrowthStep::Keep => {}
+            GrowthStep::Overflow => return Err(size_error()),
+            GrowthStep::Grow(capacity) => {
+                self.admit(array_bytes::<T>(capacity)?)?;
+                let mut replacement = Vec::new();
+                replacement.try_reserve_exact(capacity).map_err(|_| allocation_error())?;
+                replacement.append(values);
+                *values = replacement;
+            }
         }
         values.push(value);
         Ok(())
@@ -169,17 +181,22 @@ impl<'work> WorkRows<'work> {
         }
         let old_outer = array_bytes::<Vec<Value>>(self.rows.capacity())?;
         self.work.push_output(&mut self.rows, row)?;
-        self.final_buffers = add(self.final_buffers.checked_sub(old_outer).ok_or_else(size_error)?, add(array_bytes::<Vec<Value>>(self.rows.capacity())?, row_buffers)?)?;
+        self.final_buffers = explain_step::work_rows_final_buffers(
+            self.final_buffers, old_outer, array_bytes::<Vec<Value>>(self.rows.capacity())?, row_buffers,
+        ).ok_or_else(size_error)?;
         Ok(())
     }
     fn publish(self, schema: Schema, retained_bytes: usize) -> Result<Arc<ExplainPlan>> {
         {
             let mut state = self.work.state.borrow_mut();
             let WorkState::Building { reservation, base_bytes, cumulative_buffers } = &mut *state else { return Err(region_error()); };
-            if self.final_buffers > *cumulative_buffers || self.rows.iter().any(|row| row.len() != 3) || schema.len() != 3 { return Err(size_error()); }
-            let target = add(*base_bytes, self.final_buffers)?;
-            if retained_bytes > target { return Err(invalid(crate::errors::EXPLAIN_SIZE, "Plan description exceeds its allocation bound")); }
-            Arc::get_mut(reservation).ok_or_else(region_error)?.settle_to(target)?;
+            let all_three = self.rows.iter().all(|row| row.len() == 3);
+            match explain_step::work_publish_step(WorkPhase::Building, *base_bytes, *cumulative_buffers, self.final_buffers, all_three, schema.len(), retained_bytes) {
+                PublishStep::Publish { settle_target } => Arc::get_mut(reservation).ok_or_else(region_error)?.settle_to(settle_target)?,
+                PublishStep::RegionClosed => return Err(region_error()),
+                PublishStep::InvalidShape => return Err(size_error()),
+                PublishStep::ExceedsBound => return Err(invalid(crate::errors::EXPLAIN_SIZE, "Plan description exceeds its allocation bound")),
+            }
         }
         let WorkState::Building { reservation, .. } = self.work.state.replace(WorkState::Published) else { return Err(region_error()); };
         let plan = ExplainPlan { schema, rows: Arc::new(self.rows), retained_bytes, _reservation: reservation };
@@ -244,7 +261,7 @@ impl PieceSink for CountSink { fn append(&mut self, bytes: &[u8]) -> Result<()> 
 struct FillSink<'bytes> { bytes: &'bytes mut Vec<u8>, limit: usize }
 impl PieceSink for FillSink<'_> {
     fn append(&mut self, bytes: &[u8]) -> Result<()> {
-        if add(self.bytes.len(), bytes.len())? > self.limit { return Err(size_error()); }
+        if !explain_step::fill_sink_can_append(self.bytes.len(), bytes.len(), self.limit) { return Err(size_error()); }
         self.bytes.extend_from_slice(bytes);
         Ok(())
     }
@@ -256,25 +273,37 @@ fn unsigned(sink: &mut impl PieceSink, mut value: u64) -> Result<()> {
     sink.append(digits.get(index..).ok_or_else(size_error)?)
 }
 fn hex(sink: &mut impl PieceSink, value: u32, width: usize) -> Result<()> {
-    let skipped = 8usize.checked_sub(width).ok_or_else(size_error)?;
+    let skipped = explain_step::hex_skip_width(width).ok_or_else(size_error)?;
     let mut digits = [b'0'; 8];
     for (index, digit) in digits.iter_mut().enumerate() {
         let nibble = ((value >> ((7 - index) * 4)) & 15) as u8;
-        *digit = if nibble < 10 { b'0' + nibble } else { b'a' + nibble - 10 };
+        *digit = explain_step::hex_nibble_ascii(nibble);
     }
     sink.append(digits.get(skipped..).ok_or_else(size_error)?)
+}
+fn json_escape_bytes(class: JsonEscape) -> Option<&'static [u8]> {
+    match class {
+        JsonEscape::Quote => Some(b"\\\""),
+        JsonEscape::Backslash => Some(b"\\\\"),
+        JsonEscape::Newline => Some(b"\\n"),
+        JsonEscape::CarriageReturn => Some(b"\\r"),
+        JsonEscape::Tab => Some(b"\\t"),
+        JsonEscape::Backspace => Some(b"\\b"),
+        JsonEscape::FormFeed => Some(b"\\f"),
+        JsonEscape::ControlHex | JsonEscape::Plain => None,
+    }
 }
 fn json_text(sink: &mut impl PieceSink, value: &str) -> Result<()> {
     sink.append(b"\"")?;
     let plain = |from: usize, to: usize| value.as_bytes().get(from..to).ok_or_else(size_error);
     let mut start = 0;
     for (index, byte) in value.bytes().enumerate() {
-        let escaped: Option<&[u8]> = match byte { b'"' => Some(b"\\\""), b'\\' => Some(b"\\\\"), b'\n' => Some(b"\\n"), b'\r' => Some(b"\\r"), b'\t' => Some(b"\\t"), 8 => Some(b"\\b"), 12 => Some(b"\\f"), _ => None };
-        if let Some(escaped) = escaped {
+        let class = explain_step::json_escape_class(byte);
+        if let Some(escaped) = json_escape_bytes(class) {
             sink.append(plain(start, index)?)?;
             sink.append(escaped)?;
             start = index + 1;
-        } else if byte < 32 {
+        } else if matches!(class, JsonEscape::ControlHex) {
             sink.append(plain(start, index)?)?;
             sink.append(b"\\u00")?;
             hex(sink, u32::from(byte), 2)?;
@@ -285,19 +314,33 @@ fn json_text(sink: &mut impl PieceSink, value: &str) -> Result<()> {
     sink.append(b"\"")
 }
 fn write_pieces(pieces: &[RenderPiece<'_, '_>], sink: &mut impl PieceSink) -> Result<()> {
-    for piece in pieces {
-        match piece {
-            RenderPiece::Text(value) => sink.append(value.as_bytes())?,
-            RenderPiece::Char(value) => { let mut bytes = [0u8; 4]; sink.append(value.encode_utf8(&mut bytes).as_bytes())?; }
-            RenderPiece::Bool(value) => sink.append(if *value { b"true" } else { b"false" })?,
-            RenderPiece::I64(value) => { if *value < 0 { sink.append(b"-")?; } unsigned(sink, value.unsigned_abs())?; }
-            RenderPiece::U64(value) => unsigned(sink, *value)?,
-            RenderPiece::HexU32(value, width) => hex(sink, *value, *width)?,
-            RenderPiece::HexBytes(bytes) => for byte in *bytes { hex(sink, u32::from(*byte), 2)?; },
-            RenderPiece::JsonText(value) => json_text(sink, value)?,
-            RenderPiece::Join(values, separator) => for (index, value) in values.iter().enumerate() { if index != 0 { sink.append(separator.as_bytes())?; } sink.append(value.as_str().as_bytes())?; },
-            RenderPiece::RepeatStatic(value, count) => for _ in 0..*count { sink.append(value.as_bytes())?; },
-        }
+    for piece in pieces { write_one_piece(piece, sink)?; }
+    Ok(())
+}
+fn write_one_piece(piece: &RenderPiece<'_, '_>, sink: &mut impl PieceSink) -> Result<()> {
+    match piece {
+        RenderPiece::Text(value) => sink.append(value.as_bytes()),
+        RenderPiece::Char(value) => { let mut bytes = [0u8; 4]; sink.append(value.encode_utf8(&mut bytes).as_bytes()) }
+        RenderPiece::Bool(value) => sink.append(if *value { b"true" } else { b"false" }),
+        RenderPiece::I64(value) => { if *value < 0 { sink.append(b"-")?; } unsigned(sink, value.unsigned_abs()) }
+        RenderPiece::U64(value) => unsigned(sink, *value),
+        _ => write_compound_piece(piece, sink),
+    }
+}
+fn write_compound_piece(piece: &RenderPiece<'_, '_>, sink: &mut impl PieceSink) -> Result<()> {
+    match piece {
+        RenderPiece::HexU32(value, width) => hex(sink, *value, *width),
+        RenderPiece::HexBytes(bytes) => { for byte in *bytes { hex(sink, u32::from(*byte), 2)?; } Ok(()) }
+        RenderPiece::JsonText(value) => json_text(sink, value),
+        RenderPiece::Join(values, separator) => write_joined_piece(values, separator, sink),
+        RenderPiece::RepeatStatic(value, count) => { for _ in 0..*count { sink.append(value.as_bytes())?; } Ok(()) }
+        _ => Ok(()),
+    }
+}
+fn write_joined_piece(values: &[WorkText<'_>], separator: &str, sink: &mut impl PieceSink) -> Result<()> {
+    for (index, value) in values.iter().enumerate() {
+        if index != 0 { sink.append(separator.as_bytes())?; }
+        sink.append(value.as_str().as_bytes())?;
     }
     Ok(())
 }
@@ -308,23 +351,27 @@ impl<'work> TextSink<'work> {
         self.work.check_pieces(pieces)?;
         let mut count = CountSink { bytes: 0 };
         write_pieces(pieces, &mut count)?;
-        let required = add(self.bytes.len(), count.bytes)?;
-        if required > self.bytes.capacity() {
-            let capacity = self.bytes.capacity().checked_mul(2).ok_or_else(size_error)?.max(8).max(required);
-            self.work.admit(array_bytes::<u8>(capacity)?)?;
-            let mut replacement = Vec::new();
-            replacement.try_reserve_exact(capacity).map_err(|_| allocation_error())?;
-            replacement.extend_from_slice(&self.bytes);
-            self.bytes = replacement;
-        }
+        let required = match explain_step::text_sink_growth(self.bytes.len(), self.bytes.capacity(), count.bytes) {
+            SinkGrowth::Overflow => return Err(size_error()),
+            SinkGrowth::Keep { required } => required,
+            SinkGrowth::Grow { required, next_cap } => { self.grow_to(next_cap)?; required }
+        };
         write_pieces(pieces, &mut FillSink { bytes: &mut self.bytes, limit: required })?;
         if self.bytes.len() != required { return Err(size_error()); }
+        Ok(())
+    }
+    fn grow_to(&mut self, capacity: usize) -> Result<()> {
+        self.work.admit(array_bytes::<u8>(capacity)?)?;
+        let mut replacement = Vec::new();
+        replacement.try_reserve_exact(capacity).map_err(|_| allocation_error())?;
+        replacement.extend_from_slice(&self.bytes);
+        self.bytes = replacement;
         Ok(())
     }
     fn finish(self) -> Result<WorkText<'work>> { Ok(WorkText { text: String::from_utf8(self.bytes).map_err(|_| size_error())?, work: self.work }) }
 }
 fn depth_bound(physical: &PhysicalNode, depth: usize) -> Result<usize> {
-    let own = depth.checked_mul(4).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(size_error)?;
+    let own = explain_step::depth_bound_own(depth).ok_or_else(size_error)?;
     physical.children().iter().try_fold(own, |bytes, child| bytes.checked_add(depth_bound(child, depth.checked_add(1).ok_or_else(size_error)?)?).ok_or_else(size_error))
 }
 
@@ -440,203 +487,24 @@ fn access_path(source: TableSource, path: ScanPath) -> &'static str {
 fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<Descriptor<'work>> {
     let mut children = ScratchVec::new(work);
     for child in physical.children() { children.push(describe(child, work)?)?; }
+    let input_columns = collect_child_columns(&children, work)?;
+    let operator = physical.operator();
+    let (op, explanation) = describe_operator(physical, operator, &input_columns, work)?;
+    let columns = describe_output_columns(physical, operator, &input_columns, work)?;
+    Ok(Descriptor { op, explanation, children, columns })
+}
+
+fn collect_child_columns<'work>(children: &ScratchVec<'work, Descriptor<'work>>, work: &'work ExplainWork) -> Result<Columns<'work>> {
     let mut input_columns = Columns::new(work);
     for child in &children.values {
         for (id, name) in &child.columns.values { input_columns.insert(*id, work.copy_text(name.as_str())?)?; }
     }
-    let expression = |expr| form(expr, &input_columns, work);
-    let text = |text| work.text(text);
-    let operator = physical.operator();
-    let mut op = operator.name();
-    let explanation = match operator {
-        Op::Project { expressions, .. } | Op::Extend { expressions, .. } => {
-            let mut values = ScratchVec::new(work);
-            for named in expressions {
-                let expression = expression(&named.expr)?;
-                values.push(work.pieces(&[RenderPiece::Text("{"), RenderPiece::Text(&named.field.name), RenderPiece::Text(" "), RenderPiece::Text(expression.as_str()), RenderPiece::Text("}")])?)?;
-            }
-            map(work, [("project", text(joined(work, "[", &values, " ", "]")?)?), ("append?", work.boolean(matches!(operator, Op::Extend { .. })))])?
-        }
-        Op::Rename { prefix, expressions, .. } => {
-            let mut fields = WorkMap::new(work);
-            fields.insert("prefix", text(work.copy_text(prefix)?)?)?;
-            if expressions.iter().any(|named| match &named.expr { Expr::Column { id, .. } => input_columns.values.get(id).is_some_and(|old| old.as_str().rsplit('/').next() != Some(named.field.name.as_str())), _ => true }) {
-                let mut values = ScratchVec::new(work);
-                for named in expressions {
-                    let expression = expression(&named.expr)?;
-                    values.push(work.pieces(&[RenderPiece::Text(&named.field.name), RenderPiece::Text(" "), RenderPiece::Text(expression.as_str())])?)?;
-                }
-                fields.insert("columns", text(joined(work, "{", &values, ", ", "}")?)?)?;
-            } else {
-                fields.insert("columns", work.null())?;
-            }
-            fields.finish()?
-        }
-        Op::Scan { scan, source, path } => {
-            let mut columns = Columns::new(work);
-            for field in &scan.columns { columns.insert(field.id, work.copy_text(&field.name)?)?; }
-            let table = work.pieces(&[RenderPiece::Text(&scan.table.name.database), RenderPiece::Text("."), RenderPiece::Text(&scan.table.name.table.schema), RenderPiece::Text("."), RenderPiece::Text(&scan.table.name.table.table)])?;
-            let names = scan_names(scan, work)?;
-            let mut predicates = ScratchVec::new(work);
-            for predicate in &scan.predicates { predicates.push(form(predicate, &columns, work)?)?; }
-            let mut fields = WorkMap::new(work);
-            fields.insert("table", text(table)?)?;
-            fields.insert("columns", names)?;
-            fields.insert("predicates", strings(work, predicates)?)?;
-            fields.insert("access-path", text(work.copy_text(access_path(source, path))?)?)?;
-            let mut backfilled = ScratchVec::new(work);
-            for field in scan.columns.iter().filter(|field| scan.table.backfilled().contains_key(&field.name)) {
-                backfilled.push(work.copy_text(&field.name)?)?;
-            }
-            if !backfilled.values.is_empty() { fields.insert("backfilled", strings(work, backfilled)?)?; }
-            fields.finish()?
-        }
-        Op::Filter { predicate, row_number_limit } => {
-            let mut fields = WorkMap::new(work);
-            fields.insert("predicate", text(expression(predicate)?)?)?;
-            if let Some(limit) = row_number_limit {
-                fields.insert("row-number-limit", work.count(limit.count as u64))?;
-            }
-            fields.finish()?
-        }
-        Op::SortLimit { order_by, offset, fetch, .. } => {
-            let mut fields = WorkMap::new(work);
-            if !order_by.is_empty() { fields.insert("order-specs", text(orders(order_by, &input_columns, work)?)?)?; }
-            if let Some(offset) = offset { fields.insert("skip", text(expression(offset)?)?)?; }
-            if let Some(fetch) = fetch { fields.insert("limit", text(expression(fetch)?)?)?; }
-            fields.finish()?
-        }
-        Op::PatchGaps { from, to, .. } => map(work, [
-            ("valid-from", text(work_patch_endpoint(from, &input_columns, work)?)?),
-            ("valid-to", text(work_patch_endpoint(to, &input_columns, work)?)?),
-        ])?,
-        Op::Effect { args, output, .. } => {
-            let mut rendered = ScratchVec::new(work);
-            for arg in args { rendered.push(expression(arg)?)?; }
-            map(work, [
-                ("output", text(field_symbol(output, work)?)?),
-                ("args", strings(work, rendered)?),
-            ])?
-        }
-        Op::Join { kind: JoinKind::Cross, .. } => work.null(),
-        Op::Join { condition, evidence, .. } => {
-            let [left, right] = physical.children() else { return Err(invalid(crate::errors::INVALID_RELATION, "A join has two inputs")); };
-            let mut fields = WorkMap::new(work);
-            fields.insert("condition", text(join_conditions(condition.as_ref(), left.schema(), right.schema(), &input_columns, work)?)?)?;
-            if let Some(evidence) = evidence {
-                let rows = |count: Option<u64>| count.map_or_else(|| work.null(), |count| work.count(count));
-                let side = if evidence.build_left { "left" } else { "right" };
-                fields.insert("join-evidence", map(work, [
-                    ("build-side", text(work.copy_text(side)?)?),
-                    ("build-rows", rows(evidence.build_rows)),
-                    ("probe-rows", rows(evidence.probe_rows)),
-                    ("reason", text(work.copy_text(evidence.reason.as_str())?)?),
-                ])?)?;
-            }
-            fields.finish()?
-        }
-        Op::Aggregate { groups, aggregates, .. } => {
-            let mut group_values = ScratchVec::new(work);
-            for group in groups { group_values.push(expression(&group.expr)?)?; }
-            let groups = strings(work, group_values)?;
-            let mut aggregate_values = ScratchVec::new(work);
-            for aggregate in aggregates {
-                aggregate_values.push(work.list_array([
-                    text(work.copy_text(&aggregate.field.name)?)?,
-                    text(aggregate_form(aggregate, &input_columns, work)?)?,
-                ])?)?;
-            }
-            map(work, [("group-by", groups), ("aggregates", work.list(aggregate_values)?)])?
-        }
-        Op::Window { partition_by, order_by, expressions, input_order } => {
-            let mut partitions = ScratchVec::new(work);
-            for id in partition_by { partitions.push(column(*id, &input_columns, work)?)?; }
-            let partition = strings(work, partitions)?;
-            let order = orders(order_by, &input_columns, work)?;
-            let mut windows = ScratchVec::new(work);
-            for window in expressions {
-                let function = match window.function {
-                    crate::WindowFunction::RowNumber => work.copy_text("[:nullary {:f row-number}]")?,
-                    crate::WindowFunction::Lead { column: id, offset } | crate::WindowFunction::Lag { column: id, offset } => {
-                        let name = if matches!(window.function, crate::WindowFunction::Lead { .. }) { "lead" } else { "lag" };
-                        let symbol = column(id, &input_columns, work)?;
-                        work.pieces(&[
-                            RenderPiece::Text("[:unary-with-offset {:f "), RenderPiece::Text(name),
-                            RenderPiece::Text(", :from-column "), RenderPiece::Text(symbol.as_str()),
-                            RenderPiece::Text(", :offset "), RenderPiece::U64(offset), RenderPiece::Text("}]"),
-                        ])?
-                    }
-                };
-                windows.push(work.list_array([text(work.copy_text(&window.field.name)?)?, text(function)?])?)?;
-            }
-            let mut fields = WorkMap::new(work);
-            fields.insert("partition-by", partition)?;
-            fields.insert("order-by", text(order)?)?;
-            fields.insert("window-functions", work.list(windows)?)?;
-            if let Some(input_order) = input_order {
-                let input = physical.children().first()
-                    .ok_or_else(|| invalid(crate::errors::INVALID_RELATION, "A window has one input"))?;
-                let mut keys = ScratchVec::new(work);
-                for &(position, _) in &input_order.keys {
-                    let key = input.schema().fields().get(position)
-                        .ok_or_else(|| invalid(crate::errors::INVALID_RELATION, "A window's input order names a column that its input lacks"))?;
-                    keys.push(column(key.id, &input_columns, work)?)?;
-                }
-                fields.insert("input-order", strings(work, keys)?)?;
-            }
-            fields.finish()?
-        }
-        Op::List { expr, element, .. } => {
-            let expression = expression(expr)?;
-            let element = field_symbol(element, work)?;
-            map(work, [("columns", text(work.pieces(&[RenderPiece::Text("{"), RenderPiece::Text(element.as_str()), RenderPiece::Text(" "), RenderPiece::Text(expression.as_str()), RenderPiece::Text("}")])?)?)])?
-        }
-        Op::ColumnTable { .. } => work.null(),
-        Op::Ordinality { field, scope, .. } => {
-            let namespace = field.qualifier.as_ref().and_then(|qualifier| qualifier.scope_symbol());
-            let prefix = match namespace {
-                Some(symbol) => work.pieces(&[RenderPiece::Text("[#:"), RenderPiece::Text(symbol), RenderPiece::Text("{")])?,
-                None => work.copy_text("[{")?,
-            };
-            let row_number = match scope {
-                crate::OrdinalityScope::Page => " (local-row-number)}]",
-                crate::OrdinalityScope::Relation => " (row-number)}]",
-            };
-            map(work, [
-                ("project", text(work.pieces(&[RenderPiece::Text(prefix.as_str()), RenderPiece::Text(&field.name), RenderPiece::Text(row_number)])?)?),
-                ("append?", work.boolean(true)),
-            ])?
-        }
-        Op::Unnest { expr, element, ordinality, .. } => {
-            let mut fields = WorkMap::new(work);
-            fields.insert("from", text(expression(expr)?)?)?;
-            fields.insert("to", text(field_symbol(element, work)?)?)?;
-            let ordinality = match ordinality { Some(field) => text(field_symbol(field, work)?)?, None => work.null() };
-            fields.insert("ordinality", ordinality)?;
-            fields.finish()?
-        }
-        Op::Mark { arguments, condition, comparison, .. } if arguments.is_empty() => {
-            let [input, dependent] = physical.children() else { return Err(invalid(crate::errors::INVALID_RELATION, "A mark has two inputs")); };
-            let comparison = expression(comparison)?;
-            let condition = join_conditions(condition.as_ref(), input.schema(), dependent.schema(), &input_columns, work)?;
-            map(work, [
-                ("condition", text(condition)?),
-                ("mark", text(work.pieces(&[RenderPiece::Text("(and "), RenderPiece::Text(comparison.as_str()), RenderPiece::Text(")")])?)?),
-            ])?
-        }
-        Op::Mark { arguments: values, comparison, output, .. } => {
-            let arguments = arguments(values, &input_columns, work)?;
-            let comparison = expression(comparison)?;
-            map(work, [
-                ("columns", text(arguments)?),
-                ("mark-spec", text(work.pieces(&[RenderPiece::Text("{"), RenderPiece::Text(&output.name), RenderPiece::Text(" ["), RenderPiece::Text(comparison.as_str()), RenderPiece::Text("]}")])?)?),
-            ])?
-        }
-        Op::Apply { arguments: values, .. } => map(work, [("columns", text(arguments(values, &input_columns, work)?)?)])?,
-        Op::Set { operator, .. } => { op = match operator { crate::SetOperator::Union => "union-all", crate::SetOperator::Intersect => "intersect", crate::SetOperator::Except => "difference" }; work.null() }
-        Op::Values { .. } | Op::LiteralPages { .. } | Op::ArrowLiteralPages { .. } | Op::Sort { .. } | Op::Limit { .. } | Op::Distinct
-        | Op::Let { .. } | Op::Reference { .. } => work.null(),
-    };
+    Ok(input_columns)
+}
+
+fn describe_output_columns<'work>(
+    physical: &PhysicalNode, operator: Op<'_>, input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<Columns<'work>> {
     let mut columns = Columns::new(work);
     for field in physical.schema().fields() {
         let name = match operator {
@@ -649,8 +517,303 @@ fn describe<'work>(physical: &PhysicalNode, work: &'work ExplainWork) -> Result<
         };
         columns.insert(field.id, name)?;
     }
-    Ok(Descriptor { op, explanation, children, columns })
+    Ok(columns)
 }
+
+fn describe_operator<'work>(
+    physical: &PhysicalNode, operator: Op<'_>, input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<(&'static str, WorkValue<'work>)> {
+    let op = operator.name();
+    match operator {
+        Op::Project { expressions, .. } | Op::Extend { expressions, .. } => {
+            Ok((op, describe_project(expressions, matches!(operator, Op::Extend { .. }), input_columns, work)?))
+        }
+        Op::Rename { prefix, expressions, .. } => Ok((op, describe_rename(prefix, expressions, input_columns, work)?)),
+        Op::Scan { scan, source, path } => Ok((op, describe_scan(scan, source, path, work)?)),
+        Op::Filter { predicate, row_number_limit } => Ok((op, describe_filter(predicate, row_number_limit, input_columns, work)?)),
+        Op::SortLimit { order_by, offset, fetch, .. } => Ok((op, describe_sort_limit(order_by, offset, fetch, input_columns, work)?)),
+        Op::PatchGaps { from, to, .. } => Ok((op, map(work, [
+            ("valid-from", work.text(work_patch_endpoint(from, input_columns, work)?)?),
+            ("valid-to", work.text(work_patch_endpoint(to, input_columns, work)?)?),
+        ])?)),
+        _ => describe_operator_rest(physical, operator, input_columns, work),
+    }
+}
+
+fn describe_operator_rest<'work>(
+    physical: &PhysicalNode, operator: Op<'_>, input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<(&'static str, WorkValue<'work>)> {
+    let op = operator.name();
+    match operator {
+        Op::Effect { args, output, .. } => Ok((op, describe_effect(args, output, input_columns, work)?)),
+        Op::Join { kind: JoinKind::Cross, .. } => Ok((op, work.null())),
+        Op::Join { condition, evidence, .. } => Ok((op, describe_join(physical, condition, evidence, input_columns, work)?)),
+        Op::Aggregate { groups, aggregates, .. } => Ok((op, describe_aggregate(groups, aggregates, input_columns, work)?)),
+        Op::Window { partition_by, order_by, expressions, input_order } => {
+            Ok((op, describe_window(physical, partition_by, order_by, expressions, input_order, input_columns, work)?))
+        }
+        _ => describe_operator_tail(physical, operator, input_columns, work),
+    }
+}
+
+fn describe_operator_tail<'work>(
+    physical: &PhysicalNode, operator: Op<'_>, input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<(&'static str, WorkValue<'work>)> {
+    let op = operator.name();
+    match operator {
+        Op::List { expr, element, .. } => Ok((op, describe_list(expr, element, input_columns, work)?)),
+        Op::Ordinality { field, scope, .. } => Ok((op, describe_ordinality(field, scope, work)?)),
+        Op::Unnest { expr, element, ordinality, .. } => Ok((op, describe_unnest(expr, element, ordinality, input_columns, work)?)),
+        Op::Mark { arguments: values, condition, comparison, output, .. } => {
+            Ok((op, describe_mark(physical, values, condition, comparison, output, input_columns, work)?))
+        }
+        Op::Apply { arguments: values, .. } => Ok((op, map(work, [("columns", work.text(arguments(values, input_columns, work)?)?)])?)),
+        Op::Set { operator, .. } => Ok((set_op_name(operator), work.null())),
+        _ => Ok((op, work.null())),
+    }
+}
+
+fn set_op_name(operator: crate::SetOperator) -> &'static str {
+    match operator {
+        crate::SetOperator::Union => "union-all",
+        crate::SetOperator::Intersect => "intersect",
+        crate::SetOperator::Except => "difference",
+    }
+}
+
+fn describe_project<'work>(
+    expressions: &[crate::NamedExpr], append: bool, input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkValue<'work>> {
+    let mut values = ScratchVec::new(work);
+    for named in expressions {
+        let expression = form(&named.expr, input_columns, work)?;
+        values.push(work.pieces(&[RenderPiece::Text("{"), RenderPiece::Text(&named.field.name), RenderPiece::Text(" "), RenderPiece::Text(expression.as_str()), RenderPiece::Text("}")])?)?;
+    }
+    map(work, [("project", work.text(joined(work, "[", &values, " ", "]")?)?), ("append?", work.boolean(append))])
+}
+
+fn rename_changes_columns(expressions: &[crate::NamedExpr], input_columns: &Columns<'_>) -> bool {
+    expressions.iter().any(|named| match &named.expr {
+        Expr::Column { id, .. } => input_columns.values.get(id).is_some_and(|old| old.as_str().rsplit('/').next() != Some(named.field.name.as_str())),
+        _ => true,
+    })
+}
+
+fn describe_rename<'work>(
+    prefix: &str, expressions: &[crate::NamedExpr], input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkValue<'work>> {
+    let mut fields = WorkMap::new(work);
+    fields.insert("prefix", work.text(work.copy_text(prefix)?)?)?;
+    if rename_changes_columns(expressions, input_columns) {
+        let mut values = ScratchVec::new(work);
+        for named in expressions {
+            let expression = form(&named.expr, input_columns, work)?;
+            values.push(work.pieces(&[RenderPiece::Text(&named.field.name), RenderPiece::Text(" "), RenderPiece::Text(expression.as_str())])?)?;
+        }
+        fields.insert("columns", work.text(joined(work, "{", &values, ", ", "}")?)?)?;
+    } else {
+        fields.insert("columns", work.null())?;
+    }
+    fields.finish()
+}
+
+fn describe_scan<'work>(scan: &Scan, source: TableSource, path: ScanPath, work: &'work ExplainWork) -> Result<WorkValue<'work>> {
+    let mut columns = Columns::new(work);
+    for field in &scan.columns { columns.insert(field.id, work.copy_text(&field.name)?)?; }
+    let table = work.pieces(&[RenderPiece::Text(&scan.table.name.database), RenderPiece::Text("."), RenderPiece::Text(&scan.table.name.table.schema), RenderPiece::Text("."), RenderPiece::Text(&scan.table.name.table.table)])?;
+    let mut predicates = ScratchVec::new(work);
+    for predicate in &scan.predicates { predicates.push(form(predicate, &columns, work)?)?; }
+    let mut fields = WorkMap::new(work);
+    fields.insert("table", work.text(table)?)?;
+    fields.insert("columns", scan_names(scan, work)?)?;
+    fields.insert("predicates", strings(work, predicates)?)?;
+    fields.insert("access-path", work.text(work.copy_text(access_path(source, path))?)?)?;
+    insert_scan_backfilled(scan, &mut fields, work)?;
+    fields.finish()
+}
+
+fn insert_scan_backfilled<'work>(scan: &Scan, fields: &mut WorkMap<'work>, work: &'work ExplainWork) -> Result<()> {
+    let mut backfilled = ScratchVec::new(work);
+    for field in scan.columns.iter().filter(|field| scan.table.backfilled().contains_key(&field.name)) {
+        backfilled.push(work.copy_text(&field.name)?)?;
+    }
+    if !backfilled.values.is_empty() { fields.insert("backfilled", strings(work, backfilled)?)?; }
+    Ok(())
+}
+
+fn describe_filter<'work>(
+    predicate: &Expr, row_number_limit: Option<crate::WindowRowNumberLimit>, input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkValue<'work>> {
+    let mut fields = WorkMap::new(work);
+    fields.insert("predicate", work.text(form(predicate, input_columns, work)?)?)?;
+    if let Some(limit) = row_number_limit {
+        fields.insert("row-number-limit", work.count(limit.count as u64))?;
+    }
+    fields.finish()
+}
+
+fn describe_sort_limit<'work>(
+    order_by: &[crate::SortExpr], offset: Option<&Expr>, fetch: Option<&Expr>, input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkValue<'work>> {
+    let mut fields = WorkMap::new(work);
+    if !order_by.is_empty() { fields.insert("order-specs", work.text(orders(order_by, input_columns, work)?)?)?; }
+    if let Some(offset) = offset { fields.insert("skip", work.text(form(offset, input_columns, work)?)?)?; }
+    if let Some(fetch) = fetch { fields.insert("limit", work.text(form(fetch, input_columns, work)?)?)?; }
+    fields.finish()
+}
+
+fn describe_effect<'work>(
+    args: &[Expr], output: &Field, input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkValue<'work>> {
+    let mut rendered = ScratchVec::new(work);
+    for arg in args { rendered.push(form(arg, input_columns, work)?)?; }
+    map(work, [("output", work.text(field_symbol(output, work)?)?), ("args", strings(work, rendered)?)])
+}
+
+fn describe_join<'work>(
+    physical: &PhysicalNode, condition: Option<&Expr>, evidence: Option<&crate::JoinPlanEvidence>,
+    input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkValue<'work>> {
+    let [left, right] = physical.children() else { return Err(invalid(crate::errors::INVALID_RELATION, "A join has two inputs")); };
+    let mut fields = WorkMap::new(work);
+    fields.insert("condition", work.text(join_conditions(condition, left.schema(), right.schema(), input_columns, work)?)?)?;
+    if let Some(evidence) = evidence { fields.insert("join-evidence", describe_join_evidence(evidence, work)?)?; }
+    fields.finish()
+}
+
+fn describe_join_evidence<'work>(evidence: &crate::JoinPlanEvidence, work: &'work ExplainWork) -> Result<WorkValue<'work>> {
+    let rows = |count: Option<u64>| count.map_or_else(|| work.null(), |count| work.count(count));
+    let side = if evidence.build_left { "left" } else { "right" };
+    map(work, [
+        ("build-side", work.text(work.copy_text(side)?)?),
+        ("build-rows", rows(evidence.build_rows)),
+        ("probe-rows", rows(evidence.probe_rows)),
+        ("reason", work.text(work.copy_text(evidence.reason.as_str())?)?),
+    ])
+}
+
+fn describe_aggregate<'work>(
+    groups: &[crate::NamedExpr], aggregates: &[crate::AggregateExpr], input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkValue<'work>> {
+    let mut group_values = ScratchVec::new(work);
+    for group in groups { group_values.push(form(&group.expr, input_columns, work)?)?; }
+    let mut aggregate_values = ScratchVec::new(work);
+    for aggregate in aggregates {
+        aggregate_values.push(work.list_array([
+            work.text(work.copy_text(&aggregate.field.name)?)?,
+            work.text(aggregate_form(aggregate, input_columns, work)?)?,
+        ])?)?;
+    }
+    map(work, [("group-by", strings(work, group_values)?), ("aggregates", work.list(aggregate_values)?)])
+}
+
+fn describe_window<'work>(
+    physical: &PhysicalNode, partition_by: &[ColumnId], order_by: &[crate::SortExpr],
+    expressions: &[crate::WindowExpr], input_order: Option<&crate::WindowInputOrder>,
+    input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkValue<'work>> {
+    let mut partitions = ScratchVec::new(work);
+    for id in partition_by { partitions.push(column(*id, input_columns, work)?)?; }
+    let mut windows = ScratchVec::new(work);
+    for window in expressions { windows.push(describe_window_expr(window, input_columns, work)?)?; }
+    let mut fields = WorkMap::new(work);
+    fields.insert("partition-by", strings(work, partitions)?)?;
+    fields.insert("order-by", work.text(orders(order_by, input_columns, work)?)?)?;
+    fields.insert("window-functions", work.list(windows)?)?;
+    if let Some(input_order) = input_order {
+        fields.insert("input-order", describe_window_input_order(physical, input_order, input_columns, work)?)?;
+    }
+    fields.finish()
+}
+
+fn describe_window_expr<'work>(
+    window: &crate::WindowExpr, input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkValue<'work>> {
+    let function = match window.function {
+        crate::WindowFunction::RowNumber => work.copy_text("[:nullary {:f row-number}]")?,
+        crate::WindowFunction::Lead { column: id, offset } | crate::WindowFunction::Lag { column: id, offset } => {
+            let name = if matches!(window.function, crate::WindowFunction::Lead { .. }) { "lead" } else { "lag" };
+            let symbol = column(id, input_columns, work)?;
+            work.pieces(&[
+                RenderPiece::Text("[:unary-with-offset {:f "), RenderPiece::Text(name),
+                RenderPiece::Text(", :from-column "), RenderPiece::Text(symbol.as_str()),
+                RenderPiece::Text(", :offset "), RenderPiece::U64(offset), RenderPiece::Text("}]"),
+            ])?
+        }
+    };
+    work.list_array([work.text(work.copy_text(&window.field.name)?)?, work.text(function)?])
+}
+
+fn describe_window_input_order<'work>(
+    physical: &PhysicalNode, input_order: &crate::WindowInputOrder, input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkValue<'work>> {
+    let input = physical.children().first()
+        .ok_or_else(|| invalid(crate::errors::INVALID_RELATION, "A window has one input"))?;
+    let mut keys = ScratchVec::new(work);
+    for &(position, _) in &input_order.keys {
+        let key = input.schema().fields().get(position)
+            .ok_or_else(|| invalid(crate::errors::INVALID_RELATION, "A window's input order names a column that its input lacks"))?;
+        keys.push(column(key.id, input_columns, work)?)?;
+    }
+    strings(work, keys)
+}
+
+fn describe_list<'work>(
+    expr: &Expr, element: &Field, input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkValue<'work>> {
+    let expression = form(expr, input_columns, work)?;
+    let element = field_symbol(element, work)?;
+    map(work, [("columns", work.text(work.pieces(&[RenderPiece::Text("{"), RenderPiece::Text(element.as_str()), RenderPiece::Text(" "), RenderPiece::Text(expression.as_str()), RenderPiece::Text("}")])?)?)])
+}
+
+fn describe_ordinality<'work>(field: &Field, scope: crate::OrdinalityScope, work: &'work ExplainWork) -> Result<WorkValue<'work>> {
+    let namespace = field.qualifier.as_ref().and_then(|qualifier| qualifier.scope_symbol());
+    let prefix = match namespace {
+        Some(symbol) => work.pieces(&[RenderPiece::Text("[#:"), RenderPiece::Text(symbol), RenderPiece::Text("{")])?,
+        None => work.copy_text("[{")?,
+    };
+    let row_number = match scope {
+        crate::OrdinalityScope::Page => " (local-row-number)}]",
+        crate::OrdinalityScope::Relation => " (row-number)}]",
+    };
+    map(work, [
+        ("project", work.text(work.pieces(&[RenderPiece::Text(prefix.as_str()), RenderPiece::Text(&field.name), RenderPiece::Text(row_number)])?)?),
+        ("append?", work.boolean(true)),
+    ])
+}
+
+fn describe_unnest<'work>(
+    expr: &Expr, element: &Field, ordinality: Option<&Field>, input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkValue<'work>> {
+    let mut fields = WorkMap::new(work);
+    fields.insert("from", work.text(form(expr, input_columns, work)?)?)?;
+    fields.insert("to", work.text(field_symbol(element, work)?)?)?;
+    let ordinality = match ordinality { Some(field) => work.text(field_symbol(field, work)?)?, None => work.null() };
+    fields.insert("ordinality", ordinality)?;
+    fields.finish()
+}
+
+fn describe_mark<'work>(
+    physical: &PhysicalNode, values: &[(usize, Expr)], condition: Option<&Expr>, comparison: &Expr,
+    output: &Field, input_columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkValue<'work>> {
+    if values.is_empty() {
+        let [input, dependent] = physical.children() else { return Err(invalid(crate::errors::INVALID_RELATION, "A mark has two inputs")); };
+        let comparison = form(comparison, input_columns, work)?;
+        let condition = join_conditions(condition, input.schema(), dependent.schema(), input_columns, work)?;
+        return map(work, [
+            ("condition", work.text(condition)?),
+            ("mark", work.text(work.pieces(&[RenderPiece::Text("(and "), RenderPiece::Text(comparison.as_str()), RenderPiece::Text(")")])?)?),
+        ]);
+    }
+    let arguments = arguments(values, input_columns, work)?;
+    let comparison = form(comparison, input_columns, work)?;
+    map(work, [
+        ("columns", work.text(arguments)?),
+        ("mark-spec", work.text(work.pieces(&[RenderPiece::Text("{"), RenderPiece::Text(&output.name), RenderPiece::Text(" ["), RenderPiece::Text(comparison.as_str()), RenderPiece::Text("]}")])?)?),
+    ])
+}
+
 fn field_symbol<'work>(field: &Field, work: &'work ExplainWork) -> Result<WorkText<'work>> {
     match field.qualifier.as_ref().and_then(|qualifier| qualifier.scope_symbol()) {
         Some(symbol) => work.pieces(&[RenderPiece::Text(symbol), RenderPiece::Text("/"), RenderPiece::Text(&field.name)]),
@@ -658,28 +821,37 @@ fn field_symbol<'work>(field: &Field, work: &'work ExplainWork) -> Result<WorkTe
     }
 }
 fn aggregate_form<'work>(aggregate: &crate::AggregateExpr, columns: &Columns<'work>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
-    let name = aggregate.function.name();
     let argument = aggregate.argument.as_ref().map(|arg| form(arg, columns, work)).transpose()?;
-    let name = work.pieces(&[RenderPiece::Text(name), RenderPiece::Text(if aggregate.distinct { "_distinct" } else { "" })])?;
+    let name = work.pieces(&[RenderPiece::Text(aggregate.function.name()), RenderPiece::Text(if aggregate.distinct { "_distinct" } else { "" })])?;
     let mut parts = ScratchVec::new(work);
     parts.push(name)?;
-    match (&aggregate.function, argument) {
+    push_aggregate_argument(&aggregate.function, argument, &mut parts, work)?;
+    if let Some(options) = aggregate_options(aggregate, columns, work)? { parts.push(options)?; }
+    joined(work, "(", &parts, " ", ")")
+}
+fn push_aggregate_argument<'work>(
+    function: &AggregateFunction, argument: Option<WorkText<'work>>, parts: &mut ScratchVec<'work, WorkText<'work>>, work: &'work ExplainWork,
+) -> Result<()> {
+    match (function, argument) {
         (AggregateFunction::Percentile { fraction, descending, .. }, Some(argument)) => {
-            let fraction = match fraction {
-                crate::PercentileFraction::Integer(value) => work.pieces(&[RenderPiece::I64(*value)])?,
-                crate::PercentileFraction::Literal(value) => {
-                    let _reservation = work.memory.reserve(Value::F64(*value).text_allocation_bound()?)?;
-                    let text = rtdb_value::float_text::java_f64_text(*value);
-                    work.copy_text(&text)?
-                }
-                crate::PercentileFraction::Parameter { index } => work.pieces(&[RenderPiece::Text("?_"), RenderPiece::U64(u64::try_from(*index).map_err(|_| size_error())?)])?,
-            };
-            parts.push(fraction)?;
-            parts.push(work.pieces(&[RenderPiece::Text("["), RenderPiece::Text(argument.as_str()), RenderPiece::Text(" {:direction :"), RenderPiece::Text(if *descending { "desc" } else { "asc" }), RenderPiece::Text("}]")])?)?;
+            parts.push(percentile_fraction_text(fraction, work)?)?;
+            parts.push(work.pieces(&[RenderPiece::Text("["), RenderPiece::Text(argument.as_str()), RenderPiece::Text(" {:direction :"), RenderPiece::Text(if *descending { "desc" } else { "asc" }), RenderPiece::Text("}]")])?)
         }
-        (_, Some(argument)) => parts.push(argument)?,
-        (_, None) => {}
+        (_, Some(argument)) => parts.push(argument),
+        (_, None) => Ok(()),
     }
+}
+fn percentile_fraction_text<'work>(fraction: &crate::PercentileFraction, work: &'work ExplainWork) -> Result<WorkText<'work>> {
+    match fraction {
+        crate::PercentileFraction::Integer(value) => work.pieces(&[RenderPiece::I64(*value)]),
+        crate::PercentileFraction::Literal(value) => {
+            let _reservation = work.memory.reserve(Value::F64(*value).text_allocation_bound()?)?;
+            work.copy_text(&rtdb_value::float_text::java_f64_text(*value))
+        }
+        crate::PercentileFraction::Parameter { index } => work.pieces(&[RenderPiece::Text("?_"), RenderPiece::U64(u64::try_from(*index).map_err(|_| size_error())?)]),
+    }
+}
+fn aggregate_options<'work>(aggregate: &crate::AggregateExpr, columns: &Columns<'work>, work: &'work ExplainWork) -> Result<Option<WorkText<'work>>> {
     let mut options = ScratchVec::new(work);
     if let Some(filter) = &aggregate.filter {
         let filter = form(filter, columns, work)?;
@@ -689,8 +861,7 @@ fn aggregate_form<'work>(aggregate: &crate::AggregateExpr, columns: &Columns<'wo
         let orders = orders(&aggregate.order_by, columns, work)?;
         options.push(work.pieces(&[RenderPiece::Text(":order-specs "), RenderPiece::Text(orders.as_str())])?)?;
     }
-    if !options.values.is_empty() { parts.push(joined(work, "{", &options, ", ", "}")?)?; }
-    joined(work, "(", &parts, " ", ")")
+    if options.values.is_empty() { Ok(None) } else { joined(work, "{", &options, ", ", "}").map(Some) }
 }
 fn work_patch_endpoint<'work>(endpoint: crate::PatchEndpoint, columns: &Columns<'work>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
     match endpoint {
@@ -715,8 +886,61 @@ fn call_array<'work, const N: usize>(work: &'work ExplainWork, name: &str, args:
     for arg in args { values.push(arg)?; }
     call(work, name, &values)
 }
+fn unary_op_name(op: UnaryOp) -> &'static str {
+    match op {
+        UnaryOp::Negate => "-",
+        UnaryOp::Not => "not",
+        UnaryOp::BitNot => "bit-not",
+        UnaryOp::IsNull | UnaryOp::IsUnknown => "nil?",
+        UnaryOp::IsNotNull => "some?",
+        UnaryOp::IsTrue => "true?",
+        UnaryOp::IsFalse => "false?",
+    }
+}
+fn binary_op_name(op: BinaryOp) -> &'static str {
+    match op {
+        BinaryOp::Add => "+",
+        BinaryOp::Subtract => "-",
+        BinaryOp::Multiply => "*",
+        BinaryOp::Divide => "/",
+        BinaryOp::Modulo => "mod",
+        BinaryOp::Eq => "==",
+        BinaryOp::NotEq => "<>",
+        _ => binary_op_name_rest(op),
+    }
+}
+fn binary_op_name_rest(op: BinaryOp) -> &'static str {
+    match op {
+        BinaryOp::Lt => "<",
+        BinaryOp::LtEq => "<=",
+        BinaryOp::Gt => ">",
+        BinaryOp::GtEq => ">=",
+        BinaryOp::IsDistinctFrom => "distinct-from",
+        BinaryOp::IsNotDistinctFrom => "not-distinct-from",
+        BinaryOp::And => "and",
+        _ => binary_op_name_tail(op),
+    }
+}
+fn binary_op_name_tail(op: BinaryOp) -> &'static str {
+    match op {
+        BinaryOp::Or => "or",
+        BinaryOp::Concat => "concat",
+        BinaryOp::BitAnd => "bit-and",
+        BinaryOp::BitOr => "bit-or",
+        BinaryOp::BitXor => "bit-xor",
+        BinaryOp::ShiftLeft => "bit-shift-left",
+        _ => "bit-shift-right",
+    }
+}
+fn between_op_name(order: PredicateOrder, symmetric: bool) -> &'static str {
+    match explain_step::between_op_tag(matches!(order, PredicateOrder::Sql), symmetric) {
+        BetweenOpTag::Shared => "between",
+        BetweenOpTag::SharedSymmetric => "between-symmetric",
+        BetweenOpTag::Sql => "_sql_between",
+        BetweenOpTag::SqlSymmetric => "_sql_between-symmetric",
+    }
+}
 fn form<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
-    let child = |expr: &Expr| form(expr, columns, work);
     match expr {
         Expr::Literal(value) => literal(value, work),
         Expr::DurationLiteral(value) => {
@@ -725,117 +949,138 @@ fn form<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) 
         }
         Expr::Column { id, .. } | Expr::Correlated { id, .. } => column(*id, columns, work),
         Expr::Parameter { index, .. } => work.pieces(&[RenderPiece::Text("?_"), RenderPiece::U64(u64::try_from(*index).map_err(|_| size_error())?)]),
-        Expr::Unary { op, expr } => call_array(work, match op { UnaryOp::Negate => "-", UnaryOp::Not => "not", UnaryOp::BitNot => "bit-not", UnaryOp::IsNull | UnaryOp::IsUnknown => "nil?", UnaryOp::IsNotNull => "some?", UnaryOp::IsTrue => "true?", UnaryOp::IsFalse => "false?" }, [child(expr)?]),
-        Expr::Binary { op, left, right } => call_array(work, match op { BinaryOp::Add => "+", BinaryOp::Subtract => "-", BinaryOp::Multiply => "*", BinaryOp::Divide => "/", BinaryOp::Modulo => "mod", BinaryOp::Eq => "==", BinaryOp::NotEq => "<>", BinaryOp::Lt => "<", BinaryOp::LtEq => "<=", BinaryOp::Gt => ">", BinaryOp::GtEq => ">=", BinaryOp::IsDistinctFrom => "distinct-from", BinaryOp::IsNotDistinctFrom => "not-distinct-from", BinaryOp::And => "and", BinaryOp::Or => "or", BinaryOp::Concat => "concat", BinaryOp::BitAnd => "bit-and", BinaryOp::BitOr => "bit-or", BinaryOp::BitXor => "bit-xor", BinaryOp::ShiftLeft => "bit-shift-left", BinaryOp::ShiftRight => "bit-shift-right" }, [child(left)?, child(right)?]),
-        Expr::Call { dispatch, args, .. } => {
-            let mut values = ScratchVec::new(work);
-            for arg in args { values.push(child(arg)?)?; }
-            call(work, dispatch.scalar_id().canonical_name(), &values)
-        }
-        Expr::Cast { expr, plan } => {
-            let mut args = ScratchVec::new(work);
-            args.push(child(expr)?)?;
-            let requested = plan.result_type().to_edn()?;
-            args.push(work.copy_text(&requested)?)?;
-            if let Some(options) = cast_options(&plan.target, work)? { args.push(options)?; }
-            call(work, "cast", &args)
-        }
-        Expr::Coalesce(args) => {
-            let mut values = ScratchVec::new(work);
-            for arg in args { values.push(child(arg)?)?; }
-            call(work, "coalesce", &values)
-        }
-        Expr::Between { operand, low, high, symmetric, order } => call_array(work, match (order, *symmetric) {
-            (PredicateOrder::Shared, false) => "between",
-            (PredicateOrder::Shared, true) => "between-symmetric",
-            (PredicateOrder::Sql, false) => "_sql_between",
-            (PredicateOrder::Sql, true) => "_sql_between-symmetric",
-        }, [child(operand)?, child(low)?, child(high)?]),
-        Expr::SimpleCase { operand, branches, otherwise } => {
-            let mut args = ScratchVec::new(work);
-            args.push(child(operand)?)?;
-            for (candidate, value) in branches { args.push(child(candidate)?)?; args.push(child(value)?)?; }
-            args.push(child(otherwise)?)?;
-            call(work, "case", &args)
-        }
-        Expr::Case { branches, otherwise } => {
-            let mut args = ScratchVec::new(work);
-            for (test, value) in branches { args.push(child(test)?)?; args.push(child(value)?)?; }
-            args.push(child(otherwise)?)?;
-            call(work, "cond", &args)
-        }
-        Expr::Field { expr, name, .. } => call_array(work, ".", [child(expr)?, work.copy_text(name)?]),
-        Expr::Subscript { expr, index, base, .. } => {
-            let index = child(index)?;
-            let index = match base {
-                crate::SubscriptBase::Zero => index,
-                crate::SubscriptBase::One => call_array(work, "-", [index, literal(&Value::I64(1), work)?])?,
-            };
-            call_array(work, "nth", [child(expr)?, index])
-        }
-        Expr::List(values) => {
-            let mut args = ScratchVec::new(work);
-            for value in values { args.push(child(value)?)?; }
-            joined(work, "[", &args, " ", "]")
-        }
-        Expr::Struct(fields) => {
-            let mut args = ScratchVec::new(work);
-            for (name, value) in fields {
-                let value = child(value)?;
-                args.push(work.pieces(&[RenderPiece::Text(":"), RenderPiece::Text(name), RenderPiece::Text(" "), RenderPiece::Text(value.as_str())])?)?;
-            }
-            joined(work, "{", &args, ", ", "}")
-        }
-        Expr::RowCopy(fields) => {
-            let mut args = ScratchVec::new(work);
-            for field in fields {
-                let value = child(&field.expression())?;
-                args.push(work.pieces(&[RenderPiece::Text(":"), RenderPiece::Text(&field.name), RenderPiece::Text(" "), RenderPiece::Text(value.as_str())])?)?;
-            }
-            joined(work, "{", &args, ", ", "}")
-        }
-        Expr::In { expr, values, negated } => {
-            let expression = child(expr)?;
-            let mut args = ScratchVec::new(work);
-            for value in values { args.push(child(value)?)?; }
-            let values = joined(work, "[", &args, " ", "]")?;
-            let value = call_array(work, "in", [expression, values])?;
-            if *negated { call_array(work, "not", [value]) } else { Ok(value) }
-        }
-        Expr::Like { expr, pattern, escape, case_insensitive, negated } => {
-            let mut args = ScratchVec::new(work);
-            args.push(child(expr)?)?;
-            args.push(child(pattern)?)?;
-            if let Some(escape) = escape {
-                let mut bytes = [0u8; 4];
-                args.push(work.pieces(&[RenderPiece::JsonText(escape.encode_utf8(&mut bytes))])?)?;
-            }
-            let value = call(work, if *case_insensitive { "ilike" } else { "like" }, &args)?;
-            if *negated { call_array(work, "not", [value]) } else { Ok(value) }
-        }
+        Expr::Unary { op, expr } => call_array(work, unary_op_name(*op), [form(expr, columns, work)?]),
+        Expr::Binary { op, left, right } => call_array(work, binary_op_name(*op), [form(left, columns, work)?, form(right, columns, work)?]),
+        _ => form_compound(expr, columns, work),
     }
+}
+fn form_compound<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
+    match expr {
+        Expr::Call { dispatch, args, .. } => form_call_args(dispatch.scalar_id().canonical_name(), args, columns, work),
+        Expr::Coalesce(args) => form_call_args("coalesce", args, columns, work),
+        Expr::Cast { expr, plan } => form_cast(expr, plan, columns, work),
+        Expr::Between { operand, low, high, symmetric, order } => {
+            call_array(work, between_op_name(*order, *symmetric), [form(operand, columns, work)?, form(low, columns, work)?, form(high, columns, work)?])
+        }
+        Expr::SimpleCase { operand, branches, otherwise } => form_simple_case(operand, branches, otherwise, columns, work),
+        Expr::Case { branches, otherwise } => form_searched_case(branches, otherwise, columns, work),
+        _ => form_access_or_predicate(expr, columns, work),
+    }
+}
+fn form_access_or_predicate<'work>(expr: &Expr, columns: &Columns<'work>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
+    match expr {
+        Expr::Field { expr, name, .. } => call_array(work, ".", [form(expr, columns, work)?, work.copy_text(name)?]),
+        Expr::Subscript { expr, index, base, .. } => form_subscript(expr, index, *base, columns, work),
+        Expr::List(values) => form_list(values, columns, work),
+        Expr::Struct(fields) => form_struct(fields, columns, work),
+        Expr::RowCopy(fields) => form_row_copy(fields, columns, work),
+        Expr::In { expr, values, negated } => form_in(expr, values, *negated, columns, work),
+        Expr::Like { expr, pattern, escape, case_insensitive, negated } => form_like(expr, pattern, *escape, *case_insensitive, *negated, columns, work),
+        _ => Err(region_error()),
+    }
+}
+fn form_call_args<'work>(name: &str, args: &[Expr], columns: &Columns<'work>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
+    let mut values = ScratchVec::new(work);
+    for arg in args { values.push(form(arg, columns, work)?)?; }
+    call(work, name, &values)
+}
+fn form_cast<'work>(expr: &Expr, plan: &rtdb_lang::CastPlan, columns: &Columns<'work>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
+    let mut args = ScratchVec::new(work);
+    args.push(form(expr, columns, work)?)?;
+    args.push(work.copy_text(&plan.result_type().to_edn()?)?)?;
+    if let Some(options) = cast_options(&plan.target, work)? { args.push(options)?; }
+    call(work, "cast", &args)
+}
+fn form_simple_case<'work>(
+    operand: &Expr, branches: &[(Expr, Expr)], otherwise: &Expr, columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkText<'work>> {
+    let mut args = ScratchVec::new(work);
+    args.push(form(operand, columns, work)?)?;
+    for (candidate, value) in branches { args.push(form(candidate, columns, work)?)?; args.push(form(value, columns, work)?)?; }
+    args.push(form(otherwise, columns, work)?)?;
+    call(work, "case", &args)
+}
+fn form_searched_case<'work>(
+    branches: &[(Expr, Expr)], otherwise: &Expr, columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkText<'work>> {
+    let mut args = ScratchVec::new(work);
+    for (test, value) in branches { args.push(form(test, columns, work)?)?; args.push(form(value, columns, work)?)?; }
+    args.push(form(otherwise, columns, work)?)?;
+    call(work, "cond", &args)
+}
+fn form_subscript<'work>(
+    expr: &Expr, index: &Expr, base: crate::SubscriptBase, columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkText<'work>> {
+    let index = form(index, columns, work)?;
+    let index = match base {
+        crate::SubscriptBase::Zero => index,
+        crate::SubscriptBase::One => call_array(work, "-", [index, literal(&Value::I64(1), work)?])?,
+    };
+    call_array(work, "nth", [form(expr, columns, work)?, index])
+}
+fn form_list<'work>(values: &[Expr], columns: &Columns<'work>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
+    let mut args = ScratchVec::new(work);
+    for value in values { args.push(form(value, columns, work)?)?; }
+    joined(work, "[", &args, " ", "]")
+}
+fn form_struct<'work>(fields: &[(String, Expr)], columns: &Columns<'work>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
+    let mut args = ScratchVec::new(work);
+    for (name, value) in fields {
+        let value = form(value, columns, work)?;
+        args.push(work.pieces(&[RenderPiece::Text(":"), RenderPiece::Text(name), RenderPiece::Text(" "), RenderPiece::Text(value.as_str())])?)?;
+    }
+    joined(work, "{", &args, ", ", "}")
+}
+fn form_row_copy<'work>(fields: &[Field], columns: &Columns<'work>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
+    let mut args = ScratchVec::new(work);
+    for field in fields {
+        let value = form(&field.expression(), columns, work)?;
+        args.push(work.pieces(&[RenderPiece::Text(":"), RenderPiece::Text(&field.name), RenderPiece::Text(" "), RenderPiece::Text(value.as_str())])?)?;
+    }
+    joined(work, "{", &args, ", ", "}")
+}
+fn form_in<'work>(expr: &Expr, values: &[Expr], negated: bool, columns: &Columns<'work>, work: &'work ExplainWork) -> Result<WorkText<'work>> {
+    let expression = form(expr, columns, work)?;
+    let mut args = ScratchVec::new(work);
+    for value in values { args.push(form(value, columns, work)?)?; }
+    let value = call_array(work, "in", [expression, joined(work, "[", &args, " ", "]")?])?;
+    if negated { call_array(work, "not", [value]) } else { Ok(value) }
+}
+fn form_like<'work>(
+    expr: &Expr, pattern: &Expr, escape: Option<char>, case_insensitive: bool, negated: bool,
+    columns: &Columns<'work>, work: &'work ExplainWork,
+) -> Result<WorkText<'work>> {
+    let mut args = ScratchVec::new(work);
+    args.push(form(expr, columns, work)?)?;
+    args.push(form(pattern, columns, work)?)?;
+    if let Some(escape) = escape {
+        let mut bytes = [0u8; 4];
+        args.push(work.pieces(&[RenderPiece::JsonText(escape.encode_utf8(&mut bytes))])?)?;
+    }
+    let value = call(work, if case_insensitive { "ilike" } else { "like" }, &args)?;
+    if negated { call_array(work, "not", [value]) } else { Ok(value) }
 }
 fn cast_options<'work>(target: &crate::CastTarget, work: &'work ExplainWork) -> Result<Option<WorkText<'work>>> {
     Ok(match target {
         crate::CastTarget::Timestamp { precision: Some(precision), .. }
         | crate::CastTarget::Time { precision: Some(precision), .. }
-        | crate::CastTarget::Duration { precision: Some(precision), .. } => {
-            Some(work.pieces(&[RenderPiece::Text("{:precision "), RenderPiece::I64(*precision), RenderPiece::Text("}")])?)
-        }
-        crate::CastTarget::SqlTemporal { digits, .. } => {
-            Some(work.pieces(&[RenderPiece::Text("{:precision "), RenderPiece::I64(i64::from(*digits)), RenderPiece::Text("}")])?)
-        }
-        crate::CastTarget::Interval(target) => {
-            let mut values = ScratchVec::new(work);
-            values.push(work.pieces(&[RenderPiece::Text(":start-field \""), RenderPiece::Text(target.start.name()), RenderPiece::Text("\"")])?)?;
-            if let Some(end) = target.end { values.push(work.pieces(&[RenderPiece::Text(":end-field \""), RenderPiece::Text(end.name()), RenderPiece::Text("\"")])?)?; }
-            if let Some(leading) = target.leading_precision { values.push(work.pieces(&[RenderPiece::Text(":leading-precision "), RenderPiece::I64(leading)])?)?; }
-            if let Some(fractional) = target.fractional_precision { values.push(work.pieces(&[RenderPiece::Text(":fractional-precision "), RenderPiece::I64(fractional)])?)?; }
-            Some(joined(work, "{", &values, ", ", "}")?)
-        }
+        | crate::CastTarget::Duration { precision: Some(precision), .. } => Some(precision_option(*precision, work)?),
+        crate::CastTarget::SqlTemporal { digits, .. } => Some(precision_option(i64::from(*digits), work)?),
+        crate::CastTarget::Interval(target) => Some(interval_cast_options(target, work)?),
         crate::CastTarget::List(target) => cast_options(target, work)?,
         _ => None,
     })
+}
+fn precision_option<'work>(precision: i64, work: &'work ExplainWork) -> Result<WorkText<'work>> {
+    work.pieces(&[RenderPiece::Text("{:precision "), RenderPiece::I64(precision), RenderPiece::Text("}")])
+}
+fn interval_cast_options<'work>(target: &crate::IntervalQualifier, work: &'work ExplainWork) -> Result<WorkText<'work>> {
+    let mut values = ScratchVec::new(work);
+    values.push(work.pieces(&[RenderPiece::Text(":start-field \""), RenderPiece::Text(target.start.name()), RenderPiece::Text("\"")])?)?;
+    if let Some(end) = target.end { values.push(work.pieces(&[RenderPiece::Text(":end-field \""), RenderPiece::Text(end.name()), RenderPiece::Text("\"")])?)?; }
+    if let Some(leading) = target.leading_precision { values.push(work.pieces(&[RenderPiece::Text(":leading-precision "), RenderPiece::I64(leading)])?)?; }
+    if let Some(fractional) = target.fractional_precision { values.push(work.pieces(&[RenderPiece::Text(":fractional-precision "), RenderPiece::I64(fractional)])?)?; }
+    joined(work, "{", &values, ", ", "}")
 }
 
 enum RenderFrame<'source> {
@@ -858,66 +1103,88 @@ fn render<'work>(first: RenderFrame<'_>, work: &'work ExplainWork) -> Result<Wor
     let mut frames = ScratchVec::new(work);
     frames.push(first)?;
     while let Some(frame) = frames.pop() {
-        match frame {
-            RenderFrame::Text(value) => sink.append(&[RenderPiece::Text(value)])?,
-            RenderFrame::Literal(value) => match value {
-                Value::Utf8(text) => sink.append(&[RenderPiece::JsonText(text)])?,
-                Value::Keyword(keyword) => sink.append(&[RenderPiece::Text(":"), RenderPiece::Text(keyword.as_str())])?,
-                Value::List(values) | Value::FixedSizeList(values) => {
-                    sink.append(&[RenderPiece::Text("[")])?;
-                    frames.push(RenderFrame::ListView { view: values.view(), index: 0, first: true, close: "]" })?;
-                }
-                Value::Set(values) => {
-                    sink.append(&[RenderPiece::Text("#{")])?;
-                    frames.push(RenderFrame::Values { values: values.iter(), first: true, close: "}" })?;
-                }
-                Value::Map { entries, .. } => { sink.append(&[RenderPiece::Text("{")])?; frames.push(RenderFrame::ValuePairs { entries: entries.iter(), first: true })?; }
-                Value::Struct(fields) => { sink.append(&[RenderPiece::Text("{")])?; frames.push(RenderFrame::Fields { fields: fields.iter(), first: true })?; }
-                other => render_leaf(other, &mut sink)?,
-            },
-            RenderFrame::ListView { view, index, first, close } => {
-                if index < view.len() {
-                    let missing = || invalid(crate::errors::EXPLAIN_LITERAL, "A list literal lacks one of its own elements");
-                    if !first { sink.append(&[RenderPiece::Text(" ")])?; }
-                    frames.push(RenderFrame::ListView { view, index: index + 1, first: false, close })?;
-                    if view.is_float() {
-                        render_float(view.typed_float(index).ok_or_else(missing)?, &mut sink)?;
-                    } else if let ListView::Values(items) = view {
-                        frames.push(RenderFrame::Literal(items.get(index).ok_or_else(missing)?))?;
-                    } else {
-                        let cell = view.get(index).ok_or_else(missing)?;
-                        render_scalar(cell.as_ref(), &mut sink)?;
-                    }
-                } else {
-                    sink.append(&[RenderPiece::Text(close)])?;
-                }
-            }
-            RenderFrame::Values { mut values, first, close } => match values.next() {
-                Some(value) => { if !first { sink.append(&[RenderPiece::Text(" ")])?; } frames.push(RenderFrame::Values { values, first: false, close })?; frames.push(RenderFrame::Literal(value))?; }
-                None => sink.append(&[RenderPiece::Text(close)])?,
-            },
-            RenderFrame::ValuePairs { mut entries, first } => match entries.next() {
-                Some((key, value)) => {
-                    if !first { sink.append(&[RenderPiece::Text(", ")])?; }
-                    frames.push(RenderFrame::ValuePairs { entries, first: false })?;
-                    frames.push(RenderFrame::Literal(value))?;
-                    frames.push(RenderFrame::Text(" "))?;
-                    frames.push(RenderFrame::Literal(key))?;
-                }
-                None => sink.append(&[RenderPiece::Text("}")])?,
-            },
-            RenderFrame::Fields { mut fields, first } => match fields.next() {
-                Some((name, value)) => {
-                    if !first { sink.append(&[RenderPiece::Text(", ")])?; }
-                    sink.append(&[RenderPiece::Text(":"), RenderPiece::Text(name), RenderPiece::Text(" ")])?;
-                    frames.push(RenderFrame::Fields { fields, first: false })?;
-                    frames.push(RenderFrame::Literal(value))?;
-                }
-                None => sink.append(&[RenderPiece::Text("}")])?,
-            },
-        }
+        render_one_frame(frame, &mut frames, &mut sink)?;
     }
     sink.finish()
+}
+fn render_one_frame<'source, 'work>(
+    frame: RenderFrame<'source>, frames: &mut ScratchVec<'work, RenderFrame<'source>>, sink: &mut TextSink<'work>,
+) -> Result<()> {
+    match frame {
+        RenderFrame::Text(value) => sink.append(&[RenderPiece::Text(value)]),
+        RenderFrame::Literal(value) => render_literal_frame(value, frames, sink),
+        RenderFrame::ListView { view, index, first, close } => render_list_view_frame(view, index, first, close, frames, sink),
+        RenderFrame::Values { values, first, close } => render_values_frame(values, first, close, frames, sink),
+        RenderFrame::ValuePairs { entries, first } => render_pairs_frame(entries, first, frames, sink),
+        RenderFrame::Fields { fields, first } => render_fields_frame(fields, first, frames, sink),
+    }
+}
+fn render_literal_frame<'source, 'work>(
+    value: &'source Value, frames: &mut ScratchVec<'work, RenderFrame<'source>>, sink: &mut TextSink<'work>,
+) -> Result<()> {
+    match value {
+        Value::Utf8(text) => sink.append(&[RenderPiece::JsonText(text)]),
+        Value::Keyword(keyword) => sink.append(&[RenderPiece::Text(":"), RenderPiece::Text(keyword.as_str())]),
+        Value::List(values) | Value::FixedSizeList(values) => {
+            sink.append(&[RenderPiece::Text("[")])?;
+            frames.push(RenderFrame::ListView { view: values.view(), index: 0, first: true, close: "]" })
+        }
+        Value::Set(values) => {
+            sink.append(&[RenderPiece::Text("#{")])?;
+            frames.push(RenderFrame::Values { values: values.iter(), first: true, close: "}" })
+        }
+        Value::Map { entries, .. } => { sink.append(&[RenderPiece::Text("{")])?; frames.push(RenderFrame::ValuePairs { entries: entries.iter(), first: true }) }
+        Value::Struct(fields) => { sink.append(&[RenderPiece::Text("{")])?; frames.push(RenderFrame::Fields { fields: fields.iter(), first: true }) }
+        other => render_leaf(other, sink),
+    }
+}
+fn render_list_view_frame<'source, 'work>(
+    view: ListView<'source>, index: usize, first: bool, close: &'static str,
+    frames: &mut ScratchVec<'work, RenderFrame<'source>>, sink: &mut TextSink<'work>,
+) -> Result<()> {
+    let ListViewStep::Emit { next_index, emit_space } = explain_step::list_view_step(index, view.len(), first) else {
+        return sink.append(&[RenderPiece::Text(close)]);
+    };
+    let missing = || invalid(crate::errors::EXPLAIN_LITERAL, "A list literal lacks one of its own elements");
+    if emit_space { sink.append(&[RenderPiece::Text(" ")])?; }
+    frames.push(RenderFrame::ListView { view, index: next_index, first: false, close })?;
+    if view.is_float() {
+        render_float(view.typed_float(index).ok_or_else(missing)?, sink)
+    } else if let ListView::Values(items) = view {
+        frames.push(RenderFrame::Literal(items.get(index).ok_or_else(missing)?))
+    } else {
+        render_scalar(view.get(index).ok_or_else(missing)?.as_ref(), sink)
+    }
+}
+fn render_values_frame<'source, 'work>(
+    mut values: std::slice::Iter<'source, Value>, first: bool, close: &'static str,
+    frames: &mut ScratchVec<'work, RenderFrame<'source>>, sink: &mut TextSink<'work>,
+) -> Result<()> {
+    let Some(value) = values.next() else { return sink.append(&[RenderPiece::Text(close)]); };
+    if !first { sink.append(&[RenderPiece::Text(" ")])?; }
+    frames.push(RenderFrame::Values { values, first: false, close })?;
+    frames.push(RenderFrame::Literal(value))
+}
+fn render_pairs_frame<'source, 'work>(
+    mut entries: std::slice::Iter<'source, (Value, Value)>, first: bool,
+    frames: &mut ScratchVec<'work, RenderFrame<'source>>, sink: &mut TextSink<'work>,
+) -> Result<()> {
+    let Some((key, value)) = entries.next() else { return sink.append(&[RenderPiece::Text("}")]); };
+    if !first { sink.append(&[RenderPiece::Text(", ")])?; }
+    frames.push(RenderFrame::ValuePairs { entries, first: false })?;
+    frames.push(RenderFrame::Literal(value))?;
+    frames.push(RenderFrame::Text(" "))?;
+    frames.push(RenderFrame::Literal(key))
+}
+fn render_fields_frame<'source, 'work>(
+    mut fields: StructFieldsIter<'source, Value>, first: bool,
+    frames: &mut ScratchVec<'work, RenderFrame<'source>>, sink: &mut TextSink<'work>,
+) -> Result<()> {
+    let Some((name, value)) = fields.next() else { return sink.append(&[RenderPiece::Text("}")]); };
+    if !first { sink.append(&[RenderPiece::Text(", ")])?; }
+    sink.append(&[RenderPiece::Text(":"), RenderPiece::Text(name), RenderPiece::Text(" ")])?;
+    frames.push(RenderFrame::Fields { fields, first: false })?;
+    frames.push(RenderFrame::Literal(value))
 }
 fn render_float(value: rtdb_value::list_value::FloatComponent, sink: &mut TextSink<'_>) -> Result<()> {
     use rtdb_value::list_value::FloatComponent;
@@ -936,46 +1203,76 @@ fn render_leaf(value: &Value, sink: &mut TextSink<'_>) -> Result<()> {
     match value {
         Value::Null | Value::Undefined => sink.append(&[RenderPiece::Text("nil")]),
         Value::Bool(value) => sink.append(&[RenderPiece::Bool(*value)]),
-        Value::I8(value) => sink.append(&[RenderPiece::I64(i64::from(*value))]),
-        Value::I16(value) => sink.append(&[RenderPiece::I64(i64::from(*value))]),
-        Value::I32(value) | Value::Oid(value) | Value::RegClass(value) | Value::RegProc(value) => sink.append(&[RenderPiece::I64(i64::from(*value))]),
-        Value::I64(value) => sink.append(&[RenderPiece::I64(*value)]),
-        Value::U8(value) => sink.append(&[RenderPiece::U64(u64::from(*value))]),
-        Value::U16(value) | Value::F16(value) => sink.append(&[RenderPiece::U64(u64::from(*value))]),
-        Value::U32(value) => sink.append(&[RenderPiece::U64(u64::from(*value))]),
-        Value::U64(value) => sink.append(&[RenderPiece::U64(*value)]),
+        Value::I8(_) | Value::I16(_) | Value::I32(_) | Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_) | Value::I64(_) => render_signed_leaf(value, sink),
+        Value::U8(_) | Value::U16(_) | Value::F16(_) | Value::U32(_) | Value::U64(_) => render_unsigned_leaf(value, sink),
+        Value::F32(value) => render_float(rtdb_value::list_value::FloatComponent::F32(*value), sink),
+        Value::F64(value) => render_float(rtdb_value::list_value::FloatComponent::F64(*value), sink),
+        _ => render_tagged_leaf(value, sink),
+    }
+}
+fn render_signed_leaf(value: &Value, sink: &mut TextSink<'_>) -> Result<()> {
+    let number = match value {
+        Value::I8(v) => i64::from(*v),
+        Value::I16(v) => i64::from(*v),
+        Value::I32(v) | Value::Oid(v) | Value::RegClass(v) | Value::RegProc(v) => i64::from(*v),
+        Value::I64(v) => *v,
+        _ => return Err(region_error()),
+    };
+    sink.append(&[RenderPiece::I64(number)])
+}
+fn render_unsigned_leaf(value: &Value, sink: &mut TextSink<'_>) -> Result<()> {
+    let number = match value {
+        Value::U8(v) => u64::from(*v),
+        Value::U16(v) | Value::F16(v) => u64::from(*v),
+        Value::U32(v) => u64::from(*v),
+        Value::U64(v) => *v,
+        _ => return Err(region_error()),
+    };
+    sink.append(&[RenderPiece::U64(number)])
+}
+fn render_tagged_leaf(value: &Value, sink: &mut TextSink<'_>) -> Result<()> {
+    match value {
         Value::Uuid(bytes) => sink.append(&[
             RenderPiece::Text("#uuid \""), RenderPiece::HexBytes(&bytes[..4]), RenderPiece::Text("-"), RenderPiece::HexBytes(&bytes[4..6]),
             RenderPiece::Text("-"), RenderPiece::HexBytes(&bytes[6..8]), RenderPiece::Text("-"), RenderPiece::HexBytes(&bytes[8..10]),
             RenderPiece::Text("-"), RenderPiece::HexBytes(&bytes[10..]), RenderPiece::Text("\""),
         ]),
         Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => sink.append(&[RenderPiece::Text("#bytes \""), RenderPiece::HexBytes(bytes), RenderPiece::Text("\"")]),
-        Value::F32(value) => render_float(rtdb_value::list_value::FloatComponent::F32(*value), sink),
-        Value::F64(value) => render_float(rtdb_value::list_value::FloatComponent::F64(*value), sink),
-        Value::Decimal(decimal) => {
-            let _reservation = sink.work.memory.reserve(value.text_allocation_bound()?)?;
-            let text = rtdb_value::decimal_text::decimal_text(decimal);
-            sink.append(&[RenderPiece::Text(&text), RenderPiece::Text("M")])
-        }
-        Value::Uri(text) => {
-            let uri = rtdb_value::uri::UriParts::parse(text)?;
-            let _reservation = sink.work.memory.reserve(uri.ascii_allocation_bound()?)?;
-            let text = uri.to_ascii_string();
-            sink.append(&[RenderPiece::Text("#xt/uri "), RenderPiece::JsonText(&text)])
-        }
-        other @ (Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) | Value::Time { .. } | Value::Timestamp { .. } | Value::Duration { .. }
-            | Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. } | Value::IntervalMonthDayNano { .. } | Value::IntervalMonthDayMicro { .. } | Value::TimestampTzRange(_)) => {
-            let _reservation = sink.work.memory.reserve(other.text_allocation_bound()?)?;
-            let text = temporal_literal_text(other)?;
-            let tag = match other { Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => "time/date", Value::Time { .. } => "time/time", Value::Timestamp { timezone: None, .. } => "time/date-time", Value::Timestamp { .. } => "time/zoned-date-time", Value::Duration { .. } => "time/duration", Value::TimestampTzRange(_) => "xt/tstz-range", _ => "xt/interval" };
-            sink.append(&[RenderPiece::Text("#"), RenderPiece::Text(tag), RenderPiece::Text(" "), RenderPiece::JsonText(&text)])
-        }
+        Value::Decimal(decimal) => render_decimal_leaf(value, decimal, sink),
+        Value::Uri(text) => render_uri_leaf(text, sink),
         Value::Utf8(_) | Value::Keyword(_) | Value::List(_) | Value::Set(_) | Value::Map { .. } | Value::FixedSizeList(_) | Value::Struct(_) => Err(region_error()),
+        other => render_temporal_leaf(other, sink),
+    }
+}
+fn render_decimal_leaf(value: &Value, decimal: &rtdb_value::decimal_text::DecimalValue, sink: &mut TextSink<'_>) -> Result<()> {
+    let _reservation = sink.work.memory.reserve(value.text_allocation_bound()?)?;
+    let text = rtdb_value::decimal_text::decimal_text(decimal);
+    sink.append(&[RenderPiece::Text(&text), RenderPiece::Text("M")])
+}
+fn render_uri_leaf(text: &str, sink: &mut TextSink<'_>) -> Result<()> {
+    let uri = rtdb_value::uri::UriParts::parse(text)?;
+    let _reservation = sink.work.memory.reserve(uri.ascii_allocation_bound()?)?;
+    sink.append(&[RenderPiece::Text("#xt/uri "), RenderPiece::JsonText(&uri.to_ascii_string())])
+}
+fn render_temporal_leaf(other: &Value, sink: &mut TextSink<'_>) -> Result<()> {
+    let _reservation = sink.work.memory.reserve(other.text_allocation_bound()?)?;
+    let text = temporal_literal_text(other)?;
+    sink.append(&[RenderPiece::Text("#"), RenderPiece::Text(temporal_tag(other)), RenderPiece::Text(" "), RenderPiece::JsonText(&text)])
+}
+fn temporal_tag(value: &Value) -> &'static str {
+    match value {
+        Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => "time/date",
+        Value::Time { .. } => "time/time",
+        Value::Timestamp { timezone: None, .. } => "time/date-time",
+        Value::Timestamp { .. } => "time/zoned-date-time",
+        Value::Duration { .. } => "time/duration",
+        Value::TimestampTzRange(_) => "xt/tstz-range",
+        _ => "xt/interval",
     }
 }
 
 fn temporal_literal_text(value: &Value) -> Result<String> {
-    use rtdb_value::temporal_text::{date, duration, interval, nanos, time, timestamp, timestamp_range};
+    use rtdb_value::temporal_text::{date, duration, nanos, time, timestamp, timestamp_range};
 
     match value {
         Value::Date(value) => Ok(value.date().to_string()),
@@ -984,11 +1281,17 @@ fn temporal_literal_text(value: &Value) -> Result<String> {
         Value::Time { value, unit, .. } => time(nanos(*value, *unit)),
         Value::Timestamp { value, unit, timezone, .. } => timestamp(nanos(*value, *unit), timezone.as_deref()),
         Value::Duration { value, unit } => duration(nanos(*value, *unit)),
+        Value::TimestampTzRange(period) => timestamp_range(period.lower(), period.upper()),
+        other => interval_literal_text(other),
+    }
+}
+fn interval_literal_text(value: &Value) -> Result<String> {
+    use rtdb_value::temporal_text::interval;
+    match value {
         Value::IntervalYearMonth(months) => Ok(interval(*months, 0, 0)),
         Value::IntervalDayTime { days, milliseconds } => Ok(interval(0, *days, i64::from(*milliseconds) * 1_000_000)),
         Value::IntervalMonthDayNano { months, days, nanoseconds }
         | Value::IntervalMonthDayMicro { months, days, nanoseconds } => Ok(interval(*months, *days, *nanoseconds)),
-        Value::TimestampTzRange(period) => timestamp_range(period.lower(), period.upper()),
         _ => Err(invalid(crate::errors::EXPLAIN_LITERAL, "Expected a temporal literal")),
     }
 }

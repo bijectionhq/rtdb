@@ -15,9 +15,9 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use rtdb_effects::actor::{contract::ActorCore, passes::{PassNews, Passes}};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use rtdb_effects::actor::contract::Law;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::{
     laws_cmp::{obeys_cmp, obeys_cmp_ord, obeys_cmp_partial_ord, obeys_partial_cmp_spec_properties},
     laws_eq::obeys_eq_spec_properties,
@@ -28,6 +28,7 @@ use vstd::{
 
 /// The wait for a process slot.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 enum Admission {
     Idle,
     Waiting,
@@ -37,6 +38,7 @@ enum Admission {
 
 /// `K` names a shard, and `H` is what its last worker leaves for its next one.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Director<K, H> {
     reads: Passes,
     admission: Admission,
@@ -49,6 +51,7 @@ pub(super) struct Director<K, H> {
 
 /// `S` is a process slot.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum DirectorNews<K, H, S> {
     /// It is time to read the directory.
     Review,
@@ -65,6 +68,7 @@ pub(super) enum DirectorNews<K, H, S> {
 }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum DirectorStart<K, H, S> {
     Read,
     Admit,
@@ -74,7 +78,7 @@ pub(super) enum DirectorStart<K, H, S> {
     Revoke(K),
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
     broadcast use {
         vstd::multiset::group_multiset_axioms, vstd::seq_lib::group_to_multiset_ensures,
@@ -261,8 +265,8 @@ verus! {
 /// Takes up the shards that this node owns now, and answers the held ones whose grant they do not match any more.
 ///
 /// A pending shard keeps its place and takes the split bit that was read. A new or returning one goes behind it.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::external_body)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verifier::external_body)]
 pub(super) fn review<K: Ord + Clone, H>(
     held: &BTreeMap<K, bool>, pending: &mut VecDeque<(K, bool)>, hints: &mut BTreeMap<K, H>, listed: Vec<(K, bool)>,
 ) -> Vec<K> {
@@ -287,21 +291,21 @@ pub(super) fn review<K: Ord + Clone, H>(
 }
 
 /// A directory read where one starts, and then a revocation of each shard.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         tally(out@.to_multiset(), reads()) == one(read),
         tally(out@.to_multiset(), admits()) == 0,
         forall|k: K| tally(out@.to_multiset(), #[trigger] serves(k)) == 0,
 ))]
 fn starts<K: Ord, H, S>(read: bool, revoked: Vec<K>) -> Vec<DirectorStart<K, H, S>> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { broadcast use {tally_of_none, tally_of_push}; }
     let mut revoked = revoked;
     let mut started = Vec::new();
     if read {
         started.push(DirectorStart::Read);
     }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             tally(started@.to_multiset(), reads()) == one(read),
             tally(started@.to_multiset(), admits()) == 0,
@@ -309,7 +313,7 @@ fn starts<K: Ord, H, S>(read: bool, revoked: Vec<K>) -> Vec<DirectorStart<K, H, 
         decreases revoked.len(),
     ))]
     while !revoked.is_empty() {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { broadcast use tally_of_push; }
         let shard = revoked.pop().unwrap();
         started.push(DirectorStart::Revoke(shard));
@@ -317,9 +321,9 @@ fn starts<K: Ord, H, S>(read: bool, revoked: Vec<K>) -> Vec<DirectorStart<K, H, 
     started
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<K: Ord + Clone, H: Default> Director<K, H> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             named::<K>() ==> out.sound(),
             out.at_first(),
@@ -331,14 +335,14 @@ impl<K: Ord + Clone, H: Default> Director<K, H> {
         }
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures
             self.sound() && self.expects(message)
                 ==> out.0.sound() && self.balances(message, &out.0, out.1@.to_multiset()),
             self.sound() && self.reads.ending() ==> out.0.reads.ending(),
     ))]
     fn told<S>(self, message: DirectorNews<K, H, S>) -> (Self, Vec<DirectorStart<K, H, S>>) {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { broadcast use {tally_of_none, tally_of_push}; }
         let Self { mut reads, mut admission, mut held, mut pending, mut hints } = self;
         let mut started = Vec::new();
@@ -362,17 +366,17 @@ impl<K: Ord + Clone, H: Default> Director<K, H> {
             DirectorNews::Admitted(slot) => {
                 admission = Admission::Idle;
                 if let Some((shard, split)) = pending.pop_front() {
-                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                    #[cfg(verus_keep_ghost)]
                     proof! { if self.sound() { comparison::<K>(); assert(obeys_cmp::<&K>()); } }
                     if !held.contains_key(&shard) {
-                        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                        #[cfg(verus_keep_ghost)]
                         proof_decl! { let ghost before = held; let ghost given = shard; }
                         let hints = hints.remove(&shard).unwrap_or_default();
                         let name = shard.clone();
-                        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                        #[cfg(verus_keep_ghost)]
                         proof! { if named::<K>() { assert(cloned(given, name)); assert(same(given, name)); } }
                         held.insert(name, split);
-                        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                        #[cfg(verus_keep_ghost)]
                         proof! {
                             if self.sound() {
                                 assert(!(has(before@, given)));
@@ -409,12 +413,12 @@ impl<K: Ord + Clone, H: Default> Director<K, H> {
             }
             DirectorNews::Withdrawn => admission = Admission::Idle,
             DirectorNews::Returned { shard, hints: left } => {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof_decl! { let ghost before = held; let ghost given = shard; }
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! { if self.sound() { comparison::<K>(); assert(obeys_cmp::<&K>()); } }
                 held.remove(&shard);
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     if self.sound() && has(before@, given) {
                         let key = choose|key: K| #[trigger] before@.contains_key(key) && same(given, key);
@@ -464,11 +468,11 @@ impl<K: Ord + Clone, H: Default> Director<K, H> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<K: Ord + Clone, H: Default, S> ActorCore<DirectorNews<K, H, S>, DirectorStart<K, H, S>> for Director<K, H> {
     fn step(self, message: DirectorNews<K, H, S>) -> (Self, Vec<DirectorStart<K, H, S>>) {
         let out = self.told(message);
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             broadcast use tally_of_sum;
             let started = out.1@.to_multiset();

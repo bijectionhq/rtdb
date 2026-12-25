@@ -14,7 +14,9 @@ use std::collections::BTreeSet;
 use uuid::Uuid;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod log_census;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod receipt_step;
 
 use log_census::Unopened;

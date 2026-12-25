@@ -14,23 +14,23 @@
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 use std::{collections::{BTreeMap, BTreeSet}, ops::Bound};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 pub trait Shown<K, V> {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 impl<K, V, M> Shown<K, V> for M {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 pub trait Contained<T> {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 impl<T, S> Contained<T> for S {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 pub trait Ordered {}
-#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg(not(verus_keep_ghost))]
 impl<K> Ordered for K {}
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
     pub trait Shown<K, V> {
         spec fn held(&self, key: K) -> Option<V>;
@@ -66,12 +66,12 @@ verus! {
 }
 
 /// The entries by key.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub trait Tables<K, V>: Shown<K, V> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures owned(out) == self.held(*key)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures owned(out) == self.held(*key)))]
     fn get(&self, key: &K) -> Option<&V>;
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         ensures forall|other: K| #[trigger] final(self).held(other)
             == if other == key { Some(made) } else { old(self).held(other) },
     ))]
@@ -79,9 +79,9 @@ pub trait Tables<K, V>: Shown<K, V> {
 }
 
 /// Entries that can go.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub trait Rows<K, V>: Tables<K, V> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == old(self).held(*key),
         forall|other: K| #[trigger] final(self).held(other) == if other == *key { None } else { old(self).held(other) },
     ))]
@@ -89,10 +89,10 @@ pub trait Rows<K, V>: Tables<K, V> {
 }
 
 /// Entries that are searched in the order of their keys.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub trait Ascending<K: Ordered, V>: Tables<K, V> {
     /// The lowest entry above `after` and at or below `through` that passes `test`. A bound that is None leaves that side open.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires forall|key: &K, value: &V| #[trigger] test.requires((key, value)),
         ensures match out {
             Some((key, value)) => {
@@ -108,20 +108,20 @@ pub trait Ascending<K: Ordered, V>: Tables<K, V> {
 }
 
 /// A set.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub trait Members<T>: Contained<T> {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.has(*item)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.has(*item)))]
     fn holds(&self, item: &T) -> bool;
 
     /// Puts `item` in, and answers whether it was not there.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == !old(self).has(item),
         forall|other: T| #[trigger] final(self).has(other) == (old(self).has(other) || other == item),
     ))]
     fn enter(&mut self, item: T) -> bool;
 
     /// Takes `item` out, and answers whether it was there.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out == old(self).has(*item),
         forall|other: T| #[trigger] final(self).has(other) == (old(self).has(other) && other != *item),
     ))]
@@ -129,38 +129,49 @@ pub trait Members<T>: Contained<T> {
 }
 
 /// A set that can be made empty, and says whether it is.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub trait Grouped<T>: Members<T> + Sized {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures forall|item: T| !#[trigger] out.has(item)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures forall|item: T| !#[trigger] out.has(item)))]
     fn none() -> Self;
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out ==> forall|item: T| !#[trigger] self.has(item),
         !out ==> exists|item: T| self.has(item),
     ))]
     fn is_none(&self) -> bool;
 }
 
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+verus! {
+    impl Ordered for crate::timestamp::Timestamp {
+        open spec fn below(&self, other: &Self) -> bool { self.0 < other.0 }
+    }
+}
+
 /// How a lookup or membership key maps to a stored key in a map or set of [`believed`].
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 pub trait KeyOf<S> {
     fn with_ref<R>(&self, f: impl FnOnce(&S) -> R) -> R;
     fn into_stored(self) -> S;
 }
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl<T> KeyOf<T> for T {
     fn with_ref<R>(&self, f: impl FnOnce(&T) -> R) -> R { f(self) }
     fn into_stored(self) -> T { self }
 }
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl<T: Clone> KeyOf<T> for &T {
     fn with_ref<R>(&self, f: impl FnOnce(&T) -> R) -> R { f(*self) }
     fn into_stored(self) -> T { T::clone(self) }
 }
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl<A: Copy, T: Clone> KeyOf<(A, T)> for (A, &T) {
     fn with_ref<R>(&self, f: impl FnOnce(&(A, T)) -> R) -> R { f(&(self.0, T::clone(self.1))) }
     fn into_stored(self) -> (A, T) { (self.0, T::clone(self.1)) }
@@ -169,8 +180,32 @@ impl<A: Copy, T: Clone> KeyOf<(A, T)> for (A, &T) {
 /// Believed of `imbl` and of the standard library, whose code no proof here reads. For the maps of `imbl` it holds of this map
 /// alone and not of the maps that share its nodes.
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 mod believed {
-    use super::{Ascending, BTreeMap, BTreeSet, Bound, Grouped, KeyOf, Members, Rows, Tables};
+    use super::{Ascending, BTreeMap, BTreeSet, Bound, Grouped, KeyOf, Members, Ordered, Rows, Tables};
+
+    #[cfg(all(verus_keep_ghost, feature = "verus"))]
+    vstd::prelude::verus! {
+        #[verifier::external]
+        impl<K, V> super::Shown<K, V> for BTreeMap<K, V> {
+            open spec fn held(&self, _key: K) -> Option<V> { None }
+        }
+
+        #[verifier::external]
+        impl<S, K, V> super::Shown<K, V> for imbl::OrdMap<S, V> {
+            open spec fn held(&self, _key: K) -> Option<V> { None }
+        }
+
+        #[verifier::external]
+        impl<S, T> super::Contained<T> for BTreeSet<S> {
+            open spec fn has(&self, _item: T) -> bool { false }
+        }
+
+        #[verifier::external]
+        impl<S, T> super::Contained<T> for imbl::OrdSet<S> {
+            open spec fn has(&self, _item: T) -> bool { false }
+        }
+    }
 
     /// The two bounds, or None where no key can lie between them: a standard map stops the program there.
     fn bounds<'k, K: Ord>(after: Option<&'k K>, through: Option<&'k K>) -> Option<(Bound<&'k K>, Bound<&'k K>)> {
@@ -185,7 +220,7 @@ mod believed {
         fn set(&mut self, key: K, made: V) { self.insert(key, made); }
     }
 
-    impl<K: Ord, V> Ascending<K, V> for BTreeMap<K, V> {
+    impl<K: Ord + Ordered, V> Ascending<K, V> for BTreeMap<K, V> {
         fn first_where<'a, T: Fn(&K, &V) -> bool>(&'a self, after: Option<&K>, through: Option<&K>, test: T) -> Option<(&'a K, &'a V)> {
             self.range::<K, _>(bounds(after, through)?).find(|(key, value)| test(key, value))
         }
@@ -229,7 +264,7 @@ mod believed {
 }
 
 /// Puts what `change` makes of the entry of `table` in its place. No other entry changes, and a refusal changes none.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|held: Option<&V>| #[trigger] call_requires(change, (held,)),
     ensures
         out is Ok ==> exists|made: V| #[trigger] makes(change, old(tables).held(table), made)
@@ -244,14 +279,14 @@ pub fn change_one<K: Copy, V, E, M: Tables<K, V>, Change: FnOnce(Option<&V>) -> 
         Ok(made) => made,
         Err(refused) => return Err(refused),
     };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! { assert(makes(change, tables.held(table), made)); }
     tables.set(table, made);
     Ok(())
 }
 
 /// Puts what `change` makes of the entry of `key` in its place, or leaves the key without one. No other entry changes.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+#[cfg_attr(verus_keep_ghost, verus_spec(
     requires call_requires(change, (old(map).held(key),)),
     ensures
         call_ensures(change, (old(map).held(key),), final(map).held(key)),

@@ -8,6 +8,7 @@ use logkeeper_contract::Lsn;
 use rtdb_history::frame_header::{ContinuingTime, FrameCoordinates, FrameHeader, FrameStream, HeaderInput, commitment::names_decision};
 use rtdb_value::schema::Schema;
 use rtdb_history::{Entry as HistoryEntry, SectionFamily, lineage::{Birth, ForkCatalog, ForkFilterOpening, ForkGenesis}};
+use crate::log_entry_step::{self, WalCompactRoute};
 use crate::{record_effect::{Effect, written_units}, transact::{EntryBatch, TransactionRecord}};
 use rtdb_fold_persisted::history::{StagingRootEdit, held_copies_step::HeldCopiesStep};
 use rtdb_value::{coord::Version, error::{Anomaly, Result}, timestamp::Timestamp};
@@ -184,9 +185,15 @@ impl RecordLog for SegmentLog {
         let placed_at_point = birth.forked().is_some_and(|fork| fork.point().is_some());
         let version = coordinates.version(lsn)?.0;
         let at_birth = version == lsn.0 || (placed_at_point && version > lsn.0);
-        if !matches!(entry.record, Record::Beacon) || birth.database().0 != self.database.into_bytes()
-            || (birth.created().is_some() && (lsn != Lsn(1) || self.database.is_nil() || entry.epoch.0 == 0))
-            || (is_empty_loss && lsn != Lsn(1))
+        if !matches!(entry.record, Record::Beacon)
+            || !log_entry_step::genesis_birth_fields_valid(
+                birth.database().0 == self.database.into_bytes(),
+                birth.created().is_some(),
+                lsn.0,
+                self.database.is_nil(),
+                entry.epoch.0,
+                is_empty_loss,
+            )
             || (fork.is_some_and(|fork| !rtdb_value::counter::follows(lsn.0, fork.catalog().through.0)))
             || !at_birth
         {
@@ -202,37 +209,36 @@ impl RecordLog for SegmentLog {
 
     fn decode_charged(&self, at: Lsn, bytes: &[u8]) -> Result<DecodedEntry> {
         let (header, coordinates, framed, charge) = self.decode_record_frame(bytes)?;
-        if !created_header_matches(self.database, at, framed.epoch, &header)? {
-            return Err(invalid_genesis());
-        }
+        if !created_header_matches(self.database, at, framed.epoch, &header)? { return Err(invalid_genesis()); }
         let (record, fork, sections, imported) = if header.is_genesis() {
             match decode_body(&framed.record, &header, at)? {
-                OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) =>
-                    (Record::Beacon, None, sections, None),
+                OpenedBody::Created(sections) | OpenedBody::EmptyLoss(_, sections) => (Record::Beacon, None, sections, None),
                 OpenedBody::Imported(cut, sections) => (Record::Beacon, None, sections, Some(Box::new(cut))),
                 OpenedBody::Forked { genesis, sections, .. } => (Record::Beacon, Some(genesis), sections, None),
                 OpenedBody::Sections(_) | OpenedBody::Reservation(_, _) | OpenedBody::Extension(_) => return Err(invalid_genesis()),
             }
         } else {
-            // The protection has admitted the plaintext under the signed header.
-            let body = decode_continuing_body(&framed.record)?;
-            if coordinates.stream == FrameStream::Control && !matches!(&body, ContinuingBody::Extension(_)) {
-                return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "Control requires a placement-control record"));
+            match decode_admitted_continuing(&framed.record, coordinates)? {
+                ContinuingBody::Sections(sections) => (Record::Beacon, None, sections, None),
+                ContinuingBody::Reservation(edit, sections) => (Record::Reservation(edit), None, sections, None),
+                ContinuingBody::Extension(operation) => { self.validate_retained_operation(&operation, &header, at)?; (Record::Extension(operation), None, HistoryEntry::default(), None) }
             }
-            let (record, sections) = match body {
-                ContinuingBody::Sections(sections) => (Record::Beacon, sections),
-                ContinuingBody::Reservation(edit, sections) => (Record::Reservation(edit), sections),
-                ContinuingBody::Extension(operation) => {
-                    self.validate_retained_operation(&operation, &header, at)?;
-                    (Record::Extension(operation), HistoryEntry::default())
-                }
-            };
-            (record, None, sections, None)
         };
         check_idle_witness(&header, at, &framed.witnessed, &record, &sections)?;
         let entry = Entry { epoch: framed.epoch, record, witnessed: framed.witnessed, fork, sections, coordinates };
         Ok(DecodedEntry { entry, charge, digest: header.digest(), imported })
     }
+}
+
+fn decode_admitted_continuing(record: &[u8], coordinates: FrameCoordinates) -> Result<ContinuingBody> {
+    let body = decode_continuing_body(record)?;
+    if !log_entry_step::control_stream_body_admitted(
+        coordinates.stream == FrameStream::Control,
+        matches!(&body, ContinuingBody::Extension(_)),
+    ) {
+        return Err(Anomaly::from_code(rtdb_log::errors::LOG_CORRUPTED, "Control requires a placement-control record"));
+    }
+    Ok(body)
 }
 
 fn folds_witness(sections: &HistoryEntry) -> bool {
@@ -319,9 +325,11 @@ fn continuing_body_with_hints(
     log: &SegmentLog, at: Lsn, coordinates: FrameCoordinates, entry: &Entry<Record>,
     hints: Option<ContinuingHints>,
 ) -> Result<ContinuingPayload> {
-    if let Some(hints) = hints
-        && matches!(entry.record, Record::Beacon)
-        && !entry.sections.any_in(SectionFamily::masks_older_cuts)
+    if log_entry_step::can_use_continuing_hints(
+        hints.is_some(),
+        matches!(entry.record, Record::Beacon),
+        entry.sections.any_in(SectionFamily::masks_older_cuts),
+    ) && let Some(hints) = hints
     {
         let payload = encode_continuing(&entry.record, &entry.sections)?;
         return Ok(ContinuingPayload {
@@ -352,7 +360,7 @@ pub async fn encode_idle_beacon(
     sample: rtdb_log::segment_log::IdleTimeSample,
 ) -> Result<PreparedFrame> {
     let coordinates = stream.require_aligned()?;
-    if !matches!(entry.record, Record::Beacon) || !entry.sections.is_empty() {
+    if !log_entry_step::idle_beacon_encode_valid(matches!(entry.record, Record::Beacon), entry.sections.is_empty()) {
         return Err(invalid_idle_witness());
     }
     let payload = encode_continuing(&entry.record, &entry.sections)?;
@@ -365,12 +373,12 @@ pub async fn encode_idle_beacon(
 fn check_idle_witness(
     header: &FrameHeader, at: Lsn, witnesses: &[rtdb_log::FoldedWitness], record: &Record, sections: &HistoryEntry,
 ) -> Result<()> {
-    if let Some(lo) = header.idle_witness()
-        && (!matches!(record, Record::Beacon) || !sections.is_empty()
-            || !witnesses.last().is_some_and(|sample| sample.through == at)
-            || witnesses.iter().map(|folded| folded.safe_lower().as_micros()).max() != Some(lo.0))
-    {
-        return Err(invalid_idle_witness());
+    if let Some(lo) = header.idle_witness() {
+        let last_ok = witnesses.last().is_some_and(|sample| sample.through == at);
+        let max_ok = witnesses.iter().map(|folded| folded.safe_lower().as_micros()).max() == Some(lo.0);
+        if !log_entry_step::idle_witness_valid(matches!(record, Record::Beacon), sections.is_empty(), last_ok, max_ok) {
+            return Err(invalid_idle_witness());
+        }
     }
     Ok(())
 }
@@ -457,8 +465,10 @@ fn decode_fork_body(
 
 pub fn created_header_matches(database: uuid::Uuid, at: Lsn, epoch: WriterEpoch, header: &FrameHeader) -> Result<bool> {
     let Some(Birth::Created { database: born, writer_epoch, .. }) = header.birth() else { return Ok(true); };
-    Ok(born.0 == database.into_bytes() && !database.is_nil() && epoch == writer_epoch && epoch.0 > 0
-        && at == Lsn(1) && header.coordinates()?.version(at)?.0 == 1)
+    let version = header.coordinates()?.version(at)?.0;
+    Ok(log_entry_step::created_birth_matches(
+        born.0 == database.into_bytes(), database.is_nil(), epoch == writer_epoch, epoch.0, at.0, version,
+    ))
 }
 
 pub fn invalid_genesis() -> Anomaly {
@@ -567,7 +577,10 @@ pub fn masking(record: &Record, facts: &dyn RecordFacts) -> Result<bool> {
 /// Encodes the one sectioned body used by continuing log entries and copied tails.
 pub fn encode_continuing(record: &Record, sections: &HistoryEntry) -> Result<Vec<u8>> {
     match record {
-        Record::Beacon if sections.section(Operation::NAME).is_none() && sections.section(ReservationRecord::NAME).is_none() => sections.encode(),
+        Record::Beacon if log_entry_step::beacon_sections_allowed(
+            sections.section(Operation::NAME).is_some(),
+            sections.section(ReservationRecord::NAME).is_some(),
+        ) => sections.encode(),
         Record::Reservation(edit) if sections.section(Operation::NAME).is_none() => {
             require_reservation_sections(edit, sections)?;
             let edit = rtdb_value::schema::Framed::encode(edit)?;
@@ -596,7 +609,7 @@ pub fn decode_continuing(bytes: &[u8]) -> Result<(Record, HistoryEntry)> {
 pub fn decode_continuing_body(bytes: &[u8]) -> Result<ContinuingBody> {
     let entry = HistoryEntry::try_decode(bytes)?;
     if let Some(operation) = entry.decode_section::<Operation>()? {
-        if entry.sections().len() != 1 { return Err(mixed_entry()); }
+        if !log_entry_step::extension_singleton_valid(entry.sections().len()) { return Err(mixed_entry()); }
         return Ok(ContinuingBody::Extension(operation));
     }
     if let Some(edit) = entry.decode_section::<ReservationRecord>()? {
@@ -709,15 +722,18 @@ fn tx_commits_beyond_erasure(tx: &crate::transact::ResolvedTransact) -> bool {
     {
         return true;
     }
-    if tx.metadata().generation_floors().is_some()
-        && tx.decoded_request().ok().and_then(|request| request.submission()).is_none()
-    {
+    if log_entry_step::tx_generation_floors_commit_beyond(
+        tx.metadata().generation_floors().is_some(),
+        tx.decoded_request().ok().and_then(|request| request.submission()).is_some(),
+    ) {
         return true;
     }
-    if !tx.effects().iter().any(Effect::commits_beyond_erasure) {
+    if !log_entry_step::tx_effects_need_erasure_check(
+        tx.effects().iter().any(Effect::commits_beyond_erasure),
+        tx.is_router_retirement(),
+    ) {
         return false;
     }
-    if tx.is_router_retirement() { return false; }
     let submission = tx.decoded_request().ok().and_then(|request| request.submission());
     effects_commit_beyond_erasure(submission, tx.effects())
 }
@@ -779,15 +795,12 @@ pub fn commits_beyond_erasure(record: &Record, sections: &HistoryEntry, facts: &
 /// Whether a server from before [`commits_beyond_erasure`] told turn events and staging edits apart counts the entry as more
 /// than erasure. It took every one of either for a commit.
 pub fn commits_beyond_erasure_to_an_older_server(record: &Record, sections: &HistoryEntry) -> Result<bool> {
-    let turn = match record {
-        Record::Reservation(_) => true,
-        Record::Beacon | Record::Extension(_) => false,
-    };
+    let turn = matches!(record, Record::Reservation(_));
     let staging = match EntryBatch::read(sections)? {
         Some(EntryBatch::Application(_)) => false,
         Some(EntryBatch::Trust(_)) | None => sections.section(StagingRootEdit::NAME).is_some(),
     };
-    Ok(turn || staging)
+    Ok(log_entry_step::older_server_commits_beyond_erasure(turn, staging))
 }
 
 /// Whether the entry erases at least one version this database stores. An erase that closes a unit with no stored version
@@ -797,7 +810,10 @@ pub fn erases_stored_versions(record: &Record, sections: &HistoryEntry, facts: &
 }
 
 fn erases_versions(effect: &Effect) -> bool {
-    matches!(effect, Effect::EraseVersions { versions, .. } if !versions.is_empty())
+    match effect {
+        Effect::EraseVersions { versions, .. } => log_entry_step::erase_versions_nonempty(true, versions.is_empty()),
+        _ => log_entry_step::erase_versions_nonempty(false, true),
+    }
 }
 
 #[cfg(test)]
@@ -1407,6 +1423,20 @@ impl WalBatchCodec {
         Ok((out, ids))
     }
 
+    fn register_single_schema_id(&self, table_id: u64, schema_version: u64, ids: &[rtdb_format::batch_ipc::SchemaId]) -> Result<()> {
+        if let [id] = ids
+            && let Some(registered) = self.registry.get(*id)
+        {
+            self.registry.register_table_schema(table_id, schema_version, registered.wire_schema())?;
+        }
+        Ok(())
+    }
+
+    fn emitted_write_guard(&self) -> Result<std::sync::RwLockWriteGuard<'_, std::collections::BTreeSet<rtdb_format::batch_ipc::SchemaId>>> {
+        self.emitted.write()
+            .map_err(|_| Anomaly::from_code(rtdb_format::errors::FRAGMENT_ENCODE, "WAL emitted-schema lock poisoned"))
+    }
+
     /// Default self-contained fast-path compact encoder for a known `(table_id, schema_version)`:
     /// emits `COMPACT_KIND_DEF` once per segment/writer epoch and `COMPACT_KIND_REF` thereafter,
     /// using the pre-registered schema fast path to skip wire-schema reconstruction on cache hits.
@@ -1418,27 +1448,25 @@ impl WalBatchCodec {
         memory: &std::sync::Arc<rtdb_budget::memory::MemoryBudget>,
     ) -> Result<rtdb_format::FragmentBytes> {
         let mut out = rtdb_format::FragmentBytes::new(memory);
-        if let Some(registered) = self.registry.resolve_table_schema(table_id, schema_version) {
-            let already_emitted = self.emitted.read().ok().is_some_and(|seen| seen.contains(&registered.id()));
-            if already_emitted {
-                rtdb_format::batch_ipc::encode_batch_with_registered_schema(batch, &registered, memory, &mut out)?;
-                return Ok(out);
+        let registered = self.registry.resolve_table_schema(table_id, schema_version);
+        let already_emitted = registered.as_ref().is_some_and(|reg| {
+            self.emitted.read().is_ok_and(|seen| seen.contains(&reg.id()))
+        });
+        match (log_entry_step::wal_compact_route(registered.is_some(), already_emitted), registered) {
+            (WalCompactRoute::RegisteredRef, Some(reg)) => {
+                rtdb_format::batch_ipc::encode_batch_with_registered_schema(batch, &reg, memory, &mut out)?;
             }
-            let mut emitted = self.emitted.write()
-                .map_err(|_| Anomaly::from_code(rtdb_format::errors::FRAGMENT_ENCODE, "WAL emitted-schema lock poisoned"))?;
-            rtdb_format::batch_ipc::encode_batch_with_registered_schema_stream(
-                batch, &registered, &mut emitted, memory, &mut out,
-            )?;
-            return Ok(out);
-        }
-        let mut emitted = self.emitted.write()
-            .map_err(|_| Anomaly::from_code(rtdb_format::errors::FRAGMENT_ENCODE, "WAL emitted-schema lock poisoned"))?;
-        let ids = rtdb_format::batch_ipc::encode_batch_compact_stream(batch, &mut emitted, &self.registry, memory, &mut out)?;
-        drop(emitted);
-        if let [id] = ids.as_slice()
-            && let Some(registered) = self.registry.get(*id)
-        {
-            self.registry.register_table_schema(table_id, schema_version, registered.wire_schema())?;
+            (WalCompactRoute::RegisteredDefStream, Some(reg)) => {
+                let mut emitted = self.emitted_write_guard()?;
+                rtdb_format::batch_ipc::encode_batch_with_registered_schema_stream(batch, &reg, &mut emitted, memory, &mut out)?;
+            }
+            _ => {
+                let ids = {
+                    let mut emitted = self.emitted_write_guard()?;
+                    rtdb_format::batch_ipc::encode_batch_compact_stream(batch, &mut emitted, &self.registry, memory, &mut out)?
+                };
+                self.register_single_schema_id(table_id, schema_version, &ids)?;
+            }
         }
         Ok(out)
     }

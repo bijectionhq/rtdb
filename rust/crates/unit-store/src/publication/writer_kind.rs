@@ -12,7 +12,8 @@ use crate::unit_name::KeyFamily;
 
 /// A permanent mark of a disposal, and the moment from which it may be written.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EndMark {
     /// Once the database goes and nobody can miss what its own writers still hold. A drop, an unborn child and an unsealed fork
     /// reach that before the final retirement is recorded, and a declared loss only with the decision about its legal holds.
@@ -25,7 +26,8 @@ pub enum EndMark {
 
 /// What stores for a database, by how it announces a write.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum WriterKind {
     /// A writer epoch or a worker under it. It claims each file.
     Epoch,
@@ -49,7 +51,8 @@ pub enum WriterKind {
 
 /// How a write to a family of names is announced.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Announcement {
     /// The sealer claims the name before its first byte.
     Claim,

@@ -9,6 +9,7 @@ use super::{
 };
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
 /// The body of the manifest that `write` leaves. `None` for an edge that no [`edge_key`] names, and for the nil write.

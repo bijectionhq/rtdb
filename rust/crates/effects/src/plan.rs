@@ -32,6 +32,7 @@ pub mod contract;
 mod driver;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lent;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod outcome;
 
 pub use contract::{Next, Plan};
