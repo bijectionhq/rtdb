@@ -109,7 +109,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`drop-deadline`](shells/drop-deadline.json) | 47 | 8 | - | `adapter-server`, `cell-due`, `cell-membership`, `cell-records`, `cell`, `deploy`, `erasure`, `fold-persisted`, `host`, `maintenance`, `tx`, `writer` |
 | [`due-coordinates`](shells/due-coordinates.json) | 3 | 0 | - | `adapter-server`, `cell` |
 | [`due-report`](shells/due-report.json) | 59 | 2 | - | `cell-due`, `cell`, `erasure`, `reclaim-ledger`, `writer` |
-| [`durable-writes`](shells/durable-writes.json) | 11 | 14 | - | `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer`, every crate |
+| [`durable-writes`](shells/durable-writes.json) | 14 | 14 | - | `catalog`, `fold-persisted`, `log`, `reclaim-ledger`, `tx`, `writer`, every crate |
 | [`edep-birth-stamp`](shells/edep-birth-stamp.json) | 3 | 0 | - | `fold-persisted`, `tx` |
 | [`edep-carried-on-place`](shells/edep-carried-on-place.json) | 1 | 0 | - | `fold-persisted` |
 | [`edep-mask-hit`](shells/edep-mask-hit.json) | 1 | 0 | - | `adapter-server` |

@@ -60,6 +60,14 @@ class HistoryShellTests(ShellCase):
              "if verified.end() != at || end != at || verified.chain() != chain {", "if verified.end() != at {"),
             ("the boundary without a writer is the sealed end that its reader consumed",
              "if self.require_prefix()?.head != end {", "if self.require_prefix()?.head > end {"),
+            ("a derived record is folded as every reader folds it before it is appended",
+             "            resident.step(at, &prepared_publication(sections)?)?;\n", ""),
+            ("the records of a flush are folded as every reader folds them before they are appended",
+             "                preview_tables(state, prepared.files.named().entries()).await?;\n", ""),
+            ("no publication takes the position of a file that stays live",
+             "if let Some(name) = self.taken_position(record) { return Decision::PositionTaken(name); }", ""),
+            ("no publication takes the position of a file that stays live",
+             "positions.contains_key(file.position()) && !inputs", "false && !inputs"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
         for law, original, mutant in (

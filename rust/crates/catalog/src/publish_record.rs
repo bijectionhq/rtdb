@@ -278,7 +278,8 @@ pub fn file_meta(file: &publication::File) -> Result<FileMeta> {
     file_identity(file).map(|(meta, _)| meta)
 }
 
-pub(super) fn file_identity(file: &publication::File) -> Result<(FileMeta, Version)> {
+/// What the catalog reads from a file's descriptor, with the position that its trie key names.
+pub(super) fn file_identity(file: &publication::File) -> Result<(FileMeta, TrieKey)> {
     file.check()?;
     let key: TrieKey = file.trie_key.as_deref().ok_or_else(|| missing("output trie key"))?.parse()?;
     let class = match (key.level(), key.recency()) {
@@ -287,7 +288,7 @@ pub(super) fn file_identity(file: &publication::File) -> Result<(FileMeta, Versi
         (_, Some(_)) => FileClass::Historical,
     };
     let level = u32::try_from(key.level()).map_err(|_| invalid_publication("Publication output level exceeds the catalog's range"))?;
-    Ok((FileMeta { object: ObjectRef::try_from(file)?, level, part: key.part().to_vec(), class }, key.through()))
+    Ok((FileMeta { object: ObjectRef::try_from(file)?, level, part: key.part().to_vec(), class }, key.position()))
 }
 
 /// One table's publication with the full descriptor of each output: the body of a log `Publish` record and of a

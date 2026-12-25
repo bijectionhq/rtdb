@@ -32,6 +32,20 @@ fn a_partition_group_carries_its_members_epoch() {
 }
 
 #[test]
+fn files_of_one_date_differ_in_an_ordinal_that_is_part_of_their_position() {
+    let first: TrieKey = "l01-r20200106-b05".parse().unwrap();
+    let third = first.clone().beside(&first.renewed().unwrap(), 2).unwrap();
+    assert_eq!(third.to_string(), "l01-r20200106-b05-s02-e01");
+    assert_eq!(third.to_string().parse::<TrieKey>().unwrap(), third);
+    assert_eq!((third.ordinal(), third.epoch()), (2, 1));
+    assert_ne!(third.position(), first.position());
+    assert_eq!(third.renewed().unwrap().position(), third.position(), "a rewrite in place stays where its file was");
+    assert!(first.scan_precedence() < third.scan_precedence() && first.at_ordinal(2).scan_precedence() == third.scan_precedence());
+    for bad in ["l01-rc-b00-s00", "l01-rc-b00-s", "l01-rc-b00-e01-s01", "l01-rc-s01"] { assert!(bad.parse::<TrieKey>().is_err(), "{bad}"); }
+    assert!(third.clone().beside(&third.at_ordinal(u64::MAX), 1).is_err());
+}
+
+#[test]
 fn an_explicit_zero_epoch_is_not_a_canonical_name() {
     assert!("l01-rc-b00-e00".parse::<TrieKey>().is_err());
     assert!("l01-rc-b00-e".parse::<TrieKey>().is_err());

@@ -447,6 +447,11 @@ pub struct CatalogFile {
     pub tainted: bool,
 }
 
+impl CatalogFile {
+    /// Whether an erase took rows out of the file since it was published. An erase leaves no patch in a file that held none.
+    pub fn is_patched(&self) -> bool { !self.patched_by.is_empty() }
+}
+
 /// The live files of a table, each with its admission and read evidence.
 #[derive(Debug)]
 pub struct TableTries {

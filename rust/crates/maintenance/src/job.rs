@@ -451,7 +451,7 @@ fn taken(jobs: &[CompactionJob], withheld: &BTreeSet<ObjectName>) -> BTreeSet<Ob
     jobs.iter().flat_map(CompactionJob::names).chain(withheld.iter().copied()).collect()
 }
 
-/// Whether two files came from one merge, or from rewrites in place of its outputs: they differ in date and epoch alone.
+/// Whether two files came from one merge, or from rewrites in place of its outputs: they differ in date, ordinal and epoch alone.
 fn same_slot(left: &TrieKey, right: &TrieKey) -> bool {
     (left.level(), left.part(), left.through()) == (right.level(), right.part(), right.through())
 }
@@ -681,16 +681,21 @@ fn plan_apart_jobs(
 /// The rewrite of `inputs` into one file at the root of level 1.
 ///
 /// A roll-up that takes a file an earlier one went past ends where that one ended. Its outputs would have the keys of the
-/// earlier outputs, some still live and some archived, so it takes an epoch above them all, as a slot rewrite does
-/// ([`redate_capped`]).
+/// earlier outputs. Some are archived, so it takes an epoch above them all, as a slot rewrite does ([`redate_capped`]). Some
+/// stay live, and a table's view holds one file at a position whatever its epoch, so it counts on from their ordinals.
 fn roll_up(tries: &TableTries, base: Version, inputs: Vec<CompactionInput>, fold: Option<&DbHead>) -> Result<CompactionJob> {
     let mut output = TrieKey::compacted(1, None, Vec::new(), inputs.iter().map(|input| &input.trie.key))?;
-    let mut met = None;
+    let (mut met, mut ordinal) = (None, 0);
     for file in tries.files().iter().filter(|file| file.meta.level == 1 && file.meta.part.is_empty()) {
         let key = CompactionInput::from_file(file, tries.table(), fold)?.trie.key;
-        if same_slot(&key, &output) { met = met.max(Some(key.epoch().max(base.0))); }
+        if !same_slot(&key, &output) { continue; }
+        met = met.max(Some(key.epoch().max(base.0)));
+        if !inputs.iter().any(|input| input.name() == file.meta.object.name) {
+            ordinal = ordinal.max(key.ordinal().checked_add(1).ok_or_else(|| crate::invalid("The ordinals of a slot are at their limit"))?);
+        }
     }
     if let Some(epoch) = met { output = output.after_epoch(epoch)?; }
+    let output = output.at_ordinal(ordinal);
     Ok(CompactionJob {
         table: tries.table().clone(), base, inputs, part: Vec::new(), output, recency_mode: RecencyMode::Partition, absorbs_erase: None,
         horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
@@ -880,10 +885,10 @@ pub fn plan_cold_graduation_jobs(
 /// The most full cold files of one table rewritten alone per plan to leave out what an erase named.
 const FULL_FILE_REWRITES_PER_PLAN: usize = 4;
 
-/// Pure planner for the cold files that no merge takes any more because they are full, and that an erase of the table may still
-/// have rows in ([`rewritten_alone`]). Each is rewritten alone under the next epoch of its trie key and witnesses the erase, so
-/// a file is offered once for all erases that its table had by then. Without this a full file would keep its taint, and a
-/// tainted file never leaves the hot catalog.
+/// Pure planner for the cold files that no merge takes any more because they are full, and that an erase patched
+/// ([`rewritten_alone`]). Each is rewritten alone under the next epoch of its trie key and witnesses the erase. The new file has
+/// no patch, so a later erase makes it due only if it has rows there. Without this a patched full file would keep its taint, and
+/// a tainted file never leaves the hot catalog. A full file that no erase patched keeps its taint, and stays there.
 #[expect(clippy::too_many_arguments, reason = "pure planner inputs mirror plan_receipt_reclamation_jobs")]
 pub(crate) fn plan_full_file_jobs(
     tries: &TableTries, base: Version, witness: Version, mask: Option<&Arc<LineageErasures>>,
@@ -895,7 +900,7 @@ pub(crate) fn plan_full_file_jobs(
         let input = CompactionInput::from_file(file, tries.table(), fold)?;
         let size = u64::try_from(input.trie.data_file_size).map_err(crate::invalid)?;
         let cold = file.meta.class == FileClass::Historical && file.meta.level >= 1 && file.descriptor.run_index.is_none();
-        if !rewritten_alone(file.tainted, cold, size, target) { continue; }
+        if !rewritten_alone(file.tainted, file.is_patched(), cold, size, target) { continue; }
         let output = input.trie.key.renewed()?;
         jobs.push(CompactionJob {
             table: tries.table().clone(), base, part: file.meta.part.clone(), output, recency_mode: RecencyMode::Preserve,
@@ -952,7 +957,7 @@ pub fn plan_compaction_jobs(
             .collect::<Result<Vec<_>>>()?.into_iter().find(|(file, _)| same_slot(&file.trie.key, &output));
         if let Some((met, tainted)) = met {
             if (tainted && !masked) || !usable(&met) { continue; }
-            output = output.after_epoch(met.trie.key.epoch())?;
+            output = output.after_epoch(met.trie.key.epoch())?.at_ordinal(met.trie.key.ordinal());
             inputs.push(met);
         }
         taken.extend(inputs.iter().map(|input| input.meta.object.name));

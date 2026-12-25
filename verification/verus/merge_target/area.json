@@ -1,7 +1,8 @@
 {
-  "summary": "Where the merge of neighbours of one date ends. Four files become one only while none has reached the target size and none has more than twice the bytes of another, so a merged file stays below four targets. A full cold file that an erase named rows of is rewritten alone, because no merge takes it any more.",
+  "summary": "Where the merge of files of one date ends. Four files become one only while none has reached the target size and none has more than twice the bytes of another, so a merged file stays below four targets. A merge that deals rows out by date ends an output at the target, at most one task past it. A full cold file is rewritten alone only if an erase patched it.",
   "caller_sources": [
-    "rust/crates/maintenance/src/job.rs"
+    "rust/crates/maintenance/src/job.rs",
+    "rust/crates/maintenance/src/merge.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -12,7 +13,11 @@
     "proof::laws::four_merged_stay_below_four_targets": "verification/verus/merge_target/laws.rs",
     "proof::laws::a_full_file_is_left_alone": "verification/verus/merge_target/laws.rs",
     "proof::laws::small_neighbours_merge": "verification/verus/merge_target/laws.rs",
-    "proof::laws::no_erased_row_stays_because_its_file_is_full": "verification/verus/merge_target/laws.rs"
+    "proof::laws::no_patched_file_waits_because_it_is_full": "verification/verus/merge_target/laws.rs",
+    "proof::neighbour_step::takes_another_task": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+    "proof::laws::an_erase_elsewhere_rewrites_no_file": "verification/verus/merge_target/laws.rs",
+    "proof::laws::an_output_passes_the_target_by_one_task_at_most": "verification/verus/merge_target/laws.rs",
+    "proof::laws::a_new_output_takes_its_task": "verification/verus/merge_target/laws.rs"
   },
   "controls": {
     "a_full_file_merges_again": {
@@ -66,13 +71,13 @@
         }
       ]
     },
-    "an_erased_row_stays_in_a_full_file": {
-      "defect": "The rows of an erase stay in a full cold file, which can then never leave the hot catalog.",
+    "a_patched_full_file_is_left": {
+      "defect": "A full cold file that an erase patched keeps its taint, and can then never leave the hot catalog.",
       "mutate": [
         {
           "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
-          "find": "    tainted && cold && size >= target\n",
-          "replace": "    tainted && cold && size > target\n"
+          "find": "    older && patched && cold && size >= target\n",
+          "replace": "    older && patched && cold && size > target\n"
         }
       ],
       "expect": [
@@ -139,14 +144,116 @@
       "mutate": [
         {
           "file": "verification/verus/merge_target/laws.rs",
-          "find": "neighbour_step::rewritten_alone(true, true, sizes[at], target)",
-          "replace": "neighbour_step::rewritten_alone(true, false, sizes[at], target)"
+          "find": "rewritten_alone(true, true, true, sizes[at], target)",
+          "replace": "rewritten_alone(true, true, false, sizes[at], target)"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/merge_target/laws.rs",
-          "function": "no_erased_row_stays_because_its_file_is_full",
+          "function": "no_patched_file_waits_because_it_is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_erase_rewrites_every_full_file": {
+      "defect": "Each erase of a table has all its full cold files written again, those without a row of it too.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "find": "    older && patched && cold && size >= target\n",
+          "replace": "    older && cold && size >= target\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "function": "rewritten_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_output_never_ends": {
+      "defect": "The dated output of a merge grows without a limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "find": "    bytes == 0 || bytes < target\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "function": "takes_another_task",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_output_takes_nothing": {
+      "defect": "A merge begins one empty output after another.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "find": "    bytes == 0 || bytes < target\n",
+          "replace": "    bytes < target\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/compact/neighbour_step.rs",
+          "function": "takes_another_task",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_without_a_patch_is_rewritten": {
+      "defect": "A file that the erase did not touch is taken for one that it patched.",
+      "mutate": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "find": "rewritten_alone(older, false, cold, size, target)",
+          "replace": "rewritten_alone(older, true, cold, size, target)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "function": "an_erase_elsewhere_rewrites_no_file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_the_target_of_an_output": {
+      "defect": "An output that is past the target takes another task.",
+      "mutate": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "find": "    neighbour_step::takes_another_task(bytes, target)\n",
+          "replace": "    !neighbour_step::takes_another_task(bytes, target)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "function": "an_output_passes_the_target_by_one_task_at_most",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_output_is_left_empty": {
+      "defect": "A new output does not take the task that it was begun for.",
+      "mutate": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "find": "    neighbour_step::takes_another_task(0, target)\n",
+          "replace": "    !neighbour_step::takes_another_task(0, target)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/merge_target/laws.rs",
+          "function": "a_new_output_takes_its_task",
           "category": "postcondition not satisfied"
         }
       ]

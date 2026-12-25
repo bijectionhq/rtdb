@@ -84,7 +84,7 @@ impl SegmentCompactor {
                 job.output.part().to_vec(),
                 job.output.through(),
             )?
-            .beside(&job.output);
+            .beside(&job.output, output.nth)?;
             let target = self.config.target_for_trie(&key, output.max_recency())?;
             let Normalized {
                 compartment,

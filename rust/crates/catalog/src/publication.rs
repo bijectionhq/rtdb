@@ -14,6 +14,8 @@ pub enum Decision {
     BaseNotBeforePublication,
     InputNotLive(ObjectName),
     OutputNotFresh(ObjectName),
+    /// An output would stand at the position of this file, which stays live.
+    PositionTaken(ObjectName),
     InvalidHeldEvidence(ObjectName),
     TailMismatch,
     InvalidErasureWitness(Version),

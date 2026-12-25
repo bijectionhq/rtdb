@@ -157,6 +157,9 @@ pub struct TrieKey {
     part: Vec<u8>,
     /// The `hi` of the tail the trie's rows were first flushed from.
     through: Version,
+    /// Which file of its date it is, where one merge or two merges of one slot leave several there. It is part of the position:
+    /// only one live file of a table has a position.
+    ordinal: u64,
     /// The naming epoch the trie was planned in; a compactor reset starts a new one, so no name is ever published twice.
     epoch: u64,
 }
@@ -167,7 +170,7 @@ impl TrieKey {
         if part.iter().any(|bucket| *bucket > 3) || recency.is_some_and(|date| date.year() < 0) {
             return Err(Anomaly::from_code(crate::errors::INVALID_TRIE_KEY, "Trie partitions use base-four buckets and recency years must be non-negative"));
         }
-        Ok(Self { level, recency, part, through, epoch: 0 })
+        Ok(Self { level, recency, part, through, ordinal: 0, epoch: 0 })
     }
 
     /// The key of a compaction output at `level` over `inputs`: its `through` is the highest of theirs, so it is at least
@@ -194,8 +197,16 @@ impl TrieKey {
     /// The same position in the next epoch: the name of a file that replaces this one in place.
     pub fn renewed(&self) -> Result<Self> { self.clone().after_epoch(self.epoch) }
 
-    /// The same position in the epoch of `planned`.
-    pub fn beside(self, planned: &Self) -> Self { Self { epoch: planned.epoch, ..self } }
+    /// The key of the output `nth` of its date, for a merge that is planned to write `planned`.
+    pub fn beside(self, planned: &Self, nth: u64) -> Result<Self> {
+        let ordinal = planned.ordinal.checked_add(nth)
+            .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_TRIE_KEY, "The ordinal of a file is at its limit"))?;
+        Ok(Self { epoch: planned.epoch, ordinal, ..self })
+    }
+
+    /// This key with the ordinal `ordinal`.
+    pub fn at_ordinal(self, ordinal: u64) -> Self { Self { ordinal, ..self } }
+    pub fn ordinal(&self) -> u64 { self.ordinal }
     pub fn epoch(&self) -> u64 { self.epoch }
 
     pub fn l0(through: Version) -> Result<Self> { Self::l0_in(Vec::new(), through) }
@@ -216,9 +227,10 @@ impl TrieKey {
     pub fn part(&self) -> &[u8] { &self.part }
     pub fn through(&self) -> Version { self.through }
 
-    /// The precedence of this persisted source when event IID and system time are equal.
-    pub fn scan_precedence(&self) -> (i64, Version, CivilDate, &[u8]) {
-        (self.level, self.through, self.recency.unwrap_or(CivilDate::MAX), &self.part)
+    /// The precedence of this persisted source when event IID and system time are equal. The ordinal comes last, so two live
+    /// files never tie.
+    pub fn scan_precedence(&self) -> (i64, Version, CivilDate, &[u8], u64) {
+        (self.level, self.through, self.recency.unwrap_or(CivilDate::MAX), &self.part, self.ordinal)
     }
 
     /// The partition group of a tiered trie: a current trie at level 2 and up, or a historical one at level 3 and up (trie-cat.allium: InsertTrie_General).
@@ -343,6 +355,7 @@ impl fmt::Display for TrieKey {
             for bucket in &self.part { write!(output, "{bucket}")?; }
         }
         write!(output, "-b{}", lex_hex(self.through.0))?;
+        if self.ordinal != 0 { write!(output, "-s{}", lex_hex(self.ordinal))?; }
         if self.epoch != 0 { write!(output, "-e{}", lex_hex(self.epoch))?; }
         Ok(())
     }
@@ -361,6 +374,14 @@ impl FromStr for TrieKey {
                 if epoch <= 0 { return Err(invalid_storage_key(key)); }
                 parts.pop();
                 epoch as u64
+            }
+            None => 0,
+        };
+        let ordinal = match parts.last().and_then(|last| last.strip_prefix('s')) {
+            Some(ordinal) => {
+                let ordinal = parse_lex_hex(ordinal)?;
+                parts.pop();
+                ordinal
             }
             None => 0,
         };
@@ -389,7 +410,7 @@ impl FromStr for TrieKey {
             digits.bytes().map(|c| c - b'0').collect()
         } else { Vec::new() };
         let through = parse_lex_hex(through.strip_prefix('b').ok_or_else(|| invalid_storage_key(key))?)?;
-        let parsed = Self { epoch, ..Self::new(level, recency, part, Version(through))? };
+        let parsed = Self { epoch, ordinal, ..Self::new(level, recency, part, Version(through))? };
         if parsed.to_string() != key.replacen("-r+", "-r", 1) { return Err(invalid_storage_key(key)); }
         Ok(parsed)
     }

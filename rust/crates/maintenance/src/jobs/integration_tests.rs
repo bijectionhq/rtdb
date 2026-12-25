@@ -214,21 +214,38 @@ async fn neighbours_merge_until_one_of_them_is_full() {
     assert_eq!(taken(&available_jobs(&catalog(later)).await.unwrap()), [vec![5, 6, 7, 8]], "small files after full ones still merge");
 }
 
+/// The followed view in which the erase at 7 patched the files of these names.
+#[derive(Debug)]
+struct PatchedAtSeven(Vec<ObjectName>);
+
+#[async_trait::async_trait]
+impl rtdb_catalog::Successors for PatchedAtSeven {
+    async fn follow(&self, file: &Arc<publication::File>) -> rtdb_value::error::Result<rtdb_catalog::FollowedFile> {
+        let mut followed = rtdb_catalog::FollowedFile::unpatched(file);
+        if self.0.contains(&ObjectRef::try_from(file.as_ref())?.name) { followed.patched_by.insert(([1; 16], Version(7))); }
+        Ok(followed)
+    }
+}
+
 #[tokio::test]
-async fn a_full_cold_file_with_erased_rows_is_rewritten_alone_and_once() {
+async fn only_a_full_cold_file_that_an_erase_patched_is_rewritten_alone() {
     let table = TableRef::new("public", "foo");
-    let files: Vec<_> = (1..=4).map(|seq| historical_file_of(seq, if seq == 2 { TARGET } else { 10 })).collect();
+    let files: Vec<_> = (1..=4).map(|seq| historical_file_of(seq, if seq == 4 { 10 } else { TARGET })).collect();
     let (taints, _) = Taint::erased(Version(7), Timestamp(0), vec![(table.clone(), rtdb_value::id::Iid([0; 16]), 0)]);
     let erased = catalog(files).step(Version(7), &taints[0]).unwrap();
-    let tries = erased.tries(&table).await.unwrap();
+    let patched = async |files: &[u64]| {
+        let files = files.iter().map(|seq| name(*seq)).collect();
+        erased.with_successors(Arc::new(PatchedAtSeven(files))).tries(&table).await.unwrap()
+    };
     let plan = |tries: &rtdb_fold_persisted::catalog::TableTries| {
         crate::job::plan_full_file_jobs(tries, erased.at(), Version(7), None, &Default::default(), None, TARGET, 0).unwrap()
     };
-    let jobs = plan(&tries);
-    assert_eq!(taken(&jobs), [vec![2]]);
+    assert!(plan(&patched(&[]).await).is_empty(), "an erase with rows in no full file has none written again");
+    let jobs = plan(&patched(&[2, 4]).await);
+    assert_eq!(taken(&jobs), [vec![2]], "a small file waits for a merge");
     assert_eq!((jobs[0].output().epoch(), jobs[0].absorbs_erase), (1, Some(Version(7))));
 
-    let clean = catalog((1..=4).map(|seq| historical_file_of(seq, TARGET)).collect());
+    let clean = catalog((1..=4).map(|seq| historical_file_of(seq, TARGET)).collect()).with_successors(Arc::new(PatchedAtSeven(vec![name(2)])));
     assert!(plan(&clean.tries(&table).await.unwrap()).is_empty(), "a file without an erase after it is not offered");
 }
 
@@ -487,6 +504,49 @@ async fn a_file_a_roll_up_went_past_is_later_merged_under_a_key_of_its_own() {
     let [job] = jobs.as_slice() else { panic!("one roll-up") };
     assert_eq!(job.output().through(), Version(4));
     assert!(job.output().epoch() > catalog.at().0, "the earlier outputs of the same positions keep their keys");
+}
+
+/// Level 0 held files 1 and 4. File 1 was refused, so file 4 rolled up alone into a current file and a dated one, both through 4.
+/// Now file 1 rolls up too, and its merge has rows of the same date. The dated file is no input, so it stays live.
+#[tokio::test]
+async fn a_later_roll_up_of_a_slot_leaves_a_table_that_every_head_can_open() {
+    use rtdb_fold_persisted::{head::HeadState, history::DbHead, live::LiveIndex};
+
+    let table = TableRef::new("public", "foo");
+    let before = catalog(vec![file(1, 0, &[]), slot_file(2, 1, None, 4), slot_file(3, 1, Some(2), 4)]);
+    let tries = before.tries(&table).await.unwrap();
+    let jobs = crate::plan_compaction_jobs(&tries, before.at(), false, None, &Default::default(), 0, TARGET).unwrap();
+    let [job] = jobs.as_slice() else { panic!("one roll-up") };
+    assert_eq!(taken(&jobs), [vec![1, 2]]);
+    let next = Version(before.at().0 + 1);
+    let publish = |planned: &TrieKey| {
+        let date = rtdb_value::calendar::CivilDate::from_ymd(1970, 1, 2).unwrap();
+        let outputs: Vec<_> = [(7, None), (8, Some(date))].into_iter().map(|(seq, date)| {
+            let key = TrieKey::new(1, date, Vec::new(), planned.through()).unwrap().beside(planned, 0).unwrap();
+            publication::File { trie_key: Some(key.to_string()), ..file(seq, 1, &[]) }
+        }).collect();
+        let publication = Publication {
+            table_oid: before.table_catalog().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(before.at().0),
+            inputs: job.names().collect(), tail: None, outputs: outputs.iter().map(|file| ObjectRef::try_from(file).unwrap()).collect(),
+            drop_markers_below: None, absorbs_erase: None, horizon: None,
+        };
+        PublishRecord::fixture(&publication, outputs).unwrap()
+    };
+
+    let after = before.step(next, &CatalogEvent::Publish(publish(job.output()))).unwrap();
+    let live = LiveIndex::new(None, rtdb_format::trie::TrieConfig::default());
+    let head = HeadState::from_parts(after, Arc::new(DbHead::genesis([1; 16])), live, rtdb_keys::memory::lineage_keys()).unwrap()
+        .make_resident(std::slice::from_ref(&table)).await.unwrap();
+    let dated: Vec<_> = head.snapshot().trie_catalog().current_tries(&table).into_iter()
+        .filter(|trie| trie.key.recency().is_some()).map(|trie| trie.key.ordinal()).collect();
+    assert_eq!(dated, [0, 1], "the older file of the date and the new one");
+
+    // By its epoch alone the new dated file would stand where the older one does. That is refused before it is logged, also where
+    // the head holds no view because its reader follows successors.
+    let same = publish(&job.output().clone().at_ordinal(0));
+    assert_eq!(before.decide(next, &same), BoundedCatalogDecision::Table(Decision::PositionTaken(name(3))));
+    let follows = before.with_successors(Arc::new(PatchedAtSeven(Vec::new())));
+    assert_eq!(follows.decide(next, &same), BoundedCatalogDecision::Table(Decision::PositionTaken(name(3))));
 }
 
 /// The jobs of `catalog` planned around `held` on `turn`.

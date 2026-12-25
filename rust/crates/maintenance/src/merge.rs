@@ -100,6 +100,11 @@ impl MergeConfig {
         }
     }
 
+    /// The bytes at which a merge ends a dated output and begins the next one of that date.
+    pub fn dated_output_target(&self) -> u64 {
+        self.cold_tier.map_or(crate::compact::cold_tier::DEFAULT_TARGET_COLD_FILE_BYTES, |policy| policy.target_cold_file_bytes)
+    }
+
     /// Resolves the physical output format and Row Group size for one published [`rtdb_format::table_keys::TrieKey`].
     pub fn target_for_trie(
         &self,
@@ -183,6 +188,10 @@ pub(crate) struct MergeOutput {
     spill: Arc<SpillRegion>,
     part: Vec<u8>,
     pub(crate) recency: Option<CivilDate>,
+    /// How many outputs of its date the merge ended before it.
+    pub(crate) nth: u64,
+    /// What its rows take on its pages.
+    bytes: u64,
     schema: OutputSchema,
     pages: MergePages,
     pub(crate) leaves: Vec<layout::Leaf>,
@@ -593,8 +602,21 @@ impl SegmentCompactor {
                     None
                 };
                 let target = if let Some(date) = date {
-                    if let Some(index) = outputs.iter().position(|output| output.recency == Some(date)) { index }
+                    // An output grows only at the end of a task, so the rows that a task has for one date go to one output, and no
+                    // row's history is cut in two.
+                    let last = outputs.iter().rposition(|output| output.recency == Some(date));
+                    let ended = last.and_then(|index| outputs.get_mut(index));
+                    if let Some(index) = last && ended.as_ref().is_some_and(|output| {
+                        crate::compact::neighbour_step::takes_another_task(output.bytes, self.config.dated_output_target())
+                    }) { index }
                     else {
+                        let nth = match ended {
+                            Some(ended) => {
+                                ended.close()?;
+                                ended.nth + 1
+                            }
+                            None => 0,
+                        };
                         let index = outputs.len();
                         let first = outputs.first_mut().ok_or_else(unplaced)?;
                         if matches!(first.pages, MergePages::Retained(_)) {
@@ -602,6 +624,7 @@ impl SegmentCompactor {
                         }
                         let schema = first.schema.clone().with_recency_layout(Some(date));
                         let mut output = MergeOutput::pending(first.spill.clone(), Some(date), job.output.part(), schema);
+                        output.nth = nth;
                         output.label_column = first.label_column.clone();
                         output.unit_salt = first.unit_salt.map(|_| fresh_unit_salt(&self.store)).transpose()?;
                         if first.written.is_some() {
@@ -766,7 +789,7 @@ fn preserved_recency(capped: bool, stored: Option<Timestamp>, source: Option<Civ
 impl MergeOutput {
     fn pending(spill: Arc<SpillRegion>, recency: Option<CivilDate>, part: &[u8], schema: OutputSchema) -> Self {
         Self {
-            spill, part: part.to_vec(), recency, schema, pages: MergePages::Retained(RetainedPages::default()),
+            spill, part: part.to_vec(), recency, nth: 0, bytes: 0, schema, pages: MergePages::Retained(RetainedPages::default()),
             leaves: Vec::new(), written: None, sections: None, label_column: None, unit_salt: None,
         }
     }
@@ -835,6 +858,7 @@ impl MergeOutput {
         let bytes = events.iter().try_fold(0usize, |bytes, event| {
             bytes.checked_add(event.stored_bytes()?).ok_or_else(|| crate::invalid("Compaction row size overflow"))
         })?;
+        self.bytes = self.bytes.saturating_add(bytes as u64);
         self.leaves.push(layout::Leaf {
             page: self.leaves.len(), path, rows: events.len(), bytes,
             min_recency: events.iter().filter_map(|event| event.recency).min(), max_recency: events.iter().filter_map(|event| event.recency).max(),
@@ -847,11 +871,17 @@ impl MergeOutput {
         if matches!(&self.pages, MergePages::Retained(retained) if retained.batches.is_empty()) {
             self.start_spill(memory, cancellation)?;
         }
-        self.pages = match self.pages {
+        self.close()?;
+        Ok(self)
+    }
+
+    /// Ends the file that the output is written to, if there is one. No row follows.
+    fn close(&mut self) -> Result<()> {
+        self.pages = match std::mem::replace(&mut self.pages, MergePages::Retained(RetainedPages::default())) {
             MergePages::Writing(writer) => MergePages::Spilled(writer.finish()?.finish().map_err(crate::invalid)?),
             pages => pages,
         };
-        Ok(self)
+        Ok(())
     }
 
     pub(crate) fn max_recency(&self) -> Option<Timestamp> {

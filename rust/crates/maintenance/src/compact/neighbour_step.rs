@@ -1,8 +1,11 @@
-//! Which neighbours of one date become one file, and which full file is rewritten alone.
+//! Which neighbours of one date become one file, where a merge ends a dated output, and which full file is rewritten alone.
 //!
 //! Without an end to this, neighbours of like size would merge again and again, until one file held all rows of its date. So a
-//! file that has reached the target size is full, and is merged with no neighbour again. What a merge would have done for the
-//! rows that an erase named in a full file is then done to that file alone. Verus area `merge_target`.
+//! file that has reached the target size is full, and is merged with no neighbour again. A merge that deals its rows out by date
+//! ends an output that has reached the target, and begins another of that date. The erase itself takes its rows out of every
+//! file, of whatever size and form. What stays is that the catalog holds the file for older than the erase, and such a file does
+//! not leave for the cold archive. A merge ends that for a small file, and a full cold one is rewritten alone, if the erase
+//! patched it. Verus area `merge_target`.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
@@ -46,11 +49,19 @@ pub(crate) fn merge_together(sizes: &[u64], target: u64) -> bool {
     largest < target && largest - smallest <= smallest
 }
 
-/// Whether a file that the last erase of its table may still have rows in is rewritten alone. Smaller files wait for a merge or
-/// for their cold form, which leave the rows out as well. A full cold file has neither before it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (tainted && cold && size >= target)))]
-pub(crate) fn rewritten_alone(tainted: bool, cold: bool, size: u64, target: u64) -> bool {
-    tainted && cold && size >= target
+/// Whether a dated output whose rows take `bytes` takes the rows of one more task. An empty one always does, so a merge goes on
+/// under any target.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (bytes == 0 || bytes < target)))]
+pub(crate) fn takes_another_task(bytes: u64, target: u64) -> bool {
+    bytes == 0 || bytes < target
+}
+
+/// Whether a file that is older than the last erase of its table is rewritten alone. Only a file that an erase patched is: the
+/// others hold no row that it named, and each erase of the table would have them all written again. A smaller file waits for a
+/// merge, and a warm one for its cold form, if the database has a cold tier. Neither holds an erased row while it waits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (older && patched && cold && size >= target)))]
+pub(crate) fn rewritten_alone(older: bool, patched: bool, cold: bool, size: u64, target: u64) -> bool {
+    older && patched && cold && size >= target
 }
 
 #[cfg(test)]
@@ -67,8 +78,15 @@ mod tests {
     }
 
     #[test]
-    fn only_a_full_cold_file_with_erased_rows_is_rewritten_alone() {
-        assert!(rewritten_alone(true, true, 20, 20));
-        assert!(!rewritten_alone(false, true, 20, 20) && !rewritten_alone(true, false, 20, 20) && !rewritten_alone(true, true, 19, 20));
+    fn only_a_full_cold_file_that_an_erase_patched_is_rewritten_alone() {
+        assert!(rewritten_alone(true, true, true, 20, 20));
+        assert!(!rewritten_alone(false, true, true, 20, 20) && !rewritten_alone(true, false, true, 20, 20));
+        assert!(!rewritten_alone(true, true, false, 20, 20) && !rewritten_alone(true, true, true, 19, 20));
+    }
+
+    #[test]
+    fn a_dated_output_ends_at_the_target_and_never_before_its_first_row() {
+        assert!(takes_another_task(19, 20) && !takes_another_task(20, 20) && !takes_another_task(21, 20));
+        assert!(takes_another_task(0, 0) && !takes_another_task(1, 0));
     }
 }

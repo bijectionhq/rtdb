@@ -2581,17 +2581,28 @@ impl rtdb_fold_persisted::index::SectionDerivation for VersionCounts {
 async fn stored_file(
     store: &Arc<UnitStore>, memory: &Arc<MemoryBudget>, database: uuid::Uuid, sequence: u64, key: &TrieKey, rows: &[StoredEvent],
 ) -> Result<rtdb_catalog::proto::publication::File> {
+    stored_pages(store, memory, database, sequence, key, &[rows]).await
+}
+
+/// [`stored_file`] with one page for each of `pages`. Where there are several, the rows of each have one first bucket of their own.
+async fn stored_pages(
+    store: &Arc<UnitStore>, memory: &Arc<MemoryBudget>, database: uuid::Uuid, sequence: u64, key: &TrieKey, pages: &[&[StoredEvent]],
+) -> Result<rtdb_catalog::proto::publication::File> {
     use rtdb_catalog::{proto::publication, sealed_under};
     use rtdb_format::{metadata::MetadataBuilder, page_directory::PageDirectory};
     use rtdb_unit_store::unit_name::UnitName;
     use rtdb_value::object::{PhysicalObjectName, published_object_key};
 
     let dated = key.recency().is_some();
-    let batch = stored_page(rows, dated.then_some(RunEndWidth::I32))?;
-    let data = rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
+    let batches = pages.iter().map(|rows| stored_page(rows, dated.then_some(RunEndWidth::I32))).collect::<Result<Vec<_>>>()?;
+    let data = rtdb_format::ipc::write_file(batches[0].schema_ref(), &batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
     let directory = PageDirectory::capture(&mut Cursor::new(&data), memory)?;
     let mut builder = MetadataBuilder::new(dated, true, rtdb_keys::memory::stats_seed());
-    builder.write_leaf(&batch)?;
+    let mut children = [None; 4];
+    for (rows, batch) in pages.iter().zip(&batches) {
+        children[usize::from(rtdb_format::trie::base4_bucket(&rows[0].iid.0, 0).unwrap())] = Some(builder.write_leaf(batch)?);
+    }
+    if pages.len() > 1 { builder.write_iid_branch(children)?; }
     let (metadata, details) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
     let (metadata, run_index) = metadata.write_run_index(&directory, std::io::BufWriter::new(Vec::new()), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
     let metadata = metadata.into_inner().expect("a buffer in memory flushes");
@@ -2674,6 +2685,54 @@ async fn a_merge_of_an_input_unlike_its_record_writes_nothing_and_tells_which_fi
     }
     assert_eq!(merge(&whole).await?.wire().outputs.len(), 1);
     assert!(recorder.take().is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn a_date_with_more_rows_than_the_target_gets_several_files_and_no_row_is_cut_in_two() -> Result<()> {
+    use rtdb_catalog::{TableCatalog, TrieCatalog};
+    use rtdb_value::{coord::Version, position::TxId, time::EventPosition};
+
+    let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0094);
+    let store = rtdb_unit_store::memory::publisher(&rtdb_unit_store::memory::units(), rtdb_keys::names::LineageId(*database.as_bytes()));
+    let memory = MemoryBudget::new(64 << 20);
+    let table = TableRef::new("public", "rows");
+    let row = |id: u8, version: i64| StoredEvent {
+        admission: None, position: Some(EventPosition { transaction: TxId(version), ordinal: 1 }), origin: None, commit_position: 0,
+        entity_key: None, iid: Iid([id; 16]), system_from: Timestamp(version * 10), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([("value".into(), Value::I64(version))])),
+    };
+    // Each row has two versions that ended, both in one week, and one that is current. The rows lie on three pages.
+    let pages: Vec<Vec<_>> = [0x01, 0x41, 0x81].into_iter().map(|id| (1..=3).rev().map(|version| row(id, version)).collect()).collect();
+    let pages: Vec<&[StoredEvent]> = pages.iter().map(Vec::as_slice).collect();
+    let flushed = TrieKey::l0(Version(3))?;
+    let file = stored_pages(&store, &memory, database, 1, &flushed, &pages).await?;
+    let state = Arc::new(PartitionValue::loaded(Default::default(), TableCatalog::default().with_entries_for([table.clone()])?, None,
+        rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys()));
+    for (target, dated) in [(1, vec![(0, 2), (1, 2), (2, 2)]), (u64::MAX, vec![(0, 6)])] {
+        let mut policy = crate::compact::cold_tier::ColdTierPolicy::default();
+        policy.target_cold_file_bytes = target;
+        let compactor = SegmentCompactor::new(
+            OWNER, Arc::clone(&store), Arc::new(Held(Arc::clone(&state))), Arc::clone(&memory),
+            MergeConfig::default().with_cold_tier(Some(policy)), rtdb_effects::system::monotonic(),
+        )?;
+        let job = CompactionJob {
+            table: table.clone(), base: Version(4), part: Vec::new(),
+            inputs: vec![crate::job::CompactionInput::from_descriptor(&rtdb_catalog::file_meta(&file)?, &file, Version(4), None)?],
+            output: TrieKey::compacted(1, None, Vec::new(), [&flushed])?, recency_mode: RecencyMode::Partition,
+            absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
+        };
+        let record = compactor.execute(&job, &CancellationToken::new()).await?;
+        let written = record.wire().outputs.iter().map(|output| {
+            let key: TrieKey = output.trie_key.as_deref().unwrap().parse()?;
+            let rows = output.summary.as_ref().unwrap().metadata.as_ref().unwrap().row_count.unwrap();
+            Ok((key.recency().is_some(), (key.ordinal(), rows)))
+        }).collect::<Result<Vec<_>>>()?;
+        assert_eq!(written.iter().filter(|(dated, _)| *dated).map(|(_, file)| *file).collect::<Vec<_>>(), dated);
+        assert_eq!(written.iter().filter(|(dated, _)| !dated).map(|(_, file)| *file).collect::<Vec<_>>(), [(0, 3)], "the current file is one");
+        let tries = record.wire().outputs.iter().map(rtdb_catalog::CatalogTrie::published).collect::<Result<Vec<_>>>()?;
+        TrieCatalog::default().with_live_tries(table.clone(), tries)?;
+    }
     Ok(())
 }
 

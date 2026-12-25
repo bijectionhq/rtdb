@@ -438,7 +438,7 @@ impl CatalogTrie {
 
 #[derive(Clone, Debug, Default)]
 struct TableTries {
-    /// Indexed by level, recency, partition and through version, independent of naming epoch.
+    /// Indexed by level, recency, partition, through version and ordinal, independent of naming epoch.
     tries: BTreeMap<TrieKey, CatalogTrie>,
     /// Whether `tries` are the table's live files. An entry made for a cold archive alone lists none of them.
     listed: bool,

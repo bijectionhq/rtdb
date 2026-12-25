@@ -96,17 +96,19 @@ impl Life {
 #[derive(Clone, Debug, PartialEq)]
 pub struct LiveFile {
     meta: FileMeta,
-    through: Version,
+    position: rtdb_format::table_keys::TrieKey,
     descriptor: Arc<publication::File>,
 }
 
 impl LiveFile {
     pub fn new(descriptor: publication::File) -> Result<Self> {
-        let (meta, through) = super::publish_record::file_identity(&descriptor)?;
-        Ok(Self { meta, through, descriptor: Arc::new(descriptor) })
+        let (meta, position) = super::publish_record::file_identity(&descriptor)?;
+        Ok(Self { meta, position, descriptor: Arc::new(descriptor) })
     }
     pub fn meta(&self) -> &FileMeta { &self.meta }
-    pub fn through(&self) -> Version { self.through }
+    pub fn through(&self) -> Version { self.position.through() }
+    /// Where the file stands in its table ([`rtdb_format::table_keys::TrieKey::position`]).
+    pub fn position(&self) -> &rtdb_format::table_keys::TrieKey { &self.position }
     pub fn descriptor(&self) -> &Arc<publication::File> { &self.descriptor }
 }
 
@@ -386,6 +388,7 @@ impl TableCat {
         if let Some(output) = p.outputs.iter().find(|output| self.life_of(&output.name).is_some() || !seen.insert(output.name)) {
             return Decision::OutputNotFresh(output.name);
         }
+        if let Some(name) = self.taken_position(record) { return Decision::PositionTaken(name); }
         if let Some((lo, hi)) = p.tail && !attaches_tail(self.flushed, lo, hi, at) {
             return Decision::TailMismatch;
         }
@@ -411,6 +414,19 @@ impl TableCat {
             return Decision::HorizonInputMissing(name);
         }
         self.unaccounted(own, record, |_, _| Grants::every()).unwrap_or(Decision::Applied)
+    }
+
+    /// The file whose position an output of `record` would take while it is live: a file of the table that the record leaves live,
+    /// or an earlier output. A table's view holds one file at a position, so no reader could open the table after it.
+    fn taken_position(&self, record: &PublishRecord) -> Option<ObjectName> {
+        let mut positions = std::collections::BTreeMap::new();
+        for output in record.files() {
+            if let Some(name) = positions.insert(output.position(), output.meta().object.name) { return Some(name); }
+        }
+        if positions.is_empty() { return None; }
+        let inputs = &record.publication().inputs;
+        self.live_files().find(|file| positions.contains_key(file.position()) && !inputs.contains(&file.meta().object.name))
+            .map(|file| file.meta().object.name)
     }
 
     /// The first input whose rows `record` does not account for by what this catalog holds: the rows its own entry records,
@@ -694,6 +710,30 @@ mod tests {
         if !counts.is_empty() { wire.rows = counts.into_iter().map(Into::into).collect(); }
         wire.retry_floor = retry_floor;
         PublishRecord::try_from(wire).unwrap()
+    }
+
+    #[test]
+    fn an_output_takes_no_position_of_a_file_that_stays_live() {
+        let at = |key: &str, seq: u64| publication::File {
+            data: Some(publication::PhysicalObject {
+                name: Some(name(seq).into()), sha256: Some(object(seq).digest.to_vec()), length: Some(1), ..Default::default()
+            }),
+            trie_key: Some(key.into()), ..Default::default()
+        };
+        let mut catalog = TableCat::default();
+        for (seq, key) in [(1, "l01-rc-b01"), (2, "l01-r20200106-b01")] {
+            let flushed = PublishRecord::fixture(&flush(seq - 1, seq, seq), vec![at(key, seq)]).unwrap();
+            catalog = catalog.publish(Version(seq + 1), PRODUCER, PRODUCER, &flushed).unwrap();
+        }
+        let decide = |inputs: &[u64], keys: &[&str]| {
+            let publication = Publication { outputs: (0..keys.len() as u64).map(|nth| object(9 + nth)).collect(), ..compact(3, inputs, 9) };
+            let files = keys.iter().zip(9..).map(|(key, seq)| at(key, seq)).collect();
+            catalog.decide(Version(4), PRODUCER, &PublishRecord::fixture(&publication, files).unwrap())
+        };
+        assert_eq!(decide(&[1], &["l01-r20200106-b01-e07"]), Decision::PositionTaken(name(2)), "a later epoch is no other position");
+        assert_eq!(decide(&[1], &["l01-r20200106-b01-s01-e07"]), Decision::Applied);
+        assert_eq!(decide(&[2], &["l01-r20200106-b01-e01"]), Decision::Applied, "a rewrite in place takes its input's");
+        assert_eq!(decide(&[1, 2], &["l01-rc-b02", "l01-rc-b02-e01"]), Decision::PositionTaken(name(9)));
     }
 
     #[test]
