@@ -1348,7 +1348,7 @@ impl ErasureView<'_> {
             Ok(()) => Arming::Armed,
             Err(error) => {
                 let refused = reporter.refuses_for_good(&error);
-                tracing::error!(code = %error.code, reason = %error, %issuer, database = %self.database.options.database, refused,
+                tracing::error!(code = %error.code, %issuer, database = %self.database.options.database, refused,
                     "The erase job that this database's root owes was not armed");
                 if refused { Arming::Refused } else { Arming::Unknown }
             }
