@@ -1292,6 +1292,7 @@ The table says what is registered. A run record says what passed.
 | [`point_evidence`](../verus/point_evidence/area.json) | 6 | 6 | `rust/crates/fold-persisted/src/persisted/point_evidence.rs` |
 | [`point_run`](../verus/point_run/area.json) | 7 | 7 | `rust/crates/cell/src/lifecycle/seats/point_run.rs` |
 | [`point_withdrawal`](../verus/point_withdrawal/area.json) | 7 | 5 | `rust/crates/erasure/src/passes/collection/withdrawal.rs` |
+| [`polygon_regions`](../verus/polygon_regions/area.json) | 15 | 14 | `rust/crates/geometry/src/topology/regions.rs` |
 | [`pool_role`](../verus/pool_role/area.json) | 8 | 7 | `rust/crates/identity/src/pool_role.rs` |
 | [`position_holder`](../verus/position_holder/area.json) | 2 | 3 | `rust/crates/fold-core/src/ancestry.rs` |
 | [`predecessor_step`](../verus/predecessor_step/area.json) | 10 | 15 | `rust/crates/tx/src/transact/adapter_resolve/predecessor_step.rs` |

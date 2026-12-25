@@ -1,0 +1,272 @@
+{
+  "summary": "Where a point lies in a polygon follows from the side of each ring on which it lies: inside where the shell's region has it and no hole's has. In a union it is inside where one part has it inside, and else on the boundary where one part's boundary has it. Rings form a polygon only where each hole lies in the shell without touching it and no two holes have a common point. That holes whose boxes are apart have no common point is a premise, and so is the side of a ring that the parity of the crossings gives. Spans of a trajectory are merged without a gap or an overlap.",
+  "caller_sources": [
+    "rust/crates/geometry/src/lib.rs",
+    "rust/crates/geometry/src/topology.rs",
+    "rust/crates/geometry/src/topology/relation.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::regions::RingInfo::interior_left": "rust/crates/geometry/src/topology/regions.rs",
+    "proof::regions::RingInfo::region": "rust/crates/geometry/src/topology/regions.rs",
+    "proof::regions::polygon_relation": "rust/crates/geometry/src/topology/regions.rs",
+    "proof::regions::union_relation": "rust/crates/geometry/src/topology/regions.rs",
+    "proof::regions::inside_other": "rust/crates/geometry/src/topology/regions.rs",
+    "proof::regions::region_relation": "rust/crates/geometry/src/topology/regions.rs",
+    "proof::regions::merged": "rust/crates/geometry/src/topology/regions.rs",
+    "proof::regions::defect": "rust/crates/geometry/src/topology/regions.rs",
+    "proof::laws::a_union_has_no_order": "verification/verus/polygon_regions/laws.rs",
+    "proof::laws::a_part_takes_nothing_away": "verification/verus/polygon_regions/laws.rs",
+    "proof::laws::a_ring_parts_the_points": "verification/verus/polygon_regions/laws.rs",
+    "proof::laws::the_way_round_changes_nothing": "verification/verus/polygon_regions/laws.rs",
+    "proof::laws::a_hole_takes_its_points_away": "verification/verus/polygon_regions/laws.rs",
+    "proof::laws::admitted_holes_are_apart": "verification/verus/polygon_regions/laws.rs",
+    "proof::laws::a_place_is_in_one_span": "verification/verus/polygon_regions/laws.rs"
+  },
+  "controls": {
+    "a_hole_keeps_its_inside": {
+      "defect": "The inside of a hole counts as the polygon's.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "{ self.region_left != self.hole }",
+          "replace": "{ self.region_left }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "interior_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_crossing_changes_no_side": {
+      "defect": "The side is that of the reference, however often the ring is crossed.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "(self.left[k] != flips) == self.region_left",
+          "replace": "self.left[k] == self.region_left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "region",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_hole_is_not_asked": {
+      "defect": "The first hole takes nothing away.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "    let mut hole = from + 1;",
+          "replace": "    let mut hole = if to - from > 1 { from + 2 } else { from + 1 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "polygon_relation",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "an_edge_is_not_the_boundary": {
+      "defect": "A point on an edge is told as outside.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "    if on {\n        return Rel::Boundary;",
+          "replace": "    if on {\n        return Rel::Outside;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "polygon_relation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_boundary_hides_an_inside": {
+      "defect": "A point on the boundary of one part is on that of the union, though another part has it inside.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "                out = Rel::Boundary;\n",
+          "replace": "                return Rel::Boundary;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "union_relation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_polygon_lies_in_itself": {
+      "defect": "A polygon counts as another one than itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "        if i != own && matches!(relations[i], Rel::Inside) {",
+          "replace": "        if matches!(relations[i], Rel::Inside) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "inside_other",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_region_is_always_on_the_left": {
+      "defect": "The region of a ring lies on its left, also where it is the right one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "Rel::Outside => if left { Rel::Outside } else { Rel::Inside },",
+          "replace": "Rel::Outside => Rel::Outside,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "region_relation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_span_is_cut_short": {
+      "defect": "A span that lies in the one before it ends that one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "let longer = if to > end { to } else { end };",
+          "replace": "let longer = to;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "merged",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "spans_that_touch_stay_apart": {
+      "defect": "Two spans with one common end stay two.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "if last > 0 && from <= out[last - 1].1 {",
+          "replace": "if last > 0 && from < out[last - 1].1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "merged",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_hole_outside_the_shell": {
+      "defect": "A hole that doesn't lie in the shell is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "            return Ok(Some(Defect::Shell));",
+          "replace": "            return Ok(None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "defect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "holes_that_overlap": {
+      "defect": "Two holes with a common point are admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "                    return Ok(Some(Defect::Holes));",
+          "replace": "                    return Ok(None);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "defect",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_hole_is_not_compared": {
+      "defect": "No hole is compared with the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "        let mut j: usize = 1;",
+          "replace": "        let mut j: usize = if i > 1 { 2 } else { 1 };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "defect",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_polygon_with_a_defect_is_admitted": {
+      "defect": "Holes that have a common point are told as admitted.",
+      "mutate": [
+        {
+          "file": "verification/verus/polygon_regions/laws.rs",
+          "find": "        Ok(Some(_)) => Ok(false),",
+          "replace": "        Ok(Some(_)) => Ok(true),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/polygon_regions/laws.rs",
+          "function": "admitted_holes_are_apart",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_span_over_all_is_added": {
+      "defect": "A span that holds every place is added to the merged ones.",
+      "mutate": [
+        {
+          "file": "verification/verus/polygon_regions/laws.rs",
+          "find": "    let out = merged(ranges);\n",
+          "replace": "    let mut out = merged(ranges);\n    out.push((0, usize::MAX));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/polygon_regions/laws.rs",
+          "function": "a_place_is_in_one_span",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

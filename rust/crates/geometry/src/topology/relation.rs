@@ -6,7 +6,7 @@ use num_traits::{
 };
 
 pub use super::matrix::Predicate;
-use super::{matrix::{evaluate_matrix, walked}, *};
+use super::{matrix::{evaluate_matrix, walked}, regions::merged, *};
 use crate::{
     arcs::{Exact, Rule},
     spatial_tree::PackedEdges,
@@ -538,16 +538,7 @@ impl PreparedTopology {
             }
         }
         ranges.sort();
-        let mut merged: Vec<(usize, usize)> = Vec::new();
-        for (from, to) in ranges {
-            if let Some(last) = merged.last_mut()
-                && from <= last.1
-            {
-                last.1 = last.1.max(to);
-            } else {
-                merged.push((from, to));
-            }
-        }
+        let merged = merged(&ranges);
         work.allocate(
             merged
                 .len()

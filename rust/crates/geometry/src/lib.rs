@@ -1631,12 +1631,7 @@ fn admit_coordinates_nested<'a>(
 
 // ------------------------------------------------------------------ topology
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Rel {
-    Inside,
-    Outside,
-    Boundary,
-}
+pub use topology::regions::Rel;
 
 /// Refine each conservative unordered edge pair once through the packed tree.
 pub fn meeting_pairs(

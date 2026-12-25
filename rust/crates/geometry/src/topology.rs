@@ -3,7 +3,19 @@
 //! crossings and samples are exact directions. Boundary pieces round new
 //! vertices to binary64 coordinates and report that rounding in metres.
 pub(crate) mod matrix;
+pub(crate) mod regions;
 pub(crate) mod relation;
+
+use regions::{
+    defect,
+    inside_other,
+    polygon_relation,
+    region_relation,
+    union_relation,
+    ComparesRings,
+    Defect,
+    RingInfo,
+};
 
 use crate::{
     arcs::{
@@ -49,29 +61,6 @@ pub(crate) struct Edge {
 impl Edge {
     pub(crate) fn points(&self) -> (Point, Point) {
         (Point::vertex(self.start), Point::vertex(self.end))
-    }
-}
-
-struct RingInfo {
-    polygon: usize,
-    /// Whether the ring's left side contains each reference direction.
-    left: [bool; 2],
-    /// Whether the region the ring bounds lies on its left: a shell's area,
-    /// or what a hole removes.
-    region_left: bool,
-    hole: bool,
-}
-
-impl RingInfo {
-    /// Whether the polygon's interior lies left of the ring's edges.
-    fn interior_left(&self) -> bool {
-        self.region_left != self.hole
-    }
-
-    /// Whether the ring's region contains a point whose crossing parity
-    /// from reference `k` is `flips`.
-    fn region(&self, k: usize, flips: bool) -> bool {
-        (self.left[k] != flips) == self.region_left
     }
 }
 
@@ -291,22 +280,8 @@ impl Shape {
         Ok(self
             .polygons
             .iter()
-            .enumerate()
-            .map(|(polygon, rings)| {
-                if on[polygon] {
-                    Rel::Boundary
-                } else if !rings.is_empty()
-                    && self.rings[rings.start].region(k, flips[rings.start])
-                    && rings
-                        .clone()
-                        .skip(1)
-                        .all(|hole| !self.rings[hole].region(k, flips[hole]))
-                {
-                    Rel::Inside
-                } else {
-                    Rel::Outside
-                }
-            })
+            .zip(on)
+            .map(|(rings, on)| polygon_relation(&self.rings, rings.start, rings.end, k, &flips, on))
             .collect())
     }
 
@@ -320,14 +295,7 @@ impl Shape {
         if self.polygons.is_empty() {
             return Ok(Rel::Outside);
         }
-        let relations = self.polygon_relations(p, work)?;
-        Ok(if relations.contains(&Rel::Inside) {
-            Rel::Inside
-        } else if relations.contains(&Rel::Boundary) {
-            Rel::Boundary
-        } else {
-            Rel::Outside
-        })
+        Ok(union_relation(&self.polygon_relations(p, work)?))
     }
 }
 
@@ -560,19 +528,46 @@ pub(crate) fn meeting_rings(
     Ok(out)
 }
 
-/// Where p lies in the region a ring bounds.
-fn region_relation(
-    ring: &Ring,
-    left: bool,
-    p: Vector,
-    work: &mut GeometryWork,
-) -> Result<Rel, GeometryRefusal> {
-    Ok(match ring.locate_direction(p, work)? {
-        Rel::Boundary => Rel::Boundary,
-        Rel::Inside if left => Rel::Inside,
-        Rel::Outside if !left => Rel::Inside,
-        Rel::Inside | Rel::Outside => Rel::Outside,
-    })
+/// The rings of one polygon under admission, its shell first.
+struct Lying<'a> {
+    rings: &'a [Ring],
+    /// On which side of each ring its region lies.
+    sides: Vec<bool>,
+    /// The boxes at which each region is tried: a ring at one side of the
+    /// antimeridian can touch one at the other side.
+    boxes: Vec<Vec<[f64; 4]>>,
+    /// The pairs of rings that touch, the lower one first.
+    meeting: std::collections::BTreeSet<(usize, usize)>,
+    work: &'a mut GeometryWork,
+}
+
+impl Lying<'_> {
+    /// Where the first vertex of ring `of` lies in the region of ring `other`.
+    fn start(&mut self, of: usize, other: usize) -> Result<Rel, GeometryRefusal> {
+        let side = self.rings[other].locate_direction(self.rings[of].vertices()[0], self.work)?;
+        Ok(region_relation(side, self.sides[other]))
+    }
+}
+
+impl ComparesRings<GeometryRefusal> for Lying<'_> {
+    fn lies_in_the_shell(&mut self, hole: usize) -> Result<bool, GeometryRefusal> {
+        self.work.charge(self.rings[0].vertices().len())?;
+        Ok(!self.meeting.contains(&(0, hole))
+            && self.start(hole, 0)? == Rel::Inside
+            && self.start(0, hole)? == Rel::Outside)
+    }
+
+    fn near(&mut self, i: usize, j: usize) -> Result<bool, GeometryRefusal> {
+        self.work.charge(1)?;
+        Ok(crate::boxes::some_boxes_meet(&self.boxes[i], &self.boxes[j]))
+    }
+
+    fn are_apart(&mut self, i: usize, j: usize) -> Result<bool, GeometryRefusal> {
+        self.work.charge(self.rings[i].vertices().len() + self.rings[j].vertices().len())?;
+        Ok(!self.meeting.contains(&(j, i))
+            && self.start(i, j)? == Rel::Outside
+            && self.start(j, i)? == Rel::Outside)
+    }
 }
 
 /// Why a polygon's admitted rings do not form a polygon: a hole must lie
@@ -592,38 +587,16 @@ pub(crate) fn polygon_defect(
         .enumerate()
         .map(|(index, ring)| region_left(ring, geographic, index > 0))
         .collect();
-    // A ring at one side of the antimeridian can touch one at the other side.
-    let boxes: Vec<Vec<[f64; 4]>> = rings
+    let boxes = rings
         .iter()
         .zip(&sides)
         .map(|(ring, left)| arcs::turns(geographic, ring.bounds(*left)))
         .collect();
-    let first = |ring: &Ring| ring.vertices()[0];
-    for i in 1..rings.len() {
-        work.charge(rings[0].vertices().len())?;
-        if meeting.contains(&(0, i))
-            || region_relation(&rings[0], sides[0], first(&rings[i]), work)? != Rel::Inside
-            || region_relation(&rings[i], sides[i], first(&rings[0]), work)? != Rel::Outside
-        {
-            return Ok(Some("hole outside or touching shell"));
-        }
-        for j in 1..i {
-            work.charge(1)?;
-            if crate::boxes::some_boxes_meet(&boxes[i], &boxes[j])
-                && ({
-                    work.charge(rings[i].vertices().len() + rings[j].vertices().len())?;
-                    meeting.contains(&(j, i))
-                        || region_relation(&rings[j], sides[j], first(&rings[i]), work)?
-                            != Rel::Outside
-                        || region_relation(&rings[i], sides[i], first(&rings[j]), work)?
-                            != Rel::Outside
-                })
-            {
-                return Ok(Some("overlapping holes"));
-            }
-        }
-    }
-    Ok(None)
+    let mut lying = Lying { rings, sides, boxes, meeting, work };
+    Ok(defect::<GeometryRefusal, _>(rings.len(), &mut lying)?.map(|defect| match defect {
+        Defect::Shell => "hole outside or touching shell",
+        Defect::Holes => "overlapping holes",
+    }))
 }
 
 /// Whether two edges are the two sides of a cut at the antimeridian: both
@@ -673,12 +646,6 @@ pub(crate) fn parts_overlap(
         if overlap {
             return Ok(true);
         }
-        let inside_other = |relations: &[Rel], own: usize| {
-            relations
-                .iter()
-                .enumerate()
-                .any(|(polygon, relation)| polygon != own && *relation == Rel::Inside)
-        };
         for (own, rings) in parts.iter().enumerate() {
             for ring in rings.iter() {
                 let relations =
