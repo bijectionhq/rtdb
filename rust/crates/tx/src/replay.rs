@@ -70,7 +70,9 @@ mod rows_below;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod staged;
 mod standing;
+mod unseen;
 mod visit;
+use unseen::Unseen;
 pub use batch::StagedBatch;
 #[cfg(any(test, feature = "test-support"))]
 pub use compared::Served;
@@ -1629,13 +1631,15 @@ impl Committed {
     pub fn undecided_through_head(&self) -> Result<Option<rtdb_value::coord::TimedCut>> {
         let version = self.stream.version(self.head)?;
         let cut = self.transactions.cut();
-        let known = self.rooted_through().map_or(cut.basis.version(), |rooted| rooted.max(cut.basis.version()));
-        if known > version { return Ok(None); }
-        if known < version {
-            let first = self.stream.own_lsn(known.next_or_last())?;
-            let Some(records) = self.retained_entries(first, self.head) else { return Ok(None) };
-            for (record, sections) in records {
-                if !decides_nothing(record, sections)? { return Ok(None); }
+        match unseen::unseen(self.rooted_through().map(|rooted| rooted.0), cut.basis.position(), version.0) {
+            Unseen::Above => return Ok(None),
+            Unseen::Nothing => {}
+            Unseen::From { first } => {
+                let first = self.stream.own_lsn(Version(first))?;
+                let Some(records) = self.retained_entries(first, self.head) else { return Ok(None) };
+                for (record, sections) in records {
+                    if !decides_nothing(record, sections)? { return Ok(None); }
+                }
             }
         }
         Ok(Some(rtdb_value::coord::TimedCut {

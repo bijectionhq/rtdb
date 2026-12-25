@@ -1,0 +1,83 @@
+{
+  "summary": "The cut of the last decision is named at the head only after every record between them was looked at that the opened root does not answer for. Where the decision or the root stands above the head, no cut is named.",
+  "caller_sources": [
+    "rust/crates/tx/src/replay.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::unseen::unseen": "rust/crates/tx/src/replay/unseen.rs",
+    "proof::laws::a_later_record_is_looked_at": "verification/verus/unseen_records/laws.rs"
+  },
+  "controls": {
+    "the_root_hides_a_later_decision": {
+      "defect": "A root below the last decision takes its place, and the records between are looked at again and refuse the cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/unseen.rs",
+          "find": "Some(rooted) => if rooted > decided { rooted } else { decided },",
+          "replace": "Some(rooted) => rooted,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/unseen.rs",
+          "function": "unseen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_record_is_skipped": {
+      "defect": "The record right after the last decision is not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/unseen.rs",
+          "find": "if known == head { return Unseen::Nothing; }\n    Unseen::From { first: known + 1 }",
+          "replace": "if known + 1 >= head { return Unseen::Nothing; }\n    Unseen::From { first: known + 2 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/unseen.rs",
+          "function": "unseen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decision_above_the_head_is_named": {
+      "defect": "A cut is named at a head that lies below the decision.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/replay/unseen.rs",
+          "find": "if known > head { return Unseen::Above; }",
+          "replace": "if known > head { return Unseen::Nothing; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/replay/unseen.rs",
+          "function": "unseen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_walk_leaves_the_record_out": {
+      "defect": "The walk begins above a record that was not looked at.",
+      "mutate": [
+        {
+          "file": "verification/verus/unseen_records/laws.rs",
+          "find": "=> version < first,",
+          "replace": "=> version >= first,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unseen_records/laws.rs",
+          "function": "a_later_record_is_looked_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

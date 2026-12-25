@@ -8991,3 +8991,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - **Which condition the parts of a staged publication give together is decided under contract (tx, 2026-12-25, by reading).** New area `condition_kind`, 6 controls. No behaviour changes.
 - **What a raise of the stale work bound does to the founder register is decided under contract (tx, 2026-12-25, by reading).** New area `founder_raise`, 5 controls. No behaviour changes.
 - **How far ahead the horizon of a bound retry key may lie is decided under contract (tx, 2026-12-25, by reading).** New area `binding_horizon`, 5 controls. No behaviour changes.
+- **Which records are looked at before the cut of the last decision is named at the head is decided under contract (tx, 2026-12-25, by reading).** New area `unseen_records`, 4 controls. No behaviour changes.

@@ -11543,3 +11543,11 @@ verification/verus/binding_horizon/laws.rs	binding_horizon	verus	keep	r-w1-core	
 verification/verus/binding_horizon/proof.rs	-	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
 verification/verus/binding_horizon/proof.rs	binding_horizon	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
 rust/crates/tx/src/ledger.rs	binding_horizon	verus	keep	r-w1-core	Every key that the writer admits can be bound, and a bound key expires (binding_horizon)	design	active
+rust/crates/tx/src/replay/unseen.rs	unseen_records	verus	keep	r-w1-core	Every record between the last decision and the head is looked at before a cut is named there (unseen_records)	design	active
+verification/verus/unseen_records/area.json	-	verus	keep	r-w1-core	Every record between the last decision and the head is looked at before a cut is named there (unseen_records)	design	active
+verification/verus/unseen_records/area.json	unseen_records	verus	keep	r-w1-core	Every record between the last decision and the head is looked at before a cut is named there (unseen_records)	design	active
+verification/verus/unseen_records/laws.rs	-	verus	keep	r-w1-core	Every record between the last decision and the head is looked at before a cut is named there (unseen_records)	design	active
+verification/verus/unseen_records/laws.rs	unseen_records	verus	keep	r-w1-core	Every record between the last decision and the head is looked at before a cut is named there (unseen_records)	design	active
+verification/verus/unseen_records/proof.rs	-	verus	keep	r-w1-core	Every record between the last decision and the head is looked at before a cut is named there (unseen_records)	design	active
+verification/verus/unseen_records/proof.rs	unseen_records	verus	keep	r-w1-core	Every record between the last decision and the head is looked at before a cut is named there (unseen_records)	design	active
+rust/crates/tx/src/replay.rs	unseen_records	verus	keep	r-w1-core	Every record between the last decision and the head is looked at before a cut is named there (unseen_records)	design	active
