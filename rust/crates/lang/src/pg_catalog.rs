@@ -8,7 +8,7 @@ use rtdb_value::{
     id::TableRef,
 };
 
-use crate::CatalogNamePort;
+use crate::{CatalogNamePort, SchemaName};
 
 /// The OID of an owner, a routine or a database, derived from its name by `ValueHash`. A schema has its own
 /// (`rtdb_catalog::TableCatalog::schema_oid`).
@@ -66,6 +66,12 @@ pub trait PgCatalogLookup: Send + Sync {
         })?;
         Ok(explicit.or(system).or(public))
     }
+
+    /// Whether this connection may write the relation `oid`, or `None` where the catalog shows no such relation.
+    fn writes_relation(&self, oid: i32) -> Result<Option<bool>>;
+
+    /// Whether this connection may write tables of `schema`, or `None` where the catalog shows no such schema.
+    fn writes_schema(&self, schema: SchemaName<'_>) -> Result<Option<bool>>;
 }
 
 pub fn format_relation_name(table: &TableRef, allocation: &AllocationScope) -> Result<String> {
@@ -125,6 +131,14 @@ impl CatalogNamePort for CatalogNamesAdapter<'_> {
             self.scope.reserve(name.len())?;
         }
         Ok(name.map(str::to_owned))
+    }
+
+    fn writes_relation(&self, oid: i32) -> Result<Option<bool>> {
+        self.catalog.map_or(Ok(None), |catalog| catalog.writes_relation(oid))
+    }
+
+    fn writes_schema(&self, schema: SchemaName<'_>) -> Result<Option<bool>> {
+        self.catalog.map_or(Ok(None), |catalog| catalog.writes_schema(schema))
     }
 }
 

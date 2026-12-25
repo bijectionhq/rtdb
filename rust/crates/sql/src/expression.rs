@@ -1169,10 +1169,6 @@ fn catalog_constant(names: &[rtdb_plan::Identifier], args: Option<&[ast::CallArg
         )
     };
     let (value, valid) = match name.as_str() {
-        "has_table_privilege" | "has_schema_privilege" | "has_any_column_privilege" if count.is_some() => {
-            (Value::Bool(true), matches!(count, Some(2 | 3)))
-        }
-        "pg_table_is_visible" if count.is_some() => (Value::Bool(true), column()),
         "pg_get_userbyid" if count.is_some() => (Value::Utf8("rtdb".into()), column()),
         "pg_get_indexdef" if count.is_some() => (Value::Null, matches!(count, Some(1 | 3))),
         "pg_get_expr" => (Value::Null, matches!(count, None | Some(2 | 3))),

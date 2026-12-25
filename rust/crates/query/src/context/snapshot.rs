@@ -275,6 +275,8 @@ pub struct CatalogSnapshot {
     pub(super) databases: Arc<BTreeMap<String, DatabaseSnapshot>>,
     transaction_scoped: bool,
     pub(super) restricts_schema: bool,
+    /// Whether the connection that reads may also write the default database.
+    writes: bool,
     pub(crate) system_providers: SystemProviders,
     pub(crate) fragmenter: Option<Arc<dyn rtdb_query_scan::ScanFragmenter>>,
     pub(crate) fragment_origin: Option<rtdb_query_scan::FragmentOrigin>,
@@ -308,7 +310,13 @@ impl CatalogSnapshot {
     }
 
     fn holding(default_database: String, databases: BTreeMap<String, DatabaseSnapshot>, transaction_scoped: bool) -> Self {
-        Self { default_database, databases: Arc::new(databases), transaction_scoped, restricts_schema: false, system_providers: SystemProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() }
+        Self { default_database, databases: Arc::new(databases), transaction_scoped, restricts_schema: false, writes: false, system_providers: SystemProviders::default(), fragmenter: None, fragment_origin: None, read_lease: None, read_view: Arc::default() }
+    }
+
+    /// This catalog as a connection sees it that may write the default database, if `writes`.
+    pub fn with_writes(mut self, writes: bool) -> Self {
+        self.writes = writes;
+        self
     }
 
     pub fn with_system_providers(mut self, providers: SystemProviders) -> Self {
@@ -603,10 +611,13 @@ fn include_table_oid(oid: &mut Option<i32>, snapshot: &Snapshot, table: &TableRe
 }
 
 impl CatalogSnapshot {
+    /// Whether the connection may write `database`. It was admitted to write the default one alone.
+    fn writes_in(&self, database: &str) -> bool { self.writes && database == self.default_database }
+
     /// Whether `database` lists `table` among the relations `table_name_sources` enumerates.
     fn lists_relation(&self, _database: &str, snapshot: &DatabaseSnapshot, table: &TableRef) -> bool {
         match SystemCatalog::rtdb().lookup(table) {
-            Some(spec) => self.permits_system_family(spec.family),
+            Some(spec) => self.permits_system_family(spec.family) && authorization_catalog_is_available(spec.id),
             None => permits_stored_relation(table) && !self.declared_schema_only(snapshot, table) && !snapshot.awaits_definition(table)
                 && snapshot.snapshots().any(|partition| partition.contains_table(table)),
         }
@@ -662,5 +673,37 @@ impl rtdb_lang::PgCatalogLookup for CatalogSnapshot {
             Some(schema) => find(schema),
             None => Ok(match find("pg_catalog")? { Some(oid) => Some(oid), None => find("public")? }),
         }
+    }
+
+    fn writes_relation(&self, oid: i32) -> Result<Option<bool>> {
+        let mut found = None;
+        for (database, snapshot) in self.database_snapshots() {
+            for (schema, table) in self.table_name_sources(database)? {
+                let table = TableRef::new(schema, table);
+                if Self::relation_oid_in(snapshot, &table)? == oid {
+                    found = Some(self.writes_in(database) && SystemCatalog::rtdb().lookup(&table).is_none() && rtdb_catalog::untyped_may_write(&table));
+                }
+            }
+        }
+        Ok(found)
+    }
+
+    // The schemas are those of `pg_namespace`.
+    fn writes_schema(&self, schema: rtdb_lang::SchemaName<'_>) -> Result<Option<bool>> {
+        let system = SystemCatalog::rtdb().schemas();
+        let mut found = None;
+        for (database, snapshot) in self.database_snapshots() {
+            let shown = self.table_name_sources(database)?.map(|(schema, _)| schema);
+            for name in system.iter().copied().chain(["public"]).chain(shown) {
+                let asked = match schema {
+                    rtdb_lang::SchemaName::Name(asked) => asked == name,
+                    rtdb_lang::SchemaName::Oid(oid) => snapshot.schema_oid(name)? == oid,
+                };
+                if asked {
+                    found = Some(self.writes_in(database) && !system.contains(name) && rtdb_catalog::untyped_may_write(&TableRef::new(name, "")));
+                }
+            }
+        }
+        Ok(found)
     }
 }

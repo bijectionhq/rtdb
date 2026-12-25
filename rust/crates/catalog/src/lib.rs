@@ -36,6 +36,7 @@ pub use cold_manifest::{
 };
 pub use page_view::{page_overlay, page_view};
 pub use fork_cap::ForkCap;
+pub use rtdb_typed::client_write::untyped_may_write;
 pub use erasure_behind::{ErasureBehind, ErasureBehindRegistry, ErasureStage, ErasureStep};
 pub use pressure::{Admission, LEVEL_ZERO_FILES, Limits, StagingRoom, UnpublishedBudget, WritePressure, admit_bytes};
 pub use publication::{Decision, PublicationRequest};

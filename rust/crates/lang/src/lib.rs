@@ -56,7 +56,7 @@ pub use catalog::{
 };
 pub use declared_integers::{has_short_integer, with_declared_integers};
 pub use context::{
-    Cancellation, CatalogNamePort, EmptyCatalogNames, EvalContext, NeverCancelled,
+    Cancellation, CatalogNamePort, EmptyCatalogNames, EvalContext, NeverCancelled, SchemaName,
     StatementInstant, };
 pub use env::{DeclaredLocale, ServerIdentity, SessionEnv};
 pub use functions::search::analyzer_index;

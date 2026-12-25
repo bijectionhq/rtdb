@@ -270,13 +270,13 @@ impl Node {
     pub fn database_id(&self, database: &str) -> Result<[u8; 16]> { self.catalog().database(database).map(|db| db.database_id()) }
 
     /// A query context over `snapshot` reading under `settings`, with the node's configured runtime and query options,
-    /// observed through the node's configured observation; a session's statement also carries its `application_name`.
+    /// for `principal`, observed through the node's configured observation; a session's statement also carries its `application_name`.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn build_query_admission(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, settings: ReadSettings<impl Into<rtdb_value::labels::ReadVisibility>>, system_reader: Option<&Arc<Principal>>,
+    pub(crate) fn build_query_admission(&self, database: &str, held: &Arc<Database>, snapshot: DatabaseSnapshot, settings: ReadSettings<impl Into<rtdb_value::labels::ReadVisibility>>, principal: &Principal, system_reader: Option<&Arc<Principal>>,
         application_name: Option<&str>, cancellation: &CancellationToken,
     ) -> Result<QueryAdmission> {
         let snapshots = BTreeMap::from([(database.to_owned(), snapshot)]);
-        let mut catalog = CatalogSnapshot::new(database, snapshots)?;
+        let mut catalog = CatalogSnapshot::new(database, snapshots)?.with_writes(self.may_write(held, principal));
         if system_reader.is_some() {
             catalog = catalog.with_system_providers(rtdb_query::context::SystemProviders {
                 metrics: Some(Arc::clone(&self.catalog_metrics)),

@@ -105,8 +105,113 @@ fn eval_null_stub(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     Ok(Value::Null)
 }
 
-fn eval_true_stub(_args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
-    Ok(Value::Bool(true))
+/// What a privilege asks of the connection.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Asked {
+    /// Whoever may run SQL here reads what the catalog shows.
+    Read,
+    Write,
+    /// An act that RTDB does not have, or a right to grant, which no statement gives.
+    Never,
+}
+
+/// The privilege that `word` names among `reads`, `writes` and `never`, in any case, or `None` for another word.
+fn asked(word: &str, [reads, writes, never]: [&[&str]; 3]) -> Option<Asked> {
+    let word = word.trim().to_ascii_uppercase();
+    let (word, grants) = match word.strip_suffix("WITH GRANT OPTION") {
+        Some(word) if word.ends_with(char::is_whitespace) => (word.trim_end(), true),
+        _ => (word.as_str(), false),
+    };
+    let asked = if reads.contains(&word) { Asked::Read }
+        else if writes.contains(&word) { Asked::Write }
+        else if never.contains(&word) { Asked::Never }
+        else { return None };
+    Some(if grants { Asked::Never } else { asked })
+}
+
+const TABLE_PRIVILEGES: [&[&str]; 3] = [&["SELECT"], &["INSERT", "UPDATE", "DELETE"], &["TRUNCATE", "REFERENCES", "TRIGGER", "MAINTAIN"]];
+const COLUMN_PRIVILEGES: [&[&str]; 3] = [&["SELECT"], &["INSERT", "UPDATE"], &["REFERENCES"]];
+const SCHEMA_PRIVILEGES: [&[&str]; 3] = [&["USAGE"], &["CREATE"], &[]];
+
+/// The id that `value` holds, or `None` where it is no number that an id can be.
+fn object_id(value: &Value) -> Option<i32> {
+    match value {
+        Value::Oid(oid) | Value::RegClass(oid) => Some(*oid),
+        _ => integer(value).and_then(|oid| i32::try_from(oid).ok()),
+    }
+}
+
+/// Whether the connection has one of the privileges that the last argument lists, on the object before it. `writes` finds the
+/// object and says whether the connection may write it. An object, a user or a privilege that nothing knows is refused.
+fn has_privilege(
+    args: &[Value], ctx: &EvalContext<'_>, words: [&[&str]; 3], writes: impl FnOnce(&Value) -> Result<bool>,
+) -> Result<Value> {
+    if args.iter().any(is_null) { return Ok(Value::Null); }
+    let (user, object, privileges) = match args {
+        [object, privileges] => (None, object, privileges),
+        [user, object, privileges] => (Some(user), object, privileges),
+        _ => return Err(Anomaly::from_code(crate::errors::ARITY, "A privilege is asked of an object, with or without a user")),
+    };
+    if let Some(user) = user {
+        let own = [ctx.principal, "rtdb"];
+        let known = match user {
+            Value::Utf8(name) => own.contains(&name.as_str()),
+            _ => object_id(user).is_some_and(|oid| own.iter().any(|name| crate::pg_catalog::name_oid(name) == oid)),
+        };
+        if !known { return Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, "Privileges are known for the user of this connection alone")); }
+    }
+    let writes = writes(object)?;
+    let Value::Utf8(privileges) = privileges else {
+        return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "A privilege must be text"));
+    };
+    let mut held = false;
+    for word in privileges.split(',') {
+        held |= match asked(word, words) {
+            Some(Asked::Read) => true,
+            Some(Asked::Write) => writes,
+            Some(Asked::Never) => false,
+            None => return Err(Anomaly::from_code(crate::errors::INVALID_ARGUMENT, format!("unrecognized privilege type: \"{}\"", word.trim()))),
+        };
+    }
+    Ok(Value::Bool(held))
+}
+
+fn writes_relation(relation: &Value, ctx: &EvalContext<'_>) -> Result<bool> {
+    let unknown = |relation: &dyn std::fmt::Display| Anomaly::from_code(crate::errors::UNKNOWN_RELATION, format!("relation \"{relation}\" does not exist"));
+    let oid = match relation {
+        Value::Utf8(name) => ctx.names.resolve_regclass(name, ctx.search_path)?.ok_or_else(|| unknown(name))?,
+        _ => object_id(relation).ok_or_else(|| Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "A relation is named by text or by its id"))?,
+    };
+    ctx.names.writes_relation(oid)?.ok_or_else(|| unknown(&oid))
+}
+
+fn eval_has_table_privilege(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    has_privilege(args, ctx, TABLE_PRIVILEGES, |relation| writes_relation(relation, ctx))
+}
+
+fn eval_has_any_column_privilege(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    has_privilege(args, ctx, COLUMN_PRIVILEGES, |relation| writes_relation(relation, ctx))
+}
+
+fn eval_has_schema_privilege(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    has_privilege(args, ctx, SCHEMA_PRIVILEGES, |schema| {
+        let name = match schema {
+            Value::Utf8(name) => crate::SchemaName::Name(name),
+            _ => crate::SchemaName::Oid(object_id(schema)
+                .ok_or_else(|| Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "A schema is named by text or by its id"))?),
+        };
+        ctx.names.writes_schema(name)?.ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_ARGUMENT, "The schema does not exist"))
+    })
+}
+
+/// True for the id of a relation that the catalog shows, and null for any other.
+fn eval_pg_table_is_visible(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
+    let [relation] = args else { return Err(Anomaly::from_code(crate::errors::ARITY, "pg_table_is_visible expects 1 argument")); };
+    let Some(oid) = object_id(relation) else {
+        if is_null(relation) { return Ok(Value::Null); }
+        return Err(Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "pg_table_is_visible expects the id of a relation"));
+    };
+    Ok(ctx.names.writes_relation(oid)?.map_or(Value::Null, |_| Value::Bool(true)))
 }
 
 fn eval_pg_get_userbyid(args: &[Value], ctx: &EvalContext<'_>) -> Result<Value> {
@@ -124,8 +229,8 @@ fn utf8_nullable() -> ResultRule {
     ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Utf8))
 }
 
-fn bool_nonnull() -> ResultRule {
-    ResultRule::Fixed(LogicalType::Scalar(ScalarType::Bool))
+fn bool_nullable() -> ResultRule {
+    ResultRule::FixedNullable(LogicalType::Scalar(ScalarType::Bool))
 }
 
 pub fn defs() -> Vec<FunctionDef> {
@@ -283,8 +388,8 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("pg_table_is_visible"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::fixed([TypePattern::Any]),
-                result: bool_nonnull(),
-                kernel: Kernel::Elementwise(eval_true_stub),
+                result: ResultRule::Derived(|_| Ok(LogicalType::Scalar(ScalarType::Bool).maybe())),
+                kernel: Kernel::Elementwise(eval_pg_table_is_visible),
                 volatility: Volatility::Stable,
             }]),
         },
@@ -293,8 +398,8 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("has_table_privilege"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
-                result: bool_nonnull(),
-                kernel: Kernel::Elementwise(eval_true_stub),
+                result: bool_nullable(),
+                kernel: Kernel::Elementwise(eval_has_table_privilege),
                 volatility: Volatility::Stable,
             }]),
         },
@@ -303,8 +408,8 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("has_schema_privilege"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
-                result: bool_nonnull(),
-                kernel: Kernel::Elementwise(eval_true_stub),
+                result: bool_nullable(),
+                kernel: Kernel::Elementwise(eval_has_schema_privilege),
                 volatility: Volatility::Stable,
             }]),
         },
@@ -313,8 +418,8 @@ pub fn defs() -> Vec<FunctionDef> {
             names: Nameable::named("has_any_column_privilege"),
             body: Body::Compute(vec![ComputeOverload {
                 params: Params::Optional { min: 2, max: 3, pattern: TypePattern::Any },
-                result: bool_nonnull(),
-                kernel: Kernel::Elementwise(eval_true_stub),
+                result: bool_nullable(),
+                kernel: Kernel::Elementwise(eval_has_any_column_privilege),
                 volatility: Volatility::Stable,
             }]),
         },

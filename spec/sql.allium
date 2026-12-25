@@ -127,7 +127,13 @@
 -- A field of PATCH of two records is the one that the second names, a null too, and otherwise the one of the first.
 -- A length, a count of members and a place in a text or an array past INTEGER are refused as an overflow.
 -- A field that a record does not have, and a field, an element or a subscript of a value that is no record or no list, is null.
--- HAS_TABLE_PRIVILEGE, HAS_ANY_COLUMN_PRIVILEGE, HAS_SCHEMA_PRIVILEGE and PG_TABLE_IS_VISIBLE are true for every name and look at no grant. PG_GET_EXPR and PG_GET_INDEXDEF are null, and PG_GET_USERBYID names one user for every id.
+-- HAS_TABLE_PRIVILEGE, HAS_ANY_COLUMN_PRIVILEGE and HAS_SCHEMA_PRIVILEGE answer for the user of the connection, and refuse another user.
+-- SELECT, and USAGE of a schema, are true for whatever the catalog shows, because whoever may run SQL may read that.
+-- INSERT, UPDATE, DELETE, and CREATE in a schema, are true where the connection may open a write transaction and the table or schema is not one of the system. A transaction that is read-only does not change the answer.
+-- TRUNCATE, REFERENCES, TRIGGER, MAINTAIN and every privilege WITH GRANT OPTION are false, because RTDB has no such act.
+-- A name or an id that the catalog does not show, and a word that names no privilege, are refused. A table that is hidden from the caller is such a name.
+-- PG_TABLE_IS_VISIBLE is true for the id of a relation that the catalog shows, whatever its schema, and null for any other id.
+-- PG_GET_EXPR and PG_GET_INDEXDEF are null, and PG_GET_USERBYID names one user for every id.
 -- They are there for the catalog queries of PostgreSQL clients. A reader's rights are asked where the table is read.
 -- SPLIT_PART with an empty delimiter takes the whole text as its only field.
 -- STRING_TO_ARRAY with a null delimiter splits the text into its characters.

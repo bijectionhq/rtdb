@@ -438,7 +438,7 @@ mod parameter_tests {
     #[test]
     fn a_function_that_tests_for_null_keeps_its_type_beside_a_null_parameter() {
         for (id, expected) in [
-            (rtdb_plan::ScalarId::PgTableIsVisible, L::Scalar(ScalarType::Bool)), (rtdb_plan::ScalarId::IsNull, L::Scalar(ScalarType::Bool)),
+            (rtdb_plan::ScalarId::IsNull, L::Scalar(ScalarType::Bool)),
             (rtdb_plan::ScalarId::Abs, L::Null),
         ] {
             let call = Expr::call(id, vec![Expr::Parameter { index: 0, data_type: L::Nothing }]).unwrap();

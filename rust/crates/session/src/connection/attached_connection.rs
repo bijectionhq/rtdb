@@ -91,6 +91,12 @@ impl Node {
         Ok(authority)
     }
 
+    /// Whether `principal` could open a write transaction on `database` here now. An erase needs more.
+    pub(crate) fn may_write(&self, database: &Database, principal: &Principal) -> bool {
+        self.require_writable().is_ok() && database.require_writable().is_ok()
+            && self.authorize_attachment(database, open_session_rights(), principal).is_ok()
+    }
+
     pub(crate) fn attached_database(&self, database: &str, placement: Option<&Weak<Database>>) -> Result<Arc<Database>> {
         let current = self.catalog().database(database).map_err(|_| lost_placement(database))?;
         if !takes(placement.map(|expected| std::ptr::eq(expected.as_ptr(), Arc::as_ptr(&current)))) {
@@ -162,7 +168,7 @@ impl Node {
         if read.cut().basis.database_id() != held.database_id() { return Err(catalog_not_admitted()); }
         let snapshot = crate::admitted_snapshot(read, held.storage()).await?;
         let settings = ReadSettings::at(current_time, self.default_timezone(), authority.reader_scope().clone(), rtdb_query::DeliveryGuard::Unguarded(rtdb_query::Unguarded::Transport));
-        self.build_query_admission(database, &held, snapshot, settings, None, None, cancellation).map(crate::StatementAdmission::over)
+        self.build_query_admission(database, &held, snapshot, settings, principal, None, None, cancellation).map(crate::StatementAdmission::over)
     }
 
     /// Reads `database` at `basis` through the Multi head its driver serves: the capture `basis` carries, or one this read
@@ -206,12 +212,12 @@ impl Node {
             };
             if basis.capture.as_ref().and_then(QueryCapture::claim_reads).is_some() {
                 let settings = basis.read_settings(principal.decision_visibility(database), guard);
-                self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
+                self.build_query_admission(database, &held, snapshot, settings, principal, system_reader, application_name, cancellation)
                     .map(QueryAdmission::for_decisions)
             } else {
                 let settings = basis.read_settings(authority.reader_scope().clone(), guard);
                 let settings = ReadSettings { snapshot_token, ..settings };
-                self.build_query_admission(database, &held, snapshot, settings, system_reader, application_name, cancellation)
+                self.build_query_admission(database, &held, snapshot, settings, principal, system_reader, application_name, cancellation)
             }
         };
         let delivery = |inflight| {

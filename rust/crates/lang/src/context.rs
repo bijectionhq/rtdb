@@ -81,6 +81,17 @@ pub trait CatalogNamePort: Send + Sync {
     fn resolve_regproc(&self, name: &str, search_path: &[String]) -> Result<Option<i32>>;
     fn format_regclass(&self, oid: i32) -> Result<Option<String>>;
     fn format_regproc(&self, oid: i32) -> Result<Option<String>>;
+    /// Whether this connection may write the relation `oid`, or `None` where the catalog shows no such relation.
+    fn writes_relation(&self, oid: i32) -> Result<Option<bool>>;
+    /// Whether this connection may write tables of `schema`, or `None` where the catalog shows no such schema.
+    fn writes_schema(&self, schema: SchemaName<'_>) -> Result<Option<bool>>;
+}
+
+/// A schema as a statement names it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SchemaName<'a> {
+    Name(&'a str),
+    Oid(i32),
 }
 
 /// Empty [`CatalogNamePort`] that resolves no relation or procedure names.
@@ -101,6 +112,14 @@ impl CatalogNamePort for EmptyCatalogNames {
     }
 
     fn format_regproc(&self, _oid: i32) -> Result<Option<String>> {
+        Ok(None)
+    }
+
+    fn writes_relation(&self, _oid: i32) -> Result<Option<bool>> {
+        Ok(None)
+    }
+
+    fn writes_schema(&self, _schema: SchemaName<'_>) -> Result<Option<bool>> {
         Ok(None)
     }
 }

@@ -10,14 +10,16 @@ use rtdb_format::trie::TrieConfig;
 use rtdb_value::{error::Result, timestamp::Timestamp, value::Value as V};
 use tokio_util::sync::CancellationToken;
 
-fn context() -> Arc<QueryContext> {
+fn context(writes: bool) -> Arc<QueryContext> {
     let state = PartitionState::empty(TrieConfig::new(32, 32).unwrap(), rtdb_keys::memory::lineage_keys()).unwrap();
     let database = DatabaseSnapshot::new(vec![rtdb_fold_persisted::read::over_bare_snapshot(state.value().snapshot())], Arc::new(BufferPool::in_memory(1 << 20, rtdb_effects::system::monotonic())), rtdb_query::open_source);
-    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap();
+    let catalog = CatalogSnapshot::new("xtdb", BTreeMap::from([("xtdb".into(), database)])).unwrap().with_writes(writes);
     QueryContext::new(catalog, MemoryBudget::new(1 << 27), Timestamp(0), "UTC", rtdb_value::labels::ReaderScope::Unrestricted, QueryOptions::default(), &CancellationToken::new()).unwrap()
 }
-async fn query(source: &str) -> Result<Vec<Vec<V>>> {
-    let context = context();
+async fn query(source: &str) -> Result<Vec<Vec<V>>> { query_as(false, source).await }
+
+async fn query_as(writes: bool, source: &str) -> Result<Vec<Vec<V>>> {
+    let context = context(writes);
     let Statement::Query(relation) = prepare(source, &context.catalog, &PrepareOptions::default())?.statement else { panic!("query") };
     let mut cursor = PreparedQuery::new(relation)?.execute(context, vec![]).await?;
     let mut rows = Vec::new();
@@ -27,23 +29,44 @@ async fn query(source: &str) -> Result<Vec<Vec<V>>> {
     Ok(rows)
 }
 
+/// (Unrun.)
 #[tokio::test]
-async fn access_control_functions_are_true_with_or_without_a_user() {
-    for call in ["has_any_column_privilege('xtdb','docs', 'select')", "has_any_column_privilege('docs', 'select')", "pg_catalog.has_any_column_privilege('docs', 'select')",
-        "has_table_privilege('xtdb','docs', 'select')", "has_table_privilege('docs', 'select')", "pg_catalog.has_table_privilege('docs', 'select')",
-        "has_schema_privilege('xtdb', 'public', 'select')", "has_schema_privilege('public', 'select')", "pg_catalog.has_schema_privilege('public', 'select')",
-        "has_table_privilege(current_user, 'docs', 'select')", "has_schema_privilege(current_user, 'public', 'select')"] {
-        assert_eq!(query(&format!("SELECT {call}")).await.unwrap(), [vec![V::Bool(true)]], "{call}");
+async fn a_privilege_is_true_for_what_the_catalog_shows_and_the_connection_may_do() {
+    for (call, reader, writer) in [
+        ("has_table_privilege('pg_class', 'select')", true, true), ("pg_catalog.has_table_privilege('pg_catalog.pg_class', 'SELECT')", true, true),
+        ("has_table_privilege('xtdb', 'pg_class', 'select')", true, true), ("has_table_privilege(current_user, 'pg_class'::regclass, 'select')", true, true),
+        ("has_any_column_privilege('pg_class', 'insert, Select')", true, true), ("has_table_privilege('pg_class', 'insert')", false, false),
+        ("has_table_privilege('pg_class', 'select with grant option')", false, false), ("has_table_privilege('pg_class', 'trigger')", false, false),
+        ("has_schema_privilege('public', 'usage')", true, true), ("has_schema_privilege('xtdb', 'public', 'CREATE')", false, true),
+        ("has_schema_privilege('pg_catalog', 'create')", false, false), ("has_schema_privilege(2200, 'create')", false, true),
+    ] {
+        for (writes, held) in [(false, reader), (true, writer)] {
+            assert_eq!(query_as(writes, &format!("SELECT {call}")).await.unwrap(), [vec![V::Bool(held)]], "{call}, writes: {writes}");
+        }
     }
-    assert_eq!(query("SELECT t.x FROM (VALUES (3)) t(x) WHERE has_table_privilege('docs', 'select')").await.unwrap(), [vec![V::I64(3)]]);
-    assert_eq!(query("SELECT has_table_privilege(no_such_column, 'select')").await.unwrap(), [vec![V::Bool(true)]]);
-    assert!(query("SELECT has_table_privilege('docs')").await.is_err());
+    for call in ["has_table_privilege(NULL, 'select')", "has_schema_privilege('public', NULL)", "pg_table_is_visible(NULL)"] {
+        assert_eq!(query(&format!("SELECT {call}")).await.unwrap(), [vec![V::Null]], "{call}");
+    }
+    assert_eq!(query("SELECT t.x FROM (VALUES (3)) t(x) WHERE has_table_privilege('pg_class', 'select')").await.unwrap(), [vec![V::I64(3)]]);
+}
+
+/// (Unrun.)
+#[tokio::test]
+async fn a_privilege_on_or_of_something_unknown_is_refused() {
+    for call in ["has_table_privilege('docs', 'select')", "has_any_column_privilege('docs', 'select')", "has_table_privilege(7, 'select')",
+        "has_table_privilege('pg_user', 'select')", "has_schema_privilege('nowhere', 'usage')", "has_table_privilege('pg_class', 'read')",
+        "has_table_privilege('pg_class', 'select, read')", "has_schema_privilege('public', 'select')", "has_table_privilege('pg_class', '')",
+        "has_table_privilege('somebody', 'pg_class', 'select')", "has_table_privilege(no_such_column, 'select')", "has_table_privilege('pg_class')"] {
+        assert!(query(&format!("SELECT {call}")).await.is_err(), "{call}");
+    }
 }
 
 #[tokio::test]
 async fn catalog_introspection_functions_are_constants() {
     assert_eq!(query("SELECT pg_catalog.pg_get_userbyid(t.owner), pg_table_is_visible(t.oid) FROM (VALUES (10, 20)) t(owner, oid)").await.unwrap(),
-        [vec![V::Utf8("rtdb".into()), V::Bool(true)]]);
+        [vec![V::Utf8("rtdb".into()), V::Null]]);
+    assert_eq!(query("SELECT pg_table_is_visible('pg_class'::regclass)").await.unwrap(), [vec![V::Bool(true)]]);
+    assert_eq!(query("SELECT c.relname FROM pg_class c WHERE pg_table_is_visible(c.oid) IS NOT TRUE").await.unwrap(), Vec::<Vec<V>>::new());
     assert!(query("SELECT pg_get_userbyid(10)").await.is_err());
     assert_eq!(query("SELECT pg_get_expr(1, 2), pg_catalog.pg_get_expr(1, 2, true), pg_get_expr, pg_get_indexdef(1), pg_get_indexdef(1, 2, false), _pg_expandarray(ARRAY[1]), information_schema._pg_expandarray").await.unwrap(),
         [vec![V::Null; 7]]);
