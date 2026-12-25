@@ -57,6 +57,8 @@ fn a_row_that_holds_a_nan_is_the_same_as_itself() {
     assert!(same_image(&row(Value::F64(f64::NAN)), &row(Value::F64(f64::NAN))));
     assert!(same_image(&held(f64::NAN), &held(f64::NAN)) && same_image(&list(f32::NAN), &list(f32::NAN)));
     assert!(!same_image(&held(f64::NAN), &held(1.0)) && !same_image(&list(f32::NAN), &list(1.0)));
+    // The two zeros are one here, as `==` has them: a record that holds the other one is not refused.
+    assert!(same_image(&row(Value::F64(0.0)), &row(Value::F64(-0.0))) && same_image(&held(0.0), &held(-0.0)));
     assert!(!same_image(&row(Value::Null), &StructFields::from([("_id".to_owned(), Value::I64(1))])));
 }
 
