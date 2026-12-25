@@ -9721,3 +9721,6 @@ the tests of rtdb-columnar, rtdb-format, rtdb-value and rtdb-query-operators. `s
 - **An unbound timer keeps the later of two expiries (cell-due, 2026-12-25, by reading).** A second attempt to bear a database that takes the timer over in the same millisecond lost what its own bound had more than the first one's (P22-410).
   Owes `cargo test --locked -p rtdb-cell-due --lib due_queue::tests::an_attempt_clears_its_own_unbound_timer_and_not_that_of_a_later_one` and the shell `due-report` with its new planted error.
 - **The statistics of rewritten row groups are paid for (erasure, maintenance, 2026-12-25, by reading).** Owes a build and the test `rebuilt_statistics_are_paid_for_as_long_as_they_are_kept`.
+- **A touched place wakes every feed that watches it (database, 2026-12-25, by reading).** `read_progress/watch_step.rs` holds the postings of a feed that waits; `read_progress.rs` drives it.
+  Owes the area `feed_watch` with its 8 planted errors, and the build and tests of `rtdb-database`.
+  Read, not proved: that `AppliedFeedWatch::touched` goes through every signed address, series edit and router row of its window.

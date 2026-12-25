@@ -1,0 +1,162 @@
+{
+  "summary": "Which touched places wake a feed that waits. A posting stands while a registration of it does, and a touch at a watched table, address or name wakes the feed.",
+  "caller_sources": [
+    "rust/crates/database/src/read_progress.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::watch_step::count": "rust/crates/database/src/read_progress/watch_step.rs",
+    "proof::watch_step::file": "rust/crates/database/src/read_progress/watch_step.rs",
+    "proof::watch_step::strike": "rust/crates/database/src/read_progress/watch_step.rs",
+    "proof::watch_step::translated": "rust/crates/database/src/read_progress/watch_step.rs",
+    "proof::watch_step::follow": "rust/crates/database/src/read_progress/watch_step.rs",
+    "proof::watch_step::idle": "rust/crates/database/src/read_progress/watch_step.rs",
+    "proof::watch_step::wakes": "rust/crates/database/src/read_progress/watch_step.rs",
+    "proof::watch_step::named": "rust/crates/database/src/read_progress/watch_step.rs",
+    "proof::laws::the_translation_follows": "verification/verus/feed_watch/laws.rs",
+    "proof::laws::a_watched_name_wakes": "verification/verus/feed_watch/laws.rs",
+    "proof::laws::no_watched_table_goes": "verification/verus/feed_watch/laws.rs"
+  },
+  "controls": {
+    "one_end_strikes_every_registration": {
+      "defect": "The end of one registration ends the others of its posting.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "find": "    if next == 0 {\n",
+          "replace": "    if next == 0 || held > 1 && matches!(change, WatchChange::Withdraw) {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_name_is_not_filed": {
+      "defect": "A name whose address is taken is not filed.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "find": "Some(held) => { held.insert(name); }",
+          "replace": "Some(_) => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "function": "file",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_takes_its_neighbour_with_it": {
+      "defect": "A name that ends takes every other name at its address with it.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "find": "    if emptied { names.remove(at); }\n",
+          "replace": "    { let _ = emptied; names.remove(at); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "function": "strike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_is_not_translated": {
+      "defect": "A watched name is not filed under its address.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "find": "        file(&mut out, by.address(name), name.clone());\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "function": "translated",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_later_name_is_not_followed": {
+      "defect": "A name that is watched after the translation is not filed.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "find": "Edge::Began => file(names, by.address(&name), name),",
+          "replace": "Edge::Began => {}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "function": "follow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_table_with_addresses_goes": {
+      "defect": "The entry of a table goes although addresses in it are watched.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "find": "p.names.is_empty() && p.digests.is_empty() }",
+          "replace": "p.names.is_empty() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "function": "idle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_touch_without_a_place_wakes_nobody": {
+      "defect": "A touch that names no place asks for names.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "find": "None => Wake::Yes,",
+          "replace": "None => Wake::AskNames,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "function": "wakes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_name_wakes": {
+      "defect": "The names under an address wake nobody.",
+      "mutate": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "find": "{ names.contains_key(place) }",
+          "replace": "{ let _ = (names, place); false }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/database/src/read_progress/watch_step.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,3 +1,4 @@
+mod watch_step;
 mod watched;
 
 use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::{Arc, OnceLock}, time::Duration};
@@ -20,6 +21,7 @@ use tokio::time::Instant;
 
 use crate::replica::AppliedHead;
 pub use watched::WatchChange;
+use watch_step::{Address, Counts, Edge, Names, Places, Wake, count, follow, idle, named, translated, wakes};
 use watched::{Gaps, Look};
 
 pub(crate) const READ_CUT_WAIT: Duration = Duration::from_secs(30);
@@ -155,21 +157,6 @@ impl WatchChange {
     fn count(self, count: &mut usize) {
         *count = self.counted(*count).expect("a feed withdraws only a live posting, and its registrations fit in memory");
     }
-
-    fn post<K: Ord>(self, postings: &mut BTreeMap<K, usize>, key: K) {
-        use std::collections::btree_map::Entry;
-        match postings.entry(key) {
-            Entry::Vacant(slot) => {
-                let mut count = 0;
-                self.count(&mut count);
-                slot.insert(count);
-            }
-            Entry::Occupied(mut slot) => {
-                self.count(slot.get_mut());
-                if *slot.get() == 0 { slot.remove(); }
-            }
-        }
-    }
 }
 
 /// The passive applied-wake index. A broader registration never overwrites
@@ -182,67 +169,81 @@ pub struct FeedWatch {
     control: usize,
 }
 
-#[derive(Default)]
+/// What a feed watches of one table. The names are translated once, when a touch first asks for them, and the feed stays in
+/// one lineage, so a later registration edits the same translation in place.
 struct WatchedPlaces {
-    whole: usize,
-    logical: BTreeMap<Vec<u8>, usize>,
-    digests: BTreeMap<Iid, usize>,
+    posted: Places<Vec<u8>, Iid>,
     translated: OnceLock<Translated>,
 }
 
-/// Translation is lazy until the first receipt probe. The feed stays in
-/// one lineage. A later registration edits the same translation in place.
+impl Default for WatchedPlaces {
+    fn default() -> Self {
+        Self { posted: Places { whole: 0, names: BTreeMap::new(), digests: BTreeMap::new() }, translated: OnceLock::new() }
+    }
+}
+
 struct Translated {
+    by: ChangePlaces,
+    names: Names<Iid, Vec<u8>>,
+}
+
+/// The signed addresses of one table's places in one lineage.
+struct ChangePlaces {
     keys: rtdb_keys::lineage::LineageKeys,
-    places: BTreeMap<Iid, usize>,
+    table: TableRef,
+}
+
+impl Address<Vec<u8>, Iid> for ChangePlaces {
+    fn address(&self, name: &Vec<u8>) -> Iid { self.keys.change_place(&self.table, name) }
 }
 
 impl WatchedPlaces {
     fn observes(&self, keys: &rtdb_keys::lineage::LineageKeys, table: &TableRef, place: Option<Iid>) -> bool {
-        self.whole != 0 || place.is_none_or(|place| {
-            self.digests.contains_key(&place) || self.translated.get_or_init(|| {
-                let mut places = BTreeMap::<Iid, usize>::new();
-                for (name, count) in &self.logical {
-                    *places.entry(keys.change_place(table, name)).or_default() += *count;
-                }
-                Translated { keys: keys.clone(), places }
-            }).places.contains_key(&place)
-        })
+        match (wakes(&self.posted, place.as_ref()), place) {
+            (Wake::Yes, _) | (Wake::AskNames, None) => true,
+            (Wake::AskNames, Some(place)) => named(&self.translated.get_or_init(|| {
+                let by = ChangePlaces { keys: keys.clone(), table: table.clone() };
+                let names = translated(&self.posted.names.keys().cloned().collect(), &by);
+                Translated { by, names }
+            }).names, &place),
+        }
     }
 }
 
+/// A count that lost a registration would leave a live feed asleep with no error.
+#[allow(clippy::expect_used, reason = "A feed withdraws only a live posting, and its registrations fit in memory.")]
+fn post<K: Ord>(counts: &mut Counts<K>, key: K, change: WatchChange) -> Edge {
+    count(counts, key, change).expect("a feed withdraws only a live posting, and its registrations fit in memory")
+}
+
 impl FeedWatch {
-    fn amend(&mut self, table: TableRef, edit: impl FnOnce(&mut WatchedPlaces, &TableRef)) {
+    fn amend(&mut self, table: TableRef, edit: impl FnOnce(&mut WatchedPlaces)) {
         let places = self.tables.entry(table.clone()).or_default();
-        edit(places, &table);
-        if places.whole == 0 && places.logical.is_empty() && places.digests.is_empty() {
-            self.tables.remove(&table);
-        }
+        edit(places);
+        if idle(&places.posted) { self.tables.remove(&table); }
     }
 
     pub fn whole(&mut self, table: TableRef, change: WatchChange) {
-        self.amend(table, |places, _| change.count(&mut places.whole));
+        self.amend(table, |places| change.count(&mut places.posted.whole));
     }
 
     pub fn place(&mut self, table: TableRef, place: &[u8], change: WatchChange) {
-        self.amend(table, |places, table| {
-            change.post(&mut places.logical, place.to_vec());
-            if let Some(translated) = places.translated.get_mut() {
-                change.post(&mut translated.places, translated.keys.change_place(table, place));
-            }
+        self.amend(table, |places| {
+            let edge = post(&mut places.posted.names, place.to_vec(), change);
+            if let Some(Translated { by, names }) = places.translated.get_mut() { follow(names, by, place.to_vec(), edge); }
         });
     }
 
     pub fn place_digest(&mut self, table: TableRef, place: Iid, change: WatchChange) {
-        self.amend(table, |places, _| change.post(&mut places.digests, place));
+        self.amend(table, |places| { post(&mut places.posted.digests, place, change); });
     }
 
     pub fn witness_table(&mut self, table: TableRef, change: WatchChange) {
-        change.post(&mut self.witness_tables, table);
+        post(&mut self.witness_tables, table, change);
     }
 
     pub fn router_table(&mut self, table: TableRef, change: WatchChange) {
-        change.post(&mut self.router_tables, table);
+        post(&mut self.router_tables, table, change);
     }
 
     pub fn control(&mut self, change: WatchChange) { change.count(&mut self.control); }
