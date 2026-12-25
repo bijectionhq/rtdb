@@ -1240,6 +1240,712 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_tenure_of_another_epoch_is_installed": {
+      "defect": "The contract no longer says that the installed writer has the epoch of its own seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "            Some(tenure) => tenure.at() == self.at() && opened == self.at() &&",
+          "replace": "            Some(tenure) => opened == self.at() &&"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "an_installed_wake_serves_above_every_retired_epoch",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_resume_is_installed_only_at_its_selected_epoch",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_writer_is_installed_over_a_moved_head": {
+      "defect": "The contract no longer says that the head stayed at the seal's version and names a serving writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": " && observed == self.at()\n                && serving is Some && serving->Some_0.at() == self.at(),",
+          "replace": ","
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "an_installed_wake_serves_above_every_retired_epoch",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_moved_revision_or_a_replaced_writer_is_never_installed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_scoped_roll_opens_another_epoch": {
+      "defect": "The contract no longer says that a roll over a recorded head keeps its epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "            Some(tenure) => tenure.at() == opened && (!recorded || opened == self.at())\n",
+          "replace": "            Some(tenure) => tenure.at() == opened\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_scoped_roll_keeps_its_epoch",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_replaced_writer_is_reseated": {
+      "defect": "The contract no longer says that the head finds the rolled writer serving.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "\n                && serving is Some && serving->Some_0.at() == opened,",
+          "replace": ","
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_scoped_roll_keeps_its_epoch",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_replaced_writer_never_reseats",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_park_forgets_the_epoch_it_was_decided_for": {
+      "defect": "The contract and the check let a park act on a later tenure.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "ensures out == (current.epoch == decided.epoch && match",
+          "replace": "ensures out == (match"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "\n    current.epoch == decided.epoch && match",
+          "replace": "\n    match"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_later_tenure_refuses_an_earlier_park",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_park_forgets_the_standing_it_was_decided_on": {
+      "defect": "The contract and the check let a park act over any Standing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "Basis::Standing(now) => now@ == read@,",
+          "replace": "Basis::Standing(now) => true,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "Basis::Standing(now) => same_key(&now, &read),",
+          "replace": "Basis::Standing(now) => { let _ = (now, read); true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_changed_standing_refuses_the_park",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_target_activates_at_any_epoch": {
+      "defect": "The contract no longer says that the named epoch is above the predecessor's.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "    ensures out == (named is Some && predecessor < named->Some_0.at()),",
+          "replace": "    ensures out ==> named is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_same_epoch_roll_never_activates_a_prewarmed_target",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_head_of_another_epoch_serves": {
+      "defect": "The contract no longer says that the head names the epoch at which the writer holds the seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/tenure.rs",
+          "find": "            out is Some == (occupied is Some && named is Some && occupied->Some_0 == named->Some_0.at()),",
+          "replace": "            out is Some ==> occupied is Some && named is Some,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "evidence_of_another_epoch_serves_nobody",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_calls_a_live_lease_expired": {
+      "defect": "The contract and the read call a writer absent while its lease is live.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/absence_step.rs",
+          "find": "\n        } else if read_start < expires_at_millis {\n            None\n",
+          "replace": "\n        } else if read_start < expires_at_millis {\n            Some(ExactNegative::Expired)\n"
+        },
+        {
+          "file": "rust/crates/cell-membership/src/membership/absence_step.rs",
+          "find": "            } else if read_start < expires_at_millis {\n                None\n",
+          "replace": "            } else if read_start < expires_at_millis {\n                Some(ExactNegative::Expired)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_lease_live_at_the_read_start_nominates_no_fence",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_lease_that_just_ended_counts_as_live": {
+      "defect": "The contract and the read keep a lease that ended at the very start of the read.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/absence_step.rs",
+          "find": "\n        } else if read_start < expires_at_millis {\n            None\n",
+          "replace": "\n        } else if read_start <= expires_at_millis {\n            None\n"
+        },
+        {
+          "file": "rust/crates/cell-membership/src/membership/absence_step.rs",
+          "find": "            } else if read_start < expires_at_millis {\n                None\n",
+          "replace": "            } else if read_start <= expires_at_millis {\n                None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "an_expired_lease_is_named_expired",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_lets_an_absence_cover_another_writer": {
+      "defect": "The contract and the check let an absence cover the head of another writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-membership/src/membership/absence_step.rs",
+          "find": "    ensures out == (subject == version && same_writer),",
+          "replace": "    ensures out == (subject == version),"
+        },
+        {
+          "file": "rust/crates/cell-membership/src/membership/absence_step.rs",
+          "find": "    subject == version && same_writer\n",
+          "replace": "    let _ = same_writer;\n    subject == version\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "an_absence_covers_no_other_revision_or_writer",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_ends_a_routed_fork": {
+      "defect": "The contract and the check end a fork that a name still reaches.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "(quarantined && placed_elsewhere && !routed)",
+          "replace": "(quarantined && placed_elsewhere)"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "    quarantined && placed_elsewhere && !routed\n",
+          "replace": "    let _ = routed;\n    quarantined && placed_elsewhere\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_reachable_or_unmarked_fork_never_ends_by_itself",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_lets_a_superseded_loss_act": {
+      "defect": "The contract and the judgement let a loss act on a head that left the recorded version.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "LostHead::Open { version: found } => if found == version { LossCall::Act } else { LossCall::Superseded },",
+          "replace": "LostHead::Open { version: found } => LossCall::Act,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "                if found == version {\n                    LossCall::Act\n                } else {\n                    LossCall::Superseded\n                }\n",
+          "replace": "                let _ = (found, version);\n                LossCall::Act\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_loss_acts_only_with_its_recorded_plan",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_answers_with_another_order": {
+      "defect": "The contract and the judgement answer with the End of another order.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "if named == successor && same_order { LossCall::Answer }",
+          "replace": "if named == successor { LossCall::Answer }"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "                if named == successor && same_order {\n",
+          "replace": "                let _ = same_order;\n                if named == successor {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "another_loss_never_answers_the_call",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_unrecorded_loss_cannot_land": {
+      "defect": "The contract and the check let a successor end though nobody recorded the version that its loss seal replaces.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "Some(sealed) => version <= sealed, None => true }",
+          "replace": "Some(sealed) => version <= sealed, None => false }"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "            None => true,\n",
+          "replace": "            None => false,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_loss_that_can_land_keeps_its_successor",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_counts_one_loss_wait": {
+      "defect": "The contract and the check leave room for one of the two waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "(4 * wait_us <= call_us)",
+          "replace": "(2 * wait_us <= call_us)"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "    wait_us <= call_us / 4\n",
+          "replace": "    wait_us <= call_us / 2\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "both_loss_waits_leave_half_the_call",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_working_key_asks": {
+      "defect": "The contract and the rule ask another node though this node's key works.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "== match unread_us {\n        None => KeyAct::Keep,",
+          "replace": "== match unread_us {\n        None => KeyAct::Ask,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "    match unread_us {\n        None => KeyAct::Keep,",
+          "replace": "    match unread_us {\n        None => KeyAct::Ask,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_working_key_keeps_the_database",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_moves_on_an_old_proof": {
+      "defect": "The contract and the rule move a database on a proof of any age.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "(if proved && age_us <= good_us {",
+          "replace": "(if proved {"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "=> if proved && age_us <= good_us {",
+          "replace": "=> if proved {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "no_database_moves_without_a_fresh_proof",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_asks_without_a_pause": {
+      "defect": "The contract and the rule ask again at once.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "(if since < wait_us { KeyAct::Keep } else { KeyAct::Ask })",
+          "replace": "KeyAct::Ask"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "=> if since < wait_us { KeyAct::Keep } else { KeyAct::Ask },",
+          "replace": "=> { let _ = since; KeyAct::Ask }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_second_question_waits_a_whole_period",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_takes_a_foreign_writer_as_own": {
+      "defect": "The contract and the judgement take another node's writer for this node's.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "            Stage::Hot => if mine { Stand::Here } else { Stand::Other },\n        }\n    },",
+          "replace": "            Stage::Hot => Stand::Here,\n        }\n    },"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "        Stage::Hot => if mine { Stand::Here } else { Stand::Other },\n    }\n}",
+          "replace": "        Stage::Hot => { let _ = mine; Stand::Here }\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "an_act_runs_here_only_on_its_own_hot_head",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_ends_a_serving_head": {
+      "defect": "The contract and the route end a database under its serving writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "else if last { EndRoute::LastHot } else { EndRoute::Refused },",
+          "replace": "else { EndRoute::LastHot },"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "            } else if last {\n                EndRoute::LastHot\n            } else {\n                EndRoute::Refused\n            }\n",
+          "replace": "            } else {\n                let _ = last;\n                EndRoute::LastHot\n            }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_serving_head_is_never_ended_directly",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_ended_head_ends_again": {
+      "defect": "The contract and the route seal an End over an ended head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "        Stage::End => EndRoute::Refused,\n        Stage::Hot => if quarantined",
+          "replace": "        Stage::End => EndRoute::Parked,\n        Stage::Hot => if quarantined"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "        Stage::End => EndRoute::Refused,\n        Stage::Hot => {\n",
+          "replace": "        Stage::End => EndRoute::Parked,\n        Stage::Hot => {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "an_ended_head_never_ends_again",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_quarantined_head_has_no_end": {
+      "defect": "The contract and the route refuse the End of a quarantined hot head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "if quarantined { EndRoute::Disputed }",
+          "replace": "if quarantined { EndRoute::Refused }"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "            if quarantined {\n                EndRoute::Disputed\n",
+          "replace": "            if quarantined {\n                EndRoute::Refused\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_quarantined_head_can_be_dropped",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_parked_head_is_lost": {
+      "defect": "The contract and the route declare a parked database lost, though its image has everything.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "LossRoute::Unproven },\n        Stage::Cold => LossRoute::NotLost,",
+          "replace": "LossRoute::Unproven },\n        Stage::Cold => LossRoute::Declare,"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "            }\n        }\n        Stage::Cold => LossRoute::NotLost,",
+          "replace": "            }\n        }\n        Stage::Cold => LossRoute::Declare,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_loss_ends_no_parked_or_ended_head",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_move_past_its_cut_reads_as_fenced": {
+      "defect": "The contract and the step read a head past the cut as still fenced.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "if source && version == cut { Some(MoveStep::Fenced) }",
+          "replace": "if source && cut <= version { Some(MoveStep::Fenced) }"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "    if source && version == cut {\n",
+          "replace": "    if source && cut <= version {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "an_adopted_move_is_never_fenced_again",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_loses_an_applied_adoption": {
+      "defect": "The contract and the judgement tell the source that a move did not land though the keepers applied its seal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "        Landing::Another => if committed { Adoption::Unsettled } else { Adoption::Lost },\n        Landing::Unclear => Adoption::Unsettled,\n    },\n",
+          "replace": "        Landing::Another => Adoption::Lost,\n        Landing::Unclear => Adoption::Unsettled,\n    },\n"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "        Landing::Another => if committed { Adoption::Unsettled } else { Adoption::Lost },\n        Landing::Unclear => Adoption::Unsettled,\n    }\n}",
+          "replace": "        Landing::Another => Adoption::Lost,\n        Landing::Unclear => Adoption::Unsettled,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "an_applied_adoption_is_never_answered_as_lost",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_refuses_a_move_under_a_quarantine": {
+      "defect": "The contract and the decision refuse a move over a quarantine without a mark on the head.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "else if quarantined { MoveRefusal::Retire }",
+          "replace": "else if quarantined { MoveRefusal::Refused }"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "    } else if quarantined {\n        MoveRefusal::Retire\n",
+          "replace": "    } else if quarantined {\n        MoveRefusal::Refused\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_quarantine_alone_never_refuses_a_move",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_retired_move_can_be_made_again": {
+      "defect": "The contract and the decision forget the mark, so a refused move stands again once the quarantine is cleared.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "if ended || retired { MoveRefusal::Refused }",
+          "replace": "if ended { MoveRefusal::Refused }"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/succession.rs",
+          "find": "    if ended || retired {\n",
+          "replace": "    let _ = retired;\n    if ended {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_retired_move_stays_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_foreign_roll_keeps_the_epoch": {
+      "defect": "The contract and the rule let a roll over another head record the epoch of that head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "        Some(own) => if own { Some(held) } else { None },\n    },\n",
+          "replace": "        Some(own) => Some(held),\n    },\n"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "        Some(own) => if own { Some(held) } else { None },\n    }\n}",
+          "replace": "        Some(_) => Some(held),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_seal_keeps_the_epoch_only_for_a_roll_of_the_serving_writer",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_write_without_a_seal_changes_the_head": {
+      "defect": "The contract and the check let a write that no seal judged replace the public head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "((before == next && same_head) ||",
+          "replace": "(before == next ||"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "    (before.0 == next.0 && before.1 == next.1 && same_head) ||",
+          "replace": "    let _ = same_head;\n    (before.0 == next.0 && before.1 == next.1) ||"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_tenure_changes_only_by_a_judged_seal_or_a_restores_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_lets_a_seal_pass_a_quarantine": {
+      "defect": "The contract no longer says that every seal but the resolution waits.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "    ensures out == (marked && !ending && !recovers),",
+          "replace": "    ensures out ==> marked && !ending && !recovers,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_quarantined_head_admits_only_its_resolution",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_names_a_seat_at_another_epoch": {
+      "defect": "The contract and the read name a seat at any recorded epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "    in_pool && (!scoped || recorded == epoch) && match hot {",
+          "replace": "    in_pool && match hot {"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "if in_pool && (!held.scoped || recorded == held.epoch) && bound {",
+          "replace": "if in_pool && bound {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_later_epoch_names_no_earlier_tenure",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_seat_is_named_on_a_foreign_segment": {
+      "defect": "The contract and the comparison name a seat on a segment that it never opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "hot.opened_node == node && database && opened,",
+          "replace": "hot.opened_node == node && database,"
+        },
+        {
+          "file": "rust/crates/log/src/scoped_head/ownership.rs",
+          "find": "hot.opened_node == node && database && opened\n",
+          "replace": "hot.opened_node == node && { let _ = opened; database }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/seat_ownership/laws.rs",
+          "function": "a_segment_the_seat_never_opened_names_it_nowhere",
+          "category": "assertion failed"
+        }
+      ]
     }
   }
 }
