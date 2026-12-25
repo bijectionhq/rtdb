@@ -29,7 +29,7 @@
         "rust/crates/maintenance/src/job.rs"
       ],
       "require": {
-        "quiet receipt rewriting uses the planning floor and four-file limit": "(?s)let retry_floor = meta\\.as_ref\\(\\)\\.and_then\\(DbHead::witnessed_lo\\);.*?plan_receipt_reclamation_jobs.*?job\\.retry_floor = retry_floor\\.map\\(RetryFloor\\);.*?const RECEIPT_RECLAMATION_REWRITES_PER_PLAN: usize = 4;.*?file\\.meta\\.level >= 1.*?!taken\\.contains.*?witness\\.is_some\\(\\) \\|\\| !file\\.tainted.*?rtdb_value::retry_identity::expired\\(crate::jobs::file_horizon\\(file\\), Some\\(retry_floor\\)\\).*?take\\(RECEIPT_RECLAMATION_REWRITES_PER_PLAN\\)"
+        "quiet receipt rewriting uses the planning floor and four-file limit": "(?s)let retry_floor = meta\\.as_ref\\(\\)\\.and_then\\(DbHead::witnessed_lo\\);.*?plan_receipt_reclamation_jobs.*?job\\.retry_floor = retry_floor\\.map\\(RetryFloor\\);.*?const RECEIPT_RECLAMATION_REWRITES_PER_PLAN: usize = 4;.*?let expired = \\|file: &CatalogFile\\| rtdb_value::retry_identity::expired\\(crate::jobs::file_horizon\\(file\\), Some\\(retry_floor\\)\\);\\s*files_in_turn\\(tries, turn, RECEIPT_RECLAMATION_REWRITES_PER_PLAN, taken, witness\\.is_some\\(\\), expired\\)"
       }
     },
     {

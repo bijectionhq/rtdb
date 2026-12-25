@@ -125,7 +125,7 @@
         "rust/crates/maintenance/src/job.rs"
       ],
       "require": {
-        "a job leaves out the rows of a dropped table only below what the head hides at the planning horizon": "let dead_below = first_read\\.and_then\\(\\|first\\| meta\\.as_ref\\(\\)\\?\\.dead_below\\(table, first\\)\\)[\\s\\S]*?plan_dropped_table_jobs\\([\\s\\S]*?let has_older = job\\.names\\(\\)\\.any\\(\\|name\\| older\\.contains\\(&name\\)\\);\\s*job\\.dropped_below = has_older\\.then_some\\(DroppedBelow\\(below\\)\\);[\\s\\S]*?const DROPPED_TABLE_REWRITES_PER_PLAN: usize = 4;[\\s\\S]*?file\\.first < below && !taken\\.contains[\\s\\S]*?take\\(DROPPED_TABLE_REWRITES_PER_PLAN\\)"
+        "a job leaves out the rows of a dropped table only below what the head hides at the planning horizon": "let dead_below = first_read\\.and_then\\(\\|first\\| meta\\.as_ref\\(\\)\\?\\.dead_below\\(table, first\\)\\)[\\s\\S]*?plan_dropped_table_jobs\\([\\s\\S]*?let has_older = job\\.names\\(\\)\\.any\\(\\|name\\| older\\.contains\\(&name\\)\\);\\s*job\\.dropped_below = has_older\\.then_some\\(DroppedBelow\\(below\\)\\);[\\s\\S]*?const DROPPED_TABLE_REWRITES_PER_PLAN: usize = 4;[\\s\\S]*?files_in_turn\\(tries, turn, DROPPED_TABLE_REWRITES_PER_PLAN, taken, witness\\.is_some\\(\\), \\|file\\| file\\.first < below\\)"
       }
     },
     {

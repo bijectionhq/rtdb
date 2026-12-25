@@ -49,7 +49,7 @@ pub use rtdb_unit_store::page_view::{
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
 use rtdb_value::{coord::{SpaceId, Version}, error::{Anomaly, Result}, id::TableRef, object::ObjectName, timestamp::Timestamp, unit_digest::UnitDigest};
 
-use crate::{jobs::standing_step::{Owed, all_in_time}, walk::{each, unless_failed}};
+use crate::{held_step::{Due, earliest_due}, jobs::standing_step::{Owed, all_in_time}, walk::{each, unless_failed}};
 
 /// One live file that holds a closed unit, as the removal pass found it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -177,17 +177,17 @@ impl TableSegments {
     /// files the index resolves each due unit to, and the unindexed files whose fail-safe evidence admits one.
     fn judge(&self, live: &BTreeSet<ObjectName>, due: &[Due], policy: &ErasurePolicy, hits: &mut BTreeMap<ObjectName, Hit>) {
         let mut earliest = BTreeMap::<ObjectName, Timestamp>::new();
-        for &(unit, erase_by) in due {
+        for &Due { unit, erase_by } in due {
+            let erase_by = Timestamp(erase_by);
             for file in self.units.segments_for(unit_fingerprint(&unit)).into_iter().flat_map(|files| files.iter()) {
                 if live.contains(&file) { earliest.entry(file).and_modify(|at| *at = (*at).min(erase_by)).or_insert(erase_by); }
             }
         }
         for (file, evidence) in self.unindexed.iter().filter(|(file, _)| live.contains(file)) {
-            for &(unit, erase_by) in due {
-                // Evidence that cannot be read rules out nothing.
-                if evidence.may_hold([UnitDigest(unit)]).unwrap_or(true) {
-                    earliest.entry(*file).and_modify(|at| *at = (*at).min(erase_by)).or_insert(erase_by);
-                }
+            // Evidence that cannot be read rules out nothing.
+            if let Some(erase_by) = earliest_due(due, |unit: &[u8; 32]| evidence.may_hold([UnitDigest(*unit)]).unwrap_or(true)) {
+                let erase_by = Timestamp(erase_by);
+                earliest.entry(*file).and_modify(|at| *at = (*at).min(erase_by)).or_insert(erase_by);
             }
         }
         for (file, erase_by) in earliest {
@@ -224,8 +224,8 @@ impl UnitPurge {
     pub async fn scan(
         &self, catalog: &BoundedCatalog, closed: &LineageErasures, store: &UnitStore, memory: &Arc<MemoryBudget>, now: Option<Timestamp>,
     ) -> Scan {
-        let due: Vec<Due> = closed.closed_due()
-            .filter(|(_, erase_by)| now.is_none_or(|now| self.policy.collected_in_window(*erase_by, now))).collect();
+        let due: Vec<Due> = closed_units(closed)
+            .filter(|due| now.is_none_or(|now| self.policy.collected_in_window(Timestamp(due.erase_by), now))).collect();
         if due.is_empty() {
             if closed.closed_due().next().is_none() { self.indexes().remove(&catalog.database_id()); }
             return Scan::default();
@@ -242,7 +242,7 @@ impl UnitPurge {
     pub(crate) async fn scan_table(
         &self, catalog: &BoundedCatalog, table: &TableRef, closed: &LineageErasures, store: &UnitStore, memory: &Arc<MemoryBudget>,
     ) -> Scan {
-        let due = closed.closed_due().collect::<Vec<_>>();
+        let due = closed_units(closed).collect::<Vec<_>>();
         if due.is_empty() { return Scan::default(); }
         self.scan_tables(catalog, std::iter::once(table), &due, store, memory).await
     }
@@ -258,7 +258,7 @@ impl UnitPurge {
             unread.extend(missed.map(|error| (table.clone(), error)));
         }
         unread.extend(walk.failed.into_iter().map(|(table, error)| (table.clone(), error)));
-        Scan { hits: UnitHits(hits), unread, erase_by: due.iter().map(|(_, erase_by)| *erase_by).min() }
+        Scan { hits: UnitHits(hits), unread, erase_by: due.iter().map(|due| Timestamp(due.erase_by)).min() }
     }
 
     /// The files of one table that hold a due unit, with the first failure to judge one of its files.
@@ -331,38 +331,29 @@ impl UnitPurge {
     }
 }
 
-type Due = ([u8; 32], Timestamp);
-
-/// The `due` units `file`'s Bloom filter does not rule out: all of them for a file with no filter, or one that cannot be read.
-fn bloom_hits(file: &rtdb_catalog::proto::publication::File, due: &[Due]) -> Vec<Due> {
-    let mut hits = Vec::new();
-    for &(unit, erase_by) in due {
-        if file.may_contain_units([UnitDigest(unit)]).unwrap_or(true) { hits.push((unit, erase_by)); }
-    }
-    hits
+/// The units that `closed` closed, each with its legal deadline.
+fn closed_units(closed: &LineageErasures) -> impl Iterator<Item = Due> + '_ {
+    closed.closed_due().map(|(unit, erase_by)| Due { unit, erase_by: erase_by.0 })
 }
 
-/// The verdict on a file the Bloom filter hit `bloom` units of, given its exact `set`: the earliest legal deadline among the
-/// units it truly holds, `exact` where the set confirmed them. A file with no set is a candidate for every unit the filter hit.
-fn confirmed(bloom: Vec<Due>, set: Option<&UnitSet>) -> Option<(Timestamp, bool)> {
-    let earliest = |units: &[Due]| units.iter().map(|(_, erase_by)| *erase_by).min();
-    let Some(set) = set else { return earliest(&bloom).map(|erase_by| (erase_by, false)) };
-    let exact: Vec<Due> = bloom.into_iter().filter(|(unit, _)| set.contains(unit_fingerprint(unit))).collect();
-    earliest(&exact).map(|erase_by| (erase_by, true))
+/// Whether the Bloom filter of `file` does not rule `unit` out. It rules out nothing if there is none, or if it cannot be read.
+fn admitted_by_filter(file: &publication::File, unit: &[u8; 32]) -> bool { file.may_contain_units([UnitDigest(*unit)]).unwrap_or(true) }
+
+/// The earliest deadline of the `due` units that `file` holds, by its Bloom filter and its exact `set`. A file with no set may
+/// hold every unit that the filter does not rule out.
+fn held_by(file: &publication::File, set: Option<&UnitSet>, due: &[Due]) -> Option<i64> {
+    earliest_due(due, |unit: &[u8; 32]| admitted_by_filter(file, unit) && set.is_none_or(|set| set.contains(unit_fingerprint(unit))))
 }
 
 /// Whether `file` holds one of the `due` units, and by when the earliest of them must be gone: the Bloom filter first, the exact
 /// set only on a hit.
-async fn file_hit(
-    file: &rtdb_catalog::proto::publication::File, due: &[Due], store: &UnitStore, memory: &Arc<MemoryBudget>,
-) -> Result<Option<(Timestamp, bool)>> {
-    let bloom = bloom_hits(file, due);
-    if bloom.is_empty() { return Ok(None); }
+async fn file_hit(file: &publication::File, due: &[Due], store: &UnitStore, memory: &Arc<MemoryBudget>) -> Result<Option<i64>> {
+    if held_by(file, None, due).is_none() { return Ok(None); }
     let set = match CatalogTrie::published(file)?.unit_set() {
         Some(set) => read_unit_set(store, set, memory).await?,
         None => None,
     };
-    Ok(confirmed(bloom, set.as_ref()))
+    Ok(held_by(file, set.as_ref(), due))
 }
 
 /// Whether `file`, a data file with the derived files built over its trie, may hold one of `units` (SHARD-v2 §5.1 K11, R53), by
@@ -372,7 +363,7 @@ async fn file_hit(
 pub async fn may_hold_units(
     file: &rtdb_catalog::proto::publication::File, units: &[[u8; 32]], store: &UnitStore, memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
-    let due: Vec<Due> = units.iter().map(|unit| (*unit, Timestamp(0))).collect();
+    let due: Vec<Due> = units.iter().map(|unit| Due { unit: *unit, erase_by: 0 }).collect();
     Ok(file_hit(file, &due, store, memory).await?.is_some())
 }
 
@@ -670,6 +661,8 @@ mod tests {
 
     fn unit(seed: u8) -> UnitDigest { UnitDigest::of(&[seed]) }
 
+    fn due(seed: u8, days: i64) -> Due { Due { unit: unit(seed).0, erase_by: days * DAY } }
+
     fn name(seq: u64) -> ObjectName { ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq } }
 
     /// A file whose Bloom filter holds `units`, with no exact set.
@@ -684,8 +677,8 @@ mod tests {
     fn a_filter_that_cannot_be_read_rules_out_no_unit() {
         let file = publication::File { unit_filter: Some(vec![0xff; 3]), ..Default::default() };
         assert!(file.segment_evidence().is_err(), "the filter does not decode");
-        let due = [(unit(1).0, Timestamp(10 * DAY))];
-        assert_eq!(bloom_hits(&file, &due), due);
+        let due = [due(1, 10)];
+        assert_eq!(held_by(&file, None, &due), Some(10 * DAY));
         let mut segments = TableSegments::default();
         let evidence = Standing::Unindexed(file.fail_safe());
         segments.register(name(1), Arc::new(file), 7, evidence);
@@ -699,45 +692,42 @@ mod tests {
         let mut segments = TableSegments::default();
         let mut hits = BTreeMap::new();
         let descriptor = Arc::new(publication::File::default());
-        let due = [(unit(1).0, Timestamp(7 * DAY)), (unit(2).0, Timestamp(9 * DAY))];
+        let due = [due(1, 7), due(2, 9)];
         segments.register(name(1), descriptor.clone(), 20, Standing::Indexed(UnitSet::of_units([unit(1)])));
-        segments.judge(&BTreeSet::from([name(1)]), &due, &policy(), &mut hits).unwrap();
+        segments.judge(&BTreeSet::from([name(1)]), &due, &policy(), &mut hits);
         segments.retire_absent(&BTreeSet::new());
         segments.register(name(2), descriptor.clone(), 10, Standing::Unindexed(FailSafe::Unbounded));
-        segments.judge(&BTreeSet::from([name(2)]), &due, &policy(), &mut hits).unwrap();
+        segments.judge(&BTreeSet::from([name(2)]), &due, &policy(), &mut hits);
         assert_eq!(hits.len(), 2);
         segments.register(name(1), descriptor, 15, Standing::Indexed(UnitSet::of_units([unit(2)])));
-        segments.judge(&BTreeSet::from([name(1)]), &due, &policy(), &mut hits).unwrap();
+        segments.judge(&BTreeSet::from([name(1)]), &due, &policy(), &mut hits);
         assert_eq!((hits[&name(1)].erase_by, hits[&name(1)].bytes), (Timestamp(7 * DAY), 20));
     }
 
     #[test]
     fn a_file_with_no_bloom_filter_is_a_candidate_for_every_due_unit() {
-        let due = [(unit(1).0, Timestamp(10 * DAY)), (unit(2).0, Timestamp(7 * DAY))];
-        let hits = bloom_hits(&publication::File::default(), &due).unwrap();
-        assert_eq!(hits, due.to_vec(), "it holds no negative evidence");
-        assert_eq!(confirmed(hits, None), Some((Timestamp(7 * DAY), false)), "and with no set it is rewritten");
+        for due in [due(1, 10), due(2, 7)] {
+            assert_eq!(held_by(&publication::File::default(), None, &[due]), Some(due.erase_by), "it holds no negative evidence");
+        }
+        assert_eq!(held_by(&publication::File::default(), None, &[due(1, 10), due(2, 7)]), Some(7 * DAY));
     }
 
     #[test]
     fn a_bloom_miss_is_no_hit_and_asks_for_no_set() {
-        let due = [(unit(9).0, Timestamp(10 * DAY))];
-        assert!(bloom_hits(&bloomed(&[1, 2, 3]), &due).unwrap().is_empty());
+        assert_eq!(held_by(&bloomed(&[1, 2, 3]), None, &[due(9, 10)]), None);
     }
 
     #[test]
     fn a_bloom_hit_on_a_file_with_no_set_is_a_fail_safe_candidate_at_the_earliest_deadline() {
-        let due = [(unit(2).0, Timestamp(8 * DAY)), (unit(3).0, Timestamp(6 * DAY))];
-        let hits = bloom_hits(&bloomed(&[1, 2, 3]), &due).unwrap();
-        assert_eq!(confirmed(hits, None), Some((Timestamp(6 * DAY), false)));
+        assert_eq!(held_by(&bloomed(&[1, 2, 3]), None, &[due(2, 8), due(3, 6)]), Some(6 * DAY));
     }
 
     #[test]
     fn the_exact_set_drops_a_bloom_false_positive_and_keeps_the_units_it_holds() {
         let set = UnitSet::of_units([unit(1), unit(2)]);
-        let bloom = vec![(unit(3).0, Timestamp(4 * DAY)), (unit(2).0, Timestamp(9 * DAY))];
-        assert_eq!(confirmed(bloom.clone(), Some(&set)), Some((Timestamp(9 * DAY), true)), "only the unit the set holds counts");
-        assert_eq!(confirmed(vec![bloom[0]], Some(&set)), None, "a Bloom hit the set does not confirm triggers no rewrite");
+        let file = bloomed(&[2, 3]);
+        assert_eq!(held_by(&file, Some(&set), &[due(3, 4), due(2, 9)]), Some(9 * DAY), "only the unit the set holds counts");
+        assert_eq!(held_by(&file, Some(&set), &[due(3, 4)]), None, "a Bloom hit the set does not confirm triggers no rewrite");
     }
 
     #[test]

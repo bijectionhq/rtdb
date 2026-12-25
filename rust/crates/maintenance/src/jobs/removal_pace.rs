@@ -12,6 +12,7 @@ use logkeeper_contract::effects::Tick;
 use rtdb_value::object::ObjectName;
 use uuid::Uuid;
 
+use super::standing_step::measured_rate;
 use crate::{failure::RemovalState, unit_purge::UnitHits};
 
 /// A rate is measured over at least this many removed bytes, because a few small files measure only the pace of planning.
@@ -58,8 +59,9 @@ impl RemovalPaces {
         pace.owed = hits.iter().map(|(file, hit)| (*file, hit.bytes)).collect();
         pace.seen_at = Some(now);
         if (pace.removed >= SAMPLE_BYTES && !pace.spent.is_zero()) || pace.spent >= SAMPLE_TIME {
-            let rate = u128::from(pace.removed) * 1_000_000 / pace.spent.as_micros().max(1);
-            pace.rate = Some(u64::try_from(rate).unwrap_or(u64::MAX));
+            // A sample of less than a microsecond counts as one.
+            let micros = u64::try_from(pace.spent.as_micros()).unwrap_or(u64::MAX).max(1);
+            pace.rate = Some(measured_rate(pace.removed, micros));
             pace.stalled = pace.removed < SAMPLE_BYTES;
             (pace.removed, pace.spent) = (0, Duration::ZERO);
         }

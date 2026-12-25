@@ -36,6 +36,7 @@ use logkeeper_contract::effects::Tick;
 use rtdb_value::{id::TableRef, object::ObjectName, unit_evidence::holds_writes};
 use uuid::Uuid;
 
+use super::refusal_step::{Blame, blame};
 use crate::{failure::{Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable, LateJob, StarvedJob}, job::HeldFiles, jobs::JobKind};
 
 /// How long a file refused on trial is left out before it is tried again, how long a table stays apart, and how long a
@@ -132,25 +133,27 @@ impl Refusals {
         let table = (database, first.table.clone());
         let mut standings = self.standings();
         let Standings { files: held, unexplained, apart, jobs: _, paused: _, warm: _ } = &mut *standings;
-        let mut whole = files.len() > 1 && files.iter().any(|(_, refused)| refused.file.read.is_none());
-        if whole && files.iter().any(|(name, _)| held.contains_key(&(database, *name))) {
-            files.retain(|(name, _)| held.contains_key(&(database, *name)));
-            whole = false;
-        }
         let later = now.saturating_add(RETRY);
         let report_at = now.saturating_add(REPEAT);
         let before = unexplained.remove(&table).filter(|before| now < before.until);
-        if whole && before.as_ref().is_some_and(|before| before.root < root) {
+        let all_judged = files.iter().all(|(_, refused)| refused.file.read.is_some());
+        let one_known = files.iter().any(|(name, _)| held.contains_key(&(database, *name)));
+        let blame = blame(files.len(), all_judged, one_known, before.map(|before| before.root), root);
+        if blame == Blame::Table {
             let files = files.into_iter().map(|(_, refused)| refused.file).collect();
             let refused = RefusedTable { database, table: table.1.clone(), files };
             apart.insert(table, Apart { until: later, report_at, refused: refused.clone() });
             return vec![Refused::Table(refused)];
         }
-        if whole {
-            let root = before.map_or(root, |before| before.root.max(root));
-            unexplained.insert(table, Unexplained { root, until: later });
+        if blame == Blame::Files && !all_judged && one_known {
+            files.retain(|(name, _)| held.contains_key(&(database, *name)));
         }
-        let retry_at = if whole { now } else { later };
+        let retry_at = if let Blame::Rewrite { root } = blame {
+            unexplained.insert(table, Unexplained { root, until: later });
+            now
+        } else {
+            later
+        };
         files.into_iter().map(|(name, refused)| {
             held.insert((database, name), Standing { refused: refused.clone(), retry_at, report_at });
             Refused::File(refused)

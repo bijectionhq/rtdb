@@ -1,0 +1,84 @@
+{
+  "summary": "Whom the refusal of a rewrite is held against. A refusal that does not say which file it is of leaves every file to be tried at once by itself. A table is taken apart only after a second such refusal at a later root. Premise: the log positions of a table's roots rise.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/jobs/refusals.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::refusal_step::blame": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+    "proof::laws::refusals_of_one_root_take_no_table_apart": "verification/verus/refused_files/laws.rs",
+    "proof::laws::a_later_refusal_takes_the_table_apart": "verification/verus/refused_files/laws.rs"
+  },
+  "controls": {
+    "a_trial_is_held_against_its_neighbours": {
+      "defect": "The refusal of a file that is known to be bad counts against the good files beside it.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "find": "if files <= 1 || all_judged || one_known {",
+          "replace": "if files <= 1 || all_judged {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "function": "blame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_root_is_enough": {
+      "defect": "Two rewrites of one root, which have different files, take the table apart.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "find": "Some(earlier) if earlier < root => Blame::Table,",
+          "replace": "Some(earlier) if earlier <= root => Blame::Table,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "function": "blame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_later_root_is_forgotten": {
+      "defect": "The root of the last refusal takes the place of a later one.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "find": "Some(earlier) => Blame::Rewrite { root: earlier },",
+          "replace": "Some(_) => Blame::Rewrite { root },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "function": "blame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_named_file_is_tried_at_once": {
+      "defect": "A refusal that gives the rows read of each file is taken as one of the rewrite.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "find": "if files <= 1 || all_judged || one_known {",
+          "replace": "if files <= 1 || one_known {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "function": "blame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

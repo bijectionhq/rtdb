@@ -1,0 +1,157 @@
+{
+  "summary": "Which files a plan rewrites alone, and where a merge writes. A plan takes at most its number of files, each of them due and none twice, and leaves one out only if it is full. Each turn begins one file later, so every due file is the first of some turn. A file from before the table's last erase is taken only by a job that names the erase. The outputs of a merge share no key with a live file or with one that was published before the plan. Premises: `taken` has the files of every job planned before, each epoch is at most the version that published it, and the turn of a table rises by one with each of its plans.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/job.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::job_step::may_be_rewritten": "rust/crates/maintenance/src/job_step.rs",
+    "proof::job_step::first_of": "rust/crates/maintenance/src/job_step.rs",
+    "proof::job_step::in_turn": "rust/crates/maintenance/src/job_step.rs",
+    "proof::job_step::place_beside": "rust/crates/maintenance/src/job_step.rs",
+    "proof::job_step::a_place_stays": "rust/crates/maintenance/src/job_step.rs",
+    "proof::laws::every_due_file_is_first_at_its_turn": "verification/verus/job_choice/laws.rs",
+    "proof::laws::a_job_on_an_older_file_names_the_erase": "verification/verus/job_choice/laws.rs",
+    "proof::laws::the_outputs_of_a_merge_have_keys_of_their_own": "verification/verus/job_choice/laws.rs"
+  },
+  "controls": {
+    "a_tainted_file_is_taken_without_its_erase": {
+      "defect": "A file from before an erase is rewritten by a job that does not apply the erase.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "find": "level >= 1 && !taken && (witnessed || !tainted)",
+          "replace": "level >= 1 && !taken"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "function": "may_be_rewritten",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_file_is_taken_twice": {
+      "defect": "Two jobs of a plan take one file.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "find": "level >= 1 && !taken && (witnessed || !tainted)",
+          "replace": "level >= 1 && (witnessed || !tainted)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "function": "may_be_rewritten",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_turn_begins_at_the_first_file": {
+      "defect": "Files that cannot be rewritten stand before the others at each plan.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "find": "if len == 0 { 0 } else { (turn % len as u64) as usize }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "function": "first_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_turn_is_not_used": {
+      "defect": "The files are read from the first on, whatever the turn is.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "find": "let from = first_of(files.len(), turn);",
+          "replace": "let from: usize = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "function": "in_turn",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_file_that_is_not_due_is_taken": {
+      "defect": "The first file read is rewritten though nothing is owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "find": "if fits(&files[at]) {",
+          "replace": "if fits(&files[at]) || read == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "function": "in_turn",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_plan_takes_one_more": {
+      "defect": "A plan goes past its number of files.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "find": "read < files.len() && out.len() < most",
+          "replace": "read < files.len() && out.len() <= most"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "function": "in_turn",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_output_takes_the_place_of_a_live_file": {
+      "defect": "The first output has the ordinal of a file that stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "find": "place.ordinal = one.ordinal + 1;",
+          "replace": "place.ordinal = one.ordinal;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "function": "place_beside",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_output_has_the_epoch_of_an_older_file": {
+      "defect": "The merge goes above the epoch of its plan only.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "find": "if one.epoch > above { one.epoch } else { above }",
+          "replace": "above"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/job_step.rs",
+          "function": "place_beside",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

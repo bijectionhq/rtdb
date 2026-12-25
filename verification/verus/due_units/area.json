@@ -1,0 +1,67 @@
+{
+  "summary": "By when a file must be rewritten for the closed units that it may hold. A file is free only if each unit that is looked for was ruled out by itself, and otherwise the earliest deadline among the units it may hold counts. Premise: evidence that is missing or cannot be read rules out nothing, which the callers give as `true`.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/unit_purge.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::held_step::earliest_due": "rust/crates/maintenance/src/held_step.rs",
+    "proof::laws::a_file_without_evidence_is_owed_by_the_first_deadline": "verification/verus/due_units/laws.rs",
+    "proof::laws::one_unit_keeps_a_file_owed": "verification/verus/due_units/laws.rs"
+  },
+  "controls": {
+    "the_last_unit_sets_the_deadline": {
+      "defect": "A later deadline takes the place of an earlier one.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/held_step.rs",
+          "find": "Some(by) if by <= one.erase_by => Some(by),",
+          "replace": "Some(_) if false => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/held_step.rs",
+          "function": "earliest_due",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_first_unit_sets_the_deadline": {
+      "defect": "The first unit that a file holds decides, though another must be gone earlier.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/held_step.rs",
+          "find": "Some(by) if by <= one.erase_by => Some(by),",
+          "replace": "Some(by) => Some(by),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/held_step.rs",
+          "function": "earliest_due",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_unit_is_not_asked_about": {
+      "defect": "A file is told free without an answer about its first unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/held_step.rs",
+          "find": "if asked(&one.unit) {",
+          "replace": "if read > 0 && asked(&one.unit) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/held_step.rs",
+          "function": "earliest_due",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

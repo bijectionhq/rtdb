@@ -112,11 +112,11 @@
         "rust/crates/maintenance/src/unit_purge.rs"
       ],
       "require": {
-        "a file's Bloom filter is read first, and a miss reads no exact set (K11)": "if\\ bloom\\.is_empty\\(\\)\\ \\{\\ return\\ Ok\\(None\\);\\ \\}",
-        "a Bloom hit the exact set does not confirm triggers no rewrite (K11)": "let\\ exact:\\ Vec<Due>\\ =\\ bloom\\.into_iter\\(\\)\\.filter\\(\\|\\(unit,\\ _\\)\\|\\ set\\.contains\\(unit_fingerprint\\(unit\\)\\)\\)\\.collect\\(\\);",
-        "a file with no set is a candidate for every unit the filter hit (K11)": "let\\ Some\\(set\\)\\ =\\ set\\ else\\ \\{\\ return\\ earliest\\(\\&bloom\\)\\.map\\(\\|erase_by\\|\\ \\(erase_by,\\ false\\)\\)\\ \\};",
-        "a file whose Bloom filter is absent rules out no unit (K11)": "if\\ file\\.may_contain_units\\(\\[UnitDigest\\(unit\\)\\]\\)\\.unwrap_or\\(true\\)\\ \\{\\ hits\\.push\\(\\(unit,\\ erase_by\\)\\);\\ \\}",
-        "only the erases whose rewrite deadline falls in the window are collected (K11)": "\\.filter\\(\\|\\(_,\\ erase_by\\)\\|\\ now\\.is_none_or\\(\\|now\\|\\ self\\.policy\\.collected_in_window\\(\\*erase_by,\\ now\\)\\)\\)\\.collect\\(\\);",
+        "a file's Bloom filter is read first, and a miss reads no exact set (K11)": "if held_by\\(file, None, due\\)\\.is_none\\(\\) \\{ return Ok\\(None\\); \\}",
+        "a Bloom hit the exact set does not confirm triggers no rewrite (K11)": "&& set\\.is_none_or\\(\\|set\\| set\\.contains\\(unit_fingerprint\\(unit\\)\\)\\)\\)",
+        "a file with no set is a candidate for every unit the filter hit (K11)": "earliest_due\\(due, \\|unit: &\\[u8; 32\\]\\| admitted_by_filter\\(file, unit\\) && set\\.is_none_or\\(",
+        "a file whose Bloom filter is absent rules out no unit (K11)": "\\{ file\\.may_contain_units\\(\\[UnitDigest\\(\\*unit\\)\\]\\)\\.unwrap_or\\(true\\) \\}",
+        "only the erases whose rewrite deadline falls in the window are collected (K11)": "\\.filter\\(\\|due\\| now\\.is_none_or\\(\\|now\\| self\\.policy\\.collected_in_window\\(Timestamp\\(due\\.erase_by\\), now\\)\\)\\)\\.collect\\(\\);",
         "the projection runs rewrites earliest deadline first (K11)": "order\\.sort_by_key\\(\\|hit\\|\\ \\(hit\\.rewrite_deadline,\\ hit\\.erase_by\\)\\);",
         "the projection judges each rewrite against its file's legal deadline (K11)": "Owed\\ \\{\\ bytes:\\ hit\\.bytes,\\ erase_by:\\ hit\\.erase_by\\.0\\ \\}\\)\\.collect\\(\\);\\s*all_in_time\\(&order,\\ now\\.0,\\ policy\\.rewrite_throughput\\)"
       }
@@ -129,7 +129,7 @@
         "a job that removes closed units ranks as an erasure, ahead of compaction (K11)": "if\\ self\\.absorbs_erase\\.is_some\\(\\)\\ \\|\\|\\ self\\.purge\\.is_some\\(\\)\\ \\{\\ JobRank::Erasure\\ \\}",
         "removal jobs are offered earliest rewrite deadline first (K11)": "jobs\\.sort_by_key\\(\\|job\\|\\ \\(job\\.rank\\(first\\.contains\\(\\&job\\.table\\)\\),\\ job\\.purge\\.is_none\\(\\),\\ job\\.purge\\)\\);",
         "a reprioritized removal offers only its own jobs (K11)": "if\\ exclusive\\ \\&\\&\\ jobs\\.iter\\(\\)\\.any\\(\\|job\\|\\ job\\.purge\\.is_some\\(\\)\\)\\ \\{",
-        "a tainted file is rewritten for its closed units only under the erase witness (K11)": "fn\\s+plan_purge_jobs\\((?:(?!\\n\\}\\n)[\\s\\S])*?\\(witness\\.is_some\\(\\)\\s+\\|\\|\\s+!file\\.tainted\\)[\\s\\S]*?fn\\s+plan_receipt_reclamation_jobs\\((?:(?!\\n\\}\\n)[\\s\\S])*?\\(witness\\.is_some\\(\\)\\s+\\|\\|\\s+!file\\.tainted\\)[\\s\\S]*?fn\\s+plan_cold_graduation_jobs\\((?:(?!\\n\\}\\n)[\\s\\S])*?\\(witness\\.is_some\\(\\)\\s+\\|\\|\\s+!file\\.tainted\\)",
+        "a tainted file is rewritten for its closed units only under the erase witness (K11)": "fn\\s+plan_purge_jobs\\((?:(?!\\n\\}\\n)[\\s\\S])*?may_be_rewritten\\(file\\.meta\\.level, taken\\.contains\\(&file\\.meta\\.object\\.name\\), file\\.tainted, witness\\.is_some\\(\\)\\)[\\s\\S]*?fn files_in_turn<'a>\\((?:(?!\\n\\}\\n)[\\s\\S])*?may_be_rewritten\\(file\\.meta\\.level, taken\\.contains\\(&file\\.meta\\.object\\.name\\), file\\.tainted, witnessed\\) && due\\(file\\)[\\s\\S]*?fn\\s+plan_receipt_reclamation_jobs\\((?:(?!\\n\\}\\n)[\\s\\S])*?files_in_turn\\(tries, turn, RECEIPT_RECLAMATION_REWRITES_PER_PLAN, taken, witness\\.is_some\\(\\), [\\s\\S]*?fn\\s+plan_cold_graduation_jobs\\((?:(?!\\n\\}\\n)[\\s\\S])*?files_in_turn\\(tries, turn, COLD_GRADUATION_REWRITES_PER_PLAN, taken, witness\\.is_some\\(\\), ",
         "a file in a compaction job inherits that job's removal deadline instead of a rewrite of its own (K11)": "let\\s+taken\\s+=\\s+taken\\(&planned,\\s+&idle\\);\\s+planned\\.extend\\(plan_purge_jobs\\((?:(?!\\n\\}\\n)[\\s\\S])*?let\\s+taken\\s+=\\s+taken\\(&planned,\\s+&idle\\);\\s+planned\\.extend\\(plan_receipt_reclamation_jobs\\((?:(?!\\n\\}\\n)[\\s\\S])*?let\\s+taken\\s+=\\s+taken\\(&planned,\\s+&idle\\);\\s+planned\\.extend\\(plan_cold_graduation_jobs\\([\\s\\S]*?fn\\s+taken\\(jobs:\\s+&\\[CompactionJob\\],\\s+withheld:\\s+&BTreeSet<ObjectName>\\)\\s+->\\s+BTreeSet<ObjectName>\\s+\\{\\s+jobs\\.iter\\(\\)\\.flat_map\\(CompactionJob::names\\)\\.chain\\(withheld\\.iter\\(\\)\\.copied\\(\\)\\)\\.collect\\(\\)\\s+\\}"
       }
     },

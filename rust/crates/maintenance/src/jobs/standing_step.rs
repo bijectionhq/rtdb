@@ -83,6 +83,32 @@ pub(crate) fn all_in_time(order: &[Owed], now: i64, rate: u64) -> bool {
     true
 }
 
+/// The rate in bytes for each second of a removal that took `micros` for `removed` bytes, rounded down, so that it is never told
+/// as faster than it was.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out * micros <= removed * 1_000_000,
+        micros > 0 && out < u64::MAX ==> removed * 1_000_000 < (out + 1) * micros,
+        micros == 0 ==> out == 0,
+))]
+pub(crate) fn measured_rate(removed: u64, micros: u64) -> u64 {
+    if micros == 0 { return 0; }
+    let scaled = removed as u128 * 1_000_000;
+    let rate = scaled / micros as u128;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(scaled as int, micros as int);
+        vstd::arithmetic::div_mod::lemma_mod_pos_bound(scaled as int, micros as int);
+        assert(micros * rate <= scaled < micros * rate + micros);
+        assert((rate + 1) * micros == micros * rate + micros) by (nonlinear_arith);
+        assert(micros * rate == rate * micros) by (nonlinear_arith);
+        if rate > u64::MAX {
+            assert(u64::MAX * micros <= rate * micros) by (nonlinear_arith) requires rate > u64::MAX;
+        }
+    }
+    if rate > u64::MAX as u128 { u64::MAX } else { rate as u64 }
+}
+
 /// The verdict on a removal whose found files end `in_time` or not. A table that could not be read may owe more, so nothing is
 /// said to be in time without it. A removal that is late by what was read is late.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -106,6 +132,11 @@ mod tests {
         assert!(!all_in_time(&[file(5, 5_000_000), file(5, 9_999_999)], 0, 1));
         assert!(!all_in_time(&[file(5, 4_999_999), file(5, 20_000_000)], 0, 1), "a later file in time excuses none");
         assert!(!all_in_time(&[file(u64::MAX, i64::MAX)], i64::MAX, 0));
+    }
+
+    #[test]
+    fn a_rate_is_rounded_down() {
+        assert_eq!((measured_rate(3, 2_000_000), measured_rate(0, 5), measured_rate(u64::MAX, 1)), (1, 0, u64::MAX));
     }
 
     #[test]

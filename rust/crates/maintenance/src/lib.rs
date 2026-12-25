@@ -12,7 +12,11 @@ mod driver;
 pub mod errors;
 mod failure;
 mod held_units;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod held_step;
 mod job;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod job_step;
 pub mod jobs;
 mod key_tables;
 mod merge;
