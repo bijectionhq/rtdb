@@ -1,6 +1,8 @@
 use crate::boxes::{Bounds, HALF_TURN, POLE, a_turn_on, all_round, around_sides, boxes_meet, edge_box, meet, one_holds, placed, some_boxes_meet, some_meet, tried, turns, western_end, within};
 use crate::float::{ieee, in_order, less, margin, number, one_is_at_most, ordered_are_numbers, rounds_in_order};
-use crate::nodes::{Arranges, Visits, VisitsPairs, leads, pair_passed_over, pair_seen, packed, passed_over};
+use crate::frontier::Waiting;
+use crate::nearest::Found;
+use crate::nodes::{Arranges, Nodes, Visits, VisitsPairs, both, leads, pair_passed_over, pair_seen, packed, passed_over};
 use crate::float::order_kept;
 use crate::places::{Classification, as_written, box_has, in_circle, in_either, reaches, sought_to, spans};
 use vstd::prelude::*;
@@ -294,6 +296,26 @@ fn parts_have_no_order(a: Classification, b: Classification, c: Classification)
     let one = in_either(in_either(a, b), c);
     let other = in_either(b, in_either(c, a));
     assert(one == other);
+}
+
+/// The search for the nearest pair leaves out no two items that are nearer than its answer. PREMISES of the caller, for these two
+/// items `away` from each other: the bound of nodes above them is no more, and neither is what was measured of them.
+proof fn no_pair_is_nearer_than_the_answer(found: Found, ours: Nodes, theirs: Nodes, m: int, n: int, a: usize, b: usize, away: f64)
+    requires
+        found.tells(ours.nodes(), theirs.nodes(), m, n, a, b),
+        forall|x: Waiting| #[trigger] found.bounded(x) && both(ours.nodes(), theirs.nodes(), (x.1, x.2), m, n) ==> x.0.ieee_le(away),
+        forall|d: f64| #[trigger] found.measured((a, b, d)) ==> d.ieee_le(away),
+    ensures found.best.ieee_le(away),
+{
+    if exists|d: f64| #[trigger] found.measured((a, b, d)) && (number(d) ==> found.best.ieee_le(d)) {
+        let d = choose|d: f64| #[trigger] found.measured((a, b, d)) && (number(d) ==> found.best.ieee_le(d));
+        ordered_are_numbers(d, away);
+        in_order(found.best, d, away);
+    } else {
+        let x = choose|x: Waiting| #[trigger] found.bounded(x) && both(ours.nodes(), theirs.nodes(), (x.1, x.2), m, n)
+            && found.best.ieee_le(x.0);
+        in_order(found.best, x.0, away);
+    }
 }
 
 }

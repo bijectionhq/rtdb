@@ -74,7 +74,10 @@
     "proof::nodes::Nodes::paired": "rust/crates/geometry/src/spatial_tree/nodes.rs",
     "proof::nodes::Nodes::await_own_pairs": "rust/crates/geometry/src/spatial_tree/nodes.rs",
     "proof::nodes::Nodes::split": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nodes::Nodes::an_item_stands_alone": "rust/crates/geometry/src/spatial_tree/nodes.rs",
     "proof::nodes::Nodes::a_taken_pair_is_settled": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::nearest::stays_told": "rust/crates/geometry/src/spatial_tree/nearest.rs",
+    "proof::nearest::nearest": "rust/crates/geometry/src/spatial_tree/nearest.rs",
     "proof::frontier::exchange_keeps_all": "rust/crates/geometry/src/spatial_tree/frontier.rs",
     "proof::frontier::the_first_is_least": "rust/crates/geometry/src/spatial_tree/frontier.rs",
     "proof::frontier::comes_first": "rust/crates/geometry/src/spatial_tree/frontier.rs",
@@ -115,6 +118,7 @@
     "proof::places::settled": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::in_circle": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::in_either": "rust/crates/geometry/src/predicates/places.rs",
+    "proof::laws::no_pair_is_nearer_than_the_answer": "verification/verus/box_tree/laws.rs",
     "proof::laws::a_way_and_the_way_back_go_round": "verification/verus/box_tree/laws.rs",
     "proof::laws::a_pole_has_no_longitude": "verification/verus/box_tree/laws.rs",
     "proof::laws::nearer_is_inside_too": "verification/verus/box_tree/laws.rs",
@@ -845,6 +849,91 @@
           "file": "rust/crates/geometry/src/predicates/places.rs",
           "function": "way_in_parts",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "the_nearest_pair_is_not_looked_for": {
+      "defect": "A search of two trees answers with the distance that it was given, and looks at no pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nearest.rs",
+          "find": "    let mut waiting = Frontier::new();\n",
+          "replace": "    if left == right { return Ok(found); }\n    let mut waiting = Frontier::new();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nearest.rs",
+          "function": "nearest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pair_is_left_out_unasked": {
+      "defect": "A pair of nodes whose bound is nearer than the answer doesn't wait.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nearest.rs",
+          "find": "            if nearer {\n",
+          "replace": "            if nearer && one != other {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nearest.rs",
+          "function": "nearest",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_search_ends_at_the_first_pair": {
+      "defect": "The search ends at the first pair that waited, however near it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nearest.rs",
+          "find": "        if !may_be_nearer(lower, found.best) {\n",
+          "replace": "        if true {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nearest.rs",
+          "function": "nearest",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_nearer_pair_changes_nothing": {
+      "defect": "Two items are measured as nearer than the answer, and the answer stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nearest.rs",
+          "find": "found.best = least(found.best, distance);",
+          "replace": "let _ = distance;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nearest.rs",
+          "function": "nearest",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_answer_is_no_nearer_than_the_pairs": {
+      "defect": "The answer is told as the least distance of all, though it can be that of other items.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "    ensures found.best.ieee_le(away),",
+          "replace": "    ensures away.ieee_le(found.best),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "no_pair_is_nearer_than_the_answer",
+          "category": "postcondition not satisfied"
         }
       ]
     },

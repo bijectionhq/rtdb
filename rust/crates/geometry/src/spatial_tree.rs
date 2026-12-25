@@ -1,18 +1,19 @@
 //! A packed STR tree for bounded geometry admission and query refinement.
 use crate::{
-    float::may_be_nearer,
     GeometryRefusal,
     GeometryWork,
 };
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frontier;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod nearest;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod nodes;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tiles;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod walks;
-use frontier::Frontier;
+use nearest::{Measures, nearest};
 use nodes::{Node, Nodes, packed};
 use tiles::{ByMiddles, Spends};
 use walks::{Pairs, Search, Steers, SteersPairs};
@@ -61,6 +62,34 @@ impl SteersPairs<GeometryRefusal> for SteeredPairs<'_> {
     fn take(&mut self, a: usize, b: usize) -> Result<bool, GeometryRefusal> { (self.visit)(a, b, self.work) }
 }
 
+/// The caller of a search for the nearest pair, by the boxes of two nodes and by two items.
+struct Measured<'a, L, F> {
+    lower_bound: &'a L,
+    refine: &'a mut F,
+    work: &'a mut GeometryWork,
+}
+
+/// What a pair that waits is charged.
+const WAITING_BYTES: usize = 64;
+
+impl<L, F> Measures<GeometryRefusal> for Measured<'_, L, F>
+where
+    L: Fn([f64; 4], [f64; 4]) -> f64,
+    F: FnMut(usize, usize, f64, &mut GeometryWork) -> Result<f64, GeometryRefusal>,
+{
+    fn charge(&mut self) -> Result<(), GeometryRefusal> { self.work.charge(1) }
+
+    fn hold(&mut self) -> Result<(), GeometryRefusal> { self.work.allocate(WAITING_BYTES) }
+
+    fn release(&mut self) { self.work.release(WAITING_BYTES); }
+
+    fn bound(&mut self, ours: &[f64; 4], theirs: &[f64; 4]) -> f64 { (self.lower_bound)(*ours, *theirs) }
+
+    fn measure(&mut self, ours: usize, theirs: usize, best: f64) -> Result<f64, GeometryRefusal> {
+        (self.refine)(ours, theirs, best, self.work)
+    }
+}
+
 impl PackedBoxes {
     pub fn new(boxes: &[[f64; 4]], work: &mut GeometryWork) -> Result<Self, GeometryRefusal> {
         let mut level_count = boxes.len();
@@ -88,7 +117,7 @@ impl PackedBoxes {
 
     /// Best-first refinement of leaf pairs under a caller-supplied conservative
     /// distance bound: a number that no two leaves in the two boxes are nearer
-    /// than. Only the frontier is retained, never a pair matrix. No pair is
+    /// than, and NaN tells nothing. Only the frontier is retained, never a pair matrix. No pair is
     /// passed over that can be nearer than the answer, by however little.
     pub fn closest_pairs<F>(
         &self,
@@ -105,31 +134,8 @@ impl PackedBoxes {
             return Ok(best);
         };
         work.scoped(|work| {
-            let mut best = best;
-            let mut pending = Frontier::new();
-            let mut opened = vec![(left, right)];
-            loop {
-                while let Some((left, right)) = opened.pop() {
-                    work.charge(1)?;
-                    let lower = lower_bound(*self.nodes.bbox(left), *other.nodes.bbox(right));
-                    if may_be_nearer(lower, best) {
-                        work.allocate(64)?;
-                        pending.add((lower, left, right));
-                    }
-                }
-                let Some((lower, left, right)) = pending.take() else {
-                    return Ok(best);
-                };
-                work.release(64);
-                work.charge(1)?;
-                if !may_be_nearer(lower, best) {
-                    return Ok(best);
-                }
-                match (self.nodes.item_of(left), other.nodes.item_of(right)) {
-                    (Some(left), Some(right)) => best = refine(left, right, best, work)?,
-                    _ => self.nodes.split(left, &other.nodes, right, &mut opened),
-                }
-            }
+            let by = &mut Measured { lower_bound: &lower_bound, refine: &mut refine, work };
+            Ok(nearest(&self.nodes, left, &other.nodes, right, best, by)?.best)
         })
     }
 

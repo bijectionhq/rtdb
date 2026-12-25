@@ -110,7 +110,7 @@ impl Nodes {
     }
 }
 
-proof fn pushed_members<T>(before: Seq<T>, last: T)
+pub(crate) proof fn pushed_members<T>(before: Seq<T>, last: T)
     ensures
         before.push(last).contains(last),
         forall|x: T| #[trigger] before.push(last).contains(x) <==> before.contains(x) || x == last,
@@ -128,7 +128,7 @@ proof fn pushed_members<T>(before: Seq<T>, last: T)
     }
 }
 
-proof fn popped_members<T>(before: Seq<T>)
+pub(crate) proof fn popped_members<T>(before: Seq<T>)
     requires before.len() > 0,
     ensures
         before.contains(before.last()),
@@ -1042,6 +1042,14 @@ impl Nodes {
 verus! {
 
 impl Nodes {
+    /// Nothing but an item itself stands below it.
+    pub(crate) proof fn an_item_stands_alone(self, id: int, leaf: int)
+        requires self.sound(), leads(self.nodes(), id, leaf), self.item(id) is Some,
+        ensures leaf == id,
+    {
+        an_item_leads_nowhere(self.list@, id, leaf);
+    }
+
     /// What a walk over pairs has done with the pair of nodes that it took settles every pair of items below it.
     proof fn a_taken_pair_is_settled<V: Members>(
         self, walk: V, pending: Seq<(usize, usize)>, taken: (usize, usize), m: int, n: int, a: usize, b: usize,
