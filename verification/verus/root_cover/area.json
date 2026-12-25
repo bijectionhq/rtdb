@@ -1113,6 +1113,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "no_segment_can_be_judged": {
+      "defect": "Each cut is said to split a segment, so no row leaves the live index.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "        stays\n    }\n}\n\n/// Evidence that the rows of one table",
+          "replace": "        None\n    }\n}\n\n/// Evidence that the rows of one table"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "Leaving::stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_segment_of_a_table_can_be_judged": {
+      "defect": "Each cut is said to split a segment of the table, so its rows stay beside its file.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "        stays\n    }\n}\n\n/// Which segments lie above `cut`",
+          "replace": "        None\n    }\n}\n\n/// Which segments lie above `cut`"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "TableLeaving::stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

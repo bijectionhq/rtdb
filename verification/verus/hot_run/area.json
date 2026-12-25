@@ -218,6 +218,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "the_last_send_is_never_made": {
+      "defect": "The seal is given up while one send is left.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "find": "    if more > 0 { go(Act::Send, more - 1,",
+          "replace": "    if more > 1 { go(Act::Send, more - 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/hot_run.rs",
+          "function": "repeat",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
