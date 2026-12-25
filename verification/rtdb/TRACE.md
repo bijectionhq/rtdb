@@ -995,7 +995,7 @@ The table says what is registered. A run record says what passed.
 | [`create_row_run`](../verus/create_row_run/area.json) | 6 | 6 | `rust/crates/cell-records/src/records/create_row_run.rs` |
 | [`create_run`](../verus/create_run/area.json) | 9 | 11 | `rust/crates/cell/src/lifecycle/acts/create_run.rs` |
 | [`cursor_acknowledgement`](../verus/cursor_acknowledgement/area.json) | 5 | 3 | `rust/crates/adapter-server/src/verbs/acknowledge_step.rs` |
-| [`cursor_binding`](../verus/cursor_binding/area.json) | 7 | 6 | `rust/crates/typed/src/query/binding.rs` |
+| [`cursor_binding`](../verus/cursor_binding/area.json) | 9 | 8 | `rust/crates/typed/src/query/binding.rs` |
 | [`cut_attempt`](../verus/cut_attempt/area.json) | 14 | 10 | `rust/crates/writer/src/pipeline/writer/cut_attempt.rs`, `rust/crates/writer/src/pipeline/writer/cut_slot.rs` |
 | [`cut_census`](../verus/cut_census/area.json) | 7 | 9 | `rust/crates/fold-persisted/src/census/counted.rs` |
 | [`cut_line`](../verus/cut_line/area.json) | 9 | 5 | `rust/crates/value/src/coord/cut_line.rs` |

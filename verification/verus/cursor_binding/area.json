@@ -1,5 +1,5 @@
 {
-  "summary": "For which read a cursor is taken. The cut and the digest of the read that made it have to be those of the read that goes on, a ranked cursor also holds its ranking and whether a page before was approximate, and the digest is made so that two reads with one digest have the same index, scope, erased units, incarnation and request. A storage key in a cursor names one place and one id, each of a length that a row may have.",
+  "summary": "For which read a cursor is taken. The cut and the digest of the read that made it have to be those of the read that goes on, a ranked cursor also holds its ranking and whether a page before was approximate, and the digests of all cursors have one form, so that two reads with one digest have the same index, scope, erased units, incarnation and request. A storage key in a cursor names one place and one id, each of a length that a row may have.",
   "caller_sources": [
     "rust/crates/typed/src/query.rs",
     "rust/crates/typed/src/query/ranked.rs",
@@ -17,13 +17,15 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::binding::admission": "rust/crates/typed/src/query/binding.rs",
+    "proof::binding::before_request": "rust/crates/typed/src/query/binding.rs",
+    "proof::binding::joined": "rust/crates/typed/src/query/binding.rs",
     "proof::binding::same_digest": "rust/crates/typed/src/query/binding.rs",
     "proof::binding::at_cut": "rust/crates/typed/src/query/binding.rs",
     "proof::binding::goes_on": "rust/crates/typed/src/query/binding.rs",
     "proof::binding::ranking": "rust/crates/typed/src/query/binding.rs",
     "proof::binding::row_named": "rust/crates/typed/src/query/binding.rs",
-    "proof::binding::a_digest_names_one_read": "rust/crates/typed/src/query/binding.rs"
+    "proof::binding::a_digest_names_one_read": "rust/crates/typed/src/query/binding.rs",
+    "proof::binding::a_seal_names_one_page": "rust/crates/typed/src/query/binding.rs"
   },
   "controls": {
     "a_cursor_of_another_reader_goes_on": {
@@ -72,7 +74,7 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/query/binding.rs",
-          "function": "admission",
+          "function": "before_request",
           "category": "postcondition not satisfied"
         }
       ]
@@ -124,6 +126,40 @@
         {
           "file": "rust/crates/typed/src/query/binding.rs",
           "function": "row_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_what_was_erased": {
+      "defect": "The law speaks of a digest without the erased units, which tells nothing of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "find": "(read.incarnation + read.scope@ + read.erasures@) + request",
+          "replace": "(read.incarnation + read.scope@) + request"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "function": "a_digest_names_one_read",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_leaves_out_the_ranking": {
+      "defect": "The seal of a ranked cursor names no ranking, so the cursor of another request is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "find": "    out.extend_from_slice(then);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/binding.rs",
+          "function": "joined",
           "category": "postcondition not satisfied"
         }
       ]

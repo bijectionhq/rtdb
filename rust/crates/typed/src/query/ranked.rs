@@ -171,8 +171,7 @@ impl RankedPosition {
     /// Bind the actual work cut or last retained hit after final page accounting.
     pub(crate) fn binding(&self, generation: [u8; 32], ranking: [u8; 32]) -> [u8; 32] {
         let mut writer = crate::Sha256Writer::with_prefix(b"rtdb.typed-ranked.position\0");
-        writer.update(&generation);
-        writer.update(&ranking);
+        writer.update(&binding::joined(&generation, &ranking));
         writer.value(self);
         writer.finalize()
     }

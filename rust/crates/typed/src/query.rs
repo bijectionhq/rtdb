@@ -641,18 +641,14 @@ impl Query {
         }
     }
 
-    pub(crate) fn spatial_ranking(
-        &self, cut: TimedCut, limit: u32, admission: ([u8; 32], [u8; 32]),
-    ) -> rtdb_value::error::Result<[u8; 32]> {
+    pub(crate) fn spatial_ranking(&self, cut: TimedCut, limit: u32) -> rtdb_value::error::Result<[u8; 32]> {
         let Shape::Spatial { index, area, project, .. } = &self.shape else { return Err(other_shape()) };
-        Ok(self.ranked_digest(cut, project, limit, (2u8, index, area, admission)))
+        Ok(self.ranked_digest(cut, project, limit, (2u8, index, area)))
     }
 
-    pub fn spatial_window<R: Clone>(
-        &self, cut: TimedCut, generation: [u8; 32], admission: ([u8; 32], [u8; 32]),
-    ) -> rtdb_value::error::Result<RankedWindow<'_, R>> {
+    pub fn spatial_window<R: Clone>(&self, cut: TimedCut, generation: [u8; 32]) -> rtdb_value::error::Result<RankedWindow<'_, R>> {
         let Shape::Spatial { project, limit, after, .. } = &self.shape else { return Err(other_shape()) };
-        let ranking = self.spatial_ranking(cut, *limit, admission)?;
+        let ranking = self.spatial_ranking(cut, *limit)?;
         RankedWindow::new(RankOrder::Spatial, cut.basis, generation, ranking, after.as_ref(), project, *limit, (&self.predicate).into())
     }
 

@@ -2,7 +2,10 @@
 //!
 //! A page names its read by the cut and by a digest of everything else that the answer follows from: the request, the scope
 //! of the reader, the erased units, the incarnation of the database and the index. The next page is served where both are the
-//! same, and for no other read.
+//! same, and for no other read. The digests of all cursors have one form: what names the index, who reads, the request.
+//!
+//! The keyset of plain rows has no digest. It is a lower bound that a caller can also write himself, and it says nothing of a
+//! row. A read that gets one is admitted by itself, and shows its own rows behind that bound.
 //!
 //! The Verus area is `cursor_binding`.
 
@@ -47,7 +50,8 @@ pub(crate) struct Admission {
     pub incarnation: Seq<u8>,
 }
 
-/// What the digest of a section position and of a strict scan is made of. `ahead` names the index and `request` comes last.
+/// What the digest of a cursor is made of. `ahead` names the index and `request` comes last. The joins, a fusion and a strict
+/// scan name their indexes in the request, and a ranked cursor names its request by a second digest.
 pub(crate) open spec fn named(ahead: Seq<u8>, read: Admission, request: Seq<u8>) -> Seq<u8> {
     ahead + (read.incarnation + read.scope@ + read.erasures@) + request
 }
@@ -93,20 +97,50 @@ pub(crate) proof fn a_digest_names_one_read(
     assert(a.erasures =~= b.erasures);
 }
 
+/// Two ranked cursors with one seal were made for one index and reader, under one ranking, at one position.
+pub(crate) proof fn a_seal_names_one_page(
+    digest: spec_fn(Seq<u8>) -> Seq<u8>, reads: (Seq<u8>, Seq<u8>), rankings: (Seq<u8>, Seq<u8>), positions: (Seq<u8>, Seq<u8>),
+)
+    requires
+        reads.0.len() == reads.1.len(),
+        rankings.0.len() == rankings.1.len(),
+        digest(reads.0 + rankings.0 + positions.0) == digest(reads.1 + rankings.1 + positions.1),
+        tells_apart(digest, reads.0 + rankings.0 + positions.0, reads.1 + rankings.1 + positions.1),
+    ensures
+        reads.0 == reads.1,
+        rankings.0 == rankings.1,
+        positions.0 == positions.1,
+{
+    a_joined_text_gives_its_parts(reads.0 + rankings.0, positions.0, reads.1 + rankings.1, positions.1);
+    a_joined_text_gives_its_parts(reads.0, rankings.0, reads.1, rankings.1);
+}
+
 /// A row may have a key part of this length.
 pub(crate) open spec fn may_name(part: Seq<u8>, most: usize) -> bool { 1 <= part.len() <= most }
 
 }
 
-/// The part of a digest that names who reads, and at which incarnation.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == incarnation@ + scope@ + erasures@))]
-pub(super) fn admission(incarnation: [u8; 8], scope: [u8; 32], erasures: [u8; 32]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(72);
+/// Two parts of a text whose lengths are fixed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == ahead@ + then@))]
+pub(crate) fn joined(ahead: &[u8], then: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(64);
+    out.extend_from_slice(ahead);
+    out.extend_from_slice(then);
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(out@ =~= ahead@ + then@); }
+    out
+}
+
+/// The text of a digest up to its request (`named`): what names the index, then who reads and at which incarnation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == ahead@ + (incarnation@ + scope@ + erasures@)))]
+pub(crate) fn before_request(ahead: &[u8], incarnation: [u8; 8], scope: [u8; 32], erasures: [u8; 32]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(112);
+    out.extend_from_slice(ahead);
     out.extend_from_slice(&incarnation);
     out.extend_from_slice(&scope);
     out.extend_from_slice(&erasures);
     #[cfg(verus_keep_ghost)]
-    proof! { assert(out@ =~= incarnation@ + scope@ + erasures@); }
+    proof! { assert(out@ =~= ahead@ + (incarnation@ + scope@ + erasures@)); }
     out
 }
 

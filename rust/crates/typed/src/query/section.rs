@@ -4,7 +4,7 @@ use rtdb_index::read_token::{SectionCursorToken, TokenPayload};
 use rtdb_value::{coord::Cut, error::Result};
 use serde::{Deserialize, Serialize};
 
-use super::{Query, binding::{admission, goes_on}};
+use super::{Query, binding::{before_request, goes_on, joined}};
 use crate::Sha256Writer;
 
 /// The first unexamined aggregate prefix, or the end of one examined row candidate.
@@ -49,7 +49,7 @@ impl SectionCursor {
 
     pub fn scan_context(query: &Query, scope: [u8; 32], erasures: [u8; 32], incarnation: u64) -> [u8; 32] {
         let mut writer = Sha256Writer::with_prefix(b"rtdb.read/strict-scan-position/v1\0");
-        writer.update(&admission(incarnation.to_be_bytes(), scope, erasures));
+        writer.update(&before_request(&[], incarnation.to_be_bytes(), scope, erasures));
         // A strict scan reads a committed cut (`Query::check`), and `section_after` holds this digest.
         let Query { predicate, shape, staged: _, section_after: _ } = query;
         writer.value(&(predicate, shape));
@@ -62,9 +62,8 @@ impl SectionCursor {
         let mut writer = Sha256Writer::with_prefix(b"rtdb.read/section-position/v1\0");
         // The identity is of the projection, and the predicate names the table.
         let SectionKey { table: _, identity, generation } = section;
-        writer.update(identity);
-        writer.update(&generation.to_be_bytes());
-        writer.update(&admission(incarnation.to_be_bytes(), scope, erasures));
+        let index = joined(identity, &generation.to_be_bytes());
+        writer.update(&before_request(&index, incarnation.to_be_bytes(), scope, erasures));
         let Query { predicate, shape, staged, section_after: _ } = query;
         writer.value(&(predicate, shape, staged));
         writer.finalize()

@@ -57,7 +57,7 @@ use crate::{
     ordered_merge::{Candidate, OrderedMerge, Steps, order_slices, page},
     page_note::{GroupsRead, end_page},
     model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue},
-    query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, LiveRows, Met, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit, leaf_place},
+    query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, LiveRows, Met, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, binding::{before_request, joined}, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit, leaf_place},
     seek::{self as index, Index, ReadSeek},
     text::{Document, TextRead},
     total_basis::TotalBasis,
@@ -1123,15 +1123,14 @@ async fn evaluate_pages<S: SectionSource>(
             continue;
         };
         let mut generation = Sha256::new_with_prefix(b"rtdb.typed-fuse.cursor.generation\0")
-            .chain_update(scope.read_fingerprint()).chain_update(erasures).chain_update(incarnation.to_be_bytes());
+            .chain_update(before_request(&[], incarnation.to_be_bytes(), scope.read_fingerprint(), erasures));
         for component in components {
             let name = &component.predicate.table;
             let table_generation = captured.generation(&name.table_ref());
             let defined = definitions.get(name).ok_or_else(|| unknown_table(name))?;
             let key = section_key(&defined.def, component.rank.index(), table_generation)
                 .ok_or_else(|| invalid_predicate("No ranked projection"))?;
-            generation.update(table_generation.to_be_bytes());
-            generation.update(key.identity);
+            generation.update(joined(&key.identity, &table_generation.to_be_bytes()));
         }
         let inputs: Vec<_> = individual.by_ref().take(components.len()).collect();
         let column = |table: &TableName, index: &str| definitions.get(table).and_then(|defined| vector_column(&defined.def, index));
@@ -1176,8 +1175,9 @@ async fn join_answer<S: SectionSource>(
     };
     let indexes = (selection(left_def, index)?, selection(right_def, &right.index)?);
     let mut binding = crate::Sha256Writer::with_prefix(b"rtdb.typed-join.cursor.v2\0");
+    binding.update(&before_request(&[], incarnation.to_be_bytes(), scope.read_fingerprint(), erasures));
     binding.value(&(
-        (cut.basis, cut.system_time.0, incarnation, scope.read_fingerprint(), erasures, indexes),
+        (cut.basis, cut.system_time.0, indexes),
         (&query.predicate, &query.staged, index, area, project), (right, distance_m, limit),
     ));
     let binding = binding.finish_digest();
@@ -1267,7 +1267,7 @@ async fn join_answer<S: SectionSource>(
                         // This probe may have received only the unused pair budget.
                         // On continuation it runs first with the full budget.
                         if remaining < *limit as usize && let Some(cursor) = &mut page.resume {
-                            let ranking = probe.spatial_ranking(cut, *limit, (scope.read_fingerprint(), erasures))?;
+                            let ranking = probe.spatial_ranking(cut, *limit)?;
                             cursor.ranking = cursor.position.binding(cursor.generation, ranking);
                         }
                         page
@@ -1332,8 +1332,9 @@ async fn nearest_answer<S: SectionSource>(
     let left_index = query.nearest_left_index().ok_or_else(|| invalid_predicate("No left ranking"))?;
     let indexes = (selection(left_def, left_index)?, selection(right_def, &right.index)?);
     let mut binding = crate::Sha256Writer::with_prefix(b"rtdb.typed-nearest-join.cursor.v1\0");
+    binding.update(&before_request(&[], incarnation.to_be_bytes(), scope.read_fingerprint(), erasures));
     binding.value(&(
-        (cut.basis, cut.system_time.0, incarnation, scope.read_fingerprint(), erasures, indexes),
+        (cut.basis, cut.system_time.0, indexes),
         (&query.predicate, &query.staged, left, origin), (right, radius_m, per),
     ));
     let binding = binding.finish_digest();
@@ -1590,7 +1591,7 @@ async fn answer_at<S: SectionSource>(
                         section_answers[number] = Some((Answer::Ranked(window.finish_bounded(None, None, None, 0)?), None));
                     }
                     Shape::Spatial { .. } => {
-                        let window = query.spatial_window::<AdapterOrigin>(cut, [0; 32], (page_cut.scope, page_cut.erasures))?
+                        let window = query.spatial_window::<AdapterOrigin>(cut, [0; 32])?
                             .with_max_page_bytes(max_page_bytes);
                         section_answers[number] = Some((Answer::Ranked(window.finish_bounded(None, None, None, 0)?), None));
                     }
@@ -2256,8 +2257,7 @@ impl SectionPageCut {
         // A ranked cursor holds the cut itself.
         let Self { cut: _, scope, erasures, incarnation } = self;
         Sha256::new_with_prefix(b"rtdb.typed-ranked.admission\0")
-            .chain_update(scope).chain_update(erasures).chain_update(incarnation.to_be_bytes())
-            .chain_update(generation).finalize().into()
+            .chain_update(before_request(&generation, incarnation.to_be_bytes(), *scope, *erasures)).finalize().into()
     }
 
     pub fn context(&self, query: &Query, section: &SectionKey) -> Result<[u8; 32]> {
@@ -2751,9 +2751,8 @@ async fn spatial_answer<S: SectionSource>(
     let places = &places;
     let key = section_key(&defined.def, index, captured.generation(&table)).ok_or_else(|| invalid_predicate("No spatial projection"))?;
     let generation = Sha256::new_with_prefix(b"rtdb.typed-spatial.cursor.generation\0")
-        .chain_update(at.incarnation.to_be_bytes())
-        .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
-    let mut window = query.spatial_window(at.cut, generation, (at.scope, at.erasures))?
+        .chain_update(joined(&key.identity, &key.generation.to_be_bytes())).finalize().into();
+    let mut window = query.spatial_window(at.cut, at.ranked_generation(generation))?
         .with_max_page_bytes(max_page_bytes);
     let mut probe = SpatialProbe::new(&defined.def, query).map_err(invalid_predicate)?;
     if let Some(work) = &mut work {
@@ -3209,7 +3208,7 @@ async fn vector_page<S: RankedPageSource>(
         return Ok(answer);
     }
     let generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.generation\0")
-        .chain_update(key.generation.to_be_bytes()).chain_update(key.identity).finalize().into();
+        .chain_update(joined(&key.identity, &key.generation.to_be_bytes())).finalize().into();
     let (plan, ranking) = boundary.vector_rank(query, &defined.def, generation)?;
     let mut ranking = ranking.with_max_page_bytes(max_page_bytes);
     // Without an active router at any admitted place, a scoped read keeps exact flat ranking rather than the small-population refusal.
@@ -3305,10 +3304,10 @@ async fn vector_ann_answer<S: RankedPageSource>(
     let previous_entries = work.as_ref().map(|work| work.index_entries);
     let vector: Vec<_> = vector.iter().map(|component| component.0).collect();
     let mut generation = Sha256::new_with_prefix(b"rtdb.typed-vector.cursor.learned.v1\0");
+    generation.update((routers.len() as u64).to_be_bytes());
     for router in &routers { generation.update(router.key.identity); }
     if !flat.is_empty() {
-        generation.update(key.generation.to_be_bytes());
-        generation.update(key.identity);
+        generation.update(joined(&key.identity, &key.generation.to_be_bytes()));
         for place in &flat {
             generation.update((place.len() as u64).to_be_bytes());
             generation.update(place);
@@ -3646,8 +3645,7 @@ async fn text_page<S: RankedPageSource>(
         work.examined(scored.candidates().len().saturating_sub(stored_hits) as u64, false);
     }
     let mut generation = Sha256::new_with_prefix(b"rtdb.typed-text.cursor.generation\0");
-    generation.update(key.generation.to_be_bytes());
-    generation.update(key.identity);
+    generation.update(joined(&key.identity, &key.generation.to_be_bytes()));
     let mut window = match boundary {
         RankBoundary::Captured(at) => query.text_window(at.cut, at.ranked_generation(generation.finalize().into()),
             scored.ranking_digest(defined.def.valid_time() && !matches!(valid, ValidSelect::At(_))))?,

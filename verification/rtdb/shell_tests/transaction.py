@@ -5089,7 +5089,7 @@ class TransactionShellTests(ShellCase):
             ("duplicate full positions refuse through the first excluded key before cursor selection",
              "ranking: position.binding(self.generation, self.ranking)", "ranking: self.ranking"),
             ("captured ranking binds the read scope mask and incarnation even without hits",
-             ".chain_update(scope).chain_update(erasures)", ".chain_update(scope)"),
+             "before_request(&generation, incarnation.to_be_bytes(), *scope, *erasures)", "generation"),
             ("only fusion inputs bypass the output ceiling",
              "component_slots.push(false);", "component_slots.push(true);"),
             ("only a settled exclusion changes the charged work cursor",
