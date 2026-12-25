@@ -850,6 +850,8 @@ impl RegisterDisposer<'_> {
         {
             records.forget_route(cell, pool, db, route.value.stamp()).await?;
         }
+        // An import that never ended leaves its route reserved, and the pool could not retire over it.
+        records.release_reserved(cell, pool, db).await?;
         if let Some(name) = birth.as_ref().and_then(|birth| birth.name.as_deref()) {
             records.forget_route_name(cell, name, db).await?;
         }
@@ -1201,6 +1203,24 @@ async fn register_disposal_keeps_every_register_of_a_pool_that_still_names_the_d
     assert_eq!(records.name(&other, name).await.unwrap().unwrap().value, NameRecord::bound(db));
     assert!(registers.timers().armed(&elsewhere).await.unwrap());
     assert!(records.named(&cell, db).await.unwrap().is_some(), "the cell-scope binding stays while a pool names the database");
+}
+
+/// An import that stopped before it published its database leaves a reserved route. The pool retires once the database is gone.
+#[cfg(test)]
+#[tokio::test]
+async fn register_disposal_gives_up_the_route_that_an_import_reserved() {
+    let registers = DueStore::in_memory();
+    let (cell, pool, node, db) = (Cell::new("c"), Pool::new("p"), NodeId::new("n"), Db(uuid::Uuid::from_u128(9)));
+    let records = registers.control_records();
+    records.reserve_import(&cell, &pool, db).await.unwrap();
+    let disposal = DueMarker::of_db(pool.clone(), 0, DueKind::RegisterDisposal, db);
+    registers.timers().arm(&disposal, "node").await.unwrap();
+    let key = claimed(&registers, &disposal, &node).await.marker.key();
+    let requester = DisposalRequester { pool: &pool, node: &node };
+    records.drain_route_pool(&cell, &pool).await.unwrap();
+    assert!(records.route_in_pool(&cell, &pool).await.unwrap().is_some());
+    RegisterDisposer(&registers).fire_register_disposal(&cell, &requester, &EveryOwner, &Dropped, 0, &key).await.unwrap();
+    assert!(records.route_in_pool(&cell, &pool).await.unwrap().is_none());
 }
 
 #[cfg(test)]
