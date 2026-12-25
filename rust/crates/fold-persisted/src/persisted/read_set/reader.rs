@@ -1038,22 +1038,22 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// The key that row `row` of a page nominates in the range of `seek`: that of a put the read admits. `raw` reads the
-    /// id as bytes where the range lies within binary ids, without decoding the row.
+    /// The key that row `row` of a page nominates in the range of `seek`: that of a put the read admits, which its
+    /// header tells. `raw` reads the id as bytes where the range lies within binary ids, without decoding the row.
     #[allow(clippy::too_many_arguments)]
     fn nominee_of_row(
         &self, table: &TableRef, trie: &CatalogTrie, events: &EventBatch, row: usize, seek: &KeySeek<'_>, raw: bool,
         window: Option<&RowWindowAllowance>, resolved: &BTreeSet<Iid>,
     ) -> Result<Option<(Vec<u8>, Iid)>> {
         let erased = self.snapshot.lineage_erasures();
+        let Some(header) = trie.clip_header(events.header(row)?) else { return Ok(None); };
+        if header.op != EventOp::Put || !self.admits_header(header) { return Ok(None); }
         if raw
             && let Some((lo, hi)) = seek.binary_payload()
             && let Some(id_bytes) = events.put_binary_cell(row, "_id")?
         {
-            let Some(header) = trie.clip_header(events.header(row)?) else { return Ok(None); };
-            if header.op != rtdb_value::time::EventOp::Put
-                || !self.admits_header(header)
-                || crate::erasure::hides_put_header(erased, table, header)
+            // No unit masks the table's rows here (`raw`), so the header tells whether an erase hides this one.
+            if crate::erasure::hides_put_header(erased, table, header)
                 || resolved.contains(&header.iid)
                 || !rtdb_format::key_bound::in_payload(lo, hi, id_bytes)
             {
@@ -1064,8 +1064,8 @@ impl<'a> Reader<'a> {
             handle.extend_from_slice(id_bytes);
             return Ok(Some((handle, header.iid)));
         }
-        let Some(event) = trie.clip_event(events.read_event(row)?) else { return Ok(None); };
-        if hides_stored_event(erased, table, &event) || !self.admits(&event) { return Ok(None); }
+        let event = events.read_event(row)?;
+        if hides_stored_event(erased, table, &event) { return Ok(None); }
         let StoredOperation::Put(cells) = &event.operation else { return Ok(None) };
         let id = match window {
             Some(window) => window.nomination_id(cells.get("_id"))?,

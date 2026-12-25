@@ -9349,3 +9349,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the build and tests of `rtdb-format`.
 - **The leaves of a live segment are visited in the order of their IIDs, by proof (format, 2026-12-25, by reading).** `walk_step::next_leaf` gives each leaf once, `the_leaves_ascend` says that they stand in the order of the IIDs, and `merge_pending_rows` has the order inside a leaf already. So a walk that stops past an IID has met every row before it.
   Owes the area `trie_insert` (4 new controls), `trie_node`, and the build and tests of `rtdb-format`, `rtdb-fold-persisted` and `rtdb-query-scan`.
+- **Both ways to read the id of a stored row ask the same questions of its header first (fold-persisted, 2026-12-25).** `nominee_of_row` decodes a row only where the read admits its put.
+  Owes the build and tests of `rtdb-fold-persisted` (`read_set`).
