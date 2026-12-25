@@ -465,8 +465,8 @@ async fn rows_at_cut(
     let mut held = 4096_usize;
     let mut iids = BTreeSet::new();
     let batch_times = *table == batches_table();
-    // Between its flush and its absorption a row is in a file and live, and the live one then stands for both. A new file
-    // that held it twice could never be merged.
+    // A batch time is in a file and live until its whole flush group landed, and the live one then stands for both. A row
+    // leaves the live index with its file, and is asked the same here: a new file that held it twice could never be merged.
     let batches = reader.snapshot.live().batches();
     let mut live = std::collections::HashSet::new();
     for segment in reader.snapshot.iter_segments(table) {

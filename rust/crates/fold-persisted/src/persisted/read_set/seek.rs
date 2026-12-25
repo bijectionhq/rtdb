@@ -604,7 +604,7 @@ async fn counted_batches(
         }
     }
     reader.visit(&table, (batch_iid(*positions.start()), batch_iid(*positions.end())), &mut |event| {
-        // A flush publishes the batch table before the live index absorbs the cut.
+        // The batch times are in their file from the first record of a flush group and live until the last.
         if batch_pos(event.iid).is_some_and(|position| !live.contains_key(&position))
             && let StoredOperation::Put(cells) = &event.operation
         {

@@ -606,7 +606,8 @@ An indexed place-set observation preserves its signed membership dependency thro
 The ordered and live judges derive the single part from the predecessor through `witness_part_at`.
 After context validation each part keeps the earlier router or corpus epoch change.
 For each router table separately, `HeadState::may_have_written_since` checks the last live write, installed flush cut and presence of overlay rows.
-`LiveIndex::apply` and `apply_group` advance table writes, and `head::absorbed` requires each table flushed through the cut before `LiveIndex::absorb_timed` removes those marks.
+`LiveIndex::apply` and `apply_group` advance table writes, and `head::absorbed` requires each table flushed through the cut before `LiveIndex::leave` removes those marks.
+The rows of a table leave with its own file record (`LiveIndex::leave_table`), so between two records of a group no row is live and in a file.
 Batch times leave at the same decision only through the batch-time table's own flushed position, so a group without that table keeps them live.
 An interrupted flush therefore leaves the live evidence or an installed covering flush.
 A later flush can include unrelated work, so a candidate still needs scoped decoding.

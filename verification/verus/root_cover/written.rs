@@ -13,11 +13,12 @@
 //!   count of rows is decided by `RowStep`, and `transact/tests.rs::adopt_and_replay` compares two stagings.
 //! - `puts`: `LiveIndex::with_writes` gives each table its rows (area `live_install`) and `LiveIndex::apply` the batch time.
 //! - `lands_in`: a file record names one table and one cut (`TableCat::publish`). The node moves that table there, or it
-//!   counts that much as flushed already, as one that opened from a root can. No other table moves. `marks_follow`
+//!   counts that much as flushed already, as one that opened from a root can. The rows of that table through the cut leave
+//!   the live index on both. No other table moves. `marks_follow`
 //!   concludes that a replaying node counts at least as much as flushed as the writer does.
 use crate::coverage::Extent;
 use crate::judged::{Name, Row, RowSaid, Said, of_table, said, shown, staged_as, staged_from, stamped};
-use crate::laws::{Head, Table, Wrote, absorbed, applied_at, decided, grows, landed, left, partly, seen, views};
+use crate::laws::{Head, Table, Wrote, absorbed, applied_at, decided, grows, landed, left, moved, partly, seen, views};
 use vstd::prelude::*;
 
 verus! {
@@ -219,7 +220,8 @@ pub open spec fn marks_cover(writer: Head, replay: Head) -> bool {
         at_least(writer.tables[i].flushed, (#[trigger] replay.tables[i]).flushed)
 }
 
-/// The table that a file record names, on one node: it gains the file, or its catalog reaches the cut without it.
+/// The batch times where a file record names them, on one node: they gain the file, or the catalog reaches the cut without
+/// it. They stay live either way.
 pub open spec fn took(t: Table, next: Table, cut: u64) -> bool {
     landed(t, next, cut) || next == t && t.flushed is Some && cut <= t.flushed->0
 }
@@ -229,7 +231,7 @@ pub open spec fn lands_in(h: Head, next: Head, table: Option<int>, cut: u64) -> 
     &&& if table is None { took(h.times, next.times, cut) } else { next.times == h.times }
     &&& next.tables.len() == h.tables.len()
     &&& forall|i: int| 0 <= i < h.tables.len() ==>
-        if table == Some(i) { took(h.tables[i], #[trigger] next.tables[i], cut) } else { next.tables[i] == h.tables[i] }
+        if table == Some(i) { moved(h.tables[i], #[trigger] next.tables[i], cut) } else { next.tables[i] == h.tables[i] }
 }
 
 /// `next`, at `at`, is `h` after the record.
@@ -257,20 +259,27 @@ pub open spec fn one_record<W, X>(a: Folded<W>, b: Folded<X>) -> bool {
     }
 }
 
-/// One table at most moves, so the head is one that `group_safe` admits.
+/// One table at most moves, so the head is one that `group_safe` admits. That table keeps its live rows above the cut and
+/// every other one keeps them all.
 proof fn lands_with_its_rows(h: Head, landing: Head, table: Option<int>, cut: u64)
     requires lands_in(h, landing, table, cut),
     ensures
         partly(h, landing, cut),
         landing.times.live == h.times.live,
         landing.tables.len() == h.tables.len(),
-        forall|i: int| 0 <= i < h.tables.len() ==> (#[trigger] landing.tables[i]).live == h.tables[i].live,
+        forall|i: int, p: nat| 0 <= i < h.tables.len() ==> #[trigger] landing.tables[i].live.contains(p)
+            == (h.tables[i].live.contains(p) && (table == Some(i) ==> cut < p)),
 {
-    assert forall|i: int| 0 <= i < h.tables.len() implies (#[trigger] landing.tables[i]).live == h.tables[i].live by {
-        assert(landing.tables[i] == h.tables[i] || landed(h.tables[i], landing.tables[i], cut));
-    }
     assert forall|i: int| 0 <= i < h.tables.len() implies
-        #[trigger] landing.tables[i] == h.tables[i] || landed(h.tables[i], landing.tables[i], cut) by {}
+        #[trigger] landing.tables[i] == h.tables[i] || moved(h.tables[i], landing.tables[i], cut) by {}
+    assert forall|i: int, p: nat| 0 <= i < h.tables.len() implies #[trigger] landing.tables[i].live.contains(p)
+        == (h.tables[i].live.contains(p) && (table == Some(i) ==> cut < p)) by {
+        if table == Some(i) {
+            assert(moved(h.tables[i], landing.tables[i], cut));
+        } else {
+            assert(landing.tables[i] == h.tables[i]);
+        }
+    }
 }
 
 /// The flushed positions stay covered: both nodes move the one table that the record names, to its one cut.
@@ -283,15 +292,16 @@ proof fn marks_follow(h: Head, k: Head, a: Head, b: Head, table: Option<int>, cu
         at_least(a.tables[i].flushed, (#[trigger] b.tables[i]).flushed) by {
         assert(has_all(h.tables[i], k.tables[i]));
         if table == Some(i) {
-            assert(took(h.tables[i], a.tables[i], cut) && took(k.tables[i], b.tables[i], cut));
+            assert(moved(h.tables[i], a.tables[i], cut) && moved(k.tables[i], b.tables[i], cut));
         } else {
             assert(a.tables[i] == h.tables[i] && b.tables[i] == k.tables[i]);
         }
     }
 }
 
-/// The writer lets rows go on a file record only if the replaying node lets them go too. `decide` keeps them while some
-/// table has a live row that its files do not reach, and what the replaying node has so, the writer has so.
+/// The writer lets rows go on a file record only if the replaying node lets them go too. The rows of the table that the
+/// record names leave on both. `decide` keeps the rest while some table has a live row that its files do not reach, and what
+/// the replaying node has so, the writer has so.
 proof fn files_keep_the_cover(h: Head, k: Head, h2: Head, k2: Head, f: Filed, g: Filed)
     requires
         covers(h, k), f.cut == g.cut, f.table == g.table,
@@ -309,7 +319,9 @@ proof fn files_keep_the_cover(h: Head, k: Head, h2: Head, k2: Head, f: Filed, g:
     assert(has_all(a.times, b.times));
     assert forall|i: int| 0 <= i < a.tables.len() implies has_all(a.tables[i], #[trigger] b.tables[i]) by {
         assert(has_all(h.tables[i], k.tables[i]));
-        assert(a.tables[i].live == h.tables[i].live && b.tables[i].live == k.tables[i].live);
+        assert forall|p: nat| #[trigger] b.tables[i].live.contains(p) implies a.tables[i].live.contains(p) by {
+            assert(k.tables[i].live.contains(p));
+        }
     }
     if f.leaving is Some && g.leaving is None {
         let i = choose|i: int| 0 <= i < g.tables.len() && (#[trigger] g.tables[i]).due(cut);
@@ -410,8 +422,8 @@ proof fn a_later_record_adds_no_row<W>(h: Head, next: Head, one: Folded<W>, at: 
             lands_with_its_rows(h, f.landing, f.table, f.cut);
             assert forall|i: int, p: nat| 0 <= i < h.tables.len() && p <= cut && #[trigger] next.tables[i].live.contains(p)
                 implies h.tables[i].live.contains(p) by {
-                assert(f.landing.tables[i].live == h.tables[i].live);
                 if f.leaving is Some { assert(left(f.landing.tables[i], next.tables[i], f.cut as nat)); }
+                assert(f.landing.tables[i].live.contains(p));
             }
         },
         Folded::Other => {

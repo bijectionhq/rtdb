@@ -14,7 +14,7 @@ use rtdb_format::table_keys::TrieKey;
 use rtdb_fold_persisted::catalog::BoundedCatalog;
 use rtdb_fold_persisted::durable_roots::publication::{InStore, Output};
 use rtdb_fold_persisted::live::{BlockPages, FrozenLive, LiveTable, TableWrite};
-use rtdb_fold_persisted::live::coverage::{Extent, decide};
+use rtdb_fold_persisted::live::coverage::{Extent, decide, unfiled};
 use rtdb_index::section::SectionKey;
 use rtdb_index::section::Section;
 use rtdb_fold_persisted::live::IndexBatch;
@@ -76,6 +76,8 @@ impl<F: Fn(&TableRef) -> Arc<UnitStore> + Send + Sync> PublicationStores for F {
 /// Each file's meta blooms hash under `seed`, the database's lineage's.
 /// `catalog`'s registry holds every frozen table's oid, which its publication names it by.
 /// [`decide`] names the tables: the batch times first, then each table with a frozen row its files do not reach.
+/// The frozen rows of a table are in no file yet, since a row leaves the live index with its table's file. A batch time stays
+/// live until its whole group landed, so the times that a file of an unfinished group holds are left out here ([`unfiled`]).
 /// A table is published only from the evidence that its file holds every frozen row, because the log ends below its tail.
 pub async fn flush_cut(
     database: DatabaseId,
@@ -120,8 +122,9 @@ pub async fn flush_cut(
             "The frozen cut precedes a table's flushed position",
         ));
     }
-    let group = decide(database, times, &extents, through.0).group;
-    let batch_rows = group.times.then(|| batch_time_rows(frozen, memory)).transpose()?;
+    let owed = frozen.batches().keys().copied().find(|&at| unfiled(at, times.flushed));
+    let group = decide(database, extent(&batch_table, owed), &extents, through.0).group;
+    let batch_rows = group.times.then(|| batch_time_rows(frozen, times.flushed, memory)).transpose()?;
     let grouped = group.tables.iter().map(|&index| tables.get(index).copied()).collect::<Option<Vec<_>>>()
         .ok_or_else(|| invalid("The flush group names a table outside the frozen data"))?;
     let tables = batch_rows
@@ -174,12 +177,13 @@ pub async fn flush_cut(
     Ok(publications)
 }
 
-/// The stream-local `rtdb$batches` rows of this stream's own frozen batches, keyed by each batch's version.
-fn batch_time_rows(frozen: &FrozenLive, memory: &Arc<MemoryBudget>) -> Result<LiveTable> {
+/// The stream-local `rtdb$batches` rows of this stream's own frozen batches that no file of that table holds, keyed by each
+/// batch's version. Its files reach `flushed`.
+fn batch_time_rows(frozen: &FrozenLive, flushed: Option<u64>, memory: &Arc<MemoryBudget>) -> Result<LiveTable> {
     let table = batches_table();
     let schema = batches_columns();
     let mut live = LiveTable::new(table, TrieConfig::default());
-    for (&at, batch) in frozen.batches() {
+    for (&at, batch) in frozen.batches().iter().filter(|&(&at, _)| unfiled(at, flushed)) {
         let label_bytes = batch.labels.iter().try_fold(1024_usize, |total, label| {
             total
                 .checked_add(label.len())?
@@ -511,10 +515,12 @@ mod tests {
             .unwrap()
             .freeze(last)
             .unwrap();
-        let times = batch_time_rows(&frozen, &memory).unwrap();
+        let times = batch_time_rows(&frozen, None, &memory).unwrap();
         let last_row = times.row(1).unwrap().event().unwrap();
         assert_eq!(last_row.iid, batch_iid(3));
         assert_eq!(last_row.system_from, Timestamp(42));
+        let later = batch_time_rows(&frozen, Some(1), &memory).unwrap();
+        assert_eq!((later.row_count(), later.row(0).unwrap().event().unwrap().iid), (1, batch_iid(3)), "a file has the first time");
         let StoredOperation::Put(values) = last_row.operation else {
             panic!("a batch time is a stored row");
         };

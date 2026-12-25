@@ -5,7 +5,7 @@
 
 use crate::coord::DatabaseId;
 use crate::coverage::Leaving;
-use crate::cut_step::{Ids, Leave, Unfrozen, begun, ended, first_row, frozen, in_tail, joined, leaves};
+use crate::cut_step::{Ids, Leave, Unfrozen, begun, ended, ended_by, first_row, frozen, joined, leaves};
 use crate::time_step::{filed, guards, known, newest_first, predecessors};
 use vstd::prelude::*;
 
@@ -23,21 +23,26 @@ spec fn within(piece: Piece) -> bool {
 spec fn aside(ids: Ids, cut: i64) -> bool { begun(ids, cut) ==> ended(ids, cut) }
 
 /// The files that a publication with the tail `(lo, hi]` names hold exactly the rows of that tail. A segment gives all its
-/// rows to it or none.
-fn a_tail_takes_its_rows(piece: &Piece, lo: i64, hi: i64) -> (out: bool)
-    requires within(*piece), aside(piece.ids, lo), aside(piece.ids, hi),
+/// rows of the table to it or none. Its span can begin at or below `lo`, where a cut froze it again after part of a group.
+/// The rows of the table there left with the file through `lo` (`every_version_counts_once` in `root_cover`).
+fn a_tail_takes_its_rows(piece: &Piece, hi: i64, Ghost(lo): Ghost<int>) -> (out: bool)
+    requires
+        within(*piece), aside(piece.ids, hi),
+        forall|p: int| #[trigger] piece.rows.contains(p) ==> lo < p,
     ensures forall|p: int| #[trigger] piece.rows.contains(p) ==> out == (lo < p <= hi),
 {
-    in_tail(piece.ids, lo, hi)
+    ended_by(piece.ids, hi)
 }
 
+spec fn ordered(ids: Ids) -> bool { ids is Some ==> (ids->0).0 <= (ids->0).1 }
+
 /// The frozen segment holds every live row at or below the cut and no other. The writer that froze it and a node that replays
-/// the publication's tail `(lo, hi]` find the same segment.
-fn a_freeze_takes_every_row_through_the_cut(pieces: &Vec<Piece>, head: Option<i64>, lo: i64, hi: i64, at: usize)
+/// the publication through `hi` find the same segment.
+fn a_freeze_takes_every_row_through_the_cut(pieces: &Vec<Piece>, head: Option<i64>, hi: i64, at: usize)
     -> (out: (Result<Option<usize>, Unfrozen>, bool))
     requires
         at < pieces@.len(),
-        forall|i: int| 0 <= i < pieces@.len() ==> within(#[trigger] pieces@[i]) && !begun(pieces@[i].ids, lo),
+        forall|i: int| 0 <= i < pieces@.len() ==> within(#[trigger] pieces@[i]) && ordered(pieces@[i].ids),
     ensures
         out.0 matches Ok(found) ==> {
             &&& forall|i: int, p: int| 0 <= i < pieces@.len() && #[trigger] pieces@[i].rows.contains(p) ==>
@@ -48,9 +53,9 @@ fn a_freeze_takes_every_row_through_the_cut(pieces: &Vec<Piece>, head: Option<i6
     let ghost ids_of = |piece: Piece| piece.ids;
     let found = #[verus_spec(with Ghost(ids_of))]
         frozen(pieces.as_slice(), |piece: &Piece| -> (ids: Ids) ensures ids == piece.ids { piece.ids }, head, hi);
-    let same = in_tail(pieces[at].ids, lo, hi);
+    let same = ended_by(pieces[at].ids, hi);
     proof {
-        assert(within(pieces@[at as int]) && !begun(pieces@[at as int].ids, lo));
+        assert(within(pieces@[at as int]) && ordered(pieces@[at as int].ids));
         if let Ok(place) = &found {
             assert forall|i: int, p: int| 0 <= i < pieces@.len() && #[trigger] pieces@[i].rows.contains(p) implies
                 (p <= hi) == (*place == Some(i as usize)) by {
@@ -59,6 +64,7 @@ fn a_freeze_takes_every_row_through_the_cut(pieces: &Vec<Piece>, head: Option<i6
                 if *place == Some(i as usize) { assert(begun(ids_of(pieces@[i]), hi)); }
             }
             if *place == Some(at) { assert(ended(ids_of(pieces@[at as int]), hi)); }
+            if same { assert(begun(ids_of(pieces@[at as int]), hi)); }
         }
     }
     (found, same)

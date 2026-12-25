@@ -11,19 +11,22 @@ Recovery of one flush group: one publication per table, one cut for the live row
 `RecoveredImage.change` folds the catalog of one table. A group publishes several tables over the same
 window, each at its own log position. Read into one catalog, its second row is refused, because the
 first moved the flushed position. Here each row meets the catalog of the table it names (`row`), as
-`BoundedCatalog::published_table` routes a `Publish`, and the live rows are absorbed at the cut once
-every table that still holds one through the cut is flushed through it (`settle`), as `absorbed` in
-`rust/crates/fold-persisted/src/head.rs` decides after each `Publish`.
+`BoundedCatalog::published_table` routes a `Publish`. The live rows of that table through the cut leave
+with it (`taken`). The batch times leave and the clock moves once every table that still holds a row
+through the cut is flushed through it (`settle`), as `absorbed` in `rust/crates/fold-persisted/src/head.rs`
+decides after each `Publish`.
 
 * `independent`: rows of distinct tables that each apply to the starting catalogs all apply, and no
   table's row moves another table.
 * `projected`: the fold at one table is the fold of that table's own rows. A source of one table
   computes this when it reads the other tables' rows without effect.
 * `folded`: deciding absorption after every row equals folding all rows and deciding once at the cut.
+* `landed_rows_left`: after any part of a group no live row through the cut belongs to a table it published.
+  So such a row is in a file or live and not both, and a later cut writes it into no second file.
 * `whole`: a group that covers every table with a live row through the cut absorbs at the cut, and the
   live state no longer refuses a root there (`Rootable`).
-* `partial_group`: with one such table missing, the published catalogs stand, every live row and batch
-  time stays, and a root through the cut is refused.
+* `partial_group`: with one such table missing, the published catalogs stand, every other live row and
+  every batch time stays, and a root through the cut is refused.
 
 A prefix of a group is a lawful head and is not refused. What it refuses is the root: `checkpoint` in
 `rust/crates/writer/src/pipeline/flush.rs` answers `ROOT_COVERS_UNFLUSHED` while a live row or a live
@@ -286,38 +289,95 @@ theorem settle_tables (cut : Nat) (h : Head) : (settle cut h).tables = h.tables 
   · rw [settle_covered ready]
   · rw [settle_waits ready]
 
-/-- The absorption decision after the catalogs of `h` became `s`. -/
-noncomputable def settleWith (cut : Nat) (h : Head) (s : Tables) : Head :=
-  settle cut ⟨s, h.live, h.times⟩
+/-! ## The rows of a table leave with its file -/
 
-/-- One row, then the absorption decision: production's step for one `Publish`. -/
+/-- The row stays when a file of table `t` through `cut` lands. -/
+def stays (cut t : Nat) (r : Positioned Nat) : Bool := !(decide (r.2 = t) && decide (r.1 ≤ cut))
+
+/-- The live state without the rows of table `t` through `cut`. Its clock stands. -/
+def taken (cut t : Nat) (live : Repr.Flush.State Nat) : Repr.Flush.State Nat :=
+  { live with live := live.live.filter (stays cut t) }
+
+/-- The live state after a file of every table that `rs` names. -/
+def takenAll (cut : Nat) : List Row → Repr.Flush.State Nat → Repr.Flush.State Nat
+  | [], live => live
+  | r :: rs, live => takenAll cut rs (taken cut r.1 live)
+
+theorem stays_iff (cut t : Nat) (r : Positioned Nat) :
+    stays cut t r = true ↔ ¬ (r.2 = t ∧ r.1 ≤ cut) := by
+  by_cases same : r.2 = t <;> by_cases below : r.1 ≤ cut <;> simp [stays, same, below]
+
+theorem mem_taken {cut t : Nat} {live : Repr.Flush.State Nat} {r : Positioned Nat} :
+    r ∈ (taken cut t live).live ↔ r ∈ live.live ∧ ¬ (r.2 = t ∧ r.1 ≤ cut) := by
+  show r ∈ live.live.filter (stays cut t) ↔ _
+  rw [List.mem_filter, stays_iff]
+
+/-- What stays live is what was live, less the rows through the cut of the tables that published. -/
+theorem mem_takenAll {cut : Nat} {r : Positioned Nat} : ∀ (rs : List Row) (live : Repr.Flush.State Nat),
+    r ∈ (takenAll cut rs live).live ↔ r ∈ live.live ∧ ¬ (r.1 ≤ cut ∧ ∃ p ∈ rs, p.1 = r.2)
+  | [], live =>
+    ⟨fun member => ⟨member, fun ⟨_, _, listed, _⟩ => absurd listed List.not_mem_nil⟩, fun both => both.1⟩
+  | p :: rs, live => by
+    show r ∈ (takenAll cut rs (taken cut p.1 live)).live ↔ _
+    rw [mem_takenAll rs (taken cut p.1 live), mem_taken]
+    constructor
+    · intro ⟨⟨member, first⟩, others⟩
+      refine ⟨member, fun ⟨below, q, listed, same⟩ => ?_⟩
+      rcases List.mem_cons.mp listed with head | rest
+      · exact first ⟨by rw [← same, head], below⟩
+      · exact others ⟨below, q, rest, same⟩
+    · intro ⟨member, apart⟩
+      exact ⟨⟨member, fun ⟨same, below⟩ => apart ⟨below, p, List.mem_cons_self, same.symm⟩⟩,
+        fun ⟨below, q, listed, same⟩ => apart ⟨below, q, List.mem_cons_of_mem p listed, same⟩⟩
+
+/-- Absorption at the cut takes the rows that a file of the cut took, so the order of the two is free. -/
+theorem taken_absorb (cut t : Nat) (live : Repr.Flush.State Nat) :
+    (taken cut t live).absorb cut = live.absorb cut := by
+  have rows : tailAfter cut (live.live.filter (stays cut t)) = tailAfter cut live.live := by
+    simp only [tailAfter, List.filter_filter]
+    apply List.filter_congr
+    intro r _
+    by_cases later : cut < r.1
+    · simp [stays, later, Nat.not_le_of_lt later]
+    · simp [later]
+  exact congrArg (fun rows => (⟨live.head, cut, rows⟩ : Repr.Flush.State Nat)) rows
+
+theorem absorb_taken (cut t : Nat) (live : Repr.Flush.State Nat) :
+    taken cut t (live.absorb cut) = live.absorb cut := by
+  have rows : (tailAfter cut live.live).filter (stays cut t) = tailAfter cut live.live := by
+    apply List.filter_eq_self.mpr
+    intro r member
+    have later : cut < r.1 := of_decide_eq_true (List.mem_filter.mp member).2
+    exact (stays_iff cut t r).mpr fun both => Nat.not_le_of_lt later both.2
+  exact congrArg (fun rows => (⟨live.head, cut, rows⟩ : Repr.Flush.State Nat)) rows
+
+theorem takenAll_absorb (cut : Nat) : ∀ (rs : List Row) (live : Repr.Flush.State Nat),
+    (takenAll cut rs live).absorb cut = live.absorb cut
+  | [], _ => rfl
+  | r :: rs, live => (takenAll_absorb cut rs (taken cut r.1 live)).trans (taken_absorb cut r.1 live)
+
+theorem takenAll_absorbed (cut : Nat) : ∀ (rs : List Row) (live : Repr.Flush.State Nat),
+    (takenAll cut rs live).absorbed = live.absorbed
+  | [], _ => rfl
+  | r :: rs, live => takenAll_absorbed cut rs (taken cut r.1 live)
+
+theorem Covered.fewer {cut : Nat} {s : Tables} {live next : Repr.Flush.State Nat} {times : List Nat}
+    (fewer : ∀ r ∈ next.live, r ∈ live.live) (covered : Covered cut ⟨s, live, times⟩) :
+    Covered cut ⟨s, next, times⟩ :=
+  fun r member below => covered r (fewer r member) below
+
+/-- One row: its table's rows through the cut leave, then the absorption decision on what is left. This is
+production's step for one `Publish`. -/
 noncomputable def step (db cut n : Nat) (r : Row) (h : Head) : Option Head :=
-  (row db n r h.tables).map (settleWith cut h)
+  (row db n r h.tables).map fun s => settle cut ⟨s, taken cut r.1 h.live, h.times⟩
 
 noncomputable def steps (db cut : Nat) : Nat → List Row → Head → Option Head
   | _, [], h => some h
   | n, r :: rs, h => (step db cut n r h).bind (steps db cut (n + 1) rs)
 
-/-- All rows of a group, then one absorption decision at its cut. -/
+/-- All rows of a group with what their tables had live, then one absorption decision at its cut. -/
 noncomputable def group (db cut n : Nat) (rs : List Row) (h : Head) : Option Head :=
-  (rows db n rs h.tables).map (settleWith cut h)
-
-/-- An early decision is repeated by a later one when coverage is kept. -/
-theorem settle_again {cut : Nat} {s u : Tables} (h : Head)
-    (kept : Covered cut ⟨s, h.live, h.times⟩ → Covered cut ⟨u, h.live, h.times⟩) :
-    settleWith cut (settleWith cut h s) u = settleWith cut h u := by
-  by_cases ready : h.live.absorbed < cut ∧ Covered cut ⟨s, h.live, h.times⟩
-  · have early : settleWith cut h s = ⟨s, h.live.absorb cut, above cut h.times⟩ :=
-      settle_covered (h := ⟨s, h.live, h.times⟩) ready
-    have final : settleWith cut h u = ⟨u, h.live.absorb cut, above cut h.times⟩ :=
-      settle_covered (h := ⟨u, h.live, h.times⟩) ⟨ready.1, kept ready.2⟩
-    rw [early, final]
-    exact settle_waits (h := ⟨u, h.live.absorb cut, above cut h.times⟩)
-      fun again => Nat.lt_irrefl cut again.1
-  · have early : settleWith cut h s = ⟨s, h.live, h.times⟩ :=
-      settle_waits (h := ⟨s, h.live, h.times⟩) ready
-    rw [early]
-    rfl
+  (rows db n rs h.tables).map fun s => settle cut ⟨s, takenAll cut rs h.live, h.times⟩
 
 theorem Covered.put {cut t : Nat} {s : Tables} {m : Material} {h : Head}
     (reached : m.catalog.hot.flushed = cut) (covered : Covered cut ⟨s, h.live, h.times⟩) :
@@ -330,15 +390,41 @@ theorem Covered.put {cut t : Nat} {s : Tables} {m : Material} {h : Head}
   · rw [put_other s m same]
     exact covered r member below
 
-private theorem steps_settled {db cut : Nat} (h : Head) :
-    ∀ (rs : List Row) (n : Nat) (s : Tables), AtCut cut rs →
-      steps db cut n rs (settleWith cut h s) = (rows db n rs s).map (settleWith cut h)
-  | [], _, _, _ => rfl
-  | r :: rs, n, s, tails => by
-    have tables : (settleWith cut h s).tables = s := settle_tables cut ⟨s, h.live, h.times⟩
-    show ((row db n r (settleWith cut h s).tables).map
-        (settleWith cut (settleWith cut h s))).bind (steps db cut (n + 1) rs) =
-      ((row db n r s).bind (rows db (n + 1) rs)).map (settleWith cut h)
+/-- An early decision is repeated by a later one, since the row between them only covers more. -/
+theorem settle_again {cut t : Nat} {s : Tables} {m : Material} (live : Repr.Flush.State Nat) (times : List Nat)
+    (reached : m.catalog.hot.flushed = cut) :
+    settle cut ⟨put s t m, taken cut t (settle cut ⟨s, live, times⟩).live, (settle cut ⟨s, live, times⟩).times⟩ =
+      settle cut ⟨put s t m, taken cut t live, times⟩ := by
+  by_cases ready : live.absorbed < cut ∧ Covered cut ⟨s, live, times⟩
+  · have early : settle cut ⟨s, live, times⟩ = ⟨s, live.absorb cut, above cut times⟩ :=
+      settle_covered (h := ⟨s, live, times⟩) ready
+    have still : Covered cut ⟨put s t m, live, times⟩ :=
+      Covered.put (h := ⟨s, live, times⟩) reached ready.2
+    have final : settle cut ⟨put s t m, taken cut t live, times⟩ =
+        ⟨put s t m, (taken cut t live).absorb cut, above cut times⟩ :=
+      settle_covered (h := ⟨put s t m, taken cut t live, times⟩)
+        ⟨ready.1, Covered.fewer (fun _ member => (mem_taken.mp member).1) still⟩
+    rw [early, final, taken_absorb]
+    show settle cut ⟨put s t m, taken cut t (live.absorb cut), above cut times⟩ = _
+    rw [absorb_taken]
+    exact settle_waits (h := ⟨put s t m, live.absorb cut, above cut times⟩)
+      fun again => Nat.lt_irrefl cut again.1
+  · have early : settle cut ⟨s, live, times⟩ = ⟨s, live, times⟩ :=
+      settle_waits (h := ⟨s, live, times⟩) ready
+    rw [early]
+
+private theorem steps_settled {db cut : Nat} (times : List Nat) :
+    ∀ (rs : List Row) (n : Nat) (s : Tables) (live : Repr.Flush.State Nat), AtCut cut rs →
+      steps db cut n rs (settle cut ⟨s, live, times⟩) =
+        (rows db n rs s).map fun u => settle cut ⟨u, takenAll cut rs live, times⟩
+  | [], _, _, _, _ => rfl
+  | r :: rs, n, s, live, tails => by
+    have tables : (settle cut ⟨s, live, times⟩).tables = s := settle_tables cut ⟨s, live, times⟩
+    show ((row db n r (settle cut ⟨s, live, times⟩).tables).map fun u =>
+        settle cut ⟨u, taken cut r.1 (settle cut ⟨s, live, times⟩).live, (settle cut ⟨s, live, times⟩).times⟩).bind
+          (steps db cut (n + 1) rs) =
+      ((row db n r s).bind (rows db (n + 1) rs)).map fun u =>
+        settle cut ⟨u, takenAll cut rs (taken cut r.1 live), times⟩
     rw [tables]
     cases stepped : row db n r s with
     | none => rfl
@@ -346,22 +432,53 @@ private theorem steps_settled {db cut : Nat} (h : Head) :
       obtain ⟨m, applied, same⟩ := row_some stepped
       obtain ⟨lower, tail⟩ := tails r List.mem_cons_self
       subst same
-      show steps db cut (n + 1) rs (settleWith cut (settleWith cut h s) (put s r.1 m)) =
-        (rows db (n + 1) rs (put s r.1 m)).map (settleWith cut h)
-      rw [settle_again h (Covered.put (flushed tail applied))]
-      exact steps_settled h rs (n + 1) _
+      show steps db cut (n + 1) rs (settle cut ⟨put s r.1 m, taken cut r.1 (settle cut ⟨s, live, times⟩).live,
+          (settle cut ⟨s, live, times⟩).times⟩) =
+        (rows db (n + 1) rs (put s r.1 m)).map fun u =>
+          settle cut ⟨u, takenAll cut rs (taken cut r.1 live), times⟩
+      rw [settle_again live times (flushed tail applied)]
+      exact steps_settled times rs (n + 1) _ _
         (fun q member => tails q (List.mem_cons_of_mem r member))
 
 /-- Production decides after every row. For a nonempty group that is one decision after all of them. -/
 theorem folded {db cut n : Nat} {r : Row} {rs : List Row} (h : Head) (tails : AtCut cut (r :: rs)) :
     steps db cut n (r :: rs) h = group db cut n (r :: rs) h := by
-  show ((row db n r h.tables).map (settleWith cut h)).bind (steps db cut (n + 1) rs) =
-    ((row db n r h.tables).bind (rows db (n + 1) rs)).map (settleWith cut h)
+  show ((row db n r h.tables).map fun s => settle cut ⟨s, taken cut r.1 h.live, h.times⟩).bind
+      (steps db cut (n + 1) rs) =
+    ((row db n r h.tables).bind (rows db (n + 1) rs)).map fun s =>
+      settle cut ⟨s, takenAll cut rs (taken cut r.1 h.live), h.times⟩
   cases row db n r h.tables with
   | none => rfl
   | some next =>
-    exact steps_settled h rs (n + 1) next
+    exact steps_settled h.times rs (n + 1) next (taken cut r.1 h.live)
       (fun q member => tails q (List.mem_cons_of_mem r member))
+
+theorem settle_fewer (cut : Nat) (h : Head) : ∀ r ∈ (settle cut h).live.live, r ∈ h.live.live := by
+  by_cases ready : h.live.absorbed < cut ∧ Covered cut h
+  · rw [settle_covered ready]
+    intro r member
+    have kept : r ∈ h.live.live.filter (fun q => decide (cut < q.1)) := member
+    exact (List.mem_filter.mp kept).1
+  · rw [settle_waits ready]
+    exact fun _ member => member
+
+/-- A head after any part of a group. A table that published has no live row through the cut, so a reader
+that adds up files and live rows counts each once, and a cut that a successor makes there freezes none of
+them again. -/
+theorem landed_rows_left {db cut n : Nat} {rs : List Row} {h g : Head} (run : group db cut n rs h = some g) :
+    ∀ r ∈ g.live.live, (∃ p ∈ rs, p.1 = r.2) → cut < r.1 := by
+  unfold group at run
+  cases applied : rows db n rs h.tables with
+  | none =>
+    rw [applied] at run
+    simp at run
+  | some out =>
+    rw [applied] at run
+    have same : settle cut ⟨out, takenAll cut rs h.live, h.times⟩ = g := Option.some.inj run
+    subst same
+    intro r member published
+    have held := settle_fewer cut ⟨out, takenAll cut rs h.live, h.times⟩ r member
+    exact Nat.lt_of_not_le fun below => ((mem_takenAll rs h.live).mp held).2 ⟨below, published⟩
 
 /-- Every table with a live row through the cut is in the group or was flushed through it before. -/
 def Complete (cut : Nat) (rs : List Row) (h : Head) : Prop :=
@@ -391,8 +508,8 @@ theorem absorbed_rootable (cut : Nat) (s : Tables) (live : Repr.Flush.State Nat)
   · have kept : p ∈ times.filter (fun q => decide (cut < q)) := member
     exact of_decide_eq_true (List.mem_filter.mp kept).2
 
-/-- A complete group. All its catalogs move, the live rows and batch times through the cut leave
-together, the journal suffix is exact, and the live state no longer refuses a root through the cut. -/
+/-- A complete group. All its catalogs move, no live row or batch time through the cut is left, the
+journal suffix is exact, and the live state no longer refuses a root through the cut. -/
 theorem whole {db cut n : Nat} {rs : List Row} {h : Head} {out : Tables}
     {history : List (Positioned Nat)} (tails : AtCut cut rs)
     (run : rows db n rs h.tables = some out) (full : Complete cut rs h)
@@ -409,28 +526,36 @@ theorem whole {db cut n : Nat} {rs : List Row} {h : Head} {out : Tables}
     absorbed_rootable cut out h.live h.times⟩
   unfold group
   rw [run]
-  exact congrArg some
-    (settle_covered (h := ⟨out, h.live, h.times⟩) ⟨behind, covered⟩)
+  have ready : (takenAll cut rs h.live).absorbed < cut ∧ Covered cut ⟨out, takenAll cut rs h.live, h.times⟩ :=
+    ⟨by rw [takenAll_absorbed]; exact behind,
+      Covered.fewer (fun _ member => ((mem_takenAll rs h.live).mp member).1) covered⟩
+  have taken_whole : settle cut ⟨out, takenAll cut rs h.live, h.times⟩ = ⟨out, h.live.absorb cut, above cut h.times⟩ := by
+    rw [settle_covered (h := ⟨out, takenAll cut rs h.live, h.times⟩) ready]
+    exact congrArg (fun live => (⟨out, live, above cut h.times⟩ : Head)) (takenAll_absorb cut rs h.live)
+  exact congrArg some taken_whole
 
 /-- A partial group. A live row through the cut belongs to a table the rows do not publish and that is
-not flushed through it. The published catalogs stand, no live row or batch time leaves, and a root
-through the cut is refused. -/
+not flushed through it. The published catalogs stand, the live rows are the ones there were less those
+through the cut of the published tables, no batch time leaves, and a root through the cut is refused. -/
 theorem partial_group {db cut n : Nat} {rs : List Row} {h : Head} {out : Tables}
     (tails : AtCut cut rs) (run : rows db n rs h.tables = some out)
     {q : Positioned Nat} (member : q ∈ h.live.live) (below : q.1 ≤ cut)
     (missing : ∀ r ∈ rs, r.1 ≠ q.2) (short : (h.tables q.2).catalog.hot.flushed < cut) :
-    group db cut n rs h = some ⟨out, h.live, h.times⟩ ∧
-      ¬ Rootable cut ⟨out, h.live, h.times⟩ := by
-  have still : ¬ Covered cut ⟨out, h.live, h.times⟩ := by
+    group db cut n rs h = some ⟨out, takenAll cut rs h.live, h.times⟩ ∧
+      (∀ r, r ∈ (takenAll cut rs h.live).live ↔ r ∈ h.live.live ∧ ¬ (r.1 ≤ cut ∧ ∃ p ∈ rs, p.1 = r.2)) ∧
+      ¬ Rootable cut ⟨out, takenAll cut rs h.live, h.times⟩ := by
+  have waits : q ∈ (takenAll cut rs h.live).live :=
+    (mem_takenAll rs h.live).mpr ⟨member, fun ⟨_, p, listed, same⟩ => missing p listed same⟩
+  have still : ¬ Covered cut ⟨out, takenAll cut rs h.live, h.times⟩ := by
     intro covered
-    have bound : cut ≤ (out q.2).catalog.hot.flushed := covered q member below
+    have bound : cut ≤ (out q.2).catalog.hot.flushed := covered q waits below
     rw [(reaches rs n h.tables out tails run).2 q.2 missing] at bound
     exact Nat.not_lt_of_le bound short
-  refine ⟨?_, fun root => Nat.not_lt_of_le below (root.1 q member)⟩
+  refine ⟨?_, fun r => mem_takenAll rs h.live, fun root => Nat.not_lt_of_le below (root.1 q waits)⟩
   unfold group
   rw [run]
   exact congrArg some
-    (settle_waits (h := ⟨out, h.live, h.times⟩) fun ready => still ready.2)
+    (settle_waits (h := ⟨out, takenAll cut rs h.live, h.times⟩) fun ready => still ready.2)
 
 /-! ## The two rows of a landing -/
 
@@ -466,6 +591,7 @@ end Landing
 #print axioms reaches
 #print axioms covered_iff
 #print axioms folded
+#print axioms landed_rows_left
 #print axioms whole
 #print axioms partial_group
 #print axioms landing_cut

@@ -11,15 +11,19 @@
 //   live index this follows from its segments (`segments_view`), where `lists` says what `LiveIndex::oldest_rows` answers.
 // - `views` over `lost`: `Rewritten::oldest_missing` passes every live row of a table to `lacking`, with whether the
 //   rebuilt file holds its version or an erase hides it. `oldest_lost` states what the walk then answers.
-// - `landed`: a published file holds the rows its table had live through the cut, and moves its flushed position there.
-// - `left`: for the rows of a table it follows from `Leaving::stays` (`segments_leave`): `LiveIndex::leave` keeps the
-//   segments that `stays` names, and a segment holds rows within its span only (`within`). For the batch times it is the
+// - `filed`: a published file holds the rows its table had live through the cut and no other, and moves its flushed position
+//   there.
+// - `moved`: the rows leave with that record. For a table of the live index it follows from `table_leaving` and
+//   `TableLeaving::stays` (`a_published_table_moves`): `LiveIndex::leave_table` takes the table out of each segment that
+//   `stays` does not keep, and a segment holds rows within its span only (`within`).
+// - `left`: for what is still live of a table it follows from `Leaving::stays` (`segments_leave`): `LiveIndex::leave` keeps
+//   the segments that `stays` names. For the batch times it is the
 //   split of an ordered map at `Leaving::timed`.
 // - `let_go`: a rewrite, an erase or a restore takes a row out of the files only for a reason (`compact/account.rs`).
 // - `put`: a name enters an `InStore` after its put was confirmed, or after the provider answered for the object.
 // - `applied`: a `CatalogPublish` leaves the catalog the names it had, less those it takes out, and the record's own.
 // - `lapsed`: a collector ends a claim only as `rtdb_value::lapse::lapsed` says, on a keeper's floor.
-use crate::coverage::{Cover, Coverage, Covered, Extent, Leaving, Span, above, aside, clear, decide, lacking, natural, rebuilt, selects, timed_spec};
+use crate::coverage::{Cover, Coverage, Covered, Extent, Leaving, Span, above, aside, clear, decide, lacking, natural, rebuilt, selects, table_leaving, timed_spec, unfiled};
 use crate::page_statement::stores_every;
 use crate::coord::{DatabaseId, WriterEpoch};
 use crate::stored::{Name, PublishableNow, Stored, all_stored, names_agree, outlasts};
@@ -78,13 +82,23 @@ pub open spec fn rootable(h: Head, cut: u64) -> bool {
     &&& forall|i: int| 0 <= i < h.tables.len() ==> !low(#[trigger] h.tables[i], cut)
 }
 
-/// One applied `Publish` of the cut's group.
-pub open spec fn landed(t: Table, next: Table, cut: u64) -> bool {
-    &&& next.live == t.live
+/// The files of a table after one applied `Publish` of the cut's group.
+pub open spec fn filed(t: Table, next: Table, cut: u64) -> bool {
     &&& next.flushed == Some(cut)
     &&& t.flushed is None || t.flushed->0 < cut
-    &&& forall|p: nat| #[trigger] t.held.contains(p) ==> next.held.contains(p)
-    &&& forall|p: nat| #[trigger] t.live.contains(p) && p <= cut ==> next.held.contains(p)
+    &&& forall|p: nat| #[trigger] next.held.contains(p) == (t.held.contains(p) || (t.live.contains(p) && p <= cut))
+}
+
+/// The `Publish` of the batch times. They stay live until the whole group landed.
+pub open spec fn landed(t: Table, next: Table, cut: u64) -> bool {
+    next.live == t.live && filed(t, next, cut)
+}
+
+/// The `Publish` of a table. Its rows through the cut leave the live index in the same step. A node whose files reached the
+/// cut before, as one that opened from a root, gains no file by it.
+pub open spec fn moved(t: Table, next: Table, cut: u64) -> bool {
+    &&& forall|p: nat| #[trigger] next.live.contains(p) == (t.live.contains(p) && cut < p)
+    &&& filed(t, next, cut) || (t.flushed is Some && cut <= t.flushed->0 && next.flushed == t.flushed && next.held == t.held)
 }
 
 /// The live index without the positions through `through`.
@@ -342,9 +356,12 @@ pub fn owed_times(database: DatabaseId, times: Extent, tables: &[Extent], cut: u
 
 /// One applied row keeps every row of its table. The rows of a group are these steps, in any order and any number.
 pub proof fn row_safe(t: Table, next: Table, cut: u64, wrote: ISet<nat>)
-    requires kept(t, wrote), landed(t, next, cut),
+    requires kept(t, wrote), landed(t, next, cut) || moved(t, next, cut),
     ensures kept(next, wrote),
 {
+    assert forall|p: nat| #[trigger] wrote.contains(p) implies next.live.contains(p) || next.held.contains(p) by {
+        assert(t.live.contains(p) || t.held.contains(p));
+    }
     assert forall|p: nat| #[trigger] wrote.contains(p) && next.flushed is Some && p <= next.flushed->0
         implies next.held.contains(p) by {
         assert(t.live.contains(p) || t.held.contains(p));
@@ -356,7 +373,7 @@ pub open spec fn partly(h: Head, next: Head, cut: u64) -> bool {
     &&& next.times == h.times || landed(h.times, next.times, cut)
     &&& next.tables.len() == h.tables.len()
     &&& forall|i: int| 0 <= i < h.tables.len() ==>
-        #[trigger] next.tables[i] == h.tables[i] || landed(h.tables[i], next.tables[i], cut)
+        #[trigger] next.tables[i] == h.tables[i] || moved(h.tables[i], next.tables[i], cut)
 }
 
 /// The absorptions `decide` can answer: the rows may leave exactly when no table needs a file.
@@ -442,7 +459,7 @@ pub open spec fn whole(h: Head, g: Head, times: bool, group: Seq<usize>, cut: u6
     &&& if times { landed(h.times, g.times, cut) } else { g.times == h.times }
     &&& g.tables.len() == h.tables.len()
     &&& forall|k: int| 0 <= k < group.len() ==>
-        landed(h.tables[(#[trigger] group[k]) as int], g.tables[group[k] as int], cut)
+        moved(h.tables[(#[trigger] group[k]) as int], g.tables[group[k] as int], cut)
     &&& forall|i: int| 0 <= i < h.tables.len() && !group.contains(i as usize) ==> #[trigger] g.tables[i] == h.tables[i]
 }
 
@@ -468,7 +485,7 @@ pub proof fn lands(
         seen(before.1[i], h.tables[i], cut);
         if group.contains(i as usize) {
             let k = choose|k: int| 0 <= k < group.len() && group[k] == i as usize;
-            assert(landed(h.tables[group[k] as int], g.tables[group[k] as int], cut));
+            assert(moved(h.tables[group[k] as int], g.tables[group[k] as int], cut));
         } else {
             assert(g.tables[i] == h.tables[i]);
             if before.1[i].due(cut) {
@@ -611,6 +628,67 @@ pub open spec fn rows_kept(pieces: Seq<Piece>, stays: Seq<bool>) -> ISet<nat> {
     ISet::new(|p: nat| exists|i: int| 0 <= i < pieces.len() && stays[i] && (#[trigger] pieces[i]).rows.contains(p))
 }
 
+proof fn split_at(pieces: Seq<Piece>, stays: Seq<bool>, cut: u64)
+    requires
+        stays.len() == pieces.len(),
+        forall|i: int| 0 <= i < pieces.len() ==> within(#[trigger] pieces[i]) && aside(pieces[i].span, cut)
+            && stays[i] == above(pieces[i].span, cut),
+    ensures forall|p: nat| #[trigger] rows_kept(pieces, stays).contains(p) == (rows_of(pieces).contains(p) && cut < p),
+{
+    assert forall|p: nat| #[trigger] rows_kept(pieces, stays).contains(p) == (rows_of(pieces).contains(p) && cut < p) by {
+        if rows_kept(pieces, stays).contains(p) {
+            let i = choose|i: int| 0 <= i < pieces.len() && stays[i] && (#[trigger] pieces[i]).rows.contains(p);
+            assert(within(pieces[i]));
+            assert(above(pieces[i].span, cut));
+        }
+        if rows_of(pieces).contains(p) && cut < p {
+            let i = choose|i: int| 0 <= i < pieces.len() && (#[trigger] pieces[i]).rows.contains(p);
+            assert(within(pieces[i]));
+            assert(aside(pieces[i].span, cut));
+            assert(stays[i]);
+        }
+    }
+}
+
+/// `moved` for a table of the live index, over the two production steps of `absorbed` in `head.rs`. `filed_as` is the table
+/// once its catalog has the file, its rows still live. After it the live index has none of the rows that the file has. The
+/// record is refused only where its cut splits a segment that has rows of the table.
+pub fn a_published_table_moves(
+    database: DatabaseId, flushed: Option<u64>, cut: u64, pieces: &[Piece], Ghost(t): Ghost<Table>, Ghost(filed_as): Ghost<Table>,
+) -> (out: Option<Vec<bool>>)
+    requires
+        forall|i: int| 0 <= i < pieces@.len() ==> within(#[trigger] pieces@[i]),
+        t.live == rows_of(pieces@), filed(t, filed_as, cut), flushed == filed_as.flushed,
+    ensures
+        out matches Some(stays) ==>
+            moved(t, Table { live: rows_kept(pieces@, stays@), held: filed_as.held, flushed: filed_as.flushed }, cut),
+        out is None ==> exists|i: int| 0 <= i < pieces@.len() && !aside((#[trigger] pieces@[i]).span, cut),
+{
+    let ghost span_of = |piece: Piece| piece.span;
+    match table_leaving(database, flushed, cut) {
+        Some(leaving) => {
+            let out = #[verus_spec(with Ghost(span_of))]
+                leaving.stays(pieces, |piece: &Piece| -> (found: Option<(u64, u64)>) ensures found == piece.span { piece.span });
+            proof {
+                if let Some(stays) = &out {
+                    assert forall|i: int| 0 <= i < pieces@.len() implies within(#[trigger] pieces@[i])
+                        && aside(pieces@[i].span, cut) && stays@[i] == above(pieces@[i].span, cut) by {
+                        assert(aside(span_of(pieces@[i]), leaving.cut()));
+                    }
+                    split_at(pieces@, stays@, cut);
+                    let next = Table { live: rows_kept(pieces@, stays@), held: filed_as.held, flushed: filed_as.flushed };
+                    assert(filed(t, next, cut));
+                } else {
+                    let i = choose|i: int| 0 <= i < pieces@.len() && !aside(span_of(#[trigger] pieces@[i]), leaving.cut());
+                    assert(!aside(pieces@[i].span, cut));
+                }
+            }
+            out
+        },
+        None => None,
+    }
+}
+
 /// `left` for the rows of a table: the segments that `stays` keeps hold exactly its rows above the cut.
 pub fn segments_leave(leaving: &Leaving, pieces: &[Piece]) -> (out: Option<Vec<bool>>)
     requires forall|i: int| 0 <= i < pieces@.len() ==> within(#[trigger] pieces@[i]),
@@ -623,20 +701,11 @@ pub fn segments_leave(leaving: &Leaving, pieces: &[Piece]) -> (out: Option<Vec<b
         leaving.stays(pieces, |piece: &Piece| -> (found: Option<(u64, u64)>) ensures found == piece.span { piece.span });
     proof {
         if let Some(stays) = &out {
-            assert forall|p: nat| #[trigger] rows_kept(pieces@, stays@).contains(p)
-                == (rows_of(pieces@).contains(p) && leaving.cut() < p) by {
-                if rows_kept(pieces@, stays@).contains(p) {
-                    let i = choose|i: int| 0 <= i < pieces@.len() && stays@[i] && (#[trigger] pieces@[i]).rows.contains(p);
-                    assert(within(pieces@[i]));
-                    assert(above(span_of(pieces@[i]), leaving.cut()));
-                }
-                if rows_of(pieces@).contains(p) && leaving.cut() < p {
-                    let i = choose|i: int| 0 <= i < pieces@.len() && (#[trigger] pieces@[i]).rows.contains(p);
-                    assert(within(pieces@[i]));
-                    assert(aside(span_of(pieces@[i]), leaving.cut()));
-                    assert(stays@[i]);
-                }
+            assert forall|i: int| 0 <= i < pieces@.len() implies within(#[trigger] pieces@[i])
+                && aside(pieces@[i].span, leaving.cut()) && stays@[i] == above(pieces@[i].span, leaving.cut()) by {
+                assert(aside(span_of(pieces@[i]), leaving.cut()));
             }
+            split_at(pieces@, stays@, leaving.cut());
         }
     }
     out
@@ -700,8 +769,8 @@ pub open spec fn applied_at(h: Head, next: Head, w: Wrote, then: Wrote, at: nat)
     &&& forall|i: int| 0 <= i < h.tables.len() ==> grows(h.tables[i], #[trigger] next.tables[i], w.tables[i], then.tables[i], at)
 }
 
-/// `HeadState::step` on a file record at `at` with the tail through `cut`: one table gains the file, and the rows leave
-/// that `decide` lets go. `attaches_tail` admits the record only for a cut below it.
+/// `HeadState::step` on a file record at `at` with the tail through `cut`: one table gains the file and its rows leave, and
+/// then goes what `decide` lets go. `attaches_tail` admits the record only for a cut below it.
 pub open spec fn published_at(h: Head, next: Head, at: nat, cut: u64) -> bool {
     exists|landing: Head, times: Extent, tables: Seq<Extent>, leaving: Option<u64>| {
         &&& cut < at
@@ -722,9 +791,11 @@ pub open spec fn lets_go(t: Table, next: Table, then: ISet<nat>, wrote: ISet<nat
     &&& next.live == t.live
     &&& next.flushed == t.flushed
     &&& forall|p: nat| #[trigger] then.contains(p) ==> wrote.contains(p) && (t.held.contains(p) ==> next.held.contains(p))
+    &&& forall|p: nat| #[trigger] next.held.contains(p) ==> t.held.contains(p)
 }
 
-/// Any other record: the live rows and the flushed positions stay, and the files keep each row that no reason lets go.
+/// Any other record: the live rows and the flushed positions stay. The files keep each row that no reason lets go and gain
+/// none.
 /// `then` is what was written less the rows let go.
 pub open spec fn let_go(h: Head, next: Head, w: Wrote, then: Wrote) -> bool {
     &&& lets_go(h.times, next.times, then.times, w.times)
@@ -777,7 +848,7 @@ proof fn a_step_is_sound(a: Moment, b: Moment)
         group_safe(times, tables, h, landing, next, w, cut, leaving);
         assert forall|i: int| 0 <= i < next.tables.len() implies marked(#[trigger] next.tables[i], b.at) by {
             assert(marked(h.tables[i], a.at));
-            assert(landing.tables[i] == h.tables[i] || landed(h.tables[i], landing.tables[i], cut));
+            assert(landing.tables[i] == h.tables[i] || moved(h.tables[i], landing.tables[i], cut));
             if leaving is Some { assert(left(landing.tables[i], next.tables[i], cut as nat)); }
         }
     }
@@ -805,6 +876,95 @@ pub proof fn every_row_stays_live_or_stored(run: Seq<Moment>, k: int)
         run[k].head.tables[i].live.contains(p) || run[k].head.tables[i].held.contains(p) by {
         assert(kept(run[k].head.tables[i], run[k].wrote.tables[i]));
     }
+}
+
+/// No version of the table is live and in a file, and no file is ahead of the head.
+pub open spec fn once(t: Table, at: nat) -> bool {
+    forall|p: nat| #[trigger] t.held.contains(p) ==> !t.live.contains(p) && p <= at
+}
+
+pub open spec fn single(h: Head, at: nat) -> bool {
+    forall|i: int| 0 <= i < h.tables.len() ==> once(#[trigger] h.tables[i], at)
+}
+
+proof fn a_step_keeps_each_version_once(a: Moment, b: Moment)
+    requires single(a.head, a.at), stepped(a, b),
+    ensures single(b.head, b.at),
+{
+    let (h, next, w, then) = (a.head, b.head, a.wrote, b.wrote);
+    if applied_at(h, next, w, then, b.at) {
+        assert forall|i: int| 0 <= i < next.tables.len() implies once(#[trigger] next.tables[i], b.at) by {
+            assert(once(h.tables[i], a.at));
+            assert(grows(h.tables[i], next.tables[i], w.tables[i], then.tables[i], b.at));
+        }
+    } else if let_go(h, next, w, then) {
+        assert forall|i: int| 0 <= i < next.tables.len() implies once(#[trigger] next.tables[i], b.at) by {
+            assert(once(h.tables[i], a.at));
+            assert(lets_go(h.tables[i], next.tables[i], then.tables[i], w.tables[i]));
+        }
+    } else {
+        let cut = choose|cut: u64| #[trigger] published_at(h, next, b.at, cut);
+        let (landing, times, tables, leaving) = choose|landing: Head, times: Extent, tables: Seq<Extent>, leaving: Option<u64>| {
+            &&& cut < b.at
+            &&& partly(h, landing, cut)
+            &&& views(times, tables, landing, cut)
+            &&& decided(times, tables, cut, leaving)
+            &&& #[trigger] absorbed_as(landing, next, times, tables, leaving, cut)
+        };
+        assert forall|i: int| 0 <= i < next.tables.len() implies once(#[trigger] next.tables[i], b.at) by {
+            assert(once(h.tables[i], a.at));
+            assert(landing.tables[i] == h.tables[i] || moved(h.tables[i], landing.tables[i], cut));
+            assert(once(landing.tables[i], b.at));
+            if leaving is Some { assert(left(landing.tables[i], next.tables[i], cut as nat)); }
+        }
+    }
+}
+
+/// At each head of a replay, also between two records of a flush group, a version that was written and not let go is live or
+/// in a file and never both. So a reader that adds up the live rows and the files of a table counts it once, and a cut that
+/// is made there, which writes live rows only, puts none of them in a second file. The opening is `opened`: the files of a
+/// root hold nothing above its cut, and only rows above it are live.
+pub proof fn every_version_counts_once(run: Seq<Moment>, k: int)
+    requires
+        0 <= k < run.len(), sound(run[0].head, run[0].wrote, run[0].at), single(run[0].head, run[0].at),
+        forall|i: int| 0 < i < run.len() ==> stepped(run[i - 1], #[trigger] run[i]),
+    ensures
+        single(run[k].head, run[k].at),
+        forall|i: int, p: nat| 0 <= i < run[k].head.tables.len() && #[trigger] run[k].wrote.tables[i].contains(p) ==>
+            run[k].head.tables[i].live.contains(p) != run[k].head.tables[i].held.contains(p),
+    decreases k,
+{
+    if k > 0 {
+        every_version_counts_once(run, k - 1);
+        assert(stepped(run[k - 1], run[k]));
+        a_step_keeps_each_version_once(run[k - 1], run[k]);
+    }
+    every_row_stays_live_or_stored(run, k);
+    assert forall|i: int, p: nat| 0 <= i < run[k].head.tables.len() && #[trigger] run[k].wrote.tables[i].contains(p) implies
+        run[k].head.tables[i].live.contains(p) != run[k].head.tables[i].held.contains(p) by {
+        assert(once(run[k].head.tables[i], run[k].at));
+        assert(run[k].head.tables[i].live.contains(p) || run[k].head.tables[i].held.contains(p));
+    }
+}
+
+/// Separating case. A file record that leaves its rows live has them twice, and each sum over live rows and files counts them
+/// twice.
+pub proof fn rows_that_stay_beside_their_file_count_twice(t: Table, next: Table, cut: u64, p: nat, at: nat)
+    requires landed(t, next, cut), t.live.contains(p), p <= cut,
+    ensures !once(next, at),
+{
+    assert(next.held.contains(p) && next.live.contains(p));
+}
+
+/// `flush_cut` over the batch times, which are live beside their file until the group landed: a time is written exactly where
+/// no file has it.
+pub fn a_time_is_written_once(at: u64, flushed: Option<u64>, Ghost(t): Ghost<Table>, Ghost(wrote): Ghost<ISet<nat>>) -> (out: bool)
+    requires
+        kept(t, wrote), wrote.contains(at as nat), t.flushed == flushed,
+        forall|p: nat| #[trigger] t.held.contains(p) ==> flushed is Some && p <= flushed->0,
+    ensures out == !t.held.contains(at as nat),
+{
+    unfiled(at, flushed)
 }
 
 /// Separating case. A step that drops the rows of a table without a file of theirs loses them: the head after it is not

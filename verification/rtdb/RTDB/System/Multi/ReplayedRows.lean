@@ -36,9 +36,9 @@ checks the counts of the reasons, not the rows. What a restore or the end of a t
 `reached`, that the replay went as far as the image, is a premise of `serving_shows` as well. `Visited::replayed` supplies
 it.
 
-A row can be live and in a file at once, between a file record and the last one of its group. A reader takes such a
-row once by its version, which is `verification/verus/visible_slices` and not said here. What a row holds is not said
-either: that both nodes write equal rows is `written.rs` `equal_records_give_equal_rows`. `Shows` at the image's cut is a
+That no row of a table is live and in a file at once is `every_version_counts_once` in `verification/verus/root_cover/laws.rs`
+and not said here. A batch time can be both, between its file record and the last one of its group. What a row holds is not
+said either: that both nodes write equal rows is `written.rs` `equal_records_give_equal_rows`. `Shows` at the image's cut is a
 premise of a run. `rooted` gives it for a complete root, which has no live row.
 -/
 

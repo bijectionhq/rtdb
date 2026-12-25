@@ -1185,7 +1185,7 @@ The table says what is registered. A run record says what passed.
 | [`list_ends`](../verus/list_ends/area.json) | 9 | 9 | `rust/crates/format/src/list_ends.rs` |
 | [`listed_turns`](../verus/listed_turns/area.json) | 11 | 10 | `rust/crates/fold-persisted/src/history/reservation/listed.rs` |
 | [`listen_step`](../verus/listen_step/area.json) | 8 | 5 | `rust/crates/net/src/listen/listen_step.rs` |
-| [`live_cut`](../verus/live_cut/area.json) | 22 | 25 | `rust/crates/fold-persisted/src/live/state/cut_step.rs`, `rust/crates/fold-persisted/src/live/state/time_step.rs` |
+| [`live_cut`](../verus/live_cut/area.json) | 21 | 24 | `rust/crates/fold-persisted/src/live/state/cut_step.rs`, `rust/crates/fold-persisted/src/live/state/time_step.rs` |
 | [`live_iid_contents`](../verus/live_iid_contents/area.json) | 2 | 1 | `rust/crates/fold-persisted/src/row_address.rs` |
 | [`live_install`](../verus/live_install/area.json) | 27 | 18 | `rust/crates/fold-persisted/src/live/install.rs`, `rust/crates/fold-persisted/src/live/relation.rs` |
 | [`live_row_address`](../verus/live_row_address/area.json) | 2 | 3 | `rust/crates/fold-persisted/src/row_address.rs` |
@@ -1385,7 +1385,7 @@ The table says what is registered. A run record says what passed.
 | [`roll_step`](../verus/roll_step/area.json) | 2 | 2 | `rust/crates/writer/src/pipeline/seat/roll_step.rs` |
 | [`root_basis`](../verus/root_basis/area.json) | 7 | 7 | `rust/crates/writer/src/pipeline/flush/root_basis.rs` |
 | [`root_choice`](../verus/root_choice/area.json) | 17 | 15 | `rust/crates/fold-persisted/src/durable_roots/root_choice.rs` |
-| [`root_cover`](../verus/root_cover/area.json) | 60 | 46 | `rust/crates/fold-persisted/src/durable_roots/publication/stored.rs`, `rust/crates/fold-persisted/src/live/coverage.rs` |
+| [`root_cover`](../verus/root_cover/area.json) | 71 | 55 | `rust/crates/fold-persisted/src/durable_roots/publication/stored.rs`, `rust/crates/fold-persisted/src/live/coverage.rs` |
 | [`root_frame`](../verus/root_frame/area.json) | 14 | 7 | `rust/crates/fold-persisted/src/durable_roots/object_frame.rs`, `rust/crates/fold-persisted/src/durable_roots/root_layout.rs`, `rust/crates/value/src/big_endian.rs` |
 | [`root_run`](../verus/root_run/area.json) | 6 | 5 | `rust/crates/writer/src/pipeline/flush/root_run.rs` |
 | [`root_step`](../verus/root_step/area.json) | 5 | 6 | `rust/crates/writer/src/pipeline/flush/root_step.rs` |
@@ -3214,7 +3214,8 @@ It serves the completeness half of `ReferenceAnswer` for a point read and a prim
 | `a_page_encloses_its_keys` | The recorded bounds of a page enclose every byte key added to it, in any order, and joining two leaves keeps both. | `ByteBounds::with` in `statistics.rs` `fold`, `joined` in `KeyedPage::widen` |
 | `a_key_in_range_keeps_its_page` | A range that holds a key of the page meets its bounds, so no such page is skipped. | `byte_bounds_meet`, `byte_bounds_contain` |
 | `root_cover` `inventory_whole` | The files of a complete cut hold every row written at or below it. | `live/coverage.rs` `decide` |
-| `root_cover` `every_row_stays_live_or_stored` | After every record of a replay each row that a record wrote is live or in a file, unless a record let it go. No table counts as flushed above the head. | `live/coverage.rs` `decide`, `Leaving::stays`; `LiveIndex::leave`, the one exit of a live row |
+| `root_cover` `every_row_stays_live_or_stored` | After every record of a replay each row that a record wrote is live or in a file, unless a record let it go. No table counts as flushed above the head. | `live/coverage.rs` `table_leaving`, `TableLeaving::stays`, `decide`, `Leaving::stays`; `LiveIndex::leave_table`, the one exit of a live row, and `LiveIndex::leave` |
+| `root_cover` `every_version_counts_once`, `a_published_table_moves`, `a_time_is_written_once` | At each head of a replay, also between two records of a flush group, a version is in a file or live and never both. So a count or sum over the two takes it once, and a cut made there writes no row and no batch time that a file has. | `live/coverage.rs` `table_leaving`, `TableLeaving::stays`, `unfiled`; `head.rs` `absorbed`, `LiveIndex::leave_table`, `writer/src/flush_cut.rs` `batch_time_rows` |
 | `root_cover` `equal_records_give_equal_rows`, `a_staged_record_is_applied` | The writer and a replay stage one record to the same rows in every table and one batch time, and installing them is the step that a replay counts. | `judged::staged_from`; contract of `db_writer::stage` through `stage_record` |
 | `root_cover` `froze` | At a flush the writer's tail held each row and batch time that a node replaying the log, from its start or from a root, still has live through the cut when it comes to the file record. | `LiveIndex::freeze`, `live/coverage.rs` `decide` |
 | `root_cover` `oldest_lost` | A rebuilt table lacks a row the root owes exactly when the walk answers one, and it answers the oldest. | `live/coverage.rs` `lacking`, `Rewritten::oldest_missing` |

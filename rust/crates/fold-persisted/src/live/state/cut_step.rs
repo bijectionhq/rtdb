@@ -2,7 +2,8 @@
 //!
 //! Rows leave the live index in segments, so a cut is good only where each segment lies on one side of it. A flush cut
 //! freezes the one segment that begins at or below it ([`frozen`]). The writer and every node that replays the log find the
-//! rows of a published file by [`in_tail`]. [`leaves`] says whether a cut that the files hold still has rows to drop here.
+//! rows of a published file in the segments that [`ended_by`] its cut: a table has no live row that its files hold, so the
+//! rows it has there are the ones above its last file. [`leaves`] says what a cut that the files hold still drops here.
 //!
 //! `verification/verus/live_cut` mounts this file. Its laws are over the rows of the segments.
 
@@ -28,10 +29,6 @@ pub(super) open spec fn begun(ids: Ids, cut: i64) -> bool {
 /// Every transaction of the segment is at or below the cut, and there is one.
 pub(super) open spec fn ended(ids: Ids, cut: i64) -> bool {
     match ids { Some((_, last)) => last <= cut, None => false }
-}
-
-pub(super) open spec fn tail_spec(ids: Ids, lo: i64, hi: i64) -> bool {
-    match ids { Some((first, last)) => lo < first && last <= hi, None => false }
 }
 
 pub(super) open spec fn joined_spec<K>(older: Option<(K, K)>, newer: Option<(K, K)>) -> Option<(K, K)> {
@@ -114,12 +111,6 @@ pub(super) fn frozen<S, F: Fn(&S) -> Ids>(segments: &[S], ids: F, head: Option<i
         Some(head) => if head < hi { Err(Unfrozen::AboveHead) } else { Ok(found) },
         None => Err(Unfrozen::AboveHead),
     }
-}
-
-/// Whether a segment belongs to a publication with the tail `(lo, hi]`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == tail_spec(ids, lo, hi)))]
-pub(super) fn in_tail(ids: Ids, lo: i64, hi: i64) -> bool {
-    match ids { Some((first, last)) => lo < first && last <= hi, None => false }
 }
 
 /// Whether a segment holds a transaction at or below `cut`.

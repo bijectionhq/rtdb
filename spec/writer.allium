@@ -277,14 +277,16 @@
 -- Equal selected operations confer no equality of receipt versions, clock evidence, availability, signatures or permission to disclose.
 -- A write admitted above a nonempty cut belongs to the next live segment even when it precedes the cut's file publications.
 -- Each publication of a flush group applies at its own position to the catalog of the table it names, and moves no other table's flushed boundary (RTDB.System.Compose.GroupCut.independent, projected).
--- Absorb through the frozen transaction only after every required table has a covering tail.
+-- With its publication a table's live rows through the tail leave the live state, so at every head a version is in a file or live and never both, and each reader that adds up the two counts it once (RTDB.System.Compose.GroupCut.landed_rows_left).
+-- A cut that a successor makes after part of a group writes no row and no batch time that a file already holds.
+-- The batch times leave, and the clock moves through the frozen transaction, only after every required table has a covering tail.
 -- Deciding absorption after each publication of a group equals one decision at the group's cut (RTDB.System.Compose.GroupCut.folded, whole).
--- A batch time leaves the live state only where the batch-time table is flushed through its position. A complete group that lacks that table's publication absorbs its rows and keeps the times, the head still opens, and a root through the cut is refused until a later cut writes them.
+-- A batch time leaves the live state only where the batch-time table is flushed through its position. A complete group that lacks that table's publication lets its rows go and keeps the times, the head still opens, and a root through the cut is refused until a later cut writes them.
 -- One decision names the files a cut owes, what leaves the live state and whether a root may claim the cut, for the writer and for every replay (RTDB.System.Compose.CutCoverage.rootable_iff).
 -- A root rebuilt from a whole state (a filtered fork's birth, a replacement's birth, a writerless boundary) writes every table that the catalog lists or that has a live row, and every batch time through its cut.
 -- The same decision refuses that root while one live row or batch time that no erase hides is in no file of its own, so neither a table no flush ever wrote nor a row the walk did not return can be left out.
 -- Every row that a file or the live state of the source records is accounted for: it is in the new file, or it was left out because a cap, an erase, the cut or a fork's filter excludes it, or another file or the live state holds it. A file that was not read whole refuses the root.
--- A row that is in a file and still live is written once.
+-- A batch time that is in a file and still live is written once.
 -- Its catalog names exactly the objects stored for it, in every table and for the batch times.
 -- A filtered fork's birth starts from a head with no live row and no live batch time through its cut, and is refused otherwise.
 -- It keeps every batch time through its cut, and of each batch's labels only those of the rows and samples the filter selects, a selected row's older labels included in every later batch that changed it, so no excluded row's label is named or counted in a projected basis.
@@ -302,7 +304,7 @@
 -- A record that a keeper refused so is answered as a claim that ended, and the objects are uploaded again. It is not decided again at a later time.
 -- The end of a turn and of a cursor pin has no such bound, because the same writer judges it in the order of its own log.
 -- A parked root is registered only from a value formed after its object was written or found, and until then the Cold head is its image.
--- After only part of a group the published catalogs stand, every live row and batch time through the cut stays live, and a root through the cut is refused (RTDB.System.Compose.GroupCut.partial_group).
+-- After only part of a group the published catalogs stand, the live rows of every other table and every batch time through the cut stay live, and a root through the cut is refused (RTDB.System.Compose.GroupCut.partial_group).
 -- For every live watermark and reader horizon, that per-table bound is necessary and sufficient to preserve the change-posting candidate test when clearing live marks through the cut.
 -- A later cut accounts for the rows still live after the earlier absorption, preserving the ordered suffix and whole batches.
 -- Separate table replay at one target shares the ordered transaction arms and receipt events at each ordinal, including erase, while each table retains its own catalog, pins and outstanding obligations.

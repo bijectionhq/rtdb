@@ -1,7 +1,7 @@
 //! The writer's flush cut (bounded-writer-cutover §2.3).
 //!
 //! A cut appends `FlushCut` through the newest completed transaction, which seals the live index there, and uploads one L0 file per table written since its last flush while later writes go on committing.
-//! It then appends one `Publish` per table, which the live index absorbs once every table has, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
+//! It then appends one `Publish` per table, with which that table's rows leave the live index, writes the catalog pages, appends an `RootPublish` through the tip the `FlushCut` follows, and drops each rolled log segment the newest root's checkpoint covers (IDEAL §0.1).
 
 use rtdb_value::coord::HOME_OWNER;
 use rtdb_history::frame_header::FrameCoordinates;
@@ -1404,8 +1404,8 @@ impl FlushWriter<'_> {
         Ok(Some(cut))
     }
 
-    /// Records each of an uploaded cut's publications in its keyring, then appends its `Publish` records, which the
-    /// live index absorbs at the last of them, then its `RootPublish` through the tip the `FlushCut` follows. A keyring that fails to
+    /// Records each of an uploaded cut's publications in its keyring, then appends its `Publish` records, each of which
+    /// takes its table's rows out of the live index, then its `RootPublish` through the tip the `FlushCut` follows. A keyring that fails to
     /// record its names fails the cut with nothing appended. An upload for a cut another path already published
     /// appends nothing; its files are collected unreachable, and their keyrings retired with them.
     pub(super) async fn finish_cut(&mut self, writer_epoch: AppendAuthority, uploaded: UploadedCut) -> Result<Option<Lsn>> {
@@ -3800,8 +3800,9 @@ pub(super) mod publication_tests {
         assert_eq!(held.row_count(), selected.row_count(), "every selected version once, and no other row's");
     }
 
-    /// A flush appends one record for each table, and the live index lets its rows go after the last. A state between the two
-    /// holds a row in a file and live. A rebuild takes it once, because a file that held it twice could never be merged.
+    /// The rows of a table leave the live index with the record of its file, so no head that a log gives holds a row in a file
+    /// and live. This one is put together by hand. A rebuild still takes such a row once, because a file that held it twice
+    /// could never be merged. A batch time is in a file and live until its whole group landed.
     #[tokio::test]
     async fn a_rebuild_takes_a_row_once_while_its_flush_is_not_absorbed() {
         use rtdb_fold_core::temporal::time_map::batches_table;

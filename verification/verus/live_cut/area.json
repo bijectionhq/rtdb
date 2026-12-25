@@ -1,5 +1,5 @@
 {
-  "summary": "Which rows and batch times of a live index a cut takes. A flush cut freezes the one segment that holds every live row at or below it (frozen, a_freeze_takes_every_row_through_the_cut), and a node that replays the publication finds the same segment by its tail (in_tail, a_tail_takes_its_rows). Rows leave once, for the database whose cut it is (leaves, a_cut_read_again_drops_no_row). A table with a live row is never told as empty (first_row, the_oldest_row_is_told). A batch time that left still answers for the positions up to the next batch and for no other (predecessors, known, reaches, a_known_batch_is_the_predecessor).",
+  "summary": "Which rows and batch times of a live index a cut takes. A flush cut freezes the one segment that holds every live row at or below it (frozen, a_freeze_takes_every_row_through_the_cut), and a node that replays the publication finds the same segment by its end, and the rows of a table there are the ones above its last file (ended_by, a_tail_takes_its_rows). The clock moves and a segment goes once, for the database whose cut it is (leaves, a_cut_read_again_drops_no_row). A table with a live row is never told as empty (first_row, the_oldest_row_is_told). A batch time that left still answers for the positions up to the next batch and for no other (predecessors, known, reaches, a_known_batch_is_the_predecessor).",
   "flags": [
     "--edition",
     "2024",
@@ -12,7 +12,6 @@
   ],
   "required_functions": {
     "proof::cut_step::frozen": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
-    "proof::cut_step::in_tail": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
     "proof::cut_step::begun_by": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
     "proof::cut_step::ended_by": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
     "proof::cut_step::joined": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
@@ -82,23 +81,6 @@
         {
           "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
           "function": "frozen",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_tail_takes_the_segment_before_it": {
-      "defect": "A publication takes over a segment that starts at its lower end.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
-          "find": "pub(super) fn in_tail(ids: Ids, lo: i64, hi: i64) -> bool {\n    match ids { Some((first, last)) => lo < first",
-          "replace": "pub(super) fn in_tail(ids: Ids, lo: i64, hi: i64) -> bool {\n    match ids { Some((first, last)) => lo <= first"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
-          "function": "in_tail",
           "category": "postcondition not satisfied"
         }
       ]
@@ -307,30 +289,13 @@
         }
       ]
     },
-    "the_law_of_the_tail_forgets_the_lower_end": {
-      "defect": "The law lets a tail take every earlier row.",
-      "mutate": [
-        {
-          "file": "verification/verus/live_cut/laws.rs",
-          "find": "    in_tail(piece.ids, lo, hi)\n",
-          "replace": "    in_tail(piece.ids, i64::MIN, hi)\n"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/live_cut/laws.rs",
-          "function": "a_tail_takes_its_rows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "the_law_of_the_freeze_asks_another_tail": {
-      "defect": "The law compares the frozen segment with the tail of no transaction.",
+      "defect": "The law compares the frozen segment with the tail of another cut.",
       "mutate": [
         {
           "file": "verification/verus/live_cut/laws.rs",
-          "find": "    let same = in_tail(pieces[at].ids, lo, hi);\n",
-          "replace": "    let same = in_tail(pieces[at].ids, lo, lo);\n"
+          "find": "    let same = ended_by(pieces[at].ids, hi);\n",
+          "replace": "    let same = ended_by(pieces[at].ids, i64::MIN);\n"
         }
       ],
       "expect": [
@@ -456,6 +421,23 @@
         {
           "file": "verification/verus/live_cut/laws.rs",
           "function": "the_files_answer_for_the_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_of_the_tail_forgets_the_upper_end": {
+      "defect": "The law lets a tail take every later row.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "find": "    ended_by(piece.ids, hi)\n",
+          "replace": "    { let _ = hi; ended_by(piece.ids, i64::MAX) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "function": "a_tail_takes_its_rows",
           "category": "postcondition not satisfied"
         }
       ]

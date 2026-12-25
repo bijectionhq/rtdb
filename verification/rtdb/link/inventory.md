@@ -408,7 +408,7 @@ What ties each to production is named here, and `TRACE.md` lists its laws.
 | `Serve/ForkBirthRetention.lean` | The order of reads and writes in `ensure_durable_birth`, `require_durable_birth` and `fork_birth_proof` | Shell `inherited-restore` |
 | `System/CallReceipts.lean`, `System/LogCalls.lean`, `System/WriterReplacement.lean` | An execution of Logkeeper's model and the calls that make its events | Shell `log-calls` closes the list of calls; the rest is Logkeeper's |
 | `System/PublishedRestore.lean` | The writes that one head object can take | `unjudged_keeps` rests on `seat_ownership` `link_unsealed`; that these are all the writers is read from the code |
-| `System/Compose/GroupCut.lean` | The fold of one row for each table and one absorption at the cut | The type `Covered`, which only a complete `coverage` makes, and Verus `root_cover` for that decision |
+| `System/Compose/GroupCut.lean` | The fold of one row for each table, whose live rows leave with it, and one absorption at the cut | The type `Covered`, which only a complete `coverage` makes, and Verus `root_cover` for that decision |
 | `System/Compose/ReplacedWriter.lean` | Premises of a Logkeeper execution | Verus `fold` for `linked`; that the anchor was read whole is reading |
 | `System/Multi/DurableOutcome.lean` | A round trip of a retained outcome, with its codec facts as parameters | `tx/src/transact/receipts.rs` and the generated codec of `tx/proto/outcome.proto`; that they invert each other is reading here |
 | `System/Multi/SettlementFiles.lean` | The order of uploads, keyrings and one append, and what a reader opens | The types `InStore`, `Stored` and `PublishableNow` |

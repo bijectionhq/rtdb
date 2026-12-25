@@ -15,7 +15,7 @@ use crate::catalog::{BoundedCatalog, PageCache, TableTries};
 use rtdb_catalog::CatalogEvent;
 use crate::catalog::CatalogRefusal;
 use crate::live::LiveIndex;
-use crate::live::coverage::{Coverage, Extent, decide};
+use crate::live::coverage::{Coverage, Extent, decide, table_leaving};
 use crate::persisted::{AppliedBasis, BasisHead};
 use rtdb_catalog::TableCatalog;
 use rtdb_value::coord::{DatabaseId, TimedCut as Cut};
@@ -881,7 +881,7 @@ impl HeadState {
     fn with_tail_statistics(&self, catalog: BoundedCatalog, table: &TableRef, lo: Version, hi: Version) -> Result<BoundedCatalog> {
         let tx = |at: Version| i64::try_from(at.0).map(TxId)
             .map_err(|_| Anomaly::from_code(crate::errors::HEAD_STEP, "A publication tail exceeds the transaction id range"));
-        let tail = self.live().tail_tables(table, tx(lo)?, tx(hi)?);
+        let tail = self.live().tail_tables(table, tx(hi)?);
         if tail.is_empty() { return Ok(catalog); }
         let seed = self.snapshot().lineage_keys().stats_seed();
         let mut delta = rtdb_catalog::TableMeta::default();
@@ -924,7 +924,7 @@ impl HeadState {
         };
         let absorbed = match event {
             CatalogEvent::Publish(record) => match record.publication().tail {
-                Some((_, hi)) => absorbed(self.cut().basis.database, self.live(), &catalog, hi)?,
+                Some((_, hi)) => absorbed(self.cut().basis.database, self.live(), &catalog, published.as_ref(), hi)?,
                 None => None,
             },
             _ => None,
@@ -1089,16 +1089,29 @@ fn coverage(database: DatabaseId, live: &LiveIndex, catalog: &BoundedCatalog, cu
     Ok(decide(database, times, &tables, cut.0))
 }
 
-/// The live index without what the published files hold through `hi`, `None` where nothing leaves it.
-/// The rows leave together, once every table with a live row at or below `hi` is flushed through it.
-/// A batch time leaves with them only where the batch-time table is flushed through its position. A flush cut publishes
-/// that table first, so a complete group drops both at once. After a group without it the times stay live: they are in
-/// no file, the head is still a lawful one to open, and `checkpoint` refuses a root over them until a cut writes them.
-fn absorbed(database: DatabaseId, live: &LiveIndex, catalog: &BoundedCatalog, hi: Version) -> Result<Option<LiveIndex>> {
-    match coverage(database, live, catalog, hi)?.leaving {
-        Some(leaving) => live.leave(database, leaving),
-        None => Ok(None),
-    }
+/// The live index after the record of a file of `table` through `hi`, `None` where nothing leaves it.
+/// The rows of `table` leave at once, since its file holds them. So each version is live or in a file and never both, at
+/// every head between two records of a group, and a cut that a later writer makes there writes none of them again.
+/// The clock and the batch times wait until no table with a live row at or below `hi` lacks a file. A batch time leaves
+/// then only where the batch-time table is flushed through its position. A flush cut publishes that table first, so a
+/// complete group drops them all. After a group without it the times stay live: they are in no file, the head is still a
+/// lawful one to open, and `checkpoint` refuses a root over them until a cut writes them.
+fn absorbed(
+    database: DatabaseId, live: &LiveIndex, catalog: &BoundedCatalog, table: Option<&TableRef>, hi: Version,
+) -> Result<Option<LiveIndex>> {
+    let taken = match table {
+        Some(table) => match table_leaving(database, catalog.flushed(table).map(|flushed| flushed.0), hi.0) {
+            Some(leaving) => live.leave_table(database, table, &leaving)?,
+            None => None,
+        },
+        None => None,
+    };
+    let rest = taken.as_ref().unwrap_or(live);
+    let left = match coverage(database, rest, catalog, hi)?.leaving {
+        Some(leaving) => rest.leave(database, leaving)?,
+        None => None,
+    };
+    Ok(left.or(taken))
 }
 
 /// Synchronizes `meta`'s compact per-table cold archive summaries onto `snapshot`'s `TrieCatalog`.
@@ -1280,15 +1293,55 @@ mod tests {
     }
 
     #[test]
-    fn a_flush_is_visible_to_scans_and_absorbed_once_every_table_has_published_it() {
+    fn a_flush_is_visible_to_scans_and_each_table_leaves_the_live_index_with_its_own_file() {
         let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
         let (first, both) = flushed_head(&store);
         assert_eq!(first.snapshot().trie_entries(&docs()).unwrap().len(), 1);
-        assert_eq!(first.live().row_count(), 2, "the other table's rows stay live until its own Publish is folded");
+        assert_eq!(first.live().row_count(), 1, "the other table's rows stay live until its own Publish is folded");
+        assert_eq!(first.live().table_segments(&docs()).count(), 0, "a published row is in its file alone");
+        assert_eq!(first.live().table_segments(&other()).count(), 1);
+        assert_eq!(first.live().flushed(), None, "the clock waits for the whole group");
+        assert_eq!(first.live().batches().len(), 2);
         assert_eq!(both.snapshot().trie_entries(&docs()).unwrap().len(), 1);
         assert_eq!(both.snapshot().trie_entries(&other()).unwrap().len(), 1);
         assert_eq!(both.live().row_count(), 0);
         assert_eq!(both.live().flushed().map(|key| key.tx_id), Some(TxId(2)));
+    }
+
+    /// A writer stopped after one of two tables. The next one writes again and cuts there: its cut holds the new row of the
+    /// published table and not the row that the table's file has.
+    #[test]
+    fn a_cut_after_part_of_a_group_freezes_no_published_row() {
+        let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
+        let memory = MemoryBudget::new(1 << 24);
+        let (first, _) = flushed_head(&store);
+        let live = put(first.live(), &docs(), 5, &memory).seal_merged().unwrap();
+        let hi = TransactionKey { tx_id: TxId(5), system_time: Timestamp(5) };
+        let frozen = live.freeze(hi).unwrap();
+        let rows = frozen.tables().map(|(table, rows)| {
+            let ids = rows.batches().flat_map(|batch| batch.headers()).map(|row| row.system_from.0).collect::<Vec<_>>();
+            (table.clone(), ids)
+        }).collect::<BTreeMap<_, _>>();
+        assert_eq!(rows, BTreeMap::from([(docs(), vec![5]), (other(), vec![2])]));
+        let tail = |table: &TableRef| live.tail_tables(table, TxId(5)).iter().map(|rows| rows.row_count()).sum::<u32>();
+        assert_eq!((tail(&docs()), tail(&other())), (1, 1), "the statistics count the rows that the new file holds");
+    }
+
+    #[test]
+    fn a_tables_rows_leave_alone_at_a_whole_segment_of_their_own_database() {
+        let memory = MemoryBudget::new(1 << 24);
+        let (own, foreign) = (DatabaseId([1; 16]), DatabaseId([2; 16]));
+        let new = LiveIndex::new(None, TrieConfig::default());
+        let open = put(&put(&put(&new, &docs(), 1, &memory), &other(), 2, &memory), &docs(), 3, &memory);
+        let split = table_leaving(own, Some(2), 2).unwrap();
+        assert!(open.leave_table(own, &docs(), &split).is_err(), "the row at 3 is in no file");
+        let whole = table_leaving(own, Some(3), 3).unwrap();
+        assert!(open.leave_table(foreign, &docs(), &whole).is_err());
+        let later = put(&open.seal(), &docs(), 4, &memory);
+        let left = later.leave_table(own, &docs(), &whole).unwrap().expect("the file holds two rows");
+        let rows = |live: &LiveIndex, table| live.table_segments(&table).map(|segment| segment.row_count()).sum::<u32>();
+        assert_eq!((left.row_count(), rows(&left, docs()), rows(&left, other())), (2, 1, 1));
+        assert!(left.leave_table(own, &docs(), &whole).unwrap().is_none(), "rows leave once");
     }
 
     /// `flush_cut` publishes the batch-time table first. A log whose group lacks that row must not lose the times: no
@@ -1379,9 +1432,10 @@ mod tests {
         let timed = head.step(Version(3), &flush(batches_table(), 2, 12)).unwrap();
         let partial = timed.step(Version(4), &flush(docs(), 2, 10)).unwrap();
         for head in [&timed, &partial] {
-            assert_eq!((head.live().row_count(), head.live().batch_times().len()), (2, 2), "the group is not complete");
+            assert_eq!(head.live().batch_times().len(), 2, "the group is not complete");
             assert_eq!(head.coverage(Version(2)).unwrap().root, crate::live::coverage::Cover::RowsLive);
         }
+        assert_eq!((timed.live().row_count(), partial.live().row_count()), (2, 1));
         let whole = partial.step(Version(5), &flush(other(), 2, 11)).unwrap();
         assert_eq!((whole.live().row_count(), whole.live().batch_times().len()), (0, 0));
     }

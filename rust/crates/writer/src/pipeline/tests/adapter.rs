@@ -1665,6 +1665,100 @@ async fn an_index_finds_an_ended_version_that_the_archive_holds() {
     }
 }
 
+/// A writer stops after some of a flush group's records. At every such place a total counts each row once, whether the row
+/// is live or in the file of its table. The next writer's flush writes no row and no batch time that a file has already, so the
+/// totals stay right. (Unrun.)
+#[tokio::test]
+async fn a_total_counts_each_row_once_after_a_stop_inside_a_flush_group() {
+    use rtdb_fold_core::temporal::time_map::batches_table;
+    use rtdb_fold_persisted::index::{Repair, SectionDerivation, repaired_sections_at, section_missing};
+    use rtdb_index::section::{Section, SectionKey};
+    use rtdb_typed::{index_projection::{section_key, total_group_range}, model::{ColumnDef, ColumnType, IndexDef, IndexKind, Value as CellValue}};
+
+    struct Stored;
+
+    impl SectionDerivation for Stored {
+        fn derive(
+            &self, key: &SectionKey, _: &[rtdb_format::event::StoredEvent],
+            _: &std::collections::BTreeMap<rtdb_value::id::Iid, Vec<rtdb_format::event::StoredEvent>>,
+        ) -> rtdb_value::error::Result<Section> {
+            Err(section_missing(&key.table))
+        }
+    }
+
+    let mut definition = adapter_definition();
+    definition.columns.push(ColumnDef { name: "amount".into(), ty: ColumnType::Int64, nullable: true, backfill: None });
+    definition.indexes.push(IndexDef { name: "amounts".into(), kind: IndexKind::Total {
+        group_by: vec![], sums: vec!["amount".into()], keeps_erased: false, overflow: Default::default(),
+        on_expire: Default::default(), bound: None,
+    } });
+    let table = definition.table.table_ref();
+    let row = |id: &[u8], amount: i64| {
+        let adapter::Mutation::Put { table, mut row } = put_value(id, b"row") else { unreachable!() };
+        row.columns.insert("amount".into(), adapter::Term::Value(CellValue::Int64(amount)));
+        adapter::Mutation::Put { table, row }
+    };
+    let total = async |owner: &WriterCore| {
+        let head = owner.head().make_resident(std::slice::from_ref(&table)).await.unwrap();
+        let storage = owner.buffers();
+        let key = section_key(&definition, "amounts", head.meta.table(&table).unwrap().generation).unwrap();
+        let range = total_group_range(ADAPTER_PLACE, &[]).unwrap();
+        let repair = Repair { memory: storage.read_memory(), derivation: &Stored };
+        let cut = head.cut().basis.position();
+        let sections = repaired_sections_at(head.snapshot(), &storage, &key, &range, cut, repair).await.unwrap();
+        let found = sections.read().summary(&range, 1);
+        (found.rows, found.sums)
+    };
+    let filed = async |owner: &WriterCore, table: &rtdb_value::id::TableRef| {
+        let head = owner.head();
+        let tries = head.catalog().tries(table).await.unwrap();
+        tries.files().iter().map(|file| file.descriptor.summary.as_ref().unwrap().metadata.as_ref().unwrap().row_count.unwrap()).sum::<i64>()
+    };
+
+    let mut landed = 0;
+    let mut undoubled = None;
+    loop {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut writer = cell.writer(DATABASE, 1).await;
+        let epoch = writer.writes().adapter_writer().await.unwrap().epoch;
+        let first = submission(&cell, &writer, 1, vec![], vec![adapter::Mutation::Define(definition.clone()), row(b"a", 10), row(b"b", 20)]);
+        assert!(matches!(submit(&mut writer, epoch, first).await.adapter, Some(Evidence::Applied { .. })));
+        let before = total(&writer).await;
+        assert_eq!(before.0, 2);
+        let mut batches: BTreeSet<u64> = writer.head().live().batches().keys().copied().collect();
+        let authority = writer.authority().unwrap();
+        let upload = writer.flush_writer().begin_cut(authority, crate::pipeline::flush::Trigger::Park).await.unwrap().expect("live rows are due");
+        let mut uploaded = upload.upload().await.unwrap();
+        let group = uploaded.publications.len();
+        assert!(group >= 3, "the batch times, the rows and the receipts");
+        uploaded.publications.truncate(landed);
+        writer.flush_writer().append_tables(authority, uploaded).await.unwrap().expect("the cut is still pending");
+        assert_eq!(total(&writer).await, before, "after {landed} of {group} records");
+        assert_eq!(total(&cell.reader(DATABASE).await).await, before, "a replay after {landed} of {group} records");
+        drop(writer);
+
+        let mut successor = cell.writer(DATABASE, 2).await;
+        assert_eq!(total(&successor).await, before, "a successor after {landed} of {group} records");
+        let epoch = successor.writes().adapter_writer().await.unwrap().epoch;
+        let later = submission(&cell, &successor, 2, vec![], vec![row(b"c", 5)]);
+        assert!(matches!(submit(&mut successor, epoch, later).await.adapter, Some(Evidence::Applied { .. })));
+        let after = total(&successor).await;
+        assert_eq!(after.0, 3);
+        assert_eq!(&after, undoubled.get_or_insert_with(|| after.clone()), "the sum that a head has where no record landed");
+        batches.extend(successor.head().live().batches().keys());
+        while successor.flush_writer().flush().await.unwrap().is_some() {}
+        assert_eq!(successor.head().live().row_count(), 0);
+        for owner in [&successor, &cell.reader(DATABASE).await] {
+            assert_eq!(total(owner).await, after, "in files alone, after {landed} of {group} records");
+        }
+        assert_eq!(filed(&successor, &table).await, 3, "the files hold each version once");
+        assert_eq!(filed(&successor, &batches_table()).await, batches.len() as i64, "the files hold each batch time once");
+        if landed == group { break; }
+        landed += 1;
+    }
+}
+
 /// An index that nothing maintained for a while is maintained again under the same identity: dropped and declared again, or
 /// staged again after its lease ended. What was counted of its corpus stopped at the last write that maintained it. Kept,
 /// it would miss the row written between, still count the text that row replaced, and refuse that row's next overwrite,

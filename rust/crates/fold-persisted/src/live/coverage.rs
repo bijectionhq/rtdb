@@ -7,8 +7,11 @@
 //! (`rtdb_writer::flush_cut`, `FlushWriter::checkpoint`, `cut_root`) and for every node that replays the log
 //! (`HeadState::step`, `Committed::admit_publication`). `HeadState::coverage` projects a head onto its arguments.
 //!
-//! A row leaves the live index in one way: [`decide`] forms a [`Leaving`], and `LiveIndex::leave` takes it. What a
-//! `Leaving` rests on is the catalog of the head, whose flushed positions only a file record moves. The writer appends
+//! A row leaves the live index with the file record of its own table: [`table_leaving`] forms a [`TableLeaving`], and
+//! `LiveIndex::leave_table` takes it. So no version of a table is live and in a file at once, also where a writer stopped
+//! between two records of a group, and a later cut writes no version again. The batch times, the clock and what a segment
+//! holds besides rows leave once: [`decide`] forms a [`Leaving`] when no table owes a file, and `LiveIndex::leave` takes it.
+//! What both rest on is the catalog of the head, whose flushed positions only a file record moves. The writer appends
 //! such a record only from `KeptRows`, the evidence that the file holds every frozen row. A node that replays the log has
 //! the record and no such value, so it asks the same question of the same catalog.
 //!
@@ -211,8 +214,8 @@ impl Leaving {
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) fn unpublished(through: u64) -> Self { Self { database: DatabaseId([0; 16]), through, timed: through } }
 
-    /// Which segments stay: those above the cut. A segment that the cut would split refuses the step, since its rows
-    /// leave together.
+    /// Which segments stay: those above the cut. A segment that the cut would split refuses the step, since the rows above
+    /// the cut are in no file.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         with Ghost(span_of): Ghost<SpanOf<S>>
         requires
@@ -227,38 +230,120 @@ impl Leaving {
         },
     ))]
     pub fn stays<S, F: Fn(&S) -> Option<(u64, u64)>>(&self, segments: &[S], span: F) -> Option<Vec<bool>> {
-        let mut stays: Vec<bool> = Vec::new();
-        let mut i: usize = 0;
-        #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant
-                i <= segments@.len(), stays@.len() == i,
-                forall|segment: &S| #[trigger] span.requires((segment,)),
-                forall|segment: &S, found: Option<(u64, u64)>| #[trigger] span.ensures((segment,), found)
-                    ==> found == span_of(*segment),
-                forall|k: int| 0 <= k < i ==> aside(span_of(#[trigger] segments@[k]), self.cut())
-                    && stays@[k] == above(span_of(segments@[k]), self.cut()),
-            decreases segments@.len() - i,
-        ))]
-        while i < segments.len() {
-            let found = span(&segments[i]);
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(found == span_of(segments@[i as int])); }
-            let stay = match found {
-                Some((first, last)) => {
-                    if first <= self.through && self.through < last {
-                        #[cfg(verus_keep_ghost)]
-                        proof! { assert(!aside(span_of(segments@[i as int]), self.cut())); }
-                        return None;
-                    }
-                    self.through < first
-                }
-                None => true,
-            };
-            stays.push(stay);
-            i += 1;
-        }
-        Some(stays)
+        #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(span_of)))]
+        let stays = beyond(self.through, segments, span);
+        stays
     }
+}
+
+/// Evidence that the rows of one table through its cut may leave the live index: the table's own files hold them. Only
+/// [`table_leaving`] forms one, at the file record of that table, so between two records no version of a table is both live
+/// and in a file. The other tables of the cut, the batch times and the clock wait for [`Leaving`].
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct TableLeaving {
+    database: DatabaseId,
+    through: u64,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl TableLeaving {
+    pub closed spec fn owner(self) -> DatabaseId { self.database }
+    pub closed spec fn cut(self) -> u64 { self.through }
+}
+}
+
+/// Whether the rows of a table through `cut` leave: its files, which reach `flushed`, hold them.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    (out is Some) == reaches(natural(flushed), cut as nat),
+    out matches Some(leaving) ==> leaving.owner() == database && leaving.cut() == cut,
+))]
+pub fn table_leaving(database: DatabaseId, flushed: Option<u64>, cut: u64) -> Option<TableLeaving> {
+    match flushed {
+        Some(at) if cut <= at => Some(TableLeaving { database, through: cut }),
+        _ => None,
+    }
+}
+
+/// Whether a version at `at` is in no file of its table, whose files reach `flushed`. A flush writes only such versions, so
+/// one that stays live beside its file, as a batch time does until its group landed, is not written a second time.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !reaches(natural(flushed), at as nat)))]
+pub fn unfiled(at: u64, flushed: Option<u64>) -> bool {
+    match flushed { Some(reached) => reached < at, None => true }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl TableLeaving {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.owner()))]
+    pub fn database(&self) -> DatabaseId { self.database }
+
+    /// Which segments keep the table's rows: those above the cut. `span` answers None for a segment that holds none.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        with Ghost(span_of): Ghost<SpanOf<S>>
+        requires
+            forall|segment: &S| #[trigger] span.requires((segment,)),
+            forall|segment: &S, found: Option<(u64, u64)>| #[trigger] span.ensures((segment,), found)
+                ==> found == span_of(*segment),
+        ensures match out {
+            Some(stays) => stays@.len() == segments@.len()
+                && forall|i: int| 0 <= i < segments@.len() ==> aside(span_of(#[trigger] segments@[i]), self.cut())
+                    && stays@[i] == above(span_of(segments@[i]), self.cut()),
+            None => exists|i: int| 0 <= i < segments@.len() && !aside(span_of(#[trigger] segments@[i]), self.cut()),
+        },
+    ))]
+    pub fn stays<S, F: Fn(&S) -> Option<(u64, u64)>>(&self, segments: &[S], span: F) -> Option<Vec<bool>> {
+        #[cfg_attr(verus_keep_ghost, verus_spec(with Ghost(span_of)))]
+        let stays = beyond(self.through, segments, span);
+        stays
+    }
+}
+
+/// Which segments lie above `cut`, or nothing where the cut splits one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(span_of): Ghost<SpanOf<S>>
+    requires
+        forall|segment: &S| #[trigger] span.requires((segment,)),
+        forall|segment: &S, found: Option<(u64, u64)>| #[trigger] span.ensures((segment,), found)
+            ==> found == span_of(*segment),
+    ensures match out {
+        Some(stays) => stays@.len() == segments@.len()
+            && forall|i: int| 0 <= i < segments@.len() ==> aside(span_of(#[trigger] segments@[i]), cut)
+                && stays@[i] == above(span_of(segments@[i]), cut),
+        None => exists|i: int| 0 <= i < segments@.len() && !aside(span_of(#[trigger] segments@[i]), cut),
+    },
+))]
+fn beyond<S, F: Fn(&S) -> Option<(u64, u64)>>(cut: u64, segments: &[S], span: F) -> Option<Vec<bool>> {
+    let mut stays: Vec<bool> = Vec::new();
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= segments@.len(), stays@.len() == i,
+            forall|segment: &S| #[trigger] span.requires((segment,)),
+            forall|segment: &S, found: Option<(u64, u64)>| #[trigger] span.ensures((segment,), found)
+                ==> found == span_of(*segment),
+            forall|k: int| 0 <= k < i ==> aside(span_of(#[trigger] segments@[k]), cut)
+                && stays@[k] == above(span_of(segments@[k]), cut),
+        decreases segments@.len() - i,
+    ))]
+    while i < segments.len() {
+        let found = span(&segments[i]);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(found == span_of(segments@[i as int])); }
+        let stay = match found {
+            Some((first, last)) => {
+                if first <= cut && cut < last {
+                    #[cfg(verus_keep_ghost)]
+                    proof! { assert(!aside(span_of(segments@[i as int]), cut)); }
+                    return None;
+                }
+                cut < first
+            }
+            None => true,
+        };
+        stays.push(stay);
+        i += 1;
+    }
+    Some(stays)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -406,6 +491,20 @@ mod tests {
         assert_eq!(rebuilt(OWN, at(None, None), &[written, missed], 5), None, "a table no flush ever wrote");
         assert_eq!(rebuilt(OWN, missed, &[written], 5), None, "a batch time no file holds");
         assert_eq!(rebuilt(OWN, at(None, None), &[at(Some(6), None)], 5).map(Covered::through), Some(5), "a row above the cut");
+    }
+
+    #[test]
+    fn a_table_leaves_when_its_own_files_reach_the_cut_and_no_later_cut_writes_it_again() {
+        assert_eq!(table_leaving(OWN, None, 5), None);
+        assert_eq!(table_leaving(OWN, Some(4), 5), None);
+        for flushed in [5, 6] {
+            let leaving = table_leaving(OWN, Some(flushed), 5).unwrap();
+            assert_eq!(leaving.database(), OWN);
+            assert_eq!(leaving.stays(&[Some((3, 5)), Some((6, 9)), None], |span| *span), Some(vec![false, true, true]));
+            assert_eq!(leaving.stays(&[Some((3, 6))], |span| *span), None, "a segment on both sides of the cut");
+        }
+        assert_eq!([4, 5, 6].map(|at| unfiled(at, Some(5))), [false, false, true]);
+        assert!(unfiled(1, None));
     }
 
     #[test]

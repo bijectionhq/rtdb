@@ -16,7 +16,8 @@ fn invalid_order(error: AdvanceError) -> Anomaly {
 }
 
 /// The rows above the last absorbed flush cut, in segments: each sealed segment ends at the cut that sealed it, and the
-/// active segment takes every later apply. A flush cut freezes one segment and absorbs it once its files are published.
+/// active segment takes every later apply. A flush cut freezes one segment. The rows of a table leave it with that table's
+/// file, and the segment goes once no table of it lacks one.
 #[derive(Clone, Debug)]
 pub struct LiveIndex {
     clock: BatchClock,
@@ -139,6 +140,23 @@ impl LiveSegment {
             merged.sections.insert(key.clone(), LiveSection { entries, complete: section_mark::joined(self.mark(&key), newer.mark(&key), key.generation) });
         }
         Ok(merged)
+    }
+
+    /// The positions of this segment where it holds rows of `table`.
+    fn positions_of(&self, table: &TableRef) -> Option<(u64, u64)> {
+        self.tables.get(table).filter(|live| live.row_count() > 0).and_then(|_| self.positions())
+    }
+
+    /// This segment without the rows of `table`, their sections and the mark where the segment last took one.
+    fn without(&self, table: &TableRef) -> Result<LiveSegment> {
+        let gone = self.tables.get(table).map_or(0, |live| u64::from(live.row_count()));
+        let mut next = self.clone();
+        next.rows = self.rows.checked_sub(gone).ok_or_else(|| invalid("A live segment counts fewer rows than a table of it"))?;
+        next.tables.remove(table);
+        next.last_rows_at.remove(table);
+        next.sections = self.sections.iter().filter(|(key, _)| key.table != *table)
+            .map(|(key, section)| (key.clone(), section.clone())).collect();
+        Ok(next)
     }
 
     pub(super) fn retained_bytes(&self) -> u64 {
@@ -293,10 +311,11 @@ impl LiveIndex {
 
     pub(super) fn segments(&self) -> impl Iterator<Item = &LiveSegment> { self.sealed.iter().chain(std::iter::once(&self.active)) }
 
-    /// The live rows of `table` a publication with tail `(lo, hi]` moves into its file: those of every segment the
-    /// tail spans, which a flush cut froze, so writer and follower find the same ones.
-    pub fn tail_tables(&self, table: &TableRef, lo: rtdb_value::position::TxId, hi: rtdb_value::position::TxId) -> Vec<Arc<LiveTable>> {
-        self.segments().filter(|segment| cut_step::in_tail(segment.ids(), lo.0, hi.0))
+    /// The live rows of `table` that a publication through `hi` moves into its file: those of every segment that ends at
+    /// or below `hi`, which a flush cut froze, so writer and follower find the same ones. A segment can begin below the
+    /// table's last file, where a cut froze it again with the tables that had none. The rows in that file left it.
+    pub fn tail_tables(&self, table: &TableRef, hi: rtdb_value::position::TxId) -> Vec<Arc<LiveTable>> {
+        self.segments().filter(|segment| cut_step::ended_by(segment.ids(), hi.0))
             .filter_map(|segment| segment.tables.get(table).cloned())
             .filter(|table| table.row_count() > 0)
             .collect()
@@ -445,9 +464,29 @@ impl LiveIndex {
         })
     }
 
-    /// This index without the rows and batch times that `leaving` lets go, `None` where it holds none of them. A row
-    /// leaves a live index here and nowhere else (FL-1, FL-2). Rows above the cut stay. `database` is that of the head
-    /// that holds this index: the cut of another one's catalog orders nothing here.
+    /// This index without the rows of `table` that `leaving` lets go and without their sections, `None` where it holds none
+    /// of them. A row leaves a live index here, with the file record of its own table (FL-1, FL-2), so no reader finds it
+    /// live and in a file. Its segment stays, with the rows of the other tables, the batch times and the clock, until
+    /// [`Self::leave`]. Rows above the cut stay. `database` is that of the head that holds this index.
+    pub(crate) fn leave_table(&self, database: DatabaseId, table: &TableRef, leaving: &TableLeaving) -> Result<Option<LiveIndex>> {
+        if !leaving.database().same(database) { return Err(invalid("A leaving cut belongs to another database")); }
+        // The active segment comes last.
+        let segments: Vec<&LiveSegment> = self.segments().collect();
+        let stays = leaving.stays(&segments, |segment| segment.positions_of(table))
+            .ok_or_else(|| invalid("A published file must end a live segment that holds rows of its table"))?;
+        if stays.iter().all(|stays| *stays) { return Ok(None); }
+        let mut next = self.clone();
+        next.sealed = self.sealed.iter().zip(&stays)
+            .map(|(segment, stays)| if *stays { Ok(segment.clone()) } else { segment.without(table) })
+            .collect::<Result<_>>()?;
+        if stays.last() == Some(&false) { next.active = self.active.without(table)?; }
+        Ok(Some(next))
+    }
+
+    /// This index without the segments and batch times that `leaving` lets go, `None` where it holds none of them. The rows
+    /// of these segments left with their own tables' files ([`Self::leave_table`]), so what goes here is a segment's span,
+    /// the declarations of tables without a row, the marks of the last writes, and the clock moves. `database` is that of
+    /// the head that holds this index: the cut of another one's catalog orders nothing here.
     pub(crate) fn leave(&self, database: DatabaseId, leaving: Leaving) -> Result<Option<LiveIndex>> {
         let tx_id = match cut_step::leaves(&leaving, database, self.flushed().map(|flushed| flushed.tx_id.0)) {
             Leave::Foreign => return Err(invalid("A leaving cut belongs to another database")),
@@ -531,7 +570,8 @@ impl LiveIndex {
     pub(crate) fn lookup_batch_time(&self, flushed: u64, pos: u64) -> rtdb_fold_core::temporal::time_map::TimeLookup {
         use rtdb_fold_core::temporal::time_map::{TimeLookup, batch_iid};
 
-        // A live time is above every time a file holds, so the last one at or below `pos` is the predecessor.
+        // A live time is above every time that a file alone holds. Inside a flush group a file holds live times too, the same
+        // ones. So the last live one at or below `pos` is the predecessor.
         if let Some((&position, &time)) = self.batch_times.range(..=pos).next_back() {
             return TimeLookup::Live { position, time };
         }
