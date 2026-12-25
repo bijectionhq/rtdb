@@ -36,7 +36,7 @@
         "rust/crates/lang/src/functions/arithmetic.rs"
       ],
       "require": {
-        "a shifted timestamp is made at the judged door": "Value::timestamp\\(value,\\ output,\\ timezone\\)"
+        "a shifted timestamp is made at the judged door": "Value::timestamp\\(ticks\\.ok_or_else\\(overflow\\)\\?,\\ output,\\ timezone\\)"
       }
     },
     {
