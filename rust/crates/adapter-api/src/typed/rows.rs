@@ -12,6 +12,7 @@ use arrow_buffer::{NullBuffer, OffsetBuffer};
 use arrow_ipc::{reader::StreamReader, writer::StreamWriter};
 use arrow_schema::{DataType, Field, Fields, Schema, TimeUnit};
 use bytes::Bytes;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_typed::model::{self as typed, ColumnType, EXPIRES, F32, F64, FieldType, ID, PLACE, Row, TableDef, UNITS, VALID_FROM, VALID_TO, ValidTime, Value};
 use rtdb_typed::submit::{ColumnarSubmitBatch, Instant, PutRow, Term};
 use tonic::Status;
@@ -140,8 +141,10 @@ pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Stat
                     _ => return Err(mismatch()),
                 }
             }
+            let valid = NullBuffer::from(valid);
+            let items = Float32Array::new(items.into(), marks_below(&valid).map(|marks| marks.expand(width)));
             let item = Arc::new(Field::new("item", DataType::Float32, false));
-            Arc::new(FixedSizeListArray::try_new(item, i32::from(*dims), Arc::new(Float32Array::from(items)), Some(NullBuffer::from(valid)))
+            Arc::new(FixedSizeListArray::try_new(item, i32::from(*dims), Arc::new(items), Some(valid))
                 .map_err(|_| mismatch())?)
         }
         ColumnType::Point => {
@@ -161,8 +164,10 @@ pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Stat
                     _ => return Err(mismatch()),
                 }
             }
-            let columns: Vec<ArrayRef> = vec![Arc::new(Float64Array::from(lons)), Arc::new(Float64Array::from(lats))];
-            Arc::new(StructArray::try_new(point_fields(), columns, Some(NullBuffer::from(valid))).map_err(|_| mismatch())?)
+            let valid = NullBuffer::from(valid);
+            let axis = |degrees: Vec<f64>| Arc::new(Float64Array::new(degrees.into(), marks_below(&valid).cloned())) as ArrayRef;
+            let columns = vec![axis(lons), axis(lats)];
+            Arc::new(StructArray::try_new(point_fields(), columns, Some(valid)).map_err(|_| mismatch())?)
         }
         ColumnType::List(element) => {
             let mut lengths = Vec::with_capacity(values.len());
@@ -210,6 +215,9 @@ pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Stat
         }
     })
 }
+
+/// What the children of a column say of its rows. They are null where the column is, as in a page that is cleared.
+fn marks_below(valid: &NullBuffer) -> Option<&NullBuffer> { (valid.null_count() != 0).then_some(valid) }
 
 pub(super) fn timestamps(values: impl Iterator<Item = Option<i64>>) -> ArrayRef {
     Arc::new(TimestampMicrosecondArray::from_iter(values).with_timezone("UTC"))
@@ -274,17 +282,30 @@ fn encode_with_valid_from<'d, 'r>(
     }
     let schema = Arc::new(Schema::new(fields));
     let batch = RecordBatch::try_new(Arc::clone(&schema), columns).map_err(|_| invalid("typed rows do not form a batch"))?;
-    encode_batch(&batch)
+    encode_built(&batch)
 }
 
 /// Stream an already-projected wire-schema `RecordBatch` directly into an Arrow IPC stream,
-/// avoiding per-row cloning and row-to-column transposition.
-pub fn encode_batch(batch: &RecordBatch) -> Result<Bytes, Status> {
-    let batch = rtdb_columnar::rows_only(batch).map_err(|_| invalid("typed rows cannot be encoded"))?;
+/// avoiding per-row cloning and row-to-column transposition. `memory` pays for the copies that clear it.
+pub(super) fn encode_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Bytes, Status> {
+    let (batch, _charges) = rtdb_columnar::rows_only_paid(batch, memory).map_err(rtdb_wire::grpc::anomaly)?;
+    write_batch(&batch)
+}
+
+/// The stream of a batch whose columns were built in this crate, row by row. They hold nothing but their rows, so nothing is
+/// copied. A batch that holds more is refused.
+pub(super) fn encode_built(batch: &RecordBatch) -> Result<Bytes, Status> {
+    if !rtdb_columnar::page_holds_only_rows(batch).map_err(rtdb_wire::grpc::anomaly)? {
+        return Err(Status::internal("typed rows hold more than their values"));
+    }
+    write_batch(batch)
+}
+
+fn write_batch(batch: &RecordBatch) -> Result<Bytes, Status> {
     let mut bytes = Vec::new();
     {
         let mut writer = StreamWriter::try_new(&mut bytes, batch.schema_ref()).map_err(|_| invalid("typed rows cannot be encoded"))?;
-        writer.write(&batch).map_err(|_| invalid("typed rows cannot be encoded"))?;
+        writer.write(batch).map_err(|_| invalid("typed rows cannot be encoded"))?;
         writer.finish().map_err(|_| invalid("typed rows cannot be encoded"))?;
     }
     Ok(Bytes::from(bytes))

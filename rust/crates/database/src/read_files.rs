@@ -40,7 +40,7 @@ impl ReadBudget {
         Admission::typed_read(self.0.reservation().budget()).map(Self)
     }
 
-    pub(crate) fn memory(&self) -> &Arc<MemoryBudget> { self.0.reservation().budget() }
+    pub fn memory(&self) -> &Arc<MemoryBudget> { self.0.reservation().budget() }
 
     pub fn limit_bytes(&self) -> u64 { self.0.reservation().budget().limit_bytes() as u64 }
 }

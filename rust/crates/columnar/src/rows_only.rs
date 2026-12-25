@@ -32,19 +32,7 @@ pub fn rows_only_paid<'a>(
     })
 }
 
-/// The page with nothing in its buffers but its rows. A column that is clear already is lent, not copied.
-/// The copies are not charged: a caller that knows a budget takes [`rows_only_paid`].
-pub fn rows_only(page: &RecordBatch) -> Result<Cow<'_, RecordBatch>> {
-    let mut columns = Vec::new();
-    for (index, column) in page.columns().iter().enumerate() {
-        if holds_only_rows(&column.to_data())? { continue; }
-        if columns.is_empty() { columns = page.columns().to_vec(); }
-        if let Some(place) = columns.get_mut(index) { *place = clear_copy(column.as_ref())?; }
-    }
-    if columns.is_empty() { Ok(Cow::Borrowed(page)) } else { with_columns(page, columns).map(Cow::Owned) }
-}
-
-/// [`rows_only`] with the copies paid from `memory`. `None` where the page is clear already.
+/// [`rows_only_paid`], with `None` where the page is clear already.
 pub fn rows_only_within(page: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Option<(RecordBatch, Vec<Arc<MemoryReservation>>)>> {
     let mut columns = Vec::new();
     let mut charges = Vec::new();
@@ -90,7 +78,7 @@ pub fn holds_only_rows(column: &ArrayData) -> Result<bool> { holds_only(column, 
 /// the file that its descriptor states, or what that part unpacks to, and each child has the rows that its node states.
 ///
 /// A page that was sliced, joined or read by row since then would be refused although its file is clean, so a caller asks
-/// before anything else sees the page. Parquet stores no value of a null, and its pages and those of Flight are not asked here.
+/// before anything else sees the page. A batch just built from its rows is no slice either. Parquet stores no value of a null, and its pages and those of Flight are not asked here.
 pub fn page_holds_only_rows(page: &RecordBatch) -> Result<bool> {
     for column in page.columns() {
         let column = column.to_data();

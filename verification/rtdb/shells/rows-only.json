@@ -48,7 +48,7 @@
         "rust/crates/format/src/cow_page.rs"
       ],
       "require": {
-        "a page of a tree holds only its rows": "let\\s+batch\\s+=\\s+rtdb_columnar::rows_only\\(\\&batch\\)\\?;"
+        "a page of a tree holds only its rows": "if\\s+!rtdb_columnar::page_holds_only_rows\\(&batch\\)\\?\\s+\\{\\s+return\\s+Err\\("
       }
     },
     {
@@ -72,7 +72,8 @@
         "rust/crates/adapter-api/src/typed/rows.rs"
       ],
       "require": {
-        "typed answers hold only their rows": "let\\s+batch\\s+=\\s+rtdb_columnar::rows_only\\(batch\\)"
+        "typed answers hold only their rows": "let\\s+\\(batch,\\s+_charges\\)\\s+=\\s+rtdb_columnar::rows_only_paid\\(batch,\\s+memory\\)",
+        "typed rows that are built here are refused if they hold more": "if\\s+!rtdb_columnar::page_holds_only_rows\\(batch\\)\\.map_err\\(rtdb_wire::grpc::anomaly\\)\\?\\s+\\{\\s+return\\s+Err\\("
       }
     },
     {

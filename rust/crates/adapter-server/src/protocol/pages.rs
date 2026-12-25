@@ -705,7 +705,7 @@ pub async fn typed_read_page(
             None => FootprintWitness::Unasked,
         };
         let mut wire = if let Some(columnar) = read.columnar_answers.get(&index) {
-            typed_wire::columnar_answer_to_wire(answer, columnar, witness, resume)
+            typed_wire::columnar_answer_to_wire(answer, columnar, witness, resume, read.memory.memory())
         } else {
             typed_wire::sealed_answer_to_wire(answer, witness, resume)
         }.map_err(|_| Reason::Unavailable(proto::Empty {}))?;

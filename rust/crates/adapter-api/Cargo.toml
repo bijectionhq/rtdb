@@ -16,6 +16,7 @@ arrow-schema.workspace = true
 bytes.workspace = true
 http-body = "=1.1.0"
 prost.workspace = true
+rtdb-budget.workspace = true
 rtdb-columnar.workspace = true
 rtdb-crypto.workspace = true
 rtdb-history.workspace = true

@@ -97,7 +97,7 @@ fn a_clear_page_is_lent_and_a_copied_column_is_paid_for() {
     let clear = Arc::new(Int64Array::from(vec![Some(1), None])) as ArrayRef;
     let hidden = Arc::new(Float64Array::new(vec![1.0, 2.0].into(), nulls(&[true, false]))) as ArrayRef;
     let page = RecordBatch::try_from_iter([("clear", Arc::clone(&clear))]).unwrap();
-    assert!(matches!(rows_only(&page).unwrap(), Cow::Borrowed(_)));
+    assert!(matches!(rows_only_paid(&page, &memory).unwrap().0, Cow::Borrowed(_)));
     assert!(rows_only_within(&page, &memory).unwrap().is_none());
 
     let page = RecordBatch::try_from_iter([("clear", Arc::clone(&clear)), ("hidden", hidden)]).unwrap();

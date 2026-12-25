@@ -348,7 +348,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`row-filter`](shells/row-filter.json) | 8 | 0 | - | `typed` |
 | [`row-lifetime`](shells/row-lifetime.json) | 4 | 0 | - | `adapter-api`, `typed` |
 | [`row-settle`](shells/row-settle.json) | 2 | 0 | - | `tx`, `writer` |
-| [`rows-only`](shells/rows-only.json) | 23 | 0 | - | `adapter-api`, `columnar`, `eval`, `fold-persisted`, `format`, `query-operators`, `query` |
+| [`rows-only`](shells/rows-only.json) | 24 | 0 | - | `adapter-api`, `columnar`, `eval`, `fold-persisted`, `format`, `query-operators`, `query` |
 | [`s3e-typed-refusals`](shells/s3e-typed-refusals.json) | 20 | 0 | - | `cell-due`, `cell`, `fold-persisted`, `rust/proto`, `tx`, `wire`, `writer` |
 | [`saturating-adds`](shells/saturating-adds.json) | 19 | 0 | - | `adapter-server`, `tx`, `typed` |
 | [`scalar-trace`](shells/scalar-trace.json) | 14 | 1 | - | `cell-membership`, `eval`, `geometry`, `host`, `index`, `lang`, `pgwire`, `query-operators`, `query-scan`, `query`, `sql-indexes`, `sql`, `text`, `value`, `verification/rtdb` |

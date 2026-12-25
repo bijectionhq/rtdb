@@ -1167,3 +1167,31 @@ fn a_value_keeps_the_sign_of_its_zeros_and_no_field_is_dropped() {
     let twice = proto::TypedValue { value: Some(Wire::Struct(wire::Fields { fields: vec![field(1), field(2)] })) };
     assert!(value(Some(&twice)).is_err(), "a struct that names a field twice");
 }
+
+/// Each kind of column with a null row, at the top, in a struct and in a list. The encoder refuses a batch that holds more
+/// than its rows, so a builder that says nothing of the children of a null would refuse a good answer.
+#[test]
+fn a_null_of_every_type_is_encoded() {
+    use rtdb_typed::model::FieldType;
+    let scalars = [
+        (ColumnType::Bool, Value::Bool(true)), (ColumnType::Int64, Value::Int64(7)), (ColumnType::Utf8, Value::Utf8("a".into())),
+        (ColumnType::Binary, Value::Binary(vec![1])), (ColumnType::Timestamp, Value::Timestamp(5)),
+        (ColumnType::Vector { dims: 3 }, Value::Vector(vec![F32(1.0), F32(2.0), F32(3.0)])),
+        (ColumnType::Point, Value::Point { lon: F64(2.0), lat: F64(4.0) }),
+    ];
+    for (ty, value) in scalars {
+        let record = ColumnType::Struct(vec![FieldType { name: "f".into(), ty: ty.clone(), nullable: true }]);
+        let list = ColumnType::List(Box::new(ty.clone()));
+        let shapes = [
+            (ty.clone(), value.clone()),
+            (record, Value::Struct([("f".to_owned(), value.clone())].into())),
+            (list, Value::List(vec![value.clone(), value.clone()])),
+        ];
+        for (ty, value) in shapes {
+            let array = rows::build(&ty, &[&Value::Null, &value, &Value::Null]).unwrap();
+            let batch = arrow_array::RecordBatch::try_from_iter_with_nullable([("c", array, true)]).unwrap();
+            assert!(rtdb_columnar::page_holds_only_rows(&batch).unwrap(), "{ty:?}");
+            assert!(rows::encode_built(&batch).is_ok(), "{ty:?}");
+        }
+    }
+}

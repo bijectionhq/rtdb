@@ -1,4 +1,7 @@
+use std::sync::Arc;
+
 use bytes::Bytes;
+use rtdb_budget::memory::MemoryBudget;
 use rtdb_typed::{
     count_contributors::{self, Page},
     maintained::{RankedIndexVersion, TextCorpusMode, TextStatistics},
@@ -82,12 +85,13 @@ pub fn sealed_answer_to_wire(
 }
 
 /// Encode a zero-copy columnar row answer directly into `proto::Answer` without cloning `Row`s
-/// or re-transposing through `typed_rows::encode`.
+/// or re-transposing through `typed_rows::encode`. `memory` is the budget of the read.
 pub fn columnar_answer_to_wire(
     answer: &TypedAnswer,
     columnar: &ColumnarRows,
     witness: FootprintWitness<'_>,
     section_resume: Option<proto::SectionCursor>,
+    memory: &Arc<MemoryBudget>,
 ) -> Result<proto::Answer, Status> {
     use proto::answer::{Answer as Wire, Rows, SectionPage, section_page};
 
@@ -95,7 +99,7 @@ pub fn columnar_answer_to_wire(
         .section_footprint
         .as_ref()
         .map(|fp| typed_wire::footprint_to_wire(fp, witness));
-    let arrow_ipc = typed_rows::encode_batch(&columnar.batch)?;
+    let arrow_ipc = typed_rows::encode_batch(&columnar.batch, memory)?;
     let wire = match &answer.answer {
         Answer::Rows { .. } => Wire::Rows(Rows {
             arrow_ipc,

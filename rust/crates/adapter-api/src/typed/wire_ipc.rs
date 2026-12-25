@@ -313,7 +313,7 @@ pub(super) fn encode_groups(groups: &[Group]) -> Result<Option<Bytes>, Status> {
     let schema = Arc::new(Schema::new_with_metadata(fields, metadata));
     let batch = RecordBatch::try_new(schema, columns)
         .map_err(|_| invalid("grouped rows do not form an Arrow batch"))?;
-    rows::encode_batch(&batch).map(Some)
+    rows::encode_built(&batch).map(Some)
 }
 
 /// Decodes an Arrow IPC stream of grouped aggregate rows.
@@ -477,7 +477,7 @@ pub(super) fn encode_fused_hits(
     let schema = Arc::new(Schema::new(fields));
     let batch = RecordBatch::try_new(schema, columns)
         .map_err(|_| invalid("fused hits do not form an Arrow batch"))?;
-    rows::encode_batch(&batch)
+    rows::encode_built(&batch)
 }
 
 /// Decodes fused ranked hits from an Arrow IPC stream with all fusion invariants enforced.
@@ -699,7 +699,7 @@ pub(super) fn encode_staged(staged: &Staged) -> Result<Bytes, Status> {
     let schema = Arc::new(Schema::new(fields));
     let batch = RecordBatch::try_new(schema, columns)
         .map_err(|_| invalid("staged edits do not form an Arrow batch"))?;
-    rows::encode_batch(&batch)
+    rows::encode_built(&batch)
 }
 
 /// Decodes a columnar Arrow IPC stream into `(Staged, edit_count)`.

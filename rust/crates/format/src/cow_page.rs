@@ -283,8 +283,8 @@ pub fn encode(page: &Page, height: u8) -> Result<(PageDescriptor, Bytes)> {
     };
     let schema = Arc::clone(schema(height));
     let batch = RecordBatch::try_new(schema.clone(), columns).map_err(|error| invalid(error.to_string()))?;
-    // The columns were built here and have no null, so they are lent and nothing is copied.
-    let batch = rtdb_columnar::rows_only(&batch)?;
+    // The columns were built here and have no null, so nothing has to be copied.
+    if !rtdb_columnar::page_holds_only_rows(&batch)? { return Err(invalid("A page holds more than its rows")); }
     let mut bytes = Vec::new();
     {
         let mut writer = FileWriter::try_new(&mut bytes, &schema).map_err(|error| invalid(error.to_string()))?;

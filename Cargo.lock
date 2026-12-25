@@ -3507,6 +3507,7 @@ dependencies = [
  "prost-build",
  "prost-types",
  "protoc-bin-vendored",
+ "rtdb-budget",
  "rtdb-columnar",
  "rtdb-crypto",
  "rtdb-domain",
