@@ -52,6 +52,11 @@
         {
           "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
           "function": "first_position",
+          "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/fold-core/src/erasure/left_walk.rs",
+          "function": "first_position",
           "category": "postcondition not satisfied"
         }
       ]

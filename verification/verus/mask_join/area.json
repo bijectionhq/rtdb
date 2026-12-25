@@ -160,7 +160,7 @@
         {
           "file": "rust/crates/fold-core/src/erasure/join_step.rs",
           "function": "join",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -177,7 +177,7 @@
         {
           "file": "rust/crates/fold-core/src/erasure/join_step.rs",
           "function": "join",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },

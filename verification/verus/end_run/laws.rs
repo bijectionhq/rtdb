@@ -77,7 +77,7 @@ proof fn a_landed_envelope_stands_whatever_is_sent_again(before: Head, writes: S
 
 /// **An unknown answer is never taken as "not done".** The first send got no answer, and the head is still where it was. The
 /// second send is refused, because the first one landed in between. The End that stands selects this envelope, and it answers.
-fn a_delayed_send_that_beats_the_next_one_is_told_as_sealed<H, R, W, F>(more: u64, sent: W, refused: W, old: H, says: Settlement, head: H)
+fn a_delayed_send_that_beats_the_next_one_is_told_as_sealed<H: Copy, R, W, F>(more: u64, sent: W, refused: W, old: H, says: Settlement, head: H)
     -> (out: Turn<H, R, W, F>)
     requires more > 0, says is Landed || says is Moved,
     ensures out == Next::<Act<H>, EndRun<W>, Result<H, Unfinished<H, R, W, F>>>::Done(Ok(head)),

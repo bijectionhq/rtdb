@@ -94,7 +94,7 @@ pub proof fn written_values_are_ordered()
     assert(obeys_partial_cmp_spec_properties::<WrittenValue>());
     assert(obeys_cmp_partial_ord::<WrittenValue>());
     assert(obeys_cmp_ord::<WrittenValue>());
-    vstd::laws_cmp::lemma_ref_obeys_cmp_spec::<WrittenValue>();
+    broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
 }
 
 /// WRITTEN-VALUE-2. Two values have one entry in a distinct count exactly where a group holds them together, whatever their

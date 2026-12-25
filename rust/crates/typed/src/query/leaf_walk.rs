@@ -13,7 +13,7 @@ use std::cmp::Ordering;
 
 use rtdb_value::lex;
 
-use crate::read::first_rows::{FirstRows, every_row, latest_row, replace_latest};
+use crate::read::first_rows::{self, FirstRows, replace_latest};
 #[cfg(verus_keep_ghost)]
 use crate::read::first_rows::{Before, ranks};
 #[cfg(verus_keep_ghost)]
@@ -195,7 +195,7 @@ pub(crate) fn begin_walk<E>(heads: Vec<Option<LeafHead<E>>>) -> LeafWalk<E> {
     proof! { the_heads_have_an_order::<E>(); }
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(turned::<E>()) }
-    let heads = every_row(heads, first);
+    let heads = first_rows::every_row(heads, first);
     LeafWalk { heads }
 }
 
@@ -216,7 +216,7 @@ pub(crate) fn first_entry<E>(walk: &LeafWalk<E>) -> Option<(usize, &LeafHead<E>)
     proof! { the_heads_have_an_order::<E>(); }
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(turned::<E>()) }
-    let found = latest_row(&walk.heads);
+    let found = first_rows::latest_row(&walk.heads);
     let (run, head) = found;
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -254,7 +254,7 @@ pub(crate) fn take_entry<E>(walk: &mut LeafWalk<E>, next: Option<LeafHead<E>>) -
     proof! { the_heads_have_an_order::<E>(); }
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(turned::<E>()) }
-    let found = latest_row(&walk.heads);
+    let found = first_rows::latest_row(&walk.heads);
     let head = found.1;
     #[cfg(verus_keep_ghost)]
     proof! {

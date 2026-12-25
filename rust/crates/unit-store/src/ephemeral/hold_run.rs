@@ -9,14 +9,14 @@ use rtdb_effects::plan::{Next, Plan};
 #[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
-pub(super) enum Ask<T> {
+pub enum Ask<T> {
     /// Replace the marker that has this tag by the answer.
     Fill(T),
     /// Read what stands under the name, and compare it with the answer.
     Compare,
 }
 
-pub(super) enum Told<E> {
+pub enum Told<E> {
     Filled,
     /// The marker is gone or has another tag.
     Changed,
@@ -27,7 +27,7 @@ pub(super) enum Told<E> {
     Failed(E),
 }
 
-pub(super) enum Refusal<E> {
+pub enum Refusal<E> {
     /// The answer is not held, and this reader can't store it any more.
     Lost,
     Failed(E),
@@ -35,10 +35,10 @@ pub(super) enum Refusal<E> {
     Stray,
 }
 
-pub(super) type End<E> = Result<(), Refusal<E>>;
-pub(super) type Turn<T, E> = Next<Ask<T>, HoldRun, End<E>>;
+pub type End<E> = Result<(), Refusal<E>>;
+pub type Turn<T, E> = Next<Ask<T>, HoldRun, End<E>>;
 
-pub(super) enum HoldRun {
+pub enum HoldRun {
     Filling,
     Comparing,
 }
@@ -49,11 +49,11 @@ verus! {
 // The facts about the answer at hand. They have no definition, so whatever is proved holds for every history.
 
 /// The provider replaced this reader's marker by the answer.
-pub(super) uninterp spec fn filled() -> bool;
+pub uninterp spec fn filled() -> bool;
 /// A fresh read returned the bytes of the answer.
-pub(super) uninterp spec fn same() -> bool;
+pub uninterp spec fn same() -> bool;
 
-pub(super) open spec fn answered<T, E>(ask: Ask<T>, told: Told<E>) -> bool {
+pub open spec fn answered<T, E>(ask: Ask<T>, told: Told<E>) -> bool {
     match (ask, told) {
         (_, Told::Failed(_)) => true,
         (Ask::Fill(_), Told::Filled) => filled(),
@@ -89,7 +89,7 @@ impl<T, E> Law<Ask<T>, Told<E>, End<E>> for HoldRun {
             None => out matches Next::Ask(Ask::Compare, _),
         },
 ))]
-pub(super) fn begin<T, E>(tag: Option<T>) -> Turn<T, E> {
+pub fn begin<T, E>(tag: Option<T>) -> Turn<T, E> {
     match tag {
         Some(tag) => Next::Ask(Ask::Fill(tag), HoldRun::Filling),
         None => Next::Ask(Ask::Compare, HoldRun::Comparing),

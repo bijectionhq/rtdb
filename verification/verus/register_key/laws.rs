@@ -21,15 +21,15 @@ proof fn slashes(class: Seq<u8>, owner: Seq<u8>, name: Seq<u8>)
     requires plain(class), plain(owner), plain(name),
     ensures ({
         let text = behind(class, owner, name);
-        let second = 1 + class.len();
-        let third = second + 1 + owner.len();
+        let second = 1 + class.len() as int;
+        let third = second + 1 + owner.len() as int;
         &&& text.len() == third + 1 + name.len()
-        &&& text[0] == 47 && text[second as int] == 47 && text[third as int] == 47
+        &&& text[0] == 47 && text[second] == 47 && text[third] == 47
         &&& forall|i: int| 0 < i < second ==> #[trigger] text[i] != 47
         &&& forall|i: int| second < i < third ==> #[trigger] text[i] != 47
         &&& forall|i: int| third < i < text.len() ==> #[trigger] text[i] != 47
-        &&& text.subrange(1, second as int) == class
-        &&& text.subrange(second + 1, third as int) == owner
+        &&& text.subrange(1, second) == class
+        &&& text.subrange(second + 1, third) == owner
         &&& text.subrange(third + 1, text.len() as int) == name
     }),
 {

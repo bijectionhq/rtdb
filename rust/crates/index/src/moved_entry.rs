@@ -84,7 +84,7 @@ pub fn holds_version(key: &[u8], version: &[u8; VERSION]) -> bool {
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            at <= VERSION, start == version_at(key@), start + VERSION + SLICE == key@.len(),
+            at <= VERSION, start == version_at(key@), start + VERSION + SLICE == key@.len(), key@.len() <= usize::MAX,
             forall|i: int| 0 <= i < at ==> #[trigger] key@[start + i] == version@[i],
         decreases VERSION - at,
     ))]
@@ -109,20 +109,20 @@ pub fn holds_version(key: &[u8], version: &[u8; VERSION]) -> bool {
 /// Writes `new` over the version `old` in a sliced `key`. Whether it held `old`; a key that did not is unchanged.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == holds_version_spec(old(key)@, old@),
+        out == holds_version_spec(old(key)@, prior@),
         !out ==> final(key)@ == old(key)@,
         out ==> final(key)@ == old(key)@.subrange(0, version_at(old(key)@)) + new@
             + old(key)@.subrange(old(key)@.len() - SLICE, old(key)@.len() as int),
 ))]
-pub fn replace_version(key: &mut [u8], old: &[u8; VERSION], new: &[u8; VERSION]) -> bool {
-    if !holds_version(key, old) { return false; }
+pub fn replace_version(key: &mut [u8], prior: &[u8; VERSION], new: &[u8; VERSION]) -> bool {
+    if !holds_version(key, prior) { return false; }
     let start = key.len() - SLICE - VERSION;
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost first: Seq<u8> = key@; }
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            at <= VERSION, start == version_at(first), start + VERSION + SLICE == first.len(), key@.len() == first.len(),
+            at <= VERSION, start == version_at(first), start + VERSION + SLICE == first.len(), key@.len() == first.len(), first.len() <= usize::MAX,
             forall|i: int| 0 <= i < first.len() ==> #[trigger] key@[i]
                 == if start <= i < start + at { new@[i - start] } else { first[i] },
         decreases VERSION - at,

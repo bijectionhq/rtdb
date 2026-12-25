@@ -24,7 +24,7 @@ pub open spec fn tick(unit: TimeUnit) -> int {
     }
 }
 
-pub open spec fn day() -> int { 24 * 60 * 60 * 1_000_000_000 }
+pub open spec fn day() -> int { 24int * 60 * 60 * 1_000_000_000 }
 
 /// `ticks` is the last tick that is not after the moment `nanos`. It is the moment itself where a tick falls on it.
 pub open spec fn last_tick(nanos: int, unit: TimeUnit, ticks: int) -> bool {

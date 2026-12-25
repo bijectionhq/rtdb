@@ -28,7 +28,7 @@ pub open spec fn in_order(at: u64, time: i64, since: u64, clock: i64) -> bool {
 } // verus!
 
 /// Some 17 seconds.
-const SLOT_US: i64 = 16_777_216;
+pub const SLOT_US: i64 = 16_777_216;
 
 /// Where a seek for the rows that ended by `commit` stops: at the end of the slot after the one that holds `commit`.
 /// A decision is prepared at one time and made at a later one, and a seek that ended at the time itself would be read anew.
@@ -99,7 +99,7 @@ pub enum EditAt {
             EditAt::Untold => false,
         },
         at is None ==> match out {
-            EditAt::Before => forall|real: u64| #[trigger] in_order(real, time, since, clock) ==> real <= since,
+            EditAt::Before => forall|actual: u64| #[trigger] in_order(actual, time, since, clock) ==> actual <= since,
             EditAt::Untold => clock <= time,
             _ => false,
         },

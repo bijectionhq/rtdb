@@ -18,14 +18,14 @@ pub(crate) fn a_row_that_ends_in_the_window_is_read(expires: i64, after: i64, th
 }
 
 /// A guard never passes over an edit after its basis, whether or not the edit states its position.
-pub(crate) fn a_later_edit_is_told_or_refused(at: Option<u64>, real: Ghost<u64>, time: i64, since: u64, clock: i64, latest: u64) -> (out: EditAt)
+pub(crate) fn a_later_edit_is_told_or_refused(at: Option<u64>, actual: Ghost<u64>, time: i64, since: u64, clock: i64, latest: u64) -> (out: EditAt)
     requires
-        at matches Some(known) ==> known == real@,
-        in_order(real@, time, since, clock),
-        since < real@,
+        at matches Some(known) ==> known == actual@,
+        in_order(actual@, time, since, clock),
+        since < actual@,
     ensures
         !(out is Before),
-        out matches EditAt::Told(told) ==> told == real@,
+        out matches EditAt::Told(told) ==> told == actual@,
 {
     edit_at(at, time, since, clock, latest)
 }

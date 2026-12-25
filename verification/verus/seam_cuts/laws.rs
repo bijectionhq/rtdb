@@ -136,7 +136,8 @@ fn no_position_is_lost(ring: &[Pos], i: usize)
     let off = !ends.seam(ring[i]);
     let out = ends.uncut(ring);
     proof {
-        if let Some(kept) = out {
+        if out is Some {
+            let kept = out->0;
             if off {
                 let start = choose|start: int| #[trigger] joined_on(ends, ring@, start, kept@);
                 let open = from_start(ring@, start);

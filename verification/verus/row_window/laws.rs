@@ -25,7 +25,8 @@ fn a_lent_slice_reads_as_the_repetition(page: &[u64], rows: &Range<usize>) -> (o
 {
     let out = repeated_rows(page.len(), rows);
     proof {
-        if let Some(lent) = out {
+        if out is Some {
+            let lent = out->0;
             let read = Seq::new((rows.end - rows.start) as nat, |at: int| page@[(rows.start + at) % page@.len() as int]);
             assert forall|at: int| 0 <= at < read.len() implies #[trigger] read[at] == page@[lent.start + at] by {
                 let row = rows.start + at;

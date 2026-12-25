@@ -18,7 +18,7 @@ fn a_leaf_is_read_back(face: u8, i: u32, j: u32)
         let level = back.1 as u64;
         assert(level == 27) by (bit_vector) requires level <= 27, 1u64 << sub(54, mul(2, level)) == 1;
         let position = walked(face as nat, 27, i as nat, j as nat).1 as u64;
-        assert(raw >> 55 == wide && (raw >> sub(55, mul(2, 27))) & sub(1u64 << mul(2, 27), 1) == position) by (bit_vector)
+        assert(raw >> 55u64 == wide && (raw >> sub(55u64, mul(2u64, 27u64))) & sub(1u64 << mul(2u64, 27u64), 1u64) == position) by (bit_vector)
             requires
                 wide < 6, position < 0x0040_0000_0000_0000u64,
                 raw == add(add(mul(wide, 0x0080_0000_0000_0000u64), mul(2, position)), 1);

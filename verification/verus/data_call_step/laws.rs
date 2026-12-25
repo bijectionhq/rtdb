@@ -13,7 +13,7 @@ pub(crate) fn only_a_peer_certifies(certificates: Values, covers: Values, takes:
 /// A signed cut goes with one certificate, for a read that asked for it.
 pub(crate) fn a_signed_cut_was_asked_for(relayed: bool, certificates: Values, covers: Values, takes: bool) {
     let out = carried(relayed, certificates, covers, takes, false);
-    assert(out is Certificate ==> !out->signed);
+    assert(out matches Carried::Certificate { signed, .. } ==> !signed);
 }
 
 /// No page leaves without the grant for its delivery.

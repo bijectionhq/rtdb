@@ -113,10 +113,10 @@ fn time_until(end: i64, now: i64) -> u64 {
         out matches Left::AtMost(left) ==> {
             &&& (times.expires matches Some(end) ==> left as int <= until(end as int, now as int))
             &&& (times.issued matches Some(start) ==> left as int <= until(start as int + most as int, now as int))
-            &&& (
+            &&& {
                 ||| (times.expires matches Some(end) && left as int == until(end as int, now as int))
                 ||| (times.issued matches Some(start) && left as int == until(start as int + most as int, now as int))
-            )
+            }
         },
 ))]
 pub fn time_left(now: i64, times: Times, most: u64) -> Left {

@@ -95,6 +95,11 @@
         {
           "file": "rust/crates/plan/src/test_places.rs",
           "function": "placed",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/plan/src/test_places.rs",
+          "function": "placed",
           "category": "precondition not satisfied"
         }
       ]

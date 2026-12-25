@@ -22,13 +22,13 @@ use vstd::prelude::*;
 
 /// A tail is joined only within this many rows, so one join copies a bounded amount.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub(super) const MAX_PACKED_ROWS: usize = 128;
+pub const MAX_PACKED_ROWS: usize = 128;
 /// How many batches of one level one join takes.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub(super) const FAN_IN: usize = 8;
+pub const FAN_IN: usize = 8;
 /// One join copies at most this many bytes.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
-pub(super) const MAX_PACKED_BYTES: usize = 256 * 1024;
+pub const MAX_PACKED_BYTES: usize = 256 * 1024;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub trait Contents<T> {}
@@ -299,7 +299,7 @@ verus! {
 }
 
 /// What a batch of a run states before the run is joined.
-pub(super) struct Part {
+pub struct Part {
     pub rows: usize,
     pub level: u8,
     /// The bytes that a join copies of it.
@@ -355,7 +355,7 @@ verus! {
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures out == if may_join(parts@) && parts@[0].level < u8::MAX { Some((parts@[0].level + 1) as u8) } else { None },
 ))]
-pub(super) fn joined_level(parts: &[Part]) -> Option<u8> {
+pub fn joined_level(parts: &[Part]) -> Option<u8> {
     if parts.len() < 2 { return None; }
     let level = parts[0].level;
     let mut rows = 0usize;
@@ -537,7 +537,7 @@ fn pack_tail<
 
 /// How [`add_group`] reads and joins batches.
 #[derive(Clone, Copy)]
-pub(super) struct Packing<Weigh, Bytes, Alike, Join, Share> {
+pub struct Packing<Weigh, Bytes, Alike, Join, Share> {
     /// The rows and the level of a batch.
     pub weigh: Weigh,
     /// The bytes a batch holds.
@@ -553,7 +553,7 @@ pub(super) struct Packing<Weigh, Bytes, Alike, Join, Share> {
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     /// What [`add_group`] asks of the functions it is given.
-    pub(super) open spec fn packs<
+    pub open spec fn packs<
         B, Weigh: Fn(&B) -> (usize, u8), Bytes: Fn(&B) -> usize, Alike: Fn(&B, &B) -> bool,
         Join: Fn(&[(u32, B)]) -> Option<B>, Share: Fn(&B) -> B,
     >(packing: Packing<Weigh, Bytes, Alike, Join, Share>, rows_of: RowsOf<B>) -> bool {
@@ -662,7 +662,7 @@ fn run_end<
                 == table_rows(old(batches).contents(), rows_of) + table_rows(incoming@, rows_of)
         },
 ))]
-pub(super) fn add_group<
+pub fn add_group<
     B, T: Stack<(u32, B)>, S: Stack<u32>, Weigh: Copy + Fn(&B) -> (usize, u8), Bytes: Copy + Fn(&B) -> usize,
     Alike: Copy + Fn(&B, &B) -> bool, Join: Copy + Fn(&[(u32, B)]) -> Option<B>, Share: Copy + Fn(&B) -> B,
 >(
@@ -813,7 +813,7 @@ pub(super) fn add_group<
             }
         },
 ))]
-pub(super) fn append<
+pub fn append<
     W, B, Batch: Fn(&W) -> Option<(usize, B)>, T: Stack<(u32, B)>, S: Stack<u32>,
     Weigh: Copy + Fn(&B) -> (usize, u8), Bytes: Copy + Fn(&B) -> usize, Alike: Copy + Fn(&B, &B) -> bool,
     Join: Copy + Fn(&[(u32, B)]) -> Option<B>, Share: Copy + Fn(&B) -> B,
@@ -854,7 +854,7 @@ pub(super) fn append<
             && (index + 1 < starts@.len() ==> row < starts@[index + 1]),
     },
 ))]
-pub(super) fn locate(starts: &[u32], row: u32) -> Option<(usize, u32)> {
+pub fn locate(starts: &[u32], row: u32) -> Option<(usize, u32)> {
     let test = {
         #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(held => ensures held == (*start <= row)))]
         |start: &u32| -> bool { *start <= row }
@@ -887,7 +887,7 @@ verus! {
         out < starts@.len() ==> row < batch_end(starts@, end, out as int),
         forall|i: int| 0 <= i < out ==> batch_end(starts@, end, i) <= row,
 ))]
-pub(super) fn first_from(starts: &[u32], row: u32, end: u64) -> usize {
+pub fn first_from(starts: &[u32], row: u32, end: u64) -> usize {
     if row as u64 >= end {
         return starts.len();
     }

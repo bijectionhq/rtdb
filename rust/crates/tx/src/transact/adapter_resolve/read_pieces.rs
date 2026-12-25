@@ -48,7 +48,7 @@ pub(super) open spec fn names_unread<T, K, V, M: Shown<K, V>>(asked: Seq<(T, K)>
 /// The clock of the log. One without a batch stands before every row's start.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     time matches Some(at) ==> out == at,
-    time is None ==> forall|start: i64| out <= start,
+    time is None ==> out == i64::MIN,
 ))]
 pub(super) fn clock(time: Option<i64>) -> i64 {
     match time {
@@ -272,15 +272,15 @@ pub(super) fn selection<'a, K, V, M: Tables<K, Result<V, IndexedGuardError>>, N:
 /// The evidence of a binding, or the refusal that names the binding and its `carrier`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires call_requires(named, ()),
-    ensures match read.held(*binding) {
+    ensures match read.held(*target) {
         Some(held) => out matches Ok(said) && said == held,
         None => out matches Err(Refusal::BindingUnread { binding: unread, carrier }) && call_ensures(named, (), (unread, carrier)),
     },
 ))]
 pub(super) fn binding<M: Tables<BindingRef, BindingEvidence>, F: FnOnce() -> (BindingRef, Key)>(
-    read: &M, binding: &BindingRef, named: F,
+    read: &M, target: &BindingRef, named: F,
 ) -> Result<BindingEvidence, Refusal> {
-    match read.get(binding) {
+    match read.get(target) {
         Some(held) => Ok(*held),
         None => {
             let (binding, carrier) = named();

@@ -115,7 +115,8 @@ impl RowVersion {
         match self.stored {
             Stored::Erase => Told::Erase,
             Stored::Put if !self.hidden => Told::Put,
-            Stored::Put | Stored::Redacted if self.commit.discloses => Told::ErasedImage,
+            Stored::Put if self.commit.discloses => Told::ErasedImage,
+            Stored::Redacted if self.commit.discloses => Told::ErasedImage,
             Stored::Delete if self.hidden && self.commit.discloses => Told::ErasedRemoval,
             Stored::Put | Stored::Redacted | Stored::Delete => Told::Delete,
         }
@@ -160,7 +161,8 @@ impl RowVersion {
         let removal = matches!(self.stored, Stored::Delete);
         let (told, visible) = match self.told() {
             // Only a reader of an image that the removal ended needs to learn that it ended.
-            Told::Delete | Told::ErasedRemoval if removal && self.hidden && self.alone && ended.readable => (Told::ErasedRemoval, true),
+            Told::Delete if removal && self.hidden && self.alone && ended.readable => (Told::ErasedRemoval, true),
+            Told::ErasedRemoval if removal && self.hidden && self.alone && ended.readable => (Told::ErasedRemoval, true),
             Told::Delete if removal && !self.hidden && ended.masked => (Told::ErasedRemoval, ended.readable || marker),
             Told::Delete if removal && !self.hidden => (Told::Delete, visible || ended.readable),
             told => (told, visible),

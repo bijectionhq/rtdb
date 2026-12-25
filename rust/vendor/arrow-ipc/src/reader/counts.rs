@@ -50,12 +50,12 @@ pub(super) fn all_read(nodes: usize, buffers: usize, views: usize) -> bool {
 /// The bytes of a body that its buffers take after one of `stated` bytes, where the ones before it took `taken`. `None` where
 /// the buffers would take more than the body has: two of them would share bytes, and each reader of one would hold its own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out is Some <==> 0 <= stated && taken + stated <= body,
-    out matches Some(all) ==> all == taken + stated,
+    out is Some <==> 0 <= stated && already + stated <= body,
+    out matches Some(all) ==> all == already + stated,
 ))]
-pub(super) fn taken(taken: usize, stated: i64, body: usize) -> Option<usize> {
+pub(super) fn taken(already: usize, stated: i64, body: usize) -> Option<usize> {
     match rows(stated) {
-        Some(stated) => if taken <= body && stated <= body - taken { Some(taken + stated) } else { None },
+        Some(stated) => if already <= body && stated <= body - already { Some(already + stated) } else { None },
         None => None,
     }
 }

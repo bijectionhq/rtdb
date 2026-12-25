@@ -113,7 +113,7 @@ pub(super) enum Work {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Intake <==> ceiling is None && rows == 0 && !resumes,
     out is Scan <==> ceiling is Some && 0 < rows <= most,
-    out is Scan ==> out->ceiling == ceiling->0,
+    out matches Work::Scan { ceiling: c } ==> ceiling == Some(c),
 ))]
 pub(super) fn work(ceiling: Option<u64>, rows: u32, resumes: bool, most: u32) -> Work {
     match ceiling {

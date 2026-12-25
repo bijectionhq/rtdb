@@ -41,8 +41,8 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/recovery_history/ship_step.rs",
-          "find": "continues && records > 0 && records <= asked && in_order",
-          "replace": "continues && records <= asked && in_order"
+          "find": "linked && records > 0 && records <= asked && in_order",
+          "replace": "linked && records <= asked && in_order"
         }
       ],
       "expect": [

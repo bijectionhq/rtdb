@@ -4,9 +4,9 @@ use vstd::prelude::*;
 
 verus! {
 
-/// A due is never told as late before its time. `real` is the time that has passed, where the node's clock counts at most twice as fast.
-fn a_due_is_never_late_before_its_time(at: i64, counted: i64, real: i64, deadline: i64)
-    requires 0 <= at, 0 <= counted <= 1_000_000_000_000_000, at <= 1_000_000_000_000_000, real >= at + counted / 2, real < deadline,
+/// A due is never told as late before its time. `actual` is the time that has passed, where the node's clock counts at most twice as fast.
+fn a_due_is_never_late_before_its_time(at: i64, counted: i64, actual: i64, deadline: i64)
+    requires 0 <= at, 0 <= counted <= 1_000_000_000_000_000, at <= 1_000_000_000_000_000, actual >= at + counted / 2, actual < deadline,
 {
     let now = surely_passed(at, counted);
     assert(now < deadline);

@@ -64,8 +64,7 @@ fn a_disputed_drop_ends_where_the_quorum_stands(told: Vec<u64>, holds: u64) -> (
                         _ => None,
                     };
                 }
-                let ghost stage = run.stage;
-                let ghost left = match stage { Stage::Guessing { left } => left@, _ => Seq::<u64>::empty() };
+                let ghost left = match &run.stage { Stage::Guessing { left } => left@, _ => Seq::<u64>::empty() };
                 turn = run.on(Told::NotLast);
                 proof { the_last_one_or_another(left, holds); }
             }

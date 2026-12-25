@@ -15,16 +15,16 @@ pub struct Read {
     pub live: bool,
 }
 
-pub open spec fn at_cut(read: Read, time: i64, position: u64) -> bool {
+pub(crate) open spec fn at_cut(read: Read, time: i64, position: u64) -> bool {
     stood(read.from as int, signed(read.transaction), time as int, position as int)
 }
 
-pub open spec fn taken(read: Read, time: i64, position: u64) -> bool {
+pub(crate) open spec fn taken(read: Read, time: i64, position: u64) -> bool {
     at_cut(read, time, position) && read.selected && !(read.filed && read.live)
 }
 
 /// The two production steps on one version. A damaged one refuses the rebuild, whatever else is said of it.
-pub fn a_version_is_judged(read: &Read, time: i64, position: u64) -> (out: Option<bool>)
+pub(crate) fn a_version_is_judged(read: &Read, time: i64, position: u64) -> (out: Option<bool>)
     ensures
         out is None <==> read.transaction is Some && read.transaction->0 < 0,
         out is Some ==> out->0 == taken(*read, time, position),
@@ -41,7 +41,7 @@ pub fn a_version_is_judged(read: &Read, time: i64, position: u64) -> (out: Optio
 
 /// What the sources of one head give: a version is at most once live and at most once in a file, both copies say the same of
 /// it, and `live` says whether there is a live one.
-pub open spec fn one_head(reads: Seq<Read>) -> bool {
+pub(crate) open spec fn one_head(reads: Seq<Read>) -> bool {
     &&& forall|i: int, j: int| 0 <= i < reads.len() && 0 <= j < reads.len() && i != j
         && (#[trigger] reads[i]).id == (#[trigger] reads[j]).id ==> reads[i].filed != reads[j].filed
     &&& forall|i: int, j: int| 0 <= i < reads.len() && 0 <= j < reads.len()
@@ -56,7 +56,7 @@ pub open spec fn one_head(reads: Seq<Read>) -> bool {
 
 /// ROWS-AT-CUT-1: each selected version that stood at the cut is taken, from one source. No selection resumes here, so none
 /// lies behind a resume point.
-pub proof fn each_version_at_the_cut_is_taken_once(reads: Seq<Read>, time: i64, position: u64)
+pub(crate) proof fn each_version_at_the_cut_is_taken_once(reads: Seq<Read>, time: i64, position: u64)
     requires
         one_head(reads),
         forall|i: int, j: int| 0 <= i < reads.len() && 0 <= j < reads.len() && !(#[trigger] reads[j]).filed

@@ -207,7 +207,7 @@ impl OnPage {
 impl OnPage {
     /// Whether this delete hides `put` at every instant, so that the put shows nothing.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out ==> self.row == put.row && self.newer(put) && forall|at: int| #[trigger] put.holds(at) ==> self.holds(at),
+        out ==> self.row == put.row && self.newer(*put) && forall|at: int| #[trigger] put.holds(at) ==> self.holds(at),
     ))]
     pub(crate) fn hides(&self, put: &OnPage) -> bool {
         let (a, b) = (self.order, put.order);

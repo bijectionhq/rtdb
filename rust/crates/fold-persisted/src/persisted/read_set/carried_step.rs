@@ -26,9 +26,9 @@ pub(super) enum Listed {
 /// `named` that an entry names the version already.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        emptied && !out ==> named || listed is Units && !listed->sought,
+        emptied && !out ==> named || listed == (Listed::Units { sought: false }),
         out && listed is Nothing ==> emptied && !named,
-        out && listed is Units ==> listed->sought,
+        out && listed is Units ==> listed == (Listed::Units { sought: true }),
 ))]
 pub(super) const fn takes(listed: Listed, emptied: bool, named: bool) -> bool {
     match listed {

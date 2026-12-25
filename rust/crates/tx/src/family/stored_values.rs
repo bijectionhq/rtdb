@@ -17,7 +17,7 @@ use rtdb_value::signed_bytes;
 #[cfg(verus_keep_ghost)]
 use rtdb_value::text_order::texts_are_ordered;
 #[cfg(verus_keep_ghost)]
-use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}};
+use vstd::{prelude::*, std_specs::{btree::*, cmp::OrdSpec, iter::IteratorSpec}};
 
 use crate::family::proto::{typed_value::{Decimal, Field, Kind, List, Point, Struct, Vector}, Empty, TypedValue};
 
@@ -360,7 +360,7 @@ pub(super) fn value_said(message: TypedValue) -> Result<Value, &'static str> {
             Err(lack) => {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    let items = whole.kind->0->List_0.values;
+                    let items = match whole.kind { Some(Kind::List(l)) => l.values, _ => arbitrary() };
                     let i = choose|i: int| 0 <= i < items.len() && says_nothing(#[trigger] items[i]);
                     assert forall|value: Value| fits(value) implies !#[trigger] says(whole, value) by {
                         if let Value::List(of) = value {
@@ -378,7 +378,7 @@ pub(super) fn value_said(message: TypedValue) -> Result<Value, &'static str> {
             Ok(of) => {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    let fields = whole.kind->0->Struct_0.fields;
+                    let fields = match whole.kind { Some(Kind::Struct(s)) => s.fields, _ => arbitrary() };
                     assert forall|i: int| 0 <= i < fields.len() implies field_says(#[trigger] fields[i], of) by {}
                 }
                 Ok(Value::Struct(of))
@@ -386,7 +386,7 @@ pub(super) fn value_said(message: TypedValue) -> Result<Value, &'static str> {
             Err(lack) => {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    let fields = whole.kind->0->Struct_0.fields;
+                    let fields = match whole.kind { Some(Kind::Struct(s)) => s.fields, _ => arbitrary() };
                     assert forall|value: Value| fits(value) implies !#[trigger] says(whole, value) by {
                         if let Value::Struct(of) = value {
                             if says(whole, value) {

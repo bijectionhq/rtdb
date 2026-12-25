@@ -18,7 +18,7 @@ use vstd::prelude::*;
 
 /// The tangent of the angle by which two meridians may miss being opposite and still be taken as such: rounding leaves its
 /// sign unknown there. [`are_opposite`] alone reads it.
-const HALF_TURN_TANGENT: f64 = 3.552713678800501e-15; // 2^-48
+pub const HALF_TURN_TANGENT: f64 = 3.552713678800501e-15; // 2^-48
 
 #[cfg(verus_keep_ghost)]
 verus! {

@@ -73,7 +73,7 @@ pub fn picks(len: usize, pieces: &[&[usize]], spare: bool) -> Option<Vec<(usize,
         let mut offset = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                piece < pieces@.len(),
+                piece < pieces@.len(), pieces@.len() <= usize::MAX,
                 rows@ == pieces@[piece as int]@,
                 offset <= rows@.len(),
                 picks@.len() == len,

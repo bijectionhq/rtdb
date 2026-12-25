@@ -43,7 +43,7 @@ pub enum EntryLeft {
 /// What becomes of an entry whose database was seen as `seen`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Forget <==> (seen is Ended || seen is NoSlot || (seen is Elsewhere && seen->routed_away)),
+        out is Forget <==> (seen is Ended || seen is NoSlot || seen == (EntrySeen::Elsewhere { routed_away: true })),
         out is NotYet <==> seen is Armed,
 ))]
 pub fn entry_left(seen: EntrySeen) -> EntryLeft {
@@ -91,8 +91,8 @@ pub enum AfterRefusal {
     ensures
         out is EndsPage <==> refused is OfPool || (refused is Silent && silent == 0),
         out is ReadAgain <==> refused is Moved && tries > 0,
-        out is ReadAgain ==> out->left < tries,
-        out is Names ==> out->Names_silent == (if refused is Silent { silent - 1 } else { silent as int }),
+        out matches AfterRefusal::ReadAgain { left } ==> left < tries,
+        out matches AfterRefusal::Names { silent: s } ==> s == (if refused is Silent { silent - 1 } else { silent as int }),
 ))]
 pub fn after_refusal(refused: Refused, tries: u32, silent: usize) -> AfterRefusal {
     match refused {

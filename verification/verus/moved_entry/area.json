@@ -142,7 +142,7 @@
         {
           "file": "rust/crates/index/src/moved_entry.rs",
           "find": "        key[start + at] = new[at];\n",
-          "replace": "        key[start + at] = old[at];\n"
+          "replace": "        key[start + at] = prior[at];\n"
         }
       ],
       "expect": [

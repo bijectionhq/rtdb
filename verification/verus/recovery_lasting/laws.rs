@@ -33,7 +33,7 @@ fn a_failed_attempt_restarts_nothing(held: Failing, at: u64, passes: bool)
 {
     let ended = after(Some(held), Attempt::Unfinished { epoch: held.epoch, passes }, at);
     assert(ended.failing matches Some(failing) && failing.since == held.since && failing.epoch == held.epoch);
-    assert(!ended.tell ==> ended.failing matches Some(failing) && failing.told == held.told);
+    assert(!ended.tell ==> (ended.failing matches Some(failing) && failing.told == held.told));
 }
 
 /// A writer that hangs while it recovers is told when the timer beside it asks next, though it says nothing: at that time the recovery has

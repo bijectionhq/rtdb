@@ -74,6 +74,7 @@ pub(super) fn note(notes: &mut BTreeMap<u64, NotedErase>, at: u64, erase: NotedE
 }
 
 /// Whether the histories that the page read by name hold each row that the page tells an erase of.
+#[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     btree_set_inv(erased) && btree_set_inv(named) ==> out == erased@.subset_of(named@),
 ))]
@@ -81,7 +82,7 @@ pub(super) fn all_named(erased: &BTreeSet<Iid>, named: &BTreeSet<Iid>) -> bool {
     #[cfg(verus_keep_ghost)]
     proof! {
         iids_are_ordered();
-        axiom_key_obeys_cmp_spec_meaning::<Iid>();
+        broadcast use axiom_key_obeys_cmp_spec_meaning;
     }
     let rows = erased.iter();
     #[cfg(verus_keep_ghost)]

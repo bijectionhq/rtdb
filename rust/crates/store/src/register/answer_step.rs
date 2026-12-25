@@ -174,7 +174,7 @@ pub(super) fn same_record(same_tag: bool, same_write: bool) -> bool { same_tag &
 
 /// What the reading that found `shown` says of a write without an answer. The law lands no write that nothing shows, and such
 /// a proof would prove nothing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match proof {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match proven {
     Proof::Landed => match shown {
         Some(record) => out == Standing::Applied(record),
         None => out == Standing::Unknown(shown),
@@ -183,8 +183,8 @@ pub(super) fn same_record(same_tag: bool, same_write: bool) -> bool { same_tag &
     Proof::Resend => out == Standing::Pending(shown),
     Proof::Superseded => out == Standing::Unknown(shown),
 }))]
-pub(super) fn proved<S>(proof: Proof, shown: Option<S>) -> Standing<S> {
-    match proof {
+pub(super) fn proved<S>(proven: Proof, shown: Option<S>) -> Standing<S> {
+    match proven {
         Proof::Landed => match shown {
             Some(record) => Standing::Applied(record),
             None => Standing::Unknown(None),

@@ -209,16 +209,16 @@ pub(super) fn read_bits(bytes: &[u8], len: usize) -> Option<PackedBits> {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             words@.len() <= count, bytes@.len() == 8 * count,
-            rest@ == bytes@.skip(8 * words@.len()),
+            rest@ == bytes@.skip((8 * words@.len()) as int),
             forall|at: int| 0 <= at < words@.len() ==> #[trigger] words@[at] == word_at(bytes@, at),
         decreases count - words@.len(),
     ))]
     while words.len() < count {
         #[cfg(verus_keep_ghost)]
         proof! {
-            let at = 8 * words@.len();
-            assert(bytes@.skip(at as int).take(8) =~= bytes@.subrange(at as int, at + 8));
-            assert(bytes@.skip(at as int).skip(8) =~= bytes@.skip(at + 8));
+            let at = (8 * words@.len()) as int;
+            assert(bytes@.skip(at).take(8) =~= bytes@.subrange(at, at + 8));
+            assert(bytes@.skip(at).skip(8) =~= bytes@.skip(at + 8));
         }
         match field::u64_le(&mut rest) { Some(word) => words.push(word), None => return None }
     }

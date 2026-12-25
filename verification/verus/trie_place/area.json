@@ -191,6 +191,11 @@
           "file": "rust/crates/format/src/trie_place.rs",
           "function": "all_apart",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/trie_place.rs",
+          "function": "all_apart",
+          "category": "precondition not satisfied"
         }
       ]
     },

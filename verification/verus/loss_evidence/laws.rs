@@ -1,7 +1,7 @@
 //! What a declared loss never gives up without evidence.
 
 use crate::evidence::*;
-use crate::link::{Birth, Cut, Declared, cut_of, link, names};
+use crate::link::{Birth, Cut, Declared, Places, cut_of, link, names, same_place};
 use vstd::prelude::*;
 
 verus! {

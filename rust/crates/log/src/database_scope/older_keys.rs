@@ -138,7 +138,7 @@ pub(super) fn protected(walked: &[Walked], more: &[u128]) -> Vec<u128> {
         if let Some(named) = segment.names {
             kept.push(named);
             #[cfg(verus_keep_ghost)]
-            proof! { assert(kept@[before.len() + 1] == named); }
+            proof! { assert(kept@[(before.len() + 1) as int] == named); }
         }
         #[cfg(verus_keep_ghost)]
         proof! {

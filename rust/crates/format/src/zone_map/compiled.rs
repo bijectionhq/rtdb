@@ -724,7 +724,7 @@ impl CompiledZoneMapQuery {
                             assert(rows[i].label == Some((case.stem)(label)));
                             assert(has_label(*page, index, (case.stem)(label)));
                             if keeps(case.query, places, row) {
-                                assert(lists(case.query.labels->0.1@, label));
+                                assert(lists((case.query.labels->0).1@, label));
                                 assert(cleared(self.clearance->0, (case.stem)(label)));
                             }
                         }

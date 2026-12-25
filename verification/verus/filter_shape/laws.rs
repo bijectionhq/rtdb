@@ -42,7 +42,7 @@ pub open spec fn keys_of(order: Seq<OrderKey>) -> Keys<Value> {
     Keys {
         ord: |a: Value, b: Value| leaf::order(a, b),
         down: |i: int| 0 <= i < order.len() && order[i].descending,
-        len: order.len() + 1,
+        len: (order.len() + 1) as int,
     }
 }
 
@@ -66,7 +66,7 @@ pub(crate) proof fn a_row_stands_where_its_position_does(
         forall|i: int| 0 <= i < order.len() ==> #[trigger] position[i] == row(order[i].column),
     ensures placed(order, key, row) == between(keys_of(order), position, key.0@),
 {
-    let both = shorter(order.len() + 1, key.0@.len() as int);
+    let both = shorter((order.len() + 1) as int, key.0@.len() as int);
     let (one, other) = (beside_key(order, key.0@, row), beside(keys_of(order), position, key.0@));
     assert forall|i: int| 0 <= i < both implies #[trigger] one(i) == other(i) by {
         if i < order.len() { assert(position[i] == row(order[i].column)); }

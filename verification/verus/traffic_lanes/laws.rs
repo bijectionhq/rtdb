@@ -7,7 +7,7 @@ use crate::lanes::{LaneConcurrencyLimits, Lanes, TrafficLane};
 verus! {
 
 // LAW TRAFFIC-LANES-1. Bulk and background work never keep interactive work from its reserve.
-pub fn the_reserve_is_for_interactive_work(lanes: &mut Lanes) -> (out: bool)
+pub(crate) fn the_reserve_is_for_interactive_work(lanes: &mut Lanes) -> (out: bool)
     requires
         old(lanes).sound(),
         old(lanes).uses(TrafficLane::Interactive) < old(lanes).bounds().reserve(),
@@ -18,7 +18,7 @@ pub fn the_reserve_is_for_interactive_work(lanes: &mut Lanes) -> (out: bool)
 }
 
 // LAW TRAFFIC-LANES-2. A place that is taken and given back leaves every lane with what it had.
-pub fn a_place_comes_back(lanes: &mut Lanes, lane: TrafficLane)
+pub(crate) fn a_place_comes_back(lanes: &mut Lanes, lane: TrafficLane)
     requires old(lanes).sound(),
     ensures
         final(lanes).sound(),
@@ -32,7 +32,7 @@ pub fn a_place_comes_back(lanes: &mut Lanes, lane: TrafficLane)
 
 // LAW TRAFFIC-LANES-3. In a gate of three places or more that keeps one, the first bulk or background call gets a place, however
 // many interactive calls hold one.
-pub fn the_kept_place_is_for_the_others(total: usize, lanes: &mut Lanes, beside: TrafficLane) -> (out: bool)
+pub(crate) fn the_kept_place_is_for_the_others(total: usize, lanes: &mut Lanes, beside: TrafficLane) -> (out: bool)
     requires
         total >= 3,
         old(lanes).sound(),

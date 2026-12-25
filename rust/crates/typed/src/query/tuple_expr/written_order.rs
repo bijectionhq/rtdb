@@ -37,7 +37,7 @@ pub open spec fn is_ordered(value: Value) -> bool {
 pub open spec fn form_of(value: Value) -> i64 {
     match value {
         Value::Decimal { scale, .. } => scale as i64,
-        _ => -1,
+        _ => -1i64,
     }
 }
 
@@ -64,7 +64,7 @@ pub open spec fn over(value: Value, held: Option<Value>, minimum: bool) -> bool 
 fn form(value: &Value) -> i64 {
     match value {
         Value::Decimal { scale, .. } => i64::from(*scale),
-        _ => -1,
+        _ => -1i64,
     }
 }
 

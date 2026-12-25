@@ -16,7 +16,7 @@ verus! {
 fn a_message_is_read_as_it_was_written(before: Vec<u8>, metadata: &[u8], body: &[u8])
     requires metadata@.len() <= 1000, body@.len() <= 1000, before@.len() <= 1000,
 {
-    proof { least_multiple(8 + metadata@.len(), 8); }
+    proof { least_multiple(8 + metadata@.len() as int, 8); }
     let mut bytes = before;
     let position = bytes.len();
     if let Some(frame) = MessageFrame::of(metadata.len(), true, 8) {

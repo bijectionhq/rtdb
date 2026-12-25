@@ -8,14 +8,14 @@ verus! {
 
 // LAW: a live query shows null only where no row contributes. A fresh read also shows it for an integer sum that the
 // answer's type does not hold.
-pub proof fn a_live_null_has_no_row(sum: Exact)
+pub(crate) proof fn a_live_null_has_no_row(sum: Exact)
     requires holds(sum), fresh_of(sum) == Shown::Null,
     ensures sum == Exact::Empty,
 {
 }
 
 // LAW: two sums that a live query shows alike are one sum, so a delta that leaves the answer as it was hides no change.
-pub proof fn one_answer_has_one_sum(left: Exact, right: Exact)
+pub(crate) proof fn one_answer_has_one_sum(left: Exact, right: Exact)
     requires holds(left), holds(right), fresh_of(left) == fresh_of(right),
     ensures left == right,
 {

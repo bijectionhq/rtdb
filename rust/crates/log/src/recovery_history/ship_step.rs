@@ -37,9 +37,9 @@ pub(super) fn stands(object: Option<(bool, bool)>) -> Stands {
 
 /// Whether a page is the next part of the chain. `continues` says that it names the chain digest read so far, `asked` is how
 /// many records may come at most, and `in_order` that each one has the next position and its own masking flag.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (continues && 0 < records <= asked && in_order)))]
-pub(super) fn continues(continues: bool, records: usize, asked: usize, in_order: bool) -> bool {
-    continues && records > 0 && records <= asked && in_order
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (linked && 0 < records <= asked && in_order)))]
+pub(super) fn continues(linked: bool, records: usize, asked: usize, in_order: bool) -> bool {
+    linked && records > 0 && records <= asked && in_order
 }
 
 /// Whether the installed successor speaks for a segment and its fence for its end.

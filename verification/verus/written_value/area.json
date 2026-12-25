@@ -162,6 +162,11 @@
       "expect": [
         {
           "file": "verification/verus/written_value/laws.rs",
+          "function": "an_order_comes_first",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/written_value/laws.rs",
           "function": "two_values",
           "category": "postcondition not satisfied"
         }

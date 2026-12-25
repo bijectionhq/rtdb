@@ -15,11 +15,11 @@ fn what_the_head_names_stays(readable: bool, reaction: bool, armed: bool) {
 }
 
 /// No clock of a node lets a deadline fire. What the keepers have witnessed is at or past it.
-fn a_deadline_fires_only_after_its_time(witnessed: i64, real: i64, at: i64)
-    requires witnessed <= real,
+fn a_deadline_fires_only_after_its_time(witnessed: i64, actual: i64, at: i64)
+    requires witnessed <= actual,
 {
     let early = is_early(witnessed, at);
-    assert(!early ==> at <= real);
+    assert(!early ==> at <= actual);
 }
 
 /// Until the route names the pool of the head, a timer in the pool before it stays, since an arm can still come there.

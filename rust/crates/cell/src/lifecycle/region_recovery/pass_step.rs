@@ -8,7 +8,8 @@
 use vstd::prelude::*;
 
 /// The image that the witness has for the exact checkpoint of a parked database.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum Held {
     /// There is none, or no import would accept it now.
     Nothing,
@@ -17,7 +18,8 @@ pub enum Held {
     Serves { due: bool },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum Park {
     /// Certify the image that is held.
     Keep,
@@ -30,7 +32,7 @@ pub enum Park {
 /// The first look at a parked database.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Keep <==> held is Serves && !held->due,
+        out is Keep <==> held == (Held::Serves { due: false }),
         !(out is Uncovered),
 ))]
 pub fn park_first(held: Held) -> Park {
@@ -55,7 +57,8 @@ pub fn park_refreshed(held: Held) -> Park {
 }
 
 /// What the loss of the region would find of one database after a pass.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum Image {
     /// This pass confirmed it in both regions. `open_erase`: an erase of whole rows is open in it, so no import accepts it yet.
     Certified { open_erase: bool },
@@ -65,7 +68,8 @@ pub enum Image {
     Missing { again: bool },
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum Tell {
     /// The database can be imported, up to the cut of this pass.
     Nothing,
@@ -78,7 +82,7 @@ pub enum Tell {
 /// `accepted` is the check that an import makes, asked now. An answer that is not known never counts as an accepted image.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out is Nothing <==> image is Certified && !image->open_erase,
+        out is Nothing <==> image == (Image::Certified { open_erase: false }),
         out is Incident <==> image == (Image::Kept { accepted: Some(false) }) || image == (Image::Missing { again: true }),
 ))]
 pub fn tell(image: Image) -> Tell {
@@ -91,7 +95,8 @@ pub fn tell(image: Image) -> Tell {
 }
 
 /// What a bucket still needs before an image can be sealed in it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum Needs {
     /// Its keys, in the key homes of both regions.
     Keys,

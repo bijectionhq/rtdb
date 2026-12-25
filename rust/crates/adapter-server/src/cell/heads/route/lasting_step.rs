@@ -28,7 +28,7 @@ pub(super) struct Named {
         out.0.last == now,
         out.0.since <= now,
         out.1 ==> out.0.told && out.0.since + 600 <= now && before is Some && !before->0.told && before->0.last + 600 >= now,
-        before matches Some(named) && named.last + 600 >= now && named.since + 600 <= now ==> out.0.told && out.1 == !named.told,
+        before matches Some(named) ==> (named.last + 600 >= now && named.since + 600 <= now ==> out.0.told && out.1 == !named.told),
 ))]
 pub(super) fn named_again(before: Option<Named>, now: u64) -> (Named, bool) {
     let begins = Named { since: now, last: now, told: false };

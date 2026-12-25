@@ -119,6 +119,11 @@
         {
           "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
           "function": "close",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-core/src/erasure/closed_bounds.rs",
+          "function": "close",
           "category": "invariant not satisfied at end of loop body"
         }
       ]

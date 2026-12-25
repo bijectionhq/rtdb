@@ -317,7 +317,7 @@
         {
           "file": "rust/crates/value/src/signed_bytes.rs",
           "function": "one_number",
-          "category": "precondition not satisfied"
+          "category": "requires not satisfied"
         }
       ]
     },

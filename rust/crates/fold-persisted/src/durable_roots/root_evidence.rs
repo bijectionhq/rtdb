@@ -24,6 +24,7 @@ pub(super) fn same_root(left: Identity, right: Identity) -> bool {
 }
 
 /// What the store answered for one named object.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) enum Read<B, E> {
     Bytes(B),
     /// Collection closed its name, so files that it names can be gone.
@@ -35,6 +36,7 @@ pub(super) enum Read<B, E> {
 }
 
 /// What the read says to a caller that has the name from a listing.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) enum Listed<B, E> {
     Open(B),
     /// The object is gone, with the reason that the store gave.
@@ -46,7 +48,7 @@ pub(super) enum Listed<B, E> {
 /// newest root of a database does not: its answer would pass over a root that a stale listing still names.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Open <==> read is Bytes,
-    out is Open ==> out->Open_0 == read->Bytes_0,
+    out matches Listed::Open(b) ==> read matches Read::Bytes(r) && b == r,
     out is Gone <==> read is Closed || (read is Missing && gone_since),
     read is Failed ==> out is Unread,
 ))]
@@ -68,7 +70,7 @@ pub(super) fn nothing_found(searched: bool) -> Nothing {
 
 /// What it means that a search found no root.
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(super) enum Nothing {
     Absent,
     Unread,
@@ -172,7 +174,7 @@ pub(super) open spec fn reads_another(files: Files, child: u128) -> bool {
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Nothing <==> !reads_another(files, child),
-    out is ParentRoot <==> (files is Fork && files->Fork_owner == child && files->Fork_shared),
+    out is ParentRoot <==> (files matches Files::Fork { owner, shared, .. } && owner == child && shared),
 ))]
 pub(super) fn borrows(files: Files, child: u128) -> Borrows {
     match files {

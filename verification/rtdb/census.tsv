@@ -620,7 +620,7 @@ rust/crates/cell/src/lifecycle/receipt_step.rs	rust/crates/cell	kernel+test	22	8
 rust/crates/cell/src/lifecycle/region_recovery.rs	rust/crates/cell	kernel+test	21	0	0	4	0	11	0	2	3	1	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/assembly.rs	rust/crates/cell	kernel	5	0	0	1	0	2	0	1	0	1	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/barrier.rs	rust/crates/cell	kernel+test	25	0	0	1	0	19	0	2	2	1	0	0	-
-rust/crates/cell/src/lifecycle/region_recovery/bucket_run.rs	rust/crates/cell	kernel	8	3	0	0	0	0	0	0	0	5	2	0	bucket_run
+rust/crates/cell/src/lifecycle/region_recovery/bucket_run.rs	rust/crates/cell	kernel	8	3	0	0	0	0	0	0	0	5	3	0	bucket_run
 rust/crates/cell/src/lifecycle/region_recovery/buckets.rs	rust/crates/cell	kernel+test	27	0	0	0	0	13	2	0	12	0	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/enrollment.rs	rust/crates/cell	kernel	15	0	0	0	0	10	2	3	0	0	0	0	-
 rust/crates/cell/src/lifecycle/region_recovery/enrollment/tests.rs	rust/crates/cell	test	20	0	0	0	0	0	0	0	20	0	0	0	-
@@ -886,7 +886,7 @@ rust/crates/database/src/read_capture.rs	rust/crates/database	kernel+test	105	0	
 rust/crates/database/src/read_files.rs	rust/crates/database	kernel+test	48	0	0	6	0	33	0	6	3	0	0	0	-
 rust/crates/database/src/read_progress.rs	rust/crates/database	kernel+test	59	0	0	8	0	37	2	2	6	4	0	1	-
 rust/crates/database/src/read_progress/wake_step.rs	rust/crates/database	kernel+test	4	2	0	0	0	1	0	0	1	0	2	1	feed_watch
-rust/crates/database/src/read_progress/watch_step.rs	rust/crates/database	kernel+test	13	8	0	0	0	0	0	0	3	2	8	0	feed_watch
+rust/crates/database/src/read_progress/watch_step.rs	rust/crates/database	kernel+test	39	24	0	0	0	0	0	0	9	6	24	0	feed_watch
 rust/crates/database/src/read_progress/watched.rs	rust/crates/database	kernel+test	7	3	0	0	0	0	0	0	2	2	3	0	feed_wait;feed_watch
 rust/crates/database/src/read_residency_tests.rs	rust/crates/database	test	12	0	0	0	0	0	0	0	12	0	0	0	-
 rust/crates/database/src/read_selector.rs	rust/crates/database	kernel+test	12	9	0	0	0	0	0	0	2	1	9	0	head_choice;read_selection
@@ -1523,7 +1523,7 @@ rust/crates/format/src/batch.rs	rust/crates/format	kernel+test	127	0	0	5	0	98	0	
 rust/crates/format/src/batch/cell_rules.rs	rust/crates/format	kernel+test	10	6	0	0	0	0	0	0	2	2	6	0	cell_rules
 rust/crates/format/src/batch/columns.rs	rust/crates/format	kernel	6	0	0	0	0	6	0	0	0	0	0	0	-
 rust/crates/format/src/batch/damaged_cell.rs	rust/crates/format	kernel+test	3	1	0	0	0	0	0	0	1	1	1	0	damaged_cell
-rust/crates/format/src/batch/event_columns.rs	rust/crates/format	kernel+test	11	5	0	0	0	0	0	0	4	2	5	0	event_columns;projection_step
+rust/crates/format/src/batch/event_columns.rs	rust/crates/format	kernel+test	13	7	0	0	0	0	0	0	4	2	5	0	event_columns;projection_step
 rust/crates/format/src/batch/layout.rs	rust/crates/format	kernel	5	0	0	1	0	4	0	0	0	0	0	0	-
 rust/crates/format/src/batch/legs.rs	rust/crates/format	kernel+test	7	4	0	0	0	0	0	0	1	2	4	0	event_page;event_page_rules
 rust/crates/format/src/batch/page_rules.rs	rust/crates/format	kernel+test	14	7	0	0	0	2	0	0	2	3	7	0	event_page_rules
@@ -1795,7 +1795,7 @@ rust/crates/geometry/src/topology.rs	rust/crates/geometry	kernel	36	0	0	0	0	34	0
 rust/crates/geometry/src/topology/exposed.rs	rust/crates/geometry	kernel	4	4	0	0	0	0	0	0	0	0	4	0	exposed_pieces
 rust/crates/geometry/src/topology/matrix.rs	rust/crates/geometry	kernel	18	16	0	0	0	0	0	0	0	2	16	0	topology_matrix
 rust/crates/geometry/src/topology/poles.rs	rust/crates/geometry	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	pole_angles
-rust/crates/geometry/src/topology/regions.rs	rust/crates/geometry	kernel	17	12	0	0	0	0	0	0	0	5	12	0	exposed_pieces;polygon_regions;topology_matrix
+rust/crates/geometry/src/topology/regions.rs	rust/crates/geometry	kernel	51	36	0	0	0	0	0	0	0	15	36	0	exposed_pieces;polygon_regions;topology_matrix
 rust/crates/geometry/src/topology/relation.rs	rust/crates/geometry	kernel	46	0	0	2	0	44	0	0	0	0	0	7	-
 rust/crates/geometry/src/topology/relation_tests.rs	rust/crates/geometry	test	16	0	0	0	0	0	0	0	16	0	0	0	-
 rust/crates/geometry/src/topology/sectors.rs	rust/crates/geometry	kernel	12	12	0	0	0	0	0	0	0	0	12	0	angular_sectors
@@ -2604,7 +2604,7 @@ rust/crates/pgwire/src/wire.rs	rust/crates/pgwire	out-of-scope+test	68	0	0	0	0	0
 rust/crates/plan/src/access.rs	rust/crates/plan	kernel+test	24	0	0	0	0	16	0	0	7	1	0	0	-
 rust/crates/plan/src/allocation.rs	rust/crates/plan	kernel	10	0	0	0	0	10	0	0	0	0	0	0	-
 rust/crates/plan/src/apply_push.rs	rust/crates/plan	kernel+test	4	0	1	0	0	0	0	0	2	1	1	0	-
-rust/crates/plan/src/apply_shapes.rs	rust/crates/plan	kernel	13	8	0	0	0	0	0	0	0	5	8	0	apply_shapes
+rust/crates/plan/src/apply_shapes.rs	rust/crates/plan	kernel	39	24	0	0	0	0	0	0	0	15	24	0	apply_shapes
 rust/crates/plan/src/backfill.rs	rust/crates/plan	kernel+test	33	0	0	3	0	17	0	0	13	0	0	0	-
 rust/crates/plan/src/backfill_span.rs	rust/crates/plan	kernel	1	1	0	0	0	0	0	0	0	0	1	0	backfill_span
 rust/crates/plan/src/bound_reach.rs	rust/crates/plan	kernel+test	5	2	0	0	0	0	0	0	2	1	2	0	bound_reach
@@ -2633,16 +2633,16 @@ rust/crates/plan/src/output_sources.rs	rust/crates/plan	kernel+test	7	5	0	0	0	0	
 rust/crates/plan/src/parameters.rs	rust/crates/plan	kernel+test	12	0	0	5	0	4	0	0	1	2	0	0	-
 rust/crates/plan/src/patch.rs	rust/crates/plan	kernel	15	0	0	5	0	8	0	0	0	2	0	0	-
 rust/crates/plan/src/physical.rs	rust/crates/plan	kernel+test	28	0	0	3	0	15	1	0	2	7	0	0	-
-rust/crates/plan/src/plan_shape.rs	rust/crates/plan	kernel	7	2	0	0	0	0	0	0	0	5	2	0	apply_shapes;rule_shapes;test_places
+rust/crates/plan/src/plan_shape.rs	rust/crates/plan	kernel	21	6	0	0	0	0	0	0	0	15	6	0	apply_shapes;rule_shapes;test_places
 rust/crates/plan/src/pushdown.rs	rust/crates/plan	kernel+test	8	0	0	0	0	6	0	0	2	0	0	0	-
 rust/crates/plan/src/relation.rs	rust/crates/plan	kernel	65	0	0	7	0	49	0	0	0	9	0	1	-
 rust/crates/plan/src/rewrite.rs	rust/crates/plan	kernel	5	0	0	0	0	5	0	0	0	0	0	0	-
 rust/crates/plan/src/row_estimate.rs	rust/crates/plan	kernel	3	3	0	0	0	0	0	0	0	0	3	0	row_estimate
 rust/crates/plan/src/row_need.rs	rust/crates/plan	kernel+test	9	0	5	0	0	0	0	0	3	1	5	0	-
-rust/crates/plan/src/rule_shapes.rs	rust/crates/plan	kernel	24	24	0	0	0	0	0	0	0	0	24	0	rule_shapes
+rust/crates/plan/src/rule_shapes.rs	rust/crates/plan	kernel	72	72	0	0	0	0	0	0	0	0	72	0	rule_shapes
 rust/crates/plan/src/rules.rs	rust/crates/plan	kernel	53	0	0	2	0	51	0	0	0	0	0	0	-
 rust/crates/plan/src/rules/columns.rs	rust/crates/plan	kernel	8	0	0	0	0	8	0	0	0	0	0	0	-
-rust/crates/plan/src/rules/decorrelate.rs	rust/crates/plan	kernel	83	0	0	1	0	81	0	0	0	1	0	0	-
+rust/crates/plan/src/rules/decorrelate.rs	rust/crates/plan	kernel	249	0	0	1	0	245	0	0	0	3	0	0	-
 rust/crates/plan/src/rules/equalities.rs	rust/crates/plan	kernel+test	10	0	0	0	0	9	0	0	1	0	0	0	-
 rust/crates/plan/src/rules/membership.rs	rust/crates/plan	kernel	4	0	0	0	0	3	0	0	0	1	0	0	-
 rust/crates/plan/src/rules/presence.rs	rust/crates/plan	kernel	5	0	0	0	0	5	0	0	0	0	0	0	-

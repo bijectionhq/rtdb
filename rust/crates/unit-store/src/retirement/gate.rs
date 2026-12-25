@@ -11,7 +11,7 @@ use vstd::prelude::*;
 
 /// How a caller wants an object gone.
 #[derive(Clone, Copy)]
-pub(super) enum Job {
+pub enum Job {
     /// Through the closed register of its name.
     Retire,
     /// The same, for a name found by a scan of the registers.
@@ -33,7 +33,7 @@ pub enum RetirementState {
 }
 
 /// Why a register can't be edited so.
-pub(super) enum Barred {
+pub enum Barred {
     /// The name is given up for good. Only this permits choosing another name.
     Closed,
     Conflict,
@@ -43,11 +43,11 @@ pub(super) enum Barred {
 verus! {
 
 /// The family has a register for each name, which has to be closed before the object goes.
-pub(super) open spec fn gated(family: KeyFamily) -> bool {
+pub open spec fn gated(family: KeyFamily) -> bool {
     family.storage() is Unit || family is RootOfPositions
 }
 
-pub(super) open spec fn takes(job: Job, family: KeyFamily) -> bool {
+pub open spec fn takes(job: Job, family: KeyFamily) -> bool {
     match job {
         Job::Retire => gated(family),
         Job::Resume => family is RootOfPositions,
@@ -57,7 +57,7 @@ pub(super) open spec fn takes(job: Job, family: KeyFamily) -> bool {
 }
 
 /// No reader takes what a late send stores under a closed name of `family`.
-pub(super) open spec fn unread(family: KeyFamily) -> bool {
+pub open spec fn unread(family: KeyFamily) -> bool {
     family is Object || family is CatalogPage || family is ErasurePatch || family is AdapterEvidence
         || family is RootOfPositions
 }
@@ -66,7 +66,7 @@ pub(super) open spec fn unread(family: KeyFamily) -> bool {
 
 /// Whether `job` may delete objects of `family`. `covers` says that the right to delete is one over the mount at hand.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (covers && takes(job, family)),))]
-pub(super) fn admits(job: Job, family: KeyFamily, covers: bool) -> bool {
+pub fn admits(job: Job, family: KeyFamily, covers: bool) -> bool {
     covers && match job {
         Job::Retire => family.requires_close(),
         Job::Resume => matches!(family, KeyFamily::RootOfPositions),
@@ -81,7 +81,7 @@ pub(super) fn admits(job: Job, family: KeyFamily, covers: bool) -> bool {
 /// (`UnitStore::name_is_closed`), and the writer publishes a root only after its answer. The bytes of every other family
 /// open, or have no claim that names their keyring.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures (out is Unreadable) == unread(family),))]
-pub(super) fn late_send(family: KeyFamily) -> LateSend {
+pub fn late_send(family: KeyFamily) -> LateSend {
     match family {
         KeyFamily::Object | KeyFamily::CatalogPage | KeyFamily::ErasurePatch | KeyFamily::AdapterEvidence
             | KeyFamily::RootOfPositions => LateSend::Unreadable,
@@ -96,7 +96,7 @@ pub(super) fn late_send(family: KeyFamily) -> LateSend {
     ensures forall|state: Admission| #[trigger] state.valid() && header + state.record().wire().len() == size ==>
         out == (state is Settled),
 ))]
-pub(super) fn listed_settled(size: u64, header: u64) -> bool {
+pub fn listed_settled(size: u64, header: u64) -> bool {
     match size.checked_sub(header) {
         Some(record) => Admission::settled_length(record),
         None => false,
@@ -108,7 +108,7 @@ impl Admission {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures (out is Open) == (self is Open), (out is Owed) == (self is Closed), (out is Settled) == (self is Settled),
     ))]
-    pub(super) fn state(&self) -> RetirementState {
+    pub fn state(&self) -> RetirementState {
         match self {
             Self::Open { .. } => RetirementState::Open,
             Self::Closed { .. } => RetirementState::Owed,
@@ -121,7 +121,7 @@ impl Admission {
         ensures out == (Self::prior(*sample) matches Self::Open { target: RecoveryTarget::Bucket(held), .. }
             && held@ == bucket@),
     ))]
-    pub(super) fn ships_to<T>(sample: &Option<(Self, T)>, bucket: &str) -> bool {
+    pub fn ships_to<T>(sample: &Option<(Self, T)>, bucket: &str) -> bool {
         match sample {
             Some((Self::Open { target: RecoveryTarget::Bucket(held), .. }, _)) => held.as_str() == bucket,
             _ => false,
@@ -132,7 +132,7 @@ impl Admission {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (Self::prior(*sample) matches Self::Open { target: RecoveryTarget::Local, .. }),
     ))]
-    pub(super) fn is_local<T>(sample: &Option<(Self, T)>) -> bool {
+    pub fn is_local<T>(sample: &Option<(Self, T)>) -> bool {
         matches!(sample, None | Some((Self::Open { target: RecoveryTarget::Local, .. }, _)))
     }
 
@@ -147,7 +147,7 @@ impl Admission {
             out matches Err(barred) ==>
                 (barred is Closed) == (!(Self::prior(sample) is Open) && !(change is Ship)),
     ))]
-    pub(super) fn admitted<T>(sample: Option<(Self, T)>, change: Change<'_>) -> Result<(Option<T>, Vec<u8>), Barred> {
+    pub fn admitted<T>(sample: Option<(Self, T)>, change: Change<'_>) -> Result<(Option<T>, Vec<u8>), Barred> {
         if Self::retired(&sample) && !matches!(change, Change::Ship(_)) { return Err(Barred::Closed); }
         match Self::edit(sample, change) {
             Some(edit) => Ok(edit),

@@ -92,9 +92,9 @@ pub proof fn a_kind_is_told(a: ColumnKind, b: ColumnKind, x: Seq<u8>, y: Seq<u8>
     assert(params(b) =~= head(b).skip(1));
     if params(a).len() > 0 { assert(params(a)[0] == params(b)[0]); }
     if params(a).len() > 1 { assert(params(a)[1] == params(b)[1]); }
-    match a {
-        ColumnKind::FixedSizeBinary(width) => { value_bytes32(width); value_bytes32(b->FixedSizeBinary_0); }
-        ColumnKind::FixedSizeList(width) => { value_bytes32(width); value_bytes32(b->FixedSizeList_0); }
+    match (a, b) {
+        (ColumnKind::FixedSizeBinary(wa), ColumnKind::FixedSizeBinary(wb)) => { value_bytes32(wa); value_bytes32(wb); }
+        (ColumnKind::FixedSizeList(wa), ColumnKind::FixedSizeList(wb)) => { value_bytes32(wa); value_bytes32(wb); }
         _ => {}
     }
 }

@@ -41,15 +41,19 @@ fn a_join_is_the_same_in_either_order<T: Copy, K: Copy, U: Copy, S: Grouped<T>, 
     let b: Option<Joined<S, R, V>> = join(side(other), side(one), name);
     proof {
         let by = result_of(name);
-        if a matches Some(all) && b is None {
-            let x = choose|x: T| #[trigger] in_either(other.1@, one.1@, x) && in_either(other.2@, one.2@, by(x));
-            assert(all.added.has(x));
-            assert(all.reserved.has(by(x)));
+        if let Some(all) = a {
+            if b is None {
+                let x = choose|x: T| #[trigger] in_either(other.1@, one.1@, x) && in_either(other.2@, one.2@, by(x));
+                assert(all.added.has(x));
+                assert(all.reserved.has(by(x)));
+            }
         }
-        if b matches Some(all) && a is None {
-            let x = choose|x: T| #[trigger] in_either(one.1@, other.1@, x) && in_either(one.2@, other.2@, by(x));
-            assert(all.added.has(x));
-            assert(all.reserved.has(by(x)));
+        if let Some(all) = b {
+            if a is None {
+                let x = choose|x: T| #[trigger] in_either(one.1@, other.1@, x) && in_either(one.2@, other.2@, by(x));
+                assert(all.added.has(x));
+                assert(all.reserved.has(by(x)));
+            }
         }
     }
     (a, b)
@@ -71,7 +75,7 @@ fn a_reserved_object_is_never_added_again<T: Copy, K: Copy, U: Copy, S: Grouped<
     let out: Option<Joined<S, R, V>> = join(stands, later, name);
     proof {
         let by = result_of(name);
-        if out matches Some(all) {
+        if let Some(all) = out {
             assert(in_either(stands.added@, later.added@, again@));
             assert(all.added.has(again@));
             assert(all.reserved.has(by(again@)));

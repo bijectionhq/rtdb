@@ -40,7 +40,7 @@ pub(super) enum Carried {
     out is CoverAlone <==> certificates is None && !(covers is None),
     out is NotAPeer <==> !(certificates is None) && !relayed,
     out is Certificate <==> relayed && certificates is One && takes && (covers is None || covers is One && asks_cover),
-    out is Certificate ==> out->signed == (covers is One),
+    out matches Carried::Certificate { signed } ==> signed == (covers is One),
     out is NoneFits <==> relayed && !(certificates is None) && (certificates is More || !takes),
 ))]
 pub(super) fn carried(relayed: bool, certificates: Values, covers: Values, takes: bool, asks_cover: bool) -> Carried {

@@ -11,7 +11,7 @@ use crate::{
 
 verus! {
 
-pub proof fn a_held_key_is_covered(ranges: Seq<(Vec<u8>, Vec<u8>)>, key: Seq<u8>)
+pub(crate) proof fn a_held_key_is_covered(ranges: Seq<(Vec<u8>, Vec<u8>)>, key: Seq<u8>)
     requires held(ranges, key),
     ensures covers(ranges, key),
 {
@@ -20,7 +20,7 @@ pub proof fn a_held_key_is_covered(ranges: Seq<(Vec<u8>, Vec<u8>)>, key: Seq<u8>
 }
 
 /// `cover::merged` gives the judged ranges, and `cover::contains` is asked for each written key.
-pub proof fn a_commit_that_meets_no_judged_range_changes_no_page<N, P, V, A, R: Reading<N, P>>(
+pub(crate) proof fn a_commit_that_meets_no_judged_range_changes_no_page<N, P, V, A, R: Reading<N, P>>(
     read: R, first: Option<P>, note: N, judged: Seq<(Vec<u8>, Vec<u8>)>, written: spec_fn(Seq<u8>) -> bool,
     page: spec_fn(spec_fn(Item) -> V) -> A, recorded: spec_fn(Item) -> V, now: spec_fn(Item) -> V,
 )
@@ -42,7 +42,7 @@ pub proof fn a_commit_that_meets_no_judged_range_changes_no_page<N, P, V, A, R: 
 }
 
 /// The same over the entries of a commit: `written::meets` says no only if none of them lies in a judged range.
-pub proof fn a_commit_that_the_judge_passes_changes_no_page<N, P, V, A, R: Reading<N, P>>(
+pub(crate) proof fn a_commit_that_the_judge_passes_changes_no_page<N, P, V, A, R: Reading<N, P>>(
     read: R, first: Option<P>, note: N, judged: Seq<(Vec<u8>, Vec<u8>)>, commit: Seq<Written<'_>>,
     page: spec_fn(spec_fn(Item) -> V) -> A, recorded: spec_fn(Item) -> V, now: spec_fn(Item) -> V,
 )

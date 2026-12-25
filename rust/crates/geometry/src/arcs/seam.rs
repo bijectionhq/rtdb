@@ -25,29 +25,29 @@ pub(crate) struct Ends {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn true_ends(e: Ends) -> bool { western_end(e.west) && south_pole(e.south) && e.west.ieee_le(0.0f64) }
+pub(crate) open spec fn true_ends(e: Ends) -> bool { western_end(e.west) && south_pole(e.south) && e.west.ieee_le(0.0f64) }
 
-pub open spec fn at_pole(e: Ends, p: Pos) -> bool { POLE.ieee_le(p@[1]) || p@[1].ieee_le(e.south) }
+pub(crate) open spec fn at_pole(e: Ends, p: Pos) -> bool { POLE.ieee_le(p@[1]) || p@[1].ieee_le(e.south) }
 
 /// The position is written with the antimeridian's longitude, 180 for the eastern side and -180 for the western one.
-pub open spec fn on_side(e: Ends, p: Pos, eastern: bool) -> bool {
+pub(crate) open spec fn on_side(e: Ends, p: Pos, eastern: bool) -> bool {
     if eastern { HALF_TURN.ieee_le(p@[0]) } else { p@[0].ieee_le(e.west) }
 }
 
 /// The edge is written with one longitude of the antimeridian at both ends.
-pub open spec fn along(e: Ends, edge: (Pos, Pos), eastern: bool) -> bool { on_side(e, edge.0, eastern) && on_side(e, edge.1, eastern) }
+pub(crate) open spec fn along(e: Ends, edge: (Pos, Pos), eastern: bool) -> bool { on_side(e, edge.0, eastern) && on_side(e, edge.1, eastern) }
 
-pub open spec fn on_seam_of(e: Ends, p: Pos) -> bool { at_pole(e, p) || on_side(e, p, true) || on_side(e, p, false) }
+pub(crate) open spec fn on_seam_of(e: Ends, p: Pos) -> bool { at_pole(e, p) || on_side(e, p, true) || on_side(e, p, false) }
 
-pub open spec fn level(p: Pos, q: Pos) -> bool { p@[1].ieee_le(q@[1]) && q@[1].ieee_le(p@[1]) }
+pub(crate) open spec fn level(p: Pos, q: Pos) -> bool { p@[1].ieee_le(q@[1]) && q@[1].ieee_le(p@[1]) }
 
-pub open spec fn north_step(run: Seq<Pos>, i: int) -> bool { run[i]@[1].ieee_le(run[i + 1]@[1]) }
+pub(crate) open spec fn north_step(run: Seq<Pos>, i: int) -> bool { run[i]@[1].ieee_le(run[i + 1]@[1]) }
 
-pub open spec fn south_step(run: Seq<Pos>, i: int) -> bool { run[i + 1]@[1].ieee_le(run[i]@[1]) }
+pub(crate) open spec fn south_step(run: Seq<Pos>, i: int) -> bool { run[i + 1]@[1].ieee_le(run[i]@[1]) }
 
 /// The run goes out along one side to the position before `turn`, and from there back along the other side to the latitude
 /// where it began.
-pub open spec fn cut_at(e: Ends, run: Seq<Pos>, turn: int) -> bool {
+pub(crate) open spec fn cut_at(e: Ends, run: Seq<Pos>, turn: int) -> bool {
     let eastern = on_side(e, run[0], true);
     let up = run[0]@[1].ieee_le(run[turn - 1]@[1]);
     &&& 2 <= turn < run.len()
@@ -61,15 +61,15 @@ pub open spec fn cut_at(e: Ends, run: Seq<Pos>, turn: int) -> bool {
         0 <= i < run.len() - 1 ==> if up == (i < turn - 1) { north_step(run, i) } else { south_step(run, i) }
 }
 
-pub open spec fn cut(e: Ends, run: Seq<Pos>) -> bool { exists|turn: int| #[trigger] cut_at(e, run, turn) }
+pub(crate) open spec fn cut(e: Ends, run: Seq<Pos>) -> bool { exists|turn: int| #[trigger] cut_at(e, run, turn) }
 
 /// The ring's positions from `start` round to the one before it. A ring's last position is its first one.
-pub open spec fn from_start(ring: Seq<Pos>, start: int) -> Seq<Pos> {
+pub(crate) open spec fn from_start(ring: Seq<Pos>, start: int) -> Seq<Pos> {
     Seq::new((ring.len() - 1) as nat, |i: int| if i < ring.len() - 1 - start { ring[start + i] } else { ring[i - (ring.len() - 1 - start)] })
 }
 
 /// The positions off the antimeridian and the poles, in their order.
-pub open spec fn off_seam(e: Ends, positions: Seq<Pos>) -> Seq<Pos>
+pub(crate) open spec fn off_seam(e: Ends, positions: Seq<Pos>) -> Seq<Pos>
     decreases positions.len(),
 {
     if positions.len() == 0 {
@@ -81,19 +81,19 @@ pub open spec fn off_seam(e: Ends, positions: Seq<Pos>) -> Seq<Pos>
 }
 
 /// These positions are on the seam, and neither the one before them nor the one after them is.
-pub open spec fn whole_run(e: Ends, positions: Seq<Pos>, from: int, to: int) -> bool {
+pub(crate) open spec fn whole_run(e: Ends, positions: Seq<Pos>, from: int, to: int) -> bool {
     &&& 0 <= from < to <= positions.len()
     &&& forall|i: int| from <= i < to ==> on_seam_of(e, #[trigger] positions[i])
     &&& from > 0 ==> !on_seam_of(e, positions[from - 1])
     &&& to < positions.len() ==> !on_seam_of(e, positions[to])
 }
 
-pub open spec fn no_cut(e: Ends, positions: Seq<Pos>, up_to: int) -> bool {
+pub(crate) open spec fn no_cut(e: Ends, positions: Seq<Pos>, up_to: int) -> bool {
     forall|from: int, to: int| #[trigger] whole_run(e, positions, from, to) && to <= up_to ==> !cut(e, positions.subrange(from, to))
 }
 
 /// `kept` is a closed ring with every position of the other one that is off the seam, in the same order.
-pub open spec fn joined_on(e: Ends, ring: Seq<Pos>, start: int, kept: Seq<Pos>) -> bool {
+pub(crate) open spec fn joined_on(e: Ends, ring: Seq<Pos>, start: int, kept: Seq<Pos>) -> bool {
     &&& 0 <= start < ring.len() - 1
     &&& kept.len() >= 2 && kept[0] == kept.last() && kept[0] == ring[start] && !on_seam_of(e, kept[0])
     &&& off_seam(e, kept.drop_last()) == off_seam(e, from_start(ring, start))

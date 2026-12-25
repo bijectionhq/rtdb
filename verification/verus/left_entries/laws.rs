@@ -38,10 +38,11 @@ fn no_row_counts_as_never_erased_over_a_left_entry<R, F: Fn(LeftInLedger) -> boo
                 && key.1.schema@ == table.schema@ && key.1.table@ == table.table@,
 {
     proof { left_entries_are_ordered(); }
+    let asks_g = Ghost(asks);
     let about = |of: &TableRef, left: LeftInLedger| -> (said: bool)
         ensures
-            said ==> of.schema@ == table.schema@ && of.table@ == table.table@ && call_ensures(asks, (left,), true),
-            !said ==> *of != *table || call_ensures(asks, (left,), false),
+            said ==> of.schema@ == table.schema@ && of.table@ == table.table@ && call_ensures(asks_g@, (left,), true),
+            !said ==> *of != *table || call_ensures(asks_g@, (left,), false),
     { if *of == *table { asks(left) } else { false } };
     let left = first_left(held, about);
     proof {

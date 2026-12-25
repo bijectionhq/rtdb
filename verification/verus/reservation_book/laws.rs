@@ -22,7 +22,7 @@ proof fn the_first_turns_lease_the_same(left: Seq<LiveCharge>, right: Seq<LiveCh
 
 /// The turns that stand once a new one is granted are within the stock, all of them together.
 fn a_granted_turn_fits_beside_the_others(limits: ChargingLimits, proposed: LiveCharge, live: &[LiveCharge]) -> (granted: bool)
-    ensures granted ==> limits.stock.holds(live@.len() + 1, leased(live@.push(proposed), live@.len() + 1)),
+    ensures granted ==> limits.stock.holds((live@.len() + 1) as int, leased(live@.push(proposed), (live@.len() + 1) as int)),
 {
     match limits.require_stock(proposed, live) {
         Ok(()) => {

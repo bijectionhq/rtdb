@@ -35,7 +35,7 @@ pub enum DatabaseClass {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub enum Birth {
     Created { database: DatabaseId, writer_epoch: WriterEpoch, class: DatabaseClass, terms: BirthTerms },
     Forked(ForkedBirth),
@@ -43,7 +43,7 @@ pub enum Birth {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub struct ForkedBirth {
     start: ForkStart,
     terms: BirthTerms,
@@ -53,7 +53,7 @@ pub struct ForkedBirth {
 /// or be combined with a branch, empty loss or filtered cut.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 enum ForkStart {
     Ordinary { child: DatabaseId, origin: ForkOrigin },
     Imported(Imported),
@@ -61,7 +61,7 @@ enum ForkStart {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub enum ForkOrigin {
     Branch { from: ForkPoint },
     SucceedsLoss { lost: DatabaseId, start: LossStart },
@@ -69,7 +69,7 @@ pub enum ForkOrigin {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub enum LossStart {
     Empty,
     At(ForkPoint),
@@ -77,7 +77,7 @@ pub enum LossStart {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub struct ForkPoint {
     pub cut: TimedCut,
     pub filter: Option<FilterDigest>,
@@ -85,7 +85,7 @@ pub struct ForkPoint {
 
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, Hash, PartialEq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub struct FilterDigest(pub [u8; 32]);
 
 #[cfg(verus_keep_ghost)]
@@ -120,8 +120,9 @@ proof fn one_import(one: ForkOrigin, other: ForkOrigin, lost: Seq<u8>, version: 
     requires one.imports(lost, version, time), other.imports(lost, version, time),
     ensures one == other,
 {
-    let (a, b) = (one->lost, other->lost);
-    assert(a.0 =~= b.0);
+    if let (ForkOrigin::SucceedsLoss { lost: a, .. }, ForkOrigin::SucceedsLoss { lost: b, .. }) = (one, other) {
+        assert(a.0 =~= b.0);
+    }
 }
 
 impl ForkedBirth {
@@ -341,7 +342,7 @@ impl Birth {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         (out is None) == (self is Forked),
-        out matches Some(named) ==> self.names(named.0) && self->writer_epoch == named.1,
+        out matches Some(named) ==> self.names(named.0) && (self matches Self::Created { writer_epoch, .. } && writer_epoch == named.1),
     ))]
     pub fn created(self) -> Option<(DatabaseId, WriterEpoch)> {
         match self {
@@ -393,7 +394,7 @@ impl Birth {
     /// The filter that the birth signs, which only a fork at a cut can have.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         self is Created ==> out is None,
-        forall|origin: ForkOrigin| (self matches Birth::Forked(fork) && #[trigger] fork.comes_from(origin))
+        self matches Birth::Forked(fork) ==> forall|origin: ForkOrigin| #[trigger] fork.comes_from(origin)
             ==> out == (match origin.cut_at() { Some(point) => point.filter, None => None }),
     ))]
     pub fn filter_digest(self) -> Option<FilterDigest> {

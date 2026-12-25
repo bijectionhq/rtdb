@@ -21,28 +21,28 @@ use vstd::{
 use super::watched::WatchChange;
 
 /// The registrations of each posting. A posting without one is not here.
-pub(super) type Counts<K> = BTreeMap<K, usize>;
+pub type Counts<K> = BTreeMap<K, usize>;
 /// The watched names under each address.
-pub(super) type Names<H, K> = BTreeMap<H, BTreeSet<K>>;
+pub type Names<H, K> = BTreeMap<H, BTreeSet<K>>;
 
 /// What a feed watches of one table.
-pub(super) struct Places<K, H> {
-    pub(super) whole: usize,
-    pub(super) names: Counts<K>,
-    pub(super) digests: Counts<H>,
+pub struct Places<K, H> {
+    pub whole: usize,
+    pub names: Counts<K>,
+    pub digests: Counts<H>,
 }
 
 /// What a change does to the posting itself.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum Edge {
+pub enum Edge {
     Began,
     Ended,
     Stays,
 }
 
 #[cfg(not(verus_keep_ghost))]
-pub(super) trait Placed<K, H> {}
+pub trait Placed<K, H> {}
 #[cfg(not(verus_keep_ghost))]
 impl<K, H, A> Placed<K, H> for A {}
 
@@ -168,7 +168,7 @@ proof fn count_at<K: Ord>(counts: Counts<K>, key: K, held: K)
 
 /// Gives the address of a name.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) trait Address<K, H>: Placed<K, H> {
+pub trait Address<K, H>: Placed<K, H> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.address_of(*name)))]
     fn address(&self, name: &K) -> H;
 }
@@ -187,7 +187,7 @@ pub(super) trait Address<K, H>: Placed<K, H> {
         out == Some(Edge::Began) <==> !has_count(*old(counts), key) && has_count(*final(counts), key),
         out == Some(Edge::Ended) <==> has_count(*old(counts), key) && !has_count(*final(counts), key),
 ))]
-pub(super) fn count<K: Ord>(counts: &mut Counts<K>, key: K, change: WatchChange) -> Option<Edge> {
+pub fn count<K: Ord>(counts: &mut Counts<K>, key: K, change: WatchChange) -> Option<Edge> {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost before = *counts; let ghost given = key; }
     #[cfg(verus_keep_ghost)]
@@ -408,7 +408,7 @@ fn strike<H: Ord, K: Ord>(names: &mut Names<H, K>, at: &H, name: &K) {
         kept(out),
         forall|h: H, n: K| #[trigger] filed(out, h, n) == (among(watched@, n) && h == by.address_of(n)),
 ))]
-pub(super) fn translated<K: Ord + Clone, H: Ord, A: Address<K, H>>(watched: &Vec<K>, by: &A) -> Names<H, K> {
+pub fn translated<K: Ord + Clone, H: Ord, A: Address<K, H>>(watched: &Vec<K>, by: &A) -> Names<H, K> {
     let mut out = BTreeMap::new();
     let mut at = 0;
     #[cfg(verus_keep_ghost)]
@@ -459,7 +459,7 @@ pub(super) fn translated<K: Ord + Clone, H: Ord, A: Address<K, H>>(watched: &Vec
             match edge { Edge::Began => true, Edge::Ended => false, Edge::Stays => filed(*old(names), h, n) }
         } else { filed(*old(names), h, n) },
 ))]
-pub(super) fn follow<K: Ord, H: Ord, A: Address<K, H>>(names: &mut Names<H, K>, by: &A, name: K, edge: Edge) {
+pub fn follow<K: Ord, H: Ord, A: Address<K, H>>(names: &mut Names<H, K>, by: &A, name: K, edge: Edge) {
     match edge {
         Edge::Began => file(names, by.address(&name), name),
         Edge::Ended => strike(names, &by.address(&name), &name),
@@ -471,12 +471,12 @@ pub(super) fn follow<K: Ord, H: Ord, A: Address<K, H>>(names: &mut Names<H, K>, 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == (p.whole == 0 && p.names@.is_empty() && p.digests@.is_empty()),
 ))]
-pub(super) fn idle<K, H>(p: &Places<K, H>) -> bool { p.whole == 0 && p.names.is_empty() && p.digests.is_empty() }
+pub fn idle<K, H>(p: &Places<K, H>) -> bool { p.whole == 0 && p.names.is_empty() && p.digests.is_empty() }
 
 /// What a touch says before any name is translated.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum Wake {
+pub enum Wake {
     Yes,
     /// Only a watched name can lie at the address.
     AskNames,
@@ -487,7 +487,7 @@ pub(super) enum Wake {
     requires plain::<H>(), btree_map_inv(&p.digests),
     ensures out is Yes <==> p.whole > 0 || place is None || p.digests@.contains_key(*place->0),
 ))]
-pub(super) fn wakes<K, H: Ord>(p: &Places<K, H>, place: Option<&H>) -> Wake {
+pub fn wakes<K, H: Ord>(p: &Places<K, H>, place: Option<&H>) -> Wake {
     if p.whole != 0 { return Wake::Yes; }
     match place {
         None => Wake::Yes,
@@ -499,7 +499,7 @@ pub(super) fn wakes<K, H: Ord>(p: &Places<K, H>, place: Option<&H>) -> Wake {
     requires plain::<H>(), ordered::<K>(), kept(*names),
     ensures forall|name: K| #[trigger] filed(*names, *place, name) ==> out,
 ))]
-pub(super) fn named<K: Ord, H: Ord>(names: &Names<H, K>, place: &H) -> bool { names.contains_key(place) }
+pub fn named<K: Ord, H: Ord>(names: &Names<H, K>, place: &H) -> bool { names.contains_key(place) }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {

@@ -6,23 +6,23 @@
 use vstd::{prelude::*, utf8::encode_utf8};
 use rtdb_value::varint;
 
-pub(super) enum RecoveryTarget {
+pub enum RecoveryTarget {
     Local,
     Bucket(String),
 }
 
-pub(super) enum Admission {
+pub enum Admission {
     Open { revision: u64, sends: u64, target: RecoveryTarget },
     Closed { target: RecoveryTarget },
     Settled,
 }
 
 #[derive(Clone, Copy)]
-pub(super) enum Change<'a> { Admit, Send, Answer, Ship(&'a str) }
+pub enum Change<'a> { Admit, Send, Answer, Ship(&'a str) }
 
-pub(super) enum Request { Retire, Resume }
+pub enum Request { Retire, Resume }
 
-pub(super) enum Payment<T> {
+pub enum Payment<T> {
     Missing,
     Held,
     Skip,
@@ -32,7 +32,7 @@ pub(super) enum Payment<T> {
 
 /// What a send without an answer can still do once the name is closed. The provider may store its bytes at any later time.
 #[derive(Clone, Copy)]
-pub(super) enum LateSend {
+pub enum LateSend {
     /// A reader would take the bytes, so only an answer to the send permits the close.
     Readable,
     /// No reader takes the bytes. Either the caller destroys every key that they are sealed under before it gives up the
@@ -40,7 +40,7 @@ pub(super) enum LateSend {
     Unreadable,
 }
 
-pub(super) enum Closing<T> {
+pub enum Closing<T> {
     AlreadyClosed,
     Pending,
     Compare(T, Vec<u8>),
@@ -48,18 +48,18 @@ pub(super) enum Closing<T> {
 
 #[cfg(verus_keep_ghost)]
 verus! {
-    pub(super) open spec fn fits_bucket(bytes: Seq<u8>) -> bool {
+    pub open spec fn fits_bucket(bytes: Seq<u8>) -> bool {
         bytes.len() <= u64::MAX &&
         bytes.len() + 20 + varint::bytes(bytes.len() as u64).len() <= isize::MAX
     }
 
-    pub(super) open spec fn counter_budget(revision: u64, sends: u64, remote: bool) -> bool {
+    pub open spec fn counter_budget(revision: u64, sends: u64, remote: bool) -> bool {
         sends <= revision && revision as int + sends <= u64::MAX &&
         (remote ==> sends < revision)
     }
 
     impl RecoveryTarget {
-        pub(super) open spec fn installed(&self) -> bool {
+        pub open spec fn installed(&self) -> bool {
             match *self {
                 Self::Local => true,
                 Self::Bucket(name) => name@.len() > 0 && fits_bucket(encode_utf8(name@)),
@@ -68,23 +68,23 @@ verus! {
     }
 
     impl Admission {
-        pub(super) open spec fn prior<T>(sample: Option<(Self, T)>) -> Self {
+        pub open spec fn prior<T>(sample: Option<(Self, T)>) -> Self {
             match sample {
                 None => Self::Open { revision: 0, sends: 0, target: RecoveryTarget::Local },
                 Some((state, _)) => state,
             }
         }
 
-        pub(super) open spec fn guard<T>(sample: Option<(Self, T)>) -> Option<T> {
+        pub open spec fn guard<T>(sample: Option<(Self, T)>) -> Option<T> {
             match sample { None => None, Some((_, tag)) => Some(tag) }
         }
 
-        pub(super) open spec fn replacement(&self, change: Change<'_>, bytes: Seq<u8>) -> bool {
+        pub open spec fn replacement(&self, change: Change<'_>, bytes: Seq<u8>) -> bool {
             exists|next: Self| next.valid() && self.applied(change, next) &&
                 #[trigger] next.record().wire() == bytes
         }
 
-        pub(super) open spec fn valid(&self) -> bool {
+        pub open spec fn valid(&self) -> bool {
             match *self {
                 Self::Open { revision, sends, target } =>
                     target.installed() && counter_budget(revision, sends, target is Bucket),
@@ -95,7 +95,7 @@ verus! {
 
         // Every definite answer has one reserved revision. A new send
         // needs a revision now and another for its possible answer.
-        pub(super) open spec fn permits(&self, change: Change<'_>) -> bool {
+        pub open spec fn permits(&self, change: Change<'_>) -> bool {
             match *self {
                 Self::Open { revision, sends, target } => {
                     let spent = revision as int + sends;
@@ -114,7 +114,7 @@ verus! {
             }
         }
 
-        pub(super) open spec fn applied(&self, change: Change<'_>, out: Self) -> bool {
+        pub open spec fn applied(&self, change: Change<'_>, out: Self) -> bool {
             match (*self, out) {
                 (Self::Open { revision, sends, target },
                  Self::Open { revision: r, sends: n, target: t }) =>
@@ -137,7 +137,7 @@ verus! {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == (name@.len() > 0 && fits_bucket(encode_utf8(name@))),
 ))]
-pub(super) fn destination(name: &str) -> bool {
+pub fn destination(name: &str) -> bool {
     let n = name.as_bytes().len();
     !name.is_empty() && n <= isize::MAX as usize - (20 + varint::encoded_len(n as u64))
 }
@@ -147,14 +147,14 @@ impl Admission {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (Self::Open { revision: 0, sends: 0, target: RecoveryTarget::Local }), out.valid(),
     ))]
-    pub(super) fn initial() -> Self {
+    pub fn initial() -> Self {
         Self::Open { revision: 0, sends: 0, target: RecoveryTarget::Local }
     }
 
     /// Check the persisted counter budget and the target's provenance
     /// before the record can authorize any operation.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.valid(),))]
-    pub(super) fn well_formed(&self) -> bool {
+    pub fn well_formed(&self) -> bool {
         match self {
             Self::Open { revision, sends, target } => {
                 if sends > revision || *sends > u64::MAX - *revision { return false; }
@@ -171,7 +171,7 @@ impl Admission {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (*self matches Self::Open { sends, .. } && sends > 0),
     ))]
-    pub(super) fn pending(&self) -> bool {
+    pub fn pending(&self) -> bool {
         matches!(self, Self::Open { sends, .. } if *sends != 0)
     }
 
@@ -180,7 +180,7 @@ impl Admission {
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == !(Self::prior(*sample) is Open),
     ))]
-    pub(super) fn retired<T>(sample: &Option<(Self, T)>) -> bool {
+    pub fn retired<T>(sample: &Option<(Self, T)>) -> bool {
         matches!(sample, Some((Self::Closed { .. } | Self::Settled, _)))
     }
 
@@ -196,7 +196,7 @@ impl Admission {
             out matches Payment::Erase(target, token) ==>
                 sample == Some((Self::Closed { target }, token)),
     ))]
-    pub(super) fn payment<T>(sample: Option<(Self, T)>, request: Request) -> Payment<T> {
+    pub fn payment<T>(sample: Option<(Self, T)>, request: Request) -> Payment<T> {
         match sample {
             Some((Self::Closed { target }, tag)) => Payment::Erase(target, tag),
             Some((Self::Open { .. }, _)) => match request {
@@ -229,7 +229,7 @@ impl Admission {
                 _ => out == Some(Closing::AlreadyClosed),
             },
     ))]
-    pub(super) fn closing<T>(self, tag: T, late: LateSend) -> Option<Closing<T>> {
+    pub fn closing<T>(self, tag: T, late: LateSend) -> Option<Closing<T>> {
         Some(match self {
             Self::Closed { .. } | Self::Settled => Closing::AlreadyClosed,
             Self::Open { sends, target, .. } => {
@@ -251,7 +251,7 @@ impl Admission {
             out matches Some((guard, raw)) ==> guard == Self::guard(sample) &&
                 Self::prior(sample).replacement(change, raw@),
     ))]
-    pub(super) fn edit<T>(sample: Option<(Self, T)>, change: Change<'_>) -> Option<(Option<T>, Vec<u8>)> {
+    pub fn edit<T>(sample: Option<(Self, T)>, change: Change<'_>) -> Option<(Option<T>, Vec<u8>)> {
         let (current, tag) = match sample {
             None => (Self::initial(), None),
             Some((state, tag)) => (state, Some(tag)),
@@ -269,7 +269,7 @@ impl Admission {
             out.is_some() == self.permits(change),
             out matches Some(next) ==> next.valid() && self.applied(change, next),
     ))]
-    pub(super) fn changed(self, change: Change<'_>) -> Option<Self> {
+    pub fn changed(self, change: Change<'_>) -> Option<Self> {
         let Self::Open { revision, sends, target } = self else { return None };
         let revision = revision.checked_add(1)?;
         let (sends, target) = match change {

@@ -57,8 +57,9 @@ fn a_left_attempt_has_somebody_who_ends_it(deadline: i64, witnessed: i64, ids: &
 {
     let expired = expiring(Stage::Writing, Some(deadline), witnessed);
     assert(expired is Write);
-    assert(owes(Custody::Allocated));
-    assert(owes(Custody::Attached));
+    let allocated = owes(Custody::Allocated);
+    let attached = owes(Custody::Attached);
+    assert(allocated && attached);
     let first = visiting(Stage::Draining, ids, after);
     assert(first matches Ruling::Write(Some(_)));
     let next = visiting(Stage::Owing, ids, after);

@@ -11,10 +11,9 @@ use rtdb_value::column_type::{ColumnKind, TimeUnit};
 use vstd::prelude::*;
 
 /// A column of an event page by its name.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(verus_keep_ghost, derive(Structural))]
+#[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub enum EventColumn {
     Iid,
     SystemFrom,
@@ -34,6 +33,71 @@ pub enum EventColumn {
     EventOrdinal,
     Other,
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl EventColumn {
+    pub open spec fn tag_spec(self) -> u8 {
+        match self {
+            Self::Iid => 0,
+            Self::SystemFrom => 1,
+            Self::ValidFrom => 2,
+            Self::ValidTo => 3,
+            Self::Op => 4,
+            Self::Recency => 5,
+            Self::EntityKey => 6,
+            Self::CommitPosition => 7,
+            Self::Origin => 8,
+            Self::EventPosition => 9,
+            Self::Admission => 10,
+            Self::Units => 11,
+            Self::RetryHorizon => 12,
+            Self::KeyCheck => 13,
+            Self::EventOrdinal => 14,
+            Self::Other => 15,
+        }
+    }
+}
+
+impl vstd::std_specs::cmp::PartialEqSpecImpl for EventColumn {
+    open spec fn obeys_eq_spec() -> bool { true }
+    open spec fn eq_spec(&self, other: &Self) -> bool { *self == *other }
+}
+
+}
+
+impl EventColumn {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.tag_spec()))]
+    fn tag(self) -> u8 {
+        match self {
+            Self::Iid => 0,
+            Self::SystemFrom => 1,
+            Self::ValidFrom => 2,
+            Self::ValidTo => 3,
+            Self::Op => 4,
+            Self::Recency => 5,
+            Self::EntityKey => 6,
+            Self::CommitPosition => 7,
+            Self::Origin => 8,
+            Self::EventPosition => 9,
+            Self::Admission => 10,
+            Self::Units => 11,
+            Self::RetryHorizon => 12,
+            Self::KeyCheck => 13,
+            Self::EventOrdinal => 14,
+            Self::Other => 15,
+        }
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PartialEq for EventColumn {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (*self == *other)))]
+    fn eq(&self, other: &Self) -> bool { self.tag() == other.tag() }
+}
+
+impl Eq for EventColumn {}
 
 /// What a schema says of one column.
 #[derive(Clone, Copy)]

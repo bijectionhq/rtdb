@@ -43,7 +43,8 @@ fn the_step_is_asked_once_for_each_entry<K: Ord, V>(map: &BTreeMap<K, V>) -> (ou
     { if asked < u64::MAX { Ok(asked + 1) } else { Err(()) } };
     let out = each_entry(map, 0u64, step);
     proof {
-        if let Ok(asked) = out {
+        if out is Ok {
+            let asked = out->Ok_0;
             let items = choose|items: Seq<(&K, &V)>| #[trigger] led(step, 0u64, asked, items) && entries_of(items, map@);
             each_counts_once(step, 0u64, asked, items, |asked: u64| asked as int);
         }

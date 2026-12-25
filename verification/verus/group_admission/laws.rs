@@ -5,7 +5,7 @@ use vstd::prelude::*;
 
 verus! {
 
-spec fn refused(kept: Seq<bool>) -> bool { exists|at: int| 0 <= at < kept.len() && !#[trigger] kept[at] }
+pub(crate) open spec fn refused(kept: Seq<bool>) -> bool { exists|at: int| 0 <= at < kept.len() && !#[trigger] kept[at] }
 
 proof fn one_more(kept: Seq<bool>, next: bool)
     ensures refused(kept.push(next)) == (refused(kept) || !next),
@@ -58,7 +58,7 @@ fn holds(held: &Vec<u64>, key: u64) -> (out: bool)
 
 /// GROUP-ADMISSION-1. Whether a row is held depends on its key alone, for each order of the rows, each size of the keys and
 /// each room that is measured on the way. The key of the first row is held, and without a disk every key is.
-pub fn every_key_has_one_place(keys: &Vec<u64>, bytes: &Vec<usize>, rooms: &Vec<usize>, has_disk: bool) -> (out: Vec<bool>)
+pub(crate) fn every_key_has_one_place(keys: &Vec<u64>, bytes: &Vec<usize>, rooms: &Vec<usize>, has_disk: bool) -> (out: Vec<bool>)
     requires
         bytes@.len() == keys@.len(),
         rooms@.len() == keys@.len(),

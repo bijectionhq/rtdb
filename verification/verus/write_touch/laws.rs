@@ -5,11 +5,18 @@ use vstd::prelude::*;
 
 verus! {
 
+pub(crate) open spec fn ordered_key(key: RowKey) -> Seq<u8> {
+    match key {
+        RowKey::Ordered(bytes) => bytes@,
+        RowKey::Unordered => Seq::empty(),
+    }
+}
+
 /// An iid follows from its key, so two puts of one row have one key.
-pub open spec fn one_key_a_row(writes: Seq<(Iid, RowKey)>) -> bool {
+pub(crate) open spec fn one_key_a_row(writes: Seq<(Iid, RowKey)>) -> bool {
     forall|i: int, j: int| 0 <= i < writes.len() && 0 <= j < writes.len()
         && (#[trigger] writes[i]).0 == (#[trigger] writes[j]).0 && writes[i].1 is Ordered && writes[j].1 is Ordered
-        ==> writes[i].1->Ordered_0@ == writes[j].1->Ordered_0@
+        ==> ordered_key(writes[i].1) == ordered_key(writes[j].1)
 }
 
 /// WRITE-TOUCH-1: every row that a write holds is named, whatever the order of its rows, and a range that holds the key of
@@ -21,7 +28,7 @@ fn no_written_row_is_left_out(writes: Vec<(Iid, RowKey)>) -> (touch: TableTouch)
         forall|j: int| 0 <= j < writes@.len() ==> touch.at().contains_key((#[trigger] writes@[j]).0),
         forall|j: int| 0 <= j < writes@.len() && (#[trigger] writes@[j]).1 is Unordered ==> touch.has_unordered(),
         forall|j: int, span: KeySpan<'_>| 0 <= j < writes@.len() && writes@[j].1 is Ordered
-            && #[trigger] span.has((#[trigger] writes@[j]).1->Ordered_0@) ==> names_a_key(touch.at(), span),
+            && #[trigger] span.has(ordered_key((#[trigger] writes@[j]).1)) ==> names_a_key(touch.at(), span),
 {
     let ghost all = writes@;
     let mut left = writes;
@@ -33,10 +40,10 @@ fn no_written_row_is_left_out(writes: Vec<(Iid, RowKey)>) -> (touch: TableTouch)
             forall|j: int| left@.len() <= j < all.len() ==> touch.at().contains_key((#[trigger] all[j]).0),
             forall|j: int| left@.len() <= j < all.len() && (#[trigger] all[j]).1 is Unordered ==> touch.has_unordered(),
             forall|j: int| left@.len() <= j < all.len() && (#[trigger] all[j]).1 is Ordered ==>
-                touch.at()[all[j].0] is Some && touch.at()[all[j].0]->0@ == all[j].1->Ordered_0@,
+                touch.at()[all[j].0] is Some && touch.at()[all[j].0]->0@ == ordered_key(all[j].1),
             forall|iid: Iid| #[trigger] touch.at().contains_key(iid) && touch.at()[iid] is Some ==>
                 exists|j: int| left@.len() <= j < all.len() && (#[trigger] all[j]).0 == iid && all[j].1 is Ordered
-                    && all[j].1->Ordered_0@ == touch.at()[iid]->0@,
+                    && ordered_key(all[j].1) == touch.at()[iid]->0@,
         decreases left@.len(),
     {
         let ghost before = touch.at();
@@ -50,10 +57,10 @@ fn no_written_row_is_left_out(writes: Vec<(Iid, RowKey)>) -> (touch: TableTouch)
                 assert(touch.at() == with_row(before, all[at].0, all[at].1));
                 assert forall|other: Iid| #[trigger] touch.at().contains_key(other) && touch.at()[other] is Some implies
                     exists|j: int| at <= j < all.len() && (#[trigger] all[j]).0 == other && all[j].1 is Ordered
-                        && all[j].1->Ordered_0@ == touch.at()[other]->0@ by {
+                        && ordered_key(all[j].1) == touch.at()[other]->0@ by {
                     if before.contains_key(other) && before[other] is Some {
                         let j = choose|j: int| at + 1 <= j < all.len() && (#[trigger] all[j]).0 == other && all[j].1 is Ordered
-                            && all[j].1->Ordered_0@ == before[other]->0@;
+                            && ordered_key(all[j].1) == before[other]->0@;
                         assert(at <= j < all.len() && all[j].0 == other);
                     } else {
                         assert(all[at].0 == other);
@@ -64,7 +71,7 @@ fn no_written_row_is_left_out(writes: Vec<(Iid, RowKey)>) -> (touch: TableTouch)
     }
     proof {
         assert forall|j: int, span: KeySpan<'_>| 0 <= j < all.len() && all[j].1 is Ordered
-            && #[trigger] span.has((#[trigger] all[j]).1->Ordered_0@) implies names_a_key(touch.at(), span) by {
+            && #[trigger] span.has(ordered_key((#[trigger] all[j]).1)) implies names_a_key(touch.at(), span) by {
             assert(touch.at().contains_key(all[j].0));
         }
     }

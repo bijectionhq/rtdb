@@ -67,7 +67,7 @@ impl DecimalAccumulator {
 
     pub closed spec fn rows_at(self, at: int) -> int { rows_in(self.rows@, self.scale, self.contributors, at) }
 
-    pub closed spec fn extra(self) -> int { 8 * self.rows@.len() }
+    pub closed spec fn extra(self) -> int { (8 * self.rows@.len()) as int }
 
     /// The most bytes beside the state itself after a row of `scale` came or left.
     pub closed spec fn room(self, scale: u8) -> int {

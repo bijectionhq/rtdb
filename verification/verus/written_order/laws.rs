@@ -144,6 +144,9 @@ pub proof fn what_is_shown_depends_on_the_rows_alone(a: Seq<Value>, b: Seq<Value
             written(x, y) == Ordering::Equal && (number(x) is Some ==> x == y)),
 {
     if a.len() > 0 && b.len() > 0 {
+        assert forall|row: Value| #[trigger] b.contains(row) implies placed(row) by {
+            assert(a.contains(row));
+        }
         assert(all_placed(b));
         a_fold_holds_the_end(a, minimum);
         a_fold_holds_the_end(b, minimum);

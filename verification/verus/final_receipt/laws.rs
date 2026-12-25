@@ -49,28 +49,28 @@ pub ghost struct World {
     pub reviewed: bool,
 }
 
-pub open spec fn put(all: spec_fn(nat) -> bool, n: nat, one: bool) -> spec_fn(nat) -> bool {
+pub(crate) open spec fn put(all: spec_fn(nat) -> bool, n: nat, one: bool) -> spec_fn(nat) -> bool {
     |m: nat| if m == n { one } else { all(m) }
 }
 
 /// No root names a row of the erase, and none can come to do so by a file that stands.
-pub open spec fn clean(w: World) -> bool {
+pub(crate) open spec fn clean(w: World) -> bool {
     forall|n: nat| #[trigger] (w.dirty)(n) ==> !(w.open)(n) && !(w.rooted)(n)
 }
 
-pub open spec fn sound(w: World) -> bool { w.reviewed ==> clean(w) && w.resolved <= w.floor }
+pub(crate) open spec fn sound(w: World) -> bool { w.reviewed ==> clean(w) && w.resolved <= w.floor }
 
-pub open spec fn stored(w: World, n: nat, dirty: bool) -> World {
+pub(crate) open spec fn stored(w: World, n: nat, dirty: bool) -> World {
     World { open: put(w.open, n, true), dirty: put(w.dirty, n, dirty), ..w }
 }
 
 /// A root is registered over the file `n`. The root may be one that is owed.
-pub open spec fn registered(w: World, n: nat) -> World {
+pub(crate) open spec fn registered(w: World, n: nat) -> World {
     World { open: put(w.open, n, false), rooted: put(w.rooted, n, true), ..w }
 }
 
 /// What each claim on the file `n` says is true.
-pub open spec fn told(w: World, n: nat, claims: Seq<Holder>, erase: u64, audit_failed: bool) -> bool {
+pub(crate) open spec fn told(w: World, n: nat, claims: Seq<Holder>, erase: u64, audit_failed: bool) -> bool {
     (w.dirty)(n) ==> forall|i: int| 0 <= i < claims.len() ==> match #[trigger] claims[i] {
         // A later job of the same issuer writes its patches over those of this erase, once an audit of it passed.
         Holder::Job { same, position } => !same || position <= erase || audit_failed,

@@ -41,9 +41,9 @@ pub enum Closing {
     ensures
         out is Bare <==> (open is None && ahead is Unsaid && kept == 0),
         out is Asked <==> (open is None && ahead is Planned),
-        out is Finishes ==> ahead == Ahead::Written { is_open: true }
+        out is Finishes ==> ahead == (Ahead::Written { is_open: true })
             && stepped(open, HeldCopiesStep::Finished { copies: kept }) == Some(HeldCopies::Finished { copies: kept }),
-        out is Refused ==> !(ahead == Ahead::Written { is_open: true }
+        out is Refused ==> !(ahead == (Ahead::Written { is_open: true })
             && stepped(open, HeldCopiesStep::Finished { copies: kept }) is Some),
 ))]
 pub fn closing(open: Option<HeldCopies>, ahead: Ahead, kept: u64) -> Closing {

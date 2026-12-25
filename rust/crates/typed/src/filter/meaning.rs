@@ -85,8 +85,8 @@ pub open spec fn beside_key(order: Seq<OrderKey>, key: Seq<Value>, row: spec_fn(
 /// of the two comes first. So it is the order of two positions, `keyset::between`, for the position of the row.
 pub open spec fn placed(order: Seq<OrderKey>, key: Keyset, row: spec_fn(Column) -> Value) -> Ordering {
     by_length(
-        settled(beside_key(order, key.0@, row), shorter(order.len() + 1, key.0@.len() as int)),
-        order.len() + 1, key.0@.len() as int,
+        settled(beside_key(order, key.0@, row), shorter((order.len() + 1) as int, key.0@.len() as int)),
+        (order.len() + 1) as int, key.0@.len() as int,
     )
 }
 

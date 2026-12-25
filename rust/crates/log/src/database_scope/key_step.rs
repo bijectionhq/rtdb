@@ -11,7 +11,7 @@ use vstd::prelude::*;
 
 /// What both regions say of the key of one segment.
 #[derive(Clone, Copy)]
-pub(super) enum Key {
+pub enum Key {
     Live,
     Missing,
     /// One region holds a tombstone and the other doesn't yet.
@@ -21,7 +21,7 @@ pub(super) enum Key {
     Unread,
 }
 
-pub(super) enum After {
+pub enum After {
     Retired,
     Left,
     Refused,
@@ -33,7 +33,7 @@ pub(super) enum After {
         out is Retired <==> key is Tombstoned,
         out is Refused <==> key is Unread,
 ))]
-pub(super) fn after(key: Key) -> After {
+pub fn after(key: Key) -> After {
     match key {
         Key::Tombstoned => After::Retired,
         Key::Live | Key::Missing | Key::Unsettled => After::Left,
@@ -41,7 +41,7 @@ pub(super) fn after(key: Key) -> After {
     }
 }
 
-pub(super) enum Settle {
+pub enum Settle {
     /// Nothing is left to do.
     Gone,
     /// The key isn't in the list of live keys, so no admission speaks for it. This pass doesn't touch it.
@@ -58,7 +58,7 @@ pub(super) enum Settle {
         out is Reconcile <==> key is Unsettled,
         out is Refused <==> key is Unread,
 ))]
-pub(super) fn settles(key: Key) -> Settle {
+pub fn settles(key: Key) -> Settle {
     match key {
         Key::Tombstoned => Settle::Gone,
         Key::Live | Key::Missing => Settle::Left,
@@ -70,12 +70,12 @@ pub(super) fn settles(key: Key) -> Settle {
 /// Whether a pass takes up a key that only the list of unretired keys names. `past_cut` says that the key comes after the
 /// place where the shorter list ends. The next pass starts there.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (!past_cut && !protected && !listed_live)))]
-pub(super) fn takes_up(past_cut: bool, protected: bool, listed_live: bool) -> bool {
+pub fn takes_up(past_cut: bool, protected: bool, listed_live: bool) -> bool {
     !past_cut && !protected && !listed_live
 }
 
 /// What a pass before the barrier leaves.
-pub(super) struct Left {
+pub struct Left {
     /// Every key of the page was settled in both regions.
     pub complete: bool,
     /// Another pass is needed.
@@ -88,20 +88,20 @@ pub(super) struct Left {
         out.complete == (both_regions && !unfinished),
         out.more == (unfinished || follows || !both_regions),
 ))]
-pub(super) fn left(both_regions: bool, unfinished: bool, follows: bool) -> Left {
+pub fn left(both_regions: bool, unfinished: bool, follows: bool) -> Left {
     Left { complete: both_regions && !unfinished, more: unfinished || follows || !both_regions }
 }
 
 /// Where the next pass starts: right after the last key that was tried if the pass stopped early, and otherwise where the
 /// page ended.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if stopped { tried } else { page_end })))]
-pub(super) fn resumes_after<T>(stopped: bool, tried: Option<T>, page_end: Option<T>) -> Option<T> {
+pub fn resumes_after<T>(stopped: bool, tried: Option<T>, page_end: Option<T>) -> Option<T> {
     if stopped { tried } else { page_end }
 }
 
 /// The last segment that a live database gave up, in front of the oldest one that it still has.
 #[derive(Clone, Copy)]
-pub(super) struct Barrier {
+pub struct Barrier {
     pub base: u64,
     pub end: u64,
     /// The first position of the segment after it.
@@ -115,20 +115,20 @@ pub(super) struct Barrier {
     ensures out == (0 < barrier.base <= barrier.end + 1 && barrier.end + 1 == barrier.next_base
         && barrier.end <= limit && covered && accounted),
 ))]
-pub(super) fn opens(barrier: Barrier, limit: u64, covered: bool, accounted: bool) -> bool {
+pub fn opens(barrier: Barrier, limit: u64, covered: bool, accounted: bool) -> bool {
     barrier.base > 0 && barrier.base - 1 <= barrier.end && barrier.next_base > 0 && barrier.next_base - 1 == barrier.end
         && barrier.end <= limit && covered && accounted
 }
 
 /// What the keepers answered of a segment whose key is not shown as gone.
 #[derive(Clone, Copy)]
-pub(super) enum Keepers {
+pub enum Keepers {
     /// They were silent or busy. The same question may be answered later.
     Later,
     Other,
 }
 
-pub(super) enum Unresolved {
+pub enum Unresolved {
     /// The refusal of the key's own state.
     Key,
     Busy,
@@ -145,7 +145,7 @@ pub(super) enum Unresolved {
         out is Keepers ==> keepers is Later,
         !(key is Unread) && !(key is Unsettled) && keepers is Later ==> out is Keepers,
 ))]
-pub(super) fn unresolved(key: Key, keepers: Keepers) -> Unresolved {
+pub fn unresolved(key: Key, keepers: Keepers) -> Unresolved {
     match key {
         Key::Unread => Unresolved::Key,
         Key::Unsettled => Unresolved::Busy,
@@ -156,7 +156,7 @@ pub(super) fn unresolved(key: Key, keepers: Keepers) -> Unresolved {
     }
 }
 
-pub(super) enum Probe {
+pub enum Probe {
     Dropped,
     /// The segment is there, and its key too.
     Undropped,
@@ -169,7 +169,7 @@ pub(super) enum Probe {
         out is Dropped <==> key is Tombstoned,
         out is Undropped <==> !(key is Tombstoned) && described,
 ))]
-pub(super) fn probed(key: Key, described: bool) -> Probe {
+pub fn probed(key: Key, described: bool) -> Probe {
     match key {
         Key::Tombstoned => Probe::Dropped,
         Key::Live | Key::Missing | Key::Unsettled | Key::Unread =>
@@ -179,7 +179,7 @@ pub(super) fn probed(key: Key, described: bool) -> Probe {
 
 /// What the port that carries a tombstone to the other region answered.
 #[derive(Clone, Copy)]
-pub(super) enum Port {
+pub enum Port {
     /// There is none, or the key has no tombstone that it could follow.
     NotAsked,
     Pending,
@@ -188,7 +188,7 @@ pub(super) enum Port {
 
 /// Whether the drop of one segment's key is done: both regions hold the permanent tombstone of that key. It says nothing of
 /// the recovery slots, of the bytes that keepers store, or of a node that still has the key in memory.
-pub(super) enum Done {
+pub enum Done {
     Yes,
     NotYet,
     /// The state can't be read, which is never a no.
@@ -200,7 +200,7 @@ pub(super) enum Done {
         out is Yes <==> key is Tombstoned && !(port is Pending),
         out is Unread <==> key is Unread,
 ))]
-pub(super) fn done(key: Key, port: Port) -> Done {
+pub fn done(key: Key, port: Port) -> Done {
     match (key, port) {
         (Key::Unread, _) => Done::Unread,
         (Key::Tombstoned, Port::NotAsked | Port::Retired) => Done::Yes,
@@ -233,7 +233,7 @@ impl GoneKey {
     }
 }
 
-pub(super) enum Gone {
+pub enum Gone {
     Yes(GoneKey),
     /// The key can still be there, whatever a keeper or a checkpoint said of the segment.
     NotYet,
@@ -248,7 +248,7 @@ pub(super) enum Gone {
         out matches Gone::Yes(gone) ==> gone.names() == segment,
         out is Unread <==> key is Unread,
 ))]
-pub(super) fn gone(key: Key, segment: u128) -> Gone {
+pub fn gone(key: Key, segment: u128) -> Gone {
     match done(key, Port::NotAsked) {
         Done::Yes => Gone::Yes(GoneKey { segment }),
         Done::NotYet => Gone::NotYet,
@@ -258,7 +258,7 @@ pub(super) fn gone(key: Key, segment: u128) -> Gone {
 
 /// What the keepers gave when they were asked to describe a segment.
 #[derive(Clone, Copy)]
-pub(super) enum Description {
+pub enum Description {
     Segment {
         /// It has the id of its own genesis.
         consistent: bool,
@@ -274,7 +274,7 @@ pub(super) enum Description {
     Fault,
 }
 
-pub(super) enum Described {
+pub enum Described {
     Opened,
     Nothing,
     /// The segment is another one, or nobody signed it.
@@ -289,7 +289,7 @@ pub(super) enum Described {
         out is Foreign <==> description is Segment && !(out is Opened),
         out is Nothing <==> description is Nothing,
 ))]
-pub(super) fn described(description: Description) -> Described {
+pub fn described(description: Description) -> Described {
     match description {
         Description::Segment { consistent, asked, same_database, bound } =>
             if consistent && asked && same_database && bound { Described::Opened } else { Described::Foreign },
@@ -301,6 +301,6 @@ pub(super) fn described(description: Description) -> Described {
 /// Whether a parked segment that keepers described and then didn't give is left undecided. `latest` is the state of its key,
 /// read after they answered.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (missing && !(latest is Tombstoned))))]
-pub(super) fn undecided(missing: bool, latest: Key) -> bool {
+pub fn undecided(missing: bool, latest: Key) -> bool {
     missing && !matches!(latest, Key::Tombstoned)
 }

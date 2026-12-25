@@ -27,15 +27,15 @@ pub(crate) enum Open {
 
 /// `unended` counts the open claims whose checked head still names their segment.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires unended <= open,
+    requires unended <= open_count,
     ensures
-        out is Settled <==> open == 0,
-        out is Waiting <==> open > 0 && unended == open,
+        out is Settled <==> open_count == 0,
+        out is Waiting <==> open_count > 0 && unended == open_count,
 ))]
-pub(crate) fn open(open: usize, unended: usize) -> Open {
-    if open == 0 {
+pub(crate) fn open(open_count: usize, unended: usize) -> Open {
+    if open_count == 0 {
         Open::Settled
-    } else if unended >= open {
+    } else if unended >= open_count {
         Open::Waiting
     } else {
         Open::Undecided

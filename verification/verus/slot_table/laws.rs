@@ -37,8 +37,8 @@ fn growth_forgets_nothing(
     match answer {
         Ok(_) => None,
         Err(vacancy) => {
-            #[verus_spec(with of)]
-            table.store(vacancy, cell);
+            let _ = #[verus_spec(with of)]
+                table.store(vacancy, cell);
             let wide = table.doubled(hash_of);
             match wide {
                 Some(wide) => Some(a_stored_cell_is_found(&wide, of, hash, cell)),

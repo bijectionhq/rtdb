@@ -516,7 +516,7 @@ fn a_counted_list_crosses(sent: Vec<u64>, arrived: Vec<u64>) {
     let read = crate::needed::whole("list", Some(count), arrived);
     assert(read matches Ok(list) ==> list@.len() == written.len());
     assert(arrived@.len() == 0 && written.len() > 0 ==> read is Err);
-    assert(arrived@ == written ==> read matches Ok(list) && list@ == written);
+    assert(arrived@ == written ==> (read matches Ok(list) && list@ == written));
 }
 
 /// Who reads the text of a refusal can tell a field that was left out from one that is zero or that names something else.

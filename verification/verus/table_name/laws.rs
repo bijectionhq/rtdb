@@ -16,9 +16,9 @@ fn an_owner_reads_back(owner: &Owner)
         let none = Seq::<u8>::empty();
         assert(name@.skip(0) =~= owner_text(owner.says(), none));
         assert(owner_at(name@, 0, owner.says(), none));
-        assert(read is Some && read->0.0.says() == owner.says());
-        assert(name@.skip(read->0.1 as int).len() == 0);
-        assert(read->0.1 == name@.len());
+        assert(read is Some && (read->0).0.says() == owner.says());
+        assert(name@.skip((read->0).1 as int).len() == 0);
+        assert((read->0).1 == name@.len());
     }
 }
 

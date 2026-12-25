@@ -380,7 +380,7 @@ pub(super) fn valid_select<F: FnOnce(ValidTime) -> proto::TypedValidTime>(valid:
         SelectKind::At(at) => out is Ok && out->Ok_0 == ValidSelect::At(at),
         SelectKind::Present(at) => out is Ok && out->Ok_0 == ValidSelect::Present(at),
         SelectKind::Overlaps(wire) => match out {
-            Ok(said) => said is Overlaps && call_ensures(time, (wire,), Ok(said->Overlaps_0)),
+            Ok(said) => said matches ValidSelect::Overlaps(over) && call_ensures(time, (wire,), Ok(over)),
             Err(error) => call_ensures(time, (wire,), Err(error)),
         },
     },

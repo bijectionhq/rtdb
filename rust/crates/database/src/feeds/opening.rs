@@ -127,7 +127,7 @@ pub(super) fn shows(start: PageStart, last: u64, seen: u64) -> bool {
 /// The last version that the time floor has passed. `later` is the first version whose time lies after the floor. Without one
 /// the floor has passed the whole line up to `head`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    later matches Some(first) ==> forall|at: u64| at < first ==> at <= out,
+    later matches Some(first) ==> (first > 0 ==> out == first - 1),
     later matches Some(first) ==> out < first || first == 0,
     later is None ==> out == head,
 ))]

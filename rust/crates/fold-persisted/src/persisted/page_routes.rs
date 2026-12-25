@@ -54,7 +54,7 @@ proof fn rows_grow(leaves: Seq<Option<u64>>, from: int, to: int)
 /// Whether a page index leads to every row of its data file: its `leaves` hold as many rows as are `recorded` of the file.
 /// Where the record or a leaf has no count, nothing can be judged before the file is opened.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    recorded matches Some(rows) && all_counted(leaves@) ==> out == (rows_of(leaves@, leaves@.len() as int) == rows),
+    recorded matches Some(rows) ==> (all_counted(leaves@) ==> out == (rows_of(leaves@, leaves@.len() as int) == rows)),
     recorded is None || !all_counted(leaves@) ==> out,
 ))]
 pub(super) fn leads_to_every_row(leaves: &[Option<u64>], recorded: Option<u64>) -> bool {

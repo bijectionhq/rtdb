@@ -18,7 +18,15 @@ pub ghost struct State<Table, Meta, Rest> {
 
 type Change<Rows, Meta, Event, Notice> = RecordChange<(), Rows, Meta, Event, Notice>;
 
-pub ghost struct Folds<Table, Rows, Meta, Event, Notice, Rest, Record> {
+pub ghost struct Folds<
+    #[verifier::reject_recursive_types] Table,
+    Rows,
+    #[verifier::reject_recursive_types] Meta,
+    Event,
+    Notice,
+    #[verifier::reject_recursive_types] Rest,
+    #[verifier::reject_recursive_types] Record,
+> {
     /// `HeadState::recorded`: the rows after the writes of a group.
     pub rows: spec_fn(Table, Seq<Rows>) -> Table,
     /// `Meta` under a keeper bound (`DbHead::witnessed`).
@@ -30,12 +38,12 @@ pub ghost struct Folds<Table, Rows, Meta, Event, Notice, Rest, Record> {
 }
 
 impl<Table, Rows, Meta, Event, Notice, Rest, Record> Folds<Table, Rows, Meta, Event, Notice, Rest, Record> {
-    pub open spec fn told(self, state: State<Table, Meta, Rest>, bound: int) -> State<Table, Meta, Rest> {
+    pub(crate) open spec fn told(self, state: State<Table, Meta, Rest>, bound: int) -> State<Table, Meta, Rest> {
         State { meta: (self.witnessed)(state.meta, bound), ..state }
     }
 
     /// `TransactState::install`.
-    pub open spec fn installed(
+    pub(crate) open spec fn installed(
         self, state: State<Table, Meta, Rest>, group: GroupChange<(), Rows, Meta, Event, Notice>, bound: int,
     ) -> State<Table, Meta, Rest> {
         let left = State { rows: (self.rows)(state.rows, group.rows@), meta: (self.witnessed)(group.meta, bound), rest: state.rest };
@@ -43,7 +51,7 @@ impl<Table, Rows, Meta, Event, Notice, Rest, Record> Folds<Table, Rows, Meta, Ev
     }
 
     /// The state after one record that a replay reads, whose frame carried `bound`.
-    pub open spec fn replayed_one(self, state: State<Table, Meta, Rest>, record: Record, bound: int) -> State<Table, Meta, Rest> {
+    pub(crate) open spec fn replayed_one(self, state: State<Table, Meta, Rest>, record: Record, bound: int) -> State<Table, Meta, Rest> {
         let before = self.told(state, bound);
         let change = (self.staged)(before, record);
         (self.erased)(
@@ -51,7 +59,7 @@ impl<Table, Rows, Meta, Event, Notice, Rest, Record> Folds<Table, Rows, Meta, Ev
         )
     }
 
-    pub open spec fn replayed(self, state: State<Table, Meta, Rest>, log: Seq<Record>, bounds: Seq<int>) -> State<Table, Meta, Rest>
+    pub(crate) open spec fn replayed(self, state: State<Table, Meta, Rest>, log: Seq<Record>, bounds: Seq<int>) -> State<Table, Meta, Rest>
         decreases log.len(),
     {
         if log.len() == 0 { state } else {
@@ -60,7 +68,7 @@ impl<Table, Rows, Meta, Event, Notice, Rest, Record> Folds<Table, Rows, Meta, Ev
     }
 
     /// The state that the writer decided the record at `at` over: the ones before it are staged, and no bound of theirs is known.
-    pub open spec fn decided_over(
+    pub(crate) open spec fn decided_over(
         self, state: State<Table, Meta, Rest>, changes: Seq<Change<Rows, Meta, Event, Notice>>, at: int,
     ) -> State<Table, Meta, Rest> {
         if at <= 0 { state } else {
@@ -68,7 +76,7 @@ impl<Table, Rows, Meta, Event, Notice, Rest, Record> Folds<Table, Rows, Meta, Ev
         }
     }
 
-    pub open spec fn sound(self) -> bool {
+    pub(crate) open spec fn sound(self) -> bool {
         // Areas `live_install`, `section_group` and `segment_boundary`: a group of writes is its writes one after another.
         &&& forall|table: Table, first: Seq<Rows>, then: Seq<Rows>|
             #[trigger] (self.rows)((self.rows)(table, first), then) == (self.rows)(table, first + then)
@@ -87,7 +95,7 @@ impl<Table, Rows, Meta, Event, Notice, Rest, Record> Folds<Table, Rows, Meta, Ev
     /// record's own key frees the pin first. A group with such a bound is not sent (`HeadDecision::settles_before`). Nothing else
     /// that a transaction stages reads the bound: a pin is placed by a control record, which is not in a promoted group. This is
     /// read in the source and not proved here.
-    pub open spec fn is_blind(self, state: State<Table, Meta, Rest>, record: Record, bound: int) -> bool {
+    pub(crate) open spec fn is_blind(self, state: State<Table, Meta, Rest>, record: Record, bound: int) -> bool {
         let told = (self.staged)(self.told(state, bound), record);
         let untold = (self.staged)(state, record);
         told.rows == untold.rows && told.events@ == untold.events@ && told.owed == untold.owed
@@ -95,7 +103,7 @@ impl<Table, Rows, Meta, Event, Notice, Rest, Record> Folds<Table, Rows, Meta, Ev
     }
 
     /// Of a group, [`Self::is_blind`] for each record at the bound that its frame and the ones before it leave.
-    pub open spec fn is_blind_to_its_log(
+    pub(crate) open spec fn is_blind_to_its_log(
         self, state: State<Table, Meta, Rest>, known: int, changes: Seq<Change<Rows, Meta, Event, Notice>>,
         log: Seq<Record>, bounds: Seq<int>,
     ) -> bool {

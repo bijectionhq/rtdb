@@ -52,9 +52,10 @@ fn a_copy_waits_for_each_destination<T, K, V, M: Tables<K, V>, S: Grouped<T>>(as
         out matches Err(left) ==> exists|item: T| #[trigger] left.has(item),
 {
     let ghost whole = asked@;
-    let out = all_read(asked, read);
+    let out: Result<(), S> = all_read(asked, read);
     proof {
-        if let Err(left) = out {
+        if out is Err {
+            let left = out->Err_0;
             let i = choose|i: int| 0 <= i < whole.len() && read.held((#[trigger] whole[i]).1) is None;
             assert(names_unread::<T, K, V, M>(whole, *read, whole.len() as int, whole[i].0));
             assert(left.has(whole[i].0));

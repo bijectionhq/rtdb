@@ -10,7 +10,7 @@ verus! {
 
 // LAW FAIR-SHARES-1. While only the reserve is left, who has their share is refused and who lacks some of it gets the slot. A node
 // that was full and got one slot back is such a node.
-pub fn the_last_slot_goes_to_who_lacks_a_share(slots: &mut RequestSlots, rich: DatabaseId, poor: DatabaseId) -> (out: (bool, bool))
+pub(crate) fn the_last_slot_goes_to_who_lacks_a_share(slots: &mut RequestSlots, rich: DatabaseId, poor: DatabaseId) -> (out: (bool, bool))
     requires
         old(slots).sound(),
         old(slots).taken() < old(slots).all() <= old(slots).taken() + reserved(old(slots).all()),
@@ -28,7 +28,7 @@ pub fn the_last_slot_goes_to_who_lacks_a_share(slots: &mut RequestSlots, rich: D
 }
 
 // LAW FAIR-SHARES-2. A slot that is taken and given back leaves everyone with what they had.
-pub fn a_slot_comes_back(slots: &mut RequestSlots, database: DatabaseId)
+pub(crate) fn a_slot_comes_back(slots: &mut RequestSlots, database: DatabaseId)
     requires old(slots).sound(),
     ensures
         final(slots).sound(),
@@ -42,7 +42,7 @@ pub fn a_slot_comes_back(slots: &mut RequestSlots, database: DatabaseId)
 
 // LAW FAIR-SHARES-3. What a database takes above its share leaves every other open one the rest of its own: the next one gets up
 // to its whole share, and both fit in the memory.
-pub fn a_burst_leaves_the_others_their_shares(
+pub(crate) fn a_burst_leaves_the_others_their_shares(
     shares: &mut MemoryShares, busy: DatabaseId, other: DatabaseId, burst: u64, bytes: u64, limit: u64,
 ) -> (out: (bool, bool))
     requires
@@ -72,7 +72,7 @@ pub fn a_burst_leaves_the_others_their_shares(
 }
 
 // LAW FAIR-SHARES-4. Memory that is taken and given back leaves everyone with what they had.
-pub fn memory_comes_back(shares: &mut MemoryShares, database: DatabaseId, bytes: u64, limit: u64, budget_used: u64)
+pub(crate) fn memory_comes_back(shares: &mut MemoryShares, database: DatabaseId, bytes: u64, limit: u64, budget_used: u64)
     requires old(shares).sound(),
     ensures
         final(shares).sound(),

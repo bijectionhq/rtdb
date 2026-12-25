@@ -148,7 +148,7 @@ pub(super) enum UnderRestore {
     out is DamagedBase ==> gives_up && damaged && ledgers_open,
     out is UnreadReceipt ==> gives_up && hidden is Unread,
     // Nothing is told of a restore while a reading is owed.
-    hidden is Unread && !gives_up ==> out is AskReceipt,
+    out is AskReceipt <==> hidden is Unread && !gives_up,
     out is Finishable ==> ledgers_open && !damaged && (hidden is Settles || hidden == (Hidden::Stamp { lost: false })),
     out is AskOwner ==> damaged && !gives_up,
     out is AskLedgers <==> !ledgers_open && (hidden is Settles || hidden == (Hidden::Stamp { lost: false })),
@@ -200,11 +200,11 @@ pub(super) enum Incident {
     // No order for an ordinary head ends a quarantined one.
     out && ordered is Ordinary ==> incident is None,
     // An incident of another database says nothing of this one.
-    out && incident is Kept ==> incident->of_this,
+    out && incident is Kept ==> incident matches Incident::Kept { of_this: true, .. },
     // What was written so is read again.
     ordered == (Ordered::Quarantine { replaced: true }) && incident == (Incident::Kept { of_this: true, named: true }) ==> out,
     incident is None && !(ordered is Quarantine) ==> out,
-    incident is Kept && incident->of_this && ordered is ByNobody ==> out,
+    incident matches Incident::Kept { of_this: true, .. } && ordered is ByNobody ==> out,
 ))]
 pub(super) fn fits_incident(ordered: Ordered, incident: Incident) -> bool {
     match (ordered, incident) {

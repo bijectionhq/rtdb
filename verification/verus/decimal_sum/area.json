@@ -237,6 +237,11 @@
           "file": "verification/verus/decimal_sum/laws.rs",
           "function": "a_row_that_leaves_leaves_nothing",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/decimal_sum/laws.rs",
+          "function": "a_row_that_leaves_leaves_nothing",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -254,6 +259,11 @@
           "file": "verification/verus/decimal_sum/laws.rs",
           "function": "two_changes_in_either_order",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/decimal_sum/laws.rs",
+          "function": "two_changes_in_either_order",
+          "category": "precondition not satisfied"
         }
       ]
     }

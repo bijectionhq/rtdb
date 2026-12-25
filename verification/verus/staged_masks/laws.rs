@@ -7,15 +7,15 @@ use vstd::prelude::*;
 verus! {
 
 /// Between two steps of an edit: the ranges that are put down and the one in hand displace what they have to.
-pub open spec fn owed(ranges: Ranges, range: (i64, i64), displaced: spec_fn(i64) -> bool) -> bool {
+pub(crate) open spec fn owed(ranges: Ranges, range: (i64, i64), displaced: spec_fn(i64) -> bool) -> bool {
     &&& apart(ranges)
     &&& range.0 <= range.1
     &&& forall|at: i64| #[trigger] displaced(at) == (held(ranges, at) || within(Some(range), at))
 }
 
-pub open spec fn without(ranges: Ranges, gone: (i64, i64)) -> Ranges { |a: (i64, i64)| ranges(a) && a != gone }
+pub(crate) open spec fn without(ranges: Ranges, gone: (i64, i64)) -> Ranges { |a: (i64, i64)| ranges(a) && a != gone }
 
-pub open spec fn along_with(ranges: Ranges, new: (i64, i64)) -> Ranges { |a: (i64, i64)| ranges(a) || a == new }
+pub(crate) open spec fn along_with(ranges: Ranges, new: (i64, i64)) -> Ranges { |a: (i64, i64)| ranges(a) || a == new }
 
 /// STAGED-MASKS-1: an edit displaces its extent and brings no displaced instant back. Each range that it takes in stays
 /// displaced in the greater one, and what is put down in the end stands apart from the rest.
@@ -73,7 +73,7 @@ fn an_edit_brings_nothing_back(
 }
 
 /// The first start of `starts` that a walk of the window meets and no edit displaced.
-pub open spec fn first_shown(
+pub(crate) open spec fn first_shown(
     starts: spec_fn(i64) -> bool, ranges: Ranges, window: Option<(i64, i64)>, reverse: bool, found: Option<i64>,
 ) -> bool {
     match found {

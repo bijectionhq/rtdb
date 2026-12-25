@@ -34,7 +34,11 @@ pub mod index_key {
 }
 
 #[path = "../value_bytes/model.rs"]
-pub mod model;
+pub mod value_model;
+pub mod model {
+    pub use crate::value_model::*;
+    pub use crate::index_value;
+}
 
 #[path = "../../../rust/crates/typed/src/model/index_value.rs"]
 pub mod index_value;

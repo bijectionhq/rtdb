@@ -153,6 +153,7 @@ pub(super) fn raise(floors: &mut BTreeMap<[u8; 32], GenerationFloor>, protection
 }
 
 /// Whether `others` has a floor above the one here. Where it has none, [`join`] changes no floor.
+#[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     btree_map_inv(floors) && btree_map_inv(others) ==>
         out == (exists|p: [u8; 32]| floor_of(floors@, p).first() < (#[trigger] floor_of(others@, p)).first()),
@@ -201,6 +202,7 @@ pub(super) fn any_rises(
 }
 
 /// Takes the higher floor of both maps for every protection.
+#[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures
     btree_map_inv(old(floors)) && btree_map_inv(others) ==>
         btree_map_inv(final(floors)) && joins(final(floors)@, old(floors)@, others@),
@@ -256,6 +258,7 @@ pub(super) fn join(floors: &mut BTreeMap<[u8; 32], GenerationFloor>, others: &BT
 }
 
 /// Closes every generation that one of `units` names, with all before it, and raises no other floor.
+#[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
 #[cfg_attr(verus_keep_ghost, verus_spec(ensures
     btree_map_inv(old(floors)) && btree_set_wf(units) ==> {
         &&& btree_map_inv(final(floors))
@@ -353,6 +356,7 @@ fn published(publication: Option<&BTreeMap<[u8; 32], u64>>, protection: &[u8; 32
 
 /// Admits every generation that one of `units` names, over the floor that `predecessor` answers and the one held here. A
 /// unit of another kind names none, and the first refused one ends the walk.
+#[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|p: &[u8; 32]| #[trigger] predecessor.requires((p,)),
     ensures

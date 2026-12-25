@@ -29,9 +29,9 @@ enum Kind<'a> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-impl Stored<'_> {
+impl<'a> Stored<'a> {
     #[verifier::type_invariant]
-    closed spec fn sound(&self) -> bool {
+    closed spec fn sound(self) -> bool {
         match self.kind {
             Kind::List(values) => climbs(values.all()),
             Kind::Bits(_) => true,

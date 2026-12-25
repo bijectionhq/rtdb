@@ -90,7 +90,7 @@ fn a_repeat_is_told_the_loss<C, S, O, F>(planned: u64, successor: u128, version:
 /// **A repeat that finds the head open waits again.** Nothing says how long the call before it waited, so the birth is asked
 /// for only after this call's own wait.
 fn a_repeat_waits_the_whole_window<C, S, O, F>(planned: u64, successor: u128, checked: C) -> (out: Turn<C, S, O, F>)
-    ensures out == next::<C, S, O, F>(Act::Wait, planned, successor, Stage::Waiting { checked }),
+    ensures out == next::<C, S, O, F>(Act::Wait, planned, successor, crate::loss_run::Stage::Waiting { checked }),
 {
     let first: Turn<C, S, O, F> = begin(planned, successor, Found::Open { version: planned });
     match first {
@@ -107,7 +107,7 @@ fn a_seal_without_an_answer_is_read_for<C, S, O, F>(planned: u64, successor: u12
         landed matches Some((_, _, outcome)) ==> out == Next::<Act<C, S>, LossRun<C, F>, Result<O, Unfinished<F>>>::Done(Ok(outcome)),
         landed is None ==> out == Next::<Act<C, S>, LossRun<C, F>, Result<O, Unfinished<F>>>::Done(Err(Unfinished::Failed(why))),
 {
-    let run: LossRun<C, F> = LossRun { planned, successor, stage: Stage::Sealing };
+    let run: LossRun<C, F> = LossRun { planned, successor, stage: crate::loss_run::Stage::Sealing };
     let asked: Turn<C, S, O, F> = run.on(Told::Failed { why, unsealed: false });
     let run = match asked {
         Next::Ask(_, run) => run,
@@ -130,7 +130,7 @@ fn a_seal_without_an_answer_is_read_for<C, S, O, F>(planned: u64, successor: u12
 fn a_silent_head_gives_up_no_successor<C, S, O, F>(planned: u64, successor: u128, why: F, silence: F, unsealed: bool) -> (out: Turn<C, S, O, F>)
     ensures out == Next::<Act<C, S>, LossRun<C, F>, Result<O, Unfinished<F>>>::Done(Err(Unfinished::Failed(why))),
 {
-    let run: LossRun<C, F> = LossRun { planned, successor, stage: Stage::Reading { why, unsealed } };
+    let run: LossRun<C, F> = LossRun { planned, successor, stage: crate::loss_run::Stage::Reading { why, unsealed } };
     run.on(Told::Failed { why: silence, unsealed: true })
 }
 

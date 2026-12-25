@@ -20,7 +20,7 @@ impl WatchChange {
         WatchChange::Register => out == (if count < usize::MAX { Some((count + 1) as usize) } else { None }),
         WatchChange::Withdraw => out == (if count > 0 { Some((count - 1) as usize) } else { None }),
     }))]
-    pub(super) fn counted(self, count: usize) -> Option<usize> {
+    pub fn counted(self, count: usize) -> Option<usize> {
         match self {
             WatchChange::Register => if count < usize::MAX { Some(count + 1) } else { None },
             WatchChange::Withdraw => if count > 0 { Some(count - 1) } else { None },
@@ -30,21 +30,21 @@ impl WatchChange {
 
 /// Why the signed addresses above a cursor can miss a change to a row.
 #[derive(Clone, Copy)]
-pub(super) struct Gaps {
+pub struct Gaps {
     /// An erase lies above the cursor.
-    pub(super) erased: bool,
+    pub erased: bool,
     /// A restore ended above the cursor.
-    pub(super) restored: bool,
+    pub restored: bool,
     /// The head keeps no history below this version.
-    pub(super) floor: u64,
+    pub floor: u64,
     /// Every change above the cursor signed its address.
-    pub(super) signed: bool,
+    pub signed: bool,
 }
 
 /// What a feed does about the versions above its cursor.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum Look {
+pub enum Look {
     /// There are none.
     Nothing,
     /// The page has to judge them from the rows.
@@ -57,7 +57,7 @@ pub(super) enum Look {
 verus! {
 
 impl Gaps {
-    pub(super) open spec fn may_miss(self, after: u64) -> bool {
+    pub open spec fn may_miss(self, after: u64) -> bool {
         self.erased || self.restored || after < self.floor || !self.signed
     }
 }
@@ -67,7 +67,7 @@ impl Gaps {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Gaps {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.may_miss(after)))]
-    pub(super) fn uncertain(self, after: u64) -> bool {
+    pub fn uncertain(self, after: u64) -> bool {
         self.erased || self.restored || after < self.floor || !self.signed
     }
 
@@ -75,7 +75,7 @@ impl Gaps {
         out is Nothing <==> through <= after,
         out is Judge <==> after < through && self.may_miss(after),
     ))]
-    pub(super) fn look(self, after: u64, through: u64) -> Look {
+    pub fn look(self, after: u64, through: u64) -> Look {
         if through <= after { return Look::Nothing; }
         if self.uncertain(after) { Look::Judge } else { Look::Addresses }
     }

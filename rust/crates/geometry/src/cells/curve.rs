@@ -238,7 +238,7 @@ impl CellId {
         let mut k = MAX_LEVEL as u64;
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(face & 1 == face % 2 && i >> 27 == 0 && j >> 27 == 0 && 1u64 << mul(2, sub(27, 27)) == 1) by (bit_vector)
+            assert(face & 1 == face % 2 && i >> 27 == 0 && j >> 27 == 0 && 1u64 << mul(2u64, sub(27u64, 27u64)) == 1) by (bit_vector)
                 requires i < 0x0800_0000, j < 0x0800_0000;
         }
         #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -268,7 +268,7 @@ impl CellId {
             position = 4 * position + step;
         }
         #[cfg(verus_keep_ghost)]
-        proof! { assert(i >> 0 == i && j >> 0 == j && 1u64 << mul(2, sub(27, 0)) == 0x0040_0000_0000_0000u64) by (bit_vector); }
+        proof! { assert(i >> 0u64 == i && j >> 0u64 == j && 1u64 << mul(2u64, sub(27u64, 0u64)) == 0x0040_0000_0000_0000u64) by (bit_vector); }
         let raw = (face << POS_BITS) | (position << 1) | 1;
         #[cfg(verus_keep_ghost)]
         proof! {
@@ -330,7 +330,7 @@ impl CellId {
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(position >> mul(2, 0) == position) by (bit_vector);
+            assert(position >> mul(2u64, 0u64) == position) by (bit_vector);
             assert(1u64 << sub(level, 0) <= 0x0800_0000u64) by (bit_vector) requires level <= 27;
         }
         (face, level as u32, i as u32, j as u32)

@@ -117,7 +117,7 @@ impl ChargingLimits {
 
     /// Admits the new charge beside every live one against the database limits at the same ordered cut.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out is Ok <==> self.stock.holds(live@.len() + 1, leased(live@, live@.len() as int) + proposed.lease_micros),
+        out is Ok <==> self.stock.holds((live@.len() + 1) as int, leased(live@, live@.len() as int) + proposed.lease_micros),
         out matches Err(refusal) ==> refusal is StockExhausted,
     ))]
     pub fn require_stock(self, proposed: LiveCharge, live: &[LiveCharge]) -> Result<(), Refusal> {

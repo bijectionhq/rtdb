@@ -109,8 +109,10 @@ pub(super) fn first_named<M: Ascending<NamedKey, (Timestamp, u64)>, T: Fn(EraseM
         }
     };
     let last = EraseMark { time: Timestamp(i64::MAX), version: u64::MAX, ordinal: u64::MAX };
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    let test_g = Ghost(test);
     let passes = {
-        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(said => ensures call_ensures(test, (key.1, erase.1), said)))]
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(said => ensures call_ensures(test_g@, (key.1, erase.1), said)))]
         |key: &NamedKey, erase: &(Timestamp, u64)| -> bool { test(key.1, erase.1) }
     };
     let found = versions.first_where(Some(&(iid, from)), Some(&(iid, last)), passes);
@@ -161,7 +163,7 @@ pub(super) fn all_named<M: Ascending<NamedKey, (Timestamp, u64)>>(versions: &M, 
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             forall|place: EraseMark| #![trigger versions.held((iid, place))]
-                (versions.held((iid, place)) matches Some(erase) && !beyond(after, place) ==> tells_of(list@, place, erase.1)),
+                (versions.held((iid, place)) matches Some(erase) ==> (!beyond(after, place) ==> tells_of(list@, place, erase.1))),
             forall|i: int| 0 <= i < list@.len() ==> (versions.held((iid, (#[trigger] list@[i]).0)) matches Some(erase) && erase.1 == list@[i].1),
             forall|i: int| 0 <= i < list@.len() ==> !beyond(after, (#[trigger] list@[i]).0),
             ascends(list@),

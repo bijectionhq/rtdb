@@ -10,7 +10,8 @@
 use vstd::prelude::*;
 
 /// The answer to a replacement that asks to be named.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum Naming {
     /// Nobody is named, so it is.
     Take,

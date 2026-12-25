@@ -188,8 +188,8 @@ proof fn eight_more(digits: Digits, n: nat)
     ensures total(digits, n + 8) == total(digits, n) + worth(n) * eight(digits, n as int),
 {
     let u = worth(n);
-    let (a, b, c, d) = (digits(n as int), digits(n + 1), digits(n + 2), digits(n + 3));
-    let (e, f, g, h) = (digits(n + 4), digits(n + 5), digits(n + 6), digits(n + 7));
+    let (a, b, c, d) = (digits(n as int), digits(n as int + 1), digits(n as int + 2), digits(n as int + 3));
+    let (e, f, g, h) = (digits(n as int + 4), digits(n as int + 5), digits(n as int + 6), digits(n as int + 7));
     assert(worth(n + 1) == u * 0x100);
     assert(worth(n + 2) == u * 0x1_0000);
     assert(worth(n + 3) == u * 0x100_0000);

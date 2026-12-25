@@ -55,9 +55,9 @@ impl EraseMark {
         forall|time: Timestamp, version: u64, ordinal: u64|
             #[trigger] takes(t_e, position, last, here, reflected, time, version, ordinal)
                 == (out matches Some(mark) && mark.reaches(time, version, ordinal)),
-        out matches Some(mark) && here ==> mark.time == t_e && mark.version == position && mark.ordinal == last,
-        out matches Some(mark) && !here && reflected != Some(0u64) ==> mark.time == t_e && mark.ordinal == u64::MAX
-            && mark.version == (match reflected { Some(at) => at - 1, None => u64::MAX as int }),
+        out matches Some(mark) ==> (here ==> mark.time == t_e && mark.version == position && mark.ordinal == last),
+        out matches Some(mark) ==> (!here && reflected != Some(0u64) ==> mark.time == t_e && mark.ordinal == u64::MAX
+            && mark.version == (match reflected { Some(at) => at - 1, None => u64::MAX as int })),
         out is None ==> !here && reflected == Some(0u64),
     ))]
     pub fn of_row(t_e: Timestamp, position: u64, last: u64, here: bool, reflected: Option<u64>) -> Option<Self> {

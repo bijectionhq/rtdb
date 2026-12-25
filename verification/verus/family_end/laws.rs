@@ -18,7 +18,7 @@ fn an_import_that_went_on_is_on_the_list(
 ) {
     let went_on = window.admits(recorded, began, import_lower, import_upper);
     let ended = window.has_ended(pass_lower, pass_upper);
-    assert((went_on && ended) ==> born@ < listed@);
+    proof! { assert((went_on && ended) ==> born@ < listed@); }
 }
 
 /// FAMILY-END-2. Once the images have certainly ended, every later round refuses an import. So an attempt that was cut off
@@ -32,17 +32,19 @@ fn an_ended_window_admits_no_repeat(
 ) {
     let ended = window.has_ended(lower, upper);
     let again = window.admits(recorded, began, later_lower, later_upper);
-    assert(ended ==> !again);
+    proof! { assert(ended ==> !again); }
 }
 
 /// FAMILY-END-3. The permission names one family and one last member. It exists for an imported family only over an ended
 /// window and a later list without another member.
 fn a_condemned_family_has_no_member_and_no_import_left(last: DatabaseId, evidence: FamilyEvidence) {
     if let Ok(condemned) = CondemnedFamily::decide(last, evidence) {
-        assert(condemned.of_last() == last);
-        assert(condemned.of_founder() == founder_of(last, evidence));
-        assert(family_kept(evidence) is None);
-        assert(evidence is FoundedHere ==> condemned.of_founder() == last);
+        proof! {
+            assert(condemned.of_last() == last);
+            assert(condemned.of_founder() == founder_of(last, evidence));
+            assert(family_kept(evidence) is None);
+            assert(evidence is FoundedHere ==> condemned.of_founder() == last);
+        }
     }
 }
 

@@ -50,7 +50,7 @@ verus! {
 
 /// Whether the version stands after the erase.
 pub(super) open spec fn stands(of: RootVersion) -> bool {
-    of.shown && (of.reached is Through ==> of.version > of.reached->Through_0)
+    of.shown && (of.reached matches Reached::Through(at) ==> of.version > at)
 }
 
 /// Whether a version that stands has the end that the entry names, or the entry is not asked.

@@ -108,7 +108,8 @@ fn an_opening_gives_back_its_leaf(opening: FrameOpening) {
     let Ok(bytes) = opening.encode() else { return; };
     let read = FrameOpening::decode(bytes.as_slice());
     proof {
-        if let Ok(again) = read {
+        if read is Ok {
+            let again = read->Ok_0;
             assert(again.record_leaf@ == opening.record_leaf@);
             let (one, other, header) = (opening.header, again.header, bytes@.skip(32));
             assert(other.readable()) by {

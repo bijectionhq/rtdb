@@ -39,14 +39,14 @@ pub ghost struct Family {
     pub inside: spec_fn(nat) -> bool,
 }
 
-pub open spec fn linked(f: Family, one: nat, other: nat) -> bool { (f.bore)(one, other) || (f.bore)(other, one) }
+pub(crate) open spec fn linked(f: Family, one: nat, other: nat) -> bool { (f.bore)(one, other) || (f.bore)(other, one) }
 
-pub open spec fn known(members: Seq<nat>, database: nat) -> bool {
+pub(crate) open spec fn known(members: Seq<nat>, database: nat) -> bool {
     exists|i: int| 0 <= i < members.len() && #[trigger] members[i] == database
 }
 
 /// A way over births from a database that the walk knows.
-pub open spec fn path(f: Family, members: Seq<nat>, way: Seq<nat>) -> bool {
+pub(crate) open spec fn path(f: Family, members: Seq<nat>, way: Seq<nat>) -> bool {
     &&& way.len() > 0
     &&& known(members, way[0])
     &&& forall|k: int| 0 <= k && k + 1 < way.len() ==> linked(f, #[trigger] way[k], way[k + 1])
@@ -54,13 +54,13 @@ pub open spec fn path(f: Family, members: Seq<nat>, way: Seq<nat>) -> bool {
 
 /// The walk knows everyone that a birth links with a database that it read. It follows the births of an object only until it finds
 /// a reader outside, so this holds while none is found.
-pub open spec fn listed(f: Family, members: Seq<nat>, readings: Seq<Option<Reading>>, found: Seq<Found>) -> bool {
+pub(crate) open spec fn listed(f: Family, members: Seq<nat>, readings: Seq<Option<Reading>>, found: Seq<Found>) -> bool {
     forall|i: int, other: nat| 0 <= i < members.len() && readings[i] is Some && !is_open(found[i]) && #[trigger] linked(f, members[i], other)
         ==> known(members, other)
 }
 
 /// Each answer is true, and `reached` is what the walk keeps of those that name objects.
-pub open spec fn told(f: Family, members: Seq<nat>, found: Seq<Found>, reached: bool) -> bool {
+pub(crate) open spec fn told(f: Family, members: Seq<nat>, found: Seq<Found>, reached: bool) -> bool {
     forall|i: int| #![trigger members[i]] 0 <= i < members.len() ==> match found[i] {
         Found::Covered { .. } => (f.inside)(members[i]),
         Found::Reads => (f.reads)(members[i]) ==> reached,

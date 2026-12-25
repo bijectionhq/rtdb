@@ -13,7 +13,7 @@ use super::watched::Look;
 
 /// What a walk still holds is a matter of its proof.
 #[cfg(not(verus_keep_ghost))]
-pub(super) trait Remaining<T> {}
+pub trait Remaining<T> {}
 #[cfg(not(verus_keep_ghost))]
 impl<T, W> Remaining<T> for W {}
 
@@ -29,7 +29,7 @@ pub trait Remaining<T> {
 
 /// Gives its items one by one, each once.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(super) trait Walk<T>: Remaining<T> {
+pub trait Walk<T>: Remaining<T> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match out {
         None => old(self).left().len() == 0 && final(self).left() == old(self).left(),
         Some(item) => old(self).left().len() > 0 && item == old(self).left()[0]
@@ -50,7 +50,7 @@ impl<I: Iterator> Walk<I::Item> for I {
         out ==> exists|i: int| 0 <= i < walk.left().len() && wakes.ensures((&#[trigger] walk.left()[i],), true),
         !out ==> forall|i: int| 0 <= i < walk.left().len() ==> wakes.ensures((&#[trigger] walk.left()[i],), false),
 ))]
-pub(super) fn any_wakes<T, W: Walk<T>, F: Fn(&T) -> bool>(walk: W, wakes: F) -> bool {
+pub fn any_wakes<T, W: Walk<T>, F: Fn(&T) -> bool>(walk: W, wakes: F) -> bool {
     let mut walk = walk;
     #[cfg(verus_keep_ghost)]
     proof_decl! {
@@ -92,7 +92,7 @@ pub(super) fn any_wakes<T, W: Walk<T>, F: Fn(&T) -> bool>(walk: W, wakes: F) -> 
         look is Addresses && out ==>
             exists|i: int| 0 <= i < walk.left().len() && wakes.ensures((&#[trigger] walk.left()[i],), true),
 ))]
-pub(super) fn woken<T, W: Walk<T>, F: Fn(&T) -> bool>(look: Look, walk: W, wakes: F) -> bool {
+pub fn woken<T, W: Walk<T>, F: Fn(&T) -> bool>(look: Look, walk: W, wakes: F) -> bool {
     match look {
         Look::Nothing => false,
         Look::Judge => true,

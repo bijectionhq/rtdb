@@ -146,6 +146,11 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
           "function": "sent",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/page_fetch.rs",
+          "function": "sent",
           "category": "postcondition not satisfied"
         }
       ]

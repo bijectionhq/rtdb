@@ -17,7 +17,7 @@ pub enum Told {
 /// A record that was committed is never told as one that is not there yet. `committed` is the last committed position, and
 /// `end` that of a sealed segment, which holds every committed one. A quorum that answers names at least `committed`, and a
 /// trim goes no further than `committed`.
-pub fn a_committed_record_is_never_told_as_absent(
+pub(crate) fn a_committed_record_is_never_told_as_absent(
     gone: Gone, base: u64, end: Option<u64>, at: u64, committed: u64, answer: Option<u64>,
 ) -> (told: Told)
     requires

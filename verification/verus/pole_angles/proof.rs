@@ -1,5 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
+pub type Pos = [f64; 2];
+
 #[path = "../../../rust/crates/geometry/src/bounds_generated.rs"]
 mod bounds_generated;
 pub const TOLERANCE: f64 = bounds_generated::GEOMETRY_TOLERANCE_DEGREES;

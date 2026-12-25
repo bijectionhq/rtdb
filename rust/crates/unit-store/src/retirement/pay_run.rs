@@ -13,7 +13,7 @@ use super::admission::{Payment, RecoveryTarget};
 #[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
-pub(super) enum Ask<'a, T> {
+pub enum Ask<'a, T> {
     /// Destroy the copy in this recovery bucket.
     Copy(&'a str),
     /// Destroy the object at the provider.
@@ -26,7 +26,7 @@ pub(super) enum Ask<'a, T> {
     Settle(&'a T),
 }
 
-pub(super) enum Told<E> {
+pub enum Told<E> {
     /// The act was carried out.
     Done,
     /// The provider answered that it has no such object.
@@ -38,7 +38,7 @@ pub(super) enum Told<E> {
     Failed(E),
 }
 
-pub(super) enum Refusal<E> {
+pub enum Refusal<E> {
     /// The name has no register.
     Unrecorded,
     /// Nobody closed the name.
@@ -54,10 +54,10 @@ pub(super) enum Refusal<E> {
     Stray,
 }
 
-pub(super) type End<E> = Result<(), Refusal<E>>;
-pub(super) type Turn<'a, T, E> = Next<Ask<'a, T>, PayRun<'a, T>, End<E>>;
+pub type End<E> = Result<(), Refusal<E>>;
+pub type Turn<'a, T, E> = Next<Ask<'a, T>, PayRun<'a, T>, End<E>>;
 
-pub(super) enum Stage {
+pub enum Stage {
     Looking,
     Copying,
     Erasing,
@@ -66,9 +66,9 @@ pub(super) enum Stage {
 }
 
 /// The payment for one name, waiting for one answer.
-pub(super) struct PayRun<'a, T> {
-    pub(super) stage: Stage,
-    pub(super) payment: &'a Payment<T>,
+pub struct PayRun<'a, T> {
+    pub stage: Stage,
+    pub payment: &'a Payment<T>,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -77,18 +77,18 @@ verus! {
 // The facts about the name at hand. They have no definition, so whatever is proved holds for every history.
 
 /// The bucket has no copy of the object, and a registered transfer can't store one any more.
-pub(super) uninterp spec fn copy_gone(bucket: Seq<char>) -> bool;
+pub uninterp spec fn copy_gone(bucket: Seq<char>) -> bool;
 /// The provider carried out an erase of the object for this run.
-pub(super) uninterp spec fn erased() -> bool;
+pub uninterp spec fn erased() -> bool;
 /// The provider had no object under the settled name.
-pub(super) uninterp spec fn missing() -> bool;
+pub uninterp spec fn missing() -> bool;
 /// The provider had no object under the name after the erase.
-pub(super) uninterp spec fn absent() -> bool;
+pub uninterp spec fn absent() -> bool;
 /// The register that had this tag is settled.
-pub(super) uninterp spec fn settled<T>(tag: T) -> bool;
+pub uninterp spec fn settled<T>(tag: T) -> bool;
 
 /// No recovery bucket can give the object back.
-pub(super) open spec fn no_copy(target: RecoveryTarget) -> bool {
+pub open spec fn no_copy(target: RecoveryTarget) -> bool {
     match target {
         RecoveryTarget::Local => true,
         RecoveryTarget::Bucket(name) => copy_gone(name@),
@@ -96,14 +96,14 @@ pub(super) open spec fn no_copy(target: RecoveryTarget) -> bool {
 }
 
 /// Whatever the register names as holding a copy is empty.
-pub(super) open spec fn copies_gone<T>(payment: Payment<T>) -> bool {
+pub open spec fn copies_gone<T>(payment: Payment<T>) -> bool {
     match payment {
         Payment::Erase(target, _) => no_copy(target),
         _ => true,
     }
 }
 
-pub(super) open spec fn answered<T, E>(ask: Ask<'_, T>, told: Told<E>) -> bool {
+pub open spec fn answered<T, E>(ask: Ask<'_, T>, told: Told<E>) -> bool {
     match (ask, told) {
         (_, Told::Failed(_)) => true,
         (Ask::Copy(bucket), Told::Done) => copy_gone(bucket@),
@@ -118,7 +118,7 @@ pub(super) open spec fn answered<T, E>(ask: Ask<'_, T>, told: Told<E>) -> bool {
 }
 
 /// What it takes to tell a caller that the name was paid for.
-pub(super) open spec fn paid<T>(payment: Payment<T>) -> bool {
+pub open spec fn paid<T>(payment: Payment<T>) -> bool {
     match payment {
         Payment::Skip => true,
         Payment::Verify => missing() || (erased() && absent()),
@@ -129,7 +129,7 @@ pub(super) open spec fn paid<T>(payment: Payment<T>) -> bool {
 
 impl<'a, T> PayRun<'a, T> {
     /// The run waits for the answer to `ask`, and what `ask` stands on is known.
-    pub(super) open spec fn asks(self, ask: Ask<'a, T>) -> bool {
+    pub open spec fn asks(self, ask: Ask<'a, T>) -> bool {
         match (self.stage, ask) {
             (Stage::Looking, Ask::Look) => self.payment is Verify,
             (Stage::Copying, Ask::Copy(bucket)) => match *self.payment {
@@ -147,7 +147,7 @@ impl<'a, T> PayRun<'a, T> {
         }
     }
 
-    pub(super) open spec fn rest(self) -> (nat, nat) {
+    pub open spec fn rest(self) -> (nat, nat) {
         (0, match self.stage {
             Stage::Looking | Stage::Copying => 4,
             Stage::Erasing => 3,
@@ -190,7 +190,7 @@ impl<'a, T, E> Law<Ask<'a, T>, Told<E>, End<E>> for PayRun<'a, T> {
             },
         },
 ))]
-pub(super) fn begin<'a, T, E>(payment: &'a Payment<T>, ships: bool) -> Turn<'a, T, E> {
+pub fn begin<'a, T, E>(payment: &'a Payment<T>, ships: bool) -> Turn<'a, T, E> {
     match payment {
         Payment::Missing => Next::Done(Err(Refusal::Unrecorded)),
         Payment::Held => Next::Done(Err(Refusal::NotClosed)),

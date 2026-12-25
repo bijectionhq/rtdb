@@ -64,12 +64,12 @@ pub(super) enum ActHeard {
     heard is Unsent ==> out is Transient,
     // The next node is asked with the same act.
     heard matches ActHeard::Refused { of_one_node, may_stand, reason }
-        && (of_one_node || (may_stand && reason is Transient)) ==> out == (Fate::Unknown { recourse: Recourse::SameKey }),
+        ==> ((of_one_node || (may_stand && reason is Transient)) ==> out == (Fate::Unknown { recourse: Recourse::SameKey })),
     // The call ends with a reason that every node gives, and with a lost answer.
     heard is Unanswered || (heard matches ActHeard::Refused { of_one_node: false, may_stand: true, reason: Fate::Refused })
         ==> out == (Fate::Unknown { recourse: Recourse::Resolve }),
     // Everything else is what the reason says.
-    heard matches ActHeard::Refused { of_one_node: false, may_stand, reason } && (!may_stand || reason is Unknown) ==> out == reason,
+    heard matches ActHeard::Refused { of_one_node: false, may_stand, reason } ==> ((!may_stand || reason is Unknown) ==> out == reason),
 ))]
 pub(super) fn act_fate(heard: ActHeard) -> Fate {
     match heard {

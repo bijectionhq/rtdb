@@ -34,7 +34,7 @@ pub(crate) enum Offered {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn behind(required: RootVersions, read: RootVersions, last: Option<Last>) -> bool {
+pub(crate) open spec fn behind(required: RootVersions, read: RootVersions, last: Option<Last>) -> bool {
     !read.reaches(required) || (last matches Some(last) && !last.same_place)
 }
 
@@ -98,7 +98,7 @@ pub(crate) struct Judged {
 verus! {
 
 /// Where the earlier reading has got to by now. A sum past the greatest time is that time, at which every proof has ended.
-pub open spec fn carried(before: Sampled) -> int {
+pub(crate) open spec fn carried(before: Sampled) -> int {
     if before.wall + before.since > i64::MAX { i64::MAX as int } else { before.wall + before.since }
 }
 

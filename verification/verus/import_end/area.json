@@ -27,8 +27,8 @@
         },
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
-          "find": "        Stands::Unborn | Stands::Unrecorded | Stands::Unpublished if !images_ended",
-          "replace": "        Stands::Unborn | Stands::Unrecorded if !images_ended"
+          "find": "        Stands::Unpublished if !images_ended => Watch::Wait,\n",
+          "replace": ""
         },
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
@@ -49,8 +49,8 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
-          "find": "        Stands::Unborn | Stands::Unrecorded | Stands::Unpublished if !images_ended",
-          "replace": "        Stands::Unrecorded | Stands::Unpublished if !images_ended"
+          "find": "        Stands::Unborn if !images_ended => Watch::Wait,\n",
+          "replace": ""
         }
       ],
       "expect": [
@@ -103,8 +103,8 @@
         },
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/import_end_step.rs",
-          "find": "        Stands::Unborn | Stands::Unrecorded | Stands::Unpublished if !images_ended",
-          "replace": "        Stands::Unrecorded | Stands::Unpublished if !images_ended"
+          "find": "        Stands::Unborn if !images_ended => Watch::Wait,\n",
+          "replace": ""
         }
       ],
       "expect": [

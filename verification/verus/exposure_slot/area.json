@@ -67,7 +67,7 @@
         {
           "file": "verification/verus/exposure_slot/laws.rs",
           "function": "a_name_is_taken_only_from_nobody",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -89,7 +89,7 @@
         {
           "file": "verification/verus/exposure_slot/laws.rs",
           "function": "a_name_is_given_up_only_unborn",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

@@ -7,7 +7,7 @@ verus! {
 
 /// The decisions in the order of the driver. A pass begins only with a published root, only below a segment of this
 /// database that both regions and the keepers let go, and no position of it comes after the limit or reaches the walk.
-pub fn a_pass_begins_only_below_a_purged_segment(
+pub(crate) fn a_pass_begins_only_below_a_purged_segment(
     seen: Seen, below: Below, next_base: u64, limit: u64, covered: bool, accounted: bool, key: Key, keepers: Keepers,
 ) -> (out: Option<Barrier>)
     ensures

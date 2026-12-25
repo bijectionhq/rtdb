@@ -110,7 +110,7 @@ fn first_steps(part: &[u8], count: usize) -> Vec<u8> {
     while steps.len() < count {
         let step = part[steps.len()];
         #[cfg(verus_keep_ghost)]
-        proof! { assert(part@.take(steps@.len() + 1) =~= part@.take(steps@.len() as int).push(step)); }
+        proof! { assert(part@.take((steps@.len() + 1) as int) =~= part@.take(steps@.len() as int).push(step)); }
         steps.push(step);
     }
     steps

@@ -444,8 +444,10 @@ pub(super) fn take_in<K, T, P: Fn(&K, &K) -> bool>(page: &mut PageHits<K, T>, hi
         assert(cut::descends(all, leads, 0, all.len() as int));
     }
     let at = {
+        #[cfg(verus_keep_ghost)]
+        let new_g = Ghost(hit);
         let test = {
-            #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == before(held.position, hit.position)))]
+            #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == before(held.position, new_g@.position)))]
             |held: &Hit<K, T>| -> bool { !later(&held.position, &hit.position) }
         };
         #[cfg(verus_keep_ghost)]

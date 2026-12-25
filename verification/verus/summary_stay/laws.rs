@@ -7,7 +7,7 @@ verus! {
 
 /// What the total holds of a row at `clock`: the row where it counted at `time`, the row again at the clock that admits it, and
 /// its inverse at the clock that removes it.
-pub open spec fn folded(stay: Option<Stay>, clock: int) -> int {
+pub(crate) open spec fn folded(stay: Option<Stay>, clock: int) -> int {
     match stay {
         None => 0,
         Some(stay) => {

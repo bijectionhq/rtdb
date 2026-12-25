@@ -41,7 +41,7 @@ fn a_swap_without_an_answer_is_no_end<H, F>(link: bool, how: Finish, why: F) -> 
 /// **A child is told to be off its parent only once it is spent and no index names it.**
 proof fn an_applied_unlink_left_no_entry<H>(read: H, how: Finish, link: bool)
     requires
-        ChildEditRun::<H> { link, stage: Stage::Storing(how) }.asks(Act::Store(read, how)),
+        (ChildEditRun::<H> { link, stage: Stage::Storing(how) }).asks(Act::Store(read, how)),
         !link,
         applies(how),
     ensures gone() && unlisted(),

@@ -81,6 +81,11 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs",
+          "function": "unkeyed",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs",
           "function": "what_was_written_is_shown",
           "category": "postcondition not satisfied"
         }
@@ -130,6 +135,16 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs",
+          "function": "unkeyed",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/every_value_order/laws.rs",
+          "function": "three_by_their_bytes",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "verification/verus/every_value_order/laws.rs",
           "function": "two_by_their_bytes",

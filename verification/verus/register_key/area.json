@@ -39,7 +39,7 @@
         {
           "file": "rust/crates/store/src/register/key_step.rs",
           "function": "is_plain",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

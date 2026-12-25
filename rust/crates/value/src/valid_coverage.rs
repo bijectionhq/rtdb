@@ -76,7 +76,7 @@ impl ValidCoverage {
     /// A version taken so far defines the instant.
     pub closed spec fn defines(self, at: int) -> bool { held(self.runs@, at) }
 
-    pub closed spec fn count(self) -> nat { self.runs@.len() }
+    pub closed spec fn run_count(self) -> nat { self.runs@.len() }
 
     /// The runs from `place.0` up to `place.1` are those that `[lo, hi)` meets or touches.
     pub closed spec fn joins_at(self, lo: i64, hi: i64, place: (usize, usize)) -> bool {
@@ -115,7 +115,7 @@ fn take_out(runs: &mut Vec<(i64, i64)>, start: usize, end: usize) {
     if gap > 0 {
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                runs@.len() == before.len(), gap == end - start, 0 < gap, end <= before.len(), kept == before.len() - gap,
+                runs@.len() == before.len(), before.len() <= usize::MAX, gap == end - start, 0 < gap, end <= before.len(), kept == before.len() - gap,
                 start <= i <= kept,
                 forall|k: int| 0 <= k < i ==> #[trigger] runs@[k] == before[if k < start { k } else { k + gap }],
                 forall|k: int| i <= k < before.len() ==> #[trigger] runs@[k] == before[k],
@@ -148,18 +148,18 @@ impl ValidCoverage {
 
     /// Forgets every version. The room for the runs stays.
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        ensures final(self).wf(), final(self).count() == 0, forall|at: int| !#[trigger] final(self).defines(at),
+        ensures final(self).wf(), final(self).run_count() == 0, forall|at: int| !#[trigger] final(self).defines(at),
     ))]
     pub fn clear(&mut self) { self.runs.clear(); }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.count()))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.run_count()))]
     pub fn count(&self) -> usize { self.runs.len() }
 
     /// Moves the runs into `room`, whose own content is dropped.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires old(self).wf(),
         ensures
-            final(self).wf(), final(self).count() == old(self).count(),
+            final(self).wf(), final(self).run_count() == old(self).run_count(),
             forall|at: int| #[trigger] final(self).defines(at) == old(self).defines(at),
             forall|lo: i64, hi: i64, place: (usize, usize)|
                 #[trigger] final(self).joins_at(lo, hi, place) == old(self).joins_at(lo, hi, place),
@@ -352,7 +352,7 @@ impl ValidCoverage {
     /// The runs that `[lo, hi)` meets or touches: from the first number up to the second.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.wf(), lo < hi,
-        ensures self.joins_at(lo, hi, out), out.0 <= out.1 <= self.count(),
+        ensures self.joins_at(lo, hi, out), out.0 <= out.1 <= self.run_count(),
     ))]
     pub fn joins(&self, lo: i64, hi: i64) -> (usize, usize) {
         let begun = self.begun(lo);
@@ -379,7 +379,7 @@ impl ValidCoverage {
         requires old(self).wf(), lo < hi, old(self).joins_at(lo, hi, place),
         ensures
             final(self).wf(),
-            final(self).count() == old(self).count() - (place.1 - place.0) + 1,
+            final(self).run_count() == old(self).run_count() - (place.1 - place.0) + 1,
             forall|at: int| #[trigger] final(self).defines(at) == (old(self).defines(at) || lo <= at < hi),
     ))]
     pub fn cover_at(&mut self, lo: i64, hi: i64, place: (usize, usize)) {
@@ -418,6 +418,7 @@ impl ValidCoverage {
 verus! {
 
 /// Replacing the runs from `first` to `after` by one that spans them and `own` adds exactly `own`.
+#[verifier::rlimit(30)]
 proof fn join(before: Seq<(i64, i64)>, joined: Seq<(i64, i64)>, own: (i64, i64), wide: (i64, i64), first: int, after: int)
     requires
         separate(before),

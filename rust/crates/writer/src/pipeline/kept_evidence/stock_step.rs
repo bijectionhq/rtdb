@@ -9,7 +9,7 @@ use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(crate) struct Stock {
+pub struct Stock {
     /// The archive's floor, as the head annex records it.
     pub floor: u64,
     /// What lay below the floor at the last measure.

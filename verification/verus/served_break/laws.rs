@@ -7,7 +7,7 @@ verus! {
 
 /// However often the log is tried again and refused, an observer sees one break with one number, and the log is not told as
 /// working. The next break after a success has another number.
-pub fn only_a_success_ends_a_break(log: Breaks<u8>, tries: u8, code: u8) -> (out: (u64, u64))
+pub(crate) fn only_a_success_ends_a_break(log: Breaks<u8>, tries: u8, code: u8) -> (out: (u64, u64))
     requires
         log.wf(),
         log.standing() is None,

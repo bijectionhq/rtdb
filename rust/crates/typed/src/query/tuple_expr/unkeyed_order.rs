@@ -68,8 +68,8 @@ pub(super) fn unkeyed(left: &Value, right: &Value) -> Ordering {
     let (one, other) = (shown_value(left), shown_value(right));
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
-        if let Some(bytes) = one { what_was_written_is_shown(*left, bytes@); }
-        if let Some(bytes) = other { what_was_written_is_shown(*right, bytes@); }
+        if one is Some { what_was_written_is_shown(*left, one->0@); }
+        if other is Some { what_was_written_is_shown(*right, other->0@); }
     }
     match (one, other) {
         (None, None) => Ordering::Equal,

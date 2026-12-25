@@ -19,7 +19,7 @@ pub(crate) enum Opening {
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Opening {
     /// Whether the call that arrives now is the one the session was opened for. Whatever becomes of that call, it was the one.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> old(self) is Unused, final(self) is Used))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (*old(self)) is Unused, (*final(self)) is Used))]
     pub(crate) fn takes(&mut self) -> bool {
         let first = matches!(self, Self::Unused);
         *self = Self::Used;

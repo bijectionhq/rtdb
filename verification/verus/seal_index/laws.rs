@@ -31,8 +31,8 @@ fn no_position_is_held_twice(packs: &[Entry], retired: Lsn, pack: Entry, Ghost(h
 {
     let out = place(packs, retired, pack);
     proof {
-        if out is At {
-            let at = out->At_0 as int;
+        if let Place::At(at_idx) = out {
+            let at = at_idx as int;
             let now = packs@.insert(at, pack);
             assert(now[at] == pack);
             if held < at { assert(now[held] == packs@[held]); assert(now[held].range.last.0 < now[at].range.first.0); }

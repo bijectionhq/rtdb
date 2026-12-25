@@ -15,7 +15,7 @@ use {rtdb_effects::plan::contract::{Law, leads}, super::{codec::Record, gate::un
 
 /// What a caller's evidence permits.
 #[derive(Clone, Copy)]
-pub(super) enum Evidence {
+pub enum Evidence {
     /// It is about another object or another store.
     Foreign,
     /// Something was read before the sample, or the database isn't shown to have ended.
@@ -25,12 +25,12 @@ pub(super) enum Evidence {
 }
 
 /// Replace the register that has `tag` by `bytes`.
-pub(super) struct Compare<T> {
-    pub(super) tag: T,
-    pub(super) bytes: Vec<u8>,
+pub struct Compare<T> {
+    pub tag: T,
+    pub bytes: Vec<u8>,
 }
 
-pub(super) enum Told<E> {
+pub enum Told<E> {
     Replaced,
     /// The register has another tag.
     Changed,
@@ -38,7 +38,7 @@ pub(super) enum Told<E> {
     Failed(E),
 }
 
-pub(super) enum Refusal<E> {
+pub enum Refusal<E> {
     Foreign,
     /// The sampled register has no closed form.
     Unencoded,
@@ -46,19 +46,19 @@ pub(super) enum Refusal<E> {
 }
 
 /// Whether the name is closed.
-pub(super) type End<E> = Result<bool, Refusal<E>>;
-pub(super) type Turn<T, E> = Next<Compare<T>, CloseRun, End<E>>;
+pub type End<E> = Result<bool, Refusal<E>>;
+pub type Turn<T, E> = Next<Compare<T>, CloseRun, End<E>>;
 
 /// A close that waits for its swap.
-pub(super) struct CloseRun;
+pub struct CloseRun;
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
 /// The register of the name is closed or settled. No edit leads back from there.
-pub(super) uninterp spec fn closed() -> bool;
+pub uninterp spec fn closed() -> bool;
 
-pub(super) open spec fn sendless(state: Admission) -> bool {
+pub open spec fn sendless(state: Admission) -> bool {
     match state {
         Admission::Open { sends, .. } => sends == 0,
         _ => false,
@@ -95,7 +95,7 @@ impl<T, E> Law<Compare<T>, Told<E>, End<E>> for CloseRun {
         (out is Enough) == (names && follows && ended != Some(false)),
         out matches Evidence::Enough(late) ==> (late is Unreadable) == (ended == Some(true) || unread(family)),
 ))]
-pub(super) fn judged(names: bool, follows: bool, ended: Option<bool>, family: KeyFamily) -> Evidence {
+pub fn judged(names: bool, follows: bool, ended: Option<bool>, family: KeyFamily) -> Evidence {
     if !names { return Evidence::Foreign; }
     if !follows { return Evidence::Early; }
     match ended {
@@ -119,7 +119,7 @@ pub(super) fn judged(names: bool, follows: bool, ended: Option<bool>, family: Ke
             &&& (state matches Admission::Open { target, .. } && swap.bytes@ == Record::Closed(target.raw()).wire())
         },
 ))]
-pub(super) fn begin<T, E>(evidence: Evidence, state: Admission, tag: T) -> Turn<T, E> {
+pub fn begin<T, E>(evidence: Evidence, state: Admission, tag: T) -> Turn<T, E> {
     let late = match evidence {
         Evidence::Foreign => return Next::Done(Err(Refusal::Foreign)),
         Evidence::Early => return Next::Done(Ok(false)),

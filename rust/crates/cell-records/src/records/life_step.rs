@@ -92,7 +92,7 @@ pub(crate) fn resume_holds_together(resume: ResumeNumbers, frozen_epoch: u64, re
     out is None <==> fenced is None && !(keyed matches Some(at) && 1 <= at <= now),
     out matches Some(began) ==> (fenced == Some(began) || (keyed == Some(began) && 1 <= began <= now)),
     out matches Some(began) ==> (fenced matches Some(at) ==> at <= began),
-    out matches Some(began) ==> ((keyed matches Some(at) && 1 <= at <= now) ==> at <= began),
+    out matches Some(began) ==> (keyed matches Some(at) ==> (1 <= at <= now ==> at <= began)),
 ))]
 pub(crate) fn suspension_began(fenced: Option<i64>, keyed: Option<i64>, now: i64) -> Option<i64> {
     let keyed = match keyed {

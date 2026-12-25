@@ -119,6 +119,11 @@
         {
           "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
           "function": "let_go",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/reclaim-ledger/src/seal_archive/index_step.rs",
+          "function": "let_go",
           "category": "postcondition not satisfied"
         }
       ]

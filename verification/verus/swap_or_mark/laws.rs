@@ -63,13 +63,13 @@ pub ghost struct World {
     pub passes: spec_fn(nat) -> Pass,
 }
 
-pub open spec fn put<A>(all: spec_fn(nat) -> A, n: nat, one: A) -> spec_fn(nat) -> A {
+pub(crate) open spec fn put<A>(all: spec_fn(nat) -> A, n: nat, one: A) -> spec_fn(nat) -> A {
     |m: nat| if m == n { one } else { all(m) }
 }
 
 // What an attempt does.
 
-pub open spec fn attempt_after(turn: SendTurn) -> Attempt {
+pub(crate) open spec fn attempt_after(turn: SendTurn) -> Attempt {
     match turn {
         Next::Ask(_, run) => Attempt::Runs(run.stage),
         Next::Done(Ok(_)) => Attempt::Sends,
@@ -77,12 +77,12 @@ pub open spec fn attempt_after(turn: SendTurn) -> Attempt {
     }
 }
 
-pub open spec fn attempt_does(shared: Shared, n: nat, stage: send_run::Stage) -> Shared {
+pub(crate) open spec fn attempt_does(shared: Shared, n: nat, stage: send_run::Stage) -> Shared {
     if stage is Announcing { Shared { stored: put(shared.stored, n, true), ..shared } } else { shared }
 }
 
 /// `told` is a true answer over the store as it stands.
-pub open spec fn attempt_hears(shared: Shared, n: nat, stage: send_run::Stage, told: SendTold) -> bool {
+pub(crate) open spec fn attempt_hears(shared: Shared, n: nat, stage: send_run::Stage, told: SendTold) -> bool {
     match (stage, told) {
         (_, send_run::Told::Failed(_)) => true,
         (send_run::Stage::Announcing, send_run::Told::Announced) => true,
@@ -91,7 +91,7 @@ pub open spec fn attempt_hears(shared: Shared, n: nat, stage: send_run::Stage, t
     }
 }
 
-pub open spec fn attempt_moves(w: World, n: nat, told: SendTold, landed: bool) -> World
+pub(crate) open spec fn attempt_moves(w: World, n: nat, told: SendTold, landed: bool) -> World
     recommends (w.attempts)(n) is Runs,
 {
     let stage = (w.attempts)(n)->Runs_0;
@@ -104,7 +104,7 @@ pub open spec fn attempt_moves(w: World, n: nat, told: SendTold, landed: bool) -
 
 // What a pass of the disposal does.
 
-pub open spec fn pass_after(turn: EndTurn) -> Pass {
+pub(crate) open spec fn pass_after(turn: EndTurn) -> Pass {
     match turn {
         Next::Ask(_, run) => Pass::Runs { stage: run.stage, found: None },
         Next::Done(Ok((_, marks))) => Pass::Deletes { marks },
@@ -112,13 +112,13 @@ pub open spec fn pass_after(turn: EndTurn) -> Pass {
     }
 }
 
-pub open spec fn pass_does(shared: Shared, stage: end_run::Stage<()>) -> Shared {
+pub(crate) open spec fn pass_does(shared: Shared, stage: end_run::Stage<()>) -> Shared {
     if stage is Marking { Shared { mark: true, ..shared } } else { shared }
 }
 
 /// The first and the last act list the intents and close them one after another. Each says that all are closed only if each is
 /// that it found.
-pub open spec fn pass_hears(
+pub(crate) open spec fn pass_hears(
     shared: Shared, stage: end_run::Stage<()>, found: Option<spec_fn(nat) -> bool>, told: EndTold,
 ) -> bool {
     match (stage, told) {
@@ -132,7 +132,7 @@ pub open spec fn pass_hears(
     }
 }
 
-pub open spec fn pass_moves(w: World, d: nat, told: EndTold, landed: bool) -> World
+pub(crate) open spec fn pass_moves(w: World, d: nat, told: EndTold, landed: bool) -> World
     recommends (w.passes)(d) is Runs,
 {
     let run = EndRun { stage: (w.passes)(d)->stage };
@@ -143,17 +143,17 @@ pub open spec fn pass_moves(w: World, d: nat, told: EndTold, landed: bool) -> Wo
     }
 }
 
-pub open spec fn intents_listed(w: World, d: nat) -> World {
+pub(crate) open spec fn intents_listed(w: World, d: nat) -> World {
     World { passes: put(w.passes, d, Pass::Runs { stage: (w.passes)(d)->stage, found: Some(w.shared.stored) }), ..w }
 }
 
-pub open spec fn intent_closed(w: World, n: nat) -> World {
+pub(crate) open spec fn intent_closed(w: World, n: nat) -> World {
     World { shared: Shared { closed: put(w.shared.closed, n, true), ..w.shared }, ..w }
 }
 
 /// What a pass has called closed so far is closed: `refuses` says of a keyring that it takes no swap of the intents any more, and
 /// `visited` are the keyrings that the pass closed at.
-pub open spec fn closed_so_far(said: Result<bool, ()>, visited: Set<int>, refuses: spec_fn(int) -> bool) -> bool {
+pub(crate) open spec fn closed_so_far(said: Result<bool, ()>, visited: Set<int>, refuses: spec_fn(int) -> bool) -> bool {
     closing_step::all_closed(said) ==> forall|i: int| #[trigger] visited.contains(i) ==> refuses(i)
 }
 
@@ -196,7 +196,7 @@ proof fn what_is_called_closed_is_closed(
 
 // What holds after every step.
 
-pub open spec fn attempt_stands(shared: Shared, n: nat, attempt: Attempt) -> bool {
+pub(crate) open spec fn attempt_stands(shared: Shared, n: nat, attempt: Attempt) -> bool {
     match attempt {
         Attempt::Idle => !(shared.stored)(n),
         Attempt::Runs(send_run::Stage::Asking) | Attempt::Sends => (shared.stored)(n),
@@ -205,17 +205,17 @@ pub open spec fn attempt_stands(shared: Shared, n: nat, attempt: Attempt) -> boo
 }
 
 /// Every attempt that may still send has its intent among `these`.
-pub open spec fn senders_in(attempts: spec_fn(nat) -> Attempt, these: spec_fn(nat) -> bool) -> bool {
+pub(crate) open spec fn senders_in(attempts: spec_fn(nat) -> Attempt, these: spec_fn(nat) -> bool) -> bool {
     forall|n: nat| (#[trigger] attempts(n)) is Sends ==> these(n)
 }
 
 /// No attempt starts to send any more, or no relative is left that it could matter to.
-pub open spec fn over(shared: Shared) -> bool { shared.alone || forall|n: nat| #[trigger] (shared.retired)(n) }
+pub(crate) open spec fn over(shared: Shared) -> bool { shared.alone || forall|n: nat| #[trigger] (shared.retired)(n) }
 
 /// No swap can land any more in a file of a relative.
-pub open spec fn quiet(w: World) -> bool { over(w.shared) && (w.shared.alone || senders_in(w.attempts, w.shared.closed)) }
+pub(crate) open spec fn quiet(w: World) -> bool { over(w.shared) && (w.shared.alone || senders_in(w.attempts, w.shared.closed)) }
 
-pub open spec fn pass_stands(w: World, pass: Pass) -> bool {
+pub(crate) open spec fn pass_stands(w: World, pass: Pass) -> bool {
     match pass {
         Pass::Runs { stage: end_run::Stage::Settling, found } => {
             &&& over(w.shared)
@@ -233,7 +233,7 @@ pub open spec fn pass_stands(w: World, pass: Pass) -> bool {
     }
 }
 
-pub open spec fn sound(w: World) -> bool {
+pub(crate) open spec fn sound(w: World) -> bool {
     &&& w.shared.mark ==> !w.shared.reader && quiet(w)
     &&& w.shared.alone ==> !w.shared.reader
     &&& forall|n: nat| #[trigger] (w.shared.closed)(n) ==> (w.shared.stored)(n)
@@ -241,7 +241,7 @@ pub open spec fn sound(w: World) -> bool {
     &&& forall|d: nat| pass_stands(w, #[trigger] (w.passes)(d))
 }
 
-pub open spec fn begins(w: World) -> bool {
+pub(crate) open spec fn begins(w: World) -> bool {
     &&& !w.shared.mark
     &&& w.shared.alone ==> !w.shared.reader
     &&& forall|n: nat| !(#[trigger] (w.shared.stored)(n))

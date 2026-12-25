@@ -27,7 +27,7 @@ pub(super) enum Begin {
         out matches Begin::At(marker) ==> from is None || marker < floor || (last matches Some(newest) && marker <= newest),
         out is NothingRestored <==> from is None && last is None,
         out is NoMarker <==> from == Some(0u64),
-        out is Unknown ==> from matches Some(asked) && asked >= floor && (last matches Some(newest) ==> newest < asked),
+        out is Unknown ==> (from matches Some(asked) && asked >= floor && (last matches Some(newest) ==> newest < asked)),
 ))]
 pub(super) fn begin(from: Option<u64>, floor: u64, last: Option<u64>) -> Begin {
     match (from, last) {

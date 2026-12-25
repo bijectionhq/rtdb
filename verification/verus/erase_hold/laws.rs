@@ -6,14 +6,14 @@ use vstd::prelude::*;
 verus! {
 
 /// The hold after a run of members.
-pub open spec fn run(hold: EraseHold, seen: Seq<Seen>) -> EraseHold
+pub(crate) open spec fn run(hold: EraseHold, seen: Seq<Seen>) -> EraseHold
     decreases seen.len(),
 {
     if seen.len() == 0 { hold } else { after(run(hold, seen.drop_last()), seen.last()) }
 }
 
 /// Whether the hold lasts at least `until`, or until an erase is decided where no time says it.
-pub open spec fn lasts(hold: EraseHold, until: Option<i64>) -> bool {
+pub(crate) open spec fn lasts(hold: EraseHold, until: Option<i64>) -> bool {
     match hold {
         EraseHold::Open => false,
         EraseHold::Held { lapses_at } => until matches Some(until) && until <= lapses_at,

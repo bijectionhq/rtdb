@@ -171,6 +171,7 @@ impl BucketRun {
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E, D, F> Plan<Act<E, D>, Told<E, D, F>, Result<End, Unfinished<F>>> for BucketRun {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.follows(answer)))]
     fn step(self, answer: Told<E, D, F>) -> Turn<E, D, F> {
         self.on(answer)
     }

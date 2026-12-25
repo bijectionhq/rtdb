@@ -258,7 +258,7 @@
         {
           "file": "verification/verus/root_identity/laws.rs",
           "find": "    own && ends && stands_as",
-          "replace": "    { let _ = ends; own } && stands_as"
+          "replace": "    let _ = ends;\n    own && stands_as"
         }
       ],
       "expect": [

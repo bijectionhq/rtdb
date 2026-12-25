@@ -7,13 +7,13 @@ verus! {
 
 /// PREMISE of the driver: the judge accepts a link only if the end that the segment above carries is the older one's last
 /// position, and its base comes right after it.
-pub open spec fn touching<F: Fn(usize, usize) -> bool>(follows: F, base: Seq<int>, end: Seq<int>) -> bool {
+pub(crate) open spec fn touching<F: Fn(usize, usize) -> bool>(follows: F, base: Seq<int>, end: Seq<int>) -> bool {
     forall|above: usize, older: usize| above < base.len() && older < base.len()
         && #[trigger] call_ensures(follows, (above, older), true) ==> end[older as int] + 1 == base[above as int]
 }
 
 /// Every segment that the sweep was given, except the oldest, stands right on the one that it names.
-pub proof fn no_segment_is_left_out<F: Fn(usize, usize) -> bool>(
+pub(crate) proof fn no_segment_is_left_out<F: Fn(usize, usize) -> bool>(
     path: Seq<usize>, head: usize, parent: usize, below: Seq<Option<usize>>, follows: F, base: Seq<int>, end: Seq<int>,
     segment: usize,
 )

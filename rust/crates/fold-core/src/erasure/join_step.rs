@@ -146,6 +146,7 @@ pub(super) fn note<K: Ord, V: Copy, F: Fn(V, V) -> bool>(held: &mut BTreeMap<K, 
 }
 
 /// Joins `other` into `held`. No key of either is lost, and under a key of both the value stays that `wins` prefers.
+#[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
 #[cfg_attr(verus_keep_ghost, verus_spec(
     requires forall|a: V, b: V| #[trigger] call_requires(wins, (a, b)),
     ensures sound(old(held)) && sound(other) ==> sound(final(held)) && joined(final(held)@, old(held)@, other@, wins),
@@ -215,6 +216,7 @@ pub(super) fn join<K: Ord + Copy, V: Copy, F: Fn(V, V) -> bool>(held: &mut BTree
 }
 
 /// Whether `asked` has a key that `held` lacks.
+#[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     sound(held) && sound(asked) ==> out == (exists|key: K| #[trigger] asked@.contains_key(key) && !held@.contains_key(key)),
 ))]
@@ -230,6 +232,7 @@ pub(super) fn lacks<K: Ord, V, W>(held: &BTreeMap<K, W>, asked: &BTreeMap<K, V>)
     #[cfg_attr(verus_keep_ghost, verus_spec(iter =>
         invariant
             iter.seq() == all,
+            kept == (sound(held) && sound(asked)),
             kept ==> walks(all, asked@),
             kept ==> forall|k: int| 0 <= k < iter.index@ ==> held@.contains_key(*(#[trigger] all[k]).0),
     ))]
@@ -259,6 +262,7 @@ pub(super) fn lacks<K: Ord, V, W>(held: &BTreeMap<K, W>, asked: &BTreeMap<K, V>)
 }
 
 /// Every entry of `asked` whose key `held` lacks, ascending, and no other entry.
+#[cfg_attr(verus_keep_ghost, verifier::exec_allows_no_decreases_clause)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     sound(held) && sound(asked) ==> {
         &&& forall|key: K| #[trigger] asked@.contains_key(key) && !held@.contains_key(key) ==> among(out@, key, asked@[key])
@@ -282,7 +286,7 @@ pub(super) fn all_lacking<'a, K: Ord, V, W>(held: &BTreeMap<K, W>, asked: &'a BT
         invariant
             iter.seq() == all,
             kept ==> {
-                &&& walks(all, asked@)
+                &&& sound(held) && sound(asked) && walks(all, asked@)
                 &&& forall|k: int| 0 <= k < iter.index@ && !held@.contains_key(*(#[trigger] all[k]).0)
                     ==> among(lacking@, *all[k].0, *all[k].1)
                 &&& forall|i: int| 0 <= i < lacking@.len() ==> {

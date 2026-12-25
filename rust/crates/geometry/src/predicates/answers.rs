@@ -19,11 +19,11 @@ use crate::{boxes::{south_pole, western_end}, float::{ieee, in_order, less, marg
 use vstd::prelude::*;
 
 /// The greatest finite number.
-const GREATEST: f64 = 1.797_693_134_862_315_7e308;
+pub const GREATEST: f64 = 1.797_693_134_862_315_7e308;
 /// An eighth of a turn in radians. A reach beyond it is as good as everywhere.
-const EIGHTH: f64 = 0.785_398_163_397_448_3;
+pub const EIGHTH: f64 = 0.785_398_163_397_448_3;
 /// What is left of a computed angle after its relative rounding.
-const KEPT: f64 = 0.999_999_999_999;
+pub const KEPT: f64 = 0.999_999_999_999;
 
 /// What the accuracy of a position asks of a region.
 #[derive(Clone, Copy)]

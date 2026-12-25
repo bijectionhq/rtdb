@@ -44,7 +44,7 @@ pub(crate) fn an_ordinary_read_finds_no_erased_posting(shared: Option<u64>, eras
 // before. `carried` says that it carried one. The premise is what a pass leaves: the version as it was, or nothing of it.
 pub(crate) fn a_version_that_a_pass_emptied_is_still_named(listed: Listed, named: bool, Ghost(carried): Ghost<bool>) -> (taken: bool)
     requires
-        carried ==> listed is Nothing || listed->sought,
+        carried ==> listed is Nothing || listed == (Listed::Units { sought: true }),
     ensures
         carried ==> named || taken,
 {
@@ -74,14 +74,14 @@ pub(crate) fn a_posting_goes_only_after_every_version_is_named(
         },
     ensures
         taken ==> forall|i: int, version: u64|
-            0 <= i < below@.len() && !(below@[i] is Rooted && below@[i]->Rooted_0.ended) && #[trigger] stands(i, version)
+            0 <= i < below@.len() && !(below@[i] matches Below::Rooted(m) && m.ended) && #[trigger] stands(i, version)
                 ==> named(i, version),
 {
     let taken = may_take(below);
     proof {
         if taken {
             assert forall|i: int, version: u64|
-                0 <= i < below@.len() && !(below@[i] is Rooted && below@[i]->Rooted_0.ended) && #[trigger] stands(i, version)
+                0 <= i < below@.len() && !(below@[i] matches Below::Rooted(m) && m.ended) && #[trigger] stands(i, version)
                     implies named(i, version) by {
                 assert(answered(below@[i]));
             }

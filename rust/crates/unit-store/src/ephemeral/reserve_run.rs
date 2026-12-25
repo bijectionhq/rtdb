@@ -12,7 +12,7 @@ use super::fence_step::WitnessFence;
 #[cfg(verus_keep_ghost)]
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
-pub(super) enum Ask {
+pub enum Ask {
     /// Read the fence before anything is stored.
     Look,
     /// Store the marker of the answer with this index, or take over the one that stands.
@@ -21,14 +21,14 @@ pub(super) enum Ask {
     LookAgain,
 }
 
-pub(super) enum Told<E> {
+pub enum Told<E> {
     Fence(WitnessFence),
     /// The marker was stored, or the name held something that this reader has no right to fill.
     Announced,
     Failed(E),
 }
 
-pub(super) enum Refusal<E> {
+pub enum Refusal<E> {
     /// A purge or a raised floor ended the read, or an answer is not held.
     Ended,
     Failed(E),
@@ -36,27 +36,27 @@ pub(super) enum Refusal<E> {
     Stray,
 }
 
-pub(super) type End<E> = Result<WitnessFence, Refusal<E>>;
-pub(super) type Turn<E> = Next<Ask, ReserveRun, End<E>>;
+pub type End<E> = Result<WitnessFence, Refusal<E>>;
+pub type Turn<E> = Next<Ask, ReserveRun, End<E>>;
 
 /// What a run is started for: `total` answers, none at a position below `minimum`, of a read that began under `admitted`.
 #[derive(Clone, Copy)]
-pub(super) struct Wanted {
-    pub(super) admitted: WitnessFence,
-    pub(super) minimum: u64,
-    pub(super) total: usize,
+pub struct Wanted {
+    pub admitted: WitnessFence,
+    pub minimum: u64,
+    pub total: usize,
 }
 
-pub(super) enum Stage {
+pub enum Stage {
     Looking,
     /// Waits for the marker with this index.
     Announcing(usize),
     LookingAgain,
 }
 
-pub(super) struct ReserveRun {
-    pub(super) stage: Stage,
-    pub(super) wanted: Wanted,
+pub struct ReserveRun {
+    pub stage: Stage,
+    pub wanted: Wanted,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -65,20 +65,20 @@ verus! {
 // The facts about the read at hand. They have no definition, so whatever is proved holds for every history.
 
 /// The provider answered the announcement of the answer with this index.
-pub(super) uninterp spec fn announced(index: int) -> bool;
+pub uninterp spec fn announced(index: int) -> bool;
 /// The fence was read as this one after every announcement of the run was answered.
-pub(super) uninterp spec fn seen_last(fence: WitnessFence) -> bool;
+pub uninterp spec fn seen_last(fence: WitnessFence) -> bool;
 
-pub(super) open spec fn all_announced(count: int) -> bool {
+pub open spec fn all_announced(count: int) -> bool {
     forall|index: int| 0 <= index < count ==> #[trigger] announced(index)
 }
 
 /// Answers from `minimum` on may be recorded under `fence` by a read that began under `admitted`.
-pub(super) open spec fn open_to(fence: WitnessFence, wanted: Wanted) -> bool {
+pub open spec fn open_to(fence: WitnessFence, wanted: Wanted) -> bool {
     fence.generation == wanted.admitted.generation && wanted.minimum >= fence.floor
 }
 
-pub(super) open spec fn answered<E>(ask: Ask, told: Told<E>) -> bool {
+pub open spec fn answered<E>(ask: Ask, told: Told<E>) -> bool {
     match (ask, told) {
         (_, Told::Failed(_)) => true,
         (Ask::Look, Told::Fence(_)) => true,
@@ -89,12 +89,12 @@ pub(super) open spec fn answered<E>(ask: Ask, told: Told<E>) -> bool {
 }
 
 /// What it takes to let a reader fill its markers.
-pub(super) open spec fn may_fill(wanted: Wanted, fence: WitnessFence) -> bool {
+pub open spec fn may_fill(wanted: Wanted, fence: WitnessFence) -> bool {
     all_announced(wanted.total as int) && seen_last(fence) && open_to(fence, wanted)
 }
 
 impl ReserveRun {
-    pub(super) open spec fn asks(self, ask: Ask) -> bool {
+    pub open spec fn asks(self, ask: Ask) -> bool {
         match (self.stage, ask) {
             (Stage::Looking, Ask::Look) => true,
             (Stage::Announcing(at), Ask::Announce(index)) => at == index && at < self.wanted.total && all_announced(at as int),
@@ -103,7 +103,7 @@ impl ReserveRun {
         }
     }
 
-    pub(super) open spec fn rest(self) -> (nat, nat) {
+    pub open spec fn rest(self) -> (nat, nat) {
         match self.stage {
             Stage::Looking => (2, 0),
             Stage::Announcing(at) => (1, if at < self.wanted.total { (self.wanted.total - at) as nat } else { 0 }),
@@ -129,7 +129,7 @@ impl<E> Law<Ask, Told<E>, End<E>> for ReserveRun {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures leads::<Ask, Told<E>, End<E>, ReserveRun>(out, wanted)))]
-pub(super) fn begin<E>(wanted: Wanted) -> Turn<E> {
+pub fn begin<E>(wanted: Wanted) -> Turn<E> {
     Next::Ask(Ask::Look, ReserveRun { stage: Stage::Looking, wanted })
 }
 
@@ -139,7 +139,7 @@ pub(super) fn begin<E>(wanted: Wanted) -> Turn<E> {
         leads::<Ask, Told<E>, End<E>, ReserveRun>(out, Wanted { admitted, minimum, total: 0 }),
         (out is Ask) == (held == slots),
 ))]
-pub(super) fn confirm<E>(admitted: WitnessFence, minimum: u64, held: usize, slots: usize) -> Turn<E> {
+pub fn confirm<E>(admitted: WitnessFence, minimum: u64, held: usize, slots: usize) -> Turn<E> {
     if held != slots { return Next::Done(Err(Refusal::Ended)); }
     Next::Ask(Ask::LookAgain, ReserveRun { stage: Stage::LookingAgain, wanted: Wanted { admitted, minimum, total: 0 } })
 }

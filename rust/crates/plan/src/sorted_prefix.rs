@@ -35,7 +35,7 @@ pub open spec fn meets(sorted: Key, asked: Key, directed: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == (asked@.len() <= sorted@.len()
-            && forall|at: int| 0 <= at < asked@.len() ==> #[trigger] meets(sorted@[at], asked@[at], at >= partition)),
+            && forall|at: int| 0 <= at < asked@.len() ==> meets(#[trigger] sorted@[at], asked@[at], at >= partition)),
 ))]
 pub fn sorted_by(sorted: &[Key], asked: &[Key], partition: usize) -> bool {
     if asked.len() > sorted.len() { return false; }
@@ -43,7 +43,7 @@ pub fn sorted_by(sorted: &[Key], asked: &[Key], partition: usize) -> bool {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= asked@.len() <= sorted@.len(),
-            forall|before: int| 0 <= before < at ==> #[trigger] meets(sorted@[before], asked@[before], before >= partition),
+            forall|before: int| 0 <= before < at ==> meets(#[trigger] sorted@[before], asked@[before], before >= partition),
         decreases asked@.len() - at,
     ))]
     while at < asked.len() {

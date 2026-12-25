@@ -25,7 +25,7 @@ pub enum WitnessChange {
 
 /// What a change asks of the register.
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
-pub(super) enum Changed {
+pub enum Changed {
     /// The fence stands where the change wants it.
     Stands,
     Write(WitnessFence),
@@ -44,7 +44,7 @@ impl WitnessFence {
                 WitnessChange::Purge => next.floor == self.floor && next.generation == self.generation + 1,
             },
     ))]
-    pub(super) fn changed(self, change: WitnessChange) -> Changed {
+    pub fn changed(self, change: WitnessChange) -> Changed {
         match change {
             WitnessChange::Raise(floor) => {
                 if floor <= self.floor { return Changed::Stands; }
@@ -60,7 +60,7 @@ impl WitnessFence {
     /// Whether answers from the position `minimum` on may still be recorded by a read that began under the fence `admitted`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (self.generation == admitted.generation && minimum >= self.floor)))]
-    pub(super) fn admits(self, admitted: WitnessFence, minimum: u64) -> bool {
+    pub fn admits(self, admitted: WitnessFence, minimum: u64) -> bool {
         self.generation == admitted.generation && minimum >= self.floor
     }
 }

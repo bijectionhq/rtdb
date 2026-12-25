@@ -125,11 +125,16 @@
       "mutate": [
         {
           "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
-          "find": "if taken <= body && stated <= body - taken {",
-          "replace": "if taken <= body && stated <= body {"
+          "find": "if already <= body && stated <= body - already {",
+          "replace": "if already <= body && stated <= body {"
         }
       ],
       "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "function": "taken",
+          "category": "possible arithmetic underflow/overflow"
+        },
         {
           "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
           "function": "taken",

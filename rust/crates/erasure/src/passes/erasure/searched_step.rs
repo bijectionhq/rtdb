@@ -84,7 +84,7 @@ pub(crate) struct Judged {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn is_judged(judged: Seq<Judged>, database: u128) -> bool {
+pub(crate) open spec fn is_judged(judged: Seq<Judged>, database: u128) -> bool {
     exists|i: int| 0 <= i < judged.len() && (#[trigger] judged[i]).database == database
 }
 

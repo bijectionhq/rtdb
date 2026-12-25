@@ -172,7 +172,7 @@ impl TableTouch {
         #[cfg(verus_keep_ghost)]
         proof! {
             iids_are_ordered();
-            axiom_key_obeys_cmp_spec_meaning::<Iid>();
+            broadcast use axiom_key_obeys_cmp_spec_meaning;
         }
         let entries = self.rows.iter();
         #[cfg(verus_keep_ghost)]
@@ -214,7 +214,7 @@ impl TableTouch {
         #[cfg(verus_keep_ghost)]
         proof! {
             iids_are_ordered();
-            axiom_key_obeys_cmp_spec_meaning::<Iid>();
+            broadcast use axiom_key_obeys_cmp_spec_meaning;
         }
         self.rows.keys()
     }

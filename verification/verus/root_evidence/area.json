@@ -322,7 +322,7 @@
         {
           "file": "rust/crates/fold-persisted/src/durable_roots/root_evidence.rs",
           "function": "ordered",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },

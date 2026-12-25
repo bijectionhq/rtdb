@@ -189,7 +189,7 @@
       "mutate": [
         {
           "file": "rust/crates/cell/src/lifecycle/region_recovery/pass_step.rs",
-          "find": "        out is Nothing <==> image is Certified && !image->open_erase,\n",
+          "find": "        out is Nothing <==> image == (Image::Certified { open_erase: false }),\n",
           "replace": "        out is Nothing <==> (image is Certified && !image->open_erase) || image == (Image::Kept { accepted: None }),\n"
         },
         {

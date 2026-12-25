@@ -30,7 +30,7 @@ pub(crate) struct Nodes {
 }
 
 #[cfg(not(verus_keep_ghost))]
-pub(crate) trait Members {}
+pub(crate) trait Members: Sized {}
 #[cfg(not(verus_keep_ghost))]
 impl<T> Members for T {}
 
@@ -213,7 +213,7 @@ proof fn a_child_leads(nodes: Seq<Node>, id: int, leaf: int) -> (k: int)
 }
 
 /// What a walk has given out, and what it was told to pass over.
-pub(crate) trait Members {
+pub(crate) trait Members: Sized {
     spec fn seen(&self, item: usize) -> bool;
     spec fn refused(&self, id: usize) -> bool;
     spec fn seen_pair(&self, a: usize, b: usize) -> bool;

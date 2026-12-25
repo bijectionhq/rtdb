@@ -75,7 +75,7 @@ fn has_at(raw: &[u8], at: usize, part: &[u8]) -> bool {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             i <= part@.len(),
-            at + part@.len() <= raw@.len(),
+            at + part@.len() <= raw@.len(), raw@.len() <= usize::MAX,
             forall|k: int| 0 <= k < i ==> #[trigger] raw@[at + k] == part@[k],
         decreases part@.len() - i,
     ))]

@@ -12,7 +12,7 @@ use rtdb_effects::plan::{Next, Plan};
 use {rtdb_effects::plan::contract::{Law, leads}, vstd::prelude::*};
 
 /// `W` is a wrapped key as it is stored.
-pub(super) enum Ask<W> {
+pub enum Ask<W> {
     Primary,
     Replica,
     /// Make a key and wrap it, without storing it.
@@ -25,7 +25,7 @@ pub(super) enum Ask<W> {
     Mirror(W),
 }
 
-pub(super) enum Told<W, E> {
+pub enum Told<W, E> {
     /// The bucket holds these bytes, or these bytes were drawn or stored.
     Held(W),
     Nothing,
@@ -38,7 +38,7 @@ pub(super) enum Told<W, E> {
     Failed(E),
 }
 
-pub(super) enum Refusal<E> {
+pub enum Refusal<E> {
     /// The primary bucket answered that it holds no such key, and no other copy was found.
     Missing,
     /// The two buckets hold different keys.
@@ -48,10 +48,10 @@ pub(super) enum Refusal<E> {
     Stray,
 }
 
-pub(super) type End<W, E> = Result<W, Refusal<E>>;
-pub(super) type Turn<W, E> = Next<Ask<W>, PoolKeyRun<E>, End<W, E>>;
+pub type End<W, E> = Result<W, Refusal<E>>;
+pub type Turn<W, E> = Next<Ask<W>, PoolKeyRun<E>, End<W, E>>;
 
-pub(super) enum At<E> {
+pub enum At<E> {
     Primary,
     /// Holds the error of a primary bucket that did not answer.
     Replica(Option<E>),
@@ -61,10 +61,10 @@ pub(super) enum At<E> {
     Mirror,
 }
 
-pub(super) struct PoolKeyRun<E> {
-    pub(super) at: At<E>,
+pub struct PoolKeyRun<E> {
+    pub at: At<E>,
     /// The key is to be used, so both buckets have to hold it. Otherwise it only opens what it sealed.
-    pub(super) uses: bool,
+    pub uses: bool,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -72,13 +72,13 @@ verus! {
 
 // The facts about one generation. They have no definition, so whatever is proved holds for every history.
 
-pub(super) uninterp spec fn primary_held<W>(wrapped: W) -> bool;
-pub(super) uninterp spec fn replica_held<W>(wrapped: W) -> bool;
+pub uninterp spec fn primary_held<W>(wrapped: W) -> bool;
+pub uninterp spec fn replica_held<W>(wrapped: W) -> bool;
 /// The bucket answered that it holds no such key.
-pub(super) uninterp spec fn primary_empty() -> bool;
-pub(super) uninterp spec fn replica_empty() -> bool;
+pub uninterp spec fn primary_empty() -> bool;
+pub uninterp spec fn replica_empty() -> bool;
 
-pub(super) open spec fn answered<W, E>(ask: Ask<W>, told: Told<W, E>) -> bool {
+pub open spec fn answered<W, E>(ask: Ask<W>, told: Told<W, E>) -> bool {
     match (ask, told) {
         (_, Told::Failed(_)) => true,
         (Ask::Primary | Ask::PrimaryAgain, Told::Held(wrapped)) => primary_held(wrapped),
@@ -96,11 +96,11 @@ pub(super) open spec fn answered<W, E>(ask: Ask<W>, told: Told<W, E>) -> bool {
 }
 
 /// A key that is used stood in both buckets, and one that opens stood in one.
-pub(super) open spec fn may_serve<W>(uses: bool, wrapped: W) -> bool {
+pub open spec fn may_serve<W>(uses: bool, wrapped: W) -> bool {
     if uses { primary_held(wrapped) && replica_held(wrapped) } else { primary_held(wrapped) || replica_held(wrapped) }
 }
 
-pub(super) open spec fn true_of<W, E>(uses: bool, end: End<W, E>) -> bool {
+pub open spec fn true_of<W, E>(uses: bool, end: End<W, E>) -> bool {
     match end {
         Ok(wrapped) => may_serve(uses, wrapped),
         Err(Refusal::Missing) => primary_empty(),
@@ -109,7 +109,7 @@ pub(super) open spec fn true_of<W, E>(uses: bool, end: End<W, E>) -> bool {
 }
 
 impl<E> PoolKeyRun<E> {
-    pub(super) open spec fn asks<W>(self, ask: Ask<W>) -> bool {
+    pub open spec fn asks<W>(self, ask: Ask<W>) -> bool {
         match (self.at, ask) {
             (At::Primary, Ask::Primary) => true,
             (At::Replica(silent), Ask::Replica) => silent is None ==> primary_empty(),
@@ -121,7 +121,7 @@ impl<E> PoolKeyRun<E> {
         }
     }
 
-    pub(super) open spec fn rest(self) -> (nat, nat) {
+    pub open spec fn rest(self) -> (nat, nat) {
         (0, match self.at {
             At::Primary => 5,
             At::Replica(_) => 4,
@@ -151,7 +151,7 @@ impl<W, E> Law<Ask<W>, Told<W, E>, End<W, E>> for PoolKeyRun<E> {
 
 /// `uses` says that the key will seal or sign, and is made where there is none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures leads::<Ask<W>, Told<W, E>, End<W, E>, PoolKeyRun<E>>(out, uses)))]
-pub(super) fn begin<W, E>(uses: bool) -> Turn<W, E> { Next::Ask(Ask::Primary, PoolKeyRun { at: At::Primary, uses }) }
+pub fn begin<W, E>(uses: bool) -> Turn<W, E> { Next::Ask(Ask::Primary, PoolKeyRun { at: At::Primary, uses }) }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<W, E> Plan<Ask<W>, Told<W, E>, End<W, E>> for PoolKeyRun<E> {

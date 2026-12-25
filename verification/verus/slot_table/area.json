@@ -325,6 +325,16 @@
         {
           "file": "rust/crates/query-operators/src/slot_table.rs",
           "function": "store",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "store",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/query-operators/src/slot_table.rs",
+          "function": "store",
           "category": "precondition not satisfied"
         }
       ]

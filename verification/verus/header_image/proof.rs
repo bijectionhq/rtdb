@@ -134,7 +134,7 @@ mod imported;
 #[path = "../../../rust/crates/history/src/lineage/birth.rs"]
 mod birth;
 #[path = "../../../rust/crates/history/src/lineage/birth_image.rs"]
-mod birth_image;
+pub mod birth_image;
 mod lineage { pub use crate::{birth::Birth, birth_image}; }
 
 mod laws;

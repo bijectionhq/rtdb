@@ -6,7 +6,7 @@ verus! {
 
 /// An entry that could still be a fired deadline here keeps its place in the index, and the page names its database.
 fn a_deadline_that_may_stand_is_kept_and_named(seen: EntrySeen)
-    requires seen is Incoming || seen is NoHead || (seen is Elsewhere && !seen->routed_away),
+    requires seen is Incoming || seen is NoHead || seen == (EntrySeen::Elsewhere { routed_away: false }),
 {
     let left = entry_left(seen);
     assert(left is Unjudged);
@@ -17,7 +17,7 @@ fn one_database_ends_no_page(refused: Refused, tries: u32, silent: usize)
     requires refused is OfDatabase || refused is Moved,
 {
     let after = after_refusal(refused, tries, silent);
-    assert((after is Names && after->Names_silent == silent) || (after is ReadAgain && after->left < tries));
+    assert(after == (AfterRefusal::Names { silent }) || (after matches AfterRefusal::ReadAgain { left } && left < tries));
 }
 
 /// The last reading of a database ends in a name or in its refusal, so a page reads no database without end.
@@ -32,7 +32,7 @@ fn silence_ends_after_its_bound(tries: u32, silent: usize, listed: usize, limit:
     requires silent > 0,
 {
     let after = after_refusal(Refused::Silent, tries, silent);
-    assert(after is Names && after->Names_silent == silent - 1);
+    assert(after matches AfterRefusal::Names { silent: s } && s == silent - 1);
     let ends = page_ends(listed, limit, examined, scan, 0);
     assert(ends);
 }

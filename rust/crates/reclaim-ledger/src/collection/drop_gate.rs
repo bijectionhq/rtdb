@@ -223,11 +223,11 @@ pub(super) fn owed<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy>(
             pushed_is_kept(before, segment);
             pushed_is_kept(standing@.take(n), segment);
             assert(standing@.take(n + 1) =~= standing@.take(n).push(segment));
-            assert forall|x: u128| standing@.take(n + 1).contains(x) implies standing@.take(n).contains(x) || x == segment by {
+            assert forall|x: u128| #[trigger] standing@.take(n + 1).contains(x) implies standing@.take(n).contains(x) || x == segment by {
                 let i = choose|i: int| 0 <= i < n + 1 && standing@.take(n + 1)[i] == x;
                 if i < n { assert(standing@.take(n)[i] == x); }
             }
-            assert forall|x: u128| out@.contains(x) implies before.contains(x) || (x == segment && row is None) by {
+            assert forall|x: u128| #[trigger] out@.contains(x) implies before.contains(x) || (x == segment && row is None) by {
                 let i = choose|i: int| 0 <= i < out@.len() && out@[i] == x;
                 if i < before.len() { assert(before[i] == x); }
             }

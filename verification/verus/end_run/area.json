@@ -118,6 +118,11 @@
       "expect": [
         {
           "file": "verification/verus/end_run/laws.rs",
+          "function": "a_head_never_goes_back",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/end_run/laws.rs",
           "function": "a_passed_head_takes_no_late_send",
           "category": "postcondition not satisfied"
         }

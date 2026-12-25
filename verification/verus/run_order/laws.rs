@@ -6,7 +6,7 @@ use vstd::prelude::*;
 verus! {
 
 /// Each relationship ran once and behind all that it needs.
-pub open spec fn lawful(steps: Seq<Step>, order: Seq<usize>) -> bool {
+pub(crate) open spec fn lawful(steps: Seq<Step>, order: Seq<usize>) -> bool {
     forall|i: int| 0 <= i < order.len() ==> order[i] < steps.len() && #[trigger] may_run(steps, order.take(i), order[i] as int)
 }
 

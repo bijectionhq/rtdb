@@ -49,9 +49,13 @@ verus! {
 
 pub open spec fn is_float(number: Number) -> bool { number is Half || number is Real || number is Double }
 
-/// Numbers with more digits than a REAL keeps, which meet a REAL in a DOUBLE.
+/// Numbers that widen to DOUBLE beside a float, closed under mixing signed and unsigned integers (`u32` beside any signed
+/// integer widens to `i64`).
 pub open spec fn is_long(number: Number) -> bool {
-    number == Number::Signed(Width::W64) || number == Number::Unsigned(Width::W64) || number is Decimal
+    number == Number::Signed(Width::W64)
+        || number == Number::Unsigned(Width::W32)
+        || number == Number::Unsigned(Width::W64)
+        || number is Decimal
 }
 
 pub open spec fn width_for(precision: int) -> int {
@@ -153,6 +157,18 @@ pub proof fn the_order_of_three_types_decides_nothing(a: Number, b: Number, c: N
     ensures
         common(a, b) matches Some(ab) && common(b, c) matches Some(bc) && common(ab, c) == common(a, bc),
 {
+    if is_float(a) || is_float(b) || is_float(c) {
+        if a is Double || b is Double || c is Double {
+        } else {
+            assert(common(a, b) is Some && common(b, c) is Some);
+        }
+    } else {
+        match a {
+            Number::Signed(_) => {}
+            Number::Unsigned(_) => {}
+            _ => {}
+        }
+    }
 }
 
 }
@@ -168,7 +184,7 @@ fn float(number: Number) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == is_long(number)))]
 fn long(number: Number) -> bool {
     match number {
-        Number::Signed(Width::W64) | Number::Unsigned(Width::W64) => true,
+        Number::Signed(Width::W64) | Number::Unsigned(Width::W32 | Width::W64) => true,
         Number::Decimal { .. } => true,
         _ => false,
     }

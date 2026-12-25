@@ -133,6 +133,11 @@
       "expect": [
         {
           "file": "verification/verus/entry_changes/laws.rs",
+          "function": "a_version_only_shrinks",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/entry_changes/laws.rs",
           "function": "the_index_has_what_is_left",
           "category": "postcondition not satisfied"
         }

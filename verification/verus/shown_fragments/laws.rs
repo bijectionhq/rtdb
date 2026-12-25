@@ -41,7 +41,8 @@ fn a_version_is_shown_until_its_ceiling<A, E, F: Fn(A, TemporalBounds) -> Result
     let cells = cell_window(bounds, ends, lower, upper);
     let out = each_shown(bounds, ends, cells, asked, start, step);
     proof {
-        if let Ok(last) = out {
+        if out is Ok {
+            let last = out->Ok_0;
             let one = ending(bounds@, ends@);
             let other = |at: int| ceiling.ends_at(at as i64);
             let items = choose|items: Seq<TemporalBounds>| #[trigger] led(step, start, last, items) && all_told(asked, one, items);
@@ -117,7 +118,8 @@ fn what_is_covered_is_not_shown<A, E, F: Fn(A, TemporalBounds) -> Result<A, E>>(
 {
     let out = each_uncovered(covered, asked, start, step);
     proof {
-        if let Ok(last) = out {
+        if out is Ok {
+            let last = out->Ok_0;
             let until = open_end(*covered);
             let items = choose|items: Seq<TemporalBounds>| #[trigger] led(step, start, last, items) && all_told(asked, until, items);
             assert forall|at: int| #[trigger] tells(items, at)

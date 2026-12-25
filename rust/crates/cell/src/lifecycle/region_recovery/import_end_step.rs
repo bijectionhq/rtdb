@@ -8,7 +8,8 @@
 use vstd::prelude::*;
 
 /// What stands of the replacement.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum Stands {
     /// It has no head.
     Unborn,
@@ -20,7 +21,8 @@ pub enum Stands {
     Ended,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub enum Watch {
     /// A repeat of the import can still finish it. Look again.
     Wait,
@@ -52,7 +54,9 @@ pub open spec fn unfinished(stands: Stands) -> bool {
 pub fn watch(stands: Stands, images_ended: bool) -> Watch {
     match stands {
         Stands::Published | Stands::Ended => Watch::Over,
-        Stands::Unborn | Stands::Unrecorded | Stands::Unpublished if !images_ended => Watch::Wait,
+        Stands::Unborn if !images_ended => Watch::Wait,
+        Stands::Unrecorded if !images_ended => Watch::Wait,
+        Stands::Unpublished if !images_ended => Watch::Wait,
         Stands::Unborn => Watch::Fence,
         Stands::Unrecorded | Stands::Unpublished => Watch::Tell,
     }

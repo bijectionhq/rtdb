@@ -12,7 +12,7 @@ pub fn a_taken_batch_answers_every_question(asked: &[BindingRef], answers: &[Des
         assert(answers@.len() == asked@.len());
         assert(asked@[at as int].intent.names_unit() == asked@[at as int].intent.names_unit());
         assert(!(answers@[at as int] is Freezing));
-        assert(answers@[at as int] is Live ==> answers@[at as int]->unit == asked@[at as int].intent.names_unit());
+        assert(answers@[at as int] matches DescendantBindingProbe::Live { unit, .. } ==> unit == asked@[at as int].intent.names_unit());
     }
 }
 

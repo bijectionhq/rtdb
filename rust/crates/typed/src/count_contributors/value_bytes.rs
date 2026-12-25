@@ -16,7 +16,7 @@ use rtdb_value::{big_endian, float_bits};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::{lex, signed_bytes, text_order::{texts_are_ordered, texts_compare_by_their_bytes}};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use vstd::{prelude::*, std_specs::{btree::*, iter::IteratorSpec}, utf8::{encode_utf8, encode_utf8_decode_utf8}};
+use vstd::{prelude::*, std_specs::{btree::*, cmp::OrdSpec, iter::IteratorSpec}, utf8::{encode_utf8, encode_utf8_decode_utf8}};
 
 use super::frame::Frame;
 use crate::model::Value;

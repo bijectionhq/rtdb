@@ -9,7 +9,7 @@ use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
-pub(crate) enum EraseHold {
+pub enum EraseHold {
     /// No erase is waiting: members may take the append-bound path.
     Open,
     /// An erase waits: the append-bound path is closed while the keeper-witnessed lower bound is below `lapses_at`, in microseconds.
@@ -20,7 +20,7 @@ pub(crate) enum EraseHold {
 
 /// What a member says about waiting erases.
 #[derive(Clone, Copy)]
-pub(crate) enum Seen {
+pub enum Seen {
     /// An erase was refused until its stamp can be witnessed. `until` is when that wait ends, and `None` where no time says it.
     Pending { until: Option<i64> },
     /// An erase was decided.

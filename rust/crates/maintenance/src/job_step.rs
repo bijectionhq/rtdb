@@ -144,7 +144,7 @@ pub(crate) fn in_turn<T, F: Fn(&T) -> bool>(files: &[T], turn: u64, most: usize,
         #[cfg(verus_keep_ghost)]
         proof! { assert(before(files@.len() as int, from as int, at as int) == read); }
         #[cfg(verus_keep_ghost)]
-        let ghost held = out@;
+        proof_decl! { let ghost held = out@; }
         if fits(&files[at]) { out.push(at); }
         read += 1;
         #[cfg(verus_keep_ghost)]

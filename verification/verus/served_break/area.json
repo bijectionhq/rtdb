@@ -147,7 +147,7 @@
       "mutate": [
         {
           "file": "rust/crates/log/src/served/settle_step.rs",
-          "find": "} else if unended >= open {",
+          "find": "} else if unended >= open_count {",
           "replace": "} else if unended > 0 {"
         }
       ],

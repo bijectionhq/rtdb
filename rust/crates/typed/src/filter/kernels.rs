@@ -182,10 +182,13 @@ pub(super) fn compare(page: &Page<'_>, column: &Column, op: Compare, value: &Val
     }
     if !counted(&held, value) { return Err(unsupported()); }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof_decl! { let ghost meaning = |i: int| !null(held.at(i)) && admits(op, leaf::order(held.at(i), *value)); }
+    proof_decl! {
+        let ghost meaning = |i: int| !null(held.at(i)) && admits(op, leaf::order(held.at(i), *value));
+        let ghost count = held.count();
+    }
     let test = {
         #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(said =>
-            requires at < held.count(),
+            requires at < count,
             ensures said == meaning(at as int),
         ))]
         |at: usize| -> bool {
@@ -251,10 +254,13 @@ pub(super) fn starts_with(page: &Page<'_>, column: &Column, prefix: &Value, want
     let held = cells::of(page, column)?;
     if !beginnable(&held, prefix) { return Err(unsupported()); }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof_decl! { let ghost meaning = |i: int| !null(held.at(i)) && prefixed(held.at(i), *prefix) == want; }
+    proof_decl! {
+        let ghost meaning = |i: int| !null(held.at(i)) && prefixed(held.at(i), *prefix) == want;
+        let ghost count = held.count();
+    }
     let test = {
         #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(said =>
-            requires at < held.count(),
+            requires at < count,
             ensures said == meaning(at as int),
         ))]
         |at: usize| -> bool {

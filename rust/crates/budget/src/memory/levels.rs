@@ -421,12 +421,12 @@ pub(super) fn level<C, T, E, L>(up: Up<C, T, E, L>, limit: usize, state: C) -> L
 }
 
 /// Counts `bytes` at `level` itself where its limit has room.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::exec_allows_no_decreases_clause)]
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out is Ok ==> old(books).sheet().held[level.depth as int] + bytes <= level.limit
         && stepped(*old(books), *final(books), holds_more(old(books).sheet(), level.depth as int, bytes as int)),
     out is Err ==> unmoved(*old(books), *final(books)),
 ))]
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::exec_allows_no_decreases_clause)]
 fn count<'a, R, C, T, E, L, B: Books<'a, R, C, T, E, L>>(
     level: &'a Level<C, T, E, L>, books: &mut B, bytes: usize,
 ) -> Result<(), R> {

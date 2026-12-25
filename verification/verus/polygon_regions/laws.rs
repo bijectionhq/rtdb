@@ -198,7 +198,7 @@ fn one_point_of_each_ring_tells_all<P>(touch: bool, first: Rel, other: Rel, insi
     let told = lying(touch, Some(first), Some(other), inside);
     proof {
         assert(crate::regions::fits(Some(first), first) && crate::regions::fits(Some(other), other));
-        if told is Told && told->0 {
+        if told matches crate::regions::Lie::Told(true) {
             if inside {
                 a_hole_that_starts_inside_is_inside(a@, b@, start@, start_of_other@);
             } else {
@@ -206,7 +206,7 @@ fn one_point_of_each_ring_tells_all<P>(touch: bool, first: Rel, other: Rel, insi
             }
         }
     }
-    assert(told is Told && (told->0 ==> if inside { closed(a@).subset_of(b@.region) } else { closed(a@).disjoint(closed(b@)) }));
+    assert(told is Told && (told matches crate::regions::Lie::Told(true) ==> if inside { closed(a@).subset_of(b@.region) } else { closed(a@).disjoint(closed(b@)) }));
 }
 
 /// A place on a trajectory is in at most one of the merged spans.

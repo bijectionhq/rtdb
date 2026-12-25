@@ -18,8 +18,8 @@ pub const MAX_POINT_DISTANCE_METRES: f64 = 20_003_931.458_625_447;
 
 /// PREMISE of every answer by a distance, stated here alone: a computed distance is off by no more than [`distance_slack`] of
 /// itself. It rests on libm and on the series of the geodesic, and is tested, not proved.
-pub(crate) const SLACK_METRES: f64 = 1e-3;
-pub(crate) const SLACK_RATIO: f64 = 1e-7;
+pub const SLACK_METRES: f64 = 1e-3;
+pub const SLACK_RATIO: f64 = 1e-7;
 
 /// An indexable predicate as a candidate cover sees it. A cover keeps every row that the predicate can accept, and refinement
 /// still evaluates the predicate.
