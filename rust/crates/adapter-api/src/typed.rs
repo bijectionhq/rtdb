@@ -5,14 +5,14 @@ use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipInterv
 use rtdb_index::projection::RouterScheme;
 use rtdb_index::total::Overflow;
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
-use rtdb_typed::read::{CursorCut, CursorCuts, Described, DescribedStage, Read};
+use rtdb_typed::read::{CursorCut, CursorCuts, Described, DescribedStage, Read, StageFailure};
 use rtdb_typed::submit::Mutation;
 use std::collections::{BTreeMap, BTreeSet};
 
 use bytes::Bytes;
 use prost::Message;
 use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, FieldType, IndexDef, IndexKind, MAX_KEY_BYTES, MAX_QUERIES, PlaceBy, Row, TableDef, TableName, ValidTime, Value}, query::{Group, MAX_STAGED_BYTES, MAX_STAGED_EDITS, MAX_WKB_BYTES, Measure, Nearness, Projection, Query, RankedCursor, RankedPosition, ReadFootprint, Shape, SpatialArea, Staged, FuseComponent, FuseRank, JoinRight, MAX_FUSE_COMPONENTS, VectorServed}};
-use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, labels::Visibility};
+use rtdb_value::{coord::{Cut, Version}, error::{ConflictKind, Kind}, id::Iid, labels::Visibility};
 use tonic::Status;
 
 use crate::{
@@ -178,9 +178,17 @@ pub fn described(wire: &proto::Described) -> Result<Described, Status> {
             return Err(invalid("a stage owner holds at most 64 bytes"));
         }
         let coverage = coverage(stage.coverage.as_ref().ok_or_else(|| invalid("missing stage coverage"))?)?;
+        let failure = match (stage.stall_code.clone(), stage.stall_row.as_deref()) {
+            (None, None) => None,
+            (Some(code), None) => Some(StageFailure::Waits { code }),
+            (Some(code), Some(row)) => Some(StageFailure::Final {
+                code, row: row.try_into().map(Iid).map_err(|_| invalid("a failed stage's row must hold 16 bytes"))?,
+            }),
+            (None, Some(_)) => return Err(invalid("a failed stage names a row without a code")),
+        };
         Ok(DescribedStage {
             name: stage.name.clone(), identity, owner: stage.owner.to_vec(), expires_at_micros: stage.expires_at_micros,
-            coverage, stall_code: stage.stall_code.clone(),
+            coverage, failure,
         })
     }).collect::<Result<_, Status>>()?;
     Ok(Described { def, uncovered_fields, added: wire.added.iter().map(|(name, position)| (name.clone(), *position)).collect(), staged })
@@ -201,7 +209,11 @@ pub fn described_stage_to_wire(stage: &DescribedStage) -> proto::described::Prep
         owner: Bytes::copy_from_slice(&stage.owner),
         expires_at_micros: stage.expires_at_micros,
         coverage: Some(coverage_to_wire(stage.coverage)),
-        stall_code: stage.stall_code.clone(),
+        stall_code: stage.failure.as_ref().map(|failure| failure.code().to_owned()),
+        stall_row: match &stage.failure {
+            Some(StageFailure::Final { row, .. }) => Some(Bytes::copy_from_slice(&row.0)),
+            Some(StageFailure::Waits { .. }) | None => None,
+        },
     }
 }
 
@@ -1369,16 +1381,19 @@ mod tests {
         assert_eq!(decoded.query, Query::from(Read::Describe { table }));
         assert_eq!(query_to_wire(&decoded.query, None).unwrap(), query);
 
-        let answer = Described {
-            def, added: BTreeMap::from([("added".into(), 5)]),
-            uncovered_fields: ["added".into()].into(),
-            staged: vec![DescribedStage {
-                name: "by_added".into(), identity: [2; 32], owner: b"owner".to_vec(), expires_at_micros: 300,
-                coverage: SectionCoverage { held: 7, missing: 2, owners: 3 },
-                stall_code: Some(rtdb_index::errors::SECTION_MISSING.name.into()),
-            }],
-        };
-        assert_eq!(described(&described_to_wire(&answer)).unwrap(), answer);
+        let code = || rtdb_index::errors::SECTION_MISSING.name.to_owned();
+        for failure in [None, Some(StageFailure::Waits { code: code() }), Some(StageFailure::Final { code: code(), row: Iid([7; 16]) })] {
+            let answer = Described {
+                def: def.clone(), added: BTreeMap::from([("added".into(), 5)]),
+                uncovered_fields: ["added".into()].into(),
+                staged: vec![DescribedStage {
+                    name: "by_added".into(), identity: [2; 32], owner: b"owner".to_vec(), expires_at_micros: 300,
+                    coverage: SectionCoverage { held: 7, missing: 2, owners: 3 },
+                    failure,
+                }],
+            };
+            assert_eq!(described(&described_to_wire(&answer)).unwrap(), answer);
+        }
     }
 
     #[test]

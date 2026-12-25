@@ -254,6 +254,30 @@ pub struct LateJob {
     pub job: crate::jobs::JobKind,
 }
 
+/// The index sections of a table that stay without a build.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnbuiltSection {
+    pub database: uuid::Uuid,
+    pub table: rtdb_value::id::TableRef,
+    /// The file or manifest of the last failure, where one is known.
+    pub file: Option<String>,
+    /// The error code of the last failure.
+    pub code: String,
+    /// How long the failures have gone on.
+    pub minutes: u64,
+}
+
+/// What an operator reads: the table, the reason, how long it lasts, who waits and what to do.
+impl std::fmt::Display for UnbuiltSection {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "Index sections of table {} have not been built for {} minutes. The last failure was {}",
+            self.table.schema_and_table(), self.minutes, self.code)?;
+        if let Some(file) = &self.file { write!(formatter, " in {file}")?; }
+        write!(formatter, ". The build is tried again at each pass, and until it succeeds a new index of the table is not complete and a \
+            deployment that stages it waits. Repair what the error code names, for example the rights of the workers on the key home")
+    }
+}
+
 /// What `job` is, and what stands or grows while it cannot run.
 fn stopped(job: &crate::jobs::JobKind) -> (&'static str, &'static str) {
     use crate::jobs::JobKind;
@@ -327,8 +351,8 @@ impl std::fmt::Display for RefusedGraduation {
     }
 }
 
-/// What a rewrite could not account for or not move to the cold tier, or a job that got no usable reply, had no memory or was late, as it
-/// is reported.
+/// What a rewrite could not account for or not move to the cold tier, a job that got no usable reply, had no memory or was late,
+/// or index sections that stay unbuilt, as it is reported.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refused {
     File(RefusedFile),
@@ -337,6 +361,7 @@ pub enum Refused {
     Graduation(RefusedGraduation),
     Memory(StarvedJob),
     Late(LateJob),
+    Section(UnbuiltSection),
 }
 
 impl Refused {
@@ -348,6 +373,7 @@ impl Refused {
             Self::Graduation(run) => run.database,
             Self::Memory(job) => job.database,
             Self::Late(job) => job.database,
+            Self::Section(section) => section.database,
         }
     }
 }
@@ -361,6 +387,7 @@ impl std::fmt::Display for Refused {
             Self::Graduation(run) => run.fmt(formatter),
             Self::Memory(job) => job.fmt(formatter),
             Self::Late(job) => job.fmt(formatter),
+            Self::Section(section) => section.fmt(formatter),
         }
     }
 }
@@ -535,7 +562,7 @@ pub trait CompactionObserver: Send + Sync {
     /// table when its files are refused together, and again at an interval for as long as they are not merged for it. Called
     /// for any other job when no worker gave a usable reply, and again at an interval while a plan still wants the job. Called
     /// for a run that the cold form cannot hold, and again at an interval while the catalog holds it. Called each time that a
-    /// job is refused for memory.
+    /// job is refused for memory. Called for index sections once they have stayed unbuilt, and again at an interval.
     fn refused(&self, refused: &Refused);
 
     /// Called when a removal falls behind or its state changes, and again at an interval for as long as it lasts.
@@ -591,6 +618,8 @@ impl CompactionObserver for LoggingCompactionObserver {
                 trie = %run.trie, code = crate::errors::STAYS_WARM.name, "{run}"),
             Refused::Memory(job) => tracing::error!(database = %job.database, job = ?job.job, code = crate::errors::JOB_MEMORY.name, "{job}"),
             Refused::Late(job) => tracing::error!(database = %job.database, job = ?job.job, code = crate::errors::JOB_LATE.name, "{job}"),
+            Refused::Section(section) => tracing::error!(database = %section.database, table = %section.table.schema_and_table(),
+                file = section.file.as_deref(), reason = %section.code, code = crate::errors::SECTION_UNBUILT.name, "{section}"),
         }
     }
 }

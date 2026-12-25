@@ -180,6 +180,10 @@ groups:
         expr: increase(rtdb_job_late_total{job="rtdb"}[1h]) > 1
         annotations:
           summary: Maintenance jobs run past the claims on their uploads and are not published. The log line names the database and the job, and the RTDB monitoring guide says under "Writer incidents" what to look for
+      - alert: RtdbSectionUnbuilt
+        expr: increase(rtdb_section_unbuilt_total{job="rtdb"}[15m]) > 0
+        annotations:
+          summary: The index sections of a table are not built, so a new index does not become complete and a deployment that stages it waits. The log line names the database, the table and the error code, and the RTDB monitoring guide says under "Writer incidents" what to do
       - alert: RtdbJobUntaken
         # A worker that restarts can miss a pass. Only a pool whose workers all stay away is told of.
         expr: sum by (kind, rtdb_cell, rtdb_pool) (increase(rtdb_job_untaken_total{job="rtdb"}[15m])) > 0

@@ -1578,8 +1578,7 @@ The table says what is registered. A run record says what passed.
 | [`refusal_effect`](../verus/refusal_effect/area.json) | 42 | 25 | `rust/crates/adapter-server/src/protocol/status/class.rs`, `rust/crates/adapter-server/src/protocol/status/effect.rs`, `rust/crates/adapter-server/src/protocol/verb/table.rs` |
 | [`refusal_reading`](../verus/refusal_reading/area.json) | 25 | 26 | `rust/crates/value/src/error/reading.rs` |
 | [`refusal_told`](../verus/refusal_told/area.json) | 5 | 5 | `rust/crates/cell/src/peer/refusal_step.rs` |
-| [`refused_files`](../verus/refused_files/area.json) | 3 | 4 | `rust/crates/maintenance/src/jobs/refusal_step.rs` |
-| [`refused_files`](../verus/refused_files/area.json) | 10 | 8 | `rust/crates/maintenance/src/jobs/refusal_step.rs` |
+| [`refused_files`](../verus/refused_files/area.json) | 11 | 9 | `rust/crates/maintenance/src/jobs/refusal_step.rs` |
 | [`refused_read`](../verus/refused_read/area.json) | 6 | 11 | `rust/crates/log/src/database_scope/history_step.rs` |
 | [`region_answer`](../verus/region_answer/area.json) | 8 | 4 | `rust/crates/log/src/region_answer.rs` |
 | [`region_end`](../verus/region_end/area.json) | 2 | 5 | `rust/crates/typed/src/query/region_end.rs` |
@@ -1708,6 +1707,7 @@ The table says what is registered. A run record says what passed.
 | [`section_activation`](../verus/section_activation/area.json) | 17 | 8 | `rust/crates/index/src/activation_step.rs` |
 | [`section_blocks`](../verus/section_blocks/area.json) | 23 | 17 | `rust/crates/index/src/section/blocks.rs`, `rust/crates/index/src/section/clock.rs` |
 | [`section_carry`](../verus/section_carry/area.json) | 10 | 7 | `rust/crates/maintenance/src/carry_step.rs` |
+| [`section_failure`](../verus/section_failure/area.json) | 5 | 7 | `rust/crates/maintenance/src/jobs/section_step.rs` |
 | [`section_family`](../verus/section_family/area.json) | 14 | 14 | `rust/crates/history/src/section_family.rs` |
 | [`section_fences`](../verus/section_fences/area.json) | 10 | 11 | `rust/crates/index/src/section/key_run.rs` |
 | [`section_fields`](../verus/section_fields/area.json) | 54 | 45 | `rust/crates/fold-persisted/src/history/decided_through/newest.rs`, `rust/crates/fold-persisted/src/history/index_rows/record.rs`, `rust/crates/fold-persisted/src/sections/fields.rs`, `rust/crates/fold-persisted/src/sections/plain.rs` |

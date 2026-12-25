@@ -1,0 +1,138 @@
+{
+  "summary": "What the failure of an index section's build says, and when an archived manifest is asked for a section. A build that was stopped or could not read the rows is never told as final, only a row whose own entries cannot be made is. A failure that lasts is recorded as the reason of the wait. A manifest that has no section waits only for the erases of its table. Premise: the category of a refusal is that of its declared kind.",
+  "caller_sources": [
+    "rust/crates/maintenance/src/jobs/domain.rs",
+    "rust/crates/maintenance/src/jobs/domain/index_planning.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::section_step::verdict": "rust/crates/maintenance/src/jobs/section_step.rs",
+    "proof::section_step::owes_cold": "rust/crates/maintenance/src/jobs/section_step.rs",
+    "proof::laws::a_passing_failure_is_never_final": "verification/verus/section_failure/laws.rs",
+    "proof::laws::a_manifest_waits_only_for_its_erases": "verification/verus/section_failure/laws.rs",
+    "proof::laws::a_failure_that_lasts_is_told": "verification/verus/section_failure/laws.rs"
+  },
+  "controls": {
+    "a_failed_read_is_final": {
+      "defect": "A refusal of the key home, which a later pass does not meet, ends the wait for an index for good.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "find": "Step::Row => true, Step::Reading | Step::Rows => false",
+          "replace": "Step::Row | Step::Reading => true, Step::Rows => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "function": "verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_without_a_row_is_final": {
+      "defect": "A deployment is refused, and nobody can say which row to repair.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "find": "Step::Row => true, Step::Reading | Step::Rows => false",
+          "replace": "Step::Row | Step::Rows => true, Step::Reading => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "function": "verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stopped_build_is_final": {
+      "defect": "The end of a node is told as the end of an index.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "find": "    if stopped { return Verdict::Again; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "function": "verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_read_is_silent": {
+      "defect": "A file that its key home keeps refusing leaves no reason, so a deployment waits without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "find": "if of_a_row { Verdict::Final } else { Verdict::Waits }",
+          "replace": "if of_a_row { Verdict::Final } else { Verdict::Again }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "function": "verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_damaged_file_is_silent": {
+      "defect": "A file that cannot be read back leaves no reason.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "find": "AnomalyCategory::Forbidden | AnomalyCategory::Fault => Verdict::Waits",
+          "replace": "AnomalyCategory::Forbidden | AnomalyCategory::Fault => Verdict::Again"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "function": "verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_section_is_built_before_the_erase": {
+      "defect": "A section is made of runs that an erase has yet to go through.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "find": "!covered && settled >= last_erase",
+          "replace": "!covered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "function": "owes_cold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_covered_manifest_is_built_again": {
+      "defect": "A manifest that has the section is asked for it at each pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "find": "!covered && settled >= last_erase",
+          "replace": "settled >= last_erase"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/section_step.rs",
+          "function": "owes_cold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

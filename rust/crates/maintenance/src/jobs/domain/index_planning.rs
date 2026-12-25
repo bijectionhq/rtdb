@@ -90,7 +90,7 @@ impl DomainJobs {
     }
 
     pub(super) fn owes_cold_section(summary: &rtdb_catalog::ColdManifestSummary, key: &SectionKey, last_erase: Version) -> bool {
-        !summary.covers(key) && !summary.needs_erasure_settlement(last_erase)
+        crate::jobs::section_step::owes_cold(summary.covers(key), summary.erase_settled_through.0, last_erase.0)
     }
 
     /// The manifests of `key`'s table's cold archive at `head` whose runs owe `key`'s section, at most
@@ -127,6 +127,9 @@ impl DomainJobs {
                 let maintained = self.maintained(&resident, &storage, table).await?;
                 for key in &maintained.keys {
                     for trie in unsectioned(resident.snapshot(), key) {
+                        if let Some(failure) = trie.index_sections().failure(key) && failure.row.is_none() {
+                            self.note_unbuilt(db_id, table, Some(&trie.key.to_string()), &failure.code);
+                        }
                         requests.push(JobRequest::sections(*db_id.as_bytes(), root, ledger.clone(), key.clone(), trie.key.to_string()));
                     }
                     for summary in Self::owed_cold_sections(&resident, key, root.turn) {

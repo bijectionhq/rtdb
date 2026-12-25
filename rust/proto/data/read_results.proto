@@ -247,8 +247,11 @@ message Described {
     bytes owner = 3;
     sint64 expires_at_micros = 4;
     SectionCoverage coverage = 5;
-    // A recorded backfill failure for a missing section at this cut.
+    // A recorded failure to build a section that is missing at this cut. The build is tried again, and the code says why it waits,
+    // unless `stall_row` names the row that no build takes.
     optional string stall_code = 6;
+    // 16 bytes. The stage cannot become complete while this row stands.
+    optional bytes stall_row = 7;
   }
   TableDef def = 1;
   map<string, uint64> added = 2;

@@ -1253,7 +1253,10 @@ impl SectionSource for DurableSections<'_> {
         let coverage = owner_coverage(self.head, key, position).await?;
         Ok(StageProgress {
             coverage: coverage.counts(),
-            stall_code: coverage.stalled.map(|failure| failure.code.to_string()),
+            failure: coverage.stalled.map(|failure| {
+                let code = failure.code.to_string();
+                match failure.row { Some(row) => read::StageFailure::Final { code, row }, None => read::StageFailure::Waits { code } }
+            }),
         })
     }
 

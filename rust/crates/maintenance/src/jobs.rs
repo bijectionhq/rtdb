@@ -45,6 +45,7 @@ mod removal_pace;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub(crate) mod standing_step;
 mod refusal_step;
+mod section_step;
 mod untaken;
 pub use dispatch::{JobDispatcher, JobWorkers};
 pub use domain::{DomainJobs, ErasureCoverage, ErasureTime, JobPlan, JobWriter, SuccessorSource, lineage_chain};

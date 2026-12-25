@@ -37,7 +37,7 @@ use rtdb_value::{id::TableRef, object::ObjectName, unit_evidence::holds_writes};
 use uuid::Uuid;
 
 use super::refusal_step::{Blame, Wait, blame};
-use crate::{failure::{Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable, LateJob, StarvedJob}, job::HeldFiles, jobs::JobKind};
+use crate::{failure::{Refused, RefusedFile, RefusedGraduation, RefusedJob, RefusedTable, LateJob, StarvedJob, UnbuiltSection}, job::HeldFiles, jobs::JobKind};
 
 /// How long a file refused on trial is left out before it is tried again, how long a table stays apart, and how long a
 /// refused whole rewrite is remembered.
@@ -46,6 +46,9 @@ pub(super) const RETRY: Duration = Duration::from_secs(3600);
 pub(super) const STARVED: Duration = Duration::from_secs(60);
 /// How long the jobs of a kind and table wait after one of them ended too late to be published.
 pub(super) const LATE: Duration = Duration::from_secs(15 * 60);
+/// How long the index sections of a table go without a build before that is reported. Failures that lie further apart are
+/// counted from the later one on.
+pub(super) const UNBUILT: Duration = Duration::from_secs(15 * 60);
 /// The least time between two reports of one refused file or table.
 pub(super) const REPEAT: Duration = Duration::from_secs(60);
 
@@ -88,6 +91,13 @@ impl Paused {
     }
 }
 
+/// A table whose index sections are not built.
+struct Unbuilt {
+    since: Tick,
+    /// It ends [`UNBUILT`] after the last failure.
+    wait: Wait,
+}
+
 /// A run that the cold form cannot hold.
 struct Warm {
     refused: RefusedGraduation,
@@ -102,6 +112,7 @@ struct Standings {
     jobs: Vec<Unanswered>,
     paused: Vec<Paused>,
     warm: BTreeMap<(Uuid, ObjectName), Warm>,
+    unbuilt: BTreeMap<(Uuid, TableRef), Unbuilt>,
     /// The files that owe a removal and were read since this process began, and hold no row that keeps a merge from them.
     sound: BTreeSet<(Uuid, ObjectName)>,
 }
@@ -130,7 +141,7 @@ impl Refusals {
         let Some((_, first)) = files.first() else { return Vec::new() };
         let table = (database, first.table.clone());
         let mut standings = self.standings();
-        let Standings { files: held, unexplained, apart, jobs: _, paused: _, warm: _, sound: _ } = &mut *standings;
+        let Standings { files: held, unexplained, apart, jobs: _, paused: _, warm: _, unbuilt: _, sound: _ } = &mut *standings;
         let later = now.saturating_add(RETRY);
         let report_at = now.saturating_add(REPEAT);
         let before = unexplained.remove(&table).filter(|before| now < before.until);
@@ -177,6 +188,20 @@ impl Refusals {
     pub(super) fn note_late(&self, database: Uuid, job: &JobKind, now: Tick) -> Refused {
         self.pause(database, job, now, LATE);
         Refused::Late(LateJob { database, job: job.clone() })
+    }
+
+    /// Remembers that index sections of `table` could not be built, of `file` where one is known, and gives what to report once
+    /// that has lasted.
+    pub(super) fn note_unbuilt(&self, database: Uuid, table: &TableRef, file: Option<&str>, code: &str, now: Tick) -> Option<Refused> {
+        let later = now.saturating_add(UNBUILT);
+        let mut standings = self.standings();
+        standings.unbuilt.retain(|_, unbuilt| unbuilt.wait.holds(now));
+        let unbuilt = standings.unbuilt.entry((database, table.clone())).or_insert_with(|| Unbuilt { since: now, wait: Wait::new(later, later) });
+        unbuilt.wait.prolong(later);
+        let since = now.saturating_duration_since(unbuilt.since);
+        unbuilt.wait.asked(now, now.saturating_add(REPEAT)).report.then(|| Refused::Section(UnbuiltSection {
+            database, table: table.clone(), file: file.map(str::to_owned), code: code.to_owned(), minutes: since.as_secs() / 60,
+        }))
     }
 
     /// Holds back the jobs of the kind and table of `job` for `wait`.
@@ -480,6 +505,24 @@ mod tests {
         assert_eq!(refusals.waits(DATABASE, &job, later), (true, Some(reported)));
         assert_eq!(refusals.waits(DATABASE, &job, later), (true, None), "one report in each interval");
         assert_eq!(refusals.waits(DATABASE, &job, now.saturating_add(RETRY)), (false, None), "it is asked for again");
+    }
+
+    /// Unrun.
+    #[test]
+    fn index_sections_that_stay_unbuilt_are_reported_with_their_table_and_reason() {
+        let refusals = Refusals::default();
+        let start = rtdb_effects::system::monotonic().now();
+        let failed = |minutes: u64| refusals.note_unbuilt(
+            DATABASE, &table(), Some("l01-rc-b05"), "rtdb.blob/key-home-refused", start.saturating_add(Duration::from_secs(minutes * 60)));
+        assert_eq!(failed(0), None);
+        assert_eq!(failed(10), None);
+        let Some(Refused::Section(told)) = failed(16) else { panic!("it has lasted") };
+        assert_eq!((told.minutes, &told.table), (16, &table()));
+        let shown = told.to_string();
+        for part in ["l01-rc-b05", "rtdb.blob/key-home-refused", "16 minutes"] { assert!(shown.contains(part), "{shown}"); }
+        assert_eq!(failed(16), None, "one report in each interval");
+        assert!(failed(17).is_some());
+        assert_eq!(failed(40), None, "a failure long after the last is a new one");
     }
 
     /// Unrun.

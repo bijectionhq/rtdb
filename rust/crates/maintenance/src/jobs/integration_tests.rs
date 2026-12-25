@@ -65,13 +65,13 @@ async fn a_sidecar_publishes_all_runs_once_and_clears_the_file_failure() {
     use publication::index_backfill::Outcome;
     let error = rtdb_value::error::Anomaly::from_code(rtdb_fold_persisted::errors::SECTION_ROW_BUDGET, "oversized row");
     let failure = Outcome::Failure(publication::IndexBuildFailure {
-        marker: Some(object(49)), error_code: Some(error.code.name.to_owned()),
+        marker: Some(object(49)), error_code: Some(error.code.name.to_owned()), row: None,
     });
     let marker = rtdb_catalog::index_backfill(oid, Version(2), name(1), key.identity, key.generation, failure).unwrap();
     let failed = before.step(Version(3), &CatalogEvent::Publish(marker)).unwrap();
     let tries = failed.tries(&table).await.unwrap();
     let failed_view = CatalogTrie::published(&tries.files()[0].descriptor).unwrap();
-    assert_eq!(failed_view.index_sections().failure(&key).map(|code| &**code), Some(error.code.name));
+    assert_eq!(failed_view.index_sections().failure(&key).map(|failure| &*failure.code), Some(error.code.name));
     assert!(matches!(file_section(&failed_view, &key), FileSection::Missing));
     assert!(matches!(
         file_section(&failed_view, &SectionKey { generation: 2, ..key.clone() }),

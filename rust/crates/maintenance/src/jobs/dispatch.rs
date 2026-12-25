@@ -120,7 +120,11 @@ impl JobDispatcher {
         if let Some(after) = db_writer.job_root().await?
             && (after.through != root.through || after.digest != root.digest || decisions.as_ref().is_ok_and(|done| !done.contains(&Decision::Applied)))
         {
-            let sections = offered("sections", self.jobs.section_requests(db_id, turns.sections(after)).await, &mut replan);
+            let sections = self.jobs.section_requests(db_id, turns.sections(after)).await;
+            for (table, error) in sections.iter().flat_map(|plan| &plan.unreadable) {
+                self.jobs.note_unbuilt(db_id, table, None, error.code.name);
+            }
+            let sections = offered("sections", sections, &mut replan);
             if let Err(error) = self.publish_requests(db_writer, sections, cancellation).await {
                 failure.get_or_insert(error);
             }

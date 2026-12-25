@@ -139,8 +139,8 @@ pub fn checked_described_bytes(described: &Described) -> Option<u64> {
             .checked_add(u64::try_from(size_of::<DescribedStage>()).ok()?)?
             .checked_add(u64::try_from(stage.name.len()).ok()?)?
             .checked_add(u64::try_from(stage.owner.len()).ok()?)?;
-        if let Some(code) = &stage.stall_code {
-            total = total.checked_add(u64::try_from(code.len()).ok()?)?;
+        if let Some(failure) = &stage.failure {
+            total = total.checked_add(u64::try_from(failure.code().len()).ok()?)?;
         }
     }
     Some(total)

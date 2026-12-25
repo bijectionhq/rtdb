@@ -159,6 +159,9 @@ rule PlanAvailableJob {
     -- A job is published only where each object that its record adds has a claim of the writer's epoch that ends no earlier than the end the job is held to.
     -- A job whose uploads have less than the commit margin left when the writer would publish it is refused with rtdb.maintenance/job-late, and the jobs of its kind and table wait 15 minutes before the next is built.
     -- The node raises rtdb_job_late_total with the job at each such refusal.
+    -- The build of an index section that fails is tried again at each pass. Only a row whose own entries cannot be made is recorded as a final failure, and the record names it.
+    -- A read that fails is never final. Where its reason does not pass by itself, the file's descriptor records the reason, and a coverage answer gives it as why the stage waits.
+    -- The node raises rtdb_section_unbuilt_total with the table and the reason once its sections have gone 15 minutes without a build, and at most once a minute while they do.
     -- When every worker of the pool is away or unavailable, nothing is built, the next pass plans the job again, and the node counts it by its kind in rtdb_job_untaken_total.
     -- A graduation of a run with a value that Parquet cannot hold is refused with rtdb.maintenance/stays-warm, and the run stays live in the warm tier.
     -- That run is not offered for graduation again for an hour, and every other job takes it, because its rows are all accounted for.

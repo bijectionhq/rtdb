@@ -213,6 +213,7 @@ pub struct SectionCoverage {
     pub held: u64,
     pub missing: u64,
     pub owners: u32,
+    /// A recorded failure of a missing section, a final one before one that can pass.
     pub stalled: Option<SectionBuildFailure>,
 }
 
@@ -220,6 +221,8 @@ pub struct SectionCoverage {
 pub struct SectionBuildFailure {
     pub trie: rtdb_format::table_keys::TrieKey,
     pub code: Arc<str>,
+    /// The row that no build takes. Without it the failure can pass, and the section waits.
+    pub row: Option<Iid>,
 }
 
 impl SectionCoverage {
@@ -243,8 +246,10 @@ pub fn section_coverage(snapshot: &Snapshot, key: &SectionKey, cut: u64) -> Sect
             FileSection::Advertised(_) => held += 1,
             FileSection::Missing => {
                 missing += 1;
-                if stalled.is_none() && let Some(code) = trie.index_sections().failure(key) {
-                    stalled = Some(SectionBuildFailure { trie: trie.key.clone(), code: Arc::clone(code) });
+                if let Some(failure) = trie.index_sections().failure(key)
+                    && stalled.as_ref().is_none_or(|held: &SectionBuildFailure| held.row.is_none() && failure.row.is_some())
+                {
+                    stalled = Some(SectionBuildFailure { trie: trie.key.clone(), code: Arc::clone(&failure.code), row: failure.row });
                 }
             }
         }

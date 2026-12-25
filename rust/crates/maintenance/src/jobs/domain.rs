@@ -24,8 +24,8 @@ use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_format::trie::TrieConfig;
 use rtdb_catalog::{ColdPlan, PublishRecord, proto::publication};
-use rtdb_fold_persisted::index::{FileSection, Repair, derive_section_runs, file_section, unsectioned};
-use rtdb_fold_persisted::persisted::cold_run_trie;
+use rtdb_fold_persisted::index::{FileSection, Repair, SectionDerivation, file_section, unsectioned};
+use rtdb_fold_persisted::persisted::{SectionRows, cold_run_trie, file_row_groups};
 use rtdb_index::section::{Section, SectionKey};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::allocation::ObjectAllocator;
@@ -36,10 +36,11 @@ use rtdb_keys::StorageDomain;
 use rtdb_unit_store::keyrings::PublicationKeys;
 use rtdb_unit_store::publication::lease::UploadLease;
 use rtdb_unit_store::unit_store::UnitStore;
-use rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}, id::TableRef, position::{TransactionKey, TxId}};
+use rtdb_value::{coord::DatabaseId, error::{Anomaly, AnomalyCategory, Result}, id::{Iid, TableRef}, position::{TransactionKey, TxId}};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
+use super::section_step::{Step, Verdict, verdict};
 use super::{ColdOffloadRecord, JobBuilder, JobKind, JobReply, JobRequest, JobRoot, offered_compaction_with_cold};
 
 mod cold_erasure;
@@ -183,35 +184,46 @@ struct Removal {
     paces: super::removal_pace::RemovalPaces,
 }
 
-fn section_failure_is_permanent(cancelled: bool, category: AnomalyCategory) -> bool {
-    !cancelled && matches!(category, AnomalyCategory::Incorrect | AnomalyCategory::Unsupported)
+/// The first row of `rows` whose entries alone cannot be made, with its refusal. `None` where the derivation fails without a row
+/// too, so no row is to blame.
+fn failing_row(derivation: &dyn SectionDerivation, key: &SectionKey, rows: &SectionRows) -> Option<(Iid, Anomaly)> {
+    derivation.derive(key, &[], &BTreeMap::new()).ok()?;
+    rows.events.chunk_by(|event, next| event.iid == next.iid)
+        .find_map(|row| Some((row.first()?.iid, derivation.derive(key, row, &rows.histories).err()?)))
 }
 
 /// The outcome of deriving `key`'s section of one run, hot or cold (`input`, as every reader views it): its stored runs,
-/// or the failure marker of a derivation that can never succeed. `None` where the run already records that failure and
-/// derivation failed again, so nothing new is published. A run is stored as soon as the held entries pass their limit.
-/// Those of a derivation that then fails are named by nothing, and collection takes them.
+/// or a failure marker ([`super::section_step`]), which names the row that no derivation takes or else says why the section waits.
+/// A coverage answer tells of the marker of a hot run only, so with `cold` a failure that can pass is given back as the error.
+/// `None` where the run already records the failure, or a final one, so nothing new is published. A run is stored as soon as the
+/// held entries pass their limit. Those of a derivation that then fails are named by nothing, and collection takes them.
 #[expect(clippy::too_many_arguments, reason = "the read's snapshot, storage and repair, the run and key, and the output store")]
 async fn section_outcome(
     snapshot: &rtdb_fold_persisted::snapshot::Snapshot, storage: &Arc<BufferPool>, repair: Repair<'_>,
     input: &rtdb_catalog::CatalogTrie, key: &SectionKey, store: &Arc<UnitStore>, names: &ObjectAllocator,
-    cancellation: &CancellationToken,
+    cold: bool, cancellation: &CancellationToken,
 ) -> Result<Option<publication::index_backfill::Outcome>> {
     use publication::index_backfill::Outcome;
     let mut runs = SectionRuns::derived(repair.memory);
     runs.extend(key.clone(), Section::default())?;
-    let derived = derive_section_runs(snapshot, storage, repair, input, key, cancellation);
-    futures::pin_mut!(derived);
+    let groups = file_row_groups(snapshot, storage, repair.memory, &key.table, input, cancellation);
+    futures::pin_mut!(groups);
     let failed = loop {
-        match derived.try_next().await {
-            Ok(Some(section)) => {
-                runs.extend(key.clone(), section)?;
-                store_past_limit(&mut [&mut runs], repair.memory, store).await?;
-            }
-            Ok(None) if cancellation.is_cancelled() => break Some(crate::closed()),
+        let rows = match groups.try_next().await {
+            Ok(Some(rows)) => rows,
+            Ok(None) if cancellation.is_cancelled() => break Some((Step::Reading, None, crate::closed())),
             Ok(None) => break None,
-            Err(error) => break Some(error),
+            Err(error) => break Some((Step::Reading, None, error)),
+        };
+        match repair.derivation.derive(key, &rows.events, &rows.histories) {
+            Ok(section) => runs.extend(key.clone(), section)?,
+            Err(error) => break Some(match failing_row(repair.derivation, key, &rows) {
+                Some((row, error)) => (Step::Row, Some(row), error),
+                None => (Step::Rows, None, error),
+            }),
         }
+        drop(rows);
+        store_past_limit(&mut [&mut runs], repair.memory, store).await?;
     };
     match failed {
         None => {
@@ -219,13 +231,19 @@ async fn section_outcome(
             if cancellation.is_cancelled() { return Err(crate::closed()); }
             Ok(Some(Outcome::Runs(publication::IndexRuns { objects })))
         }
-        Some(error) if !section_failure_is_permanent(cancellation.is_cancelled(), error.category()) => Err(error),
-        Some(error) => {
-            tracing::warn!(table = %key.table, trie = %input.key, projection = ?key.identity, code = %error.code.name,
+        Some((step, row, error)) => {
+            let row = match verdict(cancellation.is_cancelled(), step, error.category()) {
+                Verdict::Final => row,
+                Verdict::Waits if !cold => None,
+                Verdict::Waits | Verdict::Again => return Err(error),
+            };
+            tracing::warn!(table = %key.table, trie = %input.key, projection = ?key.identity, code = %error.code.name, row = ?row,
                 "Building an index section failed");
-            if input.index_sections().failure(key).is_some() { return Ok(None); }
-            let marker = put_section_object(store, names, Section::default()).await?;
-            Ok(Some(Outcome::Failure(publication::IndexBuildFailure { marker: Some(marker), error_code: Some(error.code.name.to_owned()) })))
+            if input.index_sections().failure(key).is_some_and(|held| held.row.is_some() || row.is_none()) { return Ok(None); }
+            let Ok(marker) = put_section_object(store, names, Section::default()).await else { return Err(error) };
+            Ok(Some(Outcome::Failure(publication::IndexBuildFailure {
+                marker: Some(marker), error_code: Some(error.code.name.to_owned()), row: row.map(|row| row.0.to_vec()),
+            })))
         }
     }
 }
@@ -321,8 +339,8 @@ impl DomainJobs {
 
     /// Reports the files `error` refuses of `request`'s table and plans the table around them. A job that is no compaction
     /// and got no usable reply waits itself. A run that the cold form cannot hold stays warm. After a
-    /// refusal for memory, or of a job that ended too late to be published, the jobs of the kind and table wait. Any other
-    /// error does nothing.
+    /// refusal for memory, or of a job that ended too late to be published, the jobs of the kind and table wait. An index
+    /// section that stays without a build is reported once that has lasted. Any other error does nothing.
     /// Every caller that asks for a job to be built hands its error here.
     pub fn note_refusal(&self, request: &JobRequest, error: &Anomaly) {
         let database = Uuid::from_bytes(request.database_id);
@@ -336,6 +354,10 @@ impl DomainJobs {
         }
         if error.code == crate::errors::JOB_LATE {
             self.observer.refused(&self.refusals.note_late(database, &request.job, self.monotonic.now()));
+            return;
+        }
+        if let JobKind::Sections { trie: file, .. } | JobKind::ColdSections { manifest: file, .. } = &request.job {
+            if error.category() != AnomalyCategory::Interrupted { self.note_unbuilt(database, request.job.table(), Some(file), error.code.name); }
             return;
         }
         if crate::RefusedGraduation::refused_by(error) {
@@ -352,6 +374,12 @@ impl DomainJobs {
             Some((file.name().ok()?, crate::RefusedFile { database, table: request.job.table().clone(), file }))
         }).collect();
         for refused in self.refusals.note(database, request.root.through, files, self.monotonic.now()) { self.observer.refused(&refused); }
+    }
+
+    /// Remembers that index sections of `table` could not be built or planned, for the reason `code`, and reports it once that has
+    /// lasted.
+    pub(super) fn note_unbuilt(&self, database: Uuid, table: &TableRef, file: Option<&str>, code: &str) {
+        if let Some(refused) = self.refusals.note_unbuilt(database, table, file, code, self.monotonic.now()) { self.observer.refused(&refused); }
     }
 
     /// `requests` without the jobs that wait, since no worker gave a usable reply to them, or one had no memory or
@@ -966,7 +994,7 @@ impl DomainJobs {
         if file.tainted { return Ok(None); }
         let repair = Repair { memory: &self.memory, derivation: maintained.derivation.as_ref() };
         let names = store.object_allocator()?;
-        let Some(outcome) = section_outcome(snapshot, &storage, repair, input, key, store, &names, cancellation).await?
+        let Some(outcome) = section_outcome(snapshot, &storage, repair, input, key, store, &names, false, cancellation).await?
             else { return Ok(None) };
         let oid = catalog.table_catalog().require_entry(&key.table)?.oid;
         rtdb_catalog::index_backfill(oid, catalog.at(), file.meta.object.name, key.identity, key.generation, outcome).map(Some)
@@ -1020,7 +1048,7 @@ impl DomainJobs {
         for run in &loaded.entries {
             let trie = cold_run_trie(snapshot, &key.table, run).await?;
             if !matches!(file_section(&trie, key), FileSection::Missing) { continue; }
-            let Some(outcome) = section_outcome(snapshot, &storage, repair, &trie, key, store, &names, cancellation).await?
+            let Some(outcome) = section_outcome(snapshot, &storage, repair, &trie, key, store, &names, true, cancellation).await?
                 else { continue };
             runs.push((run.trie_key.clone(), publication::IndexBackfill {
                 identity: Some(key.identity.to_vec()), generation: Some(key.generation), outcome: Some(outcome),
@@ -1243,24 +1271,6 @@ mod tests {
     use crate::unit_purge::Hit;
 
     const DAY: i64 = 86_400_000_000;
-
-    #[test]
-    fn only_durable_section_build_errors_can_install_a_failure_marker() {
-        for category in [
-            AnomalyCategory::Interrupted,
-            AnomalyCategory::Unavailable,
-            AnomalyCategory::Busy,
-            AnomalyCategory::NotFound,
-            AnomalyCategory::Forbidden,
-            AnomalyCategory::Fault,
-            AnomalyCategory::Conflict,
-        ] {
-            assert!(!section_failure_is_permanent(false, category));
-        }
-        assert!(!section_failure_is_permanent(true, AnomalyCategory::Incorrect));
-        assert!(section_failure_is_permanent(false, AnomalyCategory::Incorrect));
-        assert!(section_failure_is_permanent(false, AnomalyCategory::Unsupported));
-    }
 
     /// A fixed answer for the keepers' witness, as the effects port gives it, and a count of the questions asked.
     struct Witness(Option<Timestamp>, std::sync::atomic::AtomicUsize);

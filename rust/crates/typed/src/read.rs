@@ -234,14 +234,34 @@ pub struct DescribedStage {
     pub owner: Vec<u8>,
     pub expires_at_micros: i64,
     pub coverage: SectionCoverage,
-    /// A recorded backfill failure on a missing section at this cut, when one is known.
-    pub stall_code: Option<String>,
+    pub failure: Option<StageFailure>,
+}
+
+/// A recorded failure to build a section of a stage that is missing at the cut.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StageFailure {
+    /// No build takes `row`, so the stage cannot become complete while the row stands.
+    Final { code: String, row: rtdb_value::id::Iid },
+    /// The build is tried again. `code` says why it waits.
+    Waits { code: String },
+}
+
+impl StageFailure {
+    pub fn code(&self) -> &str { match self { Self::Final { code, .. } | Self::Waits { code } => code } }
+
+    /// The one of two that a caller acts on: a final one before one that waits.
+    fn first(held: Option<Self>, next: Option<Self>) -> Option<Self> {
+        match (&held, &next) {
+            (None, _) | (Some(Self::Waits { .. }), Some(Self::Final { .. })) => next,
+            _ => held,
+        }
+    }
 }
 
 /// A stage's coverage and a recorded failure from its pinned sections.
 pub struct StageProgress {
     pub coverage: SectionCoverage,
-    pub stall_code: Option<String>,
+    pub failure: Option<StageFailure>,
 }
 
 /// A row's read-local origin.
@@ -916,7 +936,7 @@ async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Times
         let identity = crate::index_projection::staged_projection(&defined.def, stage)
             .ok_or_else(|| Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A staged index has no projection"))?
             .identity();
-        let StageProgress { mut coverage, mut stall_code } =
+        let StageProgress { mut coverage, mut failure } =
             captured.stage_progress(&SectionKey { table: table.clone(), identity, generation }).await?;
         for projection in crate::index_projection::staged_projections(&defined.def, stage) {
             let companion = projection.identity();
@@ -925,11 +945,11 @@ async fn describe<S: SectionSource>(captured: &S, defined: &Defined, time: Times
             coverage.held = coverage.held.saturating_add(next.coverage.held);
             coverage.missing = coverage.missing.saturating_add(next.coverage.missing);
             coverage.owners = coverage.owners.min(next.coverage.owners);
-            stall_code = stall_code.or(next.stall_code);
+            failure = StageFailure::first(failure, next.failure);
         }
         staged.push(DescribedStage {
             name: stage.index.name.clone(), identity, owner: stage.owner.clone(),
-            expires_at_micros: stage.expires_at_micros, coverage, stall_code,
+            expires_at_micros: stage.expires_at_micros, coverage, failure,
         });
     }
     Ok(Described { def: defined.def.clone(), uncovered_fields: defined.uncovered_fields.clone(), added: defined.added.clone(), staged })

@@ -184,6 +184,7 @@
 -- Its wire form `rtdb.unit-segment-index.v1` is canonical: registered segments and each fingerprint's non-empty segment set as `rtdb.segment-bitmap.v1` bitmaps per ascending object space, refusing a fingerprint held by an unregistered segment.
 -- An index backfill extends one live file for one projection identity and table generation.
 -- A backfill records all of its section runs together or a failure marker with a code.
+-- A marker that names a row is final. One without a row says why the section waits, and a final marker or the runs take its place.
 -- Installing the runs removes a prior failure for the same projection identity and generation.
 -- The descriptor reaches the unit set, every index run and each failure marker as physical objects.
 -- On the original L0 path the output reference identifies the data object by name and stored digest.

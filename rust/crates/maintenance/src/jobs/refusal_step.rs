@@ -10,7 +10,7 @@ use logkeeper_contract::effects::Tick;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// When something that was refused is tried again, and when it is next told. The two never move each other.
+/// When something that was refused is tried again, and when it is next told. Neither moves the other.
 pub(super) struct Wait {
     retry_at: Tick,
     report_at: Tick,
@@ -46,6 +46,10 @@ impl Wait {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (now.at() < self.retry())))]
     pub(super) fn holds(&self, now: Tick) -> bool { !reached(self.retry_at, now) }
+
+    /// It goes on until `retry_at`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(ensures final(self).retry() == retry_at.at(), final(self).report() == old(self).report()))]
+    pub(super) fn prolong(&mut self, retry_at: Tick) { self.retry_at = retry_at; }
 
     /// What a plan at `now` does with it. After a report that is given, the next is due at `again`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>

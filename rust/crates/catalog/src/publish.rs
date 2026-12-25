@@ -309,12 +309,10 @@ impl TableCat {
             };
             let before = names.len();
             if let Some(((identity, generation), backfill)) = derivation.backfill() {
-                use publication::index_backfill::Outcome;
                 let held = live.descriptor.sections.iter().any(|section| {
                     section.identity.as_deref() == Some(identity.as_slice()) && section.generation == Some(*generation)
                 }) || live.descriptor.index_backfills.iter().any(|other| {
-                    other.same_section(backfill)
-                        && (matches!(other.outcome, Some(Outcome::Runs(_))) || matches!(backfill.outcome, Some(Outcome::Failure(_))))
+                    other.same_section(backfill) && !other.yields_to(backfill)
                 });
                 if !held { names.extend(derivation.object_names()); }
             } else {
@@ -888,19 +886,24 @@ mod tests {
             name: Some(name(seq).into()), sha256: Some(vec![1; 32]), length: Some(4), ..Default::default()
         };
         let build = |base, outcome| crate::index_backfill(TABLE, Version(base), name(1), [1; 32], 2, outcome).unwrap();
-        let marker = build(6, Outcome::Failure(publication::IndexBuildFailure {
-            marker: Some(object(50)), error_code: Some(crate::errors::ADMISSION.name.into()),
-        }));
+        let failure = |seq, row: Option<[u8; 16]>| Outcome::Failure(publication::IndexBuildFailure {
+            marker: Some(object(seq)), error_code: Some(crate::errors::ADMISSION.name.into()), row: row.map(|row| row.to_vec()),
+        });
+        let marker = build(6, failure(50, None));
+        let of_a_row = build(6, failure(60, Some([7; 16])));
         let runs = build(7, Outcome::Runs(publication::IndexRuns { objects: vec![object(51), object(52)] }));
         let initial = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1))).unwrap();
         let failed = initial.publish(Version(7), PRODUCER, PRODUCER, &marker).unwrap();
-        let ready = failed.publish(Version(8), PRODUCER, PRODUCER, &runs).unwrap();
+        assert_eq!(failed.decide(Version(8), PRODUCER, &build(6, failure(61, None))), Decision::AlreadyApplied);
+        let ended = failed.publish(Version(8), PRODUCER, PRODUCER, &of_a_row).unwrap();
+        assert_eq!(ended.live_entry(&name(1)).unwrap().descriptor().index_objects().collect::<Vec<_>>(), [([1; 32], name(60))]);
+        assert_eq!(ended.decide(Version(9), PRODUCER, &marker), Decision::AlreadyApplied, "a failure that can pass takes back no final one");
+        let ready = ended.publish(Version(9), PRODUCER, PRODUCER, &runs).unwrap();
 
         let file = ready.live_entry(&name(1)).unwrap().descriptor();
         assert_eq!(file.index_objects().collect::<Vec<_>>(), [([1; 32], name(51)), ([1; 32], name(52))]);
         assert!(file.artefacts.is_empty());
-        assert_eq!(ready.decide(Version(9), PRODUCER, &runs), Decision::AlreadyApplied);
-        assert_eq!(ready.decide(Version(9), PRODUCER, &marker), Decision::AlreadyApplied);
+        for earlier in [&runs, &marker, &of_a_row] { assert_eq!(ready.decide(Version(10), PRODUCER, earlier), Decision::AlreadyApplied); }
         assert_eq!(ready.life_of(&name(1)), initial.life_of(&name(1)));
     }
 
@@ -911,7 +914,7 @@ mod tests {
             let object = derived(1, seq, 1).object.unwrap();
             let outcome = if seq == 50 {
                 Outcome::Failure(publication::IndexBuildFailure {
-                    marker: Some(object), error_code: Some(crate::errors::ADMISSION.name.into()),
+                    marker: Some(object), error_code: Some(crate::errors::ADMISSION.name.into()), row: None,
                 })
             } else {
                 Outcome::Runs(publication::IndexRuns { objects: vec![object] })

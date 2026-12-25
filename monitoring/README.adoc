@@ -387,6 +387,12 @@ The log line names the database and the job. While this goes on the job is never
 What to do: look for the warnings that claims were not renewed. The builder did not reach the object store, or the writer did not reach the keepers. A worker of an older version renews no claims, so update workers together with writers.
 |`RtdbJobLate`
 
+|`rtdb_section_unbuilt_total`
+|The index sections of a table have not been built for 15 minutes. Counted then, and at most once a minute while the builds go on failing.
+The log line names the database, the table, the last file and the error code of the last failure. The builds are tried again at each pass. Until one succeeds a new index of the table is not complete, and a deployment that stages it waits.
+What to do: repair what the error code names. A key home that refuses a worker, or a worker of an older version that cannot read a file, are the usual reasons.
+|`RtdbSectionUnbuilt`
+
 |`rtdb_cold_run_refused_total`
 |A warm run holds a value that Parquet cannot hold, so it stays warm. Counted at the refusal, then once a minute.
 |None

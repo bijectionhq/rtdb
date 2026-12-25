@@ -32,4 +32,6 @@ pub const JOB_MEMORY: Code = Code::new("rtdb.maintenance/job-memory", Kind::Busy
 /// The claim on a job's uploads had not the time left that a publication needs. The job's inputs stay live, and it is built
 /// again after a pause.
 pub const JOB_LATE: Code = Code::new("rtdb.maintenance/job-late", Kind::Busy(BusyKind::Busy));
+/// The index sections of a table have stayed without a build. The build goes on being tried.
+pub const SECTION_UNBUILT: Code = Code::new("rtdb.maintenance/section-unbuilt", Kind::Fault(FaultKind::Internal));
 pub const SECTION_FILE_NOT_NAMED: Code = Code::new("rtdb.index/section-file-not-named", Kind::Fault(FaultKind::Internal));

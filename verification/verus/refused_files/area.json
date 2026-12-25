@@ -16,7 +16,8 @@
     "proof::refusal_step::Wait::holds": "rust/crates/maintenance/src/jobs/refusal_step.rs",
     "proof::refusal_step::Wait::asked": "rust/crates/maintenance/src/jobs/refusal_step.rs",
     "proof::laws::a_report_does_not_prolong_a_wait": "verification/verus/refused_files/laws.rs",
-    "proof::laws::a_refusal_is_told_once_in_an_interval": "verification/verus/refused_files/laws.rs"
+    "proof::laws::a_refusal_is_told_once_in_an_interval": "verification/verus/refused_files/laws.rs",
+    "proof::refusal_step::Wait::prolong": "rust/crates/maintenance/src/jobs/refusal_step.rs"
   },
   "controls": {
     "a_trial_is_held_against_its_neighbours": {
@@ -151,6 +152,23 @@
         {
           "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
           "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failure_that_goes_on_is_never_told": {
+      "defect": "Each failure of a build puts its report off, so one that goes on for hours is silent.",
+      "mutate": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "find": "{ self.retry_at = retry_at; }",
+          "replace": "{ self.retry_at = retry_at; self.report_at = retry_at; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/maintenance/src/jobs/refusal_step.rs",
+          "function": "prolong",
           "category": "postcondition not satisfied"
         }
       ]

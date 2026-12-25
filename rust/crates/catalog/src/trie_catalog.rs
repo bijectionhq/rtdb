@@ -7,7 +7,7 @@ use rtdb_value::object::published_object_key;
 use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::object::ObjectName;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
 
 impl ForkCap {
     /// The valid-time window `[Timestamp::MIN, valid_time]` admitted by this cap, if bitemporally capped.
@@ -85,7 +85,15 @@ pub struct CatalogTrie {
 pub struct TrieSections {
     pub last_written: Option<u64>,
     pub sections: Vec<(([u8; 32], u64), PublishedObject)>,
-    failures: Vec<(([u8; 32], u64), Arc<str>)>,
+    failures: Vec<(([u8; 32], u64), SectionFailure)>,
+}
+
+/// Why a section of a file could not be built.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SectionFailure {
+    pub code: Arc<str>,
+    /// The row whose entries cannot be made. Without it the failure can pass, and the section waits.
+    pub row: Option<Iid>,
 }
 
 impl TrieSections {
@@ -97,8 +105,8 @@ impl TrieSections {
         self.sections.iter().filter(move |(held, _)| *held == key).map(|(_, object)| object)
     }
 
-    pub fn failure(&self, key: &rtdb_index::section::SectionKey) -> Option<&Arc<str>> {
-        self.failures.iter().find(|(held, _)| *held == (key.identity, key.generation)).map(|(_, code)| code)
+    pub fn failure(&self, key: &rtdb_index::section::SectionKey) -> Option<&SectionFailure> {
+        self.failures.iter().find(|(held, _)| *held == (key.identity, key.generation)).map(|(_, failure)| failure)
     }
 
     fn of(descriptor: &catalog_pb::publication::File) -> Result<Self> {
@@ -119,7 +127,9 @@ impl TrieSections {
                     }
                 }
                 Some(Outcome::Failure(failure)) if !failure.error_code().is_empty() => {
-                    failures.push((key, Arc::from(failure.error_code())));
+                    let row = failure.row.as_deref().map(|row| row.try_into().map(Iid)).transpose()
+                        .map_err(|_| invalid("A failed index section names no row"))?;
+                    failures.push((key, SectionFailure { code: Arc::from(failure.error_code()), row }));
                 }
                 _ => return Err(invalid("A published index backfill has no outcome")),
             }
