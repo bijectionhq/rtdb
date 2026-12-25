@@ -191,6 +191,10 @@ fn import(value: &Gv, tolerance: f64, work: &mut GeometryWork) -> Result<Gv, Geo
                     if ring.len() < 4 || ring[0] != ring[ring.len() - 1] {
                         return Err(invalid("unclosed ring"));
                     }
+                    // The join would cancel such a ring on the antimeridian.
+                    if ring.iter().all(|p| p[0] == ring[0][0]) {
+                        return Err(invalid("zero area ring"));
+                    }
                     // Shells run counterclockwise and holes clockwise in
                     // the plane, so the region lies left of each ring.
                     let hole = index > 0;
@@ -391,9 +395,11 @@ fn join(
         }
         let last = ring.len() - 1;
         ring[last] = ring[0];
-        if ring.len() >= 4 {
-            linked.push((ring, hole));
-        }
+        linked.push((ring, hole));
+    }
+    if linked.is_empty() {
+        // Each side of the frame cancels against the other: no edge is left, and an area without one goes on everywhere.
+        return Err(invalid("a polygon of the whole earth has no boundary on the ellipsoid, so no polygon writes it"));
     }
     group(linked, work)
 }
@@ -635,8 +641,10 @@ fn sheet(lon: f64) -> f64 {
 
 /// Splits continuous vertices where they cross a line 180 + 360k degrees,
 /// at the crossing latitude on the edge's arc; each piece is returned in
-/// [-180, 180], its ends on the cut written as ±180.
-fn pieces(vertices: &[Pos]) -> Vec<Vec<Pos>> {
+/// [-180, 180], its ends on the cut written as ±180. An edge that runs along
+/// the cut goes with the side that has the ring's area, on its left, or else
+/// with the piece that it continues.
+fn pieces(vertices: &[Pos], area: bool) -> Vec<Vec<Pos>> {
     let mut pieces: Vec<Vec<Pos>> = Vec::new();
     let mut current: Vec<Pos> = Vec::new();
     let mut current_sheet = None;
@@ -667,7 +675,13 @@ fn pieces(vertices: &[Pos]) -> Vec<Vec<Pos>> {
         stops.push(q);
         for piece in stops.windows(2) {
             let (a, b) = (piece[0], piece[1]);
-            let turn = sheet((a[0] + b[0]) / 2.0);
+            let along_the_cut = a[0] == b[0] && (a[0] - 180.0).rem_euclid(360.0) == 0.0;
+            let turn = match (along_the_cut, area) {
+                (false, _) => sheet((a[0] + b[0]) / 2.0),
+                (true, true) if b[1] > a[1] => sheet(a[0]) - 1.0,
+                (true, true) => sheet(a[0]),
+                (true, false) => current_sheet.unwrap_or(0.0),
+            };
             if current_sheet != Some(turn) {
                 if current.len() >= 2 {
                     pieces.push(std::mem::take(&mut current));
@@ -704,7 +718,7 @@ fn cut_line(
     tolerance: f64,
     work: &mut GeometryWork,
 ) -> Result<Vec<Vec<Pos>>, GeometryRefusal> {
-    Ok(pieces(&unwrapped(line, tolerance, work)?))
+    Ok(pieces(&unwrapped(line, tolerance, work)?, false))
 }
 
 /// Position along the frame's boundary walked counterclockwise: up the east
@@ -753,8 +767,9 @@ fn cut_polygon(
     let mut open: Vec<Vec<Pos>> = Vec::new();
     let mut closed: Vec<Vec<Pos>> = Vec::new();
     for ring in rings {
-        let vertices = unwrapped(ring, tolerance, work)?;
-        let mut parts = pieces(&vertices);
+        // A cut that the ring has already is drawn once, by the frame.
+        let vertices = unwrapped(&arcs::without_seam_cuts(true, ring), tolerance, work)?;
+        let mut parts = pieces(&vertices, true);
         if parts.len() == 1
             && parts[0].first() == parts[0].last()
             && sheet(vertices[0][0]) == sheet(vertices[vertices.len() - 1][0])

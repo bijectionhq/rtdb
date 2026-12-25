@@ -324,3 +324,57 @@ fn a_polar_ring_cut_along_the_antimeridian_is_one_region() -> anyhow::Result<()>
     .is_err());
     Ok(())
 }
+
+#[test]
+fn a_planar_polygon_of_the_whole_earth_is_refused_by_name() {
+    let world = json!([[-180,-90],[180,-90],[180,90],[-180,90],[-180,-90]]);
+    for value in [
+        json!({"type":"Polygon","coordinates":[world]}),
+        json!({"type":"MultiPolygon","coordinates":[[world]]}),
+        json!({"type":"MultiPolygon","coordinates":[
+            [[[-180,-90],[0,-90],[0,90],[-180,90],[-180,-90]]],
+            [[[0,-90],[180,-90],[180,90],[0,90],[0,-90]]]
+        ]}),
+    ] {
+        assert!(import(value.clone()).is_err(), "{value}");
+    }
+    let refusal = import(json!({"type":"Polygon","coordinates":[world]})).err().map(|refusal| refusal.to_string());
+    assert!(refusal.as_ref().is_some_and(|text| text.contains("whole earth")), "{refusal:?}");
+    // A line on the antimeridian, forth and back, has no area.
+    assert!(import(json!({"type":"Polygon","coordinates":[[[180,0],[180,5],[180,10],[180,0]]]})).is_err());
+    // With a hole there is a boundary again.
+    let holed = import(json!({"type":"Polygon","coordinates":[world, [[0,0],[0,10],[10,10],[10,0],[0,0]]]})).unwrap();
+    assert!(covers(&holed, [100.0, 50.0]).unwrap() && !covers(&holed, [5.0, 5.0]).unwrap());
+}
+
+/// Each ring that is written has an area, and nowhere goes back the way it came.
+#[test]
+fn a_side_on_the_antimeridian_is_written_once() -> anyhow::Result<()> {
+    for (coordinates, count) in [
+        (json!([[[170,0],[180,0],[180,10],[170,10],[170,0]]]), 1),
+        (json!([[[180,0],[180,10],[170,10],[170,0],[180,0]]]), 1),
+        (json!([[[-180,0],[-180,10],[170,10],[170,0],[-180,0]]]), 1),
+        (json!([[[-180,0],[-170,0],[-170,10],[-180,10],[-180,0]]]), 1),
+        (json!([[[180,10],[180,0],[-170,0],[-170,10],[180,10]]]), 1),
+        (json!([[[170,80],[180,80],[180,90],[170,80]]]), 1),
+        (json!([[[-170,0],[180,0],[180,10],[170,10],[170,-20],[-170,-20],[-170,0]]]), 2),
+        (json!([[[-180,70],[-90,70],[0,70],[90,70],[180,70],[180,90],[0,90],[-180,90],[-180,70]]]), 1),
+    ] {
+        let geometry = native(json!({"type":"Polygon","coordinates":coordinates}))?;
+        let planar = export(&geometry)?;
+        let polygons = planar_polygons(&planar);
+        assert_eq!(polygons.len(), count, "{coordinates}: {planar}");
+        for ring in polygons.iter().flatten() {
+            assert!(ring.len() >= 4 && planar_area(ring) != 0.0, "{coordinates}: {planar}");
+            assert!(ring.windows(3).all(|run| run[0] != run[2]), "{coordinates}: {planar}");
+        }
+        let back = import(planar)?;
+        assert!((area(&back) - area(&geometry)).abs() <= 1e-3 * area(&geometry), "{coordinates}");
+    }
+    // A line along the antimeridian stays in one piece, on the side where it is written.
+    for line in [json!([[180,0],[180,10]]), json!([[170,0],[180,0],[180,10]]), json!([[-170,0],[-180,0],[-180,10]])] {
+        let planar = export(&native(json!({"type":"LineString","coordinates":line}))?)?;
+        assert_eq!(planar["type"], json!("LineString"), "{planar}");
+    }
+    Ok(())
+}
