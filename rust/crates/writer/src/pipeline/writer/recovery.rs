@@ -161,7 +161,7 @@ pub(in crate::pipeline) fn told_why(refused: Anomaly, stopped: Option<Anomaly>, 
     let told = Anomaly::from_code(crate::errors::WRITES_STOPPED,
         format!("The writer of this database cannot {cannot} ({}), and an operator was told. This attempt was not taken", cause.code.name))
         .with_context("cause", cause.code.name.into());
-    if refused.prior_use_unknown() { told.with_prior_use_unknown() } else { told }
+    super::in_place_of(&refused, told)
 }
 
 /// What stands for the refusal of a recovery whose first attempt has not ended.

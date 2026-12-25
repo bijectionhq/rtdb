@@ -759,7 +759,7 @@ impl WriterHandle {
         let mut reordering = super::Reordering::new(super::binding_caller_end(None, admission.grant));
         loop {
             let mut applied = self.watch_applied();
-            let result = self.call_after_cut(|reply| AfterCutControl::StagePart {
+            let result = self.call_keyed(|reply| AfterCutControl::StagePart {
                 admission, id: id.clone(), key: key.clone(), expected, body: body.clone(),
                 visibility: visibility.clone(), reply,
             }).await;
@@ -830,7 +830,7 @@ impl WriterHandle {
     pub async fn abandon_publication(
         &self, admission: PublicationAdmission, id: PublicationId, manifest: [u8; 32],
     ) -> Result<u64> {
-        self.call_after_cut(|reply| AfterCutControl::AbandonParts { admission, id, manifest, reply }).await
+        self.call_keyed(|reply| AfterCutControl::AbandonParts { admission, id, manifest, reply }).await
     }
 
     /// Redeem a deciding conflict under the same writer binding that returned it.
@@ -851,6 +851,12 @@ impl WriterHandle {
     pub(super) async fn call_after_cut<T>(&self, control: impl FnOnce(Reply<T>) -> AfterCutControl) -> Result<T> {
         let (reply, result) = oneshot::channel();
         self.refused_with_reason(self.answered(asked::boxed(reply, control, Submission::AfterCut), result).await)
+    }
+
+    /// [`Self::call_after_cut`] for a control with a key: where nobody compared the key, an earlier send may stand.
+    async fn call_keyed<T>(&self, control: impl FnOnce(Reply<T>) -> AfterCutControl) -> Result<T> {
+        let (reply, result) = oneshot::channel();
+        self.refused_with_reason(self.answered(asked::keyed(reply, control, Submission::AfterCut), result).await)
     }
 
     /// [`Self::call_after_cut`] for the control that decides a publication: a lost answer leaves its outcome unknown.

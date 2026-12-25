@@ -1,5 +1,5 @@
 {
-  "summary": "What a writer handle puts in the queue and what its caller is told when no answer comes. The submission is what the caller's own closure made of the caller's own reply. A request that decides a publication has a reply of its own type, and its queued submission says that a lost answer is unknown. A request that the queue never took is refused.",
+  "summary": "What a writer handle puts in the queue and what its caller is told when no answer comes. The submission is what the caller's own closure made of the caller's own reply. A request that decides a publication has a reply of its own type, and its queued submission says that a lost answer is unknown. A request with a key that nobody compared is never told as not applied, and a refusal in the place of the writer's keeps its doubt.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer.rs",
     "rust/crates/writer/src/pipeline/writer/ports.rs"
@@ -20,7 +20,14 @@
     "proof::asked::Deciding::into_reply": "rust/crates/writer/src/pipeline/writer/asked.rs",
     "proof::asked::Queued::split": "rust/crates/writer/src/pipeline/writer/asked.rs",
     "proof::laws::a_queued_step_carries_its_own_reply": "verification/verus/writer_asked/laws.rs",
-    "proof::laws::a_deciding_reply_is_the_callers": "verification/verus/writer_asked/laws.rs"
+    "proof::laws::a_deciding_reply_is_the_callers": "verification/verus/writer_asked/laws.rs",
+    "proof::asked::keyed": "rust/crates/writer/src/pipeline/writer/asked.rs",
+    "proof::asked::left": "rust/crates/writer/src/pipeline/writer/asked.rs",
+    "proof::asked::Asked::key": "rust/crates/writer/src/pipeline/writer/asked.rs",
+    "proof::asked::Key::after": "rust/crates/writer/src/pipeline/writer/asked.rs",
+    "proof::laws::a_key_that_nobody_compared_stays_in_doubt": "verification/verus/writer_asked/laws.rs",
+    "proof::laws::a_replaced_refusal_stays_in_doubt": "verification/verus/writer_asked/laws.rs",
+    "proof::laws::a_queued_key_says_so": "verification/verus/writer_asked/laws.rs"
   },
   "controls": {
     "a_lost_publication_is_refused": {
@@ -28,8 +35,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
-          "find": "Loss::Unanswered(Asked::Publication) => unknown(),",
-          "replace": "Loss::Unanswered(Asked::Publication) => closed(),"
+          "find": "Loss::Unanswered(Asked::Write) => unknown(),",
+          "replace": "Loss::Unanswered(Asked::Write) => closed(),"
         }
       ],
       "expect": [
@@ -45,8 +52,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
-          "find": "Loss::Unsent { ended: true } => ended(),",
-          "replace": "Loss::Unsent { ended: true } => unknown(),"
+          "find": "Loss::Unsent { ended: true, asked } => left(asked.key(), ended(), open),",
+          "replace": "Loss::Unsent { ended: true, .. } => unknown(),"
         }
       ],
       "expect": [
@@ -62,8 +69,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
-          "find": "Loss::Unsent { ended: true } => ended(),",
-          "replace": "Loss::Unsent { ended: true } => closed(),"
+          "find": "left(asked.key(), ended(), open)",
+          "replace": "left(asked.key(), closed(), open)"
         }
       ],
       "expect": [
@@ -96,8 +103,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
-          "find": "exists|made: Box<C>| #[trigger] call_ensures(control, (reply,), *made)",
-          "replace": "exists|made: Box<C>, other: R| #[trigger] call_ensures(control, (other,), *made)"
+          "find": "exists|made: Box<C>| #[trigger] call_ensures(control, (reply,), *made) && call_ensures(carry, (made,), out.carries()),\n        out.asks() == Asked::Step,",
+          "replace": "exists|made: Box<C>, other: R| #[trigger] call_ensures(control, (other,), *made) && call_ensures(carry, (made,), out.carries()),\n        out.asks() == Asked::Step,"
         }
       ],
       "expect": [
@@ -113,7 +120,7 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
-          "find": "Queued { submission: carry(made), asked: Asked::Publication }",
+          "find": "Queued { submission: carry(made), asked: Asked::Write }",
           "replace": "Queued { submission: carry(made), asked: Asked::Step }"
         }
       ],
@@ -148,7 +155,7 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
           "find": "Queued { submission: carry(made), asked: Asked::Step }",
-          "replace": "Queued { submission: carry(made), asked: Asked::Publication }"
+          "replace": "Queued { submission: carry(made), asked: Asked::Write }"
         }
       ],
       "expect": [
@@ -165,7 +172,7 @@
         {
           "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
           "find": "Queued { submission: ask(reply), asked: Asked::Step }",
-          "replace": "Queued { submission: ask(reply), asked: Asked::Publication }"
+          "replace": "Queued { submission: ask(reply), asked: Asked::Write }"
         }
       ],
       "expect": [
@@ -206,6 +213,108 @@
         {
           "file": "verification/verus/writer_asked/laws.rs",
           "function": "a_deciding_reply_is_the_callers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_writer_tells_a_key_as_not_applied": {
+      "defect": "The queue of an ended writer took nothing, and the client of a write hears that nothing was applied, although an earlier send under the key may stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "left(asked.key(), ended(), open)",
+          "replace": "ended()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_uncompared_key_is_not_marked": {
+      "defect": "A refusal made before the key was compared keeps its plain word.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Key::Uncompared => open(error),",
+          "replace": "Key::Uncompared => error,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_compared_key_is_put_in_doubt": {
+      "defect": "A client whose key was compared is sent to look for an outcome.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Key::Absent | Key::Compared => error,",
+          "replace": "Key::Absent | Key::Compared => open(error),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_has_no_key": {
+      "defect": "A Submit or a Publish that the queue never took counts as a request without a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Asked::Step => Key::Absent,\n            Asked::Keyed | Asked::Write => Key::Uncompared,",
+          "replace": "Asked::Step | Asked::Write => Key::Absent,\n            Asked::Keyed => Key::Uncompared,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_deadline_of_a_replan_drops_the_doubt": {
+      "defect": "The writer said that an earlier send may stand, and the refusal in its place says that the key was compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "if in_doubt { Key::Uncompared } else { Key::Compared }",
+          "replace": "if in_doubt { Key::Compared } else { Key::Compared }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_abandon_is_queued_without_its_key": {
+      "defect": "A control with a key is queued as one without.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "find": "Queued { submission, asked: Asked::Keyed }",
+          "replace": "Queued { submission, asked: Asked::Step }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/asked.rs",
+          "function": "keyed",
           "category": "postcondition not satisfied"
         }
       ]

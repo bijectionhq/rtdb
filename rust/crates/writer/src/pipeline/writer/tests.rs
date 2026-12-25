@@ -321,6 +321,46 @@ async fn a_submission_deferred_again_and_again_ends_with_its_deferral_at_the_reo
     assert_eq!(handle.reorder(&mut Reordering::new(None), &mut applied, other).await.unwrap_err().code, crate::errors::INCOMPLETE);
 }
 
+#[tokio::test]
+async fn the_deadline_of_a_replan_keeps_what_the_writer_said_of_the_key() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_value::error::OutcomeEffect;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
+    let mut applied = handle.watch_applied();
+    let passed = Some(Timestamp(handle.wall.now().as_micros() - 1));
+    for (refusal, effect) in [
+        (rtdb_tx::errors::binding_replan(), OutcomeEffect::NotApplied),
+        (rtdb_tx::errors::binding_replan().with_prior_use_unknown(), OutcomeEffect::MayHaveApplied),
+    ] {
+        let ended = handle.reorder(&mut Reordering::new(passed), &mut applied, refusal).await.unwrap_err();
+        assert_eq!((ended.code, ended.effect()), (crate::errors::INCOMPLETE, effect));
+    }
+}
+
+#[tokio::test]
+async fn an_ended_writer_never_tells_a_write_that_its_key_was_not_applied() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_value::error::OutcomeEffect;
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let handle = WriterHandle::new(cell.writer(DATABASE, 1).await);
+    handle.end().await.unwrap();
+    while !handle.actor_gone() { tokio::task::yield_now().await; }
+    let write = GuardedWrite::adapter([4; 32], rtdb_typed::submit::Submit {
+        fence_lineage: None, blinding: None, database_id: [1; 32],
+        retry_key: rtdb_value::retry_identity::RetryIdentity::perpetual([9; 16]).unwrap(),
+        guards: Vec::new(), ops: Vec::new(), alternative: None, within: None,
+    });
+    let refused = handle.transact(write).await.unwrap_err();
+    assert_eq!((refused.code, refused.effect()), (rtdb_log::errors::NO_WRITER, OutcomeEffect::MayHaveApplied));
+    let plain = handle.job_root().await.unwrap_err();
+    assert_eq!((plain.code, plain.effect()), (rtdb_log::errors::NO_WRITER, OutcomeEffect::NotApplied));
+}
+
 #[test]
 fn descendant_probe_rounds_are_capped() {
     let mut reordering = Reordering::new(None);

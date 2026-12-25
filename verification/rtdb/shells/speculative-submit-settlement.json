@@ -67,7 +67,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "Data binds to the ordered writer without reading the speculative snapshot": "fn bind_submit_writer\\(&self\\) -> Result<rtdb_typed::submit::AdapterWriter> \\{\\s*if self\\.actor_gone\\(\\) \\{ return Err\\(self\\.unsent\\(\\)\\); \\}\\s*let epoch = self\\.status\\.borrow\\(\\)\\.seated_epoch\\.ok_or_else\\(no_writer\\)\\?;\\s*Ok\\(rtdb_typed::submit::AdapterWriter \\{ db_log: LogId::of\\(DatabaseId\\(self\\.database_id\\)\\), epoch \\}\\)"
+        "Data binds to the ordered writer without reading the speculative snapshot": "fn bind_submit_writer\\(&self\\) -> Result<rtdb_typed::submit::AdapterWriter> \\{\\s*if self\\.actor_gone\\(\\) \\{ return Err\\(self\\.unsent\\(asked::Asked::Step\\)\\); \\}\\s*let epoch = self\\.status\\.borrow\\(\\)\\.seated_epoch\\.ok_or_else\\(no_writer\\)\\?;\\s*Ok\\(rtdb_typed::submit::AdapterWriter \\{ db_log: LogId::of\\(DatabaseId\\(self\\.database_id\\)\\), epoch \\}\\)"
       }
     },
     {

@@ -1084,7 +1084,7 @@ impl WriterHandle {
         let now = self.monotonic.now();
         let wall = self.wall.now().as_micros();
         let (wake, expired) = if refusal.code == rtdb_tx::errors::BINDING_REPLAN {
-            (now.saturating_add(PARK_POLL), binding_incomplete())
+            (now.saturating_add(PARK_POLL), in_place_of(&refusal, binding_incomplete()))
         } else if refusal.code == rtdb_tx::errors::RESERVATION_DEFERRED
             && let Some(until) = refusal.context.get("until-micros").and_then(|until| until.as_i64())
         {
@@ -1113,7 +1113,11 @@ impl WriterHandle {
         tokio::select! {
             biased;
             () = self.monotonic.sleep_until(end) => Err(refusal),
-            read = own.look_up() => if read? { Ok(()) } else { Err(refusal) },
+            read = own.look_up() => match read {
+                Ok(true) => Ok(()),
+                Ok(false) => Err(refusal),
+                Err(ending) => Err(in_place_of(&refusal, ending)),
+            },
         }
     }
 
@@ -1248,23 +1252,23 @@ impl WriterHandle {
         &self, request: GuardedWrite, claims: VerifiedClaims, origin: impl FnOnce(Reply<T>) -> Origin,
     ) -> Result<T> {
         if let Some((_, submit)) = request.adapter_submit() {
-            maintenance_authority::require_public_submit(submit)?;
+            maintenance_authority::require_public_submit(submit).map_err(uncompared)?;
         }
         let started = self.monotonic.now();
-        let slot = self.input.reserve().await.map_err(|_| self.unsent())?;
+        let slot = self.input.reserve().await.map_err(|_| self.unsent(asked::Asked::Write))?;
         let preparing = self.monotonic.now();
         let (reply, result) = oneshot::channel();
         let mut work = Box::new(Work {
             request, claims, origin: origin(reply), prefetched: None, timing: None, force_stamped: false, preparation: Preparation::Initial,
         });
         if work.batchable() {
-            work = Box::pin(self.prepare_work(work)).await?;
+            work = Box::pin(self.prepare_work(work)).await.map_err(uncompared)?;
         }
         let offered = self.monotonic.now();
         work.timing = submission_time::WriteTime::offered(offered);
         send_boxed_work(slot, work);
         // Ownership crossed the FIFO. Losing the sender can race publication.
-        let reply = result.await.map_err(|_| interrupted(pipeline_closed()))?;
+        let reply = result.await.map_err(|_| lost(asked::Loss::Unanswered(asked::Asked::Write)))?;
         tracing::debug!(target: "rtdb::writer::commit",
             admission_to_reply_us = self.monotonic.now().saturating_duration_since(started).as_micros() as u64,
             prefetch_us = offered.saturating_duration_since(preparing).as_micros() as u64,
@@ -1293,7 +1297,7 @@ impl WriterHandle {
     /// Locates the ordered submit port even while there is no speculative head.
     /// Only the writer's ordered decision admits fresh work under this epoch.
     pub fn bind_submit_writer(&self) -> Result<rtdb_typed::submit::AdapterWriter> {
-        if self.actor_gone() { return Err(self.unsent()); }
+        if self.actor_gone() { return Err(self.unsent(asked::Asked::Step)); }
         let epoch = self.status.borrow().seated_epoch.ok_or_else(no_writer)?;
         Ok(rtdb_typed::submit::AdapterWriter { db_log: LogId::of(DatabaseId(self.database_id)), epoch })
     }
@@ -1449,9 +1453,8 @@ impl WriterHandle {
     }
 
     /// The refusal of a request the actor never received.
-    fn unsent(&self) -> Anomaly {
-        let ended = self.ended.load(std::sync::atomic::Ordering::Acquire);
-        asked::told(asked::Loss::Unsent { ended }, no_writer, pipeline_closed, outcome_unknown)
+    fn unsent(&self, asked: asked::Asked) -> Anomaly {
+        lost(asked::Loss::Unsent { ended: self.ended.load(std::sync::atomic::Ordering::Acquire), asked })
     }
 
     pub async fn fence_for_move(&self, basis: super::MoveBasis) -> Result<super::FencedForMove> {
@@ -1476,7 +1479,7 @@ impl WriterHandle {
 
     async fn control<T>(&self, control: impl FnOnce(Reply<T>) -> Control) -> Result<T> {
         let (reply, result) = oneshot::channel();
-        self.control.send(asked::handed(reply, control)).await.map_err(|_| self.unsent())?;
+        self.control.send(asked::handed(reply, control)).await.map_err(|_| self.unsent(asked::Asked::Step))?;
         result.await.map_err(|_| pipeline_closed())?
     }
 
@@ -1536,8 +1539,8 @@ impl WriterHandle {
     /// Queues a submission and waits for its answer. The submission says what a lost answer leaves unknown.
     async fn answered<T>(&self, queued: asked::Queued<Submission>, result: oneshot::Receiver<Result<T>>) -> Result<T> {
         let (submission, asked) = queued.split();
-        self.input.send(submission).await.map_err(|_| self.unsent())?;
-        result.await.map_err(|_| asked::told(asked::Loss::Unanswered(asked), no_writer, pipeline_closed, outcome_unknown))?
+        self.input.send(submission).await.map_err(|_| self.unsent(asked))?;
+        result.await.map_err(|_| lost(asked::Loss::Unanswered(asked)))?
     }
 }
 
@@ -4298,6 +4301,21 @@ pub(super) fn order_error(message: &str) -> Anomaly {
 
 /// The refusal of a write that the writer took and never answered.
 fn outcome_unknown() -> Anomaly { interrupted(pipeline_closed()) }
+
+/// What the caller of a request without an answer is told.
+fn lost(loss: asked::Loss) -> Anomaly {
+    asked::told(loss, no_writer, pipeline_closed, outcome_unknown, Anomaly::with_prior_use_unknown)
+}
+
+/// The refusal of a write before the writer compared its key.
+fn uncompared(refused: Anomaly) -> Anomaly {
+    asked::left(asked::Key::Uncompared, refused, Anomaly::with_prior_use_unknown)
+}
+
+/// `ending` in the place of `refusal`, which the writer answered: whoever hears it learns as much of the key.
+pub(super) fn in_place_of(refusal: &Anomaly, ending: Anomaly) -> Anomaly {
+    asked::left(asked::Key::after(refusal.prior_use_unknown()), ending, Anomaly::with_prior_use_unknown)
+}
 
 pub fn pipeline_closed() -> Anomaly {
     Anomaly::from_code(

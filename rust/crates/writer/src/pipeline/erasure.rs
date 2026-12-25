@@ -323,7 +323,7 @@ impl ErasureWork<'_> {
         let refused = Anomaly::from_code(crate::errors::FAMILY_ERASE_UNRESOLVED, format!(
             "Nothing was decided. An erase of the fork family has to take effect in this database before anything else, and the last \
             attempt failed with {}. The writer tries again by itself. Repeat the request", cause.code));
-        if cause.prior_use_unknown() { refused.with_prior_use_unknown() } else { refused }
+        super::writer::in_place_of(&cause, refused)
     }
 
     /// Publishes the erase of the own log that the masks of the next decision lack, or refuses the decision. It asks the state on

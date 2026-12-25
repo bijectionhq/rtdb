@@ -92,7 +92,7 @@
         "rust/crates/writer/src/pipeline/writer.rs"
       ],
       "require": {
-        "a submission that lacks units looks them up outside the turn and is ordered again": "let looked_up = Arc::new\\(OwnAnswers::new\\(&self\\.memory\\)\\);\\s*let request = [\\s\\S]*?\\.with_looked_up\\(Arc::clone\\(&looked_up\\)\\)[\\s\\S]*?Err\\(error\\) if Reordering::looks_up\\(&error\\) => \\{\\s*Box::pin\\(self\\.look_up\\(&mut reordering, &looked_up, error\\)\\)\\.await\\?;\\s*continue;\\s*\\}[\\s\\S]*?\\(\\) = self\\.monotonic\\.sleep_until\\(end\\) => Err\\(refusal\\),\\s*read = own\\.look_up\\(\\) => if read\\? \\{ Ok\\(\\(\\)\\) \\} else \\{ Err\\(refusal\\) \\},"
+        "a submission that lacks units looks them up outside the turn and is ordered again": "let looked_up = Arc::new\\(OwnAnswers::new\\(&self\\.memory\\)\\);\\s*let request = [\\s\\S]*?\\.with_looked_up\\(Arc::clone\\(&looked_up\\)\\)[\\s\\S]*?Err\\(error\\) if Reordering::looks_up\\(&error\\) => \\{\\s*Box::pin\\(self\\.look_up\\(&mut reordering, &looked_up, error\\)\\)\\.await\\?;\\s*continue;\\s*\\}[\\s\\S]*?\\(\\) = self\\.monotonic\\.sleep_until\\(end\\) => Err\\(refusal\\),\\s*read = own\\.look_up\\(\\) => match read \\{\\s*Ok\\(true\\) => Ok\\(\\(\\)\\),\\s*Ok\\(false\\) => Err\\(refusal\\),\\s*Err\\(ending\\) => Err\\(in_place_of\\(&refusal, ending\\)\\),\\s*\\},"
       }
     },
     {
