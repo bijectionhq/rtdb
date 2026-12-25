@@ -9171,3 +9171,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes the area `box_tree` with ten more controls, and the build and tests of `rtdb-geometry` and `rtdb-typed`. The distance itself (`point_distance`, `segment_distance`) has no contract.
 - **What a head takes in which state, and when a fence stands in for a writer's seal (log, 2026-12-25, by reading).** `end_step::{takes, form, fenced, left_by_a_loss}` decide it. No answer changed.
   Owes five more controls in `head_gives_way`, and the build and tests of `rtdb-log`.
+- **The offset in force, the offset of a local reading and the gap that skipped it are under contract (value, 2026-12-25, by reading).** `zone/offsets.rs` replaces a `partition_point` and two range tests of `zone.rs`.
+  Owes the whole-crate proof of `rtdb-value` with its three controls, and the tests of `zone` and `zone::offsets`.
+  Plain code still: the second of a recurring rule (`Rule::epoch_second`), the reading of `tzdb.dat`, and that its transitions ascend, which the decoder checks.

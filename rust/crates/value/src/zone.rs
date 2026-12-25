@@ -5,6 +5,10 @@ use crate::error::{Anomaly, Result};
 use crate::{calendar::{CivilDate, CivilDateTime}, instant_text::Instant};
 use crate::tzdb::{self, Database, Rule, Rules};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod offsets;
+
 const MIN_INSTANT_SECOND: i64 = -31_557_014_167_219_200;
 const MAX_INSTANT_SECOND: i64 = 31_556_889_864_403_199;
 
@@ -188,7 +192,7 @@ impl ZoneId {
         if before == after { return Ok(before); }
         let before_valid = self.offset_at(local_second.wrapping_sub(i64::from(before.0)))? == before;
         let after_valid = self.offset_at(local_second.wrapping_sub(i64::from(after.0)))? == after;
-        Ok(if after_valid && (!before_valid || preferred == Some(after)) { after } else { before })
+        Ok(FixedOffset(offsets::chosen(before.0, after.0, before_valid, after_valid, preferred.map(|offset| offset.0))))
     }
 
     /// Resolves a local date-time to an instant, moving readings in a gap forward by the gap length.
@@ -251,12 +255,6 @@ fn database() -> Result<&'static Database> {
     })).as_ref().map_err(Clone::clone)
 }
 
-/// The offset after the last of `transitions` at or before `second`, if there is one.
-fn offset_after(transitions: &[(i64, i32)], second: i64) -> Option<i32> {
-    let last = transitions.partition_point(|(transition, _)| *transition <= second).checked_sub(1)?;
-    transitions.get(last).map(|(_, offset)| *offset)
-}
-
 impl Rules {
     fn offset_at(&self, second: i64) -> Result<i32> {
         let Some(&(last, last_offset)) = self.transitions.last() else { return Ok(self.initial); };
@@ -269,17 +267,17 @@ impl Rules {
             }
             return Ok(offset);
         }
-        Ok(offset_after(&self.transitions, second).unwrap_or(self.initial))
+        Ok(offsets::in_force(&self.transitions, second).unwrap_or(self.initial))
     }
     fn gap_transition(&self, local: i64, year: i32) -> Result<Option<i64>> {
         let mut before = self.initial;
         for &(second, after) in &self.transitions {
-            if after > before && (second + i64::from(before)..second + i64::from(after)).contains(&local) { return Ok(Some(second)); }
+            if offsets::skips(second, before, after, local) { return Ok(Some(second)); }
             before = after;
         }
         for rule in &self.recurring {
             let second = rule.epoch_second(year)?;
-            if rule.after > rule.before && (second + i64::from(rule.before)..second + i64::from(rule.after)).contains(&local) { return Ok(Some(second)); }
+            if offsets::skips(second, rule.before, rule.after, local) { return Ok(Some(second)); }
         }
         Ok(None)
     }

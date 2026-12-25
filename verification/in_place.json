@@ -962,7 +962,10 @@
         "rtdb_value::cell::number::halves": "rust/crates/value/src/cell/number.rs",
         "rtdb_value::cell::number::joined": "rust/crates/value/src/cell/number.rs",
         "rtdb_value::cell::number::place": "rust/crates/value/src/cell/number.rs",
-        "rtdb_value::cell::number::coordinate": "rust/crates/value/src/cell/number.rs"
+        "rtdb_value::cell::number::coordinate": "rust/crates/value/src/cell/number.rs",
+        "rtdb_value::zone::offsets::in_force": "rust/crates/value/src/zone/offsets.rs",
+        "rtdb_value::zone::offsets::chosen": "rust/crates/value/src/zone/offsets.rs",
+        "rtdb_value::zone::offsets::skips": "rust/crates/value/src/zone/offsets.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1720,6 +1723,24 @@
           "file": "rust/crates/value/src/cell/number.rs",
           "find": "    low\n}",
           "replace": "    low ^ 1\n}"
+        },
+        "a_transition_is_not_in_force_at_its_own_second": {
+          "function": "rtdb_value::zone::offsets::in_force",
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "if transitions[middle].0 <= second {",
+          "replace": "if transitions[middle].0 < second {"
+        },
+        "an_overlap_ignores_the_offset_asked_for": {
+          "function": "rtdb_value::zone::offsets::chosen",
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "(!before_shows || asked)",
+          "replace": "!before_shows"
+        },
+        "a_gap_holds_its_end": {
+          "function": "rtdb_value::zone::offsets::skips",
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "passed < after as i128",
+          "replace": "passed <= after as i128"
         }
       }
     },
