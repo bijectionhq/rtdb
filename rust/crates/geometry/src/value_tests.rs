@@ -12,7 +12,6 @@ use crate::{
 fn edge_contracts_and_native_bounds_are_explicit() -> anyhow::Result<()> {
     let mut space = crate::GeometrySpace::wgs84_xy();
     assert_eq!(space.segments, crate::SegmentModel::GreatElliptic);
-    assert_eq!(space.arrow_extension(), "rtdb.geometry");
     space.segments = crate::SegmentModel::CoordinateLinear;
     assert!(space.validate().is_err());
     space.frame = crate::CoordinateFrame::Cartesian {
@@ -20,7 +19,6 @@ fn edge_contracts_and_native_bounds_are_explicit() -> anyhow::Result<()> {
         unit: crate::LinearUnit::metre(),
     };
     assert!(space.validate().is_ok());
-    assert_eq!(space.arrow_extension(), "geoarrow.wkb");
     let line = json!({"type":"LineString","coordinates":[[-60,60],[60,60]]});
     let native = crate::binding::invoke(json!({"operation":"bounds", "values":[line],
         "declaration":{"space":crate::GeometrySpace::wgs84_xy(),"size":"large"}}));
@@ -130,7 +128,6 @@ fn empty_topology_is_known_and_has_no_distance() -> anyhow::Result<()> {
             prepared.classify([0.0, 0.0], Some(0.0), &mut work)?,
             predicates::Classification::Outside
         );
-        assert!(!prepared.intersects_box([-1.0, -1.0, 1.0, 1.0], &mut work)?);
     }
     assert!(crate::admit_geometry(
         &Gv::from(&json!({"type":"LineString","coordinates":[[0,0]]})),

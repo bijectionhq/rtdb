@@ -24,12 +24,6 @@ pub struct Location {
 impl Location {
     pub fn position_accuracy(&self) -> Option<Option<f64>> { self.position_accuracy }
 
-    pub fn is_point_geometry(&self) -> bool {
-        self.position_accuracy.is_none()
-            && self.geometry.heights.is_none()
-            && matches!(&self.geometry.coords, Coords::Point(_))
-    }
-
     pub fn decode(bytes: &[u8], work: &mut GeometryWork) -> Result<Self> {
         let (position_accuracy, wkb) = match SpatialValue::decode(bytes)? {
             SpatialValue::Geometry(wkb) => (None, wkb),
@@ -245,10 +239,6 @@ impl Predicate {
 
 pub fn invalid(message: impl rtdb_value::error::Wording) -> Anomaly {
     Anomaly::from_code(crate::errors::INVALID_SPATIAL, message)
-}
-
-pub fn work_limit() -> Anomaly {
-    Anomaly::from_code(crate::errors::SPATIAL_WORK_LIMIT, "Spatial read or build exceeds its bounded work allowance")
 }
 
 pub fn geometry_error(error: crate::GeometryRefusal) -> Anomaly {

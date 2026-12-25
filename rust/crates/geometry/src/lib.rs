@@ -1816,13 +1816,6 @@ pub struct Position {
     pub accuracy_m: Option<f64>,
 }
 
-pub fn admit_position(
-    value: &Gv,
-    declaration: &GeometryDeclaration,
-) -> Result<Position, GeometryRefusal> {
-    admit_position_with_work(value, declaration, &mut GeometryWork::default())
-}
-
 pub fn admit_position_with_work(
     value: &Gv,
     declaration: &GeometryDeclaration,

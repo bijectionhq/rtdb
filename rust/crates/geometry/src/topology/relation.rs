@@ -266,30 +266,6 @@ impl PreparedTopology {
         self.shape.geographic
     }
 
-    /// Whether some edge's arc box meets a coordinate rectangle, or in WGS84
-    /// its image one longitude turn away.
-    pub(crate) fn meets_box(
-        &self,
-        bounds: [f64; 4],
-        work: &mut GeometryWork,
-    ) -> Result<bool, GeometryRefusal> {
-        let shifts: &[f64] = if self.geographic() {
-            &[0., -360., 360.]
-        } else {
-            &[0.]
-        };
-        for shift in shifts {
-            let query = [bounds[0] + shift, bounds[1], bounds[2] + shift, bounds[3]];
-            for id in self.shape.candidates(&query, work)? {
-                work.charge(1)?;
-                if self.shape.edges[id].role != Role::Collapsed {
-                    return Ok(true);
-                }
-            }
-        }
-        Ok(false)
-    }
-
     fn vertex(&self, p: Pos) -> Point {
         Point::vertex(arcs::embed(&self.frame, p))
     }

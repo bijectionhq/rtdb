@@ -279,11 +279,8 @@ mod tests {
         let mut work = GeometryWork::default();
         let wkb = Geometry::new(Kind::Point, Coords::Point([1.0, 2.0]), GeometrySpace::wgs84_xy()).wkb();
         let geom = Location::decode(&SpatialValue::Geometry(&wkb).encode().unwrap(), &mut work).unwrap();
-        assert!(geom.is_point_geometry());
         let pos_no_acc = Location::decode(&SpatialValue::Position { point: &wkb, accuracy: None }.encode().unwrap(), &mut work).unwrap();
-        assert!(!pos_no_acc.is_point_geometry());
         let pos_acc = Location::decode(&SpatialValue::Position { point: &wkb, accuracy: Some(5.0) }.encode().unwrap(), &mut work).unwrap();
-        assert!(!pos_acc.is_point_geometry());
         assert_eq!(posting_keys(&geom, &mut work).unwrap().as_slice().len(), 1);
         assert_eq!(posting_keys(&pos_no_acc, &mut work).unwrap().as_slice().len(), 1);
         assert_eq!(posting_keys(&pos_acc, &mut work).unwrap().as_slice().len(), 1);

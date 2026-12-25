@@ -171,29 +171,6 @@ impl PreparedGeometry {
             .trajectory_intervals(a, b, work)
     }
 
-    /// Conservative closed rectangle contact: a corner in the geometry, or
-    /// an edge whose arc box meets the rectangle. Candidate reservations are
-    /// scoped by the covering caller.
-    pub fn intersects_box(
-        &self,
-        bounds: [f64; 4],
-        work: &mut GeometryWork,
-    ) -> Result<bool, GeometryRefusal> {
-        let [west, south, east, north] = bounds;
-        let corners = [[west, south], [east, south], [east, north], [west, north]];
-        for corner in corners {
-            if self.point(corner, work)? != Rel::Outside {
-                return Ok(true);
-            }
-        }
-        self.topology
-            .as_ref()
-            .ok_or_else(|| {
-                crate::unsupported_space("Box contact requires explicit ground projection")
-            })?
-            .meets_box(bounds, work)
-    }
-
     /// How a cell stands to this geometry, by exact tests against the
     /// padded cell: an edge or a point of the geometry in it means it meets;
     /// otherwise each area holds the whole cell or none of it, which its

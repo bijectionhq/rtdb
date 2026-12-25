@@ -305,14 +305,4 @@ impl GeometrySpace {
     pub fn is_ground(&self) -> bool {
         self.dimensions == Dimensions::Xy
     }
-
-    /// GeoArrow has no great-elliptic edge model, and its spherical edges
-    /// carry no radius. A native extension prevents generic consumers from
-    /// silently treating these WKB vertices as linear.
-    pub fn arrow_extension(&self) -> &'static str {
-        match self.segments {
-            SegmentModel::CoordinateLinear => "geoarrow.wkb",
-            SegmentModel::GreatElliptic | SegmentModel::GreatCircle => "rtdb.geometry",
-        }
-    }
 }
