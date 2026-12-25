@@ -20,8 +20,11 @@ pub fn projection(def: &TableDef, index: &IndexDef, added: &[ColumnDef]) -> Opti
 }
 
 pub fn staged_projection(def: &TableDef, stage: &StagedIndex) -> Option<Projection> {
-    project(def, &stage.index, &stage.added_columns, def.valid_time() || stage.target_expires)
+    project(def, &stage.index, &stage.added_columns, staged_slices(def, stage))
 }
+
+/// [`ordered_slices`] of the definition that the stage is prepared for.
+pub(crate) fn staged_slices(def: &TableDef, stage: &StagedIndex) -> bool { def.valid_time() || stage.target_expires }
 
 fn backfills<'value, 'name>(fields: impl Iterator<Item = &'name str>, field: impl Fn(&str) -> Option<&'value ColumnDef>) -> Option<[u8; 32]> {
     let values: Vec<_> = fields.filter_map(|name| {

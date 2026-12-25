@@ -7,6 +7,8 @@ pub mod decision;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod disclosure;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod edit_time;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod erase_only;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -2174,11 +2176,13 @@ pub enum DeleteValidTime {
 }
 
 impl DeleteValidTime {
+    /// What a delete of a row covers where its table has valid time or not.
+    pub(crate) fn of(valid_time: bool) -> Self { if valid_time { Self::FromCommit } else { Self::All } }
+
     pub fn at(self, time: i64) -> crate::model::ValidTime {
-        use crate::model::ValidTime;
         match self {
-            Self::FromCommit => ValidTime { from: time, to: None },
-            Self::All => ValidTime::ALWAYS,
+            Self::FromCommit => edit_time::deleted(true, time),
+            Self::All => edit_time::deleted(false, time),
             Self::Interval(valid) => valid,
         }
     }

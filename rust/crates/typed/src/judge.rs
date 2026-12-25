@@ -10,7 +10,7 @@ use crate::submit::{erasure_id, AddResult, Alternative, BoundedAdd, Branch, Chan
 use crate::client_write::{self, Admitted};
 use crate::generation_floor::{GenerationFloors, LiveGenerations};
 use rtdb_index::{lifecycle::{Preparation, SectionCoverage, StageLease, stage_live_at}, total::Overflow};
-use crate::submit::sorts::Ask;
+use crate::submit::{edit_time::written, sorts::Ask};
 use crate::submit::{ExpiredEvent, ScopedHolder, ScopedHolderRead, ScopedUnique, SubmitWork, UniqueCondition, UniqueRead, WitnessError};
 use crate::held_losses::{LossKind, LossTally, MAX_UNFOUND};
 use crate::query::tuple_expr::compare_values;
@@ -28,12 +28,16 @@ mod conditional;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod evidence;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod guard_reads;
 mod fence;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held_account;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod unique;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod unique_read;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod write_gate;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -50,9 +54,11 @@ pub mod own_write;
 pub use bounds::{StoredRows, settle_erased};
 
 use arm::{AfterPass, Checked, Next, Pass, Reach, Together};
+use guard_reads::{Claim, Places, reads, registry_at};
 use own_write::{Ended, OwnTable};
 use removals::{Gone, Names, Takes};
 use replaced::{Edit, Standing, may_edit};
+use unique_read::{Counts, Named, counts};
 use write_gate::Written;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -442,12 +448,14 @@ fn guard_conflict<V: Predecessor>(
             if let Some(def) = guard_def && let Some(unmet) = predicate.unmet(def) {
                 return Err(Refusal::InvalidPredicate { detail: format!("Guard {index}: {unmet}") });
             }
-            let data = if predicate.has_membership() {
-                indexed(predicate, None)?.data.as_ref()
-            } else { Some(predicate) };
+            let claim = Claim::Absent;
+            let places = if predicate.has_membership() {
+                Places::Registry(indexed(predicate, registry_at(claim).map(Version))?.data.as_ref())
+            } else { Places::Own(predicate) };
             // The read clock belongs to the assertion even when its registry selected no places.
             if predicate.valid.before_present(view.time) { return Ok(Some(head.cut.through)); }
-            let Some(predicate) = data else { return Ok(None); };
+            let Some(asked) = reads(claim, predicate.valid.is_present(), places) else { return Ok(None); };
+            let predicate = asked.of;
             let judged = predicate.with_valid(predicate.valid.at_commit(view.time));
             Ok(view.any_visible(predicate, &judged)?.then_some(head.cut.through))
         }
@@ -457,23 +465,26 @@ fn guard_conflict<V: Predecessor>(
             if let Err(predecessor) = judge_step::check_unchanged_basis(predecessor.0, since.0) {
                 return Err(Refusal::BasisAfterPredecessor { guard: index, predecessor: Version(predecessor) });
             }
-            let (data, registry_changed) = if predicate.has_membership() {
-                let selection = indexed(predicate, Some(since))?;
+            let claim = Claim::Unchanged { since: since.0 };
+            let (places, registry_changed) = if predicate.has_membership() {
+                let selection = indexed(predicate, registry_at(claim).map(Version))?;
                 if !evidence::is_of_window(since.0, predecessor.0, selection.registry_changed.map(|at| at.0), None, None) {
                     return Err(Refusal::EvidenceUnavailable);
                 }
-                (selection.data.as_ref(), selection.registry_changed)
-            } else { (Some(predicate), None) };
+                (Places::Registry(selection.data.as_ref()), selection.registry_changed)
+            } else { (Places::Own(predicate), None) };
             // A present selection is judged through the commit's own instant: a changed version that holds anywhere
             // from the read's present to it, or a stored one that holds at only one of them.
             let Some(question) = unchanged::Question::at(predicate.valid.present(), view.time) else { return Ok(Some(predecessor)); };
-            let Some(read) = data else { return Ok(registry_changed); };
-            let changes = view.view.changes(read, since).map_err(retired(index))?;
+            let Some(asked) = reads(claim, predicate.valid.is_present(), places) else { return Ok(registry_changed); };
+            let read = asked.of;
+            let after = asked.after.ok_or(Refusal::EvidenceUnavailable)?;
+            let changes = view.view.changes(read, Version(after)).map_err(retired(index))?;
             let (wholesale, redacted) = (changes.wholesale.map(|at| at.0), changes.redacted.map(|at| at.0));
             if !evidence::is_of_window(since.0, predecessor.0, None, wholesale, redacted) {
                 return Err(Refusal::EvidenceUnavailable);
             }
-            let stored = if read.valid.is_present() { view.view.visible(&read.table, read)? } else { Vec::new() };
+            let stored = if asked.standing { view.view.visible(&read.table, read)? } else { Vec::new() };
             let images: Vec<(u64, &Row)> = changes.images.iter().map(|(at, row)| (at.0, row)).collect();
             let expiring: Vec<&Row> = changes.expiring.iter().collect();
             let stored: Vec<&Row> = stored.iter().map(Cow::as_ref).collect();
@@ -851,21 +862,10 @@ struct BatchIdentity<'a> {
 }
 
 impl BatchIdentity<'_> {
-    fn instant(&self, instant: Instant) -> i64 {
-        instant.at_commit(self.time)
-    }
-
     /// The row a put writes, commit terms filled and validated against its table.
     fn row(&self, def: &TableDef, put: &PutRow, mutation: usize) -> Result<Row, Refusal> {
         let invalid = || Refusal::InvalidMutation { mutation };
-        let valid = if def.valid_time() {
-            let from = put.valid_from.map_or(self.time.0, |instant| self.instant(instant));
-            ValidTime::new(from, put.valid_to.map(|instant| self.instant(instant))).ok_or_else(invalid)?
-        } else if put.valid_from.is_none() && put.valid_to.is_none() {
-            ValidTime::ALWAYS
-        } else {
-            return Err(invalid());
-        };
+        let valid = written(def.valid_time(), put.valid_from, put.valid_to, self.time).ok_or_else(invalid)?;
         let row = resolve_put(put, self.time, self.position, valid);
         row.conforms(def).map_err(|_| invalid())?;
         Ok(row)
@@ -1887,7 +1887,7 @@ fn materialize<'v, V: Predecessor>(
                 let column = overlay.label_column(table);
                 judged.require_place_write(column, place)?;
                 let key = row_key(place, id);
-                let valid = if def.valid_time() { DeleteValidTime::FromCommit } else { DeleteValidTime::All };
+                let valid = DeleteValidTime::of(def.valid_time());
                 let stands = overlay.row(table, &key)?.is_some();
                 if stands { judged.require_ended_writes(column, valid.at(identity.time.0), || Ok(overlay.slices(table, &key)?.into_owned()))?; }
                 // Whoever may not delete the row hears nothing of its units.
@@ -2383,44 +2383,38 @@ fn check_unique<V: Predecessor>(changed: &mut ChangedHolders<'_, '_, V>, conditi
     let invalid = || Refusal::InvalidMutation { mutation };
     let def = overlay.defined(table)?;
     let time = overlay.view.time;
-    let (index, projection, sliced) = if let Some(active) = def.index(index) {
-        if !matches!(active.kind, IndexKind::Ordered { .. }) {
-            return Err(invalid());
+    let ordered = |index: &IndexDef| matches!(index.kind, IndexKind::Ordered { .. });
+    let active = def.index(index).map(|index| Named { index, ordered: ordered(index) });
+    let staged = overlay.view.definition(table)?
+        .and_then(|committed| committed.live_staged(time).find(|stage| stage.index.name == *index))
+        .map(|stage| Named { index: stage, ordered: ordered(&stage.index) });
+    let (index, projection, sliced) = match counts(active, overlay.defs.contains_key(table), staged).ok_or_else(invalid)? {
+        Counts::Active(active) => {
+            let projection = index_projection::projection(&def, active, &[]).ok_or_else(invalid)?.identity();
+            (active.clone(), projection, index_projection::ordered_slices(&def))
         }
-        let projection = index_projection::projection(&def, active, &[]).ok_or_else(invalid)?.identity();
-        (active.clone(), projection, def.valid_time() || def.expires)
-    } else if !overlay.defs.contains_key(table)
-        && let Some(committed) = overlay.view.definition(table)?
-        && let Some(staged) = committed.live_staged(time).find(|stage| stage.index.name == *index)
-    {
-        if !matches!(staged.index.kind, IndexKind::Ordered { .. }) {
-            return Err(invalid());
+        Counts::Staged(staged) => {
+            let projection = index_projection::staged_projections(&def, staged)
+                .next()
+                .ok_or_else(invalid)?
+                .identity();
+            let coverage = overlay.view.view.coverage(table, &projection)?;
+            if !Preparation::MatchingLiveStage.allows_activation(coverage) {
+                return Err(Refusal::IndexBuilding { mutation, coverage });
+            }
+            (staged.index.clone(), projection, index_projection::staged_slices(&def, staged))
         }
-        let projection = index_projection::staged_projections(&def, staged)
-            .next()
-            .ok_or_else(invalid)?
-            .identity();
-        let coverage = overlay.view.view.coverage(table, &projection)?;
-        if !Preparation::MatchingLiveStage.allows_activation(coverage) {
-            return Err(Refusal::IndexBuilding { mutation, coverage });
-        }
-        (staged.index.clone(), projection, def.valid_time() || staged.target_expires)
-    } else {
-        return Err(invalid());
     };
     let IndexKind::Ordered { columns } = &index.kind else { return Err(invalid()); };
     if place.is_empty() || place.len() > MAX_KEY_BYTES { return Err(invalid()); }
     UniqueTuple::admitted(&def, columns, place, values, time).ok_or_else(invalid)?;
     let prefix = crate::seek::ordered_tuple_key(place, values).ok_or_else(invalid)?;
     let label_column = overlay.label_column(table);
-    let label = match label_column {
-        Some(PLACE) => Some(place.as_slice()),
-        Some(label) => columns.iter().zip(values).find_map(|(column, value)| match value {
-            Value::Binary(bytes) if column == label && !bytes.is_empty() => Some(bytes.as_slice()),
-            _ => None,
-        }),
-        None => None,
-    };
+    let stated = columns.iter().zip(values).find_map(|(column, value)| match value {
+        Value::Binary(bytes) if Some(column.as_str()) == label_column && !bytes.is_empty() => Some(bytes.as_slice()),
+        _ => None,
+    });
+    let label = replaced::label(label_column == Some(PLACE), place, stated);
     overlay.view.visibility.require(label_column.is_some(), label).map_err(|_| Refusal::ConstraintAboveWriter)?;
     let count = if overlay.fresh.contains(table) { 0 } else {
         overlay.view.view.unique_holders(&UniqueRead { table: table.clone(), projection, prefix: prefix.clone(), time: Timestamp(time), sliced })?
@@ -2477,7 +2471,7 @@ fn scoped_unique_fits<V: Predecessor>(
     for tuple in tuples {
         let wanted = UniqueTuple::admitted(&def, columns, scope.scope(), &tuple.values, time).ok_or_else(invalid)?;
         let prefix = crate::seek::ordered_tuple_key(scope.scope(), &tuple.values).ok_or_else(invalid)?;
-        let read = UniqueRead { table: table.clone(), projection, prefix: prefix.clone(), time: Timestamp(time), sliced: def.valid_time() || def.expires };
+        let read = UniqueRead { table: table.clone(), projection, prefix: prefix.clone(), time: Timestamp(time), sliced: index_projection::ordered_slices(&def) };
         match predecessor.unique_holders(&read) {
             Ok(count) if count == tuple.holders.len() as u64 => {}
             Ok(_) => return Err(Refusal::ScopedEvidenceMoved),

@@ -4709,13 +4709,13 @@ class TransactionShellTests(ShellCase):
         shell = "adapter-judge-step"
         for law, original, replacement in (
             ("indexed absence checks only the resolved data destinations",
-             "indexed(predicate, None)?.data.as_ref()", "Some(predicate)"),
+             "Places::Registry(indexed(predicate, registry_at(claim).map(Version))?.data.as_ref())", "Places::Own(predicate)"),
             ("indexed absence checks only the resolved data destinations",
              "if predicate.valid.before_present(view.time) { return Ok(Some(head.cut.through)); }", ""),
             ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
-             "else { return Ok(Some(predecessor)); };\n            let Some(read)", "else { return Ok(None); };\n            let Some(read)"),
+             "else { return Ok(Some(predecessor)); };\n            let Some(asked)", "else { return Ok(None); };\n            let Some(asked)"),
             ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
-             "let selection = indexed(predicate, Some(since))?;", "let selection = indexed(predicate, None)?;"),
+             "let selection = indexed(predicate, registry_at(claim).map(Version))?;", "let selection = indexed(predicate, None)?;"),
             ("indexed Unchanged combines the registry dependency and the selected data predicate at the requested basis",
              "registry: registry_changed.map(|at| at.0),", "registry: None,"),
             ("indexed guards replay scoped registry histories at their retained basis and require the owning topology",

@@ -3356,6 +3356,8 @@
         "rtdb_typed::judge::evidence::tells_of_an_erase": "rust/crates/typed/src/judge/evidence.rs",
         "rtdb_typed::judge::fence::claims::first_refused": "rust/crates/typed/src/judge/fence/claims.rs",
         "rtdb_typed::judge::fence::claims::judged": "rust/crates/typed/src/judge/fence/claims.rs",
+        "rtdb_typed::judge::guard_reads::reads": "rust/crates/typed/src/judge/guard_reads.rs",
+        "rtdb_typed::judge::guard_reads::registry_at": "rust/crates/typed/src/judge/guard_reads.rs",
         "rtdb_typed::judge::held_account::account": "rust/crates/typed/src/judge/held_account.rs",
         "rtdb_typed::judge::held_account::copy_carries": "rust/crates/typed/src/judge/held_account.rs",
         "rtdb_typed::judge::held_account::met": "rust/crates/typed/src/judge/held_account.rs",
@@ -3390,6 +3392,7 @@
         "rtdb_typed::judge::unchanged::earlier": "rust/crates/typed/src/judge/unchanged.rs",
         "rtdb_typed::judge::unchanged::unchanged_conflict": "rust/crates/typed/src/judge/unchanged.rs",
         "rtdb_typed::judge::unique::counted": "rust/crates/typed/src/judge/unique.rs",
+        "rtdb_typed::judge::unique_read::counts": "rust/crates/typed/src/judge/unique_read.rs",
         "rtdb_typed::judge::woken::first_woken": "rust/crates/typed/src/judge/woken.rs",
         "rtdb_typed::judge::write_gate::authorized": "rust/crates/typed/src/judge/write_gate.rs",
         "rtdb_typed::judge::write_gate::may_change": "rust/crates/typed/src/judge/write_gate.rs",
@@ -3673,6 +3676,9 @@
         "rtdb_typed::shown_sum::live": "rust/crates/typed/src/shown_sum.rs",
         "rtdb_typed::submit::columnar::placed::placed": "rust/crates/typed/src/submit/columnar/placed.rs",
         "rtdb_typed::submit::disclosure::tells_of_rows": "rust/crates/typed/src/submit/disclosure.rs",
+        "rtdb_typed::submit::edit_time::deleted": "rust/crates/typed/src/submit/edit_time.rs",
+        "rtdb_typed::submit::edit_time::or_always": "rust/crates/typed/src/submit/edit_time.rs",
+        "rtdb_typed::submit::edit_time::written": "rust/crates/typed/src/submit/edit_time.rs",
         "rtdb_typed::submit::erasure::canonical": "rust/crates/typed/src/submit/erasure.rs",
         "rtdb_typed::submit::erasure::erasure_at": "rust/crates/typed/src/submit/erasure.rs",
         "rtdb_typed::submit::erasure::erasure_bytes": "rust/crates/typed/src/submit/erasure.rs",
@@ -4414,6 +4420,42 @@
           "file": "rust/crates/typed/src/submit/columnar/placed.rs",
           "find": "if offsets[middle] <= index { low = middle; }",
           "replace": "if offsets[middle] < index { low = middle; }"
+        },
+        "registry_read_at_the_predecessor_for_an_old_basis": {
+          "function": "rtdb_typed::judge::guard_reads::registry_at",
+          "file": "rust/crates/typed/src/judge/guard_reads.rs",
+          "find": "Claim::Unchanged { since } => Some(since),\n    }\n}\n\n/// `present`",
+          "replace": "Claim::Unchanged { since: _ } => None,\n    }\n}\n\n/// `present`"
+        },
+        "guard_reads_after_the_position_that_follows_its_basis": {
+          "function": "rtdb_typed::judge::guard_reads::reads",
+          "file": "rust/crates/typed/src/judge/guard_reads.rs",
+          "find": "Reads { of, after: Some(since), standing: present }",
+          "replace": "Reads { of, after: if since < u64::MAX { Some(since + 1) } else { Some(since) }, standing: present }"
+        },
+        "prepared_index_counts_for_a_redefined_table": {
+          "function": "rtdb_typed::judge::unique_read::counts",
+          "file": "rust/crates/typed/src/judge/unique_read.rs",
+          "find": "if staged.ordered && !redefined { Some",
+          "replace": "if staged.ordered { Some"
+        },
+        "put_without_a_start_covers_all_time": {
+          "function": "rtdb_typed::submit::edit_time::written",
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "find": "        None => time.0,\n    };",
+          "replace": "        None => i64::MIN,\n    };"
+        },
+        "delete_starts_after_its_commit": {
+          "function": "rtdb_typed::submit::edit_time::deleted",
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "find": "from: if valid_time { time } else { i64::MIN }, to: None",
+          "replace": "from: if valid_time && time < i64::MAX { time + 1 } else { i64::MIN }, to: None"
+        },
+        "stage_judges_no_version_for_a_refused_time": {
+          "function": "rtdb_typed::submit::edit_time::or_always",
+          "file": "rust/crates/typed/src/submit/edit_time.rs",
+          "find": "        None => ValidTime { from: i64::MIN, to: None },\n    }\n}\n\n#[cfg(test)]",
+          "replace": "        None => ValidTime { from: i64::MAX, to: None },\n    }\n}\n\n#[cfg(test)]"
         }
       }
     }

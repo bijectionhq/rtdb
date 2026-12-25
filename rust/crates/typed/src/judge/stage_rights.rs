@@ -7,7 +7,7 @@
 use rtdb_value::{labels::DecisionVisibility, place::row_key, timestamp::Timestamp};
 
 use super::{replaced::{Edit, Standing, label, may_edit}, write_gate::{Written, may_change}};
-use crate::{model::{PLACE, Row, TableDef, TableName, ValidTime}, submit::{BoundedAdd, DeleteValidTime, Instant, Mutation, PutRow}};
+use crate::{model::{PLACE, Row, TableDef, TableName}, submit::{BoundedAdd, DeleteValidTime, Instant, Mutation, PutRow, edit_time::{or_always, written}}};
 
 /// A staged write that names units, and the row that they go with.
 pub struct UnitWrite<'a> {
@@ -66,17 +66,15 @@ impl<'a> UnitWrite<'a> {
         match self.change {
             Change::Put(put) => {
                 let label = label(column == PLACE, self.place, super::stated_label(put, column));
-                let from = put.valid_from.map_or(time.0, |from| from.at_commit(time));
-                let valid = if def.valid_time() { ValidTime::new(from, put.valid_to.map(|to| to.at_commit(time))) } else { None };
-                let valid = valid.unwrap_or(ValidTime::ALWAYS);
+                let valid = or_always(written(def.valid_time(), put.valid_from, put.valid_to, time));
                 may(label) && allows(Edit::OverLive(valid), &may)
             }
             Change::Delete => {
-                let ended = if def.valid_time() { DeleteValidTime::FromCommit } else { DeleteValidTime::All }.at(time.0);
+                let ended = DeleteValidTime::of(def.valid_time()).at(time.0);
                 standing().is_none() || allows(Edit::OverEvery(ended), &may)
             }
             Change::Retract(from, to) => {
-                let ended = Instant::retract_interval(from, to, time).unwrap_or(ValidTime::ALWAYS);
+                let ended = or_always(Instant::retract_interval(from, to, time));
                 allows(Edit::OverLive(ended), &|label| visibility.require(true, label).is_ok() && may(label))
             }
             Change::Add => may(label(column == PLACE, self.place, standing().and_then(|row| row.visibility_label(column)))),
