@@ -12,6 +12,7 @@ use rtdb_value::{error::Result, index_key::{KeyRange, ordered_instant}};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod leaf_range;
+mod reaching;
 use leaf_range::{first_meeting, joined};
 pub use leaf_range::{LeafRange, canonical_meeting, clip, intersect, settles, uncovered};
 
@@ -198,13 +199,7 @@ impl LeafRange {
     /// reach into the range from before it.
     pub fn ancestor_firsts(self) -> Vec<u64> {
         let Some(leaf) = CellId::from_raw(self.first) else { return Vec::new() };
-        let mut firsts: Vec<u64> = (0..leaf.level())
-            .map(|level| leaf.parent(level).range().0)
-            .filter(|first| *first < self.first)
-            .collect();
-        firsts.sort_unstable();
-        firsts.dedup();
-        firsts
+        reaching::reaching(leaf)
     }
 }
 

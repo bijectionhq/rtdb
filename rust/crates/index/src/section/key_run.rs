@@ -240,3 +240,105 @@ pub(super) fn joins(fences: &[Fence], slot: u64, key: &[u8], last: &[u8]) -> Pla
     }
     Place::At(at)
 }
+
+/// The restart from which a reader finds every entry at or after `lo`: the last whose key lies below it, or the first.
+/// `key_at` reads the key of a restart from the stored bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(keys): Ghost<Seq<Seq<u8>>>
+    requires
+        keys.len() == count,
+        forall|slot: usize| slot < count ==> #[trigger] call_requires(key_at, (slot,)),
+        forall|slot: usize, key: Result<&'a [u8], E>| #[trigger] call_ensures(key_at, (slot,), key) && key is Ok
+            ==> key->Ok_0@ == keys[slot as int],
+    ensures out matches Ok(slot) ==> {
+        &&& slot < count || slot == 0
+        &&& slot > 0 ==> forall|entry: Seq<u8>| !#[trigger] lex::before(keys[slot as int], entry) ==> lex::before(entry, lo@)
+        &&& slot + 1 < count ==> !lex::before(keys[slot + 1], lo@)
+    },
+))]
+pub(super) fn seek<'a, E, F: Fn(usize) -> Result<&'a [u8], E>>(count: usize, key_at: F, lo: &[u8]) -> Result<usize, E> {
+    let to = if count == 0 { 1 } else { count };
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost starts = |slot: usize| lex::before(keys[slot as int], lo@); }
+    let starts_below = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held =>
+            requires slot < count,
+            ensures held is Ok ==> held->Ok_0 == lex::before(keys[slot as int], lo@),
+        ))]
+        |slot: usize| -> Result<bool, E> {
+            match key_at(slot) {
+                Ok(key) => Ok(before(key, lo)),
+                Err(error) => Err(error),
+            }
+        }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(starts) }
+    let found = cut::try_partition_places(1, to, starts_below);
+    let past = match found { Ok(past) => past, Err(error) => return Err(error) };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let all = cut::places(to as int);
+        if past > 1 {
+            assert(all[past - 1] == (past - 1) as usize);
+            assert(starts((past - 1) as usize));
+            assert forall|entry: Seq<u8>| !#[trigger] lex::before(keys[past - 1], entry) implies lex::before(entry, lo@) by {
+                lex::trails(entry, keys[past - 1], lo@);
+            }
+        }
+        if past < to {
+            assert(all[past as int] == past);
+            assert(!starts(past));
+        }
+    }
+    Ok(past - 1)
+}
+
+/// Where a part of a stored section is cut in two: at a restart inside it that leaves at least `bytes` before it, or after
+/// it in reverse. `slots` are the first restart of the part and the one past it, `span` is where its bytes stand, and
+/// `offset` reads where a restart stands. Both sides keep a restart, so the two together are the part.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(offsets): Ghost<spec_fn(u64) -> u64>
+    requires
+        forall|slot: u64| slots.0 < slot < slots.1 ==> #[trigger] call_requires(offset, (slot,)),
+        forall|slot: u64, at: Result<u64, E>| #[trigger] call_ensures(offset, (slot,), at) && at is Ok ==> at->Ok_0 == offsets(slot),
+    ensures out matches Ok(Some(cut)) ==> {
+        &&& slots.0 < cut.0 < slots.1
+        &&& cut.1 == offsets(cut.0)
+        &&& if reverse { cut.1 + bytes <= span.1 } else { span.0 + bytes <= cut.1 }
+    },
+))]
+pub(super) fn piece<E, F: Fn(u64) -> Result<u64, E>>(
+    slots: (u64, u64), span: (u64, u64), bytes: u64, reverse: bool, offset: F,
+) -> Result<Option<(u64, u64)>, E> {
+    if slots.1 <= slots.0 || slots.1 - slots.0 < 2 || span.1 <= span.0 || span.1 - span.0 <= bytes { return Ok(None); }
+    let mut from = slots.0 + 1;
+    let mut to = slots.1 - 1;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            slots.0 < from <= to < slots.1,
+            forall|slot: u64| slots.0 < slot < slots.1 ==> #[trigger] call_requires(offset, (slot,)),
+        decreases to - from,
+    ))]
+    while from < to {
+        let gap = to - from;
+        let middle = from + gap / 2 + if reverse { gap % 2 } else { 0 };
+        let at = match offset(middle) { Ok(at) => at, Err(error) => return Err(error) };
+        match (reverse, leaves(span, bytes, reverse, at)) {
+            (false, true) => to = middle,
+            (false, false) => from = middle + 1,
+            (true, true) => from = middle,
+            (true, false) => to = middle - 1,
+        }
+    }
+    let at = match offset(from) { Ok(at) => at, Err(error) => return Err(error) };
+    Ok(if leaves(span, bytes, reverse, at) { Some((from, at)) } else { None })
+}
+
+/// Whether a cut at `at` leaves at least `bytes` on the side that is read first.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (if reverse { at + bytes <= span.1 } else { span.0 + bytes <= at }),
+))]
+fn leaves(span: (u64, u64), bytes: u64, reverse: bool, at: u64) -> bool {
+    if reverse { at <= span.1 && span.1 - at >= bytes } else { span.0 <= at && at - span.0 >= bytes }
+}

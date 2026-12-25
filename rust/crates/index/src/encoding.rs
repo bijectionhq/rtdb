@@ -181,13 +181,6 @@ pub fn decode_ordered_entry(
     })
 }
 
-/// Decodes a [`SignedEntry`] produced by `projection`, returning `None` if `projection` is not a
-/// lossless ordered row projection or if `entry` is malformed.
-pub fn decode_projection_entry(projection: &Projection, entry: &SignedEntry) -> Option<DecodedOrderedEntry> {
-    let (partition_arity, key_arity, key_form, filter_arity, has_temporal_suffix) = ordered_entry_layout(projection)?;
-    decode_ordered_entry(entry, partition_arity, key_arity, key_form, filter_arity, has_temporal_suffix)
-}
-
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
@@ -201,6 +194,11 @@ mod tests {
     };
 
     use super::*;
+
+    fn decode_projection_entry(projection: &Projection, entry: &SignedEntry) -> Option<DecodedOrderedEntry> {
+        let (partitions, keys, form, filters, sliced) = ordered_entry_layout(projection)?;
+        decode_ordered_entry(entry, partitions, keys, form, filters, sliced)
+    }
 
     struct TestRow {
         place: Vec<u8>,

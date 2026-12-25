@@ -345,7 +345,7 @@ mod tests {
 
     #[test]
     fn sample_payload_survives_signed_storage_with_and_without_valid_slices() {
-        use rtdb_index::{encoding::decode_projection_entry, section::Section};
+        use rtdb_index::{encoding::{decode_ordered_entry, ordered_entry_layout}, section::Section};
         use crate::model::ValidTime;
 
         let column = |name: &str, ty| ColumnDef { name: name.into(), ty, nullable: true, backfill: None };
@@ -385,7 +385,8 @@ mod tests {
             let stored = Section::decode(&bytes).unwrap();
             assert_eq!(stored.entries().len(), 4);
             for (entry, expected) in stored.entries().iter().zip(bits) {
-                let decoded = decode_projection_entry(&held, entry).unwrap();
+                let (partitions, keys, form, filters, sliced) = ordered_entry_layout(&held).unwrap();
+                let decoded = decode_ordered_entry(entry, partitions, keys, form, filters, sliced).unwrap();
                 let [OrderedField::Float64(value)] = decoded.filter_values.as_slice() else { panic!("missing sample") };
                 assert_eq!(value.to_bits(), expected);
                 assert_eq!(decoded.valid.is_some(), valid_time);

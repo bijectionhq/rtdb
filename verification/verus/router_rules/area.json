@@ -212,6 +212,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_page_that_needs_its_last_cell_does_not": {
+      "defect": "The law asks that one cell less is too few, at the number of cells that is enough.",
+      "mutate": [
+        {
+          "file": "verification/verus/router_rules/laws.rs",
+          "find": "0 <= fewer < out ==>",
+          "replace": "0 <= fewer <= out ==>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/router_rules/laws.rs",
+          "function": "a_page_opens_enough_cells",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

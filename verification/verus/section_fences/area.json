@@ -14,6 +14,9 @@
     "proof::key_run::around": "rust/crates/index/src/section/key_run.rs",
     "proof::key_run::may_hold": "rust/crates/index/src/section/key_run.rs",
     "proof::key_run::joins": "rust/crates/index/src/section/key_run.rs",
+    "proof::key_run::seek": "rust/crates/index/src/section/key_run.rs",
+    "proof::key_run::piece": "rust/crates/index/src/section/key_run.rs",
+    "proof::key_run::leaves": "rust/crates/index/src/section/key_run.rs",
     "proof::laws::a_part_holds_its_range": "verification/verus/section_fences/laws.rs"
   },
   "controls": {
@@ -149,6 +152,57 @@
         {
           "file": "verification/verus/section_fences/laws.rs",
           "function": "a_part_holds_its_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seek_starts_in_its_range": {
+      "defect": "A seek starts at the first restart that does not lie below the range, so the entries before it are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "    Ok(past - 1)\n",
+          "replace": "    Ok(if past < count { past } else { past - 1 })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "function": "seek",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_piece_is_too_small": {
+      "defect": "A part is cut where less than the asked bytes stand on the side that is read first.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "Ok(if leaves(span, bytes, reverse, at) { Some((from, at)) } else { None })",
+          "replace": "Ok(Some((from, at)))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "function": "piece",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cut_in_reverse_measures_from_the_start": {
+      "defect": "The size of a piece in reverse is measured from the start of the part.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "if reverse { at <= span.1 && span.1 - at >= bytes }",
+          "replace": "if reverse { span.0 <= at && at - span.0 >= bytes }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "function": "leaves",
           "category": "postcondition not satisfied"
         }
       ]

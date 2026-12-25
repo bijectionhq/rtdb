@@ -15,6 +15,8 @@ pub mod ended;
 pub mod moves;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod row_changes;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod instant;
 mod timeline;
 
 pub use timeline::{Edit, Timeline};
@@ -182,7 +184,7 @@ pub fn derive_event<I: ProjectableImage>(
         if let Some(stamp) = stamp {
             let removed = ended.whole(remaining.len());
             let at_stamp = std::cell::LazyCell::new(|| {
-                lo <= stamp.1 && stamp.1 < hi && contains_instant(asserted, stamp.1)
+                lo <= stamp.1 && stamp.1 < hi && instant::contains_instant(asserted, stamp.1)
             });
             for target in indexes {
                 let entries = delta.entry(target.key.clone()).or_default();
@@ -212,15 +214,10 @@ pub fn derive_event<I: ProjectableImage>(
     }
 }
 
-fn contains_instant(slices: &[(i64, i64)], at: i64) -> bool {
-    let next = slices.partition_point(|&(from, _)| from <= at);
-    next.checked_sub(1).and_then(|last| slices.get(last)).is_some_and(|&(_, to)| at < to)
-}
-
 #[test]
 fn folded_expiry_uses_the_predecessor_end_even_inside_the_outer_span() {
     let slices = [(-8, -4), (1, 3), (6, 9)];
     for at in -10..=10 {
-        assert_eq!(contains_instant(&slices, at), slices.iter().any(|&(lo, hi)| lo <= at && at < hi));
+        assert_eq!(instant::contains_instant(&slices, at), slices.iter().any(|&(lo, hi)| lo <= at && at < hi));
     }
 }

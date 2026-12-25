@@ -1,0 +1,48 @@
+{
+  "summary": "Whether slices of valid time hold an instant: the end of a slice does not belong to it, and a gap between two slices belongs to neither. A total that folds expiry retracts a row only where the ended slices hold the time of the write.",
+  "caller_sources": [
+    "rust/crates/index/src/derive.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::instant::contains_instant": "rust/crates/index/src/derive/instant.rs"
+  },
+  "controls": {
+    "the_end_of_a_slice_is_in_it": {
+      "defect": "The instant at which a slice ends counts as held by it.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/instant.rs",
+          "find": "    next > 0 && at < slices[next - 1].1\n",
+          "replace": "    next > 0 && at <= slices[next - 1].1\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/instant.rs",
+          "function": "contains_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_is_held": {
+      "defect": "An instant after the first slice counts as held, also in a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/instant.rs",
+          "find": "    next > 0 && at < slices[next - 1].1\n",
+          "replace": "    next > 0\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/instant.rs",
+          "function": "contains_instant",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,83 @@
+{
+  "summary": "The keys that a spatial read asks for besides its own leaves: a shape is posted under the first leaf of each cell of its cover, and a cell that starts before the leaves of a read and reaches into them is found under one of these keys.",
+  "caller_sources": [
+    "rust/crates/index/src/spatial.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::reaching::reaching": "rust/crates/index/src/spatial/reaching.rs",
+    "proof::laws::a_cell_that_meets_the_leaves_is_sought": "verification/verus/cells_reaching/laws.rs"
+  },
+  "controls": {
+    "a_face_is_not_sought": {
+      "defect": "The largest cell above a leaf is not asked for, so a shape that fills it is missed.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/spatial/reaching.rs",
+          "find": "    firsts\n}",
+          "replace": "    if firsts.len() > 0 { firsts.remove(0); }\n    firsts\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/spatial/reaching.rs",
+          "function": "reaching",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_leaf_itself_is_sought": {
+      "defect": "The keys name the leaf that the read asks for anyway.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/spatial/reaching.rs",
+          "find": "    let mut last = own;",
+          "replace": "    firsts.push(own);\n    let mut last = own;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/spatial/reaching.rs",
+          "function": "reaching",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_cell_is_skipped": {
+      "defect": "A cell that starts before the leaf is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/spatial/reaching.rs",
+          "find": "if first < own && first != last {",
+          "replace": "if first < own && first != last && firsts.len() < 3 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/spatial/reaching.rs",
+          "function": "reaching",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_posting_after_the_leaves_is_expected": {
+      "defect": "The law expects a posting to stand after the first leaf of the read.",
+      "mutate": [
+        {
+          "file": "verification/verus/cells_reaching/laws.rs",
+          "find": "        ==> first.id() <= start(raw) <= last || listed(out@, start(raw)),",
+          "replace": "        ==> first.id() < start(raw) <= last || listed(out@, start(raw)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cells_reaching/laws.rs",
+          "function": "a_cell_that_meets_the_leaves_is_sought",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

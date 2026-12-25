@@ -117,24 +117,9 @@ impl SectionDirectory<'_> {
     /// `bytes`. Without such a restart the piece is the whole part.
     pub fn split(&self, part: &SectionPart, bytes: u64, direction: ScanDirection) -> Result<(SectionPart, Option<SectionPart>)> {
         let SectionPart { restarts, bytes: span } = part;
-        let (mut from, mut to) = (restarts.start.saturating_add(1), restarts.end.saturating_sub(1));
-        if from > to || span.end.saturating_sub(span.start) <= bytes { return Ok((part.clone(), None)); }
-        while from < to {
-            let middle = from + (to - from + u64::from(direction == ScanDirection::Reverse)) / 2;
-            let offset = self.offset(middle)?;
-            match direction {
-                ScanDirection::Forward if offset >= span.start.saturating_add(bytes) => to = middle,
-                ScanDirection::Forward => from = middle + 1,
-                ScanDirection::Reverse if offset <= span.end.saturating_sub(bytes) => from = middle,
-                ScanDirection::Reverse => to = middle - 1,
-            }
-        }
-        let at = self.offset(from)?;
-        let taken = match direction {
-            ScanDirection::Forward => at.saturating_sub(span.start),
-            ScanDirection::Reverse => span.end.saturating_sub(at),
-        };
-        if taken < bytes { return Ok((part.clone(), None)); }
+        let reverse = direction == ScanDirection::Reverse;
+        let cut = key_run::piece((restarts.start, restarts.end), (span.start, span.end), bytes, reverse, |slot| self.offset(slot))?;
+        let Some((from, at)) = cut else { return Ok((part.clone(), None)); };
         let below = SectionPart { restarts: restarts.start..from, bytes: span.start..at };
         let above = SectionPart { restarts: from..restarts.end, bytes: at..span.end };
         Ok(match direction {

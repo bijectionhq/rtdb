@@ -16,7 +16,6 @@ use std::{
 };
 
 use arrow_buffer::i256;
-use rtdb_value::algebra::cut;
 use rtdb_value::index_key::{KeyRange, KeyRanges, KeySpan, skip_ordered_place};
 use rtdb_value::{byte_reader::Reader, error::{Anomaly, Result}, field::array as take};
 use sha2::{Digest, Sha256};
@@ -936,8 +935,7 @@ impl<'a> Restarts<'a> {
     /// The last restart whose key lies strictly below `lo`, or the first. Every entry before it has a key at or
     /// below its key, so none of them can lie in a range starting at `lo`.
     fn seek(&self, bytes: &'a [u8], lo: &[u8]) -> Result<usize> {
-        let past = cut::try_partition_places(1, self.len().max(1), |slot| self.key(bytes, slot).map(|key| key < lo))?;
-        Ok(past - 1)
+        key_run::seek(self.len(), |slot| self.key(bytes, slot), lo)
     }
 }
 
@@ -1341,16 +1339,6 @@ impl<'a> IndexRead<'a> {
         self.active_sections().flat_map(|section| section.in_range(range)).filter(|entry| self.counted(entry))
             .filter_map(temporal_bounds)
             .map(|(slice, expiry)| slice.moving_boundary(window.from, live_at, expiry))
-            .fold(None, clock::earliest)
-    }
-
-    /// The earliest clock boundary strictly after `at` among netted live slices in `range`.
-    /// Retracted, erased, and already-expired slices do not contribute false boundaries.
-    pub fn next_valid_boundary(&self, range: &KeyRange, at: i64, live_at: i64) -> Option<i64> {
-        let horizon = ValidSlice { from: at, to: i64::MAX };
-        self.scan_valid_slices(range, horizon, live_at)
-            .filter_map(temporal_bounds)
-            .map(|(slice, expiry)| slice.moving_boundary(at, live_at, expiry))
             .fold(None, clock::earliest)
     }
 
@@ -2339,7 +2327,7 @@ mod tests {
     }
 
     #[test]
-    fn next_valid_boundary_tracks_live_edges_and_ignores_retracted_or_expired_slices() {
+    fn a_total_boundary_ignores_retracted_and_expired_slices() {
         use rtdb_value::index_key::ordered_place;
 
         let make = |suffix: u8, id: u8, at: u64, sign: Sign, from: i64, to: i64, expiry: i64| {
@@ -2375,15 +2363,5 @@ mod tests {
         assert_eq!(reader.total_boundary(&us_range, window, 100, true), Some(120));
         assert_eq!(reader.total_boundary(&us_range, window, 100, false), Some(170));
         assert_eq!(reader.total_boundary(&us_range, window, 150, true), Some(170));
-        assert_eq!(reader.next_valid_boundary(&us_range, 100, 150), Some(170));
-
-        // At at=100, live_at=100: earliest live edge is expiry 170 (not retracted 120, not expired-before-start 150/180).
-        assert_eq!(reader.next_valid_boundary(&us_range, 100, 100), Some(170));
-        // Once live_at=170 passes slice 6's expiry, slice 2's end at 200 governs.
-        assert_eq!(reader.next_valid_boundary(&us_range, 170, 170), Some(200));
-        // In the gap [200, 250), next live edge is slice 5's start at 250.
-        assert_eq!(reader.next_valid_boundary(&us_range, 200, 200), Some(250));
-        // Past the final slice at 300, no further boundary exists.
-        assert_eq!(reader.next_valid_boundary(&us_range, 300, 300), None);
     }
 }
