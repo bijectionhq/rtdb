@@ -563,7 +563,7 @@
         "rust/crates/log/src/scoped_head/annex_records.rs"
       ],
       "require": {
-        "only the exact Resume envelope opens its prepared control digest": "(?s)async fn prepare_resume_seal\\(.*?self\\.open_control\\(envelope\\.db\\(\\), control\\)\\.await\\?;\\s*self\\.prepare_seal_record\\(envelope\\.db\\(\\), envelope\\.expected\\(\\), envelope\\.digest\\(\\), &control\\.digest\\)\\.await.*?async fn require_prepared_resume\\(.*?self\\.prepared_resume\\(envelope, control\\)\\.await\\?.*?async fn prepared_resume\\(.*?records\\.get\\(envelope\\.expected\\(\\), envelope\\.digest\\(\\)\\).*?if bytes != control\\.digest\\.as_slice\\(\\) \\{ return Err\\(malformed\\(\\)\\); \\}"
+        "only the exact Resume envelope opens its prepared control digest": "(?s)async fn prepare_resume_seal\\(.*?self\\.open_control\\(envelope\\.db\\(\\), control\\)\\.await\\?;\\s*self\\.prepare_seal_record\\(envelope\\.db\\(\\), envelope\\.expected\\(\\), envelope\\.digest\\(\\), &control\\.digest\\)\\.await.*?async fn require_prepared_resume\\(.*?self\\.prepared_resume\\(envelope, control\\)\\.await\\?.*?async fn prepared_resume\\(.*?records\\.get\\(envelope\\.expected\\(\\), envelope\\.digest\\(\\)\\).*?match\\s*draft_step::once\\(prepared\\.map\\(\\|bytes\\|\\s*bytes\\s*==\\s*control\\.digest\\.as_slice\\(\\)\\)\\)\\s*\\{\\s*draft_step::Once::First\\s*=>\\s*Ok\\(false\\),\\s*draft_step::Once::Again\\s*=>\\s*Ok\\(true\\),\\s*draft_step::Once::Conflict\\s*=>\\s*Err\\(malformed\\(\\)\\),"
       }
     },
     {

@@ -4895,7 +4895,7 @@ class ControlPlaneShellTests(ShellCase):
     def test_the_explicit_park_keeps_the_prepared_cut(self):
         for law, original, mutant in (
             ("the private attachment verifies the same genesis, batch and cut before preparation",
-             "genesis != &proof.witness.genesis || ", ""),
+             "genesis == Some(&proof.witness.genesis), stamped", "true, stamped"),
             ("the private attachment verifies the same genesis, batch and cut before preparation",
              "check_park_birth(current, image, cut, proof)?;", ""),
             ("the private attachment verifies the same genesis, batch and cut before preparation",
@@ -4917,7 +4917,7 @@ class ControlPlaneShellTests(ShellCase):
              "Some(input) => envelope.with_register_input(input.clone()).digest(),",
              "Some(_) => envelope.digest(),"),
             ("a contender cannot overwrite or borrow a different prepared Park cut",
-             "Some((existing, _)) if existing == bytes => Ok(()),", "Some(_) => Ok(()),"),
+             "Some(_) => Err(malformed()),\n        }\n    }", "Some(_) => Ok(()),\n        }\n    }"),
         ):
             self.check_rejected_replacements("terminal-successor", law, original, (mutant,))
 

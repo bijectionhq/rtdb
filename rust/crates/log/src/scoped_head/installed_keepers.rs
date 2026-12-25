@@ -132,11 +132,11 @@ impl ScopedHeadRegisters {
             let (mut installed, tag) = self.read_installed_keepers(db).await?;
             if !update(&mut installed)? { return Ok(()); }
             let bytes = tagged_json(INSTALLED, &installed)?;
-            match put_if_exact(self.store.as_ref(), &key, bytes, Condition::Matches(tag)).await {
-                Ok(_) => return Ok(()),
-                // An ambiguous write may have landed. The next read decides.
-                Err(RegisterError::Lost | RegisterError::Ambiguous) => continue,
-                Err(error) => return Err(error),
+            let put = put_if_exact(self.store.as_ref(), &key, bytes, Condition::Matches(tag)).await;
+            match draft_step::swapped(super::annex_records::told(&put), true) {
+                draft_step::After::Written => return Ok(()),
+                draft_step::After::Again => {}
+                draft_step::After::Failed => return put.map(drop),
             }
         }
         Err(RegisterError::Busy)

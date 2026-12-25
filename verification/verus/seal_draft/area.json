@@ -1,5 +1,5 @@
 {
-  "summary": "What a record that is written once may become, and how long a prepared seal is kept. The first writer of a prepared seal, of a control and of the keepers of a segment wins, and the same write again changes nothing (once, the_first_record_stays). Prepared seals are let go only below the head that stands, and none is made over a head that was sealed since (retires, may_prepare, no_draft_returns_below_the_line). A control is read from the annex itself only where the head names no record (control).",
+  "summary": "What a record that is written once may become, and how long a prepared seal is kept. The first writer of a prepared seal, of a control and of the keepers of a segment wins, and the same write again changes nothing (once, the_first_record_stays). Prepared seals are let go only below the head that stands, and none is made over a head that was sealed since (retires, may_prepare, no_draft_returns_below_the_line). A control is read from the annex itself only where the head names no record (control). A changed record counts as written only if its own put landed (swapped), and an empty one as soon as any is there (provisioned). A parked cut is a birth only with the sealed first batch of this very segment (birth_cut).",
   "flags": [
     "--edition",
     "2024",
@@ -17,7 +17,10 @@
     "proof::draft_step::may_prepare": "rust/crates/log/src/scoped_head/draft_step.rs",
     "proof::draft_step::control": "rust/crates/log/src/scoped_head/draft_step.rs",
     "proof::laws::the_first_record_stays": "verification/verus/seal_draft/laws.rs",
-    "proof::laws::no_draft_returns_below_the_line": "verification/verus/seal_draft/laws.rs"
+    "proof::laws::no_draft_returns_below_the_line": "verification/verus/seal_draft/laws.rs",
+    "proof::draft_step::provisioned": "rust/crates/log/src/scoped_head/draft_step.rs",
+    "proof::draft_step::swapped": "rust/crates/log/src/scoped_head/draft_step.rs",
+    "proof::draft_step::birth_cut": "rust/crates/log/src/scoped_head/draft_step.rs"
   },
   "controls": {
     "another_record_counts_as_the_same": {
@@ -118,6 +121,91 @@
         {
           "file": "verification/verus/seal_draft/laws.rs",
           "function": "no_draft_returns_below_the_line",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_swap_counts_as_written": {
+      "defect": "A record that lost against another write is told as written.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "find": "        Put::Lost => After::Again,",
+          "replace": "        Put::Lost => After::Written,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "function": "swapped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_doubt_is_read_where_nobody_reads_it": {
+      "defect": "A put that may have landed is sent again where the doubt has to be told.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "find": "if reads_doubt { After::Again } else { After::Failed }",
+          "replace": "After::Again"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "function": "swapped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_record_in_doubt_is_there": {
+      "defect": "An empty record that may not have landed counts as there.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "find": "        Put::Ambiguous => After::Again,\n        Put::Failed => After::Failed,",
+          "replace": "        Put::Ambiguous => After::Written,\n        Put::Failed => After::Failed,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "function": "provisioned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_birth_of_another_segment_is_taken": {
+      "defect": "The proof of another segment shows that a cut is the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "find": "} else if same_segment && stamped {",
+          "replace": "} else if stamped {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "function": "birth_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_birth_without_its_stamp_is_taken": {
+      "defect": "A cut that the first batch does not carry is told as the birth.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "find": "} else if same_segment && stamped {",
+          "replace": "} else if same_segment {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/draft_step.rs",
+          "function": "birth_cut",
           "category": "postcondition not satisfied"
         }
       ]

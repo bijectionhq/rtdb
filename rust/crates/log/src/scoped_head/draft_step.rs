@@ -68,3 +68,76 @@ pub(super) fn control(named: Option<bool>, standing: bool) -> Control {
         None => if standing { Control::Inline } else { Control::Refused },
     }
 }
+
+/// What the store answered to a conditional put.
+#[derive(Clone, Copy)]
+pub(super) enum Put {
+    Landed,
+    /// Its condition didn't hold.
+    Lost,
+    /// It may have landed.
+    Ambiguous,
+    /// Any other error.
+    Failed,
+}
+
+pub(super) enum After {
+    Written,
+    Again,
+    /// The error of the put is told.
+    Failed,
+}
+
+/// What follows the put of an empty record that only has to be there. Whoever wrote it first, it is there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Written <==> put is Landed || put is Lost,
+        out is Again <==> put is Ambiguous,
+))]
+pub(super) fn provisioned(put: Put) -> After {
+    match put {
+        Put::Landed | Put::Lost => After::Written,
+        Put::Ambiguous => After::Again,
+        Put::Failed => After::Failed,
+    }
+}
+
+/// What follows the put of a changed record over the one that was read. One that lost against another write is worked out
+/// again over that one, so nothing of it is told as written. `reads_doubt` says that the next read also ends a doubt.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Written <==> put is Landed,
+        out is Again <==> put is Lost || (put is Ambiguous && reads_doubt),
+))]
+pub(super) fn swapped(put: Put, reads_doubt: bool) -> After {
+    match put {
+        Put::Landed => After::Written,
+        Put::Lost => After::Again,
+        Put::Ambiguous => if reads_doubt { After::Again } else { After::Failed },
+        Put::Failed => After::Failed,
+    }
+}
+
+pub(super) enum BirthCut {
+    Proven,
+    /// Only a hot head can be parked at its birth.
+    NotHot,
+    Corrupted,
+}
+
+/// Whether a parked cut is the birth of the segment that the head stands on. `same_segment` says that the proof is of this
+/// very segment, and `stamped` that its sealed first batch carries the cut.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Proven <==> hot && same_segment && stamped,
+        out is NotHot <==> !hot,
+))]
+pub(super) fn birth_cut(hot: bool, same_segment: bool, stamped: bool) -> BirthCut {
+    if !hot {
+        BirthCut::NotHot
+    } else if same_segment && stamped {
+        BirthCut::Proven
+    } else {
+        BirthCut::Corrupted
+    }
+}

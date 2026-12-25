@@ -52,7 +52,7 @@ use logkeeper_contract::{
     SealEnvelope, SegmentId, SegmentReads, SegmentRef, UnbornFenceReceipt, UnknownCause,
     Versioned, WriteError, WriteResult, annex_conflict, settle_annex_outcome,
 };
-use logkeeper_proto::{MaintenanceCursor, put_if_exact};
+use logkeeper_proto::{MaintenanceCursor, create_idempotent, put_if_exact};
 use rtdb_history::frame_facts::{AlignedFacts, FenceTime, FrameFacts};
 use rtdb_history::lineage::RestoreMark;
 use rtdb_value::coord::{Cut, Version, WriterEpoch};

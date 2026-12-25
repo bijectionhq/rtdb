@@ -83,15 +83,28 @@ fn parked_cut_digest(
 pub(super) fn check_park_birth(
     current: &Head, image: logkeeper_contract::Cut, cut: RecordedCut, proof: &SealedBirth,
 ) -> ReadResult<()> {
-    let Head::Hot { genesis, .. } = current else { return Err(Refusal::InvalidBasis); };
-    let batch = proof.witness.seal.as_ref().ok_or(Refusal::Corrupted)?;
-    if genesis != &proof.witness.genesis || !restore::birth_stamp(
+    let genesis = match current {
+        Head::Hot { genesis, .. } => Some(genesis),
+        _ => None,
+    };
+    let stamped = genesis.zip(proof.witness.seal.as_ref()).is_some_and(|(genesis, batch)| restore::birth_stamp(
         image.through.0, image.chain, image.last_masking.0, cut.frame_digest,
         genesis.base.0, genesis.masking_base.0, proof.frame.opening.header.digest(), batch,
-    ) {
-        return Err(Refusal::Corrupted);
+    ));
+    match draft_step::birth_cut(genesis.is_some(), genesis == Some(&proof.witness.genesis), stamped) {
+        draft_step::BirthCut::Proven => Ok(()),
+        draft_step::BirthCut::NotHot => Err(Refusal::InvalidBasis),
+        draft_step::BirthCut::Corrupted => Err(Refusal::Corrupted),
     }
-    Ok(())
+}
+
+pub(super) fn told<T>(put: &Result<T, RegisterError>) -> draft_step::Put {
+    match put {
+        Ok(_) => draft_step::Put::Landed,
+        Err(RegisterError::Lost) => draft_step::Put::Lost,
+        Err(RegisterError::Ambiguous) => draft_step::Put::Ambiguous,
+        Err(_) => draft_step::Put::Failed,
+    }
 }
 
 /// Opens the exact content-addressed body selected by a head.
@@ -104,16 +117,9 @@ pub fn checked_control_body(bytes: Bytes, control: ControlDigest) -> ReadResult<
 
 impl ScopedHeadRegisters {
     async fn put_immutable(&self, key: &str, bytes: Bytes) -> Result<(), RegisterError> {
-        match self.store.put_if(key, bytes.clone(), Condition::Absent).await {
-            Ok(_) => Ok(()),
-            Err(RegisterError::Lost | RegisterError::Ambiguous) => {
-                match self.store.get(key).await? {
-                    Some((existing, _)) if existing == bytes => Ok(()),
-                    Some(_) => Err(malformed()),
-                    None => Err(RegisterError::Ambiguous),
-                }
-            }
-            Err(error) => Err(error),
+        match create_idempotent(self.store.as_ref(), key, bytes).await? {
+            None => Ok(()),
+            Some(_) => Err(malformed()),
         }
     }
 
@@ -146,10 +152,11 @@ impl ScopedHeadRegisters {
 
     pub(super) async fn provision_if_absent(&self, key: &str, empty: Bytes) -> Result<(), RegisterError> {
         for _ in 0..MAX_HEAD_CAS_ATTEMPTS {
-            match self.store.put_if(key, empty.clone(), Condition::Absent).await {
-                Ok(_) | Err(RegisterError::Lost) => return Ok(()),
-                Err(RegisterError::Ambiguous) => continue,
-                Err(error) => return Err(error),
+            let put = self.store.put_if(key, empty.clone(), Condition::Absent).await;
+            match draft_step::provisioned(told(&put)) {
+                draft_step::After::Written => return Ok(()),
+                draft_step::After::Again => {}
+                draft_step::After::Failed => return put.map(drop),
             }
         }
         Err(RegisterError::Ambiguous)
@@ -163,10 +170,11 @@ impl ScopedHeadRegisters {
             let (mut records, tag) = self.read_preparations(&key).await?;
             if !update(&mut records)? { return Ok(()); }
             let bytes = tagged_json(PREPARATIONS, &records)?;
-            match put_if_exact(self.store.as_ref(), &key, bytes, Condition::Matches(tag)).await {
-                Ok(_) => return Ok(()),
-                Err(RegisterError::Lost) => continue,
-                Err(error) => return Err(error),
+            let put = put_if_exact(self.store.as_ref(), &key, bytes, Condition::Matches(tag)).await;
+            match draft_step::swapped(told(&put), false) {
+                draft_step::After::Written => return Ok(()),
+                draft_step::After::Again => {}
+                draft_step::After::Failed => return put.map(drop),
             }
         }
         Err(RegisterError::Busy)
@@ -183,10 +191,11 @@ impl ScopedHeadRegisters {
                 Err(error) => return Err(error),
             };
             if !ledger.keep(segment.id, kept) { return Ok(()); }
-            match put_if_exact(self.store.as_ref(), &key, ledger.encode(), condition).await {
-                Ok(_) => return Ok(()),
-                Err(RegisterError::Lost) => continue,
-                Err(error) => return Err(error),
+            let put = put_if_exact(self.store.as_ref(), &key, ledger.encode(), condition).await;
+            match draft_step::swapped(told(&put), false) {
+                draft_step::After::Written => return Ok(()),
+                draft_step::After::Again => {}
+                draft_step::After::Failed => return put.map(drop),
             }
         }
         Err(RegisterError::Busy)
@@ -278,9 +287,12 @@ impl ScopedHeadRegisters {
         &self, envelope: &SealEnvelope, control: ControlDigest,
     ) -> Result<bool, RegisterError> {
         let (records, _) = self.read_preparations(&preparations_key(envelope.db())).await?;
-        let Some(bytes) = records.get(envelope.expected(), envelope.digest()) else { return Ok(false); };
-        if bytes != control.digest.as_slice() { return Err(malformed()); }
-        Ok(true)
+        let prepared = records.get(envelope.expected(), envelope.digest());
+        match draft_step::once(prepared.map(|bytes| bytes == control.digest.as_slice())) {
+            draft_step::Once::First => Ok(false),
+            draft_step::Once::Again => Ok(true),
+            draft_step::Once::Conflict => Err(malformed()),
+        }
     }
 
     async fn open_annex_record(&self, db: &DbRef, digest: Digest32) -> Result<Bytes, RegisterError> {
