@@ -1,5 +1,5 @@
 {
-  "summary": "The door between Arrow and rtdb_columnar: the parts of an array are judged once and then read as rows, each a value or a null. One row, a window, a fold over all rows and the copy of a page into the parts of a new array are stated over the rows, and the children of a row stay among the children that are there.",
+  "summary": "The door between Arrow and rtdb_columnar: the parts of an array are judged once and then read as rows, each a value or a null. One row, a window, a fold over all rows and the copy of a page into the parts of a new array are stated over the rows, rows of bytes are the bytes between their offsets, and the children of a row stay among the children that are there.",
   "caller_sources": [
     "rust/crates/columnar/src/parts.rs",
     "rust/crates/columnar/src/builders.rs",
@@ -10,21 +10,24 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::column_page::Bits::check": "rust/crates/columnar/src/page.rs",
-    "proof::column_page::Bits::get": "rust/crates/columnar/src/page.rs",
-    "proof::column_page::Bits::part": "rust/crates/columnar/src/page.rs",
-    "proof::column_page::Page::check": "rust/crates/columnar/src/page.rs",
-    "proof::column_page::Page::len": "rust/crates/columnar/src/page.rs",
-    "proof::column_page::Page::get": "rust/crates/columnar/src/page.rs",
-    "proof::column_page::Page::slice": "rust/crates/columnar/src/page.rs",
-    "proof::column_page::Page::fold": "rust/crates/columnar/src/page.rs",
-    "proof::column_page::Page::put": "rust/crates/columnar/src/page.rs",
-    "proof::column_page::row_span": "rust/crates/columnar/src/page.rs",
-    "proof::column_page::fixed_span": "rust/crates/columnar/src/page.rs",
+    "proof::page::Bits::check": "rust/crates/columnar/src/page.rs",
+    "proof::page::Bits::get": "rust/crates/columnar/src/page.rs",
+    "proof::page::Page::check": "rust/crates/columnar/src/page.rs",
+    "proof::page::Page::len": "rust/crates/columnar/src/page.rs",
+    "proof::page::Page::get": "rust/crates/columnar/src/page.rs",
+    "proof::page::Page::slice": "rust/crates/columnar/src/page.rs",
+    "proof::page::Page::fold": "rust/crates/columnar/src/page.rs",
+    "proof::page::Page::put": "rust/crates/columnar/src/page.rs",
+    "proof::page::row_span": "rust/crates/columnar/src/page.rs",
+    "proof::page::fixed_span": "rust/crates/columnar/src/page.rs",
     "proof::laws::pages_are_joined_row_by_row": "verification/verus/column_page/laws.rs",
     "proof::laws::windows_fold_as_the_whole": "verification/verus/column_page/laws.rs",
     "proof::laws::parts_read_as_their_rows": "verification/verus/column_page/laws.rs",
-    "proof::laws::rows_share_no_child": "verification/verus/column_page/laws.rs"
+    "proof::laws::rows_share_no_child": "verification/verus/column_page/laws.rs",
+    "proof::page::Bits::slice": "rust/crates/columnar/src/page.rs",
+    "proof::page::Texts::check": "rust/crates/columnar/src/page.rs",
+    "proof::page::Texts::get": "rust/crates/columnar/src/page.rs",
+    "proof::laws::a_text_ends_where_the_next_begins": "verification/verus/column_page/laws.rs"
   },
   "controls": {
     "short_bits_pass": {
@@ -73,7 +76,7 @@
       "expect": [
         {
           "file": "rust/crates/columnar/src/page.rs",
-          "function": "part",
+          "function": "slice",
           "category": "assertion failed"
         }
       ]
@@ -117,8 +120,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/page.rs",
-          "find": "Some(valid) => Some(valid.part(from, to)), None => None",
-          "replace": "Some(valid) => Some(valid), None => None"
+          "find": "Some(valid) => valid.slice(from, to), None => None }",
+          "replace": "Some(valid) => Some(valid), None => None }"
         }
       ],
       "expect": [
@@ -363,6 +366,91 @@
         {
           "file": "verification/verus/column_page/laws.rs",
           "function": "rows_share_no_child",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_null_changes_nothing": {
+      "defect": "A null is taken for no row.",
+      "mutate": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "find": "    ensures out == mixed(sum, row),\n{\n    match row { Some(value) => (sum ^ 1) ^ (value as u64), None => sum ^ 2 }",
+          "replace": "    ensures out == mixed(sum, row),\n{\n    match row { Some(value) => (sum ^ 1) ^ (value as u64), None => sum }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "function": "mix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unjudged_offsets_pass": {
+      "defect": "Offsets that fall or leave the bytes pass the check.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "                return Err(Flaw::Offsets);\n            }\n",
+          "replace": "            }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "check",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_text_begins_at_the_first_byte": {
+      "defect": "Each text begins with the bytes of the first one.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "&self.bytes[self.offsets[at] as usize..",
+          "replace": "&self.bytes[0.."
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "get",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_copy_repeats_the_first_byte": {
+      "defect": "A copied text repeats its first byte.",
+      "mutate": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "find": "out.push(text[at]);",
+          "replace": "out.push(text[0]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "function": "copied",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "neighbours_read_the_same_text": {
+      "defect": "A row reads the text of the next one.",
+      "mutate": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "find": "page.get(at + 1)",
+          "replace": "page.get(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "function": "a_text_ends_where_the_next_begins",
           "category": "postcondition not satisfied"
         }
       ]

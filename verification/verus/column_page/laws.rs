@@ -1,7 +1,7 @@
 // What the readers and builders of columns rely on: they speak of rows, and never of a slot, a bit or an offset.
 
 use crate::bit_run::bit;
-use crate::page::{filled, fixed_span, row_span, rows_of, Bits, Page};
+use crate::page::{filled, fixed_span, row_span, rows_of, Bits, Page, Texts};
 use std::ops::Range;
 use vstd::prelude::*;
 
@@ -103,6 +103,44 @@ fn parts_read_as_their_rows(cells: &[i64], bytes: &[u8], offset: usize, at: usiz
     let bits = match Bits::check(bytes, offset, cells.len()) { Ok(bits) => bits, Err(_) => return None };
     let page = match Page::check(cells, Some(bits)) { Ok(page) => page, Err(_) => return None };
     page.get(at)
+}
+
+/// COLUMN-PAGE-5. Two texts that follow one another are the bytes between the first offset of the one and the last offset of
+/// the other: no byte is read twice and none is left out.
+fn a_text_ends_where_the_next_begins(offsets: &[i32], bytes: &[u8], at: usize) -> (out: Option<(Vec<u8>, Vec<u8>)>)
+    requires at + 2 < offsets@.len(),
+    ensures out matches Some((one, next)) ==> 0 <= offsets@[at as int] <= offsets@[at + 2] <= bytes@.len()
+        && one@ + next@ == bytes@.subrange(offsets@[at as int] as int, offsets@[at + 2] as int),
+{
+    let page = match Texts::check(offsets, bytes, None) { Ok(page) => page, Err(_) => return None };
+    let (one, next) = match (page.get(at), page.get(at + 1)) {
+        (Some(Some(one)), Some(Some(next))) => (one, next),
+        _ => return None,
+    };
+    let out = (copied(one), copied(next));
+    proof {
+        assert(crate::page::spans(offsets@, at as int, bytes@.len() as int));
+        assert(crate::page::spans(offsets@, at + 1, bytes@.len() as int));
+        assert(one@ + next@ =~= bytes@.subrange(offsets@[at as int] as int, offsets@[at + 2] as int));
+    }
+    Some(out)
+}
+
+fn copied(text: &[u8]) -> (out: Vec<u8>)
+    ensures out@ == text@,
+{
+    let mut out: Vec<u8> = Vec::new();
+    let mut at = 0usize;
+    while at < text.len()
+        invariant at <= text@.len(), out@ == text@.take(at as int),
+        decreases text@.len() - at,
+    {
+        out.push(text[at]);
+        at += 1;
+        proof { assert(out@ =~= text@.take(at as int)); }
+    }
+    proof { assert(text@.take(at as int) =~= text@); }
+    out
 }
 
 /// COLUMN-PAGE-4. The children of two rows that follow one another never overlap, in a list by offsets and in one by width.

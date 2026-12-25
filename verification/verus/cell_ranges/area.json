@@ -134,6 +134,74 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "new_ranges_have_a_cell": {
+      "defect": "New ranges count a cell that they do not have.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "Self { spans: Vec::new(), len: 0 }",
+          "replace": "Self { spans: Vec::new(), len: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_count_of_cells_is_that_of_ranges": {
+      "defect": "The count of the cells is told as that of the ranges.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "pub(crate) fn len(&self) -> usize { self.len }",
+          "replace": "pub(crate) fn len(&self) -> usize { self.spans.len() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "function": "len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_ranges_are_given": {
+      "defect": "The ranges are told to be none.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "find": "pub(crate) fn spans(&self) -> &[CellRange] { self.spans.as_slice() }",
+          "replace": "pub(crate) fn spans(&self) -> &[CellRange] { &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/cell_ranges.rs",
+          "function": "spans",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_range_has_a_cell": {
+      "defect": "An empty range is added as one with a cell.",
+      "mutate": [
+        {
+          "file": "verification/verus/cell_ranges/laws.rs",
+          "find": "let _ = ranges.push(CellRange::Source { source, start, end: start });",
+          "replace": "let _ = ranges.push(CellRange::Nulls(1));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cell_ranges/laws.rs",
+          "function": "an_empty_range_adds_no_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

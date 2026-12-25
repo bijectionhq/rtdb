@@ -10,12 +10,13 @@ use arrow_buffer::NullBuffer;
 use arrow_schema::DataType;
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::page::{Bits, Flaw, Page, fixed_span, row_span};
+use crate::page::{Bits, Flaw, Page, Texts, fixed_span, row_span};
 
 fn refused(flaw: Flaw) -> Anomaly {
     Anomaly::from_code(crate::errors::ARRAY_LAYOUT, match flaw {
         Flaw::ShortBits => "An Arrow bitmap ends before its last bit",
         Flaw::NullCount => "An Arrow array has another count of null bits than of rows",
+        Flaw::Offsets => "The offsets of an Arrow array fall or leave its values",
     })
 }
 
@@ -23,8 +24,17 @@ fn valid(nulls: Option<&NullBuffer>) -> Result<Option<Bits<'_>>> {
     nulls.map(|nulls| Bits::check(nulls.validity(), nulls.offset(), nulls.len())).transpose().map_err(refused)
 }
 
-pub(crate) fn page<T: ArrowPrimitiveType>(array: &PrimitiveArray<T>) -> Result<Page<'_, T::Native>> {
+/// The rows of a column of fixed width.
+pub fn page<T: ArrowPrimitiveType>(array: &PrimitiveArray<T>) -> Result<Page<'_, T::Native>> {
     Page::check(array.values(), valid(array.nulls())?).map_err(refused)
+}
+
+/// The rows `rows` of a column of texts or binary values. Only the offsets of these rows are judged.
+pub fn texts<T: ByteArrayType<Offset = i32>>(array: &GenericByteArray<T>, rows: Range<usize>) -> Result<Texts<'_>> {
+    let offsets = rows.end.checked_add(1).and_then(|end| array.value_offsets().get(rows.start..end)).ok_or_else(layout)?;
+    let nulls = array.nulls().map(|nulls| Bits::check(nulls.validity(), nulls.offset(), nulls.len())
+        .and_then(|bits| bits.slice(rows.start, rows.end).ok_or(Flaw::NullCount))).transpose().map_err(refused)?;
+    Texts::check(offsets, array.value_data(), nulls).map_err(refused)
 }
 
 /// The value of a row that is no null.

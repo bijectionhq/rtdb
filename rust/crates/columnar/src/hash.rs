@@ -323,9 +323,11 @@ fn hash_sequence(
             DataType::Float32 => return primitive!(Float32Type, |v| double(f64::from(v))),
             DataType::Float64 => return primitive!(Float64Type, double),
             DataType::Utf8 => {
-                return range.try_fold(0, |hash, row| Ok(add(hash, if array.is_valid(row) {
-                    hash_bytes(crate::parts::bytes::<Utf8Type>(array, row)?, seed) as i32
-                } else { 0 })));
+                let texts = crate::parts::texts(downcast::<StringArray>(array)?, range.clone())?;
+                return Ok((0..range.len()).fold(0, |hash, row| add(hash, match texts.get(row).flatten() {
+                    Some(text) => hash_bytes(text, seed) as i32,
+                    None => 0,
+                })));
             }
             _ => (),
         }

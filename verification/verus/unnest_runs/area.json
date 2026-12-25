@@ -227,6 +227,142 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "new_runs_have_a_row": {
+      "defect": "New runs already hold a row.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "pub fn new() -> Self { Self { groups: RowRuns::new() } }",
+          "replace": "pub fn new() -> Self { let mut out = Self { groups: RowRuns::new() }; let _ = out.push(1, UnnestPiece { parent: 0, child: None, ordinal_start: 0 }); out }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_count_of_runs_is_that_of_rows": {
+      "defect": "The count of the runs is told as that of the rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "pub fn count(&self) -> usize { self.groups.count() }",
+          "replace": "pub fn count(&self) -> usize { self.groups.rows() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_count_of_rows_is_that_of_runs": {
+      "defect": "The count of the rows is told as that of the runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "pub fn rows(&self) -> usize { self.groups.rows() }",
+          "replace": "pub fn rows(&self) -> usize { self.groups.count() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_ends_where_all_end": {
+      "defect": "Each run ends where the last one ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "pub fn end(&self, run: usize) -> usize { self.groups.end(run) }",
+          "replace": "pub fn end(&self, run: usize) -> usize { self.groups.rows() }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_row_is_in_the_first_run": {
+      "defect": "Each row is placed in the first run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "pub fn at(&self, row: usize) -> usize { self.groups.at(row) }",
+          "replace": "pub fn at(&self, row: usize) -> usize { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_run_is_told_as_added": {
+      "defect": "Rows whose numbers no longer fit are told as added.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "        if !piece.fits(count) || count > usize::MAX - self.groups.rows() { return false; }\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost before = *self; }\n        let added = self.groups.push(",
+          "replace": "        if !piece.fits(count) || count > usize::MAX - self.groups.rows() { return true; }\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost before = *self; }\n        let added = self.groups.push("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "push",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "refused_rows_are_told_as_joined": {
+      "defect": "Rows that no longer fit are told as joined to the last run.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "find": "        if !piece.fits(count) || count > usize::MAX - self.groups.rows() { return false; }\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost before = *self; }\n        let added = self.groups.lengthen(",
+          "replace": "        if !piece.fits(count) || count > usize::MAX - self.groups.rows() { return true; }\n        #[cfg(verus_keep_ghost)]\n        proof_decl! { let ghost before = *self; }\n        let added = self.groups.lengthen("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/unnest_runs.rs",
+          "function": "lengthen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_slice_is_lent_from_its_end": {
+      "defect": "The slice that is lent begins behind the elements.",
+      "mutate": [
+        {
+          "file": "verification/verus/unnest_runs/laws.rs",
+          "find": "Some((source, elements)) => Some((source, elements.start)),",
+          "replace": "Some((source, elements)) => Some((source, elements.end)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unnest_runs/laws.rs",
+          "function": "lent_elements_are_those_of_the_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -8,6 +8,7 @@
 //! - [`Page::fold`]: all rows from the first to the last, the nulls among them.
 //! - [`Page::put`]: the rows through a function that no null reaches, written into the parts of a new array. One page after
 //!   another is their concatenation.
+//! - [`Texts`]: the same for rows of bytes, whose offsets must rise and stay inside the bytes.
 //! - [`row_span`] and [`fixed_span`]: the children of one row of a list, a map or a text.
 //!
 //! `verification/verus/column_page` mounts this file.
@@ -29,6 +30,8 @@ pub enum Flaw {
     ShortBits,
     /// There are more null bits than rows, or fewer.
     NullCount,
+    /// The offsets fall, leave the values, or are none at all.
+    Offsets,
 }
 
 /// `len` bits of a buffer from the bit `offset` on.
@@ -38,6 +41,10 @@ pub struct Bits<'a> { bytes: &'a [u8], offset: usize, len: usize }
 /// The rows of a column whose values have a fixed width.
 #[derive(Clone, Copy)]
 pub struct Page<'a, T> { cells: &'a [T], valid: Option<Bits<'a>> }
+
+/// The rows of a column of texts or binary values.
+#[derive(Clone, Copy)]
+pub struct Texts<'a> { offsets: &'a [i32], bytes: &'a [u8], valid: Option<Bits<'a>> }
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -58,6 +65,33 @@ impl<'a, T> Page<'a, T> {
     }
 
     pub closed spec fn rows(self) -> Seq<Option<T>> { rows_of(self.cells@, flags_of(self.valid)) }
+}
+
+impl<'a> Texts<'a> {
+    pub closed spec fn well(self) -> bool {
+        &&& rising_within(self.offsets@, self.bytes@.len() as int)
+        &&& self.valid matches Some(valid) ==> valid.well() && valid.flags().len() == self.offsets@.len() - 1
+    }
+
+    pub closed spec fn rows(self) -> Seq<Option<Seq<u8>>> {
+        texts_of(self.offsets@, self.bytes@, flags_of(self.valid))
+    }
+}
+
+/// The children of row `row` lie among `held` ones, behind their start.
+pub open spec fn spans(offsets: Seq<i32>, row: int, held: int) -> bool {
+    0 <= offsets[row] <= offsets[row + 1] <= held
+}
+
+/// There is an offset behind each row, and the children of every row are there.
+pub open spec fn rising_within(offsets: Seq<i32>, held: int) -> bool {
+    0 < offsets.len() && forall|row: int| 0 <= row < offsets.len() - 1 ==> #[trigger] spans(offsets, row, held)
+}
+
+/// Each row is the bytes between its offsets, and is null where its flag is false.
+pub open spec fn texts_of(offsets: Seq<i32>, bytes: Seq<u8>, valid: Option<Seq<bool>>) -> Seq<Option<Seq<u8>>> {
+    Seq::new((offsets.len() - 1) as nat, |at: int|
+        if valid is None || valid->0[at] { Some(bytes.subrange(offsets[at] as int, offsets[at + 1] as int)) } else { None })
 }
 
 pub open spec fn flags_of(valid: Option<Bits>) -> Option<Seq<bool>> {
@@ -124,16 +158,19 @@ impl<'a> Bits<'a> {
         Some((self.bytes[place / 8] >> ((place % 8) as u8)) & 1u8 == 1u8)
     }
 
-    /// The bits from `from` up to `to`.
+    /// The bits from `from` up to `to`, and `None` where they are not all there.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.well(), from <= to <= self.flags().len(),
-        ensures out.well(), out.flags() == self.flags().subrange(from as int, to as int),
+        requires self.well(),
+        ensures
+            (out is Some) == (from <= to <= self.flags().len()),
+            out matches Some(part) ==> part.well() && part.flags() == self.flags().subrange(from as int, to as int),
     ))]
-    fn part(self, from: usize, to: usize) -> Self {
+    pub fn slice(self, from: usize, to: usize) -> Option<Self> {
+        if from > to || to > self.len { return None; }
         let out = Self { bytes: self.bytes, offset: self.offset + from, len: to - from };
         #[cfg(verus_keep_ghost)]
         proof! { assert(out.flags() =~= self.flags().subrange(from as int, to as int)); }
-        out
+        Some(out)
     }
 }
 
@@ -181,7 +218,7 @@ impl<'a, T: Copy> Page<'a, T> {
     ))]
     pub fn slice(self, from: usize, to: usize) -> Option<Self> {
         if from > to || to > self.cells.len() { return None; }
-        let valid = match self.valid { Some(valid) => Some(valid.part(from, to)), None => None };
+        let valid = match self.valid { Some(valid) => valid.slice(from, to), None => None };
         let out = Self { cells: &self.cells[from..to], valid };
         #[cfg(verus_keep_ghost)]
         proof! { assert(out.rows() =~= self.rows().subrange(from as int, to as int)); }
@@ -307,6 +344,63 @@ impl<'a, T: Copy> Page<'a, T> {
     }
 }
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<'a> Texts<'a> {
+    /// The rows whose bytes stand between `offsets`, and whose nulls are the clear ones of `valid`.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires valid matches Some(valid) ==> valid.well(),
+        ensures
+            (out is Ok) == (rising_within(offsets@, bytes@.len() as int)
+                && (valid matches Some(valid) ==> valid.flags().len() == offsets@.len() - 1)),
+            out matches Ok(page) ==> page.well() && page.rows() == texts_of(offsets@, bytes@, flags_of(valid)),
+    ))]
+    pub fn check(offsets: &'a [i32], bytes: &'a [u8], valid: Option<Bits<'a>>) -> Result<Self, Flaw> {
+        if offsets.len() == 0 { return Err(Flaw::Offsets); }
+        if let Some(valid) = valid {
+            if valid.len != offsets.len() - 1 { return Err(Flaw::NullCount); }
+        }
+        let mut row = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                row < offsets@.len(),
+                forall|other: int| 0 <= other < row ==> #[trigger] spans(offsets@, other, bytes@.len() as int),
+            decreases offsets@.len() - row,
+        ))]
+        while row < offsets.len() - 1 {
+            if row_span(offsets, row, bytes.len()).is_none() {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(!spans(offsets@, row as int, bytes@.len() as int)); }
+                return Err(Flaw::Offsets);
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(spans(offsets@, row as int, bytes@.len() as int)); }
+            row += 1;
+        }
+        Ok(Self { offsets, bytes, valid })
+    }
+
+    /// The bytes of one row, and `None` past the last one.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires self.well(),
+        ensures
+            (out is Some) == (at < self.rows().len()),
+            out matches Some(row) ==> match row {
+                Some(text) => self.rows()[at as int] == Some(text@),
+                None => self.rows()[at as int] is None,
+            },
+    ))]
+    pub fn get(self, at: usize) -> Option<Option<&'a [u8]>> {
+        if at >= self.offsets.len() - 1 { return None; }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(spans(self.offsets@, at as int, self.bytes@.len() as int)); }
+        let held = match self.valid { Some(valid) => valid.get(at), None => Some(true) };
+        match held {
+            Some(true) => Some(Some(&self.bytes[self.offsets[at] as usize..self.offsets[at + 1] as usize])),
+            _ => Some(None),
+        }
+    }
+}
+
 /// Where the children of row `row` stand among `held` children. `None` where the offsets name no such row, fall, or leave
 /// the children.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -361,6 +455,17 @@ mod tests {
         assert_eq!([part.get(0), part.get(1), part.get(2)], [Some(None), Some(Some(9)), None]);
         assert!(page.slice(2, 1).is_none() && page.slice(0, 4).is_none());
         assert_eq!(page.fold(1, |sum, row| sum * 10 + row.unwrap_or(0)), 1709);
+    }
+
+    #[test]
+    fn texts_read_the_bytes_between_their_offsets() {
+        let bits = Bits::check(&[0b101], 0, 3).unwrap();
+        let texts = Texts::check(&[1, 3, 3, 4], b"xabcd", Some(bits)).unwrap();
+        assert_eq!([texts.get(0), texts.get(1), texts.get(2), texts.get(3)], [Some(Some(&b"ab"[..])), Some(None), Some(Some(&b"c"[..])), None]);
+        for offsets in [&[][..], &[0, 2, 1], &[0, 6], &[-1, 0]] {
+            assert_eq!(Texts::check(offsets, b"xabcd", None).err(), Some(Flaw::Offsets), "{offsets:?}");
+        }
+        assert_eq!(Texts::check(&[0, 1], b"x", Some(bits)).err(), Some(Flaw::NullCount));
     }
 
     #[test]
