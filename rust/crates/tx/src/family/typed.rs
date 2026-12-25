@@ -144,7 +144,7 @@ fn check_index_def_options(kind: &proto::typed_index_def::Kind, index: &proto::T
     }
 }
 
-fn text_index_kind_of(column: String, analyzer: Option<i32>, filter_fields: Vec<String>) -> Result<IndexKind> {
+fn text_index_kind_of(column: String, analyzer: Option<String>, filter_fields: Vec<String>) -> Result<IndexKind> {
     let analyzer = match analyzer {
         Some(raw) => raw.try_into().map_err(|message: String| invalid(message))?,
         None => Default::default(),

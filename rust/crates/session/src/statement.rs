@@ -607,7 +607,6 @@ impl PreparedSql {
     }
 
     fn cast_arrow_arguments(&self, arguments: FundedBatch, types: &[LogicalType], binding: QueryBinding<'_>) -> Result<FundedBatch> {
-        let batch = arguments.as_record_batch();
         let mut replacement = None;
         for (&index, declared) in &self.data.options.parameter_types {
             let source = types.get(index).ok_or_else(|| parameter_error("Parameter field count differs from the prepared statement"))?;
@@ -616,7 +615,7 @@ impl PreparedSql {
             self.cast_one_arrow_argument(index, source, &target, &arguments, binding, &mut replacement)?;
         }
         let Some((fields, pending, _setup)) = replacement else { return Ok(arguments); };
-        finalize_cast_arrow_batch(arguments, batch, fields, pending, binding.memory)
+        finalize_cast_arrow_batch(&arguments, fields, pending, binding.memory)
     }
 
     fn cast_one_arrow_argument(
@@ -743,12 +742,12 @@ impl PreparedSql {
         if let Some(query) = self.rebind_via_shared_plan(context, &options, plans.as_deref(), &prepare, span.as_deref_mut())? {
             return Ok(query);
         }
-        self.rebind_local_plan(context, options, &prepare, span.as_deref_mut())
+        self.rebind_local_plan(context, &options, &prepare, span.as_deref_mut())
     }
 
     fn try_reuse_cached_plan(
         &self, context: QueryBinding<'_>, argument_types: &[LogicalType], execution: bool,
-        span: Option<&mut dyn rtdb_observe::TraceSpan>,
+        span: Option<&mut (dyn rtdb_observe::TraceSpan + 'static)>,
     ) -> Result<Option<PreparedQuery>> {
         let cached = self.data.plan.lock().as_ref()
             .filter(|plan| self.binds_to(&plan.options, context.timezone, argument_types, execution))
@@ -763,7 +762,7 @@ impl PreparedSql {
     fn rebind_via_shared_plan(
         &self, context: QueryBinding<'_>, options: &PrepareOptions, plans: Option<&SharedPlans>,
         prepare: &impl Fn(&dyn Catalog, &Arc<MemoryBudget>) -> Result<PreparedStatement>,
-        span: Option<&mut dyn rtdb_observe::TraceSpan>,
+        span: Option<&mut (dyn rtdb_observe::TraceSpan + 'static)>,
     ) -> Result<Option<PreparedQuery>> {
         let mut replanned = false;
         let Some(shared) = shared_plan(self.source(), context, options, plans, |catalog, memory| {
@@ -783,9 +782,9 @@ impl PreparedSql {
     }
 
     fn rebind_local_plan(
-        &self, context: QueryBinding<'_>, options: PrepareOptions,
+        &self, context: QueryBinding<'_>, options: &PrepareOptions,
         prepare: &impl Fn(&dyn Catalog, &Arc<MemoryBudget>) -> Result<PreparedStatement>,
-        span: Option<&mut dyn rtdb_observe::TraceSpan>,
+        span: Option<&mut (dyn rtdb_observe::TraceSpan + 'static)>,
     ) -> Result<PreparedQuery> {
         if let Some(span) = span { span.attribute("rebind.path", TraceValue::Text("local")); }
         let budget = self.data._reservation.budget();
@@ -803,7 +802,7 @@ impl PreparedSql {
         };
         let query = kept.recharged(context.memory)?;
         if let Some(lookups) = lookups {
-            *self.data.plan.lock() = Some(CachedPlan { options, plan: KeptPlan::Own { lookups: Arc::new(lookups), query: kept } });
+            *self.data.plan.lock() = Some(CachedPlan { options: options.clone(), plan: KeptPlan::Own { lookups: Arc::new(lookups), query: kept } });
         }
         Ok(query)
     }
@@ -1038,9 +1037,10 @@ fn cast_arrow_fallback(
 }
 
 fn finalize_cast_arrow_batch(
-    arguments: FundedBatch, batch: &arrow_array::RecordBatch, fields: Vec<arrow_schema::FieldRef>,
+    arguments: &FundedBatch, fields: Vec<arrow_schema::FieldRef>,
     pending: Vec<(usize, CastColumn)>, memory: &Arc<MemoryBudget>,
 ) -> Result<FundedBatch> {
+    let batch = arguments.as_record_batch();
     let schema_bytes = fields.iter().try_fold(256usize, |bytes, field| field.size().checked_add(32).and_then(|s| bytes.checked_add(s)).ok_or_else(size_error))?;
     let schema_charge = memory.reserve(schema_bytes)?;
     let page_bytes = cast_batch_page_bytes(batch, &pending)?;

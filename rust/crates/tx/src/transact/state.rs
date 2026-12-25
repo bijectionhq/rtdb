@@ -422,7 +422,7 @@ fn rebindable_add_plain(add: &rtdb_typed::submit::BoundedAdd) -> bool {
         && add.bound_debits.is_empty() && add.bindings.is_empty()
 }
 
-fn rebindable_delete_plain(table: &rtdb_typed::model::TableName, units: &[Vec<u8>]) -> bool {
+fn rebindable_delete_plain(table: &rtdb_typed::model::TableName, units: &BTreeSet<Vec<u8>>) -> bool {
     !rtdb_typed::bound::is_bound_table(table) && units.is_empty()
 }
 
@@ -633,7 +633,7 @@ fn adapter_table_home_batch<'w>(
     table: &TableRef, table_write: &'w rtdb_fold_persisted::live::TableWrite, head: &HeadState,
 ) -> Option<&'w rtdb_fold_persisted::live::IndexBatch> {
     let home = head.snapshot().placement(table).is_home() && table_write.placement().is_home() && table_write.declared_columns().is_empty();
-    home.then(|| table_write.batch()).flatten()
+    home.then(|| table_write.batch()).flatten().map(Arc::as_ref)
 }
 
 fn adapter_table_write_batch<'w>(
@@ -743,7 +743,7 @@ fn capture_adapter_row_addresses(
 
 impl PreparedAppend {
     fn plain_rebind_batch<'s, 'h>(
-        &'s self, request: &GuardedWrite, head: &'h HeadState,
+        &'s self, request: &'s GuardedWrite, head: &'h HeadState,
     ) -> Option<(&'s TableRef, Option<&'h BranchTable>, &'s rtdb_fold_persisted::live::IndexBatch, usize)> {
         let (write, TransactionRecord::Tx(tx)) = (self.write(), self.record());
         let table = tx.order_independent_row(request)?;
@@ -753,7 +753,7 @@ impl PreparedAppend {
             write.registers_tables(head.snapshot().table_catalog()), head.meta.placed(),
             head.snapshot().placement(table).is_home(), plain_table_def_rebindable(definition),
         );
-        let batch = eligible.then(|| write.tables().get(table)?.batch()).flatten()?;
+        let batch = eligible.then(|| write.tables().get(table)?.batch()).flatten()?.as_ref();
         let valid = state_step::plain_batch_len_valid(batch.len(), tx.effects.len()) && batch_column_types_unchanged(head, table, batch);
         valid.then(|| tx.requested_bytes()).flatten().map(|len| (table, definition, batch, len))
     }

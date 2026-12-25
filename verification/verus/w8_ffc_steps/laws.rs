@@ -85,7 +85,7 @@ fn batch_ipc_framing_and_bounds_invariants_hold(a: usize, b: usize, cols: usize,
 
 /// Head transitions enforce strict census version advancement, empty live index before restore,
 /// cold successor predecessor checks, unresident loading gates, and erase-above reflection.
-fn head_state_invariants_hold(active: u32, prev: u32, next: u32, live_rows: u32, pos: u64) {
+fn head_state_invariants_hold(active: u32, prev: u32, next: u32, live_rows: u64, pos: u64) {
     assert(!head_step::cold_archive_precheck_valid(true, false));
     assert(!head_step::cold_archive_precheck_valid(false, true));
     assert(head_step::cold_successor_verdict(false, false) is MissingPredecessor);
@@ -101,7 +101,7 @@ fn head_state_invariants_hold(active: u32, prev: u32, next: u32, live_rows: u32,
         assert(active == prev && next > prev);
     }
     if head_step::restore_live_empty(live_rows) {
-        assert(live_rows == 0u32);
+        assert(live_rows == 0u64);
     }
 }
 

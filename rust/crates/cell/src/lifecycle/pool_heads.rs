@@ -1598,10 +1598,11 @@ impl PoolHeads {
     fn check_retire_unborn_occupied(
         log: &DatabaseLog,
         retirement: &RetireUnborn,
-        record: logkeeper_contract::HeadOccupied,
+        db: &DbRef,
+        feed_key: &FeedKey,
     ) -> Result<RetireOutcome> {
         if !pool_heads_step::retire_unborn_occupied_matches(
-            record.db.same_database(&log.db), record.feed_key == retirement.feed_key,
+            db.same_database(&log.db), *feed_key == retirement.feed_key,
         ) {
             return Err(fork_conflict());
         }
@@ -1625,7 +1626,7 @@ impl PoolHeads {
                 Ok(RetireOutcome::Unborn(receipt.bytes()))
             }
             RetireUnbornOutcome::RetiredUnborn(_) => Err(fork_conflict()),
-            RetireUnbornOutcome::Occupied(record) => Self::check_retire_unborn_occupied(&log, &retirement, record),
+            RetireUnbornOutcome::Occupied(record) => Self::check_retire_unborn_occupied(&log, &retirement, &record.db, &record.feed_key),
         }
     }
 

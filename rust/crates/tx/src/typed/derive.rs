@@ -1650,7 +1650,7 @@ impl TypedProjections {
     }
 
     async fn retiring_identities(
-        head: &HeadState, table: &TableRef, retired: &BTreeSet<rtdb_value::object::PhysicalObjectName>,
+        head: &HeadState, table: &TableRef, retired: &BTreeSet<rtdb_value::object::ObjectName>,
     ) -> Result<BTreeSet<[u8; 32]>> {
         if retired.is_empty() { return Ok(BTreeSet::new()); }
         let tries = head.catalog().tries(table).await?;
@@ -1658,7 +1658,7 @@ impl TypedProjections {
             .filter_map(|(identity, name)| retired.contains(&name).then_some(identity)).collect())
     }
 
-    fn retired_publication_files(record: &rtdb_catalog::PublishRecord) -> BTreeSet<rtdb_value::object::PhysicalObjectName> {
+    fn retired_publication_files(record: &rtdb_catalog::PublishRecord) -> BTreeSet<rtdb_value::object::ObjectName> {
         use rtdb_catalog::Retirement;
         record.retirements().iter().filter_map(|retirement| match retirement {
             Retirement::File(name) => Some(*name),

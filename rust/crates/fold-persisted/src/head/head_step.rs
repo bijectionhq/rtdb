@@ -65,9 +65,9 @@ pub fn reuse_successors(same_ptr: bool, prior_none_apply: bool, next_none_apply:
 
 /// Whether a head's live index is empty as required before folding an in-place restore.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out <==> (live_rows == 0u32),
+    ensures out <==> (live_rows == 0u64),
 ))]
-pub fn restore_live_empty(live_rows: u32) -> bool {
+pub fn restore_live_empty(live_rows: u64) -> bool {
     live_rows == 0
 }
 

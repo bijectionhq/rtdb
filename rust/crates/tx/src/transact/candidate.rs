@@ -485,7 +485,7 @@ impl<'a> Candidate<'a> {
 
     fn partition_binding_verdicts<'v>(
         verdicts: &'v [rtdb_typed::erase::binding::CarrierBinding],
-    ) -> (Vec<&'v rtdb_typed::erase::binding::LineageAttach>, Vec<(&'v rtdb_typed::erase::binding::CarrierBinding, rtdb_value::coord::Cut, Option<rtdb_value::coord::DatabaseId>)>) {
+    ) -> (Vec<&'v rtdb_typed::erase::binding::LineageAttach>, Vec<(&'v rtdb_typed::erase::binding::CarrierBinding, rtdb_typed::erase::binding::BindingDecision, Option<rtdb_value::coord::DatabaseId>)>) {
         use rtdb_typed::erase::binding::CarrierBindingVerdict;
         let mut lineage = Vec::new();
         let mut attached = BTreeSet::new();
@@ -521,18 +521,16 @@ impl<'a> Candidate<'a> {
         Ok(())
     }
 
-    fn load_kept_definition(&self, table: &TableRef) -> Result<Option<(rtdb_typed::model::Defined, Vec<(String, rtdb_index::projection::Projection, bool, rtdb_index::section::SectionKey)>)>> {
+    fn load_kept_definition(&self, table: &TableRef) -> Result<Option<rtdb_typed::model::Defined>> {
         use crate::typed::cells;
         use rtdb_typed::{index_projection, model::TableName};
         let Some(name) = TableName::new(&table.schema, &table.table) else { return Ok(None); };
         let id = EntityId::Binary(cells::definition_id(&name));
         let Some(stored) = self.row(&cells::definitions(), &id, self.cut.system_time)?.and_then(|row| row.cells) else { return Ok(None); };
         let defined = cells::decode_definition(&stored)?;
-        let kept: Vec<_> = index_projection::maintained_keys(&defined, 0, self.cut.system_time.0)
-            .filter(|(_, projection, _, _)| index_projection::keeps_on_erase(projection))
-            .map(|(name, projection, added, section)| (name.to_owned(), projection, added, section))
-            .collect();
-        Ok((!kept.is_empty()).then_some((defined, kept)))
+        let has_kept = index_projection::maintained_keys(&defined, 0, self.cut.system_time.0)
+            .any(|(_, projection, _, _)| index_projection::keeps_on_erase(&projection));
+        Ok(has_kept.then_some(defined))
     }
 
     fn load_kept_visible_row(
@@ -563,10 +561,10 @@ impl<'a> Candidate<'a> {
 
     fn load_kept_target(
         &self, table: &TableRef, row_id: &EntityId, iid: rtdb_value::id::Iid,
-    ) -> Result<Option<(rtdb_typed::model::Defined, Vec<(String, rtdb_index::projection::Projection, bool, rtdb_index::section::SectionKey)>, Version, Option<i64>)>> {
-        let Some((defined, kept)) = self.load_kept_definition(table)? else { return Ok(None); };
+    ) -> Result<Option<(rtdb_typed::model::Defined, Version, Option<i64>)>> {
+        let Some(defined) = self.load_kept_definition(table)? else { return Ok(None); };
         let Some((visible, deadline)) = self.load_kept_visible_row(table, row_id, iid, defined.def.expires)? else { return Ok(None); };
-        Ok(Some((defined, kept, visible, deadline)))
+        Ok(Some((defined, visible, deadline)))
     }
 
     /// Derive the carry from the exact version the erase ends, using the table generation's committed coverage.
@@ -576,8 +574,11 @@ impl<'a> Candidate<'a> {
         use rtdb_typed::index_projection;
 
         // The group and the sums of a kept event come from the row. A row that lacks a cell carries none, and no group is guessed.
-        let Some((defined, mut kept, visible, deadline)) = self.load_kept_target(table, row_id, iid)? else { return Ok(BTreeSet::new()); };
-        kept.retain(|(_, projection, _, _)| index_projection::counts_erased(projection, deadline, self.cut.system_time.0));
+        let Some((defined, visible, deadline)) = self.load_kept_target(table, row_id, iid)? else { return Ok(BTreeSet::new()); };
+        let kept: Vec<_> = index_projection::maintained_keys(&defined, 0, self.cut.system_time.0)
+            .filter(|(_, projection, _, _)| index_projection::keeps_on_erase(projection)
+                && index_projection::counts_erased(projection, deadline, self.cut.system_time.0))
+            .collect();
         if kept.is_empty() { return Ok(BTreeSet::new()); }
         let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
         let stored = visible.cells.as_ref().ok_or_else(forged)?;
@@ -591,7 +592,7 @@ impl<'a> Candidate<'a> {
     fn build_kept_counts(
         &self, table: &TableRef, defined: &rtdb_typed::model::Defined, row_id: &EntityId,
         visible: &Version, version: rtdb_index::projection::VersionId, deadline: Option<i64>,
-        kept: Vec<(String, rtdb_index::projection::Projection, bool, rtdb_index::section::SectionKey)>,
+        kept: Vec<(&str, rtdb_index::projection::Projection, &[rtdb_typed::model::ColumnDef], rtdb_index::section::SectionKey)>,
     ) -> Result<BTreeSet<KeptCount>> {
         use crate::typed::cells;
         use rtdb_typed::index_projection;
@@ -609,7 +610,7 @@ impl<'a> Candidate<'a> {
                 owner: rtdb_value::coord::HOME_OWNER, table: table.clone(), generation,
                 projection: section.identity, place: place.to_vec(), version, deadline,
             });
-            Ok(KeptCount { index, projection: section.identity, event, group })
+            Ok(KeptCount { index: index.to_owned(), projection: section.identity, event, group })
         }).collect()
     }
 
@@ -1427,7 +1428,8 @@ fn validate_label_column(schema: &rtdb_fold_persisted::history::TableSchema, vis
     use rtdb_value::logical::ScalarType;
 
     validate_column(&visibility.column)?;
-    let column = schema.columns().get(&visibility.column);
+    let columns = schema.columns();
+    let column = columns.get(&visibility.column);
     let is_binary = matches!(column, Some(LogicalType::Scalar(ScalarType::Binary | ScalarType::FixedSizeBinary(_))));
     if !candidate_step::label_column_type_valid(column.is_some(), is_binary, schema.is_declared()) {
         return Err(invalid_label());

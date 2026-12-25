@@ -456,7 +456,7 @@ impl PreparedQuery {
         }
     }
 
-    fn maybe_analysis_node(&self, physical: &PhysicalNode, context: &QueryContext) -> Result<Option<Arc<crate::analysis::AnalysisNode>>> {
+    fn maybe_analysis_node(&self, physical: &PhysicalNode, context: &Arc<QueryContext>) -> Result<Option<Arc<crate::analysis::AnalysisNode>>> {
         if matches!(&self.output, QueryOutput::Analyze(_)) || crate::context::operator_evidence_enabled(context) {
             crate::analysis::AnalysisNode::new(physical, context).map(Some)
         } else {
@@ -540,7 +540,7 @@ fn relation_reads_database(root: &Relation, track_catalog: bool) -> bool {
         {
             return true;
         }
-        pending.extend(relation.children());
+        pending.extend(relation.children().into_iter().map(Arc::as_ref));
     }
     false
 }
@@ -780,12 +780,12 @@ fn shared_source_backing(array: &ArrayRef, backing: usize, charge: usize, argume
         .fold(backing, |backing, source| {
             let source_backing = charge.max(source.get_buffer_memory_size());
             if source_backing <= backing.max(cursor_step::PARAMETER_PROJECTION_RETENTION_SLACK) { return backing; }
-            if buffers_share_memory(&data, &source.to_data()) { source_backing } else { backing }
+            if buffers_share_memory(data.buffers(), source.to_data().buffers()) { source_backing } else { backing }
         })
 }
 
-fn buffers_share_memory(data: &arrow_array::ArrayData, source: &arrow_array::ArrayData) -> bool {
-    data.buffers().iter().any(|buffer| source.buffers().iter().any(|input| {
+fn buffers_share_memory(data: &[arrow_buffer::Buffer], source: &[arrow_buffer::Buffer]) -> bool {
+    data.iter().any(|buffer| source.iter().any(|input| {
         (buffer.as_ptr() as usize).checked_sub(input.as_ptr() as usize)
             .is_some_and(|offset| offset <= input.len())
     }))
@@ -959,7 +959,7 @@ impl RowBatchedColumns {
 impl rtdb_columnar::BatchCursor for RowBatchedColumns {
     async fn next_batch(&mut self) -> Result<Option<rtdb_columnar::ColumnBatch>> {
         let limit = self.context.options.batch_rows;
-        let memory = &self.context.memory;
+        let memory = Arc::clone(&self.context.memory);
         let mut sources = Vec::new();
         let mut spans = Vec::new();
         let mut rows = 0;
@@ -983,7 +983,7 @@ impl rtdb_columnar::BatchCursor for RowBatchedColumns {
             spans.push(offset..slice.next_offset);
             rows += slice.count;
         }
-        rtdb_columnar::gather::gather_batch_spans(sources, &spans, rows, memory)
+        rtdb_columnar::gather::gather_batch_spans(sources, &spans, rows, &memory)
     }
 }
 
@@ -1126,7 +1126,7 @@ impl QueryCursor {
 
     fn settle_pull(
         &mut self, result: Result<Option<FundedBatch>>, consumed: Option<PositionedInput>,
-        started: Option<std::time::Instant>,
+        started: Option<crate::trace::CursorPull>,
     ) -> Result<Option<FundedBatch>> {
         match result {
             Ok(batch) => {
@@ -1164,7 +1164,7 @@ impl QueryCursor {
 
 async fn poll_cancellable_cpu<F: Future<Output = Result<Option<FundedBatch>>>>(
     owner: tokio_util::sync::CancellationToken, token: tokio_util::sync::CancellationToken,
-    counter: Option<crate::QueryCpu>, pull: std::pin::Pin<&mut F>,
+    counter: Option<Arc<crate::QueryCpu>>, pull: std::pin::Pin<&mut F>,
 ) -> Result<Option<FundedBatch>> {
     let pulled = match counter {
         Some(counter) => owner.run_until_cancelled(token.run_until_cancelled(crate::query_cpu::measure(counter, pull))).await,

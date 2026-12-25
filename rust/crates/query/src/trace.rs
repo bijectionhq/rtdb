@@ -1,6 +1,7 @@
 mod cursor_metrics;
 
-use self::cursor_metrics::{CursorPull, CursorTiming};
+pub(crate) use self::cursor_metrics::CursorPull;
+use self::cursor_metrics::CursorTiming;
 use rtdb_query_operators::trace::OperatorCounter;
 use std::sync::Arc;
 use async_trait::async_trait;

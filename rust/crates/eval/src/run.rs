@@ -489,7 +489,7 @@ impl<'a> ProgramRun<'a> {
     }
 
     fn eval_text_score_node(
-        &mut self, column: rtdb_plan::ColumnId, analyzer: &rtdb_text::Analyzer, args: &[ProgramNode],
+        &mut self, column: rtdb_plan::ColumnId, analyzer: &str, args: &[ProgramNode],
         batch: EvalInput<'_>, mask: &RowMask, ctx: &EvalContext<'_>,
     ) -> Result<Vec<Value>> {
         let [document, probe] = args else { return Err(text_score_arity()); };
@@ -1037,7 +1037,7 @@ fn conjunct_outcome(result: &Result<bool>) -> ConjunctOutcome {
 }
 
 fn eval_one_text_score(
-    column: rtdb_plan::ColumnId, analyzer: &rtdb_text::Analyzer, document: &Value, probe: &Value, ctx: &EvalContext<'_>,
+    column: rtdb_plan::ColumnId, analyzer: &str, document: &Value, probe: &Value, ctx: &EvalContext<'_>,
 ) -> Result<Value> {
     let Value::Utf8(document) = document else { return Ok(Value::Null); };
     let Value::Utf8(probe) = probe else {
@@ -1049,7 +1049,7 @@ fn eval_one_text_score(
     Ok(Value::F64(scores.score(column.0, probe, analyzer, document)?))
 }
 
-fn eval_like_compiled(inputs: &[Value], re: &regex::Regex, negated: bool) -> Result<Vec<Value>> {
+fn eval_like_compiled(inputs: &[Value], re: &rtdb_lang::like::LikeProgram, negated: bool) -> Result<Vec<Value>> {
     let mut out = Vec::with_capacity(inputs.len());
     for v in inputs {
         match v {
@@ -1328,6 +1328,10 @@ fn subscript_value(container: &Value, index: &Value, offset: i128) -> Result<Val
         Value::Set(items) => items.get(index).map_or(Value::Null, Clone::clone),
         _ => Value::Null,
     })
+}
+
+fn statically_present(node: &ProgramNode) -> bool {
+    *node.data_type() != LogicalType::Nothing && !node.data_type().nullable() && !selects_payload(node)
 }
 
 fn requires_numeric_payload(node: &ProgramNode) -> bool {

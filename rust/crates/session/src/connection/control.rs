@@ -512,7 +512,7 @@ impl Session {
             allocation.reserve(name.len())?;
             return Ok(ControlResult::ExecuteArrow { name: name.to_owned(), arguments, allocation });
         }
-        eval_execute_values(name, expressions, &eval, &context.memory, allocation)
+        eval_execute_values(name, expressions, &eval, &context.memory, Arc::clone(&allocation))
     }
 
     fn control_context<'a>(
