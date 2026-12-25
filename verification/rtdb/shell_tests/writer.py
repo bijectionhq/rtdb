@@ -2511,10 +2511,15 @@ class WriterShellTests(ShellCase):
 
     def test_a_recovery_that_goes_on_failing_is_told(self):
         for law, original, mutant in (
-            ("a recovery that goes on failing is judged at each attempt, also while it runs, and told where the verified step says so",
-             "() = watcher.due() => watcher.runs(),", ""),
-            ("a recovery that goes on failing is judged at each attempt, also while it runs, and told where the verified step says so",
-             "watcher.ended(&recovered, self.database.seat.phase.recovering());", ""),
+            ("a recovery that goes on failing is judged when an attempt begins and when it ends",
+             "watcher.ended(epoch, &recovered, self.database.seat.phase.recovering());", ""),
+            ("the time of a recovery counts from where the writer stops deciding",
+             "phase.recover(RecoveryCause::Other);\n        self.database.note_recovery_began();", "phase.recover(RecoveryCause::Other);"),
+            ("a timer beside all that the writer does judges its recovery",
+             "() = self.due() => self.ask(),", ""),
+            ("every turn of the writer runs beside that timer",
+             "recovery.beside(drive_exclusive(Turns::Planning, &mut desk, &mut ())).await;",
+             "drive_exclusive(Turns::Planning, &mut desk, &mut ()).await;"),
             ("what stops a recovery is told by its code, over the writer that still recovers",
              "passes: may_pass(refused) }, Some(refused)", "passes: true }, Some(refused)"),
             ("what stops a recovery is told by its code, over the writer that still recovers",

@@ -2188,7 +2188,8 @@ impl From<Control> for Submission {
 impl Writer {
     async fn run(self) {
         let mut desk = WriterDesk::of(self);
-        drive_exclusive(Turns::Planning, &mut desk, &mut ()).await;
+        let recovery = desk.database.recovery_watcher();
+        recovery.beside(drive_exclusive(Turns::Planning, &mut desk, &mut ())).await;
         let ended = desk.ended.take();
         // Nothing of the database is left when its end is answered.
         drop(desk);
@@ -3501,6 +3502,7 @@ impl Writes<'_> {
     /// Withdraws the writer: the seat stays opened and vacant.
     pub(super) fn withdraw_writer(&mut self) {
         self.database.seat.phase.withdraw();
+        self.database.recovery_watch.over();
     }
 }
 

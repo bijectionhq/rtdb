@@ -1,8 +1,8 @@
 //! When a recovery that does not finish is told to an operator.
 //!
 //! A writer that can't finish its recovery keeps its seat and takes no write, so nothing but this tells of it. A refusal that
-//! no later attempt changes is told at once, and one that may pass once it has lasted. An attempt that does not end is told as
-//! one that may pass. All are told again while they last.
+//! no later attempt changes is told at once, and one that may pass once it has lasted. A writer that hangs is told as one
+//! that may pass. All are told again while they last.
 //! `verification/verus/recovery_lasting` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -122,7 +122,7 @@ pub(super) fn after(held: Option<Failing>, attempt: Attempt, at: u64) -> After {
     After { failing: Some(failing), tell }
 }
 
-/// When a recovery that still runs has to be judged next. An attempt that hangs says nothing, so its watcher asks then.
+/// When a recovery that still runs has to be judged next. A writer that hangs says nothing, so a timer beside it asks then.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out < u64::MAX ==> out >= failing.since + PASSES_WITHIN && (failing.told matches Some(told) ==> out >= told + TOLD_AGAIN_AFTER),
     out <= failing.since + PASSES_WITHIN || (failing.told matches Some(told) && out <= told + TOLD_AGAIN_AFTER),

@@ -1344,7 +1344,7 @@ It says `MAY_HAVE_APPLIED` now. No wait and no repeat settles it: read the rows 
 === A writer that cannot finish its recovery is reported
 
 A writer that failed after a commit recovers before it takes the next write. If the recovery was refused again and again, for example because a committed record did not verify, the writer kept the database, every write failed, and only a warning in the log said so.
-`rtdb_recovery_refused_total` counts it now, and the new alert `RtdbRecoveryRefused` tells an operator: at once for a refusal that does not pass by itself, after a minute for any other or for an attempt that hangs, and again each minute.
+`rtdb_recovery_refused_total` counts it now, and the new alert `RtdbRecoveryRefused` tells an operator: at once for a refusal that does not pass by itself, after a minute for any other or for a writer that hangs while it recovers, and again each minute.
 The log line names the database and the code of the refusal, and says what to do. Do not reset or drop the database, and do not declare a loss.
 The health of the attached database says `WritesStopped` with the refusal.
 

@@ -8,7 +8,8 @@
     "silent"
   ],
   "caller_sources": [
-    "rust/crates/writer/src/pipeline/writer/recovery.rs"
+    "rust/crates/writer/src/pipeline/writer/recovery.rs",
+    "rust/crates/writer/src/pipeline/writer.rs"
   ],
   "required_functions": {
     "proof::lasting::passes": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
@@ -18,7 +19,7 @@
     "proof::laws::a_failed_attempt_restarts_nothing": "verification/verus/recovery_lasting/laws.rs",
     "proof::laws::damage_does_not_pass": "verification/verus/recovery_lasting/laws.rs",
     "proof::lasting::judged_next": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-    "proof::laws::an_attempt_that_hangs_is_told": "verification/verus/recovery_lasting/laws.rs"
+    "proof::laws::a_writer_that_hangs_is_told": "verification/verus/recovery_lasting/laws.rs"
   },
   "controls": {
     "damage_passes": {
@@ -212,7 +213,7 @@
       ]
     },
     "an_attempt_that_was_told_is_asked_at_once": {
-      "defect": "The watcher of an attempt that hangs asks again without a pause once it has told of it.",
+      "defect": "The timer beside a writer that hangs asks again without a pause once it has told of it.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
@@ -229,7 +230,7 @@
       ]
     },
     "code_and_contract_ask_too_early": {
-      "defect": "Code and contract let the watcher ask when half the bound has passed, where nothing is told.",
+      "defect": "Code and contract let the timer ask when half the bound has passed, where nothing is told.",
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
@@ -245,7 +246,7 @@
       "expect": [
         {
           "file": "verification/verus/recovery_lasting/laws.rs",
-          "function": "an_attempt_that_hangs_is_told",
+          "function": "a_writer_that_hangs_is_told",
           "category": "assertion failed"
         }
       ]

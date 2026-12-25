@@ -32,10 +32,10 @@ fn a_failed_attempt_restarts_nothing(held: Failing, at: u64, passes: bool)
     assert(!ended.tell ==> ended.failing matches Some(failing) && failing.told == held.told);
 }
 
-/// An attempt that never ends is told when its watcher asks next, though it answers nothing: at that time the recovery has
-/// lasted for the bound, and was not told of for as long. That time is one bound after the first attempt, or after the last
+/// A writer that hangs while it recovers is told when the timer beside it asks next, though it says nothing: at that time the recovery has
+/// lasted for the bound, and was not told of for as long. That time is one bound after the recovery began, or after the last
 /// time that it was told.
-fn an_attempt_that_hangs_is_told(held: Failing)
+fn a_writer_that_hangs_is_told(held: Failing)
 {
     let next = judged_next(held);
     if next < u64::MAX {
