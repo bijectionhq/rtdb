@@ -164,6 +164,6 @@ pub(crate) fn held<'f, 'a>(field: &'f Field, array: &'a dyn Array, row: usize) -
 
 fn width(width: i32) -> Result<usize> { usize::try_from(width).map_err(|_| layout()) }
 
-fn cast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout) }
+pub(crate) fn cast<T: 'static>(array: &dyn Array) -> Result<&T> { array.as_any().downcast_ref().ok_or_else(layout) }
 
 fn layout() -> Anomaly { Anomaly::from_code(crate::errors::ARRAY_LAYOUT, "Arrow array and logical field layout disagree") }

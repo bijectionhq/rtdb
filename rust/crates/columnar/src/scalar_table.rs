@@ -168,7 +168,7 @@ fn column_unit(unit: TimeUnit) -> column_type::TimeUnit {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures unit == counted(out)))]
-fn scalar_unit(unit: column_type::TimeUnit) -> TimeUnit {
+pub fn scalar_unit(unit: column_type::TimeUnit) -> TimeUnit {
     match unit {
         column_type::TimeUnit::Second => TimeUnit::Second,
         column_type::TimeUnit::Millisecond => TimeUnit::Millisecond,

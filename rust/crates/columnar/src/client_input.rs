@@ -2,11 +2,11 @@
 //! nothing.
 //! `rtdb_value::coercion` judges each value, so every door refuses the same ones with the same code.
 
-use arrow_array::{ArrayRef, cast::AsArray, types::{TimestampSecondType, UInt8Type, UInt16Type, UInt32Type, UInt64Type}};
-use arrow_schema::{DataType, Fields, TimeUnit as ArrowTimeUnit};
+use arrow_array::ArrayRef;
+use arrow_schema::{DataType, Fields};
 use rtdb_value::{coercion::{Entering, Refusal, Width, refusal}, error::{Anomaly, Result}, logical::TimeUnit, value::Value};
 
-use crate::{ArrowCell, decimal::check_leaf_cells};
+use crate::{ArrowCell, column_type::{self, ColumnKind}, decimal::check_leaf_cells, raw_cell::{self, Raw}};
 
 /// Refuses an Arrow batch that holds a decimal of more digits than its type declares, an unsigned integer above the largest
 /// signed integer of its width, or a local time outside the calendar. Every entry that takes an Arrow batch of a client for
@@ -48,21 +48,25 @@ impl Refused {
 
 fn judged(entering: Entering) -> Option<Refused> { refusal(entering).map(|why| Refused { entering, why }) }
 
-/// Only a count of seconds can leave the calendar.
+/// Local times that count in seconds. Only a count of seconds can leave the calendar.
+const SECONDS: ColumnKind = ColumnKind::Timestamp { unit: column_type::TimeUnit::Second, zoned: false };
+
 fn can_be_refused(data_type: &DataType) -> bool {
-    data_type.is_unsigned_integer() || matches!(data_type, DataType::Timestamp(ArrowTimeUnit::Second, None))
+    ColumnKind::of(data_type).is_some_and(|kind| kind == SECONDS
+        || matches!(kind, ColumnKind::UInt8 | ColumnKind::UInt16 | ColumnKind::UInt32 | ColumnKind::UInt64))
 }
 
 fn entering_cell(ArrowCell { array, row, .. }: ArrowCell<'_>) -> Option<Entering> {
-    Some(match array.data_type() {
-        DataType::UInt8 => Entering::Unsigned { value: array.as_primitive::<UInt8Type>().value(row).into(), width: Width::W8 },
-        DataType::UInt16 => Entering::Unsigned { value: array.as_primitive::<UInt16Type>().value(row).into(), width: Width::W16 },
-        DataType::UInt32 => Entering::Unsigned { value: array.as_primitive::<UInt32Type>().value(row).into(), width: Width::W32 },
-        DataType::UInt64 => Entering::Unsigned { value: array.as_primitive::<UInt64Type>().value(row), width: Width::W64 },
-        DataType::Timestamp(ArrowTimeUnit::Second, None) =>
-            Entering::LocalTime { ticks: array.as_primitive::<TimestampSecondType>().value(row), unit: TimeUnit::Second },
+    let (kind, raw) = raw_cell::read(array, row).ok()??;
+    let width = match raw {
+        Raw::U8(_) => Width::W8,
+        Raw::U16(_) => Width::W16,
+        Raw::U32(_) => Width::W32,
+        Raw::U64(_) => Width::W64,
+        Raw::Count64(ticks) if kind == SECONDS => return Some(Entering::LocalTime { ticks, unit: TimeUnit::Second }),
         _ => return None,
-    })
+    };
+    raw.unsigned().map(|value| Entering::Unsigned { value, width })
 }
 
 /// The first refused part of `value`.

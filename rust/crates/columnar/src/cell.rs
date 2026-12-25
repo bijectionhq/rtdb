@@ -1,13 +1,8 @@
-use arrow_array::{
-    Array, RecordBatch, StructArray,
-    cast::AsArray,
-    types::{
-        Decimal32Type, Decimal64Type, Decimal128Type, Decimal256Type, Int16Type, Int32Type,
-        BinaryType, Int64Type, TimestampMicrosecondType, Utf8Type,
-    },
-};
+use arrow_array::{Array, RecordBatch, StructArray};
 use arrow_schema::{DataType, Field, UnionMode};
-use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType}, ordered::StructFields};
+use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, TimeUnit}, ordered::StructFields};
+
+use crate::{column_type::ColumnKind, raw_cell::{self, Raw}, scalar_table::scalar_unit};
 
 /// Whether a plain list child can be lent to an expression without changing its read semantics.
 pub fn lendable_list_child(field: &Field) -> bool {
@@ -41,38 +36,22 @@ impl<'a> ArrowCell<'a> {
         })
     }
 
-    pub fn int64(self) -> Option<i64> {
+    /// The value of a cell that is no null and whose column has no extension name.
+    fn unannotated(self) -> Option<(ColumnKind, Raw<'a>)> {
         let Self { field, array, row } = self.physical().ok()?;
-        if field.data_type() != &DataType::Int64
-            || field.metadata().contains_key(crate::EXTENSION_NAME_KEY)
-            || array.is_null(row)
-        {
-            return None;
-        }
-        crate::parts::cell::<Int64Type>(array, row).ok()
+        if field.metadata().contains_key(crate::EXTENSION_NAME_KEY) || array.is_null(row) { return None; }
+        raw_cell::read(array, row).ok()?
+    }
+
+    pub fn int64(self) -> Option<i64> {
+        match self.unannotated()? { (_, Raw::I64(value)) => Some(value), _ => None }
     }
 
     /// Reads an unannotated timestamp in microseconds, whatever unit its array holds.
     /// Nulls and other layouts have no timestamp value.
     pub fn timestamp_micros(self) -> Option<i64> {
-        use arrow_array::types::{TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType};
-        use arrow_schema::TimeUnit as ArrowTimeUnit;
-        use rtdb_value::logical::TimeUnit;
-
-        let Self { field, array, row } = self.physical().ok()?;
-        if field.metadata().contains_key(crate::EXTENSION_NAME_KEY) || array.is_null(row) { return None; }
-        let (unit, ticks) = match field.data_type() {
-            DataType::Timestamp(ArrowTimeUnit::Second, _) =>
-                (TimeUnit::Second, crate::parts::cell::<TimestampSecondType>(array, row).ok()?),
-            DataType::Timestamp(ArrowTimeUnit::Millisecond, _) =>
-                (TimeUnit::Millisecond, crate::parts::cell::<TimestampMillisecondType>(array, row).ok()?),
-            DataType::Timestamp(ArrowTimeUnit::Microsecond, _) =>
-                (TimeUnit::Microsecond, crate::parts::cell::<TimestampMicrosecondType>(array, row).ok()?),
-            DataType::Timestamp(ArrowTimeUnit::Nanosecond, _) =>
-                (TimeUnit::Nanosecond, crate::parts::cell::<TimestampNanosecondType>(array, row).ok()?),
-            _ => return None,
-        };
-        unit.rescale_ticks(ticks, TimeUnit::Microsecond).ok()
+        let (ColumnKind::Timestamp { unit, .. }, Raw::Count64(ticks)) = self.unannotated()? else { return None; };
+        scalar_unit(unit).rescale_ticks(ticks, TimeUnit::Microsecond).ok()
     }
 
     pub fn list(self) -> Option<impl ExactSizeIterator<Item = Self> + 'a> {
@@ -83,44 +62,18 @@ impl<'a> ArrowCell<'a> {
     }
 
     pub fn signed_integer(self) -> Option<i64> {
-        use arrow_array::{cast::AsArray, types::*};
-        use arrow_schema::DataType;
-
         if self.array.is_null(self.row) || !self.field.metadata().is_empty() {
             return None;
         }
-        Some(match self.array.data_type() {
-            DataType::Int8 => i64::from(crate::parts::cell::<Int8Type>(self.array, self.row).ok()?),
-            DataType::Int16 => i64::from(crate::parts::cell::<Int16Type>(self.array, self.row).ok()?),
-            DataType::Int32 => i64::from(crate::parts::cell::<Int32Type>(self.array, self.row).ok()?),
-            DataType::Int64 => crate::parts::cell::<Int64Type>(self.array, self.row).ok()?,
-            DataType::UInt8 => {
-                i64::from(crate::parts::cell::<UInt8Type>(self.array, self.row).ok()? as i8)
-            }
-            DataType::UInt16 => {
-                i64::from(crate::parts::cell::<UInt16Type>(self.array, self.row).ok()? as i16)
-            }
-            DataType::UInt32 => {
-                i64::from(crate::parts::cell::<UInt32Type>(self.array, self.row).ok()? as i32)
-            }
-            DataType::UInt64 => crate::parts::cell::<UInt64Type>(self.array, self.row).ok()? as i64,
-            _ => return None,
-        })
+        raw_cell::read(self.array, self.row).ok()??.1.signed()
     }
 
     /// Reads an unannotated integer, preserving its physical signedness.
     /// Nulls and other layouts have no integer value.
     pub fn integer(self) -> Option<i128> {
-        use arrow_array::{cast::AsArray, types::*};
-
         if self.array.is_null(self.row) || !self.field.metadata().is_empty() { return None; }
-        Some(match self.field.data_type() {
-            DataType::UInt8 => i128::from(crate::parts::cell::<UInt8Type>(self.array, self.row).ok()?),
-            DataType::UInt16 => i128::from(crate::parts::cell::<UInt16Type>(self.array, self.row).ok()?),
-            DataType::UInt32 => i128::from(crate::parts::cell::<UInt32Type>(self.array, self.row).ok()?),
-            DataType::UInt64 => i128::from(crate::parts::cell::<UInt64Type>(self.array, self.row).ok()?),
-            _ => i128::from(self.signed_integer()?),
-        })
+        let (_, raw) = raw_cell::read(self.array, self.row).ok()??;
+        raw.unsigned().map(i128::from).or_else(|| raw.signed().map(i128::from))
     }
 
     /// Bounds the metadata allocated by `observed_type` without charging the selected payload bytes.
@@ -281,25 +234,11 @@ impl<'a> ArrowCell<'a> {
     }
 
     pub fn utf8(self) -> Option<&'a str> {
-        let Self { field, array, row } = self.physical().ok()?;
-        if field.data_type() != &DataType::Utf8
-            || field.metadata().contains_key(crate::EXTENSION_NAME_KEY)
-            || array.is_null(row)
-        {
-            return None;
-        }
-        Some(array.as_string::<i32>().value(row))
+        match self.unannotated()? { (_, Raw::Text(text)) => Some(text), _ => None }
     }
 
     pub fn binary(self) -> Option<&'a [u8]> {
-        let Self { field, array, row } = self.physical().ok()?;
-        if field.data_type() != &DataType::Binary
-            || field.metadata().contains_key(crate::EXTENSION_NAME_KEY)
-            || array.is_null(row)
-        {
-            return None;
-        }
-        crate::parts::bytes::<BinaryType>(array, row).ok()
+        match self.unannotated()? { (_, Raw::Bytes(bytes)) => Some(bytes), _ => None }
     }
 
     pub fn decimal_coefficient(self) -> Result<Option<(rtdb_value::decimal_arrow::DecimalParameters, [u8; 32])>> {
@@ -310,17 +249,10 @@ impl<'a> ArrowCell<'a> {
         if array.is_null(row) {
             return Ok(None);
         }
-        let mut coefficient = [0; 32];
-        match field.data_type() {
-            DataType::Decimal32(..) => coefficient[28..].copy_from_slice(&crate::parts::cell::<Decimal32Type>(array, row)?.to_be_bytes()),
-            DataType::Decimal64(..) => coefficient[24..].copy_from_slice(&crate::parts::cell::<Decimal64Type>(array, row)?.to_be_bytes()),
-            DataType::Decimal128(..) => coefficient[16..].copy_from_slice(&crate::parts::cell::<Decimal128Type>(array, row)?.to_be_bytes()),
-            DataType::Decimal256(..) => {
-                coefficient = crate::parts::cell::<Decimal256Type>(array, row)?.to_be_bytes()
-            }
-            _ => return Err(layout()),
+        match raw_cell::read(array, row)? {
+            Some((_, Raw::Coefficient { bytes, .. })) => Ok(Some((parameters, bytes))),
+            _ => Err(layout()),
         }
-        Ok(Some((parameters, coefficient)))
     }
 
     pub fn is_undefined(self) -> Result<bool> {
@@ -385,9 +317,6 @@ impl<'a> ArrowCell<'a> {
         }
         let Self { field, array, row } = cell;
         let size = match field.data_type() {
-            DataType::Utf8 => crate::parts::bytes::<Utf8Type>(array, row)?.len(),
-            DataType::Binary => crate::parts::bytes::<BinaryType>(array, row)?.len(),
-            DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(|_| layout())?,
             DataType::Struct(_) => {
                 cell.structure()
                     .ok_or_else(layout)?
@@ -408,7 +337,11 @@ impl<'a> ArrowCell<'a> {
                         .ok_or_else(layout)
                 })?,
             DataType::Timestamp(_, timezone) => 32 + timezone.as_ref().map_or(0, |zone| zone.len()),
-            _ => 32,
+            _ => match raw_cell::read(array, row)? {
+                Some((_, Raw::Text(text))) => text.len(),
+                Some((_, Raw::Bytes(bytes) | Raw::Fixed(bytes))) => bytes.len(),
+                _ => 32,
+            },
         };
         Ok(size)
     }

@@ -1,8 +1,8 @@
-use arrow_array::{Array, StructArray, types::{BinaryType, Utf8Type}};
+use arrow_array::{Array, StructArray};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_value::{byte_sum::ByteSum, error::{Anomaly, Result}, value::Value};
 
-use crate::{column_type::ColumnKind, interleave::Padding, scalar_table::{carrier, has_scalar}};
+use crate::{column_type::ColumnKind, interleave::Padding, raw_cell::{self, Raw}, scalar_table::{carrier, has_scalar}};
 
 const CELL_BYTES: usize = 256 + 2 * std::mem::size_of::<Value>();
 
@@ -47,11 +47,7 @@ fn estimate_cell_bytes(field: &Field, array: &dyn Array, row: usize, copy: Optio
         return copy.map_or(Ok(base), |padding| null_copy_bytes(field, padding));
     }
     let value = match field.data_type() {
-        DataType::Utf8 => mul(crate::parts::bytes::<Utf8Type>(array, row)?.len(), 2)?,
-        DataType::Binary => mul(crate::parts::bytes::<BinaryType>(array, row)?.len(), 2)?,
-        DataType::FixedSizeBinary(_) => mul(crate::parts::fixed_bytes(array, row)?.len(), 2)?,
         DataType::Timestamp(_, timezone) => timezone.as_ref().map_or(0, |timezone| timezone.len()),
-        DataType::Decimal32(_, _) | DataType::Decimal64(_, _) | DataType::Decimal128(_, _) | DataType::Decimal256(_, _) => 64,
         DataType::Struct(fields) => {
             let values = cast::<StructArray>(array)?;
             let mut bytes = 0;
@@ -71,7 +67,12 @@ fn estimate_cell_bytes(field: &Field, array: &dyn Array, row: usize, copy: Optio
             let (entries, span) = crate::parts::children(array, row)?;
             add(range(child, entries, span.start, span.end, copy)?, mul(span.len(), mul(std::mem::size_of::<Value>(), 4)?)?)?
         }
-        _ => 0,
+        _ => match raw_cell::read(array, row)? {
+            Some((_, Raw::Text(text))) => mul(text.len(), 2)?,
+            Some((_, Raw::Bytes(bytes) | Raw::Fixed(bytes))) => mul(bytes.len(), 2)?,
+            Some((_, Raw::Coefficient { .. })) => 64,
+            _ => 0,
+        },
     };
     add(base, value)
 }

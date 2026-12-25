@@ -40,6 +40,7 @@ mod run_ends;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod run_slice;
 mod scalar_table;
+mod raw_cell;
 mod probe_rows;
 mod row_runs;
 pub mod arguments;

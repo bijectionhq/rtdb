@@ -3,13 +3,13 @@ use std::{borrow::Cow, sync::Arc};
 
 use rtdb_budget::memory::MemoryBudget;
 
-use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, FixedSizeListArray, Float32Array, Float64Array, ListArray, MapArray, NullArray, StringArray, StructArray, UnionArray, make_array, types::{BinaryType, Date32Type, Date64Type, Decimal128Type, Decimal256Type, Decimal32Type, Decimal64Type, DurationMicrosecondType, DurationMillisecondType, DurationNanosecondType, DurationSecondType, Float16Type, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type, IntervalDayTimeType, IntervalMonthDayNanoType, IntervalYearMonthType, Time32MillisecondType, Time32SecondType, Time64MicrosecondType, Time64NanosecondType, TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType, UInt16Type, UInt32Type, UInt64Type, UInt8Type}};
+use arrow_array::{Array, ArrayRef, BinaryArray, FixedSizeBinaryArray, FixedSizeListArray, Float32Array, Float64Array, ListArray, MapArray, NullArray, StructArray, UnionArray, make_array};
 use arrow_buffer::{BooleanBuffer, MutableBuffer, NullBuffer, ScalarBuffer};
 use arrow_data::transform::MutableArrayData;
 use arrow_schema::{DataType, Field, Fields, UnionMode};
-use rtdb_value::{error::{Anomaly, Result}, list_value::{ListBuilder, ListValue}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, list_value::{ListBuilder, ListValue}, decimal_text::DecimalValue, logical::{IntervalUnit, ListKind, LogicalType, RunEndWidth, ScalarType}, value::Value};
 
-use crate::{EntityIdRef, cell_ranges::{CellRange, CellRanges}, entity_id::borrow_id_scalar, from_field, leg_name, to_field, union_legs::LegPicks};
+use crate::{EntityIdRef, cell_ranges::{CellRange, CellRanges}, entity_id::borrow_id_scalar, from_field, leg_name, raw_cell::{self, Raw}, to_field, union_legs::LegPicks};
 
 /// Builds arrays with exact logical value types; numeric coercions belong to expressions.
 /// Undefined cells are accepted only for bottom-typed fields.
@@ -319,82 +319,55 @@ fn read(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> 
     }
 }
 
-macro_rules! cell {
-    ($array:expr, $row:expr, $kind:ty, $value:ident) => { Ok(Value::$value(crate::parts::cell::<$kind>($array, $row)?)) };
-}
-
 fn read_scalar(scalar: &ScalarType, array: &dyn Array, row: usize) -> Result<Value> {
     use ScalarType::*;
-    match scalar {
-        Bool => Ok(Value::Bool(crate::parts::flag(array, row)?)),
-        I8 => cell!(array, row, Int8Type, I8), I16 => cell!(array, row, Int16Type, I16),
-        I32 => cell!(array, row, Int32Type, I32), I64 => cell!(array, row, Int64Type, I64),
-        U8 => cell!(array, row, UInt8Type, U8), U16 => cell!(array, row, UInt16Type, U16),
-        U32 => cell!(array, row, UInt32Type, U32), U64 => cell!(array, row, UInt64Type, U64),
-        F16 => Ok(Value::F16(crate::parts::cell::<Float16Type>(array, row)?.to_bits())),
-        F32 => cell!(array, row, Float32Type, F32), F64 => cell!(array, row, Float64Type, F64),
-        DateDay => cell!(array, row, Date32Type, DateDay), DateMilli => cell!(array, row, Date64Type, DateMilli),
-        Oid => cell!(array, row, Int32Type, Oid), RegClass => cell!(array, row, Int32Type, RegClass), RegProc => cell!(array, row, Int32Type, RegProc),
-        Utf8 => Ok(Value::Utf8(downcast::<StringArray>(array)?.value(row).to_owned())),
-        Keyword => Ok(Value::Keyword(rtdb_value::id::Keyword::from_name(downcast::<StringArray>(array)?.value(row)))),
-        Uri => { let text = downcast::<StringArray>(array)?.value(row); rtdb_value::uri::UriParts::parse(text)?; Ok(Value::Uri(text.to_owned())) },
-        Binary => Ok(Value::Binary(crate::parts::bytes::<BinaryType>(array, row)?.to_vec())),
-        FixedSizeBinary(_) => Ok(Value::FixedSizeBinary(crate::parts::fixed_bytes(array, row)?.to_vec())),
-        Uuid => {
-            let bytes = crate::parts::fixed_bytes(array, row)?;
-            Ok(Value::Uuid(bytes.try_into().map_err(|_| layout_error())?))
+    if let Decimal { bit_width, .. } = scalar && !matches!(bit_width, 32 | 64 | 128 | 256) { return Err(decimal_width()); }
+    if !crate::schema::scalar_reader_accepts(scalar, array.data_type()) { return Err(layout_error()); }
+    let (_, raw) = raw_cell::read(array, row)?.ok_or_else(layout_error)?;
+    Ok(match (scalar, raw) {
+        (Bool, Raw::Bool(value)) => Value::Bool(value),
+        (I8, Raw::I8(value)) => Value::I8(value),
+        (I16, Raw::I16(value)) => Value::I16(value),
+        (I32, Raw::I32(value)) => Value::I32(value),
+        (I64, Raw::I64(value)) => Value::I64(value),
+        (U8, Raw::U8(value)) => Value::U8(value),
+        (U16, Raw::U16(value)) => Value::U16(value),
+        (U32, Raw::U32(value)) => Value::U32(value),
+        (U64, Raw::U64(value)) => Value::U64(value),
+        (F16, Raw::F16(value)) => Value::F16(value.to_bits()),
+        (F32, Raw::F32(value)) => Value::F32(value),
+        (F64, Raw::F64(value)) => Value::F64(value),
+        (Oid, Raw::I32(value)) => Value::Oid(value),
+        (RegClass, Raw::I32(value)) => Value::RegClass(value),
+        (RegProc, Raw::I32(value)) => Value::RegProc(value),
+        (DateDay, Raw::Count32(value)) => Value::DateDay(value),
+        (DateMilli, Raw::Count64(value)) => Value::DateMilli(value),
+        (Time { unit, bit_width }, Raw::Count32(value)) => Value::Time { value: i64::from(value), unit: *unit, bit_width: *bit_width },
+        (Time { unit, bit_width }, Raw::Count64(value)) => Value::Time { value, unit: *unit, bit_width: *bit_width },
+        (Timestamp { unit, timezone }, Raw::Count64(value)) => Value::timestamp(value, *unit, timezone.clone())?,
+        (Duration(unit), Raw::Count64(value)) => Value::Duration { value, unit: *unit },
+        (Interval(IntervalUnit::YearMonth), Raw::Count32(value)) => Value::IntervalYearMonth(value),
+        (Interval(IntervalUnit::DayTime), Raw::DayTime(value)) =>
+            Value::IntervalDayTime { days: value.days, milliseconds: value.milliseconds },
+        (Interval(IntervalUnit::MonthDayNano), Raw::MonthDayNano(value)) =>
+            Value::IntervalMonthDayNano { months: value.months, days: value.days, nanoseconds: value.nanoseconds },
+        (IntervalMonthDayMicro, Raw::MonthDayNano(value)) =>
+            Value::IntervalMonthDayMicro { months: value.months, days: value.days, nanoseconds: value.nanoseconds },
+        (Decimal { precision, scale, bit_width }, Raw::Coefficient { bytes, width }) => {
+            let unscaled = bytes.get(bytes.len() - width..).ok_or_else(decimal_width)?.to_vec();
+            Value::Decimal(DecimalValue { unscaled, precision: *precision, scale: *scale, bit_width: *bit_width })
         }
-        Decimal { precision, scale, bit_width } => {
-            let unscaled = match bit_width {
-                32 => crate::parts::cell::<Decimal32Type>(array, row)?.to_be_bytes().to_vec(),
-                64 => crate::parts::cell::<Decimal64Type>(array, row)?.to_be_bytes().to_vec(),
-                128 => crate::parts::cell::<Decimal128Type>(array, row)?.to_be_bytes().to_vec(),
-                256 => crate::parts::cell::<Decimal256Type>(array, row)?.to_be_bytes().to_vec(),
-                _ => return Err(decimal_width()),
-            };
-            Ok(Value::Decimal(DecimalValue { unscaled, precision: *precision, scale: *scale, bit_width: *bit_width }))
+        (Utf8, Raw::Text(text)) => Value::Utf8(text.to_owned()),
+        (Keyword, Raw::Text(text)) => Value::Keyword(rtdb_value::id::Keyword::from_name(text)),
+        (Uri, Raw::Text(text)) => {
+            rtdb_value::uri::UriParts::parse(text)?;
+            Value::Uri(text.to_owned())
         }
-        Time { unit, bit_width } => {
-            let value = match unit {
-                TimeUnit::Second => i64::from(crate::parts::cell::<Time32SecondType>(array, row)?),
-                TimeUnit::Millisecond => i64::from(crate::parts::cell::<Time32MillisecondType>(array, row)?),
-                TimeUnit::Microsecond => crate::parts::cell::<Time64MicrosecondType>(array, row)?,
-                TimeUnit::Nanosecond => crate::parts::cell::<Time64NanosecondType>(array, row)?,
-            };
-            Ok(Value::Time { value, unit: *unit, bit_width: *bit_width })
-        }
-        Timestamp { unit, timezone } => {
-            let value = match unit {
-                TimeUnit::Second => crate::parts::cell::<TimestampSecondType>(array, row)?,
-                TimeUnit::Millisecond => crate::parts::cell::<TimestampMillisecondType>(array, row)?,
-                TimeUnit::Microsecond => crate::parts::cell::<TimestampMicrosecondType>(array, row)?,
-                TimeUnit::Nanosecond => crate::parts::cell::<TimestampNanosecondType>(array, row)?,
-            };
-            Value::timestamp(value, *unit, timezone.clone())
-        }
-        Duration(unit) => {
-            let value = match unit {
-                TimeUnit::Second => crate::parts::cell::<DurationSecondType>(array, row)?,
-                TimeUnit::Millisecond => crate::parts::cell::<DurationMillisecondType>(array, row)?,
-                TimeUnit::Microsecond => crate::parts::cell::<DurationMicrosecondType>(array, row)?,
-                TimeUnit::Nanosecond => crate::parts::cell::<DurationNanosecondType>(array, row)?,
-            };
-            Ok(Value::Duration { value, unit: *unit })
-        }
-        Interval(IntervalUnit::YearMonth) => cell!(array, row, IntervalYearMonthType, IntervalYearMonth),
-        Interval(IntervalUnit::DayTime) => {
-            let value = crate::parts::cell::<IntervalDayTimeType>(array, row)?;
-            Ok(Value::IntervalDayTime { days: value.days, milliseconds: value.milliseconds })
-        }
-        Interval(IntervalUnit::MonthDayNano) => {
-            let value = crate::parts::cell::<IntervalMonthDayNanoType>(array, row)?;
-            Ok(Value::IntervalMonthDayNano { months: value.months, days: value.days, nanoseconds: value.nanoseconds })
-        }
-        IntervalMonthDayMicro => {
-            let value = crate::parts::cell::<IntervalMonthDayNanoType>(array, row)?;
-            Ok(Value::IntervalMonthDayMicro { months: value.months, days: value.days, nanoseconds: value.nanoseconds })
-        }
-    }
+        (Binary, Raw::Bytes(bytes)) => Value::Binary(bytes.to_vec()),
+        (FixedSizeBinary(_), Raw::Fixed(bytes)) => Value::FixedSizeBinary(bytes.to_vec()),
+        (Uuid, Raw::Fixed(bytes)) => Value::Uuid(bytes.try_into().map_err(|_| layout_error())?),
+        _ => return Err(layout_error()),
+    })
 }
 
 fn read_list(kind: &ListKind, element: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> Result<Value> {
@@ -708,7 +681,7 @@ pub(crate) fn run_overflow() -> Anomaly { Anomaly::from_code(crate::errors::RUN_
 mod tests {
     use super::*;
     use rtdb_value::list_value::ListView;
-    use arrow_array::{Decimal128Array, Int16Array, Int32Array, Int64Array, RunArray, UInt32Array, UInt64Array};
+    use arrow_array::{Decimal128Array, Int16Array, Int32Array, Int64Array, RunArray, StringArray, UInt32Array, UInt64Array, types::Int32Type};
     use arrow_buffer::{OffsetBuffer, i256};
 
     #[test]

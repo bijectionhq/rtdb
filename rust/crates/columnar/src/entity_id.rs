@@ -1,12 +1,8 @@
-use arrow_array::{
-    Array,
-    cast::AsArray,
-    types::{BinaryType, Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type},
-};
-use arrow_schema::{DataType, Field, UnionMode};
+use arrow_array::Array;
+use arrow_schema::Field;
 use {rtdb_value::{error::{Anomaly, Result}, id::{EntityId, Handle, Iid, Keyword}, logical::{LogicalType, ScalarType}}, rtdb_value::id::HandleIids};
 
-use crate::from_field;
+use crate::{from_field, raw_cell::{self, Raw}};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EntityIdRef<'a> {
@@ -105,19 +101,14 @@ pub(crate) fn borrow_id_scalar<'a>(
     use ScalarType::*;
     let logical = match logical { LogicalType::Maybe(inner) => inner.as_ref(), ty => ty };
     let LogicalType::Scalar(scalar) = logical else { return None; };
-    Some(match scalar {
-        Utf8 => EntityIdRef::String(array.as_string_opt::<i32>()?.value(row)),
-        Keyword => EntityIdRef::Keyword(array.as_string_opt::<i32>()?.value(row)),
-        I8 => EntityIdRef::Integer(i64::from(crate::parts::cell::<Int8Type>(array, row).ok()?)),
-        I16 => EntityIdRef::Integer(i64::from(crate::parts::cell::<Int16Type>(array, row).ok()?)),
-        I32 => EntityIdRef::Integer(i64::from(crate::parts::cell::<Int32Type>(array, row).ok()?)),
-        I64 => EntityIdRef::Integer(crate::parts::cell::<Int64Type>(array, row).ok()?),
-        U8 if execution => EntityIdRef::Integer(i64::from(crate::parts::cell::<UInt8Type>(array, row).ok()? as i8)),
-        U16 if execution => EntityIdRef::Integer(i64::from(crate::parts::cell::<UInt16Type>(array, row).ok()? as i16)),
-        U32 if execution => EntityIdRef::Integer(i64::from(crate::parts::cell::<UInt32Type>(array, row).ok()? as i32)),
-        U64 if execution => EntityIdRef::Integer(crate::parts::cell::<UInt64Type>(array, row).ok()? as i64),
-        Binary if owned => EntityIdRef::Binary(crate::parts::bytes::<BinaryType>(array, row).ok()?),
-        Uuid => EntityIdRef::Uuid(crate::parts::fixed_bytes(array, row).ok()?.try_into().ok()?),
+    let (_, raw) = raw_cell::read(array, row).ok()??;
+    Some(match (scalar, raw) {
+        (Utf8, Raw::Text(text)) => EntityIdRef::String(text),
+        (Keyword, Raw::Text(text)) => EntityIdRef::Keyword(text),
+        (I8, Raw::I8(_)) | (I16, Raw::I16(_)) | (I32, Raw::I32(_)) | (I64, Raw::I64(_)) => EntityIdRef::Integer(raw.signed()?),
+        (U8, Raw::U8(_)) | (U16, Raw::U16(_)) | (U32, Raw::U32(_)) | (U64, Raw::U64(_)) if execution => EntityIdRef::Integer(raw.signed()?),
+        (Binary, Raw::Bytes(bytes)) if owned => EntityIdRef::Binary(bytes),
+        (Uuid, Raw::Fixed(bytes)) => EntityIdRef::Uuid(bytes.try_into().ok()?),
         _ => return None,
     })
 }
@@ -132,6 +123,7 @@ mod tests {
 
     use arrow_array::{ArrayRef, UnionArray, builder::{BinaryBuilder, FixedSizeBinaryBuilder, Int64Builder, StringBuilder}};
     use arrow_buffer::ScalarBuffer;
+    use arrow_schema::{DataType, UnionMode};
 
     use super::*;
     use crate::to_field;

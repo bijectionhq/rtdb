@@ -1,8 +1,8 @@
 use arrow_array::{Array, PrimitiveArray, StringArray, StructArray, types::*};
-use arrow_schema::{DataType, Field, IntervalUnit, TimeUnit};
-use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, uri::UriParts, value::Value};
+use arrow_schema::{DataType, Field};
+use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, logical::TimeUnit, uri::UriParts, value::Value};
 
-use crate::{EXTENSION_NAME_KEY, ExtensionType, column_type::ColumnKind, read_value, scalar_table::carrier};
+use crate::{EXTENSION_NAME_KEY, ExtensionType, column_type::ColumnKind, raw_cell::{self, Number, Raw}, read_value, scalar_table::{carrier, scalar_unit}};
 
 use rtdb_value::murmur3::murmur3_32;
 
@@ -75,43 +75,33 @@ fn hash_value_with(value: &Value, seed: u32, hash_bytes: fn(&[u8], u32) -> u32) 
     Ok(match value {
         Value::Undefined | Value::Null => 0,
         Value::Bool(value) => if *value { 17 } else { 19 },
-        Value::I8(value) => float_hash(f64::from(*value), seed),
-        Value::I16(value) => float_hash(f64::from(*value), seed),
-        Value::I32(value) | Value::Oid(value) | Value::RegClass(value) | Value::RegProc(value) => float_hash(f64::from(*value), seed),
-        Value::I64(value) => float_hash(*value as f64, seed),
-        Value::U8(value) => float_hash(f64::from(*value as i8), seed),
-        Value::U16(value) => float_hash(f64::from(*value as i16), seed),
-        Value::U32(value) => float_hash(f64::from(*value as i32), seed),
-        Value::U64(value) => float_hash((*value as i64) as f64, seed),
-        Value::F16(bits) => float_hash(half::f16::from_bits(*bits).to_f64(), seed),
-        Value::F32(value) => float_hash(f64::from(*value), seed),
-        Value::F64(value) => float_hash(*value, seed),
+        Value::I8(value) => float_hash(value.number(), seed),
+        Value::I16(value) => float_hash(value.number(), seed),
+        Value::I32(value) | Value::Oid(value) | Value::RegClass(value) | Value::RegProc(value) => float_hash(value.number(), seed),
+        Value::I64(value) => float_hash(value.number(), seed),
+        Value::U8(value) => float_hash(value.number(), seed),
+        Value::U16(value) => float_hash(value.number(), seed),
+        Value::U32(value) => float_hash(value.number(), seed),
+        Value::U64(value) => float_hash(value.number(), seed),
+        Value::F16(bits) => float_hash(half::f16::from_bits(*bits).number(), seed),
+        Value::F32(value) => float_hash(value.number(), seed),
+        Value::F64(value) => float_hash(value.number(), seed),
         Value::Decimal(value) => float_hash(decimal_double(value)?, seed),
         Value::Utf8(value) | Value::Uri(value) => hash_bytes(value.as_bytes(), seed) as i32,
         Value::Keyword(value) => hash_bytes(value.as_str().as_bytes(), seed) as i32,
         Value::Binary(value) | Value::FixedSizeBinary(value) => hash_bytes(value, seed) as i32,
         Value::Uuid(value) => hash_bytes(value, seed) as i32,
         Value::Date(_) => return Err(Anomaly::from_code(crate::errors::UNADMITTED_CALENDAR_VALUE, "Vector hashing requires admitted calendar values")),
-        Value::DateDay(value) => float_hash(i64::from(*value).wrapping_mul(86_400) as f64, seed),
-        Value::DateMilli(value) => float_hash((value.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) * 86_400) as f64, seed),
+        Value::DateDay(value) => float_hash(day_seconds(*value), seed),
+        Value::DateMilli(value) => float_hash(milli_day_seconds(*value), seed),
         Value::Time { value, bit_width: 32, .. } => hash_bytes(&(*value as i32).to_le_bytes(), seed) as i32,
         Value::Time { value, bit_width: 64, .. } => hash_bytes(&value.to_le_bytes(), seed) as i32,
         Value::Time { .. } => return Err(Anomaly::from_code(crate::errors::TIME_WIDTH, "Time vectors require 32 or 64 bits")),
-        Value::Timestamp { value, unit, .. } | Value::Duration { value, unit } => float_hash(*value as f64 / unit.units_per_second() as f64, seed),
+        Value::Timestamp { value, unit, .. } | Value::Duration { value, unit } => float_hash(seconds(*value, *unit), seed),
         Value::IntervalYearMonth(value) => hash_bytes(&value.to_le_bytes(), seed) as i32,
-        Value::IntervalDayTime { days, milliseconds } => {
-            let mut bytes = [0; 8];
-            bytes[..4].copy_from_slice(&days.to_le_bytes());
-            bytes[4..].copy_from_slice(&milliseconds.to_le_bytes());
-            hash_bytes(&bytes, seed) as i32
-        }
-        Value::IntervalMonthDayNano { months, days, nanoseconds } | Value::IntervalMonthDayMicro { months, days, nanoseconds } => {
-            let mut bytes = [0; 16];
-            bytes[..4].copy_from_slice(&months.to_le_bytes());
-            bytes[4..8].copy_from_slice(&days.to_le_bytes());
-            bytes[8..].copy_from_slice(&nanoseconds.to_le_bytes());
-            hash_bytes(&bytes, seed) as i32
-        }
+        Value::IntervalDayTime { days, milliseconds } => hash_bytes(&day_time_bytes(*days, *milliseconds), seed) as i32,
+        Value::IntervalMonthDayNano { months, days, nanoseconds } | Value::IntervalMonthDayMicro { months, days, nanoseconds } =>
+            hash_bytes(&month_day_nano_bytes(*months, *days, *nanoseconds), seed) as i32,
         Value::List(_) | Value::FixedSizeList(_) => {
             let values = value.list_view().ok_or_else(layout_error)?;
             if let rtdb_value::list_value::ListView::F32(array) = values {
@@ -180,67 +170,59 @@ fn scalar_hash_with(
     }
     let bytes = |bytes: &[u8]| hash_bytes(bytes, seed) as i32;
     let double = |value: f64| bytes(&value.to_bits().to_be_bytes());
-    macro_rules! cell {
-        ($ty:ty) => { crate::parts::cell::<$ty>(array, row)? };
-    }
-    Ok(Some(match field.data_type() {
-        DataType::Null => 0,
-        DataType::Float16 => double(cell!(Float16Type).to_f64()),
-        DataType::Boolean => if crate::parts::flag(array, row)? { 17 } else { 19 },
-        DataType::Int8 => double(f64::from(cell!(Int8Type))),
-        DataType::Int16 => double(f64::from(cell!(Int16Type))),
-        DataType::Int32 => double(f64::from(cell!(Int32Type))),
-        DataType::Int64 => double(cell!(Int64Type) as f64),
-        DataType::UInt8 => double(f64::from(cell!(UInt8Type) as i8)),
-        DataType::UInt16 => double(f64::from(cell!(UInt16Type) as i16)),
-        DataType::UInt32 => double(f64::from(cell!(UInt32Type) as i32)),
-        DataType::UInt64 => double((cell!(UInt64Type) as i64) as f64),
-        DataType::Float32 => double(f64::from(cell!(Float32Type))),
-        DataType::Float64 => double(cell!(Float64Type)),
-        DataType::Date32 => double(i64::from(cell!(Date32Type)).wrapping_mul(86_400) as f64),
-        DataType::Date64 => double((cell!(Date64Type).div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) * 86_400) as f64),
-        DataType::Time32(TimeUnit::Second) => bytes(&cell!(Time32SecondType).to_le_bytes()),
-        DataType::Time32(TimeUnit::Millisecond) => bytes(&cell!(Time32MillisecondType).to_le_bytes()),
-        DataType::Time64(TimeUnit::Microsecond) => bytes(&cell!(Time64MicrosecondType).to_le_bytes()),
-        DataType::Time64(TimeUnit::Nanosecond) => bytes(&cell!(Time64NanosecondType).to_le_bytes()),
-        DataType::Duration(unit) => double(match unit {
-            TimeUnit::Second => cell!(DurationSecondType) as f64,
-            TimeUnit::Millisecond => cell!(DurationMillisecondType) as f64 / 1e3,
-            TimeUnit::Microsecond => cell!(DurationMicrosecondType) as f64 / 1e6,
-            TimeUnit::Nanosecond => cell!(DurationNanosecondType) as f64 / 1e9,
-        }),
-        DataType::Timestamp(unit, _) => double(match unit {
-            TimeUnit::Second => cell!(TimestampSecondType) as f64,
-            TimeUnit::Millisecond => cell!(TimestampMillisecondType) as f64 / 1e3,
-            TimeUnit::Microsecond => cell!(TimestampMicrosecondType) as f64 / 1e6,
-            TimeUnit::Nanosecond => cell!(TimestampNanosecondType) as f64 / 1e9,
-        }),
-        DataType::Interval(IntervalUnit::YearMonth) => bytes(&cell!(IntervalYearMonthType).to_le_bytes()),
-        DataType::Interval(IntervalUnit::DayTime) => {
-            let value = cell!(IntervalDayTimeType);
-            let mut buffer = [0; 8];
-            buffer[..4].copy_from_slice(&value.days.to_le_bytes());
-            buffer[4..].copy_from_slice(&value.milliseconds.to_le_bytes());
-            bytes(&buffer)
+    if field.data_type() == &DataType::Null { return Ok(Some(0)); }
+    let Some((kind, raw)) = raw_cell::read(array, row)? else { return Ok(None); };
+    Ok(Some(match (raw, kind) {
+        (Raw::Bool(value), _) => if value { 17 } else { 19 },
+        (Raw::I8(value), _) => double(value.number()),
+        (Raw::I16(value), _) => double(value.number()),
+        (Raw::I32(value), _) => double(value.number()),
+        (Raw::I64(value), _) => double(value.number()),
+        (Raw::U8(value), _) => double(value.number()),
+        (Raw::U16(value), _) => double(value.number()),
+        (Raw::U32(value), _) => double(value.number()),
+        (Raw::U64(value), _) => double(value.number()),
+        (Raw::F16(value), _) => double(value.number()),
+        (Raw::F32(value), _) => double(value.number()),
+        (Raw::F64(value), _) => double(value.number()),
+        (Raw::Count32(days), ColumnKind::Date32) => double(day_seconds(days)),
+        (Raw::Count64(millis), ColumnKind::Date64) => double(milli_day_seconds(millis)),
+        (Raw::Count64(ticks), ColumnKind::Timestamp { unit, .. } | ColumnKind::Duration(unit)) => double(seconds(ticks, scalar_unit(unit))),
+        (Raw::Count32(count), _) => bytes(&count.to_le_bytes()),
+        (Raw::Count64(count), _) => bytes(&count.to_le_bytes()),
+        (Raw::DayTime(value), _) => bytes(&day_time_bytes(value.days, value.milliseconds)),
+        (Raw::MonthDayNano(value), _) => bytes(&month_day_nano_bytes(value.months, value.days, value.nanoseconds)),
+        (Raw::Coefficient { .. }, _) => double(decimal_cell_as_f64(field, array, row)?),
+        (Raw::Text(text), _) => {
+            if parsed == Some(ExtensionType::Uri) { UriParts::parse(text)?; }
+            bytes(text.as_bytes())
         }
-        DataType::Interval(IntervalUnit::MonthDayNano) => {
-            let value = cell!(IntervalMonthDayNanoType);
-            let mut buffer = [0; 16];
-            buffer[..4].copy_from_slice(&value.months.to_le_bytes());
-            buffer[4..8].copy_from_slice(&value.days.to_le_bytes());
-            buffer[8..].copy_from_slice(&value.nanoseconds.to_le_bytes());
-            bytes(&buffer)
-        }
-        DataType::Utf8 => {
-            if parsed == Some(ExtensionType::Uri) { UriParts::parse(downcast::<StringArray>(array)?.value(row))?; }
-            bytes(crate::parts::bytes::<Utf8Type>(array, row)?)
-        }
-        DataType::Binary => bytes(crate::parts::bytes::<BinaryType>(array, row)?),
-        DataType::FixedSizeBinary(_) => bytes(crate::parts::fixed_bytes(array, row)?),
-        DataType::Decimal32(..) | DataType::Decimal64(..) | DataType::Decimal128(..) | DataType::Decimal256(..) =>
-            double(decimal_cell_as_f64(field, array, row)?),
-        _ => return Ok(None),
+        (Raw::Bytes(value) | Raw::Fixed(value), _) => bytes(value),
     }))
+}
+
+/// The seconds from 1970 to a day.
+fn day_seconds(days: i32) -> f64 { i64::from(days).wrapping_mul(86_400) as f64 }
+
+/// The seconds from 1970 to the day that holds a millisecond.
+fn milli_day_seconds(millis: i64) -> f64 { (millis.div_euclid(rtdb_value::calendar::MILLIS_PER_DAY) * 86_400) as f64 }
+
+fn seconds(ticks: i64, unit: TimeUnit) -> f64 { ticks as f64 / unit.units_per_second() as f64 }
+
+fn day_time_bytes(days: i32, milliseconds: i32) -> [u8; 8] {
+    let mut bytes = [0; 8];
+    let (head, tail) = bytes.split_at_mut(4);
+    head.copy_from_slice(&days.to_le_bytes());
+    tail.copy_from_slice(&milliseconds.to_le_bytes());
+    bytes
+}
+
+fn month_day_nano_bytes(months: i32, days: i32, nanoseconds: i64) -> [u8; 16] {
+    let mut bytes = [0; 16];
+    let (head, tail) = bytes.split_at_mut(8);
+    head.copy_from_slice(&day_time_bytes(months, days));
+    tail.copy_from_slice(&nanoseconds.to_le_bytes());
+    bytes
 }
 
 /// Hashes in physical schema order, matching vector hashes used in JVM HLL metadata.
@@ -284,25 +266,25 @@ fn hash_sequence(
     let add = if set { i32::wrapping_add } else { combine };
     let double = |value: f64| hash_bytes(&value.to_bits().to_be_bytes(), seed) as i32;
     macro_rules! primitive {
-        ($ty:ty, $hash:expr) => {{
+        ($ty:ty) => {{
             let page = crate::parts::page(downcast::<PrimitiveArray<$ty>>(array)?)?;
             Ok(page.slice(range.start, range.end).ok_or_else(layout_error)?
-                .fold(0, |hash, cell| add(hash, match cell { Some(value) => $hash(value), None => 0 })))
+                .fold(0, |hash, cell| add(hash, match cell { Some(value) => double(value.number()), None => 0 })))
         }};
     }
     if field.metadata().is_empty() {
         match field.data_type() {
             DataType::Null => return Ok(0),
-            DataType::Int8 => return primitive!(Int8Type, |v| double(f64::from(v))),
-            DataType::Int16 => return primitive!(Int16Type, |v| double(f64::from(v))),
-            DataType::Int32 => return primitive!(Int32Type, |v| double(f64::from(v))),
-            DataType::Int64 => return primitive!(Int64Type, |v| double(v as f64)),
-            DataType::UInt8 => return primitive!(UInt8Type, |v| double(f64::from(v as i8))),
-            DataType::UInt16 => return primitive!(UInt16Type, |v| double(f64::from(v as i16))),
-            DataType::UInt32 => return primitive!(UInt32Type, |v| double(f64::from(v as i32))),
-            DataType::UInt64 => return primitive!(UInt64Type, |v| double((v as i64) as f64)),
-            DataType::Float32 => return primitive!(Float32Type, |v| double(f64::from(v))),
-            DataType::Float64 => return primitive!(Float64Type, double),
+            DataType::Int8 => return primitive!(Int8Type),
+            DataType::Int16 => return primitive!(Int16Type),
+            DataType::Int32 => return primitive!(Int32Type),
+            DataType::Int64 => return primitive!(Int64Type),
+            DataType::UInt8 => return primitive!(UInt8Type),
+            DataType::UInt16 => return primitive!(UInt16Type),
+            DataType::UInt32 => return primitive!(UInt32Type),
+            DataType::UInt64 => return primitive!(UInt64Type),
+            DataType::Float32 => return primitive!(Float32Type),
+            DataType::Float64 => return primitive!(Float64Type),
             DataType::Utf8 => {
                 let texts = crate::parts::texts(downcast::<StringArray>(array)?, range.clone())?;
                 return Ok((0..range.len()).fold(0, |hash, row| add(hash, match texts.get(row).flatten() {
