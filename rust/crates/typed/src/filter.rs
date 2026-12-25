@@ -144,7 +144,7 @@ impl Keyset {
     }
 
     /// What the position carries after its order values and id, or nothing where it is no row position.
-    fn ties(&self, order: &[OrderKey]) -> Option<Ties> {
+    pub(crate) fn ties(&self, order: &[OrderKey]) -> Option<Ties> {
         Ties::carried(self.0.len(), order.len() + 1, self.place(order).is_some(), self.valid_start(order).is_some())
     }
 

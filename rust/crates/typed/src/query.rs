@@ -4,7 +4,7 @@
 //! Vector and spatial reads use cosine distance and geodesic distance on the WGS84 ellipsoid.
 
 use rtdb_value::exact_sum::{ExactSum, LinearSum, Total};
-use crate::{read::Admission, shown_sum::{self, Exact, Shown}, summary_witness::SummaryWitness, workspace};
+use crate::{ordered_merge::position::Ties, read::Admission, shown_sum::{self, Exact, Shown}, summary_witness::SummaryWitness, workspace};
 
 use rtdb_index::total::TotalFrame;
 
@@ -465,17 +465,18 @@ impl Query {
                 if projection.admits_expired() {
                     return Err("Expiry requires primary row order".into());
                 }
-                match after {
-                    Some(after) if after.0.len() == order.len() + 1 => {}
-                    Some(after) if (after.0.len() == order.len() + 2
-                        || (def.valid_time() && after.0.len() == order.len() + 3 && after.valid_start(order).is_some()))
-                        && after.place(order).is_some_and(|place| {
+                let Some(after) = after else { return Ok(()) };
+                let fits = match after.ties(order) {
+                    Some(Ties::Row) => true,
+                    Some(ties) => (def.valid_time() || ties.same(Ties::Place)) && after.place(order).is_some_and(|place| {
                         (1..=super::model::MAX_KEY_BYTES).contains(&place.len()) && self.predicate.admits_place(place)
-                    }) => {}
-                    Some(_) => return Err("A row cursor holds the order values and id, optionally followed by the place and valid start".to_owned()),
-                    None => return Ok(()),
+                    }),
+                    None => false,
+                };
+                if !fits {
+                    return Err("A row cursor holds the order values and id, optionally followed by the place and valid start".to_owned());
                 }
-                match after.as_ref().and_then(|after| after.mistyped(order, def)) {
+                match after.mistyped(order, def) {
                     Some(operand) => Err(operand.to_string()),
                     None => Ok(()),
                 }
