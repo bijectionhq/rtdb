@@ -14898,3 +14898,11 @@ verification/verus/handle_lease/laws.rs	-	verus	keep	r-w4-query	A handle does no
 verification/verus/handle_lease/laws.rs	handle_lease	verus	keep	r-w4-query	A handle does not end under a request that uses it (handle_lease)	design	active
 verification/verus/handle_lease/proof.rs	-	verus	keep	r-w4-query	A handle does not end under a request that uses it (handle_lease)	design	active
 verification/verus/handle_lease/proof.rs	handle_lease	verus	keep	r-w4-query	A handle does not end under a request that uses it (handle_lease)	design	active
+rust/crates/writer/src/pipeline/fences/drain_step.rs	fence_drain	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
+rust/crates/writer/src/pipeline/fences.rs	fence_drain	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
+verification/verus/fence_drain/area.json	-	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
+verification/verus/fence_drain/area.json	fence_drain	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
+verification/verus/fence_drain/laws.rs	-	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
+verification/verus/fence_drain/laws.rs	fence_drain	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
+verification/verus/fence_drain/proof.rs	-	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active
+verification/verus/fence_drain/proof.rs	fence_drain	verus	keep	r-w1-core	an approval read before a fence rebuild never counts after it (fence_drain)	design	active

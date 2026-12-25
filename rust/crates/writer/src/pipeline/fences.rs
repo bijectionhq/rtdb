@@ -20,6 +20,10 @@ use rtdb_typed::{
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
 
+mod drain_step;
+pub(super) use drain_step::FenceDrain;
+use drain_step::Turned;
+
 /// Conditional cell registers used by the home while making an ordered decision.
 #[async_trait::async_trait]
 pub trait FenceRegisters: Send + Sync {
@@ -43,13 +47,6 @@ pub(super) enum FenceOpen {
     Pending,
     RegistersUnavailable(FenceIncarnation),
     Enrolled(FenceIncarnation),
-}
-
-#[derive(Clone, Copy, Default)]
-pub(super) struct FenceDrain {
-    count: u64,
-    rebuild: Option<Uuid>,
-    completed: Option<Uuid>,
 }
 
 type EnrollmentNamespaces = BTreeMap<FenceNamespace, Vec<(DatabaseId, Option<FenceIssuer>)>>;
@@ -107,10 +104,7 @@ impl super::WriterCore {
     }
 
     fn begin_fence_read(&self, namespace: FenceNamespace) -> Result<u64> {
-        if self.seat.fence_drains.get(&namespace).is_some_and(|drain| drain.rebuild.is_some()) {
-            return Err(register_rebuilt());
-        }
-        Ok(self.fence_drain_count(namespace))
+        self.seat.fence_drains.get(&namespace).copied().unwrap_or_default().read().ok_or_else(register_rebuilt)
     }
 
     pub fn require_fence_drain_count(&self, namespace: FenceNamespace, read_count: u64) -> Result<()> {
@@ -123,27 +117,24 @@ impl super::WriterCore {
     pub(super) async fn drain_fence_lineage(&mut self, namespace: FenceNamespace, rebuild: Uuid) -> Result<logkeeper_contract::Lsn> {
         self.authority()?;
         let drain = self.seat.fence_drains.entry(namespace).or_default();
-        if drain.rebuild.is_some_and(|active| active != rebuild) {
-            return Err(register_rebuilt());
-        }
-        if drain.rebuild.is_none() && drain.completed != Some(rebuild) {
-            drain.count = drain.count.checked_add(1).ok_or_else(register_rebuilt)?;
-            drain.rebuild = Some(rebuild);
-            self.seat.fence_open = FenceOpen::Pending;
+        match drain.begun(rebuild.as_u128()) {
+            Turned::Refused => return Err(register_rebuilt()),
+            Turned::Stands => {}
+            Turned::To(closed) => {
+                *drain = closed;
+                self.seat.fence_open = FenceOpen::Pending;
+            }
         }
         Ok(self.require_prefix()?.head)
     }
 
     pub(super) async fn resume_fence_lineage(&mut self, namespace: FenceNamespace, rebuild: Uuid) -> Result<()> {
         let Some(drain) = self.seat.fence_drains.get_mut(&namespace) else { return Ok(()) };
-        if drain.completed == Some(rebuild) {
-            return Ok(());
+        match drain.ended(rebuild.as_u128()) {
+            Turned::Refused => return Err(register_rebuilt()),
+            Turned::Stands => {}
+            Turned::To(open) => *drain = open,
         }
-        if drain.rebuild != Some(rebuild) {
-            return Err(register_rebuilt());
-        }
-        drain.rebuild = None;
-        drain.completed = Some(rebuild);
         Ok(())
     }
 

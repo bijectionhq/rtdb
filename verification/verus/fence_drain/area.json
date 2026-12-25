@@ -1,0 +1,159 @@
+{
+  "summary": "The rebuild of a cell's fence register beside a home that serves. An approval that was read before the rebuild never counts after it, only the end of that rebuild opens the lineage, and a repeat changes nothing.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/fences.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::drain_step::names": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+    "proof::drain_step::FenceDrain::read": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+    "proof::drain_step::FenceDrain::begun": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+    "proof::drain_step::FenceDrain::ended": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+    "proof::laws::an_approval_from_before_a_rebuild_never_counts": "verification/verus/fence_drain/laws.rs",
+    "proof::laws::only_its_own_end_opens_a_lineage": "verification/verus/fence_drain/laws.rs",
+    "proof::laws::a_repeat_changes_nothing": "verification/verus/fence_drain/laws.rs"
+  },
+  "controls": {
+    "an_approval_is_read_during_a_rebuild": {
+      "defect": "An approval is read while the register is being rebuilt.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "find": "            Some(_) => None,\n        }\n    }\n\n    /// `rebuild` closes",
+          "replace": "            Some(_) => Some(self.count),\n        }\n    }\n\n    /// `rebuild` closes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "function": "read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_name_is_never_the_same": {
+      "defect": "A repeat is taken for another rebuild.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "find": "Some(held) => held == rebuild,",
+          "replace": "Some(held) => held != rebuild,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_rebuild_is_told_done": {
+      "defect": "A second rebuild hears that the lineage is closed for it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "find": "{ Turned::Stands } else { Turned::Refused };",
+          "replace": "{ Turned::Stands } else { Turned::Stands };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "function": "begun",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_end_opens_the_lineage": {
+      "defect": "The end of another rebuild opens the lineage.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "find": "        if !names(self.rebuild, rebuild) { return Turned::Refused; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "function": "ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_count_no_rebuild": {
+      "defect": "A rebuild leaves the count, so an approval from before it counts again.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "find": "&& next.count == self.count + 1\n",
+          "replace": "&& next.count == self.count\n"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "find": "        if self.count == u64::MAX { return Turned::Refused; }\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "find": "count: self.count + 1, rebuild: Some(rebuild)",
+          "replace": "count: self.count, rebuild: Some(rebuild)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fence_drain/laws.rs",
+          "function": "an_approval_from_before_a_rebuild_never_counts",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_let_a_rebuild_take_over": {
+      "defect": "A second rebuild replaces the one that runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "find": "self.rebuild == Some(rebuild) || (self.rebuild is None && self.completed == Some(rebuild)),\n        out matches Turned::To(next) ==> self.rebuild is None && next.count",
+          "replace": "self.rebuild == Some(rebuild) || (self.rebuild is None && self.completed == Some(rebuild)),\n        out matches Turned::To(next) ==> next.count"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "find": "        if self.rebuild.is_some() {\n            return if names(self.rebuild, rebuild) { Turned::Stands } else { Turned::Refused };\n        }\n        if names(self.completed, rebuild) { return",
+          "replace": "        if names(self.rebuild, rebuild) { return Turned::Stands; }\n        if self.rebuild.is_none() && names(self.completed, rebuild) { return"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fence_drain/laws.rs",
+          "function": "only_its_own_end_opens_a_lineage",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_forget_the_last_rebuild": {
+      "defect": "A late repeat of a rebuild that ended closes the lineage, and nothing opens it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "find": "next.rebuild is None && next.completed == Some(rebuild),",
+          "replace": "next.rebuild is None && next.completed == self.completed,"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/fences/drain_step.rs",
+          "find": "rebuild: None, completed: Some(rebuild) }",
+          "replace": "rebuild: None, completed: self.completed }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/fence_drain/laws.rs",
+          "function": "a_repeat_changes_nothing",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}
