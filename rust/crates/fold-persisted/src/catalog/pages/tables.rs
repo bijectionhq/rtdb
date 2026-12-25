@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     BoundedCatalog, BoundedCatalogDecision, CatalogRefusal, LeafPage, PageCache, PageRef, RootImage, TableCat, TablePage,
-    PageStore, TableRetirement, TableTries, corrupt, encode, encode_table, kept_page::kept_or_named,
+    PageStore, TableTries, corrupt, encode, encode_table, kept_page::kept_or_named,
 };
 use rtdb_catalog::TableCatalog;
 use crate::catalog::decision::PageAllocation;
@@ -40,7 +40,6 @@ pub(super) struct Scalars {
     pub(super) flushed: Version,
     pub(super) last_erase: Option<Version>,
     pub(super) floor: Version,
-    pub(super) retired: Option<TableRetirement>,
     pub(super) counts: LeafCounts,
     pub(super) pruned_through: Option<Timestamp>,
     pub(super) forgotten: Version,
@@ -150,7 +149,7 @@ impl TopTables {
             let table = by_oid.get(&wire.oid).cloned().ok_or_else(|| corrupt("A catalog table's oid is not in its schema page"))?;
             let scalars = Scalars {
                 flushed: Version(wire.flushed), last_erase: wire.last_erase.map(Version),
-                floor: Version(wire.floor), retired: wire.retired.map(|(at, as_of)| TableRetirement { at: Version(at), as_of }),
+                floor: Version(wire.floor),
                 counts: LeafCounts { l0: wire.l0, retiring: wire.retiring }, pruned_through: None,
                 forgotten: Version(wire.forgotten),
             };
@@ -165,7 +164,6 @@ impl TopTables {
                 .ok_or_else(|| Anomaly::from_code(crate::errors::UNREGISTERED_TABLE, format!("The catalog table {table} has no oid")))?,
             flushed: slot.scalars.flushed.0,
             last_erase: slot.scalars.last_erase.map(|pos| pos.0), floor: slot.scalars.floor.0,
-            retired: slot.scalars.retired.map(|retirement| (retirement.at.0, retirement.as_of)),
             l0: slot.scalars.counts.l0, retiring: slot.scalars.counts.retiring,
             page: slot.page, forgotten: slot.scalars.forgotten.0,
         })).collect()
@@ -280,8 +278,8 @@ impl TopTables {
     pub(super) fn table_cat(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> std::result::Result<TableCat, CatalogRefusal> {
         let Some(slot) = self.slots.get(table) else { return Ok(TableCat::default()); };
         let leaves = self.resident(table, store, cache)?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
-        let Scalars { flushed, last_erase, floor, retired, forgotten, .. } = slot.scalars;
-        Ok(TableCat { leaves, flushed, last_erase, floor, retired, forgotten })
+        let Scalars { flushed, last_erase, floor, forgotten, .. } = slot.scalars;
+        Ok(TableCat { leaves, flushed, last_erase, floor, forgotten })
     }
 
     pub(super) fn ensure_table(&mut self, table: &TableRef, root: &mut RootImage) -> PageAllocation<()> {
@@ -321,8 +319,8 @@ impl TopTables {
         // On first publication only the final table page is addressable.
         let pruned_through = self.slots.get(table).and_then(|slot| slot.scalars.pruned_through);
         let body = Arc::new(TableBody::indexed(cat, leaves, previous.as_deref()));
-        let TableCat { flushed, last_erase, floor, retired, forgotten, .. } = body.cat;
-        let scalars = Scalars { flushed, last_erase, floor, retired, counts: body.counts, pruned_through, forgotten };
+        let TableCat { flushed, last_erase, floor, forgotten, .. } = body.cat;
+        let scalars = Scalars { flushed, last_erase, floor, counts: body.counts, pruned_through, forgotten };
         self.slots.insert(table.clone(), TableSlot { scalars, page, body: Some(body) });
         Ok(())
     }
@@ -401,14 +399,6 @@ impl BoundedCatalog {
     }
 
     pub fn l0_count(&self, table: &TableRef) -> u32 { self.tables.get(table).map_or(0, |slot| slot.scalars.counts.l0) }
-
-    pub fn retirement(&self, table: &TableRef) -> Option<TableRetirement> {
-        self.tables.get(table)?.scalars.retired
-    }
-
-    pub fn retired_tables(&self) -> impl Iterator<Item = (&TableRef, Timestamp)> {
-        self.tables.slots.iter().filter_map(|(table, slot)| Some((table, slot.scalars.retired?.as_of)))
-    }
 
     fn publication_body(&self, table: &TableRef) -> Option<PublicationBody> {
         let slot = self.tables.get(table)?;
@@ -501,8 +491,8 @@ impl BoundedCatalog {
     pub(super) async fn loaded_cat(&self, table: &TableRef) -> Result<TableCat> {
         let Some(slot) = self.tables.get(table) else { return Ok(TableCat::default()) };
         let leaves = self.load_resident(table).await?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
-        let Scalars { flushed, last_erase, floor, retired, forgotten, .. } = slot.scalars;
-        Ok(TableCat { leaves, flushed, last_erase, floor, retired, forgotten })
+        let Scalars { flushed, last_erase, floor, forgotten, .. } = slot.scalars;
+        Ok(TableCat { leaves, flushed, last_erase, floor, forgotten })
     }
 
     /// Physical erase walks include the original source of each offloaded file.
@@ -578,7 +568,6 @@ pub(super) struct TopTable {
     flushed: u64,
     last_erase: Option<u64>,
     floor: u64,
-    retired: Option<(u64, Timestamp)>,
     pub(super) l0: u32,
     pub(super) retiring: u64,
     pub(super) page: PageRef,

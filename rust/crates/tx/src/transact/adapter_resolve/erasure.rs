@@ -91,9 +91,6 @@ pub async fn retained_hold_versions(
         {
             continue;
         }
-        if head.catalog().retirement(&table).is_some() && definitions.contains_key(&table) {
-            return Err(fenced());
-        }
         let found = retained_table_history(head, buffers, &table, admission, |event| {
             let mut attached = false;
             for unit in cells::event_units(event, &name)? {

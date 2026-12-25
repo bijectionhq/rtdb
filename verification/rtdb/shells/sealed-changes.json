@@ -212,8 +212,7 @@
       ],
       "require": {
         "a rebuilt catalog takes the fold of its source, and no other crate installs one": "pub fn with_history_of\\(&self, source: &BoundedCatalog\\) -> Self \\{ self\\.with_fold\\(source\\.root\\.fold\\.clone\\(\\)\\) \\}\\s*pub\\(crate\\) fn with_fold\\(",
-        "the fold of a removal takes what the table's catalog answers": "let kept = cat\\.remove\\(names\\)\\?;\\s*if names\\.iter\\(\\)\\.any\\(\\|name\\| cat\\.life_of\\(name\\)\\.is_some\\(\\)\\) \\{\\s*next\\.tables\\.put_table\\(table, kept,",
-        "no production step retires a table": "#\\[cfg\\(test\\)\\]\\s*fn retire_table\\("
+        "the fold of a removal takes what the table's catalog answers": "let kept = cat\\.remove\\(names\\)\\?;\\s*if names\\.iter\\(\\)\\.any\\(\\|name\\| cat\\.life_of\\(name\\)\\.is_some\\(\\)\\) \\{\\s*next\\.tables\\.put_table\\(table, kept,"
       },
       "forbid": {
         "no other code replaces the history floor": "\\.floor = "
@@ -258,7 +257,7 @@
       ],
       "require": {
         "a head that is restored keeps its catalog and caps each of its files": "let catalog = Arc::new\\(self\\.catalog\\(\\)\\.resident_step\\(Version\\(restore\\.at\\), &CatalogEvent::Advance\\)\\?[\\s\\S]*?let view = resident_view\\(self\\.catalog\\(\\), &meta\\)\\?;",
-        "the view of a catalog lists each resident table with its files under their caps": "fn resident_view\\(catalog: &BoundedCatalog, meta: &DbHead\\) -> Result<TrieCatalog> \\{\\s*let mut view = TrieCatalog::default\\(\\)\\.with_cataloged_retirements\\(catalog\\.retired_tables\\(\\)\\);\\s*for table in catalog\\.tables\\(\\) \\{\\s*if catalog\\.retirement\\(table\\)\\.is_some\\(\\) \\{ continue; \\}\\s*if let Some\\(tries\\) = catalog\\.resident_tries\\(table\\) \\{\\s*view = view\\.with_live_tries\\(table\\.clone\\(\\), scan_tries\\(&tries, meta\\)\\?\\)\\?;",
+        "the view of a catalog lists each resident table with its files under their caps": "fn resident_view\\(catalog: &BoundedCatalog, meta: &DbHead\\) -> Result<TrieCatalog> \\{\\s*let mut view = TrieCatalog::default\\(\\);\\s*for table in catalog\\.tables\\(\\) \\{\\s*if let Some\\(tries\\) = catalog\\.resident_tries\\(table\\) \\{\\s*view = view\\.with_live_tries\\(table\\.clone\\(\\), scan_tries\\(&tries, meta\\)\\?\\)\\?;",
         "a view takes every file of a listing, each under its cap": "fn scan_tries\\(tries: &TableTries, meta: &DbHead\\) -> Result<Vec<CatalogTrie>> \\{\\s*tries\\.files\\(\\)\\.iter\\(\\)\\.map\\(\\|file\\| \\{",
         "a table whose files the view does not list is read from its catalog first": "pub fn unresident<[\\s\\S]*?&& !self\\.snapshot\\(\\)\\.trie_catalog\\(\\)\\.holds\\(table\\)\\)\\s*\\.cloned\\(\\)\\.collect\\(\\)"
       }

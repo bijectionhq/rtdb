@@ -36,9 +36,7 @@ impl Sources {
         let batches = if *table == batches_table() { reader.snapshot.live().batches().len() as u64 } else { 0 };
         let live = Source { held: rows.saturating_add(batches), tally: RebuildTally::default() };
         let mut sources = Self { counts: vec![live], files: BTreeMap::new(), last: None };
-        if head.catalog().retirement(table).is_none() {
-            for file in head.catalog().tries(table).await?.files() { sources.add(&CatalogTrie::published(&file.descriptor)?)?; }
-        }
+        for file in head.catalog().tries(table).await?.files() { sources.add(&CatalogTrie::published(&file.descriptor)?)?; }
         for run in reader.resolve_cold_files(table, None).await? { sources.add(&run)?; }
         Ok(sources)
     }

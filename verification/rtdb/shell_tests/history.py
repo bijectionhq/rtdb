@@ -2947,8 +2947,6 @@ class HistoryShellTests(ShellCase):
             ("a writer forgets only what its newest published root covers",
              "let Some(covered) = state.newest_root().map(|root| root.root_publish.frontier) else { return Ok(()) };",
              "let covered = state.transactions.head().catalog().at();"),
-            ("no production step retires a table",
-             "    #[cfg(test)]\n    fn retire_table(", "    fn retire_table("),
             ("no root is stored without its history floor", "if !self.root.fold.records_floor() {", "if false {"),
             ("a fork child keeps the fold of the image it is made from",
              "        next.root.at = basis;\n        Ok(next)", "        next.root.at = basis;\n        next.root.fold = FoldImage::default();\n        Ok(next)"),

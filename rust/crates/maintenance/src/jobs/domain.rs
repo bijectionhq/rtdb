@@ -743,9 +743,6 @@ impl DomainJobs {
         hits: &UnitHits, turn: u64, answered: Option<(rtdb_value::coord::Version, rtdb_value::coord::Version)>,
     ) -> Result<Option<Picked>> {
         let catalog = head.catalog();
-        if catalog.retirement(table).is_some() {
-            return Ok(None);
-        }
         // A run carries its sections into the archive on its descriptor, where every section read finds them (S1 in
         // `spec/index.allium`). A run that still owes a maintained key's section stays hot until its backfill lands, so
         // offload never turns a hot backfill into a cold one.

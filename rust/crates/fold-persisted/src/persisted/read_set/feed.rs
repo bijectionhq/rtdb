@@ -169,7 +169,7 @@ impl<'a> FeedReader<'a> {
     ) -> Result<Self> {
         // Reopen the authoritative warm leaf even on a resident hit so neither pass can silently lose its closed files.
         let resident;
-        let head = if head.catalog().flushed(table).is_some() && head.catalog().retirement(table).is_none() {
+        let head = if head.catalog().flushed(table).is_some() {
             resident = head.make_resident(std::slice::from_ref(table)).await?;
             &resident
         } else { head };

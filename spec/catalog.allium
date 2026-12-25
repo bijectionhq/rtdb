@@ -217,7 +217,6 @@
 -- A trie key has one spelling, and any other spelling is refused as damaged.
 -- Only a date beyond the year 9999 has a second spelling, with a plus sign, because builds before June 2025 wrote it.
 -- Replacing a table's scan view installs exactly the files selected by the bounded catalog.
--- A retired table contributes its retirement time and no files.
 -- A published file with no matching index runs predates the index only if its recorded last row precedes the index generation.
 -- Trie keys specify the base-four partition, recency and data-through version.
 -- Intrinsic derived files record the OwnerView that supplied their inputs.
@@ -283,7 +282,6 @@ entity TableCat {
     artefacts: List<DerivedRecord>
     intrinsic_history_format: Integer
     last_erase: history/Version
-    retired: Boolean
 
     invariant PublishedArtefactNamesKnownTrie {
         for rec in artefacts:
@@ -307,7 +305,7 @@ entity TableCat {
 rule InsertL0Trie {
     -- A flushed L0 trie enters directly as live at the committing version.
     when: L0TrieAdded(cat, entry)
-    requires: not cat.retired and entry.key.level == 0 and not cat.tries.contains(entry.key)
+    requires: entry.key.level == 0 and not cat.tries.contains(entry.key)
 
     ensures:
         cat.tries[entry.key] = TrieEntry {
@@ -324,8 +322,7 @@ rule InsertL0Trie {
 rule SupersedeTries {
     -- Accepting a compaction admits its outputs as live and closes every replaced input trie's lifetime.
     when: CompactionPublished(cat, inputs, outputs)
-    requires: not cat.retired
-        and (for inp in inputs: cat.tries.contains(inp) and cat.tries[inp].state == live)
+    requires: (for inp in inputs: cat.tries.contains(inp) and cat.tries[inp].state == live)
         and outputs.non_empty
 
     ensures:
@@ -356,8 +353,7 @@ rule SupersedeTries {
 -- Missing metadata, patches or keys block dependent reads and never select an alternative upload.
 rule PublishColdReplacement {
     when: ColdReplacementOrdered(cat, replacement)
-    requires: not cat.retired
-        and replacement.table == cat.table
+    requires: replacement.table == cat.table
         and replacement.erase_settled_through == cat.last_erase
         -- An input older than the latest erase leaves only with a proved line for each erase of the table since its admission.
         and (for inp in replacement.inputs: cat.tries[inp].admitted >= cat.last_erase or replacement.asked_through == cat.last_erase)
@@ -380,8 +376,7 @@ rule PublishColdReplacement {
 -- No publication returns a cold run to the hot catalog.
 rule PublishColdSections {
     when: ColdSectionsOrdered(cat, sections)
-    requires: not cat.retired
-        and sections.table == cat.table
+    requires: sections.table == cat.table
         and cat.cold_manifests.contains(sections.key)
         and cat.cold_manifests[sections.key] == sections.manifest_sha256
         and sections.erase_settled_through >= cat.last_erase
@@ -398,8 +393,7 @@ rule PublishColdSections {
 -- The publication changes no live file; the head fold replaces the summary as for sections.
 rule PublishColdErasureSettlement {
     when: ColdErasureSettlementOrdered(cat, settlement)
-    requires: not cat.retired
-        and settlement.table == cat.table
+    requires: settlement.table == cat.table
         and cat.cold_manifests.contains(settlement.key)
         and cat.cold_manifests[settlement.key] == settlement.manifest_sha256
         and settlement.erase_settled_through < cat.last_erase

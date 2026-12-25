@@ -19,7 +19,7 @@ struct CountedTable<'a> {
 impl<'a> CountedTable<'a> {
     /// How the census of `head` at `cut` counts `table`, or none where it counts no row of it.
     fn at(head: &'a crate::HeadState, table: &TableRef, cut: Cut) -> Option<Self> {
-        if !crate::census::includes(table) || head.catalog().retirement(table).is_some() { return None; }
+        if !crate::census::includes(table) { return None; }
         let definition = head.meta.definition_at_version(table, cut.basis.version());
         if definition.is_some_and(|definition| definition.dropped) { return None; }
         let generation = definition.map_or(0, |definition| definition.generation);
@@ -230,11 +230,7 @@ pub async fn folded_row_deadlines(
     let armed_at = armed_times(&entries);
     let mut folded: BTreeMap<TableRef, BTreeMap<Iid, BTreeMap<String, Armed>>> = BTreeMap::new();
     for (row, slots) in live_folded_slots(entries) {
-        if head.catalog().retirement(&row.table).is_some()
-            || head.meta.definition_at_version(&row.table, cut.basis.version()).is_some_and(|def| def.dropped)
-        {
-            continue;
-        }
+        if head.meta.definition_at_version(&row.table, cut.basis.version()).is_some_and(|def| def.dropped) { continue; }
         folded.entry(row.table).or_default().insert(row.iid, slots);
     }
     // Whether a deadline ended is asked of the time of the erase, which only its rows give.

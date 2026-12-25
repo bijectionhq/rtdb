@@ -860,7 +860,7 @@ Typed issuance, existence, indexed interest, registry capture and signed replay 
 The selector still supplies the recorded time and the caller retains its delivery grant obligations.
 A whole SQL capture admits logical place grouping but no synthetic shard, even under a live lease.
 For each disjoint total window, `OwnerSectionSource` supplies the signed runs under the held mask or fails.
-`section_snapshot` compares the resident view with the catalog's flushed and retired tables before repair, so an absent required leaf cannot certify an empty run.
+`section_snapshot` compares the resident view with the catalog's flushed tables before repair, so an absent required leaf cannot certify an empty run.
 The comparison checks one table per section request and retains no second inventory.
 Replay also compares the held catalog by identity before reusing a comparison across rounds.
 The same logical row cut can outlive a physical catalog replacement.

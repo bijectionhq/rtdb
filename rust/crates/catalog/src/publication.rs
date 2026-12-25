@@ -9,7 +9,6 @@ use rtdb_value::{coord::Version, object::ObjectName};
 pub enum Decision {
     Applied,
     AlreadyApplied,
-    TableRetired,
     Empty,
     BaseNotBeforePublication,
     InputNotLive(ObjectName),

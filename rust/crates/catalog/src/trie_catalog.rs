@@ -442,7 +442,6 @@ struct TableTries {
     tries: BTreeMap<TrieKey, CatalogTrie>,
     /// Whether `tries` are the table's live files. An entry made for a cold archive alone lists none of them.
     listed: bool,
-    retired: Option<Timestamp>,
     capped: usize,
     /// Compact cold-manifest archive root for historical runs offloaded out of `tries`.
     cold: crate::cold_manifest::ColdArchiveRoot,
@@ -525,7 +524,7 @@ impl TrieCatalog {
         let mut next = self.clone();
         let mut state = next.tables.get(&table).map(|existing| (**existing).clone()).unwrap_or_default();
         state.cold = cold;
-        if state.tries.is_empty() && state.retired.is_none() && state.cold.is_empty() {
+        if state.tries.is_empty() && state.cold.is_empty() {
             next.tables.remove(&table);
         } else {
             next.tables.insert(table, Arc::new(state));
@@ -533,7 +532,7 @@ impl TrieCatalog {
         Ok(next)
     }
 
-    /// Synchronizes cold archive roots across all tables from `archives`, preserving hot tries and retirements.
+    /// Synchronizes cold archive roots across all tables from `archives`, preserving hot tries.
     pub fn with_cold_archives(
         &self,
         archives: &BTreeMap<TableRef, crate::cold_manifest::ColdArchiveRoot>,
@@ -549,7 +548,7 @@ impl TrieCatalog {
             {
                 let mut state = (**held).clone();
                 state.cold = crate::cold_manifest::ColdArchiveRoot::default();
-                if state.tries.is_empty() && state.retired.is_none() {
+                if state.tries.is_empty() {
                     next.tables.remove(&table);
                 } else {
                     next.tables.insert(table, Arc::new(state));
@@ -666,22 +665,6 @@ impl TrieCatalog {
 
     pub fn has_current_tries(&self, table: &TableRef) -> bool {
         self.tables.get(table).is_some_and(|table| !table.tries.is_empty())
-    }
-
-    /// When the table's relation was retired, if it was.
-    pub fn retired_as_of(&self, table: &TableRef) -> Option<Timestamp> {
-        self.tables.get(table).and_then(|state| state.retired)
-    }
-
-    pub fn with_cataloged_retirements<'a>(
-        &self,
-        retirements: impl IntoIterator<Item = (&'a TableRef, Timestamp)>,
-    ) -> Self {
-        let mut next = self.clone();
-        for (table, as_of) in retirements {
-            next.tables.insert(table.clone(), Arc::new(TableTries { retired: Some(as_of), ..TableTries::default() }));
-        }
-        next
     }
 }
 

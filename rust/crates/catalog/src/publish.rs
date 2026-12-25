@@ -119,12 +119,6 @@ pub struct Leaf {
     pub life: OrdMap<ObjectName, Life>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TableRetirement {
-    pub at: Version,
-    pub as_of: Timestamp,
-}
-
 impl Leaf {
     pub fn is_empty(&self) -> bool { self.live.is_empty() && self.life.is_empty() }
 }
@@ -188,7 +182,7 @@ impl TableLeaves {
     }
 }
 
-/// `TableCat := { live, life, flushed, last_erase, floor, retired, forgotten }`, with `live` and `life`
+/// `TableCat := { live, life, flushed, last_erase, floor, forgotten }`, with `live` and `life`
 /// partitioned into leaves by IID partition prefix.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableCat {
@@ -196,7 +190,6 @@ pub struct TableCat {
     pub flushed: Version,
     pub last_erase: Option<Version>,
     pub floor: Version,
-    pub retired: Option<TableRetirement>,
     /// Each file whose lifetime a `Removed` forgot was taken at or below this version.
     pub forgotten: Version,
 }
@@ -260,7 +253,7 @@ impl TableCat {
 
     /// What the rule on publications reads of this table beside its files.
     fn stands(&self) -> rule::Table {
-        rule::Table { retired: self.retired.is_some(), flushed: self.flushed, last_erase: self.last_erase, floor: self.floor, forgotten: self.forgotten }
+        rule::Table { flushed: self.flushed, last_erase: self.last_erase, floor: self.floor, forgotten: self.forgotten }
     }
 
     /// Each of `names` with what this catalog, that of `own`, knows of it. `held` says of a live file whether a cold manifest
@@ -280,7 +273,6 @@ impl TableCat {
         match verdict {
             Verdict::Applied => Decision::Applied,
             Verdict::AlreadyApplied => Decision::AlreadyApplied,
-            Verdict::Retired => Decision::TableRetired,
             Verdict::Empty => Decision::Empty,
             Verdict::NotAfterPlan => Decision::BaseNotBeforePublication,
             Verdict::InputNotLive(name) => Decision::InputNotLive(name),
@@ -532,24 +524,6 @@ impl TableCat {
         let (names, removed): (Vec<_>, Vec<_>) = self.life().map(|(name, life)| (*name, life.removed)).unzip();
         rule::ended_lives(&removed, covered, most).into_iter().filter_map(|at| names.get(at).copied()).collect()
     }
-
-    pub fn retire(&self, retirement: TableRetirement) -> Self {
-        if self.retired.is_some() { return self.clone(); }
-        let mut next = self.clone();
-        for (prefix, leaf) in &self.leaves.by_prefix {
-            let mut updated = Leaf::clone(leaf);
-            updated.live.clear();
-            for (name, life) in &leaf.life {
-                if life.removed.is_none() {
-                    updated.life.insert(*name, Life { removed: Some(retirement.at), ..*life });
-                }
-            }
-            next.leaves.by_prefix.insert(prefix.clone(), Arc::new(updated));
-        }
-        next.retired = Some(retirement);
-        next
-    }
-
 }
 
 fn derived_slot(file: &publication::DerivedFile) -> Option<(&str, u32, &str, i64, Option<u32>, Option<&str>)> {
@@ -783,17 +757,6 @@ mod tests {
         let removed = restored.remove(&[name(1)]).unwrap();
         assert!(removed.life_of(&name(1)).is_none());
         assert_eq!(removed.leaves.by_prefix().keys().collect::<Vec<_>>(), [&prefix]);
-    }
-
-    #[test]
-    fn retiring_a_table_closes_only_its_open_file_lifetimes() {
-        let catalog = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1))).unwrap()
-            .publish(Version(8), PRODUCER, PRODUCER, &record(compact(6, &[1], 2))).unwrap();
-        let retired = catalog.retire(TableRetirement { at: Version(9), as_of: Timestamp(0) });
-        assert_eq!(retired.live_files().count(), 0);
-        assert_eq!(retired.life_of(&name(1)).unwrap().removed, Some(Version(8)));
-        assert_eq!(retired.life_of(&name(2)).unwrap().removed, Some(Version(9)));
-        assert_eq!(catalog.life_of(&name(2)).unwrap().removed, None);
     }
 
     #[test]
@@ -1102,8 +1065,6 @@ mod tests {
         assert_eq!(retired.decide(Version(12), PRODUCER, &retirement), Decision::AlreadyApplied);
         assert_eq!(TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1))).unwrap().decide(Version(7), PRODUCER, &retire(6, 1, &[])),
             Decision::AlreadyApplied, "a version no trie records is already retired");
-        let retired = catalog.retire(TableRetirement { at: Version(11), as_of: Timestamp(0) });
-        assert_eq!(retired.decide(Version(12), PRODUCER, &retirement), Decision::TableRetired);
     }
 
     #[test]

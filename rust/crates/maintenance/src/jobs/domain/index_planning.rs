@@ -62,7 +62,7 @@ impl DomainJobs {
         let chain = self.catalog_chain(db_id, &catalog).await?;
         let ledger = self.counted_erases(&chain).await?;
         let decision = writer.publish_job(&root, record, ledger).await?;
-        Ok(!matches!(decision, Decision::Applied | Decision::AlreadyApplied | Decision::TableRetired))
+        Ok(!matches!(decision, Decision::Applied | Decision::AlreadyApplied))
     }
 
     /// The exact names detached in the supplied owner's catalog and retained definition fold.
@@ -86,9 +86,7 @@ impl DomainJobs {
     pub(super) fn cold_section_archive<'a>(
         head: &'a HeadState, table: &TableRef,
     ) -> Option<(&'a rtdb_catalog::ColdArchiveRoot, Version)> {
-        let catalog = head.catalog();
-        if catalog.retirement(table).is_some() { return None; }
-        Some((head.cold_archive(table)?, catalog.last_erase(table).unwrap_or(Version(0))))
+        Some((head.cold_archive(table)?, head.catalog().last_erase(table).unwrap_or(Version(0))))
     }
 
     pub(super) fn owes_cold_section(summary: &rtdb_catalog::ColdManifestSummary, key: &SectionKey, last_erase: Version) -> bool {

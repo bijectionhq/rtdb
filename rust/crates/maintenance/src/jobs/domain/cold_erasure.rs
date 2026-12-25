@@ -42,9 +42,7 @@ impl DomainJobs {
     /// The manifests of `table`'s cold archive at `head` whose erase settlement lags the table's latest erase: each owes
     /// a settlement before any section or backfill over its runs plans.
     pub(in crate::jobs) fn owed_cold_erasure<'a>(head: &'a HeadState, table: &TableRef) -> Vec<&'a ColdManifestSummary> {
-        let catalog = head.catalog();
-        if catalog.retirement(table).is_some() { return Vec::new(); }
-        let Some(erase) = catalog.last_erase(table) else { return Vec::new() };
+        let Some(erase) = head.catalog().last_erase(table) else { return Vec::new() };
         head.cold_archive(table).map_or_else(Vec::new, |archive| archive.unsettled_manifests(erase))
     }
 

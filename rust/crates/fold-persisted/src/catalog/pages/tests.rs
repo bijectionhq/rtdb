@@ -206,7 +206,7 @@ fn catalog_fixture_event(seed: u64, at: u64) -> CatalogEvent {
         8 => return rtdb_catalog::Taint::erased(Version(at), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0),
         9 => (4, vec![second], vec![merged], None, None, None),
         10 => (5, vec![second, compacted], vec![merged], None, Some(7), None),
-        11 | 17 => (5, vec![second, compacted], vec![merged], None, Some(8), None),
+        11 => (5, vec![second, compacted], vec![merged], None, Some(8), None),
         12 => return CatalogEvent::TableFloor { table: table(), through: Version(3) },
         13 => (11, vec![], vec![first + 4], Some((1, 3)), None, None),
         14 | 15 => (13, vec![merged], vec![], None, None, Some(3 + seed % 2)),
@@ -232,33 +232,24 @@ fn publish_effects_match_the_lean_catalog_fixture() {
     let mut current_seed = None;
     for line in fixture.lines() {
         let fields: Vec<_> = line.split('\t').collect();
-        let [seed, position, outcome, expected_live, expected_removed, flushed, floor, retired]: [&str; 8] = fields.try_into().unwrap();
+        let [seed, position, outcome, expected_live, expected_removed, flushed, floor, _]: [&str; 8] = fields.try_into().unwrap();
         let seed = seed.parse().unwrap();
         let position = position.parse().unwrap();
         if current_seed != Some(seed) {
             catalog = empty.clone();
             current_seed = Some(seed);
         }
-        let decision = if matches!(position, 16 | 18) {
-            let mut next = catalog.clone();
-            let at = Version(position);
-            next.retire_table(&table(), TableRetirement { at, as_of: Timestamp(position as i64) })
-                .map(|()| {
-                    next.root.at = at;
-                    next
-                })
-        } else {
-            catalog.step(Version(position), &catalog_fixture_event(seed, position))
-        };
+        // The model goes on to retire the table. Nothing here retires one.
+        if position > 15 { continue; }
+        let decision = catalog.step(Version(position), &catalog_fixture_event(seed, position));
         assert_eq!(decision.is_ok(), outcome == "applied", "seed {seed}, position {position}");
         if let Ok(next) = decision { catalog = next; }
         let view = catalog.tables.table_cat(&table(), &catalog.store, &catalog.cache).unwrap();
         let live = view.live().map(|file| file.object.name.seq.to_string()).collect::<Vec<_>>().join(",");
         let removed = view.life().filter_map(|(name, life)| life.removed.map(|cut| format!("{}@{}", name.seq, cut.0)))
             .collect::<Vec<_>>().join(",");
-        let retired_at = view.retired.map_or_else(|| "-".to_owned(), |retirement| retirement.at.0.to_string());
-        assert_eq!([live.as_str(), removed.as_str(), &view.flushed.0.to_string(), &view.floor.0.to_string(), retired_at.as_str()],
-            [expected_live, expected_removed, flushed, floor, retired], "seed {seed}, position {position}");
+        assert_eq!([live.as_str(), removed.as_str(), &view.flushed.0.to_string(), &view.floor.0.to_string()],
+            [expected_live, expected_removed, flushed, floor], "seed {seed}, position {position}");
     }
 }
 
@@ -907,11 +898,14 @@ async fn removal_checks_cold_tables_and_preserves_every_lifetime_on_refusal() {
         absorbs_erase: None, horizon: None,
     };
     let live = CatalogEvent::Publish(rtdb_catalog::PublishRecord::fixture(&live, vec![l0(200)]).unwrap());
-    let mut catalog = empty
+    let emptied = CatalogEvent::Publish(PublishRecord::fixture(&Publication {
+        table_oid: oid(&table()), base: Lsn(3), inputs: vec![output(100).name], outputs: vec![],
+        tail: None, drop_markers_below: None, absorbs_erase: None, horizon: None,
+    }, vec![]).unwrap());
+    let catalog = empty
         .step(Version(2), &flush(0, 1, 100)).unwrap()
-        .step(Version(3), &live).unwrap();
-    catalog.retire_table(&table(), TableRetirement { at: Version(4), as_of: Timestamp(0) }).unwrap();
-    catalog.root.at = Version(4);
+        .step(Version(3), &live).unwrap()
+        .step(Version(4), &emptied).unwrap();
     let root = written(&catalog, &empty, &store).await;
     let installed = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(0)), &crate::BaseHead).await.unwrap();
     assert!(!installed.is_resident(&table()));

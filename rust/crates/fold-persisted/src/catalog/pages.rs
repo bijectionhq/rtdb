@@ -49,7 +49,7 @@ use rtdb_catalog::{Decision, NoSuccessors, Successors};
 use super::{BoundedCatalogDecision, CatalogRefusal};
 use crate::history::HeadWitness;
 
-use rtdb_catalog::publish::{CatalogEvent, Leaf, Life, LiveFile, TableCat, TableLeaves, TableRetirement};
+use rtdb_catalog::publish::{CatalogEvent, Leaf, Life, LiveFile, TableCat, TableLeaves};
 use rtdb_fold_core::publish::{accepts_erase_position, covers_cut};
 use rtdb_catalog::{SketchDrop, SketchGeneration, TableCatalog};
 
@@ -900,15 +900,6 @@ impl BoundedCatalog {
 
     fn removed_table(&self, oid: u32) -> std::result::Result<&TableRef, CatalogRefusal> {
         self.schema.table_of(oid).ok_or(CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(oid)))
-    }
-
-    #[cfg(test)]
-    fn retire_table(&mut self, table: &TableRef, retirement: TableRetirement) -> std::result::Result<(), CatalogRefusal> {
-        if self.retirement(table).is_none() {
-            let cat = self.tables.table_cat(table, &self.store, &self.cache)?.retire(retirement);
-            self.tables.put_table(table, cat, &mut self.root, &self.store, &self.cache)?;
-        }
-        Ok(())
     }
 
     /// Resolve the oid and require a cold replacement or a cold manifest's successor to agree with the registry and catalog space.

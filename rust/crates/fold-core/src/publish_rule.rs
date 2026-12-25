@@ -22,7 +22,6 @@ use vstd::prelude::*;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Table {
-    pub retired: bool,
     pub flushed: Version,
     pub last_erase: Option<Version>,
     pub floor: Version,
@@ -104,7 +103,6 @@ pub struct Extended<T> {
 pub enum Verdict<T> {
     Applied,
     AlreadyApplied,
-    Retired,
     Empty,
     NotAfterPlan,
     InputNotLive(T),
@@ -173,7 +171,6 @@ pub open spec fn clean(table: Table, plan: Plan, admitted: nat) -> bool {
 
 /// What a publication of files has to be for the catalog to take it.
 pub open spec fn admissible<T>(table: Table, plan: Plan, claim: Claim<T>, inputs: Seq<Named<T>>, outputs: Seq<Named<T>>) -> bool {
-    &&& !table.retired
     &&& inputs.len() > 0 || claim.tail is Some
     &&& plan.base.0 < plan.at.0
     &&& forall|i: int| 0 <= i < inputs.len() ==> usable(#[trigger] inputs[i], plan)
@@ -215,7 +212,7 @@ pub open spec fn adds<T>(tries: Seq<Extended<T>>) -> bool {
 
 /// What a publication of derived files has to be. One that only drops files reads no row, so no erase stands against it.
 pub open spec fn extends<T>(table: Table, plan: Plan, tries: Seq<Extended<T>>, drops: bool, reused: Option<T>) -> bool {
-    &&& !table.retired && all_live(tries)
+    &&& all_live(tries)
     &&& adds(tries) || drops
     &&& plan.base.0 < plan.at.0
     &&& true_witness(table, plan)
@@ -228,7 +225,6 @@ pub open spec fn extends<T>(table: Table, plan: Plan, tries: Seq<Extended<T>>, d
 /// through, and `settles` the one that the record settles them through, `None` for a record that adds sections. Sections
 /// are made from rows that every erase left, and a settlement is one of the latest erase.
 pub open spec fn succeeds(table: Table, plan: Plan, frontier: Version, settled: Version, settles: Option<Version>) -> bool {
-    &&& !table.retired
     &&& plan.base.0 < plan.at.0 && frontier.0 < plan.at.0
     &&& match table.last_erase {
         Some(erase) => {
@@ -390,11 +386,10 @@ fn admissions<T>(inputs: &[Named<T>]) -> Vec<u64> {
 /// The answer to a publication that takes files, writes files, or both.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Applied <==> admissible(*table, *plan, *claim, inputs@, outputs@),
-    out is AlreadyApplied <==> !table.retired && folded(inputs@, outputs@),
+    out is AlreadyApplied <==> folded(inputs@, outputs@),
     at_fault(*table, *plan, inputs@, outputs@, out),
 ))]
 pub fn judge_files<T: Copy>(table: &Table, plan: &Plan, claim: &Claim<T>, inputs: &[Named<T>], outputs: &[Named<T>]) -> Verdict<T> {
-    if table.retired { return Verdict::Retired; }
     if is_folded(inputs, outputs) {
         #[cfg(verus_keep_ghost)]
         proof! { assert(!fresh(outputs@[0])); }
@@ -437,20 +432,19 @@ pub fn judge_files<T: Copy>(table: &Table, plan: &Plan, claim: &Claim<T>, inputs
 /// file whose name the catalog knows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Applied <==> extends(*table, *plan, tries@, drops, reused),
-    out is AlreadyApplied <==> !table.retired && all_live(tries@) && !adds(tries@) && !drops,
+    out is AlreadyApplied <==> all_live(tries@) && !adds(tries@) && !drops,
     out matches Verdict::InputNotLive(name) ==>
         exists|i: int| 0 <= i < tries@.len() && (#[trigger] tries@[i]).name == name && !tries@[i].live,
     out matches Verdict::Tainted(name) ==> exists|i: int| 0 <= i < tries@.len() && (#[trigger] tries@[i]).name == name
         && tries@[i].adds && !clean(*table, *plan, tries@[i].admitted.0 as nat),
 ))]
 pub fn judge_derived<T: Copy>(table: &Table, plan: &Plan, tries: &[Extended<T>], drops: bool, reused: Option<T>) -> Verdict<T> {
-    if table.retired { return Verdict::Retired; }
     let mut admitted: Vec<u64> = Vec::new();
     let mut new = false;
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            at <= tries@.len(), admitted@.len() == at, !table.retired,
+            at <= tries@.len(), admitted@.len() == at,
             forall|i: int| 0 <= i < at ==> (#[trigger] tries@[i]).live,
             new ==> adds(tries@),
             !new ==> forall|i: int| 0 <= i < at ==> !(#[trigger] tries@[i]).adds,
@@ -490,10 +484,9 @@ pub fn judge_derived<T: Copy>(table: &Table, plan: &Plan, tries: &[Extended<T>],
 /// Whether the archive holds the manifest is the ordering head's to say.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Applied <==> succeeds(*table, *plan, frontier, settled, settles),
-    out is Applied || out is Retired || out is NotAfterPlan || out is ErasedSincePlan,
+    out is Applied || out is NotAfterPlan || out is ErasedSincePlan,
 ))]
 pub fn judge_successor<T>(table: &Table, plan: &Plan, frontier: Version, settled: Version, settles: Option<Version>) -> Verdict<T> {
-    if table.retired { return Verdict::Retired; }
     if plan.at.0 <= plan.base.0 || frontier.0 >= plan.at.0 { return Verdict::NotAfterPlan; }
     match (table.last_erase, settles) {
         (None, None) => Verdict::Applied,
@@ -554,7 +547,7 @@ mod tests {
     use super::*;
 
     fn table(last_erase: Option<u64>) -> Table {
-        Table { retired: false, flushed: Version(5), last_erase: last_erase.map(Version), floor: Version(0), forgotten: Version(0) }
+        Table { flushed: Version(5), last_erase: last_erase.map(Version), floor: Version(0), forgotten: Version(0) }
     }
 
     fn plan(at: u64, base: u64) -> Plan { Plan { at: Version(at), base: Version(base), witness: None } }

@@ -332,8 +332,7 @@ impl HeadState {
         };
         let meta = open_head(&catalog)?
             .ok_or_else(|| Anomaly::from_code(crate::errors::HEAD_INSTALL, "The catalog root records no head"))?;
-        let view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
-        let snapshot = Snapshot::new(Arc::new(view), Arc::clone(catalog.table_catalog()), Arc::new(live), lineage_keys);
+        let snapshot = Snapshot::new(Arc::new(TrieCatalog::default()), Arc::clone(catalog.table_catalog()), Arc::new(live), lineage_keys);
         Ok(Self::new(snapshot, Arc::new(catalog), Arc::new(meta)))
     }
 
@@ -438,9 +437,7 @@ impl HeadState {
         if Arc::ptr_eq(prior, &successors) || (prior.none_apply() && successors.none_apply()) {
             return self.clone();
         }
-        let tries = self.snapshot().trie_catalog();
-        let retirements = tries.retaining(|table| tries.retired_as_of(table).is_some());
-        let snapshot = self.snapshot().clone().with_trie_catalog(Arc::new(retirements));
+        let snapshot = self.snapshot().clone().with_trie_catalog(Arc::new(TrieCatalog::default()));
         self.clone().with_snapshot(snapshot).with_catalog(Arc::new(self.catalog().with_successors(successors)))
     }
 
@@ -518,21 +515,18 @@ impl HeadState {
     /// Those of `tables` whose files the catalog holds and this head's view does not read yet.
     pub fn unresident<'a>(&self, tables: impl IntoIterator<Item = &'a TableRef>) -> Vec<TableRef> {
         tables.into_iter()
-            .filter(|table| self.catalog().flushed(table).is_some() && self.catalog().retirement(table).is_none()
-                && !self.snapshot().trie_catalog().holds(table))
+            .filter(|table| self.catalog().flushed(table).is_some() && !self.snapshot().trie_catalog().holds(table))
             .cloned().collect()
     }
 
     pub async fn make_resident(&self, tables: &[TableRef]) -> Result<HeadState> {
         let mut loaded = Vec::with_capacity(tables.len());
         for table in tables {
-            if self.catalog().retirement(table).is_none() {
-                loaded.push(self.catalog().tries(table).await?);
-            }
+            loaded.push(self.catalog().tries(table).await?);
         }
         let requested: BTreeSet<&TableRef> = tables.iter().collect();
         let mut view = self.snapshot().trie_catalog().retaining(|table| {
-            requested.contains(&table) || self.catalog().is_resident(table) || self.catalog().retirement(table).is_some()
+            requested.contains(&table) || self.catalog().is_resident(table)
         });
         for tries in &loaded {
             view = view.with_live_tries(tries.table().clone(), scan_tries(tries, &self.meta)?)?;
@@ -1149,9 +1143,8 @@ fn attach_cold_archives(snapshot: Snapshot, meta: &DbHead) -> Snapshot {
 
 /// The view of every table of `catalog` whose leaves are resident now, each file under the cap that `meta` gives it.
 fn resident_view(catalog: &BoundedCatalog, meta: &DbHead) -> Result<TrieCatalog> {
-    let mut view = TrieCatalog::default().with_cataloged_retirements(catalog.retired_tables());
+    let mut view = TrieCatalog::default();
     for table in catalog.tables() {
-        if catalog.retirement(table).is_some() { continue; }
         if let Some(tries) = catalog.resident_tries(table) {
             view = view.with_live_tries(table.clone(), scan_tries(&tries, meta)?)?;
         }
