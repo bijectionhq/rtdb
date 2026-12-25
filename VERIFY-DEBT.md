@@ -9452,3 +9452,33 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Read, not proved: that `Value::held` shows a value truly, that `stored` builds the value that was computed, and that the kernels for floats, decimals, moved timestamps and the days between two dates build the type that they are given. No contract yet: the columns that ABS, negation, FLOOR, CEIL and ROUND fill, which have the type of their input.
 - **What a feed's page leaves out has a contract (typed, 2026-12-25, by reading).** `changes/feed_page.rs` decides which of two statements of loss a page makes, and which changes a page keeps that shows the last one of each row. `LeftOut::with` and `retain_latest_rows` call it.
   Owes the new area `feed_page` (2 functions, 6 controls), the in-place proof and the tests of `rtdb-typed`, and the tests of `history/named_line.rs`. Not proved: that `BTreeMap` gives two equal rows one number.
+### Matches over Arrow's types outside the table of the column crate (r-columnar)
+`scalar_table` decides which type a column holds, `raw_cell::read` reads a cell
+of it, `parts::held` steps into a union or a run-end column and
+`schema::list_of` names the kind of a list. The matches that stay in
+rust/crates/columnar decide no scalar type. They stay for these reasons:
+- **Nested columns are taken apart.** A struct, a list, a map, a union or a run
+  hands its child fields to the same function again: `conform/physical.rs`,
+  `read_check.rs`, `decimal.rs`, `ipc.rs`, `documents.rs`,
+  `documents/{canonical,floats,shape,union}.rs`, `rows_only.rs`. The enum of
+  kinds has no child fields. `ColumnTree` has them, but these walks need the
+  Arrow field or array beside each child. Whether the walks agree with each
+  other is compared by no contract.
+- **A vector is opened as a Rust array.** `iid.rs`, `cells.rs`, `interleave.rs`,
+  `float_vector.rs`, `float_vectors.rs`, `values_funded.rs`, `documents.rs`
+  (`signed_column`), and the packing of run ends in `conform/physical.rs`. The
+  type picks the array type of a loop over all rows, and reading each cell
+  through `raw_cell` would ask for the type again in every row. A checked cast
+  returns an error for a wrong pair. `as_primitive` panics for one.
+- **A float under a null keeps its bits.** `FloatVector::component` reads the
+  hidden payload of a masked float, which `raw_cell::read` is not asked for.
+- **A faster way is chosen.** `Column::borrow_plain_arrow`, `plain_scalar_field`,
+  `canonical_mutation_scalar`, `gather.rs` and `lendable_list_child` list the
+  types that take it. A type that is missing takes the general way. That both
+  ways give the same rows is held by tests, not by a contract.
+- **A size is counted.** `batch::flat_copy_bytes`, `copy_flat_ranges` and
+  `rows_only.rs` ask how many bytes a cell or a buffer has. Where the size is an
+  estimate, `memory::cover_built` compares it with what was built.
+Owed: `verus` for area `scalar_table` with 21 controls, and the tests of
+rtdb-columnar. `schema::list_of`, `schema::run_width`, `raw_cell::read` and
+`parts::held` take Arrow's own types and have no contract.

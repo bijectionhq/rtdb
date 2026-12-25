@@ -12,7 +12,7 @@ use crate::{ArrowCell, copy_nullable_cells, estimate_copy_cell_bytes, estimate_n
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, list_value::{ListValue, ListView}, error::Result, value::Value};
 
-use crate::{Column, scalar_layout, size_error, union_legs::LegPicks, values_funded::list_end};
+use crate::{Column, raw_cell::{self, Raw}, scalar_layout, size_error, union_legs::LegPicks, values_funded::list_end};
 
 #[derive(Clone)]
 pub struct FloatVector<'a> {
@@ -83,11 +83,9 @@ impl<'a> FloatVector<'a> {
         if cell.array.is_null(cell.row) || logical == LogicalType::Null {
             return Some(Component::Null);
         }
-        match (nonnull(&logical), cell.field.data_type()) {
-            (LogicalType::Scalar(ScalarType::F32), DataType::Float32) =>
-                Some(Component::F32(cell.array.as_primitive::<arrow_array::types::Float32Type>().value(cell.row))),
-            (LogicalType::Scalar(ScalarType::F64), DataType::Float64) =>
-                Some(Component::F64(cell.array.as_primitive::<arrow_array::types::Float64Type>().value(cell.row))),
+        match (nonnull(&logical), raw_cell::read(cell.array, cell.row).ok()??.1) {
+            (LogicalType::Scalar(ScalarType::F32), Raw::F32(value)) => Some(Component::F32(value)),
+            (LogicalType::Scalar(ScalarType::F64), Raw::F64(value)) => Some(Component::F64(value)),
             _ => None,
         }
     }
