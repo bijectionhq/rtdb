@@ -32,7 +32,7 @@ mod keepers;
 mod recovery;
 mod registers;
 
-pub use head_look::look_at_head;
+pub use head_look::{look_at_head, look_at_signed_birth};
 pub use keepers::{KeeperTransport, keeper_zones};
 pub use recovery::{DeclaredLossReader, DeclaredLossSource};
 pub use registers::{bind_pool_domain, move_domain_media, pool_domains};

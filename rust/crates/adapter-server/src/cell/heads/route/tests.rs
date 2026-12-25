@@ -2374,7 +2374,12 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
     let created = Birth::Created { database: db.0.into(), writer_epoch: WriterEpoch(hot.version.0), class: rtdb_history::lineage::DatabaseClass::Data, terms: rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap().over(rtdb_history::lineage::Audience::Closed) };
     writer.send(Lsn(1), vec![evidence_record_with_birth(writer.segment().id, b"birth", Some(created))]).unwrap().await.unwrap();
     let birth = SealedBirth::from_batch(log.frame_batch(writer.segment(), Lsn(1)).await.unwrap()).unwrap();
+    let asked = rtdb_head_look::AskedHead::new("cell", pool_id().domain.as_str(), DatabaseId::from(db.0)).unwrap();
+    assert_eq!(rtdb_head_look::look_at_birth(fixture.changing.as_ref(), &asked).await, rtdb_head_look::BirthLook::Unsigned);
     log.scoped_heads.as_ref().unwrap().publish_birth(&birth).await.unwrap();
+    // An operator of the domain takes the birth from the store as the writer signed it.
+    let looked = rtdb_head_look::look_at_birth(fixture.changing.as_ref(), &asked).await;
+    assert_eq!(looked, rtdb_head_look::BirthLook::Signed(Box::new(birth.clone())));
 
     let principal = reader(&["created"]).await;
     let initial = fixture.read(principal.clone(), &[query(db)]).await.pop().unwrap();

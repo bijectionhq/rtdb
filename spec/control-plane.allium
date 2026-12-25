@@ -1557,7 +1557,8 @@ rule CellIngressDispatchesEachAuthorizedRpc {
 -- The kind that is signed is the kind that the head states, with its version and position. A record that contradicts the head signs nothing and raises an incident, a head that cannot be read asks the caller to try again, and a living database is answered without a signature.
 -- The statement is no permission to delete. Whoever deletes on it also reads the End on the head with credentials of its own, at the version and position that it names.
 -- rtdb head-look is that look. It succeeds only for an End at the named version and position. A living database, an id retired before its birth, an End elsewhere and a head that could not be read each have an answer of their own, and a missing object counts as unreadable.
--- It tells the kind that the head alone states, with the successor of a lost database, and says so where the End states no kind.
+-- rtdb birth-look reads the same object with credentials of its own and prints the signed birth alone. A database whose writer signed none yet, an id retired before its birth and a head that could not be read each have an answer of their own.
+-- rtdb head-look tells the kind that the head alone states, with the successor of a lost database, and says so where the End states no kind.
 -- Dropped is told only for an End that is a drop, or for the kept record of one. A name that is unbound, freed or bound to another database never tells it.
 -- A refusal for a writer epoch that a resume retired carries the scope in force, because the database lives. A Resume that selects a retired epoch is refused as a standing conflict.
 -- The record of a quarantine stands until the disposal. A sealed read of a database that was dropped or lost under it tells the end and not the quarantine.

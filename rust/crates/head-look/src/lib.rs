@@ -1,7 +1,8 @@
 //! A look at the head of one database that asks no pool and no node.
 //!
 //! A signed end says what a pool states. Whoever deletes on it also reads the End on the head with credentials of its own, and
-//! this is that look: one read of one object, decoded and checked as the servers of RTDB do it.
+//! this is that look: one read of one object, decoded and checked as the servers of RTDB do it. [`look_at_birth`] takes the signed
+//! birth from the same object, for an operator of the storage domain who has to show whose database an id is.
 
 #![allow(unexpected_cfgs)]
 #![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
@@ -13,7 +14,8 @@ pub mod errors;
 pub mod told_end;
 
 use logkeeper::{Objects, RegisterError, locator::head_key};
-use logkeeper_contract::{CellId, DbId, DbRef, DomainId, EndCause, Head, PoolId, PoolName, UnbornFenceReceipt, Versioned};
+use logkeeper_contract::{CellId, DbId, DbRef, DomainId, EndCause, Head, PoolId, PoolName, Replication, UnbornFenceReceipt, Versioned};
+use rtdb_log::sealed_frame::SealedBirth;
 use rtdb_value::{coord::DatabaseId, error::{Anomaly, Result}};
 use uuid::Uuid;
 
@@ -104,10 +106,64 @@ pub struct Looked {
 pub async fn look(objects: &dyn Objects, asked: &AskedHead, named: NamedPlace) -> Looked {
     let found = match objects.get(&asked.key()).await {
         Ok(Some((bytes, _))) => read(asked, &bytes),
-        Ok(None) => Err("The store holds no such object".to_owned()),
+        Ok(None) => Err(NO_OBJECT.to_owned()),
         Err(error) => Err(unread(&error)),
     };
     report(found, named)
+}
+
+const NO_OBJECT: &str = "The store holds no such object";
+
+/// What a look for the signed birth of a database found.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BirthLook {
+    /// The birth as the first writer of the database signed it. Its seal and its database were checked. Whose key signed it is for
+    /// the reader to judge.
+    Signed(Box<SealedBirth>),
+    /// The database stands, and no writer has signed its birth yet.
+    Unsigned,
+    /// The id was retired before any birth.
+    NeverBorn,
+    /// Nothing is known.
+    Unreadable { because: String },
+}
+
+impl BirthLook {
+    /// The exit code of a program that prints the birth. Zero stands only for a signed one.
+    pub fn exit_code(&self) -> u8 {
+        match self {
+            Self::Signed(_) => 0,
+            Self::Unsigned => 10,
+            Self::NeverBorn => 11,
+            Self::Unreadable { .. } => 13,
+        }
+    }
+}
+
+/// Reads the head of `asked` once from `objects` and answers the signed birth in it, and nothing else that the head holds. The
+/// birth stays on a head that ended.
+pub async fn look_at_birth(objects: &dyn Objects, asked: &AskedHead) -> BirthLook {
+    match objects.get(&asked.key()).await {
+        Ok(Some((bytes, _))) => read_birth(asked, &bytes),
+        Ok(None) => BirthLook::Unreadable { because: NO_OBJECT.to_owned() },
+        Err(error) => BirthLook::Unreadable { because: unread(&error) },
+    }
+}
+
+fn read_birth(asked: &AskedHead, bytes: &[u8]) -> BirthLook {
+    let damaged = match rtdb_log::scoped_head::decode_head_birth(&asked.0, bytes, Replication::Standard) {
+        Ok(Some(birth)) => return BirthLook::Signed(Box::new(birth)),
+        Ok(None) => false,
+        Err(_) => true,
+    };
+    // Without a birth only the head itself names the database.
+    match read(asked, bytes) {
+        Ok(Found::Unborn) => BirthLook::NeverBorn,
+        Ok(Found::Settled(_)) if damaged =>
+            BirthLook::Unreadable { because: "The birth on the head is damaged or is that of another database".to_owned() },
+        Ok(Found::Settled(_)) => BirthLook::Unsigned,
+        Err(because) => BirthLook::Unreadable { because },
+    }
 }
 
 fn unread(error: &RegisterError) -> String {
@@ -224,6 +280,20 @@ mod tests {
         for error in [RegisterError::Busy, RegisterError::Failed("x".into())] {
             assert_eq!(report(Err(unread(&error)), NamedPlace::default()).exit_code, 13);
         }
+    }
+
+    #[test]
+    fn only_a_signed_birth_of_the_asked_database_exits_with_zero() {
+        let fence = |n: u128| UnbornFenceReceipt {
+            child: asked(n).0, feed_key: FeedKey::new(b"key".to_vec()).unwrap(), reservation: [1; 32], decision: [2; 32],
+        }.bytes();
+        assert_eq!(read_birth(&asked(7), &fence(7)), BirthLook::NeverBorn);
+        for bytes in [fence(8), Vec::new(), b"rtdb/head-current/v9".to_vec()] {
+            let looked = read_birth(&asked(7), &bytes);
+            assert!(matches!(looked, BirthLook::Unreadable { .. }), "{looked:?}");
+            assert_eq!(looked.exit_code(), 13);
+        }
+        assert_eq!([BirthLook::Unsigned.exit_code(), BirthLook::NeverBorn.exit_code()], [10, 11]);
     }
 
     #[test]

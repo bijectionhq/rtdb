@@ -30,6 +30,7 @@ Usage: rtdb --build-info\n\
        rtdb move-domain-media --from FILE --config FILE\n\
        rtdb pool-domains --config FILE --pools POOL[,POOL...]\n\
        rtdb head-look --bucket BUCKET --region REGION --cell CELL --domain DOMAIN --db-id UUID [--head-version N] [--position N]\n\
+       rtdb birth-look --bucket BUCKET --region REGION --cell CELL --domain DOMAIN --db-id UUID\n\
        rtdb iam-policy cell|pool\n\n\
 `run` runs the process its configuration document names: a node, worker, read follower, ingress (the edge) or control\n\
 process, on the deployment the same document names, cloud or local. The document is YAML:\n\
@@ -212,6 +213,11 @@ position of the statement. It prints JSON and exits with 0 only if the database 
 nothing. 10 the database lives, 11 the id was retired before any birth, 12 it ended at another version or position,\n\
 13 the head could not be read, which says nothing, also for a missing object, 1 the command itself failed. It needs only\n\
 s3:GetObject on that key.\n\
+birth-look reads the same object with the same credentials and right, and prints the birth of the database as its first\n\
+writer signed it, and nothing else of the head: birth_evidence is the message rtdb.cell.v1.BirthEvidence in hexadecimal. It\n\
+serves an operator of the storage domain who doesn't own the database. Check the signing keys before you rely on it. It exits\n\
+with 0 only for a signed birth, 10 no writer has signed one yet, 11 the id was retired before any birth, 13 the birth could\n\
+not be read, which says nothing, 1 the command itself failed.\n\
 The edge serves one TLS port (5432 in the cell Terraform deployment). Offer exactly one ALPN.\n\
 For pgwire use direct TLS (sslnegotiation=direct, ALPN postgresql) and name the pool by SNI.\n\
 The edge splices to a member's advertised client front (default 6432).\n\
@@ -250,6 +256,7 @@ impl Arguments {
             "move-domain-media" => (&["config", "from"], false),
             "pool-domains" => (&["config", "pools"], false),
             "head-look" => (&["bucket", "region", "cell", "domain", "db-id", "head-version", "position"], false),
+            "birth-look" => (&["bucket", "region", "cell", "domain", "db-id"], false),
             _ => return Err(usage(format!("Unknown command {command}"))),
         };
         let mut flags = BTreeMap::new();
@@ -358,7 +365,9 @@ mod tests {
         assert!(parsed("head-look", &["--position"]).unwrap().required_number::<u64>("position").is_err(), "a flag without its number is refused");
         for flag in ["--config", "--trust", "--control", "--pool"] {
             assert!(parsed("head-look", &[flag, "x"]).is_err(), "{flag}");
+            assert!(parsed("birth-look", &[flag, "x"]).is_err(), "{flag}");
         }
+        assert!(parsed("birth-look", &look).unwrap().present("db-id"));
     }
 
     #[test]

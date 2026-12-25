@@ -1048,9 +1048,7 @@ impl ScopedHeadRegisters {
 
     pub async fn birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
         let Some((bytes, _)) = self.store.get(&head_key(db)).await.map_err(read_error)? else { return Ok(None); };
-        let (births, _) = restore::select(&bytes, true).ok_or(Refusal::Corrupted)?;
-        let (birth, ..) = split_birth(births).ok_or(Refusal::Corrupted)?;
-        decode_birth(db, birth.birth, self.replication)
+        decode_head_birth(db, &bytes, self.replication)
     }
 
     pub async fn fork_birth(&self, db: &DbRef) -> ReadResult<Option<crate::sealed_frame::SealedBirth>> {
@@ -1512,6 +1510,14 @@ fn private_seal<'a>(
 
 pub fn decode_head_record(bytes: &[u8]) -> Option<HeadRecord> {
     decode(bytes).map(|(record, _, _, _, _)| record)
+}
+
+/// The birth in the stored head `bytes` of `db`, as its first writer signed it. `None` before that writer did. Under a restore it
+/// is the birth of the parked head.
+pub fn decode_head_birth(db: &DbRef, bytes: &[u8], replication: Replication) -> ReadResult<Option<SealedBirth>> {
+    let (births, _) = restore::select(bytes, true).ok_or(Refusal::Corrupted)?;
+    let (birth, ..) = split_birth(births).ok_or(Refusal::Corrupted)?;
+    decode_birth(db, birth.birth, replication)
 }
 
 impl BirthEvidence<'_> {

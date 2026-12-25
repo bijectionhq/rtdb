@@ -202,6 +202,11 @@ pub fn birth_evidence(
     Ok(proto::BirthEvidence { birth: Some(birth) })
 }
 
+/// `birth` as the bytes of the message `rtdb.cell.v1.BirthEvidence`, which a client of `Heads` verifies.
+pub fn birth_evidence_bytes(birth: &rtdb_log::sealed_frame::SealedBirth) -> rtdb_value::error::Result<Vec<u8>> {
+    Ok(prost::Message::encode_to_vec(&birth_evidence(birth)?))
+}
+
 fn segment_replication(genesis: &SegmentGenesis) -> logkeeper_contract::Replication {
     if genesis.well_formed_with_replication(logkeeper_contract::Replication::LocalSingleKeeper) {
         logkeeper_contract::Replication::LocalSingleKeeper

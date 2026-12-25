@@ -60,22 +60,51 @@ fn main() -> std::process::ExitCode {
     }
 }
 
-/// `head-look` answers by its exit code. Every other command succeeds or fails.
+/// `head-look` and `birth-look` answer by their exit codes. Every other command succeeds or fails.
 async fn execute(arguments: Vec<String>) -> Result<std::process::ExitCode> {
     match arguments.split_first() {
         Some((command, arguments)) if command == "head-look" =>
             head_look(&Arguments::parse(command, arguments)?, &rtdb_effects::system::effects()).await,
+        Some((command, arguments)) if command == "birth-look" =>
+            birth_look(&Arguments::parse(command, arguments)?, &rtdb_effects::system::effects()).await,
         _ => run(arguments).await.map(|()| std::process::ExitCode::SUCCESS),
     }
+}
+
+fn asked_head(arguments: &Arguments) -> Result<rtdb_head_look::AskedHead> {
+    rtdb_head_look::AskedHead::new(
+        arguments.required("cell")?, arguments.required("domain")?, parse_db_id(arguments.required("db-id")?)?,
+    )
+}
+
+/// `birth-look`: prints the birth of one database as its first writer signed it, with the caller's own AWS credentials. It prints
+/// nothing else of the head, and asks no pool and no node.
+async fn birth_look(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<std::process::ExitCode> {
+    use rtdb_head_look::BirthLook;
+    let asked = asked_head(arguments)?;
+    let looked = providers::look_at_signed_birth(
+        arguments.required("bucket")?, arguments.required("region")?, &asked,
+        &rtdb_deploy::secret::Environment::from_process(), effects,
+    ).await?;
+    print(&match &looked {
+        BirthLook::Signed(birth) => serde_json::json!({
+            "answer": "signed", "database_id": arguments.required("db-id")?,
+            "birth_evidence": rtdb_value::ordered_hex::hex_bytes(
+                &rtdb_adapter_server::protocol::seal_evidence::birth_evidence_bytes(birth)?,
+            ),
+        }),
+        BirthLook::Unsigned => serde_json::json!({ "answer": "unsigned" }),
+        BirthLook::NeverBorn => serde_json::json!({ "answer": "never_born" }),
+        BirthLook::Unreadable { because } => serde_json::json!({ "answer": "unreadable", "because": because }),
+    })?;
+    Ok(std::process::ExitCode::from(looked.exit_code()))
 }
 
 /// `head-look`: reads the head of one database with the caller's own AWS credentials, and asks no pool and no node.
 async fn head_look(arguments: &Arguments, effects: &rtdb_effects::Effects) -> Result<std::process::ExitCode> {
     let number = |name: &str| if arguments.present(name) { arguments.required_number::<u64>(name).map(Some) } else { Ok(None) };
     let named = rtdb_head_look::told_end::NamedPlace { head_version: number("head-version")?, position: number("position")? };
-    let asked = rtdb_head_look::AskedHead::new(
-        arguments.required("cell")?, arguments.required("domain")?, parse_db_id(arguments.required("db-id")?)?,
-    )?;
+    let asked = asked_head(arguments)?;
     let looked = providers::look_at_head(
         arguments.required("bucket")?, arguments.required("region")?, &asked, named,
         &rtdb_deploy::secret::Environment::from_process(), effects,
