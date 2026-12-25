@@ -1,7 +1,8 @@
 {
   "summary": "Which stored changes a read shows. A read holds the files of a later head, so one function hides what came after its position or its time, shows every erase and the read's own staged writes, and another one lets a read stop only at a time that the history holds.",
   "caller_sources": [
-    "rust/crates/fold-persisted/src/snapshot/snapshot.rs"
+    "rust/crates/fold-persisted/src/snapshot/snapshot.rs",
+    "rust/crates/fold-persisted/src/persisted/read_set/reader.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -60,6 +61,23 @@
         {
           "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
           "function": "check_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_time_decides": {
+      "defect": "A read shows a version of the time of its cut that was written after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+          "find": "let positioned = match (self.position, change.position) {\n            (Some(cap), Some(position)) => position <= cap.0,",
+          "replace": "let positioned = match (self.position, change.position) {\n            (Some(_), Some(_)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/snapshot/read_caps.rs",
+          "function": "admits",
           "category": "postcondition not satisfied"
         }
       ]

@@ -8315,6 +8315,7 @@ rust/crates/value/src/timestamp.rs	page_instants	verus	keep	r-w2-fold	Shared inp
 rust/crates/value/src/timestamp.rs	page_times	verus	keep	r-w2-fold	Shared input of page_times: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	patch_timeline	verus	keep	r-w4-query	Shared input of patch_timeline: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	read_caps	verus	keep	r-w2-fold	Shared input of read_caps: the signed microseconds of an instant, their distance and the instant after one	inferred	active
+rust/crates/fold-persisted/src/persisted/read_set/reader.rs	read_caps	verus	keep	r-w2-fold	which stored changes a read shows under its position and time, and where it can stop	inferred	active
 rust/crates/value/src/timestamp.rs	read_selection	verus	keep	r-w1-core	Shared input of read_selection: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	reply_inputs	verus	keep	r-w10-system	Shared input of reply_inputs: the signed microseconds of an instant, their distance and the instant after one	inferred	active
 rust/crates/value/src/timestamp.rs	restore_cut	verus	keep	r-w2-fold	Shared input of restore_cut: the signed microseconds of an instant, their distance and the instant after one	inferred	active

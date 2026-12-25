@@ -10384,3 +10384,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
 - **Two steps of a scan ask functions that have a contract (query-scan, 2026-12-25, by reading).** `CandidateIids::lower_bound` searches with `algebra::cut::partition_point`, and the scan of one row drops the pages below a covering version by `page_reaches`, as the point read does. The answers are the same.
   Read, not proved: that the ids of a candidate set strictly increase, and that a covering version is found by its seek.
   Owes the build and tests of `rtdb-query-scan` and `rtdb-query`.
+  Owes the area `read_caps` (one control more) and the build and the tests of `rtdb-fold-persisted`.
+  By reading: an erase above the cut is not admitted here as an event. What it took is left out by `Snapshot::lineage_erasures`, which each path of the reader applies to the versions that it opens.
