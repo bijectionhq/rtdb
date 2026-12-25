@@ -11469,3 +11469,14 @@ verification/verus/index_edit/laws.rs	-	verus	keep	r-w2-fold	INDEX-EDIT-1: a tra
 verification/verus/index_edit/laws.rs	index_edit	verus	keep	r-w2-fold	INDEX-EDIT-1: a transaction that keeps the last edit of an index leaves what all its edits would	design	active
 verification/verus/index_edit/proof.rs	-	verus	keep	r-w2-fold	INDEX-EDIT-1: a transaction that keeps the last edit of an index leaves what all its edits would	design	active
 verification/verus/index_edit/proof.rs	index_edit	verus	keep	r-w2-fold	INDEX-EDIT-1: a transaction that keeps the last edit of an index leaves what all its edits would	design	active
+rust/crates/typed/src/query/join_mode.rs	join_change	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active
+rust/crates/typed/src/maintained/counts.rs	join_change	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active
+rust/crates/typed/src/maintained/join_change.rs	join_change	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active
+rust/crates/typed/src/maintained.rs	join_change	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	inferred	active
+rust/crates/typed/src/maintained/relational.rs	join_change	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	inferred	active
+verification/verus/join_change/area.json	-	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active
+verification/verus/join_change/area.json	join_change	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active
+verification/verus/join_change/laws.rs	-	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active
+verification/verus/join_change/laws.rs	join_change	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active
+verification/verus/join_change/proof.rs	-	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active
+verification/verus/join_change/proof.rs	join_change	verus	keep	r-w1-core	JOIN-CHANGE-1..3: a live join tells what a fresh join shows after a change without what it showed before (join_change)	design	active

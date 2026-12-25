@@ -16,6 +16,8 @@ mod decimal_sum;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod failed_pairs;
 pub mod fused_top_k;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod join_change;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod joined_buckets;
@@ -49,6 +51,7 @@ use std::collections::BTreeMap;
 use rtdb_value::exact_sum::{ExactSum, LinearSum, decimal_mean};
 
 pub use counts::Refusal;
+pub use join_change::{Join, Side};
 pub(crate) use decimal_sum::DecimalAccumulator;
 pub use fused_top_k::{
     ComputedJoinOutput, DEFAULT_MAX_PARTNER_FANOUT_PER_KEY, DEFAULT_MAX_TOTAL_PARTNER_ROWS,
@@ -102,34 +105,6 @@ impl std::fmt::Display for Refusal {
 }
 
 impl std::error::Error for Refusal {}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Join {
-    Inner,
-    Left,
-    Right,
-    Full,
-    Semi,
-    Anti,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Side {
-    Left,
-    Right,
-}
-
-impl Join {
-    fn single(self, side: Side, matched: bool) -> bool {
-        match self {
-            Self::Inner => false,
-            Self::Left | Self::Anti => side == Side::Left && !matched,
-            Self::Right => side == Side::Right && !matched,
-            Self::Full => !matched,
-            Self::Semi => side == Side::Left && matched,
-        }
-    }
-}
 
 type Index<K, R> = BTreeMap<K, BTreeMap<R, i64>>;
 
@@ -296,7 +271,7 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
         mut matches_pair: impl FnMut(&R, &R) -> Result<bool, Refusal>,
         mut emit: impl FnMut(Option<&R>, Option<&R>, i64) -> Result<(), Refusal>,
     ) -> Result<(), Refusal> {
-        if !matches!(self.kind, Join::Inner | Join::Left | Join::Semi | Join::Anti) {
+        if !self.kind.never_right_alone() {
             return Err(Refusal::InvalidPlan);
         }
         let left = self.admit_side(Side::Left, left)?;
@@ -347,70 +322,44 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
                 }
                 adjusted?;
 
-                if kind == Join::Inner {
-                    if let Some(matches) = self.right.get(&key) {
-                        for (peer, &count) in matches {
-                            if failed.judge(matches_pair(row, peer), count, delta)? {
-                                let weight = count.checked_mul(delta).ok_or(Refusal::Overflow)?;
-                                emit(Some(row), Some(peer), weight)?;
-                            }
+                // The matches of a row that was there are counted. Only a join that shows pairs asks for them again.
+                let counts = kind.counts_matches();
+                let mut matched: i64 = 0;
+                if (kind.pairs() || !was_present) && let Some(matches) = self.right.get(&key) {
+                    for (peer, &count) in matches {
+                        if !failed.judge(matches_pair(row, peer), count, delta)? {
+                            continue;
+                        }
+                        if counts && !was_present {
+                            matched = matched.checked_add(count).ok_or(Refusal::Overflow)?;
+                        }
+                        // No right row is shown alone here, so only the pair moves.
+                        if let Some(weight) = kind.peer_moves(Side::Right, count, delta, was_present, is_present)?.pair {
+                            emit(Some(row), Some(peer), weight)?;
                         }
                     }
+                }
+                if !counts {
                     return Ok(());
                 }
-
                 let matched_count = if !was_present {
-                    let mut matched: i64 = 0;
-                    if let Some(matches) = self.right.get(&key) {
-                        for (peer, &count) in matches {
-                            if failed.judge(matches_pair(row, peer), count, delta)? {
-                                matched = matched.checked_add(count).ok_or(Refusal::Overflow)?;
-                                if kind == Join::Left {
-                                    let weight = count.checked_mul(delta).ok_or(Refusal::Overflow)?;
-                                    emit(Some(row), Some(peer), weight)?;
-                                }
-                            }
-                        }
-                    }
                     if is_present {
                         self.left_matched.entry(key).or_default().insert(row.clone(), matched);
                     }
                     matched
                 } else if !is_present {
-                    let matched = if let Some(bucket) = self.left_matched.get_mut(&key) {
-                        let removed = bucket.remove(row).ok_or(Refusal::InvalidMultiplicity)?;
-                        if bucket.is_empty() {
-                            self.left_matched.remove(&key);
-                        }
-                        removed
-                    } else {
-                        return Err(Refusal::InvalidMultiplicity);
-                    };
-                    if kind == Join::Left && let Some(matches) = self.right.get(&key) {
-                        for (peer, &count) in matches {
-                            if failed.judge(matches_pair(row, peer), count, delta)? {
-                                let weight = count.checked_mul(delta).ok_or(Refusal::Overflow)?;
-                                emit(Some(row), Some(peer), weight)?;
-                            }
-                        }
+                    let bucket = self.left_matched.get_mut(&key).ok_or(Refusal::InvalidMultiplicity)?;
+                    let removed = bucket.remove(row).ok_or(Refusal::InvalidMultiplicity)?;
+                    if bucket.is_empty() {
+                        self.left_matched.remove(&key);
                     }
-                    matched
+                    removed
                 } else {
-                    let matched = self
-                        .left_matched
+                    self.left_matched
                         .get(&key)
                         .and_then(|bucket| bucket.get(row))
                         .copied()
-                        .ok_or(Refusal::InvalidMultiplicity)?;
-                    if kind == Join::Left && let Some(matches) = self.right.get(&key) {
-                        for (peer, &count) in matches {
-                            if failed.judge(matches_pair(row, peer), count, delta)? {
-                                let weight = count.checked_mul(delta).ok_or(Refusal::Overflow)?;
-                                emit(Some(row), Some(peer), weight)?;
-                            }
-                        }
-                    }
-                    matched
+                        .ok_or(Refusal::InvalidMultiplicity)?
                 };
                 if kind.single(Side::Left, matched_count > 0) {
                     emit(Some(row), None, delta)?;
@@ -426,8 +375,8 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
                 adjusted?;
 
                 if let Some(left_rows) = self.left.get(&key) {
-                    let track_matched = matches!(kind, Join::Left | Join::Semi | Join::Anti);
-                    let mut matched_bucket = if track_matched {
+                    let counts = kind.counts_matches();
+                    let mut matched_bucket = if counts {
                         self.left_matched.get_mut(&key)
                     } else {
                         None
@@ -436,24 +385,24 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
                         if !failed.judge(matches_pair(peer, row), l_count, delta)? {
                             continue;
                         }
-                        if matches!(kind, Join::Inner | Join::Left) {
-                            let weight = l_count.checked_mul(delta).ok_or(Refusal::Overflow)?;
-                            emit(Some(peer), Some(row), weight)?;
-                        }
-                        if track_matched {
+                        let (before, after) = if counts {
                             let m = matched_bucket
                                 .as_mut()
                                 .and_then(|bucket| bucket.get_mut(peer))
                                 .ok_or(Refusal::InvalidMultiplicity)?;
                             let before = *m > 0;
                             advance(m, delta)?;
-                            let after = *m > 0;
-                            let transition = i64::from(kind.single(Side::Left, after))
-                                - i64::from(kind.single(Side::Left, before));
-                            if transition != 0 {
-                                let weight = transition.checked_mul(l_count).ok_or(Refusal::Overflow)?;
-                                emit(Some(peer), None, weight)?;
-                            }
+                            (before, *m > 0)
+                        } else {
+                            // The join shows no left row alone, whatever its matches.
+                            (false, false)
+                        };
+                        let told = kind.peer_moves(Side::Left, l_count, delta, before, after)?;
+                        if let Some(weight) = told.pair {
+                            emit(Some(peer), Some(row), weight)?;
+                        }
+                        if let Some(weight) = told.alone {
+                            emit(Some(peer), None, weight)?;
                         }
                     }
                 }
@@ -505,19 +454,16 @@ impl<K: Ord + Clone, R: Ord + Clone> DeltaJoin<K, R> {
                 Side::Right => emit(None, Some(row), delta)?,
             }
         }
-        let transition = i64::from(kind.single(other, after)) - i64::from(kind.single(other, before));
-        let pairs = !matches!(kind, Join::Semi | Join::Anti);
-        if let Some(matches) = matches.filter(|_| pairs || transition != 0) {
+        if let Some(matches) = matches.filter(|_| kind.reaches_peers(other, before, after)) {
             for (peer, &count) in matches {
-                if pairs {
-                    let weight = count.checked_mul(delta).ok_or(Refusal::Overflow)?;
+                let told = kind.peer_moves(other, count, delta, before, after)?;
+                if let Some(weight) = told.pair {
                     match side {
                         Side::Left => emit(Some(row), Some(peer), weight)?,
                         Side::Right => emit(Some(peer), Some(row), weight)?,
                     }
                 }
-                if transition != 0 {
-                    let weight = transition.checked_mul(count).ok_or(Refusal::Overflow)?;
+                if let Some(weight) = told.alone {
                     match other {
                         Side::Left => emit(Some(peer), None, weight)?,
                         Side::Right => emit(None, Some(peer), weight)?,

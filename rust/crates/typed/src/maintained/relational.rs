@@ -387,15 +387,6 @@ fn changed_join_bytes(
     Ok(bytes)
 }
 
-fn delta_join_kind(mode: Mode) -> Join {
-    match mode {
-        Mode::Inner => Join::Inner,
-        Mode::Left => Join::Left,
-        Mode::Semi => Join::Semi,
-        Mode::Anti => Join::Anti,
-    }
-}
-
 fn stage_predicates(
     predicate: TuplePredicate<TupleColumn>,
     steps: &[JoinStepSpec],
@@ -573,7 +564,7 @@ impl MaintainedRelation {
         }
         let stages = stage_predicates(spec.matching.clone(), &spec.steps, kinds)?;
         let failing_stages = stages.iter().map(|stage| stage.can_fail(kinds)).collect();
-        let joins = spec.steps.iter().map(|step| DeltaJoin::new(delta_join_kind(step.mode))).collect();
+        let joins = spec.steps.iter().map(|step| DeltaJoin::new(Join::of_mode(step.mode))).collect();
         let partner_scopes = vec![PartnerScope::Complete; spec.steps.len()];
         let reductions = spec.measures.iter().map(RelationMeasure::reduction).collect();
         let mut groups = Groups::with_bounds(reductions, spec.group_limit, spec.distinct_limit)?;

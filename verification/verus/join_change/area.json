@@ -1,0 +1,214 @@
+{
+  "summary": "What a live join tells when one row comes or leaves: its pairs, itself where it stands alone, and the rows of the other side that stood alone without it or do so now. Each weight is what a fresh join shows after the change without what it showed before, and the live join of a mode reads the same table as the fresh one.",
+  "caller_sources": [
+    "rust/crates/typed/src/maintained.rs",
+    "rust/crates/typed/src/maintained/relational.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::join_mode::left_alone": "rust/crates/typed/src/query/join_mode.rs",
+    "proof::join_mode::shows_right": "rust/crates/typed/src/query/join_mode.rs",
+    "proof::join_change::Join::of_mode": "rust/crates/typed/src/maintained/join_change.rs",
+    "proof::join_change::Join::single": "rust/crates/typed/src/maintained/join_change.rs",
+    "proof::join_change::Join::pairs": "rust/crates/typed/src/maintained/join_change.rs",
+    "proof::join_change::Join::counts_matches": "rust/crates/typed/src/maintained/join_change.rs",
+    "proof::join_change::Join::never_right_alone": "rust/crates/typed/src/maintained/join_change.rs",
+    "proof::join_change::Join::reaches_peers": "rust/crates/typed/src/maintained/join_change.rs",
+    "proof::join_change::Join::peer_moves": "rust/crates/typed/src/maintained/join_change.rs",
+    "proof::laws::told": "verification/verus/join_change/laws.rs",
+    "proof::laws::a_change_tells_the_difference": "verification/verus/join_change/laws.rs",
+    "proof::laws::a_live_join_reads_the_fresh_table": "verification/verus/join_change/laws.rs",
+    "proof::laws::a_silent_change_moves_no_peer": "verification/verus/join_change/laws.rs"
+  },
+  "controls": {
+    "a_live_anti_join_is_a_semi_join": {
+      "defect": "The live join of ANTI shows the rows with a match.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "find": "Mode::Anti => Self::Anti",
+          "replace": "Mode::Anti => Self::Semi"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "function": "of_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_right_row_is_never_alone": {
+      "defect": "A RIGHT join forgets its rows without a partner.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "find": "| (Self::Right, Side::Right) | (Self::Full, _) => !matched",
+          "replace": "| (Self::Full, _) => !matched"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "function": "single",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_semi_join_shows_pairs": {
+      "defect": "A SEMI join tells each pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "find": "!matches!(self, Self::Semi | Self::Anti)",
+          "replace": "!matches!(self, Self::Anti)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "function": "pairs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_matches_of_an_anti_join_are_not_counted": {
+      "defect": "An ANTI join does not know when a row lost its last match.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "find": "Self::Left | Self::Full | Self::Semi | Self::Anti)",
+          "replace": "Self::Left | Self::Full | Self::Semi)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "function": "counts_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_join_is_asked_with_a_condition": {
+      "defect": "A FULL join is taken with a condition, though its right rows need matches of their own.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "find": "!matches!(self, Self::Right | Self::Full)",
+          "replace": "!matches!(self, Self::Right)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "function": "never_right_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_peer_that_lost_its_partner_is_not_told": {
+      "defect": "A join without pairs never asks the rows of the other side.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "find": "self.pairs() || self.single(other, before) != self.single(other, after)",
+          "replace": "self.pairs()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "function": "reaches_peers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_that_gained_a_partner_is_told_again": {
+      "defect": "A LEFT row that has a partner now is shown alone once more, not taken back.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "find": "match 0i64.checked_sub(count) {",
+          "replace": "match Some(count) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "function": "peer_moves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pair_counts_one_side": {
+      "defect": "A pair is told once for each copy of the row that came, whatever the copies of its partner.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "find": "match delta.checked_mul(count) {",
+          "replace": "match Some(delta) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/join_change.rs",
+          "function": "peer_moves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_row_itself_is_not_told": {
+      "defect": "The row that changed is told in its pairs only.",
+      "mutate": [
+        {
+          "file": "verification/verus/join_change/laws.rs",
+          "find": "if kind.single(side, opposite > 0) { delta } else { 0 }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_change/laws.rs",
+          "function": "a_change_tells_the_difference",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_other_side_is_asked_of_the_wrong_table": {
+      "defect": "The live join reads the table of the matched rows for the others.",
+      "mutate": [
+        {
+          "file": "verification/verus/join_change/laws.rs",
+          "find": "kind.single(Side::Left, matched)",
+          "replace": "kind.single(Side::Left, !matched)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_change/laws.rs",
+          "function": "a_live_join_reads_the_fresh_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_change_is_silent_whatever_it_moves": {
+      "defect": "Every change is held to be silent.",
+      "mutate": [
+        {
+          "file": "verification/verus/join_change/laws.rs",
+          "find": "    if kind.reaches_peers(other, before, after) { return true; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/join_change/laws.rs",
+          "function": "a_silent_change_moves_no_peer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

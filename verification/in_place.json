@@ -3356,6 +3356,13 @@
         "rtdb_typed::maintained::failed_pairs::FailedPairs::judge": "rust/crates/typed/src/maintained/failed_pairs.rs",
         "rtdb_typed::maintained::failed_pairs::FailedPairs::none": "rust/crates/typed/src/maintained/failed_pairs.rs",
         "rtdb_typed::maintained::failed_pairs::FailedPairs::settled": "rust/crates/typed/src/maintained/failed_pairs.rs",
+        "rtdb_typed::maintained::join_change::Join::counts_matches": "rust/crates/typed/src/maintained/join_change.rs",
+        "rtdb_typed::maintained::join_change::Join::never_right_alone": "rust/crates/typed/src/maintained/join_change.rs",
+        "rtdb_typed::maintained::join_change::Join::of_mode": "rust/crates/typed/src/maintained/join_change.rs",
+        "rtdb_typed::maintained::join_change::Join::pairs": "rust/crates/typed/src/maintained/join_change.rs",
+        "rtdb_typed::maintained::join_change::Join::peer_moves": "rust/crates/typed/src/maintained/join_change.rs",
+        "rtdb_typed::maintained::join_change::Join::reaches_peers": "rust/crates/typed/src/maintained/join_change.rs",
+        "rtdb_typed::maintained::join_change::Join::single": "rust/crates/typed/src/maintained/join_change.rs",
         "rtdb_typed::maintained::joined_buckets::bucket_page": "rust/crates/typed/src/maintained/joined_buckets.rs",
         "rtdb_typed::maintained::joined_buckets::first_partners": "rust/crates/typed/src/maintained/joined_buckets.rs",
         "rtdb_typed::maintained::joined_buckets::has_partner": "rust/crates/typed/src/maintained/joined_buckets.rs",
@@ -3830,6 +3837,18 @@
           "file": "rust/crates/typed/src/judge/held_account.rs",
           "find": "if standing.len() > 0 { Err(standing) } else { Ok(unfound) }",
           "replace": "Ok(unfound)"
+        },
+        "a_left_row_without_a_bucket_has_a_partner": {
+          "function": "rtdb_typed::maintained::joined_buckets::has_partner",
+          "file": "rust/crates/typed/src/maintained/joined_buckets.rs",
+          "find": "        None => false,\n",
+          "replace": "        None => true,\n"
+        },
+        "a_page_shows_no_pair_and_no_more": {
+          "function": "rtdb_typed::maintained::joined_buckets::bucket_page",
+          "file": "rust/crates/typed/src/maintained/joined_buckets.rs",
+          "find": "    out\n}",
+          "replace": "    { let _ = out; Some(JoinedPage { pairs: Vec::new(), omitted: 0, has_more: false }) }\n}"
         },
         "a_full_page_says_more_where_the_bucket_ends": {
           "function": "rtdb_typed::maintained::joined_buckets::first_partners",
