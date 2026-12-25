@@ -19,6 +19,8 @@ pub(crate) type Bounds = [f64; 4];
 pub(crate) const TURN: f64 = 360.0;
 /// The eastern end of the turn in which longitudes are written. The western end is a turn less.
 pub(crate) const HALF_TURN: f64 = 180.0;
+/// The latitude of the north pole. That of the south pole is as much below zero.
+pub(crate) const POLE: f64 = 90.0;
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -45,6 +47,8 @@ pub open spec fn within(bounds: Bounds, x: f64, y: f64) -> bool {
 pub open spec fn a_turn_on(x: f64, far: f64) -> bool { more(x, TURN, far) && less(far, TURN, x) }
 
 pub open spec fn western_end(o: f64) -> bool { less(0.0f64, HALF_TURN, o) }
+
+pub open spec fn south_pole(o: f64) -> bool { less(0.0f64, POLE, o) }
 
 /// The box has some longitude of the turn from -180 to 180, or lies around it.
 pub open spec fn placed(b: Bounds) -> bool {

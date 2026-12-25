@@ -266,7 +266,7 @@ fn key(p: Pos) -> [u64; 3] {
 }
 
 fn on_seam(p: Pos) -> bool {
-    p[0].abs() == 180.0 || p[1].abs() == 90.0
+    arcs::seam::Ends::new().seam(p)
 }
 
 fn cross(a: Vector, b: Vector) -> Vector {

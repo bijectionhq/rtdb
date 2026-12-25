@@ -11881,3 +11881,18 @@ verification/verus/restore_run/proof.rs	restore_run	verus	keep	r-w1-core	What a 
 rust/crates/effects/src/plan/contract.rs	restore_run	verus	keep	r-w1-core	What a restore order does from its arrival to the writer: a repeat is answered from its receipt, and only an admitted order undoes (restore_run)	design	active
 rust/crates/cell/src/lifecycle/acts/restoration/restore_run.rs	restore_run	verus	keep	r-w1-core	What a restore order does from its arrival to the writer: a repeat is answered from its receipt, and only an admitted order undoes (restore_run)	design	active
 rust/crates/cell/src/lifecycle/acts/restoration.rs	restore_run	verus	keep	r-w1-core	What a restore order does from its arrival to the writer: a repeat is answered from its receipt, and only an admitted order undoes (restore_run)	design	active
+rust/crates/geometry/src/arcs/seam.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+rust/crates/geometry/src/float.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+rust/crates/geometry/src/boxes.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+rust/crates/geometry/src/bounds_generated.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+rust/crates/geometry/src/arcs.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
+rust/crates/geometry/src/lib.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
+rust/crates/geometry/src/measure.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
+rust/crates/geometry/src/planar.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
+rust/crates/geometry/src/topology.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
+verification/verus/seam_cuts/area.json	-	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+verification/verus/seam_cuts/area.json	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+verification/verus/seam_cuts/laws.rs	-	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+verification/verus/seam_cuts/laws.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+verification/verus/seam_cuts/proof.rs	-	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+verification/verus/seam_cuts/proof.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active

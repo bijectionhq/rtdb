@@ -1,8 +1,8 @@
-use crate::boxes::{Bounds, HALF_TURN, a_turn_on, all_round, boxes_meet, edge_box, meet, one_holds, placed, some_boxes_meet, some_meet, tried, turns, western_end, within};
+use crate::boxes::{Bounds, HALF_TURN, POLE, a_turn_on, all_round, boxes_meet, edge_box, meet, one_holds, placed, some_boxes_meet, some_meet, tried, turns, western_end, within};
 use crate::float::{in_order, margin, margins_round_to_their_side, number, one_is_at_most, ordered_are_numbers, rounds_in_order};
 use crate::nodes::{Arranges, Visits, VisitsPairs, leads, pair_passed_over, pair_seen, packed, passed_over};
 use crate::float::order_kept;
-use crate::places::{Classification, POLE, as_written, box_has, in_circle, in_either, spans};
+use crate::places::{Classification, as_written, box_has, in_circle, in_either, spans};
 use vstd::prelude::*;
 
 verus! {

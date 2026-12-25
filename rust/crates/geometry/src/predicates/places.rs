@@ -5,10 +5,10 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::{boxes::{Bounds, HALF_TURN}, float::{at_most, lowered, raised}};
+use crate::{boxes::{Bounds, HALF_TURN, POLE}, float::{at_most, lowered, raised}};
 
 #[cfg(verus_keep_ghost)]
-use crate::boxes::western_end;
+use crate::boxes::{south_pole, western_end};
 #[cfg(verus_keep_ghost)]
 use crate::float::{in_order, less, margin, more, number};
 #[cfg(verus_keep_ghost)]
@@ -28,9 +28,6 @@ pub enum Classification {
     Unknown,
 }
 
-/// The latitude of the north pole. That of the south pole is as much below zero.
-pub(crate) const POLE: f64 = 90.0;
-
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -39,8 +36,6 @@ verus! {
 pub open spec fn spans(west: f64, east: f64, x: f64) -> bool {
     if west.ieee_le(east) { west.ieee_le(x) && x.ieee_le(east) } else { west.ieee_le(x) || x.ieee_le(east) }
 }
-
-pub open spec fn south_pole(o: f64) -> bool { less(0.0f64, POLE, o) }
 
 /// The place is in the box, by the longitude with which it is written.
 pub open spec fn as_written(area: Bounds, x: f64, y: f64) -> bool {
