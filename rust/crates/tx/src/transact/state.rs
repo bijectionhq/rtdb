@@ -195,31 +195,6 @@ fn is_plain_adapter_submission(adapter: &AdapterSubmission) -> bool {
         && adapter.held_copies.is_none()
 }
 
-fn same_value_bits(left: &Value, right: &Value) -> bool {
-    match (left, right) {
-        (Value::F32(a), Value::F32(b)) => a.to_bits() == b.to_bits(),
-        (Value::F64(a), Value::F64(b)) => a.to_bits() == b.to_bits(),
-        (Value::Struct(a), Value::Struct(b)) => {
-            a.len() == b.len()
-                && a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| ka == kb && same_value_bits(va, vb))
-        }
-        (Value::Set(a), Value::Set(b)) => {
-            a.len() == b.len() && a.iter().zip(b.iter()).all(|(va, vb)| same_value_bits(va, vb))
-        }
-        (
-            Value::Map { entries: a, sorted: sa },
-            Value::Map { entries: b, sorted: sb },
-        ) => {
-            sa == sb
-                && a.len() == b.len()
-                && a.iter().zip(b.iter()).all(|((ka, va), (kb, vb))| same_value_bits(ka, kb) && same_value_bits(va, vb))
-        }
-        // Fall back to canonical_request() for list values to avoid float-encoding subtleties in Arrow buffers.
-        (Value::List(_) | Value::FixedSizeList(_), _) | (_, Value::List(_) | Value::FixedSizeList(_)) => false,
-        _ => left == right,
-    }
-}
-
 fn same_guard(left: &Guard, right: &Guard) -> bool {
     match (left, right) {
         (Guard::Unchanged(a), Guard::Unchanged(b)) => a == b,
@@ -237,7 +212,7 @@ fn same_row(left: &Row, right: &Row) -> bool {
         && left.cells.len() == right.cells.len()
         && left.cells.iter().zip(right.cells.iter()).all(|((ka, ca), (kb, cb))| {
             ka == kb && match (ca, cb) {
-                (Cell::Value(a), Cell::Value(b)) => same_value_bits(a, b),
+                (Cell::Value(a), Cell::Value(b)) => a.is_same(b),
                 (Cell::TxTime, Cell::TxTime) | (Cell::TxBasis, Cell::TxBasis) => true,
                 _ => false,
             }
