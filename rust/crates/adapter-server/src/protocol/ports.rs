@@ -74,6 +74,17 @@ pub enum SubmitResult {
     },
 }
 
+impl SubmitResult {
+    /// The same result, where a refusal that leaves the key open also tells whether this exchange `appended_nothing`.
+    pub(crate) fn of_exchange(self, appended_nothing: bool) -> Self {
+        match self {
+            Self::Refused { recorded_at: None, reason, site, effect: effect @ super::RefusalEffect::MayHaveApplied, evidence, .. } =>
+                Self::Refused { recorded_at: None, reason, site, effect, evidence, appended_nothing },
+            told => told,
+        }
+    }
+}
+
 pub struct SubmitAnswer {
     pub outcome: WriteOutcome<SubmitResult>,
     pub work: Option<rtdb_typed::submit::SubmitWorkReport>,

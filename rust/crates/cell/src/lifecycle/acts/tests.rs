@@ -1935,6 +1935,29 @@ async fn a_report_left_by_a_closed_writer_is_recorded_before_the_next_seat() {
     assert!(residency.get(db).is_none(), "a recorded report is forgotten");
 }
 
+/// A Move that finds the equivocation of the writer records it and is refused. Nothing moved, so nobody may be told that it
+/// did, and the refusal says for certain that nothing was applied. (Unrun.)
+#[tokio::test]
+async fn a_move_over_a_writer_that_equivocated_is_refused_and_records_the_quarantine() {
+    use rtdb_cell_membership::dispatch::DispatchBudget;
+
+    for (id, recorded) in [(61, false), (62, true)] {
+        let db = Db(Uuid::from_u128(id));
+        let (trace, acts, _, residency) = harness((4, 10, Standing::default()));
+        residency.tenancy(db).owe_incident(EquivocationReport { genesis: vec![1], held: Some(vec![2]), sent: vec![3], recorded });
+
+        let budget = DispatchBudget::standard(&rtdb_effects::system::monotonic());
+        let refused = acts.move_writer(db, &budget).await.unwrap_err();
+        assert_eq!(refused.code.name, rtdb_value::error::WRITER_QUARANTINED);
+        assert_eq!(refused.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
+        assert_eq!(trace.standing.lock().2.is_quarantined(), !recorded, "a recorded incident is not marked again");
+        assert!(!trace.events.lock().iter().any(|event| event.starts_with("fence")), "no fence was asked for");
+        assert!(residency.get(db).is_none(), "nobody holds the database");
+
+        assert!(acts.move_writer(db, &budget).await.unwrap().is_none(), "the next Move finds no writer here");
+    }
+}
+
 /// A report the writer had recorded before it answered only releases its seat. The operator may have resolved the incident
 /// since, so the head is not marked a second time.
 #[tokio::test]

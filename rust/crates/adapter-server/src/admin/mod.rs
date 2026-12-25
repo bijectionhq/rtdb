@@ -36,7 +36,7 @@ use tonic::{
 
 use crate::protocol::{
     RefusalEffect, Verb, decode::data::CheckedRequestCodec, requirement::require_known_features,
-    status::{WriteStatus, status_before_handoff, status_from_anomaly, status_from_external, unsupported_status, write_of},
+    status::{WriteStatus, status_from_anomaly, status_from_external, unsupported_status, write_of},
 };
 
 const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
@@ -119,7 +119,7 @@ impl AdmittedRoutes for AdminService {
 
     fn refusal(path: &str, status: Status) -> Status {
         match Verb::from_path(path) {
-            Some(verb) => status_before_handoff(verb, status),
+            Some(verb) => WriteStatus::before(verb, status).into_status(),
             None => status_from_external(status, RefusalEffect::NotApplied),
         }
     }

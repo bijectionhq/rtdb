@@ -1221,7 +1221,7 @@ impl WriteCall {
         decided: tokio::sync::oneshot::Sender<rtdb_typed::submit::Decided>,
         work: Option<SubmitWork>, fence_actor: Option<rtdb_typed::fence::FenceActor>,
     ) -> WriteOutcome<SubmitResult> {
-        use crate::protocol::status::{RefusalEffect, unsettled_submit};
+        use crate::protocol::status::unsettled_submit;
 
         // A submit over the inline envelope has no transaction and settles nothing: Publish may still order its key.
         let retry_key = order.transaction.as_ref().ok().map(|transaction| transaction.retry_key().clone());
@@ -1238,9 +1238,7 @@ impl WriteCall {
                     Err(refused)
                 }
             }
-            (Ok(SubmitResult::Refused { recorded_at: None, reason, site, effect: effect @ RefusalEffect::MayHaveApplied, evidence, .. }), _) =>
-                Ok(SubmitResult::Refused { recorded_at: None, reason, site, effect, evidence, appended_nothing: nothing_appended }),
-            (outcome, _) => outcome,
+            (outcome, _) => outcome.map(|result| result.of_exchange(nothing_appended)),
         }
     }
 

@@ -2,6 +2,16 @@
   "checks": [
     {
       "paths": [
+        "rust/crates/adapter-server/src/cell/service.rs",
+        "rust/crates/adapter-server/src/data/service.rs",
+        "rust/crates/adapter-server/src/data/adapter.rs"
+      ],
+      "forbid": {
+        "a write behind the data or the cell service that sets by hand whether it stands": "\\A(?:(?!\\n#\\[cfg\\(test\\)\\]\\nmod )[\\s\\S])*?(?:with_prior_use_unknown|RefusalEffect::MayHaveApplied|(?:unsettled|unappended)_write_status)"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/adapter-server/src/cell/lifecycle/hosted.rs",
         "rust/crates/adapter-server/src/cell/lifecycle.rs",
         "rust/crates/adapter-server/src/data/adapter/publication.rs",

@@ -4355,7 +4355,7 @@ class TransactionShellTests(ShellCase):
              "server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await.map_err(WriteStatus::into_status) },\n                KeyedRequestCodec::default()",
              ("server_streaming, request, move |request: Request<proto::PublishRequest>| async move { service.publish_pages(request).await.map_err(WriteStatus::into_status) },\n                ProstCodec::default()",)),
             ("the relay surfaces the rejected input after the preceding admitted replies",
-             "if let Ok(error) = failed_input.try_recv() {\n                Err(error)?;",
+             "if let Ok(error) = failed_input.try_recv() {\n                Err(WriteStatus::unsettled(error))?;",
              ("if let Ok(error) = failed_input.try_recv() {\n                let _ = error;",)),
         ):
             self.check_rejected_replacements("generation-floor", law, original, mutants)

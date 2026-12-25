@@ -1834,6 +1834,25 @@ async fn a_drain_leaves_time_for_the_next_node_when_the_first_one_does_not_answe
     roomy.kill().await;
 }
 
+/// (Unrun.)
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_asked_of_a_node_that_holds_no_writer_is_refused_and_moves_nothing() {
+    let cell = Cell::new();
+    let holder = cell.start_node().await.unwrap();
+    let other = cell.start_node().await.unwrap();
+    let db = cell.create("orders", &holder).await.unwrap();
+    holder.put(db, &[(1, "stays")]).await.unwrap();
+    let before = holder.head_version(db).await.unwrap().1;
+
+    let moved = other.agent().mover().move_to(rtdb_value::coord::DatabaseId::from(db.0), &holder.identity().node().to_string()).await;
+    let refused = moved.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::MOVE_TO);
+    assert_eq!(refused.effect(), rtdb_value::error::OutcomeEffect::NotApplied);
+    assert_eq!(holder.head_version(db).await.unwrap().1, before);
+    holder.kill().await;
+    other.kill().await;
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_explicit_handoff_to_the_source_node_reseats_through_the_pinned_frame() {
     let cell = Cell::new();

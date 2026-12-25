@@ -2835,7 +2835,7 @@ class WriterShellTests(ShellCase):
              "let epoch = self.snapshot.borrow().as_ref().filter(|snapshot| snapshot.decision.is_live()).ok_or_else(no_writer)?.seat.epoch.0;"),
             (route, "match self.writer(&admitted, &name, writer_epoch, opens).await? {",
              "match self.at_writer_for(&admitted, &name, writer_epoch, true).await? {"),
-            (route, "let replies = self.submit_session(request).await.map_err(WriteStatus::unappended)?.map_err(WriteStatus::unsettled)?;",
+            (route, "let replies = self.submit_session(request).await.map_err(WriteStatus::unappended)??;",
              "let replies = self.submit_session(request).await??;"),
             ("fresh epochs require the serving pipeline predecessor",
              "writer.pipeline.meta().index().check_structural_epochs(expected)",

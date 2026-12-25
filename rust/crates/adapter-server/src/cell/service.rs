@@ -39,7 +39,7 @@ use crate::protocol::release::{UnaryAnswer, released_reply};
 use crate::protocol::{
     RefusalEffect, Verb, anomaly_refusal, proto, requirement::require_known_features,
     status::{
-        RefusalVerbExt, WriteRefused, WriteStatus, cancelled_status, forbidden_status, settled_refusal, status_before_handoff, status_from_anomaly, status_from_external, status_from_refusal,
+        RefusalVerbExt, WriteRefused, WriteStatus, cancelled_status, forbidden_status, settled_refusal, status_from_anomaly, status_from_external, status_from_refusal,
         unauthorized_status, unsupported_status, write_of,
     },
     watch_bytes_refusal, watch_memory, watch_subscription_refusal,
@@ -146,7 +146,7 @@ impl AdmittedRoutes for CellService {
 
     fn refusal(path: &str, status: Status) -> Status {
         match Verb::from_path(path) {
-            Some(verb) => status_before_handoff(verb, status),
+            Some(verb) => WriteStatus::before(verb, status).into_status(),
             None => status_from_external(status, RefusalEffect::NotApplied),
         }
     }

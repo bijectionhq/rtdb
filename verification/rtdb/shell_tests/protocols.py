@@ -431,6 +431,9 @@ class ProtocolsShellTests(ShellCase):
 
     def test_a_write_that_nobody_judged_stays_open(self):
         self.check_forbidden_replacements(
+            "adapter-controls", "a write behind the data or the cell service that sets by hand whether it stands",
+            "yield submitted.reply;", ("service.check(&admitted, &database, RefusalEffect::MayHaveApplied)?; yield submitted.reply;",))
+        self.check_forbidden_replacements(
             "adapter-controls", "a door of a write that sets by hand whether the write stands",
             "self.restore_cut_proof(receipt, &cut.proof).await?",
             ("self.restore_cut_proof(receipt, &cut.proof).await.map_err(Anomaly::with_prior_use_unknown)?",))
