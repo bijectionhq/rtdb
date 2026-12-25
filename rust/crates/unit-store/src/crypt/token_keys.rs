@@ -5,7 +5,7 @@ use std::sync::{Arc, RwLock, atomic::{AtomicU64, Ordering}};
 
 use async_trait::async_trait;
 use {rtdb_keys::database_keys::DatabaseKeys, crate::crypt::tokens::{TokenKey, WrappedTokenKeys}};
-use rtdb_blob::{error::Error, key::ObjectKey};
+use rtdb_blob::key::ObjectKey;
 use crate::passthrough::Passthrough;
 use {rtdb_value::{error::{Anomaly, Result}}, rtdb_value::coord::SpaceId, rtdb_keys::names::KeyName};
 
@@ -85,15 +85,11 @@ impl WrappedTokenKeys for StoredTokenKeys {
         if let Some(key) = self.cached.read().unwrap_or_else(std::sync::PoisonError::into_inner).get(&number).cloned() {
             return Ok(Some(key));
         }
-        match self.store.read_object(&self.path(number)?, ObjectRead::Fresh).await {
-            Ok(bytes) => {
-                let key = self.decode(number, &bytes)?;
-                self.cached.write().unwrap_or_else(std::sync::PoisonError::into_inner).insert(number, key.clone());
-                Ok(Some(key))
-            }
-            Err(Error::MissingObject(_)) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
+        let read = self.store.read_object(&self.path(number)?, ObjectRead::Fresh).await;
+        let Some(bytes) = crate::answer_step::found(read)? else { return Ok(None) };
+        let key = self.decode(number, &bytes)?;
+        self.cached.write().unwrap_or_else(std::sync::PoisonError::into_inner).insert(number, key.clone());
+        Ok(Some(key))
     }
 }
 

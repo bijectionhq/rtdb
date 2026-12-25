@@ -1,0 +1,161 @@
+{
+  "summary": "Which bytes are the key of one generation of a pool. A key is used only after both key buckets held the same bytes, and a new one is drawn only after both answered that they hold none, so the loss of one bucket puts no second key under a generation in use. A bucket that does not answer is never told as a missing key.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/unit-store/src/crypt/pool_keys.rs"
+  ],
+  "required_functions": {
+    "proof::pool_key_run::begin": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+    "proof::pool_key_run::PoolKeyRun::step": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+    "proof::laws::a_key_in_use_has_two_copies": "verification/verus/pool_key_run/laws.rs",
+    "proof::laws::a_lost_copy_draws_no_second_key": "verification/verus/pool_key_run/laws.rs",
+    "proof::laws::a_silent_bucket_is_no_missing_key": "verification/verus/pool_key_run/laws.rs"
+  },
+  "controls": {
+    "a_key_is_drawn_first": {
+      "defect": "A key is drawn before any bucket was asked.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "find": "{ Next::Ask(Ask::Primary, PoolKeyRun { at: At::Primary, uses }) }",
+          "replace": "{ Next::Ask(Ask::Draw, PoolKeyRun { at: At::Draw, uses }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_replica_is_not_asked_before_a_draw": {
+      "defect": "The primary bucket lost its key, and a second one is drawn for the generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "find": "            (At::Primary, Told::Nothing) => Next::Ask(Ask::Replica, PoolKeyRun { at: At::Replica(None), uses }),\n",
+          "replace": "            (At::Primary, Told::Nothing) => Next::Ask(Ask::Draw, PoolKeyRun { at: At::Draw, uses }),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_is_used_from_one_bucket": {
+      "defect": "A key seals before the replica bucket holds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "find": "                if !uses { return Next::Done(Ok(wrapped)); }\n                Next::Ask(Ask::Mirror(wrapped)",
+          "replace": "                if uses { return Next::Done(Ok(wrapped)); }\n                Next::Ask(Ask::Mirror(wrapped)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_silent_primary_reads_as_empty": {
+      "defect": "A primary bucket that does not answer counts as one without a key.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "find": "PoolKeyRun { at: At::Replica(Some(error)), uses })",
+          "replace": "PoolKeyRun { at: At::Replica(None), uses })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_copy_may_be_used": {
+      "defect": "Code and contract let a key seal that only one bucket holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "find": "if uses { primary_held(wrapped) && replica_held(wrapped) } else",
+          "replace": "if uses { primary_held(wrapped) } else"
+        },
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "find": "                if !uses { return Next::Done(Ok(wrapped)); }\n                Next::Ask(Ask::Mirror(wrapped)",
+          "replace": "                if uses { return Next::Done(Ok(wrapped)); }\n                Next::Ask(Ask::Mirror(wrapped)"
+        },
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "find": "(At::Mirror, Ask::Mirror(wrapped)) => self.uses && primary_held(wrapped)",
+          "replace": "(At::Mirror, Ask::Mirror(wrapped)) => primary_held(wrapped)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pool_key_run/laws.rs",
+          "function": "a_key_in_use_has_two_copies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_draw_may_forget_the_replica": {
+      "defect": "Code and contract draw a second key where only the primary bucket is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "find": "(At::Draw, Ask::Draw) => self.uses && primary_empty() && replica_empty(),",
+          "replace": "(At::Draw, Ask::Draw) => self.uses && primary_empty(),"
+        },
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "find": "(At::Keep, Ask::Keep(_)) => self.uses && primary_empty(),",
+          "replace": "(At::Keep, Ask::Keep(_)) => self.uses,"
+        },
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "find": "            (At::Primary, Told::Nothing) => Next::Ask(Ask::Replica, PoolKeyRun { at: At::Replica(None), uses }),\n",
+          "replace": "            (At::Primary, Told::Nothing) => {\n                if uses { return Next::Ask(Ask::Draw, PoolKeyRun { at: At::Draw, uses }); }\n                Next::Ask(Ask::Replica, PoolKeyRun { at: At::Replica(None), uses })\n            }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pool_key_run/laws.rs",
+          "function": "a_lost_copy_draws_no_second_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_key_may_be_a_guess": {
+      "defect": "The contract of a run no longer says what a missing key rests on.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/crypt/pool_key_run.rs",
+          "find": "        Err(Refusal::Missing) => primary_empty(),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pool_key_run/laws.rs",
+          "function": "a_silent_bucket_is_no_missing_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

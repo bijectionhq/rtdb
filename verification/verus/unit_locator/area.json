@@ -1,0 +1,129 @@
+{
+  "summary": "The first bytes of a stored unit name the fork family, the keyring and the object of its seal. A reader finds each part where it was written, and two seals never share these bytes.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/unit-store/src/unit.rs"
+  ],
+  "required_functions": {
+    "proof::locator::encode": "rust/crates/unit-store/src/unit/locator.rs",
+    "proof::locator::decode": "rust/crates/unit-store/src/unit/locator.rs",
+    "proof::laws::a_unit_is_opened_under_its_own_seal": "verification/verus/unit_locator/laws.rs",
+    "proof::laws::two_seals_have_two_locators": "verification/verus/unit_locator/laws.rs"
+  },
+  "controls": {
+    "the_high_byte_is_not_written": {
+      "defect": "Two objects of one keyring share a locator.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "find": "    bytes[32] = (at.object >> 8) as u8;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_keyring_is_read_from_the_lineage": {
+      "defect": "A unit is opened under another keyring than its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "find": "        keyring[next] = bytes[16 + next];",
+          "replace": "        keyring[next] = bytes[next];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "function": "decode",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_reader_may_take_any_object": {
+      "defect": "The contract of the reader no longer speaks of the object.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "find": " && out.object == object,\n",
+          "replace": ",\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_locator/laws.rs",
+          "function": "a_unit_is_opened_under_its_own_seal",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/unit_locator/laws.rs",
+          "function": "two_seals_have_two_locators",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_locator_may_leave_the_keyring_out": {
+      "defect": "Code and contract write a locator without the keyring.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "find": "    lineage + keyring + seq![(object",
+          "replace": "    lineage + Seq::new(keyring.len(), |i: int| 0u8) + seq![(object"
+        },
+        {
+          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "find": "        bytes[16 + next] = at.keyring[next];\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "find": "#[trigger] bytes@[i] == at.keyring@[i - 16],",
+          "replace": "#[trigger] bytes@[i] == 0,"
+        },
+        {
+          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "find": "            ==> out.lineage@ == lineage && out.keyring@ == keyring && out.object == object,",
+          "replace": "            ==> out.lineage@ == lineage && out.object == object,"
+        },
+        {
+          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "find": "            implies lineage@ == first && keyring@ == second && object == number by {",
+          "replace": "            implies lineage@ == first && object == number by {"
+        },
+        {
+          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "find": "            assert forall|i: int| 0 <= i < 16 implies #[trigger] keyring@[i] == second[i] by { assert(whole[16 + i] == second[i]); };\n",
+          "replace": ""
+        },
+        {
+          "file": "rust/crates/unit-store/src/unit/locator.rs",
+          "find": "            assert(keyring@ =~= second);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/unit_locator/laws.rs",
+          "function": "a_unit_is_opened_under_its_own_seal",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/unit_locator/laws.rs",
+          "function": "two_seals_have_two_locators",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

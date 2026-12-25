@@ -213,7 +213,7 @@
       ],
       "require": {
         "a pool key is wrapped for its purpose and its path": "\\[self\\.purpose\\.context, path\\.as_bytes\\(\\)\\]\\.concat\\(\\)",
-        "the two copies of a pool key are the same bytes": "Some\\(\\(existing, _\\)\\) if existing == wrapped => Ok\\(\\(\\)\\),"
+        "the two copies of a pool key are the same bytes": "Some\\(\\(existing, _\\)\\) if existing == wrapped => Told::Held\\(wrapped\\),"
       }
     },
     {

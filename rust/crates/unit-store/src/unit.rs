@@ -28,7 +28,10 @@ use sha2::{Digest, Sha256};
 pub use rtdb_keys::keyrings::SealingKeyring;
 pub use rtdb_seal::LeaseStopped as LeaseEnded;
 
-const LOCATOR_BYTES: usize = 16 + 16 + 2;
+mod locator;
+
+use locator::{LOCATOR_BYTES, Located};
+
 pub const FIXED_BYTES: usize = LOCATOR_BYTES + rtdb_seal::FIXED_HEADER_BYTES;
 const MAX_PAGES: u64 = 1 << PAGE_BITS;
 
@@ -55,23 +58,12 @@ fn corrupt_frame(object: &ObjectKey, error: Anomaly) -> Error {
 }
 
 fn encode_locator(seal: UnitSeal) -> [u8; LOCATOR_BYTES] {
-    let mut bytes = [0; LOCATOR_BYTES];
-    let (lineage, rest) = bytes.split_at_mut(16);
-    let (keyring, object) = rest.split_at_mut(16);
-    lineage.copy_from_slice(&seal.lineage.0);
-    keyring.copy_from_slice(&seal.keyring);
-    object.copy_from_slice(&seal.object.to_be_bytes());
-    bytes
+    locator::encode(&Located { lineage: seal.lineage.0, keyring: seal.keyring, object: seal.object })
 }
 
 fn decode_locator(bytes: &[u8; LOCATOR_BYTES]) -> UnitSeal {
-    let &[.., high, low] = bytes;
-    let (mut lineage, mut keyring) = ([0; 16], [0; 16]);
-    let (lineage_bytes, rest) = bytes.split_at(16);
-    let (keyring_bytes, _) = rest.split_at(16);
-    lineage.copy_from_slice(lineage_bytes);
-    keyring.copy_from_slice(keyring_bytes);
-    UnitSeal { lineage: LineageId(lineage), keyring, object: u16::from_be_bytes([high, low]) }
+    let Located { lineage, keyring, object } = locator::decode(bytes);
+    UnitSeal { lineage: LineageId(lineage), keyring, object }
 }
 
 fn binding(object: &ObjectKey, locator: &[u8; LOCATOR_BYTES]) -> Binding {

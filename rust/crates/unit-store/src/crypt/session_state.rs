@@ -73,6 +73,23 @@ mod tests {
         assert_ne!(elsewhere.stage(1).await.unwrap().as_bytes(), key.as_bytes());
     }
 
+    /// A generation in use never gets a second key: the copy that is left goes back, and until then it still opens.
+    #[tokio::test]
+    async fn a_key_that_one_bucket_lost_comes_back_from_the_other() {
+        let kms = Arc::new(MemoryKms::new(Key32::new([7; 32]), rtdb_effects::system::entropy()));
+        let (domain, cell, pool) = names();
+        let node = |primary: &Arc<MemoryKeyBucket>, replica: &Arc<MemoryKeyBucket>| SessionStateKeys::new(
+            &domain, &cell, &pool, primary.clone(), replica.clone(), kms.clone(), rtdb_effects::system::entropy());
+        let kept = Arc::new(MemoryKeyBucket::new("kept"));
+        let key = node(&Arc::new(MemoryKeyBucket::new("lost")), &kept).stage(1).await.unwrap();
+        let empty = Arc::new(MemoryKeyBucket::new("empty"));
+        assert_eq!(node(&empty, &kept).open(1).await.unwrap().as_bytes(), key.as_bytes());
+        assert_eq!(node(&empty, &kept).stage(1).await.unwrap().as_bytes(), key.as_bytes());
+        let nothing = Arc::new(MemoryKeyBucket::new("nothing"));
+        assert_eq!(node(&empty, &nothing).open(1).await.unwrap().as_bytes(), key.as_bytes(), "the lost copy is back");
+        assert!(matches!(node(&nothing, &nothing).open(1).await, Err(keyhome::Error::Unavailable(_))));
+    }
+
     #[tokio::test]
     async fn a_session_state_key_is_not_the_pool_s_due_signing_key() {
         let primary = Arc::new(MemoryKeyBucket::new("primary"));
