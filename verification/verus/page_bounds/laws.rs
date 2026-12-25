@@ -1,7 +1,7 @@
 //! From the cells of a page to the choice of a read: a page that the read leaves out holds no row that it looks for.
 
 use crate::key_bound::{self, known};
-use crate::page_bounds::{a_count_speaks_of_each_row, byte_bounds, count_present, holds_bytes, holds_number, shown};
+use crate::page_bounds::{a_count_speaks_of_each_row, byte_bounds, count_present, holds_bytes, holds_number, latest_end, later_end, may_close, over_by, shown};
 use crate::page_choice::{current_until, IdSummary, Looks, PageSeen, Stored};
 use crate::page_ids;
 use crate::page_instants::{enclosed, within, LeafTimes};
@@ -14,10 +14,11 @@ verus! {
 /// PAGE-BOUNDS-1. One page from end to end. `row_id`, `key` and `has_key` read the cells of its rows, and the three slices
 /// are its times. The writer takes the bounds from them and refuses times that `leaf` does not enclose, whatever `leaf` is.
 /// The reader makes of the bounds what it knows of the page. Where a read then leaves the page out, no row of the page is one
-/// that it looks for. `file` is what the page's file records of the end of its versions.
+/// that it looks for. `ends` are the ends of the rows, `upper` is the ceiling of the branch above the page, which the writer holds
+/// against them, and `file` is what the page's file records of them.
 fn a_page_left_out_holds_no_wanted_row<'a, E, I, K, P>(
     looks: &Looks<'_>, row_id: I, key: K, has_key: P, valid_from: &[i64], valid_to: &[i64], system_from: &[i64],
-    leaf: LeafTimes, file: Option<i64>, rows: Ghost<Seq<Stored>>,
+    leaf: LeafTimes, ends: &[i64], upper: i64, file: Option<i64>, rows: Ghost<Seq<Stored>>,
 ) -> (opened: Option<bool>)
     where
         I: Fn(usize) -> Result<Option<&'a [u8]>, E>,
@@ -26,6 +27,7 @@ fn a_page_left_out_holds_no_wanted_row<'a, E, I, K, P>(
     requires
         looks.sound(),
         rows@.len() == valid_from@.len(), valid_to@.len() == valid_from@.len(), system_from@.len() == valid_from@.len(),
+        ends@.len() == valid_from@.len(),
         forall|row: usize| row < rows@.len() ==> #[trigger] call_requires(row_id, (row,)),
         forall|row: usize| row < rows@.len() ==> #[trigger] call_requires(key, (row,)),
         forall|row: usize| row < rows@.len() ==> #[trigger] call_requires(has_key, (row,)),
@@ -40,6 +42,7 @@ fn a_page_left_out_holds_no_wanted_row<'a, E, I, K, P>(
             &&& rows@[row].times == (Held {
                 system_from: system_from@[row] as int, valid_from: valid_from@[row] as int, valid_to: valid_to@[row] as int,
             })
+            &&& rows@[row].until == ends@[row]
             &&& (file matches Some(last) ==> rows@[row].until <= last)
         },
     ensures opened == Some(false) ==> forall|row: int| 0 <= row < rows@.len() ==> !looks.wants(#[trigger] rows@[row]),
@@ -59,13 +62,15 @@ fn a_page_left_out_holds_no_wanted_row<'a, E, I, K, P>(
         || !enclosed(leaf.least_system_from, leaf.most_system_from, system_from) {
         return None;
     }
+    let latest = later_end(None, latest_end(ends));
+    if !may_close(upper, latest) { return None; }
     let iids = page_ids::of_column(match &id_ends { Some(ends) => Some(ends.parts()), None => None });
     let summary = IdSummary::Column(Some(with_key as i64));
     let page = PageSeen {
         keys: match &key_ends { Some(ends) => Some(ends.parts()), None => None },
         iids,
         times: PageTimes { min_system_from: leaf.least_system_from, max_system_from: leaf.most_system_from, valid: leaf.valid() },
-        until: current_until(file, None),
+        until: current_until(file, Some(upper)),
         names_keys: summary.may_name(),
     };
     let opens = looks.opens(&page);
@@ -86,6 +91,7 @@ fn a_page_left_out_holds_no_wanted_row<'a, E, I, K, P>(
             assert(within(leaf.least_system_from, leaf.most_system_from, system_from@[row]));
             assert(leaf.encloses(valid_from@[row], valid_to@[row], system_from@[row]));
             assert(page.times.encloses(version.times));
+            assert(over_by(latest, ends@[row] as int));
             if let Some(until) = page.until { assert(crate::page_choice::at_most(version.until, until)); }
         }
     }

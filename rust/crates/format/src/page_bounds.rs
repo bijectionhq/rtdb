@@ -56,6 +56,9 @@ pub proof fn a_count_speaks_of_each_row(present: Seq<bool>, from: int, to: int)
     if from < to { a_count_speaks_of_each_row(present, from, to - 1); }
 }
 
+/// A row that ends at `end` ends no later than `latest`, the latest end of the rows of a part. A part without a row has none.
+pub open spec fn over_by(latest: Option<i64>, end: int) -> bool { latest matches Some(last) && end <= last }
+
 }
 
 /// The bounds of a byte column once the rows from `from` up to `to` are on the page as well. `cell` gives the value of a row,
@@ -196,6 +199,35 @@ pub(crate) fn count_present<E, F: Fn(usize) -> Result<bool, E>>(from: usize, to:
     Ok(count)
 }
 
+/// The instant from which none of the rows of a page is current: the latest one of `ends`. None where the page has no row.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|row: int| 0 <= row < ends@.len() ==> over_by(out, #[trigger] ends@[row] as int),
+))]
+pub(crate) fn latest_end(ends: &[i64]) -> Option<i64> {
+    match crate::page_instants::extremes(ends) { Some((_, last)) => Some(last), None => None }
+}
+
+/// The instant from which no row of either part is current.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|end: int| over_by(here, end) || over_by(there, end) ==> #[trigger] over_by(out, end),
+))]
+pub(crate) fn later_end(here: Option<i64>, there: Option<i64>) -> Option<i64> {
+    match (here, there) {
+        (Some(here), Some(there)) => Some(if here < there { there } else { here }),
+        (Some(here), None) => Some(here),
+        (None, there) => there,
+    }
+}
+
+/// Whether a file may record that no row of a part is current from `upper` on.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out ==> forall|end: int| #[trigger] over_by(latest, end) ==> end <= upper,
+    !out ==> latest is Some,
+))]
+pub(crate) fn may_close(upper: i64, latest: Option<i64>) -> bool {
+    match latest { Some(last) => last <= upper, None => true }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,5 +261,14 @@ mod tests {
     #[test]
     fn a_count_leaves_out_only_the_rows_without_a_value() {
         assert_eq!(count_present(1, 4, |row| Ok::<_, ()>(row != 2)), Ok(2));
+    }
+
+    #[test]
+    fn a_part_is_not_closed_before_its_last_row() {
+        assert_eq!(latest_end(&[3, 9, 4]), Some(9));
+        assert_eq!(later_end(latest_end(&[]), Some(4)), Some(4));
+        assert_eq!(later_end(Some(5), Some(4)), Some(5));
+        assert!(may_close(9, Some(9)) && may_close(0, None));
+        assert!(!may_close(8, Some(9)));
     }
 }

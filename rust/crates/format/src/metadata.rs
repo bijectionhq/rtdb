@@ -390,6 +390,8 @@ pub struct MetadataBuilder {
     row_count: i64,
     temporal: crate::trie::proto::TemporalMetadata,
     iids: Option<crate::IidPrefixRange>,
+    /// The latest end of the rows below each of `nodes`, None where it has none or the file does not part its rows by it.
+    ends: Vec<Option<i64>>,
     recency_branches: bool,
     blooms: Blooms,
     sketches: SketchFold,
@@ -406,6 +408,7 @@ struct LeafMetadata {
     rows: usize,
     temporal: crate::trie::proto::TemporalMetadata,
     iids: Option<crate::IidPrefixRange>,
+    latest_end: Option<i64>,
 }
 
 fn page_metadata_reservation(page: &RecordBatch, sketched: bool) -> Result<usize> {
@@ -492,7 +495,7 @@ impl MetadataBuilder {
     /// A file whose blooms, every byte-backed column's when `calculate_blooms` and a root `_iid`'s always, hash under `seed`.
     pub fn new(recency_branches: bool, calculate_blooms: bool, seed: StatsSeed) -> Self {
         Self { nodes: Vec::new(), column_count: 0, page_count: 0, row_count: 0,
-            temporal: crate::trie::proto::TemporalMetadata::default(), iids: None, recency_branches,
+            temporal: crate::trie::proto::TemporalMetadata::default(), iids: None, ends: Vec::new(), recency_branches,
             blooms: Blooms { all: calculate_blooms, seed }, sketches: SketchFold::Off }
     }
 
@@ -502,21 +505,31 @@ impl MetadataBuilder {
         self
     }
 
-    pub fn write_nil(&mut self) -> Result<usize> { self.push(MetadataNode::Nil) }
+    pub fn write_nil(&mut self) -> Result<usize> { self.push(MetadataNode::Nil, None) }
 
     pub fn write_iid_branch(&mut self, children: [Option<usize>; 4]) -> Result<usize> {
-        for child in children.iter().flatten() { validate_child(*child, self.nodes.len())?; }
-        self.push(MetadataNode::IidBranch(children.to_vec()))
+        let mut latest = None;
+        for child in children.iter().flatten() { latest = crate::page_bounds::later_end(latest, self.latest_end(*child)?); }
+        self.push(MetadataNode::IidBranch(children.to_vec()), latest)
     }
 
+    fn latest_end(&self, child: usize) -> Result<Option<i64>> {
+        validate_child(child, self.nodes.len())?;
+        self.ends.get(child).copied().ok_or_else(|| invalid("Metadata has no end for a node"))
+    }
+
+    /// Parts rows by their ends. A read passes over a child from its `upper` on, so a child with a row that ends later is
+    /// refused.
     pub fn write_recency_branch(&mut self, children: Vec<(Timestamp, usize)>) -> Result<usize> {
         if !self.recency_branches { return Err(invalid("Recency branches require recency data")); }
-        let mut earlier = None;
+        let (mut earlier, mut latest) = (None, None);
         for (upper, child) in &children {
-            validate_child(*child, self.nodes.len())?;
+            let end = self.latest_end(*child)?;
+            if !crate::page_bounds::may_close(upper.0, end) { return Err(invalid("A recency ceiling lies before the end of a row below it")); }
+            latest = crate::page_bounds::later_end(latest, end);
             if earlier.replace(*upper).is_some_and(|earlier| earlier > *upper) { return Err(invalid("Recency ceilings must be nondecreasing")); }
         }
-        self.push(MetadataNode::RecencyBranch(children))
+        self.push(MetadataNode::RecencyBranch(children), latest)
     }
 
     pub fn write_leaf(&mut self, batch: &RecordBatch) -> Result<usize> {
@@ -538,7 +551,7 @@ impl MetadataBuilder {
         i32::try_from(column_count).map_err(invalid)?;
         let row_count = self.row_count.checked_add(i64::try_from(page.rows).map_err(invalid)?).ok_or_else(|| invalid("Metadata row count overflow"))?;
         i32::try_from(self.page_count).map_err(invalid)?;
-        let index = self.push(MetadataNode::Leaf { data_page_index: self.page_count, columns: page.columns })?;
+        let index = self.push(MetadataNode::Leaf { data_page_index: self.page_count, columns: page.columns }, page.latest_end)?;
         self.column_count = column_count;
         self.page_count += 1;
         self.row_count = row_count;
@@ -635,10 +648,11 @@ impl MetadataBuilder {
         Ok((file, metadata))
     }
 
-    fn push(&mut self, node: MetadataNode) -> Result<usize> {
+    fn push(&mut self, node: MetadataNode, latest_end: Option<i64>) -> Result<usize> {
         let index = self.nodes.len();
         i32::try_from(index).map_err(invalid)?;
         self.nodes.push(node);
+        self.ends.push(latest_end);
         Ok(index)
     }
 }
@@ -667,9 +681,10 @@ impl LeafMetadata {
         let temporal = crate::trie::proto::TemporalMetadata {
             min_valid_from, max_valid_from, min_valid_to, max_valid_to, min_system_from, max_system_from,
         };
+        let latest_end = if recency { crate::page_bounds::latest_end(times("_recency")?) } else { None };
         let columns = crate::statistics::page_statistics(batch, blooms, base)?;
         let base_offset = usize::try_from(base).map_err(invalid)?;
-        Ok(Self { columns: LeafColumns(Arc::new(LeafSource::Page(columns, Arc::new(physical), base_offset))), rows: batch.num_rows(), temporal, iids })
+        Ok(Self { columns: LeafColumns(Arc::new(LeafSource::Page(columns, Arc::new(physical), base_offset))), rows: batch.num_rows(), temporal, iids, latest_end })
     }
 }
 
@@ -1668,6 +1683,23 @@ mod metadata_wave_tests {
         let DataType::Union(legs, _) = fields.find("quantity").unwrap().1.data_type() else { panic!("expected quantity union") };
         let types = legs.iter().map(|(_, leg)| leg.data_type()).collect::<Vec<_>>();
         assert_eq!(types, [&DataType::Int32, &DataType::Null, &DataType::Float64]);
+    }
+
+    #[test]
+    fn a_part_that_is_closed_before_the_end_of_a_row_is_refused() {
+        let event = |iid: u8, end: i64| StoredEvent {
+            admission: None, position: None, origin: None, commit_position: 0, entity_key: None, iid: Iid([iid; 16]),
+            system_from: Timestamp(10), valid_time: Interval::ALL, operation: StoredOperation::DELETE, recency: Some(Timestamp(end)),
+        };
+        let page = |events: &[StoredEvent]| crate::batch::build_event_batch_with_recency(events, None, None, true).unwrap();
+        let mut file = MetadataBuilder::new(true, false, rtdb_value::id::StatsSeed::from_subkey(&[0x5a; 32]));
+        let early = file.write_leaf(&page(&[event(1, 40), event(2, 90)])).unwrap();
+        let late = file.write_leaf(&page(&[event(0x81, 70)])).unwrap();
+        let branch = file.write_iid_branch([Some(late), None, Some(early), None]).unwrap();
+        for node in [early, branch] {
+            assert!(file.write_recency_branch(vec![(Timestamp(89), node)]).is_err());
+            assert!(file.write_recency_branch(vec![(Timestamp(70), late), (Timestamp(90), node)]).is_ok());
+        }
     }
 
     #[test]

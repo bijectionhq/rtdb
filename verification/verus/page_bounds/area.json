@@ -1,8 +1,9 @@
 {
-  "summary": "The summary of a page is taken from every cell of its columns, and from the cells to the choice of a read no row is lost. The ends of a byte column hold each value of it, also one that is longer than what an end keeps. The ends of a column of numbers hold each number, and a NaN leaves the column without an order, which excludes nothing. A count of none leaves no row with a value. Ends that are no ids, and a valid time of which one end is missing, say nothing. The end-to-end law puts one page through the writer's steps and the reader's and shows that a page left out holds no row that the read looks for. Every file is summarized by this one builder. That it is given every cell of each column, and that a stored summary is read back as it was written, are read off the code.",
+  "summary": "The summary of a page is taken from every cell of its columns, and from the cells to the choice of a read no row is lost. The ends of a byte column hold each value of it, also one that is longer than what an end keeps. The ends of a column of numbers hold each number, and a NaN leaves the column without an order, which excludes nothing. A branch that parts rows by their ends is written only where its ceiling lies at or after the end of each row below it. A count of none leaves no row with a value. Ends that are no ids, and a valid time of which one end is missing, say nothing. The end-to-end law puts one page through the writer's steps and the reader's and shows that a page left out holds no row that the read looks for. Every file is summarized by this one builder. That it is given every cell of each column, and that a stored summary is read back as it was written, are read off the code.",
   "caller_sources": [
-    "rust/crates/format/src/statistics.rs",
-    "rust/crates/fold-persisted/src/persisted/page_reader.rs"
+    "rust/crates/fold-persisted/src/persisted/page_reader.rs",
+    "rust/crates/format/src/metadata.rs",
+    "rust/crates/format/src/statistics.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -30,7 +31,10 @@
     "proof::page_instants::LeafTimes::valid": "rust/crates/format/src/page_instants.rs",
     "proof::key_bound::ByteBounds::with": "rust/crates/format/src/key_bound.rs",
     "proof::laws::a_page_left_out_holds_no_wanted_row": "verification/verus/page_bounds/laws.rs",
-    "proof::laws::a_number_that_is_asked_for_is_not_beside_the_ends": "verification/verus/page_bounds/laws.rs"
+    "proof::laws::a_number_that_is_asked_for_is_not_beside_the_ends": "verification/verus/page_bounds/laws.rs",
+    "proof::page_bounds::latest_end": "rust/crates/format/src/page_bounds.rs",
+    "proof::page_bounds::later_end": "rust/crates/format/src/page_bounds.rs",
+    "proof::page_bounds::may_close": "rust/crates/format/src/page_bounds.rs"
   },
   "controls": {
     "a_nan_is_left_out_of_the_ends": {
@@ -278,6 +282,74 @@
           "file": "verification/verus/page_bounds/laws.rs",
           "find": "byte_bounds(None, 0, count, row_id)",
           "replace": "byte_bounds(None, 0, if count > 0 { count - 1 } else { 0 }, row_id)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/page_bounds/laws.rs",
+          "function": "a_page_left_out_holds_no_wanted_row",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_part_closes_before_its_last_row": {
+      "defect": "A ceiling that lies before the end of a row is recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "Some(last) => last <= upper, None => true",
+          "replace": "Some(_) => true, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "function": "may_close",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_branch_keeps_the_end_of_its_last_child": {
+      "defect": "The end of a later child takes the place of a later end.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "Some(if here < there { there } else { here }),",
+          "replace": "Some(there),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "function": "later_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_ends_with_its_first_row": {
+      "defect": "The earliest end of a page is taken for its latest one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "find": "Some((_, last)) => Some(last), None => None",
+          "replace": "Some((first, _)) => Some(first), None => None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/page_bounds.rs",
+          "function": "latest_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_does_not_ask_for_the_ends_of_the_rows": {
+      "defect": "A page is written below a ceiling that one of its rows outlives.",
+      "mutate": [
+        {
+          "file": "verification/verus/page_bounds/laws.rs",
+          "find": "    if !may_close(upper, latest) { return None; }\n",
+          "replace": ""
         }
       ],
       "expect": [
