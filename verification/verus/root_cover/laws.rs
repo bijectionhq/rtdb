@@ -9,8 +9,8 @@
 // - `applied_at`: `written.rs` gives it from the rows that staging a record writes.
 // - `views`: `HeadState::coverage` and `flush_cut` pass each table's oldest live position and flushed position. For the
 //   live index this follows from its segments (`segments_view`), where `lists` says what `LiveIndex::oldest_rows` answers.
-// - `views` over `lost`: `Rewritten::oldest_missing` passes every live row of a table to `lacking`, with whether the
-//   rebuilt file holds its version or an erase hides it. `oldest_lost` states what the walk then answers.
+// - `views` over `lost`: `Rewritten::oldest_missing` passes every live row of a table to `oldest_lost`, with whether the
+//   rebuilt file holds its version or an erase hides it. `the_oldest_lost_row_is_told` states what the walk then answers.
 // - `filed`: a published file holds the rows its table had live through the cut and no other, and moves its flushed position
 //   there.
 // - `moved`: the rows leave with that record. For a table of the live index it follows from `table_leaving` and
@@ -23,7 +23,7 @@
 // - `put`: a name enters an `InStore` after its put was confirmed, or after the provider answered for the object.
 // - `applied`: a `CatalogPublish` leaves the catalog the names it had, less those it takes out, and the record's own.
 // - `lapsed`: a collector ends a claim only as `rtdb_value::lapse::lapsed` says, on a keeper's floor.
-use crate::coverage::{Cover, Coverage, Covered, Extent, Leaving, Span, above, aside, clear, decide, lacking, natural, rebuilt, selects, table_leaving, timed_spec, unfiled};
+use crate::coverage::{Cover, Coverage, Covered, Extent, Leaving, Span, above, aside, clear, decide, is_lost, met, natural, oldest_lost, rebuilt, selects, table_leaving, timed_spec, told_lost, unfiled};
 use crate::page_statement::stores_every;
 use crate::coord::{DatabaseId, WriterEpoch};
 use crate::stored::{Name, PublishableNow, Stored, all_stored, names_agree, outlasts};
@@ -198,44 +198,33 @@ pub fn rebuilt_iff(database: DatabaseId, times: Extent, tables: &[Extent], cut: 
     out
 }
 
-/// A row that the root owes and its rebuilt file lacks.
-pub open spec fn is_lost(row: (u64, bool), cut: u64) -> bool {
-    row.0 <= cut && !row.1
-}
-
 /// The walk of `Rewritten::oldest_missing`: `rows` are the live rows of a table in any order, each with whether it was
 /// found. The answer is the oldest one lost, and there is none exactly when the file holds every row the root owes.
-pub fn oldest_lost(rows: &[(u64, bool)], cut: u64) -> (out: Option<u64>)
+pub fn the_oldest_lost_row_is_told(rows: &[(u64, bool)], cut: u64) -> (out: Option<u64>)
     ensures
         out is Some ==> exists|k: int| 0 <= k < rows@.len() && is_lost(#[trigger] rows@[k], cut) && rows@[k].0 == out->0,
         forall|k: int| 0 <= k < rows@.len() && is_lost(#[trigger] rows@[k], cut) ==> out is Some && out->0 <= rows@[k].0,
 {
-    let mut oldest: Option<u64> = None;
-    let mut i: usize = 0;
-    while i < rows.len()
-        invariant
-            i <= rows@.len(),
-            oldest is Some ==> exists|k: int| 0 <= k < i && is_lost(#[trigger] rows@[k], cut) && rows@[k].0 == oldest->0,
-            forall|k: int| 0 <= k < i && is_lost(#[trigger] rows@[k], cut) ==> oldest is Some && oldest->0 <= rows@[k].0,
-        decreases rows@.len() - i,
-    {
-        let row = rows[i];
-        let ghost prior = oldest;
-        oldest = lacking(oldest, row.0, cut, row.1);
-        proof {
-            assert(row == rows@[i as int]);
-            if oldest is Some {
-                if oldest == prior {
-                    let k = choose|k: int| 0 <= k < i && is_lost(#[trigger] rows@[k], cut) && rows@[k].0 == prior->0;
-                    assert(is_lost(rows@[k], cut) && rows@[k].0 == oldest->0);
-                } else {
-                    assert(is_lost(rows@[i as int], cut) && rows@[i as int].0 == oldest->0);
-                }
-            }
+    let row = |index: usize| -> (said: Result<(u64, bool), ()>)
+        requires index < rows@.len(),
+        ensures said == Ok::<(u64, bool), ()>(rows@[index as int]),
+    { Ok(rows[index]) };
+    let ghost told = row;
+    let out = match oldest_lost(rows.len(), None, cut, row) {
+        Ok(out) => out,
+        Err(_) => { assert(false); None }
+    };
+    proof {
+        if out is Some {
+            let index = choose|index: usize| index < rows@.len() && #[trigger] told_lost(told, index, cut, out->0);
+            assert(rows@[index as int] == (out->0, false));
         }
-        i += 1;
+        assert forall|k: int| 0 <= k < rows@.len() && is_lost(#[trigger] rows@[k], cut)
+            implies out is Some && out->0 <= rows@[k].0 by {
+            assert(met(told, k as usize, cut, out));
+        }
     }
-    oldest
+    out
 }
 
 /// The names of a catalog and its cold archives after one file record, the manifest it installs included: the names it had less those the record takes out, and the record's own.

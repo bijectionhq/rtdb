@@ -9,29 +9,13 @@
   "required_functions": {
     "proof::ascent::Ascent::new": "rust/crates/typed/src/count_contributors/ascent.rs",
     "proof::ascent::Ascent::next": "rust/crates/typed/src/count_contributors/ascent.rs",
-    "proof::laws::one_more_key": "verification/verus/frame_keys/laws.rs",
-    "proof::laws::listed": "verification/verus/frame_keys/laws.rs",
     "proof::laws::one_order": "verification/verus/frame_keys/laws.rs",
-    "proof::laws::a_set_of_keys_has_one_form": "verification/verus/frame_keys/laws.rs"
+    "proof::laws::a_set_of_keys_has_one_form": "verification/verus/frame_keys/laws.rs",
+    "proof::ascent::listed": "rust/crates/typed/src/count_contributors/ascent.rs",
+    "proof::ascent::one_more_key": "rust/crates/typed/src/count_contributors/ascent.rs",
+    "proof::laws::only_keys": "verification/verus/frame_keys/laws.rs"
   },
   "controls": {
-    "what_follows_the_keys_is_let_go": {
-      "defect": "The list of the law ends before its bytes do.",
-      "mutate": [
-        {
-          "file": "verification/verus/frame_keys/laws.rs",
-          "find": "    if reader.finish().is_err() { return None; }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/frame_keys/laws.rs",
-          "function": "listed",
-          "category": "assertion failed"
-        }
-      ]
-    },
     "an_ascent_starts_with_a_key": {
       "defect": "A walk that has met no key is promised to have a last one.",
       "mutate": [
@@ -113,6 +97,40 @@
         {
           "file": "rust/crates/typed/src/count_contributors/ascent.rs",
           "function": "next",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_follows_the_keys_is_let_go": {
+      "defect": "Bytes behind the last key are let go.",
+      "mutate": [
+        {
+          "file": "verification/verus/frame_keys/laws.rs",
+          "find": "    if reader.finish().is_err() { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/frame_keys/laws.rs",
+          "function": "only_keys",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_frame_with_a_key_too_few_opens": {
+      "defect": "The keys end one before their number.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/ascent.rs",
+          "find": "while keys.len() < count {",
+          "replace": "while keys.len() + 1 < count {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/ascent.rs",
+          "function": "listed",
           "category": "postcondition not satisfied"
         }
       ]

@@ -1,7 +1,7 @@
 // The writer of a stored batch and its reader agree on the frames.
 
 use crate::field::a_part_is_taken;
-use crate::fragment::{frame_end, length_prefix};
+use crate::fragment::{Frames, is_frame, length_prefix};
 use crate::frames::{a_big_endian_number_has_one_form, be_bytes, frame_in, frame_length};
 use vstd::prelude::*;
 
@@ -39,19 +39,23 @@ fn every_row_is_in_one_frame(begins: &[bool], most: usize)
     requires 0 < most,
 {
     let ghost mut cuts: Seq<int> = seq![0int];
-    let mut start = 0usize;
-    while start < begins.len()
+    let mut frames = Frames::of(begins, most);
+    loop
         invariant
-            0 < most, start <= begins@.len(), cuts.len() > 0, cuts[0] == 0, cuts[cuts.len() - 1] == start,
+            0 < most, frames.begins() == begins@, frames.most() == most, frames.at() <= begins@.len(),
+            cuts.len() > 0, cuts[0] == 0, cuts[cuts.len() - 1] == frames.at(),
             forall|i: int| 0 <= i < cuts.len() - 1 ==> 0 < #[trigger] cuts[i + 1] - cuts[i] <= most,
             forall|i: int, row: int| 0 <= i < cuts.len() - 1 && #[trigger] cuts[i] < row < cuts[i + 1]
                 ==> !#[trigger] begins@[row],
-        decreases begins@.len() - start,
+        ensures frames.at() == begins@.len(),
+        decreases begins@.len() - frames.at(),
     {
-        let end = frame_end(begins, start, most);
+        let Some(rows) = frames.next_frame() else { break; };
         proof {
+            let (start, end) = (rows.start as int, rows.end as int);
+            assert(is_frame(begins@, start, end, most as int));
             let before = cuts;
-            cuts = before.push(end as int);
+            cuts = before.push(end);
             assert forall|i: int| 0 <= i < cuts.len() - 1 implies 0 < #[trigger] cuts[i + 1] - cuts[i] <= most by {
                 if i < before.len() - 1 { assert(cuts[i + 1] == before[i + 1] && cuts[i] == before[i]); }
             }
@@ -60,7 +64,6 @@ fn every_row_is_in_one_frame(begins: &[bool], most: usize)
                 if i < before.len() - 1 { assert(cuts[i + 1] == before[i + 1] && cuts[i] == before[i]); }
             }
         }
-        start = end;
     }
     assert(cuts[cuts.len() - 1] == begins@.len());
 }

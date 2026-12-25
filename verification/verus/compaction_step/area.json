@@ -32,6 +32,8 @@
     "visit_cells",
     "--verify-module",
     "dealt",
+    "--verify-module",
+    "range_walk",
     "--rlimit",
     "40"
   ],
@@ -135,7 +137,9 @@
     "proof::floor_step::CatalogFloor::record": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
     "proof::floor_step::trailing": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
     "proof::laws::no_rewrite_dropped_from_the_floor_on": "verification/verus/compaction_step/laws.rs",
-    "proof::laws::the_floor_never_falls": "verification/verus/compaction_step/laws.rs"
+    "proof::laws::the_floor_never_falls": "verification/verus/compaction_step/laws.rs",
+    "proof::range_walk::each_range": "rust/crates/fold-core/src/temporal/range_walk.rs",
+    "proof::visit_cells::a_list_has_each_part": "verification/verus/compaction_step/visit_cells.rs"
   },
   "controls": {
     "a_part_stays_before_the_first": {
@@ -219,23 +223,6 @@
         {
           "file": "verification/verus/compaction_step/visit_cells.rs",
           "function": "taken",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_window_shows_no_cell": {
-      "defect": "The cells of a window are told as none.",
-      "mutate": [
-        {
-          "file": "verification/verus/compaction_step/visit_cells.rs",
-          "find": "            assert(part_of(out@[found - first], bounds@, ceilings@, first + (found - first), lower, upper));\n        }\n    }\n    out\n}",
-          "replace": "            assert(part_of(out@[found - first], bounds@, ceilings@, first + (found - first), lower, upper));\n        }\n    }\n    { let _ = out; Vec::new() }\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/compaction_step/visit_cells.rs",
-          "function": "shown",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1619,6 +1606,57 @@
           "file": "rust/crates/maintenance/src/merge/dealt.rs",
           "function": "with",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_window_shows_no_cell": {
+      "defect": "The cells of a window are told as none.",
+      "mutate": [
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "find": "        a_list_has_each_part(step, start, out, parts);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/compaction_step/visit_cells.rs",
+          "function": "shown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_merge_passes_over_a_cell": {
+      "defect": "The walk leaves out the last cell that the version meets.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/range_walk.rs",
+          "find": "while cell <= cells.1 {",
+          "replace": "while cell < cells.1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/range_walk.rs",
+          "function": "each_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_merge_judges_by_one_cell_twice": {
+      "defect": "The walk hands on the first cell for each one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/range_walk.rs",
+          "find": "cell_in(bounds, ceilings, cell, span)",
+          "replace": "cell_in(bounds, ceilings, cells.0, span)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/range_walk.rs",
+          "function": "each_range",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

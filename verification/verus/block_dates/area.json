@@ -10,11 +10,11 @@
     "proof::block_dates::mask_refusal": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
     "proof::block_dates::origin_fits": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
     "proof::laws::a_block_shows_its_samples_from_the_version_that_wrote_them": "verification/verus/block_dates/laws.rs",
-    "proof::laws::all_fit": "verification/verus/block_dates/laws.rs",
     "proof::laws::a_later_block_holds_only_later_samples": "verification/verus/block_dates/laws.rs",
     "proof::laws::a_mask_hides_only_what_its_block_shows": "verification/verus/block_dates/laws.rs",
     "proof::block_dates::succeeds": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
-    "proof::laws::no_cut_shows_two_samples_of_one_start": "verification/verus/block_dates/laws.rs"
+    "proof::laws::no_cut_shows_two_samples_of_one_start": "verification/verus/block_dates/laws.rs",
+    "proof::block_dates::all_fit": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs"
   },
   "controls": {
     "a_successor_that_overlaps_is_admitted": {
@@ -34,23 +34,6 @@
         }
       ]
     },
-    "a_misfit_origin_counts_as_fitting": {
-      "defect": "Origins of which one doesn't fit count as fitting.",
-      "mutate": [
-        {
-          "file": "verification/verus/block_dates/laws.rs",
-          "find": "        if !origin_fits(origins[next], Version(0), prior, created_at, retained_floor) { return false; }",
-          "replace": "        if !origin_fits(origins[next], Version(0), prior, created_at, retained_floor) { return true; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/block_dates/laws.rs",
-          "function": "all_fit",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_refused_mask_counts_as_admitted": {
       "defect": "A mask that is refused counts as admitted.",
       "mutate": [
@@ -64,23 +47,6 @@
         {
           "file": "verification/verus/block_dates/laws.rs",
           "function": "a_mask_hides_only_what_its_block_shows",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_chain_with_a_misfit_is_admitted": {
-      "defect": "A chain with a block that doesn't fit counts as admitted.",
-      "mutate": [
-        {
-          "file": "verification/verus/block_dates/laws.rs",
-          "find": "        if !all_fit(&blocks[next].1, prior, created_at, retained_floor) { return false; }",
-          "replace": "        if !all_fit(&blocks[next].1, prior, created_at, retained_floor) { return true; }"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/block_dates/laws.rs",
-          "function": "a_later_block_holds_only_later_samples",
           "category": "postcondition not satisfied"
         }
       ]
@@ -166,6 +132,57 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
           "function": "succeeds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_misfit_origin_counts_as_fitting": {
+      "defect": "A sample whose date does not fit counts as one that does.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
+          "find": "            proof! { assert(origins@[next as int] == origin); }\n            return false;",
+          "replace": "            proof! { assert(origins@[next as int] == origin); }\n            return true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
+          "function": "all_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_sample_is_not_judged": {
+      "defect": "The date of the first sample of a block is not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
+          "find": "    let mut next = 0;\n",
+          "replace": "    let mut next = if origins.len() > 0 { 1 } else { 0 };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/timeseries_store/block_dates.rs",
+          "function": "all_fit",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_chain_with_a_misfit_is_admitted": {
+      "defect": "A chain with a block that does not fit is admitted.",
+      "mutate": [
+        {
+          "file": "verification/verus/block_dates/laws.rs",
+          "find": "if !all_fit(blocks[next].1.as_slice(), Version(0), prior, created_at, retained_floor) { return false; }",
+          "replace": "if !all_fit(blocks[next].1.as_slice(), Version(0), prior, created_at, retained_floor) { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/block_dates/laws.rs",
+          "function": "a_later_block_holds_only_later_samples",
           "category": "postcondition not satisfied"
         }
       ]

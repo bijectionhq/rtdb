@@ -15815,3 +15815,5 @@ rust/crates/value/src/coord/line.rs	witness_line	verus	keep	r-w1-core	First end 
 rust/crates/value/src/timestamp.rs	witness_line	verus	keep	r-w1-core	First end of a witnessed answer (no Lean rule): the earliest told change up to the judged version is named, and a commit that is left out lies at or after it (witness_line)	design	active
 	read_pieces|witness_line|premises	verus	keep	r-w1-core	x (read_pieces|witness_line|premises)	design	active
 rust/crates/format/src/event/operation.rs	predecessor_step	verus	keep	r-w1-core	What a guard, an erase and a hold read of the predecessor: every row that ended, every later edit, every closed unit and one copy of each version (predecessor_step)	design	active
+rust/crates/fold-core/src/each_step.rs	compaction_step	verus	keep	r-w4-temporal	RTDB.Core.Temporal: the ceiling that a visit shows an event	design	active
+rust/crates/fold-core/src/temporal/range_walk.rs	compaction_step	verus	keep	r-w4-temporal	RTDB.Core.Temporal: the ceiling that a visit shows an event	design	active

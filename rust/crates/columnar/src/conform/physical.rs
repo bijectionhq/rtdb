@@ -490,7 +490,7 @@ fn selected_runs(data: &ArrayData) -> Result<Range<usize>> {
 fn rebase_run_ends(data: &ArrayData, runs: Range<usize>) -> Result<Vec<usize>> {
     fn rebase<T: ArrowNativeType>(ends: &ArrayData, runs: Range<usize>, start: usize, end: usize) -> Result<Vec<usize>> {
         let ends = ends.buffer::<T>(0).get(runs).ok_or_else(incompatible)?;
-        Ok(ends.iter().map(|run_end| crate::run_end_within(run_end.as_usize(), start, end)).collect())
+        crate::run_ends_within(ends, start, end, |run_end| run_end.as_usize(), Some).ok_or_else(incompatible)
     }
 
     let ends = child_at(data, 0)?;

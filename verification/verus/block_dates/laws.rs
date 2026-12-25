@@ -1,6 +1,6 @@
 //! A read that takes blocks by their creation shows each sample exactly from the version that wrote it.
 
-use crate::block_dates::{dated, mask_refusal, origin_fits, succeeds};
+use crate::block_dates::{all_fit, dated, mask_refusal, origin_fits, succeeds};
 use crate::coord::Version;
 use vstd::prelude::*;
 
@@ -16,26 +16,6 @@ fn a_block_shows_its_samples_from_the_version_that_wrote_them(
         admitted && retained_floor <= cut.0 ==> (origin.0 <= cut.0 <==> created_at.0 <= cut.0),
 {
     origin_fits(origin, registered_at, prior, created_at, retained_floor)
-}
-
-/// Whether every sample of one block is admitted.
-fn all_fit(origins: &Vec<Version>, prior: Option<Version>, created_at: Version, retained_floor: u64) -> (admitted: bool)
-    ensures
-        admitted ==> forall|i: int| 0 <= i < origins@.len()
-            ==> dated((#[trigger] origins@[i]).0 as int, 0, prior, created_at.0 as int, retained_floor as int),
-{
-    let mut next = 0;
-    while next < origins.len()
-        invariant
-            next <= origins@.len(),
-            forall|i: int| 0 <= i < next
-                ==> dated((#[trigger] origins@[i]).0 as int, 0, prior, created_at.0 as int, retained_floor as int),
-        decreases origins@.len() - next,
-    {
-        if !origin_fits(origins[next], Version(0), prior, created_at, retained_floor) { return false; }
-        next += 1;
-    }
-    true
 }
 
 /// BLOCK-DATES-2: a block is `(created_at, origins)` and has a sample. Where each block is admitted behind the one before
@@ -65,7 +45,7 @@ fn a_later_block_holds_only_later_samples(blocks: &Vec<(Version, Vec<Version>)>,
         decreases blocks@.len() - next,
     {
         let created_at = blocks[next].0;
-        if !all_fit(&blocks[next].1, prior, created_at, retained_floor) { return false; }
+        if !all_fit(blocks[next].1.as_slice(), Version(0), prior, created_at, retained_floor) { return false; }
         proof {
             // The block has a sample, which lies behind the prior block and at or below its own creation.
             let first = blocks@[next as int].1@[0];

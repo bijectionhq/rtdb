@@ -11,7 +11,9 @@
     "proof::fragment::frame_size": "rust/crates/format/src/batch_ipc/fragment.rs",
     "proof::fragment::length_prefix": "rust/crates/format/src/batch_ipc/fragment.rs",
     "proof::laws::a_written_length_is_read": "verification/verus/batch_fragment/laws.rs",
-    "proof::laws::every_row_is_in_one_frame": "verification/verus/batch_fragment/laws.rs"
+    "proof::laws::every_row_is_in_one_frame": "verification/verus/batch_fragment/laws.rs",
+    "proof::fragment::Frames::of": "rust/crates/format/src/batch_ipc/fragment.rs",
+    "proof::fragment::Frames::next_frame": "rust/crates/format/src/batch_ipc/fragment.rs"
   },
   "controls": {
     "a_frame_holds_two_schemas": {
@@ -95,6 +97,57 @@
         {
           "file": "rust/crates/format/src/batch_ipc/fragment.rs",
           "function": "length_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_rows_are_in_no_frame": {
+      "defect": "The frames of a batch begin behind its first row.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "find": "Self { begins, most, at: 0 }",
+          "replace": "Self { begins, most, at: if begins.len() > 0 { 1 } else { 0 } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "function": "of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_frame_begins_again_where_the_last_one_began": {
+      "defect": "The next frame begins where the one before it began.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "find": "        self.at = frame_end(self.begins, start, self.most);\n        Some(start..self.at)",
+          "replace": "        Some(start..frame_end(self.begins, start, self.most))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "function": "next_frame",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_frames_end_before_the_last_row": {
+      "defect": "The last row alone is given no frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "find": "if self.at >= self.begins.len() { return None; }",
+          "replace": "if self.at + 1 >= self.begins.len() { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "function": "next_frame",
           "category": "postcondition not satisfied"
         }
       ]

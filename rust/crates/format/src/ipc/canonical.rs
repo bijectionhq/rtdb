@@ -18,7 +18,7 @@ use arrow_ipc::MessageHeader;
 use arrow_schema::{ArrowError, DataType, Field, IntervalUnit, Schema, TimeUnit, UnionMode};
 use flatbuffers::{FlatBufferBuilder, ForwardsUOffset, UnionWIPOffset, Vector, WIPOffset};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_columnar::{run_end_within, runs_of_rows};
+use rtdb_columnar::{run_ends_within, runs_of_rows};
 use rtdb_value::decimal_arrow::{
     INTERNAL_DECIMAL_PRECISION_KEY, INTERNAL_DECIMAL_SCALE_KEY, decimal_field_parameters,
 };
@@ -827,11 +827,9 @@ fn unslice_runs<R: RunEndIndexType>(
     let runs = runs_of_rows(all, start, end, |run_end| run_end.as_usize())
         .filter(|runs| runs.end <= values.len()).ok_or_else(outside)?;
     let physical = runs.len();
-    let mut rebased = Vec::with_capacity(physical);
-    for run_end in all.get(runs.clone()).ok_or_else(outside)? {
-        rebased.push(R::Native::from_usize(run_end_within(run_end.as_usize(), start, end))
-            .ok_or_else(|| invalid("Arrow run-end length exceeds index width"))?);
-    }
+    let selected = all.get(runs.clone()).ok_or_else(outside)?;
+    let rebased = run_ends_within(selected, start, end, |run_end| run_end.as_usize(), R::Native::from_usize)
+        .ok_or_else(|| invalid("Arrow run-end length exceeds index width"))?;
     let new_ends = ArrayData::builder(R::DATA_TYPE)
         .len(physical)
         .add_buffer(Buffer::from_vec(rebased))

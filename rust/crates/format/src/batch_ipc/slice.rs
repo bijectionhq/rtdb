@@ -8,7 +8,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 
 use super::IPC_ALIGNMENT;
 use crate::ipc::slice_rules::{LEG_TABLES, cleaned_last_byte, leg_spans, moved_offset};
-use rtdb_columnar::{nested_layout, run_end_within, runs_of_rows};
+use rtdb_columnar::{nested_layout, run_ends_within, runs_of_rows};
 
 pub(super) fn prepare(array: &dyn Array, field: &Field, rows: Range<usize>, memory: &Arc<MemoryBudget>)
     -> Option<(ArrayRef, Arc<MemoryReservation>, usize)> {
@@ -144,10 +144,7 @@ fn run_ends<T: ArrowNativeType + Ord>(data: &ArrayData, rows: Range<usize>, buil
         ends.slice(physical.start, physical.len())
     } else {
         reserve(work, size_of_val(selected))?;
-        let mut rebased = Vec::with_capacity(selected.len());
-        for run_end in selected {
-            rebased.push(T::from_usize(run_end_within(run_end.as_usize(), start, end))?);
-        }
+        let rebased = run_ends_within(selected, start, end, |run_end| run_end.as_usize(), T::from_usize)?;
         ArrayDataBuilder::new(ends.data_type().clone()).len(rebased.len()).add_buffer(Buffer::from_vec(rebased)).build().ok()?
     };
     builder.child_data(vec![ends, child]).build().ok()

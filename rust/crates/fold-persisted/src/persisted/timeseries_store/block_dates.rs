@@ -68,6 +68,34 @@ pub(super) fn origin_fits(
         && (origin.0 == created_at.0 || created_at.0 <= retained_floor)
 }
 
+/// Whether each sample of a block may stand in it, as [`origin_fits`] says of one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (forall|i: int| 0 <= i < origins@.len()
+        ==> dated((#[trigger] origins@[i]).0 as int, registered_at.0 as int, prior, created_at.0 as int, retained_floor as int)),
+))]
+pub(super) fn all_fit(
+    origins: &[Version], registered_at: Version, prior: Option<Version>, created_at: Version, retained_floor: u64,
+) -> bool {
+    let mut next = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= origins@.len(),
+            forall|i: int| 0 <= i < next
+                ==> dated((#[trigger] origins@[i]).0 as int, registered_at.0 as int, prior, created_at.0 as int, retained_floor as int),
+        decreases origins@.len() - next,
+    ))]
+    while next < origins.len() {
+        let origin = origins[next];
+        if !origin_fits(origin, registered_at, prior, created_at, retained_floor) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(origins@[next as int] == origin); }
+            return false;
+        }
+        next += 1;
+    }
+    true
+}
+
 /// Whether a sample may stand in a new block, where `before_hidden` says whether the newest sample of its start in the blocks
 /// before it is hidden at the creation of the new one. It is none where they hold no sample of that start.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (before_hidden != Some(false))))]

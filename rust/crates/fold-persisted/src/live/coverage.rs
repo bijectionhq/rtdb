@@ -438,6 +438,77 @@ pub fn lacking(oldest: Option<u64>, at: u64, cut: u64, found: bool) -> Option<u6
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A row that the root owes and its rebuilt file lacks.
+pub open spec fn is_lost(row: (u64, bool), cut: u64) -> bool { row.0 <= cut && !row.1 }
+
+/// `row` said of the row at `index` that it is lost, and that it is of `at`.
+pub open spec fn told_lost<E, R: Fn(usize) -> Result<(u64, bool), E>>(row: R, index: usize, cut: u64, at: u64) -> bool {
+    at <= cut && call_ensures(row, (index,), Ok::<(u64, bool), E>((at, false)))
+}
+
+/// What `row` said of the row at `index` is met by `last`: it is not lost, or it is no older.
+pub open spec fn met<E, R: Fn(usize) -> Result<(u64, bool), E>>(row: R, index: usize, cut: u64, last: Option<u64>) -> bool {
+    exists|said: (u64, bool)| #[trigger] call_ensures(row, (index,), Ok::<(u64, bool), E>(said))
+        && (is_lost(said, cut) ==> last is Some && last->0 <= said.0)
+}
+
+}
+
+/// The oldest live row that a rebuilt file lacks, after `count` more live rows. `row` says of each its position, and whether
+/// the file holds it or an erase hides it. The first refusal ends the walk.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|index: usize| index < count ==> #[trigger] call_requires(row, (index,)),
+    ensures
+        out matches Ok(last) ==> (oldest is Some ==> last is Some && last->0 <= oldest->0),
+        out matches Ok(last) ==> (last is Some ==> (last == oldest
+            || exists|index: usize| index < count && #[trigger] told_lost(row, index, cut, last->0))),
+        out matches Ok(last) ==> (forall|index: usize| index < count ==> #[trigger] met(row, index, cut, last)),
+        out matches Err(refused) ==> (exists|index: usize| index < count
+            && #[trigger] call_ensures(row, (index,), Err::<(u64, bool), E>(refused))),
+))]
+pub fn oldest_lost<E, R: Fn(usize) -> Result<(u64, bool), E>>(count: usize, oldest: Option<u64>, cut: u64, row: R) -> Result<Option<u64>, E> {
+    let mut last = oldest;
+    let mut next = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            next <= count,
+            forall|index: usize| index < count ==> #[trigger] call_requires(row, (index,)),
+            oldest is Some ==> last is Some && last->0 <= oldest->0,
+            last is Some ==> (last == oldest || exists|index: usize| index < next && #[trigger] told_lost(row, index, cut, last->0)),
+            forall|index: usize| index < next ==> #[trigger] met(row, index, cut, last),
+        decreases count - next,
+    ))]
+    while next < count {
+        let said = match row(next) { Ok(said) => said, Err(refused) => return Err(refused) };
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = last; }
+        last = lacking(last, said.0, cut, said.1);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(call_ensures(row, (next,), Ok::<(u64, bool), E>(said)));
+            if last != before {
+                assert(said == (said.0, false));
+                assert(told_lost(row, next, cut, said.0));
+            }
+            assert forall|index: usize| index < next + 1 implies #[trigger] met(row, index, cut, last) by {
+                if index < next {
+                    assert(met(row, index, cut, before));
+                    let held = choose|held: (u64, bool)| #[trigger] call_ensures(row, (index,), Ok::<(u64, bool), E>(held))
+                        && (is_lost(held, cut) ==> before is Some && before->0 <= held.0);
+                    assert(call_ensures(row, (index,), Ok::<(u64, bool), E>(held)));
+                } else {
+                    assert(index == next);
+                }
+            }
+        }
+        next += 1;
+    }
+    Ok(last)
+}
+
 /// Whether a root rebuilt from a whole state may claim `cut`. Such a root is written beside a live index that keeps its
 /// rows, so each `oldest` here is the oldest live row of that table that its rebuilt file lacks, and `flushed` is None.
 /// One missing row or batch time refuses the root (`crate::head::Rewritten`).

@@ -40,9 +40,10 @@ use crate::{
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod admitted_cut;
 pub use admitted_cut::AdmittedCut;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod block_dates;
-use block_dates::{MaskRefusal, mask_refusal, origin_fits, succeeds};
+use block_dates::{MaskRefusal, all_fit, mask_refusal, succeeds};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod block_entry;
 mod root_bytes;
@@ -280,7 +281,7 @@ impl PersistedTimeSeriesStore {
         // A run packs consecutive, disjoint creation intervals. Purge can
         // remove its newest row without changing its physical upper bound.
         let prior = self.blocks.last().map(|prior| prior.created_at);
-        if origins.iter().any(|&origin| !origin_fits(origin, registered_at, prior, entry.created_at, self.retained_floor))
+        if !all_fit(&origins, registered_at, prior, entry.created_at, self.retained_floor)
             || (entry.created_at.0 > self.retained_floor && !entry.retractions.base().is_empty()) {
             return Err(invalid("Invalid packed transaction creation interval"));
         }

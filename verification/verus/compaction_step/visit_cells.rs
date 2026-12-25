@@ -6,15 +6,17 @@
 //! first event back until a second one comes, as it does.
 //!
 //! Read in the source: that `visit` makes these calls, that a larger ceiling is a copy of the one it replaces, and that
-//! `MergeStep::visit` folds every range it is handed.
+//! `MergeStep::visit` judges a version by the walk `each_range`, as `shown` does here.
 
-use crate::ceiling_step::{cell_in, cell_window, covers, meets, normal, overwrite_normalized, point_cell, valid_ceiling};
+use crate::ceiling_step::{cell_window, covers, meets, normal, overwrite_normalized, point_cell, valid_ceiling};
+use crate::each_step::led;
 use crate::event_step::applies;
 use crate::fate_step::all_closed;
 use crate::laws::{a_merged_row_goes_only_where_no_read_finds_it, a_rewrite_keeps_every_row, behind, cell_tells, cells_tell_ahead,
     closed_by, keeps_shown, kept_by};
 use crate::account::Tally;
 use crate::page_statement::defined_by;
+use crate::range_walk::{each_part, each_range, is_part};
 use crate::row_fate::Fate;
 use crate::Timestamp;
 use vstd::prelude::*;
@@ -120,8 +122,34 @@ fn taken(
     (bounds, ceilings)
 }
 
+/// A part as the merge laws take it.
+pub open spec fn plain(part: (Timestamp, Timestamp, Timestamp)) -> (i64, i64, i64) { (part.0.0, part.1.0, part.2.0) }
+
+/// A step that adds each part to a list ends with all of them, in their order.
+proof fn a_list_has_each_part<F: Fn(Vec<(i64, i64, i64)>, (Timestamp, Timestamp, Timestamp)) -> Result<Vec<(i64, i64, i64)>, ()>>(
+    step: F, start: Vec<(i64, i64, i64)>, end: Vec<(i64, i64, i64)>, parts: Seq<(Timestamp, Timestamp, Timestamp)>,
+)
+    requires
+        led(step, start, end, parts),
+        forall|seen: Vec<(i64, i64, i64)>, part: (Timestamp, Timestamp, Timestamp), next: Vec<(i64, i64, i64)>|
+            #[trigger] call_ensures(step, (seen, part), Ok::<Vec<(i64, i64, i64)>, ()>(next)) ==> next@ == seen@.push(plain(part)),
+    ensures end@ == start@ + Seq::new(parts.len(), |k: int| plain(parts[k])),
+    decreases parts.len(),
+{
+    reveal_with_fuel(led, 1);
+    if parts.len() == 0 {
+        assert(end@ =~= start@ + Seq::new(parts.len(), |k: int| plain(parts[k])));
+    } else {
+        let ahead = parts.drop_last();
+        let mid = choose|mid: Vec<(i64, i64, i64)>| #[trigger] led(step, start, mid, ahead)
+            && call_ensures(step, (mid, parts.last()), Ok::<Vec<(i64, i64, i64)>, ()>(end));
+        a_list_has_each_part(step, start, mid, ahead);
+        assert(end@ =~= start@ + Seq::new(parts.len(), |k: int| plain(parts[k])));
+    }
+}
+
 /// The ranges a visitor is handed for an event over `[lower, upper)`: each of its instants is in one, with the time that the
-/// events before it ended the instant at.
+/// events before it ended the instant at. They come from the walk by which a merge judges a version.
 fn shown(
     bounds: &Vec<Timestamp>, ceilings: &Vec<Timestamp>, lower: i64, upper: i64,
     Ghost(versions): Ghost<Seq<(i64, i64, bool, u64)>>, Ghost(times): Ghost<Seq<i64>>, Ghost(met): Ghost<int>,
@@ -130,28 +158,32 @@ fn shown(
     ensures forall|at: int| lower <= at && at < upper ==> #[trigger] tells_at(out@, at, ended_at(versions, times, met, at)),
 {
     let query = (Timestamp(lower), Timestamp(upper));
-    let (first, last) = cell_window(bounds.as_slice(), ceilings.as_slice(), query.0, query.1);
+    let cells = cell_window(bounds.as_slice(), ceilings.as_slice(), query.0, query.1);
+    let ghost (first, last) = (cells.0 as int, cells.1 as int);
     proof {
-        assert forall|k: int| first <= k <= last implies (#[trigger] bounds@[k]).0 <= upper && lower <= bounds@[k + 1].0 by {
+        assert forall|k: int| first <= k <= last implies (#[trigger] bounds@[k]).0 <= bounds@[k + 1].0
+            && bounds@[k].0 <= upper && lower <= bounds@[k + 1].0 by {
             if lower < upper { assert(meets(bounds@, k, query.0, query.1)); }
         }
     }
-    let mut out: Vec<(i64, i64, i64)> = Vec::new();
-    let mut cell = first;
-    while cell <= last
-        invariant
-            holds(bounds@, ceilings@, versions, times, met), lower <= upper, query == (Timestamp(lower), Timestamp(upper)),
-            first <= cell <= last + 1, last < ceilings@.len(), out@.len() == cell - first,
-            forall|k: int| first <= k <= last ==> (#[trigger] bounds@[k]).0 <= upper && lower <= bounds@[k + 1].0,
-            forall|k: int| 0 <= k < out@.len() ==> part_of(#[trigger] out@[k], bounds@, ceilings@, first + k, lower, upper),
-        decreases last + 1 - cell,
+    let told = |seen: Vec<(i64, i64, i64)>, part: (Timestamp, Timestamp, Timestamp)| -> (next: Result<Vec<(i64, i64, i64)>, ()>)
+        ensures next is Ok && next->Ok_0@ == seen@.push(plain(part)),
     {
-        let part = cell_in(bounds.as_slice(), ceilings.as_slice(), cell, query);
-        out.push((part.0.0, part.1.0, part.2.0));
-        assert(ceilings@.len() == ceilings.len());
-        cell += 1;
-    }
+        let mut seen = seen;
+        seen.push((part.0.0, part.1.0, part.2.0));
+        Ok(seen)
+    };
+    let ghost step = told;
+    let nothing: Vec<(i64, i64, i64)> = Vec::new();
+    let ghost start = nothing;
+    let out = match each_range(bounds.as_slice(), ceilings.as_slice(), cells, query, nothing, told) {
+        Ok(out) => out,
+        Err(_) => { assert(false); Vec::new() }
+    };
     proof {
+        let parts = choose|parts: Seq<(Timestamp, Timestamp, Timestamp)>| #[trigger] led(step, start, out, parts)
+            && each_part(parts, bounds@, ceilings@, cells, query);
+        a_list_has_each_part(step, start, out, parts);
         assert forall|at: int| lower <= at && at < upper
             implies #[trigger] tells_at(out@, at, ended_at(versions, times, met, at)) by {
             let point = at as i64;
@@ -159,7 +191,8 @@ fn shown(
             assert(covers(bounds@, found, point));
             assert(meets(bounds@, found, query.0, query.1));
             assert(first <= found <= last);
-            assert(part_of(out@[found - first], bounds@, ceilings@, first + (found - first), lower, upper));
+            assert(is_part(parts[found - first], bounds@, ceilings@, first + (found - first), query));
+            assert(out@[found - first] == plain(parts[found - first]));
         }
     }
     out
@@ -168,15 +201,6 @@ fn shown(
 /// One cell of `cells` covers the instant and ends at `end`.
 pub open spec fn tells_at(cells: Seq<(i64, i64, i64)>, at: int, end: i64) -> bool {
     exists|c: int| 0 <= c && c < cells.len() && (#[trigger] cells[c]).0 <= at && at < cells[c].1 && cells[c].2 == end
-}
-
-/// `part` is the cell at `cell` of the ceiling, within the span.
-spec fn part_of(
-    part: (i64, i64, i64), bounds: Seq<Timestamp>, ceilings: Seq<Timestamp>, cell: int, lower: i64, upper: i64,
-) -> bool {
-    &&& part.0 == if bounds[cell].0 > lower { bounds[cell].0 } else { lower }
-    &&& part.1 == if bounds[cell + 1].0 < upper { bounds[cell + 1].0 } else { upper }
-    &&& part.2 == ceilings[cell].0
 }
 
 /// The cells of the event at `index`, or none where the visit said nothing of it.

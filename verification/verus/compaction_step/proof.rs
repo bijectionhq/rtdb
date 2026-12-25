@@ -23,6 +23,10 @@ pub mod algebra { pub use crate::algebra_cut as cut; }
 mod event_step;
 #[path = "../../../rust/crates/fold-core/src/temporal/ceiling_step.rs"]
 mod ceiling_step;
+#[path = "../../../rust/crates/fold-core/src/each_step.rs"]
+mod each_step;
+#[path = "../../../rust/crates/fold-core/src/temporal/range_walk.rs"]
+mod range_walk;
 #[path = "../../../rust/crates/value/src/coord/line.rs"]
 mod line;
 #[path = "../../../rust/crates/value/src/coord/cut.rs"]

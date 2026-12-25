@@ -13,7 +13,8 @@
   "required_functions": {
     "proof::run_slice::runs_of_rows": "rust/crates/columnar/src/run_slice.rs",
     "proof::run_slice::run_end_within": "rust/crates/columnar/src/run_slice.rs",
-    "proof::laws::a_slice_keeps_the_run_of_each_row": "verification/verus/run_slice/laws.rs"
+    "proof::laws::a_slice_keeps_the_run_of_each_row": "verification/verus/run_slice/laws.rs",
+    "proof::run_slice::run_ends_within": "rust/crates/columnar/src/run_slice.rs"
   },
   "controls": {
     "a_run_that_ends_at_the_slice_is_kept": {
@@ -102,19 +103,36 @@
       ]
     },
     "a_slice_keeps_the_ends_of_the_column": {
-      "defect": "The ends of the runs are kept as they are in the column.",
+      "defect": "The runs of a slice keep the ends that they have in the column.",
       "mutate": [
         {
-          "file": "verification/verus/run_slice/laws.rs",
-          "find": "kept.push(run_end_within(ends[at], start, end));",
-          "replace": "kept.push(ends[at]);"
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "find": "match kept(run_end_within(run_end, start, end))",
+          "replace": "match kept(run_end)"
         }
       ],
       "expect": [
         {
-          "file": "verification/verus/run_slice/laws.rs",
-          "function": "a_slice_keeps_the_run_of_each_row",
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "function": "run_ends_within",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_last_run_has_no_end": {
+      "defect": "The last run of a slice is given no end.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "find": "while own.len() < ends.len() {",
+          "replace": "while own.len() + 1 < ends.len() {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/run_slice.rs",
+          "function": "run_ends_within",
+          "category": "postcondition not satisfied"
         }
       ]
     }

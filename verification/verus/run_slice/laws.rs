@@ -1,7 +1,7 @@
 // What a reader of a sliced run-end encoded column relies on.
 
-use crate::run_slice::{rising, run_end_within, runs_of_rows};
-use vstd::prelude::*;
+use crate::run_slice::{rising, run_ends_within, runs_of_rows, within};
+use vstd::{prelude::*, slice::slice_subrange};
 
 verus! {
 
@@ -12,9 +12,6 @@ pub open spec fn itself() -> spec_fn(usize) -> int { |end: usize| end as int }
 pub open spec fn holds(ends: Seq<usize>, run: int, row: int) -> bool {
     0 <= run < ends.len() && (run == 0 || ends[run - 1] <= row) && row < ends[run]
 }
-
-/// The end of a run, cut to `start..end` and counted from `start`.
-pub open spec fn within(run_end: int, start: int, end: int) -> int { (if run_end < end { run_end } else { end }) - start }
 
 }
 
@@ -53,18 +50,34 @@ fn a_slice_keeps_the_run_of_each_row(ends: &[usize], start: usize, end: usize) -
         }
     }
     let (first, stop) = (runs.start, runs.end);
-    let mut kept: Vec<usize> = Vec::new();
-    let mut at = first;
-    #[verus_spec(
-        invariant
-            first <= at <= stop <= ends@.len(), start < end, kept@.len() == at - first,
-            forall|i: int| first <= i < stop ==> start < #[trigger] ends@[i],
-            forall|i: int| 0 <= i < kept@.len() ==> #[trigger] kept@[i] == within(ends@[first + i] as int, start as int, end as int),
-        decreases stop - at,
-    )]
-    while at < stop {
-        kept.push(run_end_within(ends[at], start, end));
-        at += 1;
+    let same = {
+        #[verus_spec(said => ensures said == Some(end))]
+        |end: usize| -> Option<usize> { Some(end) }
+    };
+    let own = {
+        #[verus_spec(said => ensures said == *end)]
+        |end: &usize| -> usize { *end }
+    };
+    let selected = slice_subrange(ends, first, stop);
+    proof! {
+        assert forall|i: int| 0 <= i < selected@.len() implies start <= itself()(#[trigger] selected@[i]) by {
+            assert(selected@[i] == ends@[first + i]);
+        }
+    }
+    proof_with! { Ghost(itself()) }
+    let rebased = run_ends_within(selected, start, end, own, same);
+    let kept = match rebased {
+        Some(kept) => kept,
+        None => {
+            proof! { assert(false); }
+            return None;
+        }
+    };
+    proof! {
+        assert forall|i: int| 0 <= i < kept@.len() implies
+            #[trigger] kept@[i] == within(ends@[first + i] as int, start as int, end as int) by {
+            assert(selected@[i] == ends@[first + i]);
+        }
     }
     proof! {
         let here = run - first;

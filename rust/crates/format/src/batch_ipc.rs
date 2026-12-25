@@ -461,12 +461,8 @@ fn for_each_frame_range(
             frame_rows = frame_rows.min(most_rows(&column));
         }
     }
-    let mut start = 0;
-    while start < batch.len {
-        let end = fragment::frame_end(&boundaries, start, frame_rows);
-        emit(start..end)?;
-        start = end;
-    }
+    let mut frames = fragment::Frames::of(&boundaries, frame_rows);
+    while let Some(rows) = frames.next_frame() { emit(rows)?; }
     Ok(())
 }
 

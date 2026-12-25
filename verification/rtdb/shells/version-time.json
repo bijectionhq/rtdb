@@ -287,7 +287,7 @@
         "rust/crates/maintenance/src/compact/step.rs"
       ],
       "require": {
-        "compaction prunes closed cells only strictly before the first retained time": "(?s)let last_prunable_time = horizon\\.and_then\\(\\|floor\\| floor\\.0\\.checked_sub\\(1\\)\\);.*?Self \\{ states: EntityState::new\\(\\), last_prunable_time \\}.*?polygon\\.ranges\\(\\)\\.fold\\(CellsSeen::none\\(self\\.last_prunable_time\\), \\|seen, \\(lower, upper, system_to\\)\\| \\{\\s*seen\\.with\\(lower\\.0, upper\\.0, system_to\\.0\\)"
+        "compaction prunes closed cells only strictly before the first retained time": "(?s)let last_prunable_time = horizon\\.and_then\\(\\|floor\\| floor\\.0\\.checked_sub\\(1\\)\\);.*?Self \\{ states: EntityState::new\\(\\), last_prunable_time \\}.*?polygon\\.each_range\\(CellsSeen::none\\(self\\.last_prunable_time\\), \\|seen, \\(lower, upper, system_to\\)\\| \\{\\s*Ok\\(seen\\.with\\(lower\\.0, upper\\.0, system_to\\.0\\)\\)"
       }
     },
     {

@@ -6,6 +6,8 @@
 
 #![allow(unexpected_cfgs)]
 
+use std::ops::Range;
+
 #[cfg(verus_keep_ghost)]
 use {super::frames::be_bytes, vstd::prelude::*};
 
@@ -31,6 +33,58 @@ pub(super) fn frame_end(begins: &[bool], start: usize, most: usize) -> usize {
     ))]
     while end < begins.len() && end - start < most && !begins[end] { end += 1; }
     end
+}
+
+/// The frames of a batch from its first row to its last.
+pub(super) struct Frames<'a> {
+    begins: &'a [bool],
+    most: usize,
+    /// The first row that is in no frame yet.
+    at: usize,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+impl Frames<'_> {
+    pub(super) closed spec fn begins(self) -> Seq<bool> { self.begins@ }
+    pub(super) closed spec fn most(self) -> int { self.most as int }
+    pub(super) closed spec fn at(self) -> int { self.at as int }
+}
+
+/// The rows `start..end` make one frame: no row but the first begins a schema, and the frame ends for a reason.
+pub(super) open spec fn is_frame(begins: Seq<bool>, start: int, end: int, most: int) -> bool {
+    &&& start < end <= begins.len() && end - start <= most
+    &&& forall|row: int| start < row < end ==> !#[trigger] begins[row]
+    &&& end == begins.len() || end - start == most || begins[end]
+}
+
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl<'a> Frames<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out.begins() == begins@, out.most() == most, out.at() == 0,
+    ))]
+    pub(super) fn of(begins: &'a [bool], most: usize) -> Self { Self { begins, most, at: 0 } }
+
+    /// The rows of the next frame. It begins where the one before it ended.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires 0 < old(self).most(), old(self).at() <= old(self).begins().len(),
+        ensures
+            final(self).begins() == old(self).begins(), final(self).most() == old(self).most(),
+            match out {
+                Some(rows) => rows.start == old(self).at() && rows.end == final(self).at()
+                    && is_frame(old(self).begins(), rows.start as int, rows.end as int, old(self).most()),
+                None => old(self).at() == old(self).begins().len() && final(self).at() == old(self).at(),
+            },
+    ))]
+    pub(super) fn next_frame(&mut self) -> Option<Range<usize>> {
+        if self.at >= self.begins.len() { return None; }
+        let start = self.at;
+        self.at = frame_end(self.begins, start, self.most);
+        Some(start..self.at)
+    }
 }
 
 /// The length of a frame with these parts and the end of its stream, and the bytes that it takes with that length.
@@ -70,8 +124,8 @@ mod tests {
     fn frames_end_at_a_new_schema_and_at_the_most_rows() {
         let begins = [true, false, false, true, false, false, false, false];
         let cuts = |most| {
-            let (mut start, mut cuts) = (0, Vec::new());
-            while start < begins.len() { start = frame_end(&begins, start, most); cuts.push(start); }
+            let (mut frames, mut cuts) = (Frames::of(&begins, most), Vec::new());
+            while let Some(rows) = frames.next_frame() { cuts.push(rows.end); }
             cuts
         };
         assert_eq!((cuts(usize::MAX), cuts(2), cuts(1)), (vec![3, 8], vec![2, 3, 5, 7, 8], (1..=8).collect()));

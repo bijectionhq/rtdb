@@ -24,7 +24,8 @@
     "proof::recorded_sections::reaches": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
     "proof::recorded_sections::manifest_answers": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
     "proof::laws::a_manifest_that_answers_has_no_missing_run": "verification/verus/section_status/laws.rs",
-    "proof::production::leaves_gap": "rust/crates/fold-persisted/src/index/section_status.rs"
+    "proof::production::leaves_gap": "rust/crates/fold-persisted/src/index/section_status.rs",
+    "proof::recorded_sections::every_run_answers": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs"
   },
   "controls": {
     "each_manifest_answers": {
@@ -159,6 +160,40 @@
         {
           "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
           "function": "manifest_answers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_manifest_passes_over_a_run_without_the_section": {
+      "defect": "A run that lacks the section does not stop the summary from recording it.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "find": "        if !holds { return false; }\n        next += 1;",
+          "replace": "        if !holds && next > 7 { return false; }\n        next += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "function": "every_run_answers",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "no_manifest_records_a_section": {
+      "defect": "The summary records no section at all.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "find": "        next += 1;\n    }\n    true\n}",
+          "replace": "        next += 1;\n    }\n    false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/cold_manifest/recorded_sections.rs",
+          "function": "every_run_answers",
           "category": "postcondition not satisfied"
         }
       ]

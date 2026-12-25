@@ -9,7 +9,7 @@ use rtdb_value::byte_reader::Reader;
 
 use super::{
     Contributor, Occurrence,
-    ascent::Ascent,
+    ascent::{Ascent, listed},
     frame::Frame,
     value_bytes::{
         BINARY, BOOL, DECIMAL, FLOAT64, GEOMETRY, ID, INT64, LIST, NULL, POINT, STRUCT, TIMESTAMP, UTF8, VECTOR, put_bytes,
@@ -100,9 +100,8 @@ pub(super) fn open(frame: &[u8]) -> Option<Contributor> {
     let id = bytes(reader)?.to_vec();
     let place = bytes(reader)?.to_vec();
     let label = if flag(reader)? { Some(bytes(reader)?.to_vec()) } else { None };
-    let mut units = BTreeSet::new();
-    let mut ascent = Ascent::new();
-    for _ in 0..count(reader)? { units.insert(ascent.next(reader)?.to_vec()); }
+    let held = count(reader)?;
+    let units = listed(reader, held)?.into_iter().map(<[u8]>::to_vec).collect();
     let from = reader.u64_be().ok()? as i64;
     let to = if flag(reader)? { Some(reader.u64_be().ok()? as i64) } else { None };
     let valid = ValidTime::new(from, to)?;

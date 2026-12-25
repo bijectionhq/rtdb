@@ -1,5 +1,5 @@
 use crate::production::{SectionStatus, marked, section_status, section_status_spec, segment_covers};
-use crate::recorded_sections::{manifest_answers, run_answers};
+use crate::recorded_sections::{every_run_answers, manifest_answers, told_of};
 use vstd::prelude::*;
 
 verus! {
@@ -80,18 +80,16 @@ pub fn a_manifest_that_answers_has_no_missing_run(runs: &[Run], through: u64, ge
         out ==> forall|i: int| 0 <= i < runs@.len() ==> (#[trigger] runs@[i]).through < generation
             || !(section_status_spec(runs@[i].advertised, runs@[i].last_written, generation) is Missing),
 {
-    let mut recorded = true;
-    let mut next = 0;
-    while next < runs.len()
-        invariant
-            next <= runs@.len(),
-            recorded ==> forall|i: int| 0 <= i < next
-                ==> !(section_status_spec((#[trigger] runs@[i]).advertised, runs@[i].last_written, generation) is Missing),
-        decreases runs@.len() - next,
-    {
-        let answers = run_answers(runs[next].advertised, runs[next].last_written, generation);
-        recorded = recorded && answers;
-        next += 1;
+    let told = |run: &Run| -> (said: (bool, Option<u64>))
+        ensures said == (run.advertised, run.last_written),
+    { (run.advertised, run.last_written) };
+    let ghost rule = told;
+    let recorded = every_run_answers(runs, generation, told);
+    proof {
+        assert forall|i: int| 0 <= i < runs@.len() && recorded
+            implies !(section_status_spec((#[trigger] runs@[i]).advertised, runs@[i].last_written, generation) is Missing) by {
+            assert(told_of(rule, runs@[i], generation, true));
+        }
     }
     manifest_answers(through, generation, recorded)
 }

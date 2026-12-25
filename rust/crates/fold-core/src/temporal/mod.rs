@@ -24,6 +24,9 @@ mod event_step;
 mod label_project;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order_step;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod range_walk;
 pub mod repr;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_ceiling;
@@ -108,6 +111,12 @@ impl<'a> PolygonView<'a> {
         (first..=last).map(move |cell| {
             ceiling_step::cell_in(self.valid_times, self.system_time_ceilings, cell, (self.interval.lower(), self.interval.upper()))
         })
+    }
+
+    /// Hands `step` each of the [`Self::ranges`] once, ascending. The first refusal ends the walk.
+    pub fn each_range<A>(&self, start: A, step: impl Fn(A, (Timestamp, Timestamp, Timestamp)) -> Result<A>) -> Result<A> {
+        let span = (self.interval.lower(), self.interval.upper());
+        range_walk::each_range(self.valid_times, self.system_time_ceilings, self.cells, span, start, step)
     }
 
     /// Hands `step` what `asked` shows of the version whose interval this is.

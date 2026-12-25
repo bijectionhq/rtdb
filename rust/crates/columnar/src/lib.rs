@@ -88,7 +88,7 @@ pub use read_allocation::{estimate_copy_cell_bytes, estimate_event_copy_cell_byt
 pub use read_check::{CellReadCheck, ColumnPresence, validate_readable_cell, validate_readable_column};
 pub use rows_only::{column_rows_only, holds_only_rows, page_holds_only_rows, rows_only_paid, rows_only_within};
 pub use run_ends::RunEnds;
-pub use run_slice::{run_end_within, runs_of_rows};
+pub use run_slice::{run_end_within, run_ends_within, runs_of_rows};
 pub use union_places::UnionPlaces;
 pub use iid::{IidView, build_iids, iid_data_type};
 pub use interleave::{copy_event_cells, copy_nullable_cells, copy_selected_cells, interleave};

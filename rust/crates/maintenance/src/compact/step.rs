@@ -32,9 +32,9 @@ impl MergeStep {
         });
         let erase = event.op == EventOp::Erase;
         let Some(seen) = calculator.visit(&event.header(), |polygon| {
-            Ok(polygon.ranges().fold(CellsSeen::none(self.last_prunable_time), |seen, (lower, upper, system_to)| {
-                seen.with(lower.0, upper.0, system_to.0)
-            }))
+            polygon.each_range(CellsSeen::none(self.last_prunable_time), |seen, (lower, upper, system_to)| {
+                Ok(seen.with(lower.0, upper.0, system_to.0))
+            })
         })?
         else {
             return Ok(Found::Merged { behind: true, erase, until: None });
@@ -131,20 +131,21 @@ pub(crate) fn resolve_same_time(
                 result.push(event.clone());
                 return Ok(());
             }
-            for (valid_from, valid_to, system_to) in polygon.ranges() {
-                parts = parts.with(system_to.0);
+            let (seen, stay) = polygon.each_range((parts, Vec::new()), |(seen, mut stay), (valid_from, valid_to, system_to)| {
                 if part_stays(event.system_from.0, system_to.0) {
-                    charges.push(
-                        memory.reserve(
-                            row_bytes(event)?.checked_mul(2).ok_or_else(|| {
-                                crate::invalid("Resolved row allocation overflow")
-                            })?,
-                        )?,
-                    );
-                    let mut event = event.clone();
-                    event.valid_time = Interval::new(valid_from, valid_to)?;
-                    result.push(event);
+                    let charge = memory.reserve(
+                        row_bytes(event)?.checked_mul(2).ok_or_else(|| crate::invalid("Resolved row allocation overflow"))?,
+                    )?;
+                    let mut part = event.clone();
+                    part.valid_time = Interval::new(valid_from, valid_to)?;
+                    stay.push((part, charge));
                 }
+                Ok((seen.with(system_to.0), stay))
+            })?;
+            parts = seen;
+            for (part, charge) in stay {
+                charges.push(charge);
+                result.push(part);
             }
             Ok(())
         })?;

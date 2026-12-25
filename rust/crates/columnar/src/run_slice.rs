@@ -29,6 +29,9 @@ pub open spec fn selects<T>(ends: Seq<T>, meaning: spec_fn(T) -> int, start: int
     &&& end <= meaning(ends[stop - 1])
 }
 
+/// The end of a run, cut to `start..end` and counted from `start`.
+pub open spec fn within(run_end: int, start: int, end: int) -> int { (if run_end < end { run_end } else { end }) - start }
+
 }
 
 /// The runs that hold the rows `start..end`. No runs hold no rows. `None` where the last run ends before `end`.
@@ -106,6 +109,57 @@ pub fn run_end_within(run_end: usize, start: usize, end: usize) -> usize {
     if run_end < end { run_end - start } else { end - start }
 }
 
+/// Where each of `ends`, the runs that [`runs_of_rows`] takes, ends in the slice `start..end`, in the form that `kept` gives
+/// it. `None` where `kept` refuses one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(meaning): Ghost<spec_fn(T) -> int>
+    requires
+        start <= end,
+        forall|run: &T| #[trigger] call_requires(end_of, (run,)),
+        forall|run: &T, said: usize| #[trigger] call_ensures(end_of, (run,), said) ==> said == meaning(*run),
+        forall|i: int| 0 <= i < ends@.len() ==> start <= meaning(#[trigger] ends@[i]),
+        forall|run_end: usize| #[trigger] call_requires(kept, (run_end,)),
+    ensures
+        out matches Some(own) ==> (own@.len() == ends@.len() && forall|i: int| 0 <= i < ends@.len()
+            ==> #[trigger] call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), Some(own@[i]))),
+        out is None ==> (exists|i: int| 0 <= i < ends@.len()
+            && #[trigger] call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), None::<K>)),
+))]
+pub fn run_ends_within<T, K, E: Fn(&T) -> usize, F: Fn(usize) -> Option<K>>(
+    ends: &[T], start: usize, end: usize, end_of: E, kept: F,
+) -> Option<Vec<K>> {
+    let mut own: Vec<K> = Vec::with_capacity(ends.len());
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            own@.len() <= ends@.len(), start <= end,
+            forall|run: &T| #[trigger] call_requires(end_of, (run,)),
+            forall|run: &T, said: usize| #[trigger] call_ensures(end_of, (run,), said) ==> said == meaning(*run),
+            forall|i: int| 0 <= i < ends@.len() ==> start <= meaning(#[trigger] ends@[i]),
+            forall|run_end: usize| #[trigger] call_requires(kept, (run_end,)),
+            forall|i: int| 0 <= i < own@.len()
+                ==> #[trigger] call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), Some(own@[i])),
+        decreases ends@.len() - own@.len(),
+    ))]
+    while own.len() < ends.len() {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = own@; }
+        let run_end = end_of(&ends[own.len()]);
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(run_end == meaning(ends@[before.len() as int])); }
+        let one = match kept(run_end_within(run_end, start, end)) { Some(one) => one, None => return None };
+        own.push(one);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(own@ == before.push(one));
+            assert forall|i: int| 0 <= i < own@.len() implies
+                #[trigger] call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), Some(own@[i])) by {
+                if i < before.len() { assert(own@[i] == before[i]); }
+            }
+        }
+    }
+    Some(own)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -117,7 +171,7 @@ mod tests {
         for start in 0..7 {
             for end in start + 1..=7 {
                 let runs = runs_of_rows(&ends, start, end, |end| *end).unwrap();
-                let kept: Vec<_> = ends[runs.clone()].iter().map(|run_end| run_end_within(*run_end, start, end)).collect();
+                let kept = run_ends_within(&ends[runs.clone()], start, end, |end| *end, Some).unwrap();
                 assert_eq!(kept.last(), Some(&(end - start)));
                 for row in start..end { assert_eq!(run(row, &ends), runs.start + run(row - start, &kept), "{start}..{end} {row}"); }
             }

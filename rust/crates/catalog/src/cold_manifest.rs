@@ -45,6 +45,7 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{Admission, CatalogTrie, ForkCap, RunsThrough, TrieCatalog};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod recorded_sections;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod span;
@@ -416,7 +417,7 @@ impl ColdManifest {
 
         let runs = self.entries.iter().map(ColdRunEntry::section_keys).collect::<Result<Vec<_>>>()?;
         let sections = runs.iter().flat_map(|(keys, _)| keys.iter().copied()).collect::<BTreeSet<_>>().into_iter()
-            .filter(|key| runs.iter().all(|(keys, last)| recorded_sections::run_answers(keys.contains(key), *last, key.1)))
+            .filter(|key| recorded_sections::every_run_answers(&runs, key.1, |(keys, last)| (keys.contains(key), *last)))
             .collect();
 
         let run_count = u32::try_from(self.entries.len())

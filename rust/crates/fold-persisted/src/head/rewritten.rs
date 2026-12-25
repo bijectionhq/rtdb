@@ -16,7 +16,7 @@ use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, time::R
 
 use super::HeadState;
 use crate::erasure::page_event_mask;
-use crate::live::{LiveTable, coverage::{Covered, Extent, lacking, rebuilt}};
+use crate::live::{LiveTable, coverage::{Covered, Extent, oldest_lost, rebuilt}};
 
 /// The live versions and batch times of one head that its rebuilt files lack through a cut. It starts with all of them
 /// missing, and only [`Self::wrote`] finds some.
@@ -63,15 +63,18 @@ impl<'a> Rewritten<'a> {
         let masks = self.head.snapshot().lineage_erasures();
         let mut oldest: Option<u64> = None;
         for batch in self.head.live().table_segments(table).flat_map(|segment| segment.batches()) {
-            for (row, header) in batch.headers().iter().enumerate() {
+            let headers = batch.headers();
+            oldest = oldest_lost(headers.len(), oldest, self.cut.0, |row| -> Result<(u64, bool)> {
+                let header = headers.get(row)
+                    .ok_or_else(|| Anomaly::from_code(crate::errors::REBUILT_SHORT, "A live batch ends before its rows do"))?;
                 let at = header.position.map_or(0, |position| u64::try_from(position.transaction.0).unwrap_or(0));
                 // The mask is asked only for a row that is not in the file, and by its header and units. A row with a cell that no
                 // reader decodes is live like any other, so the file has to hold it.
                 let found = at <= self.cut.0 && (written.contains(&header.version()) || matches!(
                     page_event_mask(masks, table, &batch.view().event_ref(row, batch.put_field_types())?, memory)?, EventMask::Erase,
                 ));
-                oldest = lacking(oldest, at, self.cut.0, found);
-            }
+                Ok((at, found))
+            })?;
         }
         Ok(oldest)
     }

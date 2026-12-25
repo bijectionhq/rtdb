@@ -50,7 +50,6 @@
     "proof::stored::names_agree": "rust/crates/fold-persisted/src/durable_roots/publication/stored.rs",
     "proof::laws::rootable_iff": "verification/verus/root_cover/laws.rs",
     "proof::laws::rebuilt_iff": "verification/verus/root_cover/laws.rs",
-    "proof::laws::oldest_lost": "verification/verus/root_cover/laws.rs",
     "proof::laws::names_stored": "verification/verus/root_cover/laws.rs",
     "proof::laws::rebuilt_names": "verification/verus/root_cover/laws.rs",
     "proof::laws::flush": "verification/verus/root_cover/laws.rs",
@@ -102,7 +101,9 @@
     "proof::laws::rows_that_stay_beside_their_file_count_twice": "verification/verus/root_cover/laws.rs",
     "proof::laws::a_time_is_written_once": "verification/verus/root_cover/laws.rs",
     "proof::laws::a_later_head_shows_the_same_rows": "verification/verus/root_cover/laws.rs",
-    "proof::laws::a_root_opens_with_each_version_once": "verification/verus/root_cover/laws.rs"
+    "proof::laws::a_root_opens_with_each_version_once": "verification/verus/root_cover/laws.rs",
+    "proof::coverage::oldest_lost": "rust/crates/fold-persisted/src/live/coverage.rs",
+    "proof::laws::the_oldest_lost_row_is_told": "verification/verus/root_cover/laws.rs"
   },
   "controls": {
     "no_piece_outlasts_its_window": {
@@ -186,23 +187,6 @@
         {
           "file": "verification/verus/root_cover/laws.rs",
           "function": "rebuilt_iff",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "a_lost_row_is_not_told": {
-      "defect": "no lost row is told",
-      "mutate": [
-        {
-          "file": "verification/verus/root_cover/laws.rs",
-          "find": "    oldest\n}",
-          "replace": "    None\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/root_cover/laws.rs",
-          "function": "oldest_lost",
           "category": "postcondition not satisfied"
         }
       ]
@@ -1144,6 +1128,57 @@
         {
           "file": "rust/crates/fold-persisted/src/live/coverage.rs",
           "function": "TableLeaving::stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_row_is_not_told": {
+      "defect": "A row that the rebuilt file lacks is not told.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "        next += 1;\n    }\n    Ok(last)\n}",
+          "replace": "        next += 1;\n    }\n    Ok(oldest)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "oldest_lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_lost_row_is_not_looked_at": {
+      "defect": "The walk ends one row before the last.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "find": "    while next < count {\n        let said = match row(next)",
+          "replace": "    while next + 1 < count {\n        let said = match row(next)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/coverage.rs",
+          "function": "oldest_lost",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_tells_no_row": {
+      "defect": "The law tells of no lost row.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "find": "        Ok(out) => out,\n        Err(_) => { assert(false); None }\n",
+          "replace": "        Ok(_) => None,\n        Err(_) => { assert(false); None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "the_oldest_lost_row_is_told",
           "category": "postcondition not satisfied"
         }
       ]
