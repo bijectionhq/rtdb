@@ -2,6 +2,9 @@ use std::{collections::BTreeMap, sync::{Arc, Mutex, MutexGuard, PoisonError}, ti
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 
+mod lease_step;
+use lease_step::{lapses, presented, released};
+
 pub trait Leased: Send + Sync {
     fn close(&self);
 }
@@ -35,14 +38,14 @@ impl<K: Ord + Clone, V: Leased> Registry<K, V> {
         let Some(entry) = entries.get_mut(key) else { return Lookup::Unknown; };
         self.expire(entry, now);
         match entry {
-            Entry::Live(live) => { live.since = now; live.limit = live.idle; live.users += usize::from(acquire); Lookup::Found(Arc::clone(&live.value)) }
+            Entry::Live(live) => { live.since = now; live.limit = live.idle; live.users = presented(live.users, acquire); Lookup::Found(Arc::clone(&live.value)) }
             Entry::Expired { after, .. } => Lookup::Expired(*after),
         }
     }
     pub fn release(&self, key: &K) {
         if let Some(Entry::Live(live)) = self.entries().get_mut(key) {
             // A release without its acquisition renews nothing and ends no other user's hold.
-            let Some(users) = live.users.checked_sub(1) else { return; };
+            let Some(users) = released(live.users) else { return; };
             live.users = users; live.since = (self.clock)();
         }
     }
@@ -102,7 +105,7 @@ fn elapsed(since: Timestamp, now: Timestamp) -> Duration { Duration::from_micros
 /// Expires a live entry that nobody uses at its idle limit.
 fn expire<V: Leased>(entry: &mut Entry<V>, now: Timestamp) -> bool {
     if let Entry::Live(live) = entry
-        && live.users == 0 && elapsed(live.since, now) >= live.limit
+        && lapses(live.users, elapsed(live.since, now) >= live.limit)
     {
         live.value.close();
         *entry = Entry::Expired { at: now, after: live.limit, _reservation: Arc::clone(&live._reservation) };

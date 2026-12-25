@@ -14882,3 +14882,19 @@ verification/verus/due_late/laws.rs	due_late	verus	keep	r-w1-core	How late a row
 verification/verus/due_late/proof.rs	-	verus	keep	r-w1-core	How late a row due is and when the log tells of it (due_late) [spec/log.allium]	design	active
 verification/verus/due_late/proof.rs	due_late	verus	keep	r-w1-core	How late a row due is and when the log tells of it (due_late) [spec/log.allium]	design	active
 rust/crates/cell-due/src/due_runner/late.rs	due_late	verus	keep	r-w1-core	How late a row due is and when the log tells of it (due_late) [spec/log.allium]	inferred	active
+rust/crates/session/src/analytical/slice_step.rs	id_slices	verus	keep	r-w4-query	The parts of a parallel answer read each identity once (id_slices)	design	active
+rust/crates/session/src/analytical.rs	id_slices	verus	keep	r-w4-query	The parts of a parallel answer read each identity once (id_slices)	design	active
+verification/verus/id_slices/area.json	-	verus	keep	r-w4-query	The parts of a parallel answer read each identity once (id_slices)	design	active
+verification/verus/id_slices/area.json	id_slices	verus	keep	r-w4-query	The parts of a parallel answer read each identity once (id_slices)	design	active
+verification/verus/id_slices/laws.rs	-	verus	keep	r-w4-query	The parts of a parallel answer read each identity once (id_slices)	design	active
+verification/verus/id_slices/laws.rs	id_slices	verus	keep	r-w4-query	The parts of a parallel answer read each identity once (id_slices)	design	active
+verification/verus/id_slices/proof.rs	-	verus	keep	r-w4-query	The parts of a parallel answer read each identity once (id_slices)	design	active
+verification/verus/id_slices/proof.rs	id_slices	verus	keep	r-w4-query	The parts of a parallel answer read each identity once (id_slices)	design	active
+rust/crates/session/src/node_runtime/registry/lease_step.rs	handle_lease	verus	keep	r-w4-query	A handle does not end under a request that uses it (handle_lease)	design	active
+rust/crates/session/src/node_runtime/registry.rs	handle_lease	verus	keep	r-w4-query	A handle does not end under a request that uses it (handle_lease)	design	active
+verification/verus/handle_lease/area.json	-	verus	keep	r-w4-query	A handle does not end under a request that uses it (handle_lease)	design	active
+verification/verus/handle_lease/area.json	handle_lease	verus	keep	r-w4-query	A handle does not end under a request that uses it (handle_lease)	design	active
+verification/verus/handle_lease/laws.rs	-	verus	keep	r-w4-query	A handle does not end under a request that uses it (handle_lease)	design	active
+verification/verus/handle_lease/laws.rs	handle_lease	verus	keep	r-w4-query	A handle does not end under a request that uses it (handle_lease)	design	active
+verification/verus/handle_lease/proof.rs	-	verus	keep	r-w4-query	A handle does not end under a request that uses it (handle_lease)	design	active
+verification/verus/handle_lease/proof.rs	handle_lease	verus	keep	r-w4-query	A handle does not end under a request that uses it (handle_lease)	design	active

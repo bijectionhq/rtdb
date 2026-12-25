@@ -10,6 +10,9 @@ use rtdb_value::{
 };
 use serde::{Deserialize, Serialize};
 
+mod slice_step;
+use slice_step::id_slices;
+
 /// Statement-level read parameters for admitting a cut-pinned stateless analytical query.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AnalyticalStatementSettings {
@@ -109,29 +112,7 @@ impl IidRange {
                 "Analytical partition slice count must be at least 1",
             ));
         }
-        if count == 1 {
-            return Ok(vec![Self::full()]);
-        }
-        let c = u128::from(count);
-        // 2^128 = c * q + extra, where 1 <= extra <= c.
-        // The first `extra` slices span `q + 1` values (end = start + q);
-        // the remaining `c - extra` slices span `q` values (end = start + q - 1).
-        let q = u128::MAX / c;
-        let extra = (u128::MAX % c) + 1;
-        let mut ranges = Vec::with_capacity(count as usize);
-        let mut start: u128 = 0;
-        for index in 0..c {
-            let span_minus_one = if index < extra { q } else { q - 1 };
-            let end = start + span_minus_one;
-            ranges.push(Self {
-                start: Iid(start.to_be_bytes()),
-                end: Iid(end.to_be_bytes()),
-            });
-            if index + 1 < c {
-                start = end + 1;
-            }
-        }
-        Ok(ranges)
+        Ok(id_slices(count).into_iter().map(|(start, end)| Self { start: Iid(start.to_be_bytes()), end: Iid(end.to_be_bytes()) }).collect())
     }
 }
 

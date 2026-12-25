@@ -1,0 +1,103 @@
+{
+  "summary": "The handle of a session or of a prepared statement ends by its idle time only while no request uses it, and a release ends one use. The time that it was idle and the lock around each step are read.",
+  "caller_sources": [
+    "rust/crates/session/src/node_runtime/registry.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::lease_step::lapses": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+    "proof::lease_step::presented": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+    "proof::lease_step::released": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+    "proof::laws::an_acquired_handle_stays": "verification/verus/handle_lease/laws.rs",
+    "proof::laws::a_release_leaves_the_other_user": "verification/verus/handle_lease/laws.rs"
+  },
+  "controls": {
+    "a_used_handle_ends": {
+      "defect": "A session ends, and with it its open transaction, while a long statement runs in it.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "{ users == 0 && idle_for_its_limit }",
+          "replace": "{ idle_for_its_limit }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "function": "lapses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_acquisition_is_not_counted": {
+      "defect": "The request that acquires a handle is not counted as a user.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "{ users.saturating_add(1) }",
+          "replace": "{ users }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "function": "presented",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_release_without_a_user": {
+      "defect": "A release that nobody acquired is taken for one.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "find": "{ users.checked_sub(1) }",
+          "replace": "{ Some(users.saturating_sub(1)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/node_runtime/registry/lease_step.rs",
+          "function": "released",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_look_is_no_use": {
+      "defect": "The law holds for a request that only looks the handle up.",
+      "mutate": [
+        {
+          "file": "verification/verus/handle_lease/laws.rs",
+          "find": "lapses(presented(users, true), idle_for_its_limit)",
+          "replace": "lapses(presented(users, false), idle_for_its_limit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/handle_lease/laws.rs",
+          "function": "an_acquired_handle_stays",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_only_user_leaves": {
+      "defect": "The law holds after the only user released the handle.",
+      "mutate": [
+        {
+          "file": "verification/verus/handle_lease/laws.rs",
+          "find": "presented(presented(0, true), true)",
+          "replace": "presented(0, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/handle_lease/laws.rs",
+          "function": "a_release_leaves_the_other_user",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

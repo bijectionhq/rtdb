@@ -1,0 +1,84 @@
+{
+  "summary": "The parts of a parallel answer share all identities: each is in the slice of one part, whatever their number. That the bytes of an identity order as the number that they spell is read.",
+  "caller_sources": [
+    "rust/crates/session/src/analytical.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::slice_step::slice_end": "rust/crates/session/src/analytical/slice_step.rs",
+    "proof::slice_step::id_slices": "rust/crates/session/src/analytical/slice_step.rs",
+    "proof::laws::each_identity_is_in_one_slice": "verification/verus/id_slices/laws.rs"
+  },
+  "controls": {
+    "the_last_slices_have_no_room": {
+      "defect": "The first of many slices takes all that is left, and the others read nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "find": "start + more",
+          "replace": "start + room"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "function": "slice_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_slice_stops_early": {
+      "defect": "What is left is shared among one slice too many, so no part reads the highest identities.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "find": "room / (left as u128)",
+          "replace": "room / (left as u128 + 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "function": "slice_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "neighbours_share_an_identity": {
+      "defect": "A slice begins at the identity where the one before it ends, and both parts give that row.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "find": "start = end + 1;",
+          "replace": "start = end;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/analytical/slice_step.rs",
+          "function": "id_slices",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_identity_in_the_next_slice_too": {
+      "defect": "Each identity is in no slice but one, and that one is the first.",
+      "mutate": [
+        {
+          "file": "verification/verus/id_slices/laws.rs",
+          "find": "holds(out@[j], id) ==> i == j,",
+          "replace": "holds(out@[j], id) ==> i == j && i == 0,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/id_slices/laws.rs",
+          "function": "each_identity_is_in_one_slice",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
