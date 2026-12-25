@@ -60,6 +60,8 @@ mod equal_columns;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod failure_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod filter_carry;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod group_filter;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod implied_constants;

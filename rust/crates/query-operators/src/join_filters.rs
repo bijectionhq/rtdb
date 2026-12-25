@@ -212,16 +212,11 @@ impl Pushdowns {
     }
     /// The filters that an operator passes to one of its inputs, whose columns are `input`'s.
     pub fn carried(self: &Arc<Self>, carry: &FilterCarry<'_>, input: &Schema, memory: &Arc<MemoryBudget>) -> Result<Option<Arc<Self>>> {
-        let place = |id: ColumnId| match carry {
-            FilterCarry::Nothing => None,
-            FilterCarry::Same => Some(id),
-            FilterCarry::Renamed(expressions) => expressions.iter().find(|named| named.field.id == id)?.expr.direct_column_id(),
-        }.filter(|id| input.get(*id).is_some());
-        if self.columns.iter().all(|(id, _)| place(*id) == Some(*id)) { return Ok(Some(Arc::clone(self))); }
+        if self.columns.iter().all(|(id, _)| carry.column(*id, input) == Some(*id)) { return Ok(Some(Arc::clone(self))); }
         let reservation = memory.reserve(map_bound(self.columns.len())?)?;
         let mut columns: Vec<(ColumnId, Arc<ColumnFilter>)> = Vec::with_capacity(self.columns.len());
         for (id, filter) in &self.columns {
-            let Some(id) = place(*id) else { continue; };
+            let Some(id) = carry.column(*id, input) else { continue; };
             if let Some(existing) = columns.iter_mut().find(|(key, _)| *key == id) { existing.1 = Arc::clone(filter); }
             else { columns.push((id, Arc::clone(filter))); }
         }

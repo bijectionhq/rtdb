@@ -1,0 +1,104 @@
+{
+  "summary": "A key filter of a join above passes beneath an operator only where a selection on the same columns does: never beneath a row bound, a window or an expression that can fail. Beneath a set operation it passes only to the column at the same place. That the operator and the places given are those of the plan, and that a projection which `copies` cannot fail, is read.",
+  "caller_sources": [
+    "rust/crates/plan/src/pushdown.rs",
+    "rust/crates/query-operators/src/join_filters.rs",
+    "rust/crates/query/src/operators.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::filter_carry::carry": "rust/crates/plan/src/filter_carry.rs",
+    "proof::filter_carry::hands_down": "rust/crates/plan/src/filter_carry.rs",
+    "proof::laws::a_set_filter_reads_one_value": "verification/verus/filter_carry/laws.rs",
+    "proof::laws::a_bound_is_not_crossed": "verification/verus/filter_carry/laws.rs"
+  },
+  "controls": {
+    "a_filter_passes_beneath_a_bound": {
+      "defect": "A join key filter passes beneath a LIMIT, which then keeps rows that it would not have kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "if bounded { Carry::Nothing } else { Carry::SameColumn }",
+          "replace": "Carry::SameColumn"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "function": "carry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_set_filter_is_found_by_its_id": {
+      "defect": "A filter passes beneath EXCEPT to a column of the same id and not of the same place.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "Operator::Set => Carry::SamePlace",
+          "replace": "Operator::Set => Carry::SameColumn"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "function": "carry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_place_is_not_compared": {
+      "defect": "A filter passes beneath a set operation to a column at another place.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "find": "Some(output) => output == input,",
+          "replace": "Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/filter_carry.rs",
+          "function": "hands_down",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filter_reads_another_value": {
+      "defect": "The law holds for a filter that reads another column of the row.",
+      "mutate": [
+        {
+          "file": "verification/verus/filter_carry/laws.rs",
+          "find": "Some((row[output], row[input]))",
+          "replace": "Some((row[output], row[0]))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_carry/laws.rs",
+          "function": "a_set_filter_reads_one_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_bound_is_crossed": {
+      "defect": "The law holds where a filter passes beneath a bound.",
+      "mutate": [
+        {
+          "file": "verification/verus/filter_carry/laws.rs",
+          "find": "    hands_down(carry(over), output, input)\n",
+          "replace": "    hands_down(carry(Operator::Filter), output, input)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/filter_carry/laws.rs",
+          "function": "a_bound_is_not_crossed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

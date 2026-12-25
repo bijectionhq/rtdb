@@ -55,7 +55,7 @@ fn child_filters(
     runtime: &EmittedRelation, child: usize, filters: Option<&Arc<Pushdowns>>, execution: &Execution,
 ) -> Result<Option<Arc<Pushdowns>>> {
     let Some(filters) = filters else { return Ok(None); };
-    let carry = rtdb_plan::pushdown::filter_carry(&runtime.physical().operator(), child);
+    let carry = rtdb_plan::pushdown::filter_carry(&runtime.physical().operator(), child, runtime.physical().schema());
     filters.carried(&carry, runtime.child(child)?.schema(), &execution.context.memory)
 }
 

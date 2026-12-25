@@ -1,0 +1,121 @@
+//! Which key filters of a join above an operator hands down to an input, and to which column of it.
+//!
+//! Such a filter leaves out rows that cannot meet an equality of the join. It passes beneath an operator that a selection on
+//! the same columns crosses (Lean `Semantics.filter_beneath` and its instances). [`carry`] decides that for each operator and
+//! says how a column of the output is found in the input. [`hands_down`] then decides one column. A set operation reads its
+//! inputs by place and not by column id, so one of its filters passes only where both ids stand at one place. Verus area
+//! `filter_carry` checks the code. `pushdown` reads the operator and the schemas.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// An operator over the input that a filter would reach.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Operator {
+    Filter,
+    /// `bounded` says that it keeps some of the sorted rows and no other.
+    Sort { bounded: bool },
+    Distinct,
+    /// UNION, INTERSECT or EXCEPT, with or without ALL.
+    Set,
+    Unnest,
+    /// `copies` says that each new column copies one of the input.
+    Extend { copies: bool },
+    /// A projection or a rename. `copies` says that no output of it can fail for a row that the filter leaves out.
+    Project { copies: bool },
+    Aggregate,
+    /// `passes` is `join_push::filter_passes` for this side of the join.
+    Join { passes: bool },
+    /// Any other. A row bound, a window, a row number and a mark read rows for the sake of other rows.
+    Other,
+}
+
+/// How a filter on an output column reaches an input.
+#[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum Carry {
+    /// It does not.
+    Nothing,
+    /// On the input's column of the same id, which holds the same values.
+    SameColumn,
+    /// On the input's column of the same id, if that column stands at the same place.
+    SamePlace,
+    /// On the input's column that the output copies.
+    Copied,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// A selection on the output's columns gives the same rows when the input's rows are selected first.
+pub open spec fn crosses(over: Operator) -> bool {
+    match over {
+        Operator::Filter | Operator::Distinct | Operator::Set | Operator::Unnest | Operator::Aggregate => true,
+        Operator::Sort { bounded } => !bounded,
+        Operator::Extend { copies } | Operator::Project { copies } => copies,
+        Operator::Join { passes } => passes,
+        Operator::Other => false,
+    }
+}
+
+}
+
+/// How the filters above `over` reach its input.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Nothing) == !crosses(over),
+        crosses(over) ==> (out is SamePlace) == (over is Set),
+        crosses(over) ==> (out is Copied) == (over is Project || over is Aggregate),
+))]
+pub fn carry(over: Operator) -> Carry {
+    match over {
+        Operator::Set => Carry::SamePlace,
+        Operator::Aggregate => Carry::Copied,
+        Operator::Project { copies } => if copies { Carry::Copied } else { Carry::Nothing },
+        Operator::Filter | Operator::Distinct | Operator::Unnest => Carry::SameColumn,
+        Operator::Sort { bounded } => if bounded { Carry::Nothing } else { Carry::SameColumn },
+        Operator::Extend { copies: passes } | Operator::Join { passes } => if passes { Carry::SameColumn } else { Carry::Nothing },
+        Operator::Other => Carry::Nothing,
+    }
+}
+
+/// Whether a filter reaches the input's column at `input`. The filter is on the column at `output` of the operator. None is
+/// a column that is not there.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!(carry is Nothing) && input is Some && (carry is SamePlace ==> output == input)),
+))]
+pub fn hands_down(carry: Carry, output: Option<usize>, input: Option<usize>) -> bool {
+    let Some(input) = input else { return false; };
+    match carry {
+        Carry::Nothing => false,
+        Carry::SamePlace => match output {
+            Some(output) => output == input,
+            None => false,
+        },
+        Carry::SameColumn | Carry::Copied => true,
+    }
+}
+
+#[cfg(all(test, not(verus_keep_ghost)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_set_operation_hands_a_filter_down_by_place() {
+        let set = carry(Operator::Set);
+        assert!(hands_down(set, Some(1), Some(1)));
+        assert!(!hands_down(set, Some(0), Some(1)) && !hands_down(set, None, Some(1)) && !hands_down(set, Some(1), None));
+        assert!(hands_down(carry(Operator::Aggregate), Some(0), Some(1)), "a group key is a copy");
+    }
+
+    #[test]
+    fn a_bound_and_a_computed_output_hand_nothing_down() {
+        for over in [Operator::Sort { bounded: true }, Operator::Extend { copies: false }, Operator::Project { copies: false },
+            Operator::Join { passes: false }, Operator::Other] {
+            assert!(!hands_down(carry(over), Some(0), Some(0)));
+        }
+    }
+}

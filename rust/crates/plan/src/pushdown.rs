@@ -1,41 +1,53 @@
 use rtdb_value::error::Result;
 
-use crate::{BinaryOp, Expr, Field, NamedExpr, PhysicalOperator, Relation, RelationNode, Scan, Schema};
-use crate::{backfill::passes_rows, join_push::filter_passes};
+use crate::{BinaryOp, ColumnId, Expr, Field, NamedExpr, PhysicalOperator, Relation, RelationNode, Scan, Schema};
+use crate::{backfill::passes_rows, filter_carry::{Carry, Operator, carry, hands_down}, join_push::filter_passes};
 
 /// The key filters of a join above that one input of an operator may use.
-pub enum FilterCarry<'a> {
-    Nothing,
-    /// Those on the columns that the input itself has.
-    Same,
-    /// Those on columns that these expressions copy from the input.
-    Renamed(&'a [NamedExpr]),
+pub struct FilterCarry<'a> {
+    carry: Carry,
+    /// The columns of the operator.
+    output: &'a Schema,
+    /// The outputs that a projection, a rename or a grouping computes.
+    computed: &'a [NamedExpr],
 }
 
-/// Which key filters pass from an operator's output to its input `child`.
+impl FilterCarry<'_> {
+    /// The column of `input` that a filter on column `id` of the operator reaches, if it reaches one.
+    pub fn column(&self, id: ColumnId, input: &Schema) -> Option<ColumnId> {
+        let reached = match self.carry {
+            Carry::Copied => self.computed.iter().find(|named| named.field.id == id)?.expr.direct_column_id()?,
+            Carry::Nothing | Carry::SameColumn | Carry::SamePlace => id,
+        };
+        hands_down(self.carry, self.output.position(id), input.position(reached)).then_some(reached)
+    }
+}
+
+/// Which key filters pass from an operator with the columns `output` to its input `child`.
 ///
-/// Such a filter leaves out rows that cannot meet an equality of a join above. It passes where the rows of the operator
-/// that can still meet it are the same without those rows (Lean `Semantics.filter_beneath` and its instances). A
-/// condition, a list or a total that fails only on rows left out raises nothing. `join_push::filter_passes` decides it
-/// for a join. A row bound, a window, a row number and a mark read rows for the sake of other rows. A group is left out
-/// whole, because the filter answers for the group key up to equality.
-pub fn filter_carry<'a>(operator: &PhysicalOperator<'a>, child: usize) -> FilterCarry<'a> {
+/// `filter_carry` decides it for each operator, and `join_push::filter_passes` for a join. A condition, a list or a total
+/// that fails only on rows left out raises nothing. A group is left out whole, because the filter answers for the group key
+/// up to equality.
+pub fn filter_carry<'a>(operator: &PhysicalOperator<'a>, child: usize, output: &'a Schema) -> FilterCarry<'a> {
     use PhysicalOperator as Op;
-    match operator {
-        Op::Join { kind, .. } if filter_passes(*kind, child == 0) => FilterCarry::Same,
-        Op::Filter { .. } | Op::Sort { .. } | Op::Distinct | Op::Set { .. } | Op::Unnest { .. }
-        | Op::SortLimit { offset: None, fetch: None, .. } => FilterCarry::Same,
-        Op::Extend { expressions } if expressions.iter().all(NamedExpr::is_positional) => FilterCarry::Same,
-        Op::Project { expressions } | Op::Rename { expressions, .. } if passes_rows(expressions) => {
-            FilterCarry::Renamed(expressions)
-        }
-        Op::Aggregate { groups, .. } => FilterCarry::Renamed(groups),
-        Op::Join { .. } | Op::SortLimit { .. } | Op::Extend { .. } | Op::Project { .. } | Op::Rename { .. }
-        | Op::Limit { .. } | Op::Window { .. } | Op::Ordinality { .. } | Op::Mark { .. } | Op::Apply { .. }
+    let (over, computed): (Operator, &'a [NamedExpr]) = match operator {
+        Op::Join { kind, .. } => (Operator::Join { passes: filter_passes(*kind, child == 0) }, &[]),
+        Op::Filter { .. } => (Operator::Filter, &[]),
+        Op::Sort { .. } => (Operator::Sort { bounded: false }, &[]),
+        Op::SortLimit { offset, fetch, .. } => (Operator::Sort { bounded: offset.is_some() || fetch.is_some() }, &[]),
+        Op::Distinct => (Operator::Distinct, &[]),
+        Op::Set { .. } => (Operator::Set, &[]),
+        Op::Unnest { .. } => (Operator::Unnest, &[]),
+        Op::Extend { expressions } => (Operator::Extend { copies: expressions.iter().all(NamedExpr::is_positional) }, &[]),
+        Op::Project { expressions } | Op::Rename { expressions, .. } =>
+            (Operator::Project { copies: passes_rows(expressions) }, expressions),
+        Op::Aggregate { groups, .. } => (Operator::Aggregate, groups),
+        Op::Limit { .. } | Op::Window { .. } | Op::Ordinality { .. } | Op::Mark { .. } | Op::Apply { .. }
         | Op::Let { .. } | Op::Effect { .. } | Op::PatchGaps { .. }
         | Op::Values { .. } | Op::LiteralPages { .. } | Op::ArrowLiteralPages { .. } | Op::List { .. }
-        | Op::ColumnTable { .. } | Op::Scan { .. } | Op::Reference { .. } => FilterCarry::Nothing,
-    }
+        | Op::ColumnTable { .. } | Op::Scan { .. } | Op::Reference { .. } => (Operator::Other, &[]),
+    };
+    FilterCarry { carry: carry(over), output, computed }
 }
 
 /// The one scan whose rows the probe side passes on unmerged, if it is one.
@@ -82,4 +94,31 @@ pub fn visit_join_keys(expr: &Expr, build: &Schema, probe: &Schema,
         Ok(())
     }
     visit(expr, build, probe, &mut accept)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::SetOperator;
+    use rtdb_value::logical::{LogicalType, ScalarType};
+
+    fn columns(ids: [u32; 2]) -> Schema {
+        Schema::new(ids.map(|id| Field { id: ColumnId(id), name: format!("c{id}"), qualifier: None, qualified_only: false,
+            unnamed: false, data_type: LogicalType::Scalar(ScalarType::I64) }).to_vec()).unwrap()
+    }
+
+    /// `EXCEPT` compares its inputs by place. A filter for column 1 that reached column 1 of an input with the columns the
+    /// other way round would leave out right rows by the wrong value, and the left ones that they match would come back.
+    #[test]
+    fn a_filter_crosses_a_set_operation_only_at_its_own_place() {
+        let output = columns([1, 2]);
+        for operator in [SetOperator::Union, SetOperator::Intersect, SetOperator::Except] {
+            let carry = filter_carry(&PhysicalOperator::Set { operator, all: true }, 1, &output);
+            assert_eq!(carry.column(ColumnId(1), &columns([1, 2])), Some(ColumnId(1)));
+            assert_eq!(carry.column(ColumnId(1), &columns([2, 1])), None);
+            assert_eq!(carry.column(ColumnId(1), &columns([3, 4])), None);
+        }
+        let distinct = filter_carry(&PhysicalOperator::Distinct, 0, &output);
+        assert_eq!(distinct.column(ColumnId(2), &output), Some(ColumnId(2)));
+    }
 }
