@@ -2028,7 +2028,7 @@ impl FlushWriter<'_> {
         })
     }
 
-    /// Flushes until nothing waits, for a park. Answers whether anything was flushed.
+    /// Flushes until nothing waits, for a park or for a root through the head. Answers whether anything was flushed.
     pub(super) async fn flush_down(&mut self, writer_epoch: AppendAuthority) -> Result<bool> {
         let mut flushes = 0;
         while self.flush_as(writer_epoch, Trigger::Park).await?.is_some() {
@@ -2042,20 +2042,20 @@ impl FlushWriter<'_> {
         Ok(flushes > 0)
     }
 
-    /// Tells whoever asked for a park what `left` of the head still waits, and in which tables.
+    /// Tells whoever wants a root through the whole head what `left` of the head still waits, and in which tables.
     fn unflushed(&self, left: ParkedHead, spent: bool) -> Anomaly {
         let waits: Vec<&str> = [(left.rows_wait, "rows"), (left.times_wait, "commit times"), (left.cutting, "an unfinished cut")]
             .into_iter().filter_map(|(waits, what)| waits.then_some(what)).collect();
         let waits = waits.join(", ");
         let flushed = if spent {
-            format!("The head did not get empty in {} flushes, so something in this writer goes on writing while it parks", drain_run::FLUSHES + 1)
+            format!("The head did not get empty in {} flushes, so something in this writer goes on writing", drain_run::FLUSHES + 1)
         } else {
             "The last flush found nothing to flush, but the head is not empty".to_owned()
         };
         let tables: Vec<String> = self.database.require_prefix().map_or_else(|_| Vec::new(), |state| {
             state.transactions.head().live().last_writes().keys().take(8).map(ToString::to_string).collect()
         });
-        Anomaly::from_code(crate::errors::PARKING, format!("The database did not park. {flushed}. In no file yet: {waits}"))
+        Anomaly::from_code(crate::errors::PARKING, format!("No root can hold the whole head yet. {flushed}. In no file yet: {waits}"))
             .with_context("tables", tables.into())
     }
 

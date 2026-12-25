@@ -3739,7 +3739,7 @@ impl Writes<'_> {
     /// Flushes every live row and publishes a root at the head.
     async fn publish_head(&mut self, epoch: AppendAuthority) -> Result<Lsn> {
         let mut flush = self.database.settled_flush(epoch)?;
-        while flush.flush_as(epoch, super::flush::Trigger::Park).await?.is_some() {}
+        flush.flush_down(epoch).await?;
         flush.publish_current_root(epoch).await
     }
 
