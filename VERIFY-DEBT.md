@@ -9545,14 +9545,27 @@ rust/crates/columnar decide no scalar type. They stay for these reasons:
   `lendable_list_child` lends is read by `ScalarList` and `NumericSpan` in
   rtdb-value, which name the types of columns and open arrays themselves:
   rtdb-value cannot use this crate. `scalar_table`, `raw_cell`, `page` and `parts`
-  have to move there first. And resolve writes a page of puts whose fields are
-  `plain_scalar_field` at once, and any other page row by row.
+  have to move there first.
+- **The stored type of a column of puts (resolve, columnar, 2026-12-25, by
+  reading).** It depended on the column beside it. A page whose plain columns all
+  began with a value was typed by its cells, and any other page of plain columns
+  kept what the query declared: a column of nulls was stored as an integer beside a
+  column that began with a null. Now every way that a put takes ends in
+  `documents::stored_page`, which types each column by its own cells through
+  `column_presence::presence`, the items of lists and the fields of records too.
+  A column with several types or with runs keeps its layout, an absent column stays
+  absent, and the parts of a map and of a period belong to their type. The refusal
+  of a page that begins with a null, `IngestMode` and `from_canonical_ingest` are gone.
+  No contract covers `documents/stored.rs`: it takes Arrow's fields and arrays, counts the
+  rows and nulls that it hands to `presence`, and trusts Arrow's copy of a cell.
+  The golden fixtures are owed under encoder 22.
 - **A size is counted.** `batch::flat_copy_bytes`, `copy_flat_ranges` and
   `rows_only.rs` ask how many bytes a cell or a buffer has. Where the size is an
   estimate, `memory::cover_built` compares it with what was built.
 Owed: `verus` for the areas `scalar_table` with 26 controls, `column_page` with
-27 and `flat_key` with 7, the Lean build of `RTDB.Query.Relational` (a comment), and
-the tests of rtdb-columnar, rtdb-format, rtdb-value and rtdb-query-operators. `schema::list_of`, `schema::run_width`, `raw_cell::Cells`,
+27, `flat_key` with 7 and `column_presence` with 6, the whole-crate run of rtdb-columnar,
+the Lean build of `RTDB.Query.Relational` (a comment), and the tests of rtdb-columnar,
+rtdb-format, rtdb-value, rtdb-query-operators and rtdb-resolve (`mutation_encoding`). `schema::list_of`, `schema::run_width`, `raw_cell::Cells`,
 `Raw::as_double` and `parts::held` take Arrow's own types and have no contract.
 - **An erase accepted during or after a restore still removes its bytes (2026-12-25, by reading).** The new Verus area `restored_erase` binds the restored root to `frame_bound.rs`, by which the erase review judges it, and to `mask_step.rs`, by which a read hides the value.
   Owes the area with 5 controls. No Rust changed.

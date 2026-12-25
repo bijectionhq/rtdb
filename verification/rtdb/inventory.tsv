@@ -4284,6 +4284,15 @@ verification/verus/flat_key/laws.rs	-	verus	keep	r-w4-query	FLAT-KEY-1 and 2: th
 verification/verus/flat_key/laws.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 and 2: the short comparison of two keys of one kind answers = as the order over all values does (flat_key)	design	active
 verification/verus/flat_key/proof.rs	-	verus	keep	r-w4-query	FLAT-KEY-1 and 2: the short comparison of two keys of one kind answers = as the order over all values does (flat_key)	design	active
 verification/verus/flat_key/proof.rs	flat_key	verus	keep	r-w4-query	FLAT-KEY-1 and 2: the short comparison of two keys of one kind answers = as the order over all values does (flat_key)	design	active
+rust/crates/columnar/src/column_presence.rs	column_presence	verus	keep	r-w4-query	COLUMN-PRESENCE-1 and 2: the same cells have one stored type, and a column holds its cells (column_presence)	design	active
+rust/crates/columnar/src/documents/stored.rs	column_presence	verus	keep	r-w4-query	COLUMN-PRESENCE-1 and 2: the same cells have one stored type, and a column holds its cells (column_presence)	inferred	active
+rust/crates/columnar/src/documents/batch.rs	column_presence	verus	keep	r-w4-query	COLUMN-PRESENCE-1 and 2: the same cells have one stored type, and a column holds its cells (column_presence)	inferred	active
+verification/verus/column_presence/area.json	-	verus	keep	r-w4-query	COLUMN-PRESENCE-1 and 2: the same cells have one stored type, and a column holds its cells (column_presence)	design	active
+verification/verus/column_presence/area.json	column_presence	verus	keep	r-w4-query	COLUMN-PRESENCE-1 and 2: the same cells have one stored type, and a column holds its cells (column_presence)	design	active
+verification/verus/column_presence/laws.rs	-	verus	keep	r-w4-query	COLUMN-PRESENCE-1 and 2: the same cells have one stored type, and a column holds its cells (column_presence)	design	active
+verification/verus/column_presence/laws.rs	column_presence	verus	keep	r-w4-query	COLUMN-PRESENCE-1 and 2: the same cells have one stored type, and a column holds its cells (column_presence)	design	active
+verification/verus/column_presence/proof.rs	-	verus	keep	r-w4-query	COLUMN-PRESENCE-1 and 2: the same cells have one stored type, and a column holds its cells (column_presence)	design	active
+verification/verus/column_presence/proof.rs	column_presence	verus	keep	r-w4-query	COLUMN-PRESENCE-1 and 2: the same cells have one stored type, and a column holds its cells (column_presence)	design	active
 rust/crates/columnar/src/row_runs.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/batch.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active
 rust/crates/columnar/src/spans.rs	row_runs	verus	keep	r-w4-query	Rows in runs behind the views of a page: a row is placed in the one run that holds it (row_runs)	design	active

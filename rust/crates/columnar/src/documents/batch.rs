@@ -10,7 +10,7 @@ use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::{error::{Anomaly, Result}, id::EntityId, logical::{ListKind, LogicalType}, ordered::StructFields, value::Value};
 
 use crate::memory::sole_charge;
-use crate::{ArrowCell, ColumnReader, FundedBatch, FundedColumn, column_type::ColumnKind, from_field, scalar_table::signed_kind};
+use crate::{ArrowCell, ColumnReader, FundedBatch, FundedColumn, column_presence::{Presence, presence}, from_field};
 use super::{DocumentPage, RowDocuments, compatible_document_field, compatible_float_cell, contains_fixed_size_list, normalized_document_array, normalized_field};
 
 #[derive(Clone, Debug)]
@@ -238,9 +238,6 @@ pub struct ArrowDocuments {
     source_bytes: Option<usize>,
 }
 
-#[derive(Clone, Copy)]
-pub enum IngestMode { External, Mutation }
-
 impl ArrowDocuments {
     pub fn from_batch(batch: &FundedBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         Self::from_record_batch(batch.as_record_batch(), memory)
@@ -263,7 +260,7 @@ impl ArrowDocuments {
             let array = StructArray::new_empty_fields(0, None);
             return Ok(Self { array, layout, source_bytes: None });
         };
-        if let Some(documents) = Self::from_canonical_ingest_pages(pages, IngestMode::External, memory)? {
+        if let Some(documents) = Self::from_canonical_ingest_pages(pages, memory)? {
             return Ok(documents);
         }
 
@@ -287,11 +284,7 @@ impl ArrowDocuments {
             .ok_or_else(|| Anomaly::from_code(crate::errors::DOCUMENT_SCHEMA, "Arrow upload cannot be aligned to a document layout"))
     }
 
-    pub fn from_canonical_ingest(batch: &RecordBatch, mode: IngestMode, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        Self::from_canonical_ingest_pages(&[batch], mode, memory)
-    }
-
-    fn from_canonical_ingest_pages(pages: &[&RecordBatch], mode: IngestMode, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
+    fn from_canonical_ingest_pages(pages: &[&RecordBatch], memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         let Some(batch) = pages.iter().copied().find(|page| page.num_rows() != 0) else { return Ok(None); };
         let schema = batch.schema();
         if batch.num_columns() == 0 { return Ok(None); }
@@ -300,16 +293,13 @@ impl ArrowDocuments {
         let mut columns = Vec::with_capacity(schema.fields().len());
         for (index, field) in schema.fields().iter().enumerate() {
             let known = if let [page] = pages {
-                let Some(ty) = ingest_type(field, page.column(index).as_ref(), mode)? else { return Ok(None); };
+                let Some(ty) = ingest_type(field, page.column(index).as_ref())? else { return Ok(None); };
                 Some(ty)
             } else { None };
-            let array = match mode {
-                IngestMode::External => canonical_argument_column(pages, index, memory)?,
-                IngestMode::Mutation => copy_argument_column(pages, index, memory)?,
-            };
+            let array = canonical_argument_column(pages, index, memory)?;
             let ty = match known {
                 Some(ty) => ty,
-                None => match ingest_type(field, array.as_ref(), mode)? {
+                None => match ingest_type(field, array.as_ref())? {
                     Some(ty) => ty,
                     None => return Ok(None),
                 },
@@ -347,17 +337,6 @@ impl ArrowDocuments {
         Self::prepare_columns(batch, &schema, memory)
     }
 
-    pub fn from_scalar_mutation_page(content: &StructArray, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
-        let batch = RecordBatch::from(content.clone());
-        let columns = batch.columns().iter().enumerate().map(|(index, column)| {
-            if canonical_mutation_scalar(column.as_ref()) { return Ok(Arc::clone(column)); }
-            copy_argument_column(&[&batch], index, memory)
-        }).collect::<Result<Vec<_>>>()?;
-        let batch = RecordBatch::try_new(batch.schema(), columns)
-            .map_err(|error| Anomaly::from_code(crate::errors::MUTATION_SCHEMA, error.to_string()))?;
-        Self::from_record_batch(&batch, memory)
-    }
-
     fn prepare_columns(batch: &RecordBatch, schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Option<Self>> {
         let mut fields = Vec::with_capacity(schema.fields().len());
         let mut columns = Vec::with_capacity(schema.fields().len());
@@ -365,15 +344,16 @@ impl ArrowDocuments {
             let logical = from_field(field)?;
             crate::validate_readable_column(field, array.as_ref(), &logical, memory)?;
             let nulls = array.logical_null_count();
-            let array = if nulls == array.len() {
+            let presence = presence(array.len(), nulls);
+            let array = if matches!(presence, Presence::Unseen | Presence::Null) {
                 Arc::new(arrow_array::NullArray::new(array.len())) as ArrayRef
-            } else if uuid_field(field) && nulls != 0 {
+            } else if uuid_field(field) && matches!(presence, Presence::Nullable) {
                 canonical_nullable_uuid(array, memory)?
             } else {
                 let Some(array) = normalized_document_array(array, memory)? else { return Ok(None); };
                 array
             };
-            fields.push(normalized_field(&field.as_ref().clone().with_nullable(nulls != 0), &array));
+            fields.push(normalized_field(&field.as_ref().clone().with_nullable(!matches!(presence, Presence::Filled)), &array));
             columns.push(array);
         }
         let fields = Fields::from(fields);
@@ -613,12 +593,9 @@ impl ArrowDocuments {
     }
 }
 
-fn ingest_type(field: &arrow_schema::Field, array: &dyn Array, mode: IngestMode) -> Result<Option<LogicalType>> {
-    if !field.metadata().is_empty() || array.is_empty()
-        || matches!(mode, IngestMode::Mutation) && !array.is_valid(0) {
-        return Ok(None);
-    }
-    if matches!(mode, IngestMode::External) && array.logical_null_count() == array.len() {
+fn ingest_type(field: &arrow_schema::Field, array: &dyn Array) -> Result<Option<LogicalType>> {
+    if !field.metadata().is_empty() || array.is_empty() { return Ok(None); }
+    if array.logical_null_count() == array.len() {
         if field.data_type() == &DataType::Null && !field.is_nullable() { return Ok(None); }
         return Ok(Some(LogicalType::Null));
     }
@@ -627,7 +604,7 @@ fn ingest_type(field: &arrow_schema::Field, array: &dyn Array, mode: IngestMode)
             let array = array.as_struct();
             let mut types = StructFields::new();
             for (field, column) in fields.iter().zip(array.columns()) {
-                let Some(ty) = ingest_type(field, column.as_ref(), mode)? else { return Ok(None); };
+                let Some(ty) = ingest_type(field, column.as_ref())? else { return Ok(None); };
                 if types.insert(field.name().clone(), ty).is_some() { return Ok(None); }
             }
             LogicalType::Struct(types)
@@ -638,24 +615,24 @@ fn ingest_type(field: &arrow_schema::Field, array: &dyn Array, mode: IngestMode)
             let (Some(&start), Some(&end)) = (offsets.first(), offsets.last()) else { return Ok(None); };
             let (start, end) = (start as usize, end as usize);
             let values = array.values().slice(start, end - start);
-            let Some(element) = ingest_type(field, values.as_ref(), mode)? else { return Ok(None); };
+            let Some(element) = ingest_type(field, values.as_ref())? else { return Ok(None); };
             LogicalType::List { kind: ListKind::List, element: Box::new(element) }
         }
         DataType::FixedSizeList(field, width) if array.null_count() == 0 => {
             let array = array.as_fixed_size_list();
-            let Some(element) = ingest_type(field, array.values().as_ref(), mode)? else { return Ok(None); };
+            let Some(element) = ingest_type(field, array.values().as_ref())? else { return Ok(None); };
             LogicalType::List { kind: ListKind::FixedSizeList(*width), element: Box::new(element) }
         }
         ty if ty != &DataType::Null && (plain_scalar_field(field) || field.metadata().is_empty() && matches!(
             ty, DataType::Date32 | DataType::Date64 | DataType::Time32(_) | DataType::Time64(_) | DataType::Duration(_)
-        )) && (matches!(mode, IngestMode::External) || ColumnKind::of(ty).and_then(signed_kind).is_none()) => {
+        )) => {
             crate::execution_field_type(&field.clone().with_nullable(array.null_count() != 0))?
         }
         _ => return Ok(None),
     }))
 }
 
-fn ingest_layout(array: ArrayRef, target: &DataType) -> Result<ArrayRef> {
+pub(super) fn ingest_layout(array: ArrayRef, target: &DataType) -> Result<ArrayRef> {
     if array.data_type() == target { return Ok(array); }
     if *target == DataType::Null && array.logical_null_count() == array.len() {
         return Ok(Arc::new(arrow_array::NullArray::new(array.len())));
@@ -734,7 +711,7 @@ fn canonical_nullable_uuid(array: &ArrayRef, memory: &Arc<MemoryBudget>) -> Resu
     Ok(Arc::clone(output.finish()?.array()))
 }
 
-fn canonical_mutation_scalar(array: &dyn Array) -> bool {
+pub(super) fn canonical_mutation_scalar(array: &dyn Array) -> bool {
     if array.data_type() == &DataType::Null { return true; }
     let nulls = array.nulls();
     if nulls.is_some_and(|nulls| nulls.null_count() == 0 || !whole_bitmap(nulls.inner())) {

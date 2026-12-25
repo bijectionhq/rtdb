@@ -945,6 +945,7 @@ The table says what is registered. A run record says what passed.
 | [`cold_skip`](../verus/cold_skip/area.json) | 14 | 12 | `rust/crates/catalog/src/cold_manifest/span.rs`, `rust/crates/catalog/src/cold_manifest/standing.rs`, `rust/crates/catalog/src/fork_cap.rs`, `rust/crates/fold-persisted/src/head/cold_input.rs` |
 | [`column_need`](../verus/column_need/area.json) | 2 | 5 | `rust/crates/plan/src/column_need.rs` |
 | [`column_page`](../verus/column_page/area.json) | 19 | 27 | `rust/crates/columnar/src/page.rs` |
+| [`column_presence`](../verus/column_presence/area.json) | 6 | 6 | `rust/crates/columnar/src/column_presence.rs` |
 | [`column_shape`](../verus/column_shape/area.json) | 4 | 7 | `rust/crates/format/src/ipc/column_shape.rs` |
 | [`column_values`](../verus/column_values/area.json) | 8 | 4 | `rust/crates/format/src/timeseries/column_values.rs` |
 | [`common_type`](../verus/common_type/area.json) | 10 | 10 | `rust/crates/lang/src/common_type.rs` |

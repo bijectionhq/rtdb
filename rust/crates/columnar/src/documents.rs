@@ -14,9 +14,11 @@ mod batch;
 pub mod canonical;
 mod floats;
 mod shape;
+mod stored;
 mod union;
 
-pub use batch::{ArrowDocuments, DocumentBuilder, Documents, IngestMode, plain_scalar_field};
+pub use batch::{ArrowDocuments, DocumentBuilder, Documents, plain_scalar_field};
+pub use stored::stored_page;
 pub use shape::{DocumentCell, DocumentPage, RowDocuments, arrow_document_struct, canonical_document_struct, contains_fixed_size_list, document_struct};
 pub use floats::{canonical_float_field, compatible_float_cell, copy_float_cells, float_field, unambiguous_field, unambiguous_union};
 

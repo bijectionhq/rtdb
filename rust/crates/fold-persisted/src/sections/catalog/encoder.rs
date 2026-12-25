@@ -50,7 +50,9 @@ use vstd::prelude::*;
 /// of a custody dependency.
 /// Encoder 20 left out each number, flag and empty value that was zero in the series, the structural epochs, the owner counters, a
 /// reaction's retirement, a text record, a decimal and a kept refusal, and the scope of a derived file.
-pub const FOLD_ENCODER: u64 = 21;
+/// Encoder 21 stored a column of a page of puts by what the query declared for it, unless the page held only plain columns of
+/// which none began with a null. The column beside it could so make the type of a column of nulls.
+pub const FOLD_ENCODER: u64 = 22;
 
 /// Gives a build that folds with `own` the body of a base that names encoder `named`. The error is the foreign encoder.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

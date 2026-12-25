@@ -32,6 +32,8 @@ pub mod picks;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cell_ranges;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod column_presence;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod one_type;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_window;

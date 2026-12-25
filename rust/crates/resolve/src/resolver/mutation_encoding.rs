@@ -1,12 +1,12 @@
 use std::sync::Arc;
 
 use arrow_array::{Array, RecordBatch, cast::AsArray};
-use arrow_schema::{DataType, Schema};
+use arrow_schema::DataType;
 use rtdb_columnar::FundedBatch;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_fold_persisted::{live::TransactionBuffer, snapshot::Snapshot};
 use rtdb_format::event::{StoredEvent, StoredOperation};
-use rtdb_columnar::documents::{ArrowDocuments, IngestMode, plain_scalar_field};
+use rtdb_columnar::documents::{plain_scalar_field, stored_page};
 use rtdb_tx::overflow;
 use rtdb_value::id::RowIids;
 use rtdb_value::{error::{Anomaly, Result}, time::{EventHeader, EventOp, Interval}, id::{Iid, TableRef}, logical::{LogicalType, ScalarType, TimeUnit}, ordered::StructFields, timestamp::Timestamp, value::Value};
@@ -50,6 +50,7 @@ fn stage_moves(buffer: &mut TransactionBuffer<Snapshot>, table: &TableRef, batch
     Ok(())
 }
 
+/// The puts of the pages of one argument table, which have one layout and no null document.
 pub(in crate::resolver) fn encode_argument_put(
     first: FundedBatch, rest: Vec<FundedBatch>, iids: &RowIids,
     system_time: Timestamp, memory: &Arc<MemoryBudget>,
@@ -61,7 +62,8 @@ pub(in crate::resolver) fn encode_argument_put(
     };
     let rest = rest.into_iter()
         .map(|page| with_put_iids_funded(&page, iids, memory)).collect::<Result<Vec<_>>>()?;
-    assemble_mutation_put_batch(PutPages::Buffered { first: first.as_record_batch(), rest: &rest }, system_time, memory)
+    let pages = std::iter::once(first.as_record_batch()).chain(rest.iter().map(FundedBatch::as_record_batch)).collect::<Vec<_>>();
+    buffered_put_batch(&pages, system_time, memory)
 }
 
 fn stage_put_with_iids(
@@ -106,17 +108,13 @@ fn stage_put_with_iids(
         for row in start..end {
             let header = read_header(row)?;
             let (document, index) = mutation_document(documents.as_ref(), row).ok_or_else(no_document)?;
-            let content = document.slice(index, 1);
+            let content = stored_page(&document.slice(index, 1), memory)?;
             let batch = rtdb_format::batch::funded_put_batch(Arc::new(content), &[header], memory)?;
             buffer.append_batch(table, batch)?;
         }
         start = end;
     }
     Ok(())
-}
-
-fn mutation_put_batch(page: &FundedBatch, system_time: Timestamp, memory: &Arc<MemoryBudget>) -> Result<Option<FundedBatch>> {
-    assemble_mutation_put_batch(PutPages::Funded(page), system_time, memory)
 }
 
 pub(in crate::resolver) fn scalar_mutation_put_field(field: &arrow_schema::Field) -> bool {
@@ -136,84 +134,60 @@ fn mutation_put_headers(batch: &RecordBatch, system_time: Timestamp) -> Result<i
     }))
 }
 
-enum PutPages<'a> {
-    Funded(&'a FundedBatch),
-    Buffered { first: &'a RecordBatch, rest: &'a [FundedBatch] },
-}
-
-fn assemble_mutation_put_batch(
-    pages: PutPages<'_>, system_time: Timestamp, memory: &Arc<MemoryBudget>,
-) -> Result<Option<FundedBatch>> {
-    let (batch, rest) = match &pages {
-        PutPages::Funded(page) => (page.as_record_batch(), &[][..]),
-        PutPages::Buffered { first, rest } => (*first, *rest),
-    };
-    let Some((index, _)) = batch.schema_ref().column_with_name("doc") else { return Ok(None); };
-    let Some(content) = batch.column(index).as_struct_opt() else { return Ok(None); };
-    if content.is_empty() || content.null_count() != 0 { return Ok(None); }
-    let scalar = content.fields().iter().all(|field| scalar_mutation_put_field(field));
-    if !scalar && !rest.is_empty() { return Ok(None); }
-    // A nullable field stores the scalar leg before null. When a later write adds a different type,
-    // a null seen before the first scalar must still take its position in the transaction's union.
-    if scalar && content.columns().iter().any(|array| array.is_null(0) && array.null_count() != array.len()) {
-        return Ok(None);
-    }
-
-    let first_headers = mutation_put_headers(batch, system_time)?;
-    let rows = rest.iter().try_fold(batch.num_rows(), |rows, page| {
-        rows.checked_add(page.num_rows()).ok_or_else(overflow)
-    })?;
+/// The headers of all rows of `pages`, with the grant for them and for the fields of `content`. `None` where one is refused:
+/// the row path orders that error against the admission of earlier documents.
+fn page_headers(
+    pages: &[&RecordBatch], content: &arrow_array::StructArray, system_time: Timestamp, memory: &Arc<MemoryBudget>,
+) -> Result<Option<(Vec<EventHeader>, Arc<rtdb_budget::memory::MemoryReservation>)>> {
+    let rows = pages.iter().try_fold(0usize, |rows, page| rows.checked_add(page.num_rows()).ok_or_else(overflow))?;
     let bound = content.fields().iter().try_fold(4096usize, |bytes, field| {
         bytes.checked_add(field.size().checked_mul(4).ok_or_else(overflow)?).ok_or_else(overflow)
     })?.checked_add(rtdb_fold_persisted::live::IndexBatch::header_bytes(rows)?).ok_or_else(overflow)?;
-    let _scratch = memory.reserve(bound)?;
+    let grant = memory.reserve(bound)?;
     let mut headers = Vec::with_capacity(rows);
-    let header_pages = std::iter::once(Ok(first_headers)).chain(
-        rest.iter().map(|page| mutation_put_headers(page.as_record_batch(), system_time)),
-    );
-    for page in header_pages {
-        for header in page? {
-            // The row path orders header errors against admission of earlier documents.
+    for page in pages {
+        for header in mutation_put_headers(page, system_time)? {
             let Ok(header) = header else { return Ok(None); };
             headers.push(header);
         }
     }
-    if !scalar {
-        let content = RecordBatch::from(content.clone());
-        let Some(documents) = ArrowDocuments::from_canonical_ingest(&content, IngestMode::Mutation, memory)? else { return Ok(None); };
-        return rtdb_format::batch::owned_put_batch(Arc::new(documents.array().clone()), &headers, None, memory).map(Some);
-    }
-    if matches!(pages, PutPages::Funded(_)) {
-        let Some(documents) = ArrowDocuments::from_scalar_mutation_page(content, memory)? else { return Ok(None); };
-        return rtdb_format::batch::funded_put_batch(Arc::new(documents.array().clone()), &headers, memory).map(Some);
-    }
-    let documents = || {
-        std::iter::once(content).chain(rest.iter().map(move |page| page.as_record_batch().column(index).as_struct()))
-    };
-    let source_list_bytes = rest.len().checked_mul(2 * std::mem::size_of::<&dyn Array>()).ok_or_else(overflow)?;
-    let copy_bound = documents().flat_map(|document| document.columns()).try_fold(
-        rows.checked_mul(64).and_then(|bytes| bytes.checked_add(4096))
+    Ok(Some((headers, grant)))
+}
+
+/// The puts of a page whose documents are one record column. `None` leaves the page to the row path, which refuses it: a
+/// document is null or a header is wrong. Each other page of records is taken here, whatever its columns hold.
+fn mutation_put_batch(page: &FundedBatch, system_time: Timestamp, memory: &Arc<MemoryBudget>) -> Result<Option<FundedBatch>> {
+    let batch = page.as_record_batch();
+    let Some(content) = batch.column_by_name("doc").and_then(|documents| documents.as_struct_opt()) else { return Ok(None); };
+    if content.is_empty() || content.null_count() != 0 { return Ok(None); }
+    let Some((headers, _scratch)) = page_headers(&[batch], content, system_time, memory)? else { return Ok(None); };
+    rtdb_format::batch::funded_put_batch(Arc::new(stored_page(content, memory)?), &headers, memory).map(Some)
+}
+
+/// [`mutation_put_batch`] of all rows of `pages`, copied so that the pages can go.
+fn buffered_put_batch(pages: &[&RecordBatch], system_time: Timestamp, memory: &Arc<MemoryBudget>) -> Result<Option<FundedBatch>> {
+    let documents = pages.iter().map(|page| {
+        let documents = page.column_by_name("doc").and_then(|documents| documents.as_struct_opt());
+        documents.filter(|documents| documents.null_count() == 0).ok_or_else(no_document)
+    }).collect::<Result<Vec<_>>>()?;
+    let Some(&content) = documents.first() else { return Ok(None); };
+    let Some((headers, _scratch)) = page_headers(pages, content, system_time, memory)? else { return Ok(None); };
+    if headers.is_empty() { return Ok(None); }
+    let source_list_bytes = pages.len().checked_mul(2 * std::mem::size_of::<&dyn Array>()).ok_or_else(overflow)?;
+    let copy_bound = documents.iter().flat_map(|document| document.columns()).try_fold(
+        headers.len().checked_mul(64).and_then(|bytes| bytes.checked_add(4096))
             .and_then(|bytes| bytes.checked_add(source_list_bytes)).ok_or_else(overflow)?,
         |bytes, array| bytes.checked_add(array.get_array_memory_size().checked_mul(4).ok_or_else(overflow)?).ok_or_else(overflow),
     )?;
     let _copy = memory.reserve(copy_bound)?;
-    let mut cells = Vec::with_capacity(rows);
-    for (source, document) in documents().enumerate() {
+    let mut cells = Vec::with_capacity(headers.len());
+    for (source, document) in documents.iter().enumerate() {
         cells.extend((0..document.len()).map(|row| Some((source, row))));
     }
-    let mut sources = Vec::new();
-    let columns = content.columns().iter().enumerate().map(|(column, array)| {
-        if rest.is_empty() {
-            return rtdb_columnar::copy_nullable_cells(&[array.as_ref()], &cells);
-        }
-        sources.clear();
-        sources.extend(documents().map(|document| document.column(column).as_ref()));
-        rtdb_columnar::copy_nullable_cells(&sources, &cells)
-    }).collect::<Result<Vec<_>>>()?;
-    let schema = Arc::new(Schema::new(content.fields().clone()));
-    let content = RecordBatch::try_new(schema, columns).map_err(|error| Anomaly::from_code(rtdb_columnar::errors::MUTATION_SCHEMA, error.to_string()))?;
-    let Some(documents) = ArrowDocuments::from_record_batch(&content, memory)? else { return Ok(None); };
-    rtdb_format::batch::owned_put_batch(Arc::new(documents.array().clone()), &headers, None, memory).map(Some)
+    let sources = documents.iter().map(|&document| document as &dyn Array).collect::<Vec<_>>();
+    let copied = rtdb_columnar::copy_nullable_cells(&sources, &cells)?;
+    let content = copied.as_struct_opt().ok_or_else(no_document)?;
+    rtdb_format::batch::owned_put_batch(Arc::new(stored_page(content, memory)?), &headers, None, memory).map(Some)
 }
 
 fn no_document() -> Anomaly { Anomaly::from_code(crate::errors::MUTATION_DOCUMENT, "Put mutation has no document") }
@@ -281,35 +255,74 @@ fn mutation_layout_batch(
 
     let bound = input.len().checked_mul(256).and_then(|bytes| bytes.checked_add(4096)).ok_or_else(overflow)?;
     let _scratch = memory.reserve(bound)?;
-    let mut layout_charges = Vec::new();
-    let mut puts = Vec::with_capacity(input.len());
-    let mut layouts = std::collections::BTreeSet::new();
-    let mut declared = StructFields::<LogicalType>::new();
-    let mut observed: Option<StructFields<LogicalType>> = None;
+    let mut charges = Vec::new();
+    let mut headers = Vec::with_capacity(input.len());
+    // The rows of each layout, in the order in which the layouts come, and where each row went.
+    let mut layouts: Vec<Vec<(&arrow_array::StructArray, usize)>> = Vec::new();
+    let mut known = std::collections::BTreeMap::new();
+    let mut places = Vec::with_capacity(input.len());
     for position in 0..input.len() {
         let Some((document, row)) = mutation_document(input, position) else { return Ok(None); };
-        let header = read_header(position)?;
-        if layouts.insert(document.fields()) {
-            let bytes = document.fields().iter().try_fold(0usize, |bytes, field| {
-                bytes.checked_add(field.size().checked_mul(16).ok_or_else(overflow)?).ok_or_else(overflow)
-            })?;
-            layout_charges.push(memory.reserve(bytes)?);
-            let fields = document.fields().iter().map(|field| {
-                Ok((field.name().clone(), rtdb_columnar::from_field(field)?))
-            }).collect::<Result<StructFields<_>>>()?;
-            for (name, ty) in fields.iter() {
-                let ty = declared.get(name).map_or_else(|| ty.clone(), |old| old.join(ty));
-                declared.insert(name.clone(), ty);
-            }
-            observed = Some(match observed {
-                Some(previous) => rtdb_format::relation_types::merge_column_types(&previous, &fields),
-                None => fields,
-            });
-        }
-        puts.push(MutationPut { document, row, header });
+        headers.push(read_header(position)?);
+        let layout = *known.entry(document.fields()).or_insert(layouts.len());
+        if layout == layouts.len() { layouts.push(Vec::new()); }
+        let rows = layouts.get_mut(layout).ok_or_else(no_document)?;
+        places.push((layout, rows.len()));
+        rows.push((document, row));
     }
+    let mut declared = StructFields::<LogicalType>::new();
+    let mut observed: Option<StructFields<LogicalType>> = None;
+    let mut stored = Vec::with_capacity(layouts.len());
+    for rows in &layouts {
+        let (content, charge) = gather_documents(rows, memory)?;
+        charges.push(charge);
+        let content = stored_page(content.as_struct_opt().ok_or_else(no_document)?, memory)?;
+        let bytes = content.fields().iter().try_fold(0usize, |bytes, field| {
+            bytes.checked_add(field.size().checked_mul(16).ok_or_else(overflow)?).ok_or_else(overflow)
+        })?;
+        charges.push(memory.reserve(bytes)?);
+        let fields = content.fields().iter().map(|field| {
+            Ok((field.name().clone(), rtdb_columnar::from_field(field)?))
+        }).collect::<Result<StructFields<_>>>()?;
+        for (name, ty) in fields.iter() {
+            let ty = declared.get(name).map_or_else(|| ty.clone(), |old| old.join(ty));
+            declared.insert(name.clone(), ty);
+        }
+        observed = Some(match observed {
+            Some(previous) => rtdb_format::relation_types::merge_column_types(&previous, &fields),
+            None => fields,
+        });
+        stored.push(content);
+    }
+    let puts = headers.into_iter().zip(places).map(|(header, (layout, row))| {
+        stored.get(layout).map(|document| MutationPut { document, row, header }).ok_or_else(no_document)
+    }).collect::<Result<Vec<_>>>()?;
     let batch = rtdb_format::batch::owned_event_batch(&puts, observed, true, memory)?;
     Ok(Some((batch, declared)))
+}
+
+/// The documents of `rows`, which share one layout, in their order, with the grant for the copy.
+fn gather_documents(
+    rows: &[(&arrow_array::StructArray, usize)], memory: &Arc<MemoryBudget>,
+) -> Result<(arrow_array::ArrayRef, Arc<rtdb_budget::memory::MemoryReservation>)> {
+    let Some((first, _)) = rows.first() else { return Err(no_document()); };
+    let field = arrow_schema::Field::new("doc", first.data_type().clone(), false);
+    let bound = rows.iter().try_fold(4096usize, |bytes, &(document, row)| {
+        rtdb_columnar::estimate_event_copy_cell_bytes(&field, document, row)?
+            .checked_mul(4).and_then(|cell| bytes.checked_add(cell)).ok_or_else(overflow)
+    })?;
+    let grant = memory.reserve(bound)?;
+    let mut sources: Vec<&arrow_array::StructArray> = Vec::new();
+    let picks = rows.iter().map(|&(document, row)| {
+        let source = sources.iter().position(|source| std::ptr::eq(*source, document)).unwrap_or_else(|| {
+            let next = sources.len();
+            sources.push(document);
+            next
+        });
+        Some((source, row))
+    }).collect::<Vec<_>>();
+    let sources = sources.into_iter().map(|source| source as &dyn Array).collect::<Vec<_>>();
+    Ok((rtdb_columnar::copy_event_cells(&sources, &picks)?, grant))
 }
 
 fn mutation_run_batch(
@@ -329,20 +342,13 @@ fn mutation_run_batch(
     if rows.clone().enumerate().all(|(position, row)| {
         locate(row).is_ok_and(|(source, offset)| std::ptr::eq(source, document) && offset == first + position)
     }) {
-        return rtdb_format::batch::funded_put_batch(
-            Arc::new(document.slice(first, rows.len())), &headers, memory,
-        ).map(Some);
+        let content = stored_page(&document.slice(first, rows.len()), memory)?;
+        return rtdb_format::batch::funded_put_batch(Arc::new(content), &headers, memory).map(Some);
     }
     if same_source {
-        let field = arrow_schema::Field::new("doc", document.data_type().clone(), false);
-        let bound = rows.clone().try_fold(4096usize, |bytes, row| {
-            rtdb_columnar::estimate_event_copy_cell_bytes(&field, document, locate(row)?.1)?
-                .checked_mul(4).and_then(|cell| bytes.checked_add(cell)).ok_or_else(overflow)
-        })?;
-        let _copy = memory.reserve(bound)?;
-        let picks = rows.map(|row| Ok(Some((0, locate(row)?.1)))).collect::<Result<Vec<_>>>()?;
-        let content = rtdb_columnar::copy_event_cells(&[document], &picks)?;
-        return rtdb_format::batch::owned_put_batch(content, &headers, None, memory).map(Some);
+        let rows = rows.map(locate).collect::<Result<Vec<_>>>()?;
+        let (content, _copy) = gather_documents(&rows, memory)?;
+        return stored_put_batch(content.as_ref(), &headers, memory).map(Some);
     }
     use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity, try_push};
     let credit = Credit::with_chunk(memory, 0);
@@ -377,7 +383,13 @@ fn mutation_run_batch(
         ) => return Err(error),
         Err(_) => return Ok(None),
     };
-    rtdb_format::batch::owned_put_batch(Arc::clone(content.array()), &headers, None, memory).map(Some)
+    stored_put_batch(content.array().as_ref(), &headers, memory).map(Some)
+}
+
+/// The puts of documents that were gathered into buffers of their own.
+fn stored_put_batch(documents: &dyn Array, headers: &[EventHeader], memory: &Arc<MemoryBudget>) -> Result<FundedBatch> {
+    let content = stored_page(documents.as_struct_opt().ok_or_else(no_document)?, memory)?;
+    rtdb_format::batch::owned_put_batch(Arc::new(content), headers, None, memory)
 }
 
 /// A put's output with the `_iid` its rows' document `_id`s have in their table, at the place of their locality value

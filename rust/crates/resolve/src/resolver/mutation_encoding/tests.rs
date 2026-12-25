@@ -127,7 +127,7 @@ fn scalar_mutation_put_reuses_canonical_buffers_and_preserves_encoded_events() {
     let mut events = Vec::new();
     put_events(output.as_record_batch(), system_time, |event| { events.push(event); Ok(()) }).unwrap();
     let expected = rtdb_fold_persisted::live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
-    let copied = assemble_mutation_put_batch(PutPages::Buffered { first: output.as_record_batch(), rest: &[] }, system_time, &memory).unwrap().unwrap();
+    let copied = buffered_put_batch(&[output.as_record_batch()], system_time, &memory).unwrap().unwrap();
 
     let put = mutation_put_batch(&output, system_time, &memory).unwrap().unwrap();
 
@@ -152,7 +152,11 @@ fn scalar_mutation_put_reuses_canonical_buffers_and_preserves_encoded_events() {
 
     let null_first = RecordBatch::try_new(Arc::clone(&schema), make_columns(vec![false, true])).unwrap();
     let null_first = FundedBatch::admit_raw(null_first, &query_memory).unwrap();
-    assert!(mutation_put_batch(&null_first, system_time, &memory).unwrap().is_none());
+    let mut events = Vec::new();
+    put_events(null_first.as_record_batch(), system_time, |event| { events.push(event); Ok(()) }).unwrap();
+    let expected = rtdb_fold_persisted::live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
+    let put = mutation_put_batch(&null_first, system_time, &memory).unwrap().expect("a null in the first row takes the same way");
+    assert_eq!(put.as_record_batch(), expected.arrow());
 
     let mut invalid_times = make_columns(vec![true, false]);
     invalid_times[2] = Arc::new(TimestampMicrosecondArray::from(vec![Some(12), Some(0)]).with_timezone("UTC"));
@@ -163,6 +167,53 @@ fn scalar_mutation_put_reuses_canonical_buffers_and_preserves_encoded_events() {
         Ok(())
     }).unwrap_err();
     assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
+}
+
+/// The stored type of `b` and of the items of `c` is told by their own cells: neither the first row of `a`, nor the type that
+/// the query declared, nor the way that the page takes has a part in it.
+#[test]
+fn a_column_is_stored_by_its_own_cells_whatever_stands_beside_it() {
+    use arrow_array::{Date32Array, Int64Array, ListArray, StructArray, UnionArray, types::Int64Type};
+    use arrow_buffer::ScalarBuffer;
+    use arrow_schema::{Field, UnionFields};
+
+    let memory = MemoryBudget::new(1 << 24);
+    let page = |a: Vec<Option<i64>>, declared: bool| {
+        let items = ListArray::from_iter_primitive::<Int64Type, _, _>([Some(vec![Some(1), Some(2)]), Some(vec![])]);
+        let columns: Vec<ArrayRef> = vec![
+            Arc::new(Int64Array::from(a)), Arc::new(Int64Array::from(vec![None::<i64>; 2])), Arc::new(items),
+            Arc::new(Int64Array::from(vec![5, 6])), Arc::new(Date32Array::from(vec![None, Some(3)])),
+        ];
+        let nullable = [true, true, declared, declared, true];
+        let fields = ["a", "b", "c", "d", "e"].iter().zip(&columns).zip(nullable)
+            .map(|((name, column), nullable)| Field::new(*name, column.data_type().clone(), nullable));
+        StructArray::new(fields.collect(), columns, None)
+    };
+    let value_first = stored_page(&page(vec![Some(1), None], false), &memory).unwrap();
+    let null_first = stored_page(&page(vec![None, Some(1)], true), &memory).unwrap();
+    assert_eq!(value_first.fields(), null_first.fields());
+    let types = |name: &str| { let (_, field) = null_first.fields().find(name).unwrap(); (field.data_type().clone(), field.is_nullable()) };
+    assert_eq!(types("a"), (DataType::Int64, true));
+    assert_eq!(types("b"), (DataType::Null, true));
+    assert_eq!(types("d"), (DataType::Int64, false));
+    assert_eq!(types("e"), (DataType::Date32, true));
+    let (DataType::List(item), false) = types("c") else { panic!("c is a list without a null") };
+    assert_eq!((item.data_type(), item.is_nullable()), (&DataType::Int64, false));
+
+    // The same rows as legs of a union beside another layout.
+    let other = StructArray::new(vec![Field::new("a", DataType::Int64, false)].into(), vec![Arc::new(Int64Array::from(vec![9]))], None);
+    let rows = page(vec![None, Some(1)], true);
+    let legs = UnionFields::try_new([0, 1], [
+        Field::new("first", rows.data_type().clone(), false), Field::new("second", other.data_type().clone(), false),
+    ]).unwrap();
+    let input = UnionArray::try_new(legs, ScalarBuffer::from(vec![0, 0, 1]), Some(ScalarBuffer::from(vec![0, 1, 0])), vec![
+        Arc::new(rows), Arc::new(other),
+    ]).unwrap();
+    let header = |row: usize| Ok(EventHeader { position: None, commit_position: 0, iid: Iid([row as u8; 16]),
+        system_from: Timestamp(10), valid_time: Interval::ALL, op: EventOp::Put });
+    let (_, declared) = mutation_layout_batch(&input, header, &memory).unwrap().expect("differing layouts batch together");
+    assert_eq!(declared.get("b"), Some(&LogicalType::Null));
+    assert_eq!(declared.get("d"), Some(&LogicalType::Scalar(ScalarType::I64)));
 }
 
 #[test]
@@ -402,7 +453,8 @@ fn heterogeneous_mutation_batch_matches_the_event_schema_and_bytes_of_individual
     let mut old = TransactionBuffer::new(base.clone(), key, Arc::clone(&memory)).unwrap();
     for row in 0..input.len() {
         let (document, offset) = mutation_document(&input, row).unwrap();
-        let batch = rtdb_format::batch::owned_put_batch(Arc::new(document.slice(offset, 1)), &[header(row).unwrap()], None, &memory).unwrap();
+        let content = stored_page(&document.slice(offset, 1), &memory).unwrap();
+        let batch = rtdb_format::batch::owned_put_batch(Arc::new(content), &[header(row).unwrap()], None, &memory).unwrap();
         old.append_batch(&target, batch).unwrap();
     }
     let mut combined = TransactionBuffer::new(base, key, Arc::clone(&memory)).unwrap();
@@ -412,7 +464,8 @@ fn heterogeneous_mutation_batch_matches_the_event_schema_and_bytes_of_individual
     let mut columns = put.columns().to_vec();
     let tag = put.fields().iter().position(|field| field.name() == "tag").unwrap();
     columns[tag] = Arc::new(Float64Array::new(vec![123.0].into(), Some(NullBuffer::from(vec![false]))));
-    let extra = StructArray::new(put.fields().clone(), columns, None);
+    let fields = put.fields().iter().map(|field| field.as_ref().clone().with_nullable(field.is_nullable() || field.name() == "tag"));
+    let extra = StructArray::new(fields.collect(), columns, None);
     let extra = rtdb_format::batch::owned_put_batch(Arc::new(extra), &[header(4).unwrap()], None, &memory).unwrap();
     combined.append_assembled_put_batch(&target, batch, &declarations).unwrap();
     old.append_batch(&target, extra.clone()).unwrap();
@@ -499,8 +552,9 @@ fn nested_dml_payloads_use_arrow_with_distinct_per_row_valid_times() {
     let expected = rtdb_fold_persisted::live::IndexBatch::copy_events(&events, &StructFields::new(), &memory).unwrap();
     let output = mutation_put_batch(&batch, system_time, &memory).unwrap().expect("Expected Arrow mutation payload");
     drop(batch);
-    assert_eq!(query_memory.used_bytes(), 0);
     assert_eq!(output.as_record_batch(), expected.arrow());
+    drop(output);
+    assert_eq!(query_memory.used_bytes(), 0);
     assert_eq!(events[0].valid_time, Interval::from_micros(12, 20).unwrap());
     assert_eq!(events[1].valid_time, Interval::from_micros(50, 75).unwrap());
 }

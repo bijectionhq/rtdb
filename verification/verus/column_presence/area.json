@@ -1,0 +1,122 @@
+{
+  "summary": "The type of a stored column follows from its own cells: null where all are, nullable where one is, and without a type where there is none. What the query declared, the columns beside it and the way of the page have no part in it.",
+  "caller_sources": [
+    "rust/crates/columnar/src/documents/stored.rs",
+    "rust/crates/columnar/src/documents/batch.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::column_presence::presence": "rust/crates/columnar/src/column_presence.rs",
+    "proof::column_presence::a_count_tells_the_cells": "rust/crates/columnar/src/column_presence.rs",
+    "proof::laws::the_same_cells_have_one_type": "verification/verus/column_presence/laws.rs",
+    "proof::laws::a_column_holds_its_cells": "verification/verus/column_presence/laws.rs",
+    "proof::laws::marks_go_along": "verification/verus/column_presence/laws.rs",
+    "proof::laws::there_is_a_column_of_each_kind": "verification/verus/column_presence/laws.rs"
+  },
+  "controls": {
+    "a_column_of_nulls_keeps_its_type": {
+      "defect": "A column of nothing but nulls keeps the type that the query declared, as it did where the column beside it began with a null.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "find": "    } else if nulls == rows {\n        Presence::Null\n",
+          "replace": "    } else if nulls == rows {\n        Presence::Nullable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "function": "presence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_full_column_stays_nullable": {
+      "defect": "A column without a null is stored as one that may have them.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "find": "    } else if nulls == 0 {\n        Presence::Filled\n",
+          "replace": "    } else if nulls == 0 {\n        Presence::Nullable\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "function": "presence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_null_is_lost": {
+      "defect": "A column with a null and a value is stored as one that has no null.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "find": "    } else if nulls == 0 {\n        Presence::Filled\n    } else {\n        Presence::Nullable\n",
+          "replace": "    } else if nulls == 0 {\n        Presence::Filled\n    } else {\n        Presence::Filled\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "function": "presence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_list_holds_nulls": {
+      "defect": "Items that are not there are typed as nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "find": "    if rows == 0 {\n        Presence::Unseen\n",
+          "replace": "    if rows == 0 {\n        Presence::Null\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/column_presence.rs",
+          "function": "presence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_second_page_is_typed_apart": {
+      "defect": "The second of two columns with the same cells is typed as if it had no null.",
+      "mutate": [
+        {
+          "file": "verification/verus/column_presence/laws.rs",
+          "find": "presence(other_rows, other_nulls));",
+          "replace": "presence(other_rows, 0));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/column_presence/laws.rs",
+          "function": "the_same_cells_have_one_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_null_is_not_counted": {
+      "defect": "A null of the column is not counted, so its column does not take it.",
+      "mutate": [
+        {
+          "file": "verification/verus/column_presence/laws.rs",
+          "find": "    let out = presence(rows, nulls);\n",
+          "replace": "    let out = presence(rows, 0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/column_presence/laws.rs",
+          "function": "a_column_holds_its_cells",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
