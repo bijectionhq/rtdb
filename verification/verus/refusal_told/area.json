@@ -1,0 +1,107 @@
+{
+  "summary": "When a person is told that another pool keeps refusing to arm the dues of a database: after an hour without one success, and every hour while it lasts.",
+  "caller_sources": [
+    "rust/crates/cell/src/peer/pool_dues.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::refusal_step::passed": "rust/crates/cell/src/peer/refusal_step.rs",
+    "proof::refusal_step::Refused::stands": "rust/crates/cell/src/peer/refusal_step.rs",
+    "proof::refusal_step::Refused::again": "rust/crates/cell/src/peer/refusal_step.rs",
+    "proof::laws::an_hour_lies_between_two_tellings": "verification/verus/refusal_told/laws.rs",
+    "proof::laws::a_lasting_trouble_is_told": "verification/verus/refusal_told/laws.rs"
+  },
+  "controls": {
+    "it_is_told_at_every_refusal": {
+      "defect": "Once told, every further refusal is told again.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/refusal_step.rs",
+          "find": "let from = match standing.told { Some(told) => told, None => standing.since };",
+          "replace": "let from = standing.since;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/refusal_step.rs",
+          "function": "again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "each_refusal_begins_anew": {
+      "defect": "Each refusal starts the hour anew, so nobody is ever told.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/refusal_step.rs",
+          "find": "(Self { since: standing.since, last: now",
+          "replace": "(Self { since: now, last: now"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/refusal_step.rs",
+          "function": "again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_telling_is_not_kept": {
+      "defect": "That a person was told is forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/refusal_step.rs",
+          "find": "told: if tells { Some(now) } else { standing.told } }, tells)",
+          "replace": "told: standing.told }, tells)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/refusal_step.rs",
+          "function": "again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_old_trouble_never_ends": {
+      "defect": "A refusal of last week counts as the same trouble.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/refusal_step.rs",
+          "find": "{ passed(self.last, now) < FORGOTTEN_AFTER }",
+          "replace": "{ passed(self.last, now) < u64::MAX }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/refusal_step.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "time_is_measured_backwards": {
+      "defect": "The hours between two refusals are taken from the wrong end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/refusal_step.rs",
+          "find": "{ if now > from { now - from } else { 0 } }\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]",
+          "replace": "{ if from > now { from - now } else { 0 } }\n\n#[cfg_attr(verus_keep_ghost, verus_verify)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/refusal_step.rs",
+          "function": "passed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

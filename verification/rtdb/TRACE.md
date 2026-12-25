@@ -978,6 +978,7 @@ The table says what is registered. A run record says what passed.
 | [`confirmed_prefix`](../verus/confirmed_prefix/area.json) | 4 | 3 | `rust/crates/writer/src/pipeline/writer/confirmed/prefix_step.rs` |
 | [`contributor_page`](../verus/contributor_page/area.json) | 36 | 57 | `rust/crates/typed/src/count_contributors/cursor.rs`, `rust/crates/typed/src/count_contributors/frame.rs`, `rust/crates/typed/src/expiry.rs`, `rust/crates/typed/src/liveness.rs`, `rust/crates/typed/src/primary_order.rs`, `rust/crates/value/src/lex.rs` |
 | [`control_family`](../verus/control_family/area.json) | 21 | 17 | `rust/crates/cell-records/src/records/control_family.rs`, `rust/crates/store/src/register/family.rs` |
+| [`control_heard`](../verus/control_heard/area.json) | 3 | 3 | `rust/crates/cell/src/peer/heard_step.rs` |
 | [`control_order`](../verus/control_order/area.json) | 5 | 6 | `rust/crates/tx/src/replay/control_order.rs` |
 | [`control_settlement`](../verus/control_settlement/area.json) | 7 | 4 | `rust/crates/cell-records/src/settlement.rs` |
 | [`control_words`](../verus/control_words/area.json) | 11 | 9 | `rust/crates/cell-records/src/records/admission_floor_step.rs`, `rust/crates/cell-records/src/records/kek_order_step.rs`, `rust/crates/cell-records/src/records/roster_step.rs` |
@@ -1461,6 +1462,7 @@ The table says what is registered. A run record says what passed.
 | [`pause_step`](../verus/pause_step/area.json) | 3 | 3 | `rust/crates/value/src/pause/pause_step.rs` |
 | [`peer_admission`](../verus/peer_admission/area.json) | 8 | 4 | `rust/crates/cell-membership/src/membership/peer_step.rs` |
 | [`peer_identity`](../verus/peer_identity/area.json) | 12 | 13 | `rust/crates/identity/src/peer_step.rs` |
+| [`peer_opening`](../verus/peer_opening/area.json) | 4 | 4 | `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/open_step.rs` |
 | [`peer_order`](../verus/peer_order/area.json) | 7 | 9 | `rust/crates/cell/src/peer/ask_step.rs`, `rust/crates/cell/src/peer/order_step.rs` |
 | [`peer_read_index`](../verus/peer_read_index/area.json) | 5 | 3 | `rust/crates/adapter-server/src/data/service/index_step.rs` |
 | [`pending_deadline_roots`](../verus/pending_deadline_roots/area.json) | 8 | 11 | `rust/crates/log/src/deadline/pending.rs` |
@@ -1559,6 +1561,7 @@ The table says what is registered. A run record says what passed.
 | [`recovery_tail`](../verus/recovery_tail/area.json) | 9 | 7 | `rust/crates/writer/src/recovery/step.rs`, `rust/crates/writer/src/recovery/tail.rs` |
 | [`refusal_effect`](../verus/refusal_effect/area.json) | 42 | 25 | `rust/crates/adapter-server/src/protocol/status/class.rs`, `rust/crates/adapter-server/src/protocol/status/effect.rs`, `rust/crates/adapter-server/src/protocol/verb/table.rs` |
 | [`refusal_reading`](../verus/refusal_reading/area.json) | 25 | 26 | `rust/crates/value/src/error/reading.rs` |
+| [`refusal_told`](../verus/refusal_told/area.json) | 5 | 5 | `rust/crates/cell/src/peer/refusal_step.rs` |
 | [`refused_files`](../verus/refused_files/area.json) | 3 | 4 | `rust/crates/maintenance/src/jobs/refusal_step.rs` |
 | [`refused_read`](../verus/refused_read/area.json) | 6 | 11 | `rust/crates/log/src/database_scope/history_step.rs` |
 | [`region_answer`](../verus/region_answer/area.json) | 8 | 4 | `rust/crates/log/src/region_answer.rs` |

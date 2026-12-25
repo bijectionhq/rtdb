@@ -19,7 +19,7 @@ use rtdb_store::register::{Cell, Db};
 use rtdb_value::{error::{Anomaly, Result}, ordered_hex::hex_bytes, retry_identity::{BoundedIdentity, RetryIdentity}};
 
 use crate::lifecycle::{desk::OrderRefused, dispatch_unavailable, key_holder::KeyCaller, placed_caller::CallerProof, placement::{BirthPlacement, InstallationCreate, PlacedAttach, PlacedCreate}};
-use crate::peer::{self, Answer, CANDIDATES, Dialer};
+use crate::peer::{self, Answer, CANDIDATES, Dialer, heard_step::{Doubt, Heard, Reply}};
 
 /// Why Control did not serve a request.
 #[derive(Debug)]
@@ -191,23 +191,32 @@ impl ControlLifecycleClient {
         let ordered = budget.run(Membership::resolve_control(
             &self.records, self.wall.as_ref(), ControlQuery::Ranked(rank),
         )).await.ok_or_else(|| Unserved::Unanswered(dispatch_unavailable()))?.map_err(Unserved::Unanswered)?;
-        // A Control that did not answer can have acted, and another one's refusal does not say that it did not.
-        let mut unanswered = false;
+        let told = |error: Anomaly, doubted: bool| if doubted { error.with_prior_use_unknown() } else { error };
+        let mut doubt = Doubt(false);
         for member in ordered.iter().take(CANDIDATES) {
-            if budget.expired() { return Err(Unserved::Unanswered(dispatch_unavailable())); }
-            match budget.run(self.dialer.request_control_member(&self.records, member, &request)).await
-                .ok_or_else(|| Unserved::Unanswered(dispatch_unavailable().with_prior_use_unknown()))?
-            {
-                Ok(Answer::Refused(error)) => return Err(Unserved::Refused(if unanswered { error.with_prior_use_unknown() } else { error })),
-                Ok(Answer::RefusedUnrecorded(error)) if unanswered => return Err(Unserved::Refused(error.with_prior_use_unknown())),
-                Ok(answer) => return Ok(answer),
-                Err(error) => {
-                    unanswered = true;
+            if budget.expired() { return Err(Unserved::Unanswered(told(dispatch_unavailable(), doubt.0))); }
+            let answer = budget.run(self.dialer.request_control_member(&self.records, member, &request)).await
+                .ok_or_else(|| Unserved::Unanswered(told(dispatch_unavailable(), true)))?;
+            let reply = match &answer {
+                Ok(Answer::Refused(_)) => Reply::Refused,
+                Ok(Answer::RefusedUnrecorded(_)) => Reply::RefusedUnrecorded,
+                Ok(_) => Reply::Answered,
+                Err(_) => Reply::Silent,
+            };
+            let (left, heard) = doubt.hears(reply);
+            doubt = left;
+            match (heard, answer) {
+                (Heard::Refused { doubted }, Ok(Answer::Refused(error) | Answer::RefusedUnrecorded(error))) => {
+                    return Err(Unserved::Refused(told(error, doubted)));
+                }
+                (_, Ok(answer)) => return Ok(answer),
+                (_, Err(error)) => {
                     tracing::debug!(code = %error.code, node = member.node().as_str(), "A control replica did not answer a lifecycle request");
                 }
             }
         }
-        Err(Unserved::Unanswered(Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "No live control replica answered the lifecycle request")))
+        let none = Anomaly::from_code(rtdb_cell_records::errors::ACT_OUTCOME, "No live control replica answered the lifecycle request");
+        Err(Unserved::Unanswered(told(none, doubt.0)))
     }
 }
 

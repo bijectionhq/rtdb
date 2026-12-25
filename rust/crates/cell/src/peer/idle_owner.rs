@@ -63,7 +63,7 @@ impl IdleOwnerProtocol {
 }
 
 pub(super) fn admits_idle_owner(own: &PoolAddress, peer: &Certified, opening: &OwnerOpen) -> bool {
-    own.is_data() && peer.scope.same_pool(own) && opening.owner.is_none()
+    super::opens(own, peer, super::Opens::OwnerTime { retired: opening.owner.is_some() })
 }
 
 #[async_trait::async_trait]

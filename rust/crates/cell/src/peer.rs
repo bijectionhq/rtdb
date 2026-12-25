@@ -33,17 +33,21 @@ mod ask_step;
 pub mod control_client;
 pub mod control_entries;
 pub mod idle_owner;
+mod heard_step;
 pub mod image_holders;
 pub mod keeper_probes;
 pub(crate) mod mark_codec;
 pub mod node;
+mod open_step;
 mod order_step;
 pub mod pool_dues;
+mod refusal_step;
 mod relay_admission;
 pub mod served_claims;
 
 use crate::lifecycle::key_holder::KeyCaller;
 use ask_step::{Asks, PoolOf, may_ask};
+use open_step::{Holder, Opens, may_open};
 
 /// How many ranked candidates one act tries when they refuse or are unreachable.
 pub(crate) const CANDIDATES: usize = 3;
@@ -345,14 +349,20 @@ fn asks(request: &Request, peer: &Certified) -> Asks {
     }
 }
 
-fn admits_adapter(own: &PoolAddress, peer: &Certified) -> bool {
-    peer.role == PoolRole::Member && !own.is_control() && peer.scope.same_pool(own)
+/// Whether the certificate of `peer` lets it open a service of the process of scope `own`.
+fn opens(own: &PoolAddress, peer: &Certified, opens: Opens) -> bool {
+    let holder = match peer.role {
+        PoolRole::Member => Holder::Member,
+        PoolRole::Follower | PoolRole::AnalyticalReader => Holder::Reader,
+        PoolRole::Ingress => Holder::Ingress,
+        PoolRole::Control | PoolRole::Keeper => Holder::Other,
+    };
+    may_open(pool_of(own), pool_of(&peer.scope), own.cell == peer.scope.cell, peer.scope.same_pool(own), holder, opens)
 }
 
+fn admits_adapter(own: &PoolAddress, peer: &Certified) -> bool { opens(own, peer, Opens::Relay) }
 
-fn admits_ingress_http2(own: &PoolAddress, peer: &Certified) -> bool {
-    own.is_data() && own.cell == peer.scope.cell && peer.scope.is_ingress() && peer.role == PoolRole::Ingress
-}
+fn admits_ingress_http2(own: &PoolAddress, peer: &Certified) -> bool { opens(own, peer, Opens::Clients) }
 
 pub async fn write_frame<T: Serialize>(stream: &mut (impl AsyncWrite + Unpin), value: &T) -> Result<()> {
     rtdb_cell_membership::peer_protocol::write_frame(stream, CELL_PEER_PROTOCOL, value).await

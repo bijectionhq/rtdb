@@ -8729,6 +8729,14 @@ verification/verus/refusal_reading/laws.rs	-	verus	keep	r-w1-core	What a refusal
 verification/verus/refusal_reading/laws.rs	refusal_reading	verus	keep	r-w1-core	What a refusal tells its caller under a doubt about an earlier use of the key, over RTDB.Core.Outcome.classify: a doubt is only ever added, and a cancellation that a peer reports is never told as a refusal (refusal_reading)	design	active
 verification/verus/refusal_reading/proof.rs	-	verus	keep	r-w1-core	What a refusal tells its caller under a doubt about an earlier use of the key, over RTDB.Core.Outcome.classify: a doubt is only ever added, and a cancellation that a peer reports is never told as a refusal (refusal_reading)	design	active
 verification/verus/refusal_reading/proof.rs	refusal_reading	verus	keep	r-w1-core	What a refusal tells its caller under a doubt about an earlier use of the key, over RTDB.Core.Outcome.classify: a doubt is only ever added, and a cancellation that a peer reports is never told as a refusal (refusal_reading)	design	active
+verification/verus/refusal_told/area.json	-	verus	keep	r-w2-fold	When a lasting refusal of dues is told to a person (no Lean rule)	design	active
+verification/verus/refusal_told/area.json	refusal_told	verus	keep	r-w2-fold	When a lasting refusal of dues is told to a person (no Lean rule)	design	active
+verification/verus/refusal_told/laws.rs	-	verus	keep	r-w2-fold	When a lasting refusal of dues is told to a person (no Lean rule)	design	active
+verification/verus/refusal_told/laws.rs	refusal_told	verus	keep	r-w2-fold	When a lasting refusal of dues is told to a person (no Lean rule)	design	active
+verification/verus/refusal_told/proof.rs	-	verus	keep	r-w2-fold	When a lasting refusal of dues is told to a person (no Lean rule)	design	active
+verification/verus/refusal_told/proof.rs	refusal_told	verus	keep	r-w2-fold	When a lasting refusal of dues is told to a person (no Lean rule)	design	active
+rust/crates/cell/src/peer/pool_dues.rs	refusal_told	verus	keep	r-w2-fold	When a lasting refusal of dues is told to a person (no Lean rule)	inferred	active
+rust/crates/cell/src/peer/refusal_step.rs	refusal_told	verus	keep	r-w2-fold	When a lasting refusal of dues is told to a person (no Lean rule)	inferred	active
 rust/crates/value/src/comparison.rs	map_lookup	verus	keep	r-w1-core	Lookup in an ordered map (no Lean rule): the answer is what the map holds at that key, and nothing where it holds nothing there (map_lookup)	design	active
 rust/crates/value/src/lookup.rs	map_lookup	verus	keep	r-w1-core	Lookup in an ordered map (no Lean rule): the answer is what the map holds at that key, and nothing where it holds nothing there (map_lookup)	design	active
 rust/crates/value/src/epochs.rs	map_lookup	verus	keep	r-w1-core	Lookup in an ordered map (no Lean rule): the answer is what the map holds at that key, and nothing where it holds nothing there (map_lookup)	inferred	active
@@ -9263,6 +9271,14 @@ verification/verus/control_family/laws.rs	-	verus	keep	r-w1-core	Register famili
 verification/verus/control_family/laws.rs	control_family	verus	keep	r-w1-core	Register families of the control plane (no Lean rule): one name each, a create-only grant never replaces, and one key segment for each grant class and scope (control_family)	design	active
 verification/verus/control_family/proof.rs	-	verus	keep	r-w1-core	Register families of the control plane (no Lean rule): one name each, a create-only grant never replaces, and one key segment for each grant class and scope (control_family)	design	active
 verification/verus/control_family/proof.rs	control_family	verus	keep	r-w1-core	Register families of the control plane (no Lean rule): one name each, a create-only grant never replaces, and one key segment for each grant class and scope (control_family)	design	active
+verification/verus/control_heard/area.json	-	verus	keep	r-w2-fold	What a refusal by one Control process says after another one stayed silent (no Lean rule): it is told with the doubt	design	active
+verification/verus/control_heard/area.json	control_heard	verus	keep	r-w2-fold	What a refusal by one Control process says after another one stayed silent (no Lean rule): it is told with the doubt	design	active
+verification/verus/control_heard/laws.rs	-	verus	keep	r-w2-fold	What a refusal by one Control process says after another one stayed silent (no Lean rule): it is told with the doubt	design	active
+verification/verus/control_heard/laws.rs	control_heard	verus	keep	r-w2-fold	What a refusal by one Control process says after another one stayed silent (no Lean rule): it is told with the doubt	design	active
+verification/verus/control_heard/proof.rs	-	verus	keep	r-w2-fold	What a refusal by one Control process says after another one stayed silent (no Lean rule): it is told with the doubt	design	active
+verification/verus/control_heard/proof.rs	control_heard	verus	keep	r-w2-fold	What a refusal by one Control process says after another one stayed silent (no Lean rule): it is told with the doubt	design	active
+rust/crates/cell/src/peer/control_client.rs	control_heard	verus	keep	r-w2-fold	What a refusal by one Control process says after another one stayed silent (no Lean rule): it is told with the doubt	inferred	active
+rust/crates/cell/src/peer/heard_step.rs	control_heard	verus	keep	r-w2-fold	What a refusal by one Control process says after another one stayed silent (no Lean rule): it is told with the doubt	inferred	active
 rust/crates/store/src/register/exchange.rs	register_exchange	verus	keep	r-w1-core	REGISTER-1..5: a record changes by one exchange over the reading that was judged, and a write without an answer stays unsettled	design	active
 rust/crates/store/src/register.rs	register_exchange	verus	keep	r-w1-core	REGISTER-1..5: a record changes by one exchange over the reading that was judged, and a write without an answer stays unsettled	inferred	active
 verification/verus/register_exchange/area.json	-	verus	keep	r-w1-core	REGISTER-1..5: a record changes by one exchange over the reading that was judged, and a write without an answer stays unsettled	design	active
@@ -14568,6 +14584,16 @@ verification/verus/peer_identity/laws.rs	-	verus	keep	r-w10-system	a verified ce
 verification/verus/peer_identity/laws.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
 verification/verus/peer_identity/proof.rs	-	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
 verification/verus/peer_identity/proof.rs	peer_identity	verus	keep	r-w10-system	a verified certificate opens only what it names [rtdb-identity]	design	active
+verification/verus/peer_opening/area.json	-	verus	keep	r-w2-fold	Which certificate opens which service of a peer listener (no Lean rule)	design	active
+verification/verus/peer_opening/area.json	peer_opening	verus	keep	r-w2-fold	Which certificate opens which service of a peer listener (no Lean rule)	design	active
+verification/verus/peer_opening/laws.rs	-	verus	keep	r-w2-fold	Which certificate opens which service of a peer listener (no Lean rule)	design	active
+verification/verus/peer_opening/laws.rs	peer_opening	verus	keep	r-w2-fold	Which certificate opens which service of a peer listener (no Lean rule)	design	active
+verification/verus/peer_opening/proof.rs	-	verus	keep	r-w2-fold	Which certificate opens which service of a peer listener (no Lean rule)	design	active
+verification/verus/peer_opening/proof.rs	peer_opening	verus	keep	r-w2-fold	Which certificate opens which service of a peer listener (no Lean rule)	design	active
+rust/crates/cell/src/peer.rs	peer_opening	verus	keep	r-w2-fold	Which certificate opens which service of a peer listener (no Lean rule)	inferred	active
+rust/crates/cell/src/peer/ask_step.rs	peer_opening	verus	keep	r-w2-fold	Which certificate opens which service of a peer listener (no Lean rule)	inferred	active
+rust/crates/cell/src/peer/idle_owner.rs	peer_opening	verus	keep	r-w2-fold	Which certificate opens which service of a peer listener (no Lean rule)	inferred	active
+rust/crates/cell/src/peer/open_step.rs	peer_opening	verus	keep	r-w2-fold	Which certificate opens which service of a peer listener (no Lean rule)	inferred	active
 verification/verus/peer_order/area.json	-	verus	keep	r-w2-fold	Which standing of a sender a node must read before it does what a request asks (no Lean rule): who left, who was never there and who could not be read are all refused	design	active
 verification/verus/peer_order/area.json	peer_order	verus	keep	r-w2-fold	Which standing of a sender a node must read before it does what a request asks (no Lean rule): who left, who was never there and who could not be read are all refused	design	active
 verification/verus/peer_order/laws.rs	-	verus	keep	r-w2-fold	Which standing of a sender a node must read before it does what a request asks (no Lean rule): who left, who was never there and who could not be read are all refused	design	active

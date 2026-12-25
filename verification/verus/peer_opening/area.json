@@ -1,0 +1,90 @@
+{
+  "summary": "Which process may open which service of a peer listener: only a member of the same pool relays the calls of clients, only the ingress of the cell opens the listener for clients of a data pool, and only a process of the pool asks for the time of an idle owner.",
+  "caller_sources": [
+    "rust/crates/cell/src/peer.rs",
+    "rust/crates/cell/src/peer/idle_owner.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::ask_step::may_ask": "rust/crates/cell/src/peer/ask_step.rs",
+    "proof::open_step::may_open": "rust/crates/cell/src/peer/open_step.rs",
+    "proof::laws::the_ingress_only_carries_clients": "verification/verus/peer_opening/laws.rs",
+    "proof::laws::a_reader_carries_no_call": "verification/verus/peer_opening/laws.rs"
+  },
+  "controls": {
+    "a_member_of_another_pool_relays": {
+      "defect": "A node of another pool relays the calls of clients.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/open_step.rs",
+          "find": "(Opens::Relay, _, _, Holder::Member) => same_pool,",
+          "replace": "(Opens::Relay, _, _, Holder::Member) => same_cell,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/open_step.rs",
+          "function": "may_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_relays": {
+      "defect": "A read follower relays the calls of clients.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/open_step.rs",
+          "find": "(Opens::Relay, _, _, Holder::Member) => same_pool,",
+          "replace": "(Opens::Relay, _, _, Holder::Member | Holder::Reader) => same_pool,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/open_step.rs",
+          "function": "may_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ingress_of_another_cell_opens": {
+      "defect": "The ingress of another cell reaches the listener for clients.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/open_step.rs",
+          "find": "(Opens::Clients, PoolOf::Data, PoolOf::Ingress, Holder::Ingress) => same_cell,",
+          "replace": "(Opens::Clients, PoolOf::Data, PoolOf::Ingress, Holder::Ingress) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/open_step.rs",
+          "function": "may_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retired_owner_is_opened": {
+      "defect": "An opening that names a retired kind of owner is served.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/open_step.rs",
+          "find": "same_pool && !retired,",
+          "replace": "same_pool,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/open_step.rs",
+          "function": "may_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

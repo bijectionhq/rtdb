@@ -1,0 +1,71 @@
+{
+  "summary": "What a node may tell of a request that it brought to one Control process after another: a refusal is sure only while every process that was asked before has answered.",
+  "caller_sources": [
+    "rust/crates/cell/src/peer/control_client.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::heard_step::Doubt::hears": "rust/crates/cell/src/peer/heard_step.rs",
+    "proof::laws::a_silent_process_stays_in_doubt": "verification/verus/control_heard/laws.rs",
+    "proof::laws::no_doubt_without_silence": "verification/verus/control_heard/laws.rs"
+  },
+  "controls": {
+    "a_refusal_forgets_the_silent_one": {
+      "defect": "A refusal is told as sure although an earlier process can have acted.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/heard_step.rs",
+          "find": "Reply::Refused => Heard::Refused { doubted: self.0 },",
+          "replace": "Reply::Refused => Heard::Refused { doubted: false },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/heard_step.rs",
+          "function": "hears",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_record_speaks_for_a_request_under_way": {
+      "defect": "A process that has no record speaks for a request that an earlier one may still carry out.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/heard_step.rs",
+          "find": "Reply::RefusedUnrecorded => if self.0 { Heard::Refused { doubted: true } } else { Heard::Settled },",
+          "replace": "Reply::RefusedUnrecorded => Heard::Settled,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/heard_step.rs",
+          "function": "hears",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "silence_leaves_no_doubt": {
+      "defect": "A process that did not answer is taken for one that did nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/peer/heard_step.rs",
+          "find": "Reply::Silent => return (Self(true), Heard::AskNext),",
+          "replace": "Reply::Silent => Heard::AskNext,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/peer/heard_step.rs",
+          "function": "hears",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

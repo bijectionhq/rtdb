@@ -6,7 +6,6 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use logkeeper_contract::{Refusal, effects::{Monotonic, Tick, WallClock}};
 use rtdb_cell_due::{asked_dues::{AskedDues, PoolDues}, asked_step::{self, Window}};
@@ -16,13 +15,7 @@ use rtdb_log::PoolLog;
 use rtdb_store::register::{Cell, Db, Pool};
 use rtdb_value::error::{Anomaly, BusyKind, Kind, Result, UnavailableKind};
 
-use super::{Answer, CANDIDATES, Dialer, Request};
-
-/// How long a pool may refuse the same database, without one success between, before a person is told, and how long until
-/// they are told again while it lasts.
-const TOLD_EVERY: Duration = Duration::from_secs(3_600);
-/// A refusal older than this belongs to an earlier trouble. A due that fails is tried again well within it.
-const FORGOTTEN_AFTER: Duration = Duration::from_secs(24 * 3_600);
+use super::{Answer, CANDIDATES, Dialer, Request, refusal_step::Refused};
 
 /// The asking end of one node.
 pub struct PeerPoolDues {
@@ -32,29 +25,19 @@ pub struct PeerPoolDues {
     own: PoolLog,
     records: ControlRecords,
     dialer: Dialer,
+    origin: Tick,
     refused: parking_lot::Mutex<BTreeMap<(Pool, Db), Refused>>,
 }
 
-/// One pool's unbroken refusals of one database.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-struct Refused {
-    since: Tick,
-    last: Tick,
-    told: Option<Tick>,
-}
-
-impl Refused {
-    /// The refusals with one more at `now`, and whether a person is told now.
-    fn again(standing: Option<Self>, now: Tick) -> (Self, bool) {
-        let standing = standing.filter(|refused| now - refused.last < FORGOTTEN_AFTER).unwrap_or(Self { since: now, last: now, told: None });
-        let tells = now - standing.told.unwrap_or(standing.since) >= TOLD_EVERY;
-        (Self { last: now, told: if tells { Some(now) } else { standing.told }, ..standing }, tells)
-    }
+/// The milliseconds that passed since `origin`.
+fn millis_since(monotonic: &Arc<dyn Monotonic>, origin: Tick) -> u64 {
+    u64::try_from((monotonic.now() - origin).as_millis()).unwrap_or(u64::MAX)
 }
 
 impl PeerPoolDues {
     pub fn new(cell: Cell, pool: Pool, own: PoolLog, records: ControlRecords, dialer: Dialer) -> Self {
-        Self { cell, pool, own, records, dialer, refused: parking_lot::Mutex::default() }
+        let origin = dialer.monotonic().now();
+        Self { cell, pool, own, records, dialer, origin, refused: parking_lot::Mutex::default() }
     }
 
     /// Asks the ranked nodes of `pool` in turn. One that refused may lack what the next one has, so each is asked.
@@ -86,13 +69,13 @@ impl PeerPoolDues {
             refused.remove(&key);
             return;
         };
-        let now = self.dialer.monotonic().now();
-        refused.retain(|_, standing| now - standing.last < FORGOTTEN_AFTER);
+        let now = millis_since(self.dialer.monotonic(), self.origin);
+        refused.retain(|_, standing| standing.stands(now));
         let (standing, tells) = Refused::again(refused.get(&key).copied(), now);
         refused.insert(key, standing);
         if tells {
             tracing::error!(target: "rtdb::incident", database = %asked.database, asker = %asked.asker, pool = %pool, code = %error.code.name,
-                minutes = (now - standing.since).as_secs() / 60,
+                minutes = now.saturating_sub(standing.since) / 60_000,
                 "A pool has not armed the dues that this node asked it for. Its erases and collections wait. Check that the pool runs, that it published its membership, and why its log refuses the request");
         }
     }
@@ -136,7 +119,7 @@ impl AskedWindows {
 
     /// Counts `works` against `pool`, all of them or none.
     pub(crate) fn take(&self, pool: &Pool, works: usize) -> Result<()> {
-        let now = u64::try_from((self.monotonic.now() - self.origin).as_millis()).unwrap_or(u64::MAX);
+        let now = millis_since(&self.monotonic, self.origin);
         let works = u32::try_from(works).unwrap_or(u32::MAX);
         let mut windows = self.windows.lock();
         let Some(window) = asked_step::take(windows.get(pool).copied(), now, works) else {
@@ -153,8 +136,7 @@ mod tests {
 
     #[test]
     fn a_refusal_that_lasts_is_told_after_an_hour_and_every_hour_until_it_ends() {
-        let start = rtdb_effects::system::effects().monotonic().now();
-        let at = |minutes: u64| start + Duration::from_secs(minutes * 60);
+        let at = |minutes: u64| minutes * 60_000;
         let mut standing = None;
         let mut told = Vec::new();
         for minutes in (0..=180).step_by(20) {
