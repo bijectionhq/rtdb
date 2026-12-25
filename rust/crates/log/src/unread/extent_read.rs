@@ -550,11 +550,35 @@ fn take_in<S, K, E>(
     let (mut furthest, mut others) = (newest, unopened);
     match opened {
         Opened::Opens { segment, base, end } => match beside_lost(base, end, lost.base) {
-            BesideLost::Newer => {}
+            BesideLost::Newer => {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    if sound {
+                        let place = Place { id, base, end };
+                        assert forall|p: int| at <= p <= lost.through && #[trigger] serves(id, p) implies false by {
+                            assert(placed(place));
+                            assert(serves(place.id, p));
+                            assert(base <= p <= end);
+                        }
+                    }
+                }
+            }
             BesideLost::Overlaps => return Next::Done(Err(Refusal::Broken)),
             BesideLost::Older => {
                 let further = match &furthest { Some(held) => carries_on(Some(held.place.end), end), None => true };
                 if further { furthest = Some(Held { place: Place { id, base, end }, segment }); }
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    if sound {
+                        let place = Place { id, base, end };
+                        assert forall|p: int| at <= p <= lost.through && #[trigger] serves(id, p) implies
+                            furthest matches Some(held) && p <= held.place.end by {
+                            assert(placed(place));
+                            assert(serves(place.id, p));
+                            assert(base <= p <= end);
+                        }
+                    }
+                }
             }
         },
         Opened::Retired(evidence) => {

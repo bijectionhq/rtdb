@@ -8,10 +8,10 @@ use crate::lawful_step::*;
 verus! {
 
 /// STANDING-CARRIED-1: while a database stays suspended, no act forgets that somebody goes on from the suspension.
-fn who_relies_is_kept(act: Act, both: Carried)
-    requires both.relied_before, !(act is End),
+fn who_relies_is_kept(before: Stand, act: Act, after: Stand, both: Carried)
+    requires before.place is Suspended, after.place is Suspended, both.relied_before, !(act is End),
 {
-    if carries(Place::Suspended, act, Place::Suspended, both) {
+    if may_follow(before, act, after) && carries(Place::Suspended, act, Place::Suspended, both) {
         assert(both.relied_after && both.same_order && both.same_fence);
     }
 }

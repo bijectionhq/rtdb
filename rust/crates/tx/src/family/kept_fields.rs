@@ -97,9 +97,9 @@ pub open spec fn bound_says(bound: Option<RetractBound>) -> Option<Reach<Instant
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == bound_says(bound)))]
-fn bound(bound: Option<RetractBound>) -> Option<Reach<Instant>> {
-    let Some(RetractBound { kind }) = bound else { return None };
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == bound_says(wire)))]
+fn bound(wire: Option<RetractBound>) -> Option<Reach<Instant>> {
+    let Some(RetractBound { kind }) = wire else { return None };
     match kind {
         Some(retract_bound::Kind::Unbounded(_)) => Some(Reach::Everything),
         Some(retract_bound::Kind::At(at)) => Some(Reach::To(Instant::At(at))),

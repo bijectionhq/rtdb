@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 #[path = "../../../rust/crates/sql-ident/src/quoting.rs"]
-mod production;
+pub mod production;
 pub use production as quoting;
 
 #[path = "../../../rust/crates/sql-ident/src/unquoted.rs"]

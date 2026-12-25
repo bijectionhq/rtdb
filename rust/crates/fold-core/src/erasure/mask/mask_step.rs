@@ -81,7 +81,7 @@ pub fn history_projection_mode(has_foreign: bool, has_projected: bool) -> Projec
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         own_read_through is None ==> (out.0 == 0u8 && out.1 == 0u64),
-        (own_read_through matches Some(pos)) ==> (out.0 == 1u8 && out.1 == pos),
+        own_read_through matches Some(pos) ==> (out.0 == 1u8 && out.1 == pos),
 ))]
 pub fn own_read_header(own_read_through: Option<u64>) -> (u8, u64) {
     match own_read_through {
@@ -196,7 +196,7 @@ pub fn family_owed_retained(is_resolved: bool) -> bool {
 /// State update for `LineageErasures::read_through`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        (newest matches Some(v)) ==> (out matches ReadThroughAction::Set(p) && p == v),
+        newest matches Some(v) ==> (out matches ReadThroughAction::Set(p) && p == v),
         newest is None ==> out is Remove,
 ))]
 pub fn read_through_action(newest: Option<u64>) -> ReadThroughAction {

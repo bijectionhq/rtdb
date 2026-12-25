@@ -58,11 +58,21 @@ pub(super) open spec fn left<W>(version: Option<W>, erased: Erased<W>) -> Option
 proof fn masks_every_instant<W>(
     current: Option<W>, changes: Seq<(i64, Option<W>)>, erased: Erased<W>, to: Restating<Option<W>>, at: int,
 )
-    requires forall|start: int, version: Option<W>| #[trigger] to(start, version) == left(version, erased),
+    requires forall|i: int| 0 <= i < changes.len() ==> #[trigger] to(changes[i].0 as int, changes[i].1) == left(changes[i].1, erased),
     ensures restates(left(current, erased), changes, to, at) == left(counts(current, changes, at), erased),
     decreases changes.len(),
 {
-    if changes.len() > 0 && changes.last().0 > at { masks_every_instant(current, changes.drop_last(), erased, to, at); }
+    if changes.len() > 0 {
+        if changes.last().0 <= at {
+            assert(to(changes[changes.len() - 1].0 as int, changes[changes.len() - 1].1) == left(changes.last().1, erased));
+        } else {
+            let prefix = changes.drop_last();
+            assert forall|i: int| 0 <= i < prefix.len() implies #[trigger] to(prefix[i].0 as int, prefix[i].1) == left(prefix[i].1, erased) by {
+                assert(prefix[i] == changes[i]);
+            }
+            masks_every_instant(current, prefix, erased, to, at);
+        }
+    }
 }
 
 pub(super) open spec fn total_restate<V, Restate: Fn(i64, V) -> V>(restate: Restate) -> bool {
@@ -72,7 +82,7 @@ pub(super) open spec fn total_restate<V, Restate: Fn(i64, V) -> V>(restate: Rest
 }
 
 pub(super) open spec fn to_of<V, Restate: Fn(i64, V) -> V>(restate: Restate) -> Restating<V> {
-    |start: int, version: V| choose|new: V| call_ensures(restate, (start as i64, version), new)
+    |start: int, version: V| choose|new: V| #[trigger] call_ensures(restate, (start as i64, version), new)
 }
 
 proof fn total_restate_projects<V, Restate: Fn(i64, V) -> V>(restate: Restate)
@@ -83,8 +93,8 @@ proof fn total_restate_projects<V, Restate: Fn(i64, V) -> V>(restate: Restate)
 {
     assert forall|start: i64, version: V, new: V| #[trigger] call_ensures(restate, (start, version), new)
         implies new == to_of(restate)(start as int, version) by {
-        assert(exists|y: V| call_ensures(restate, (start, version), y));
-        let c = choose|y: V| call_ensures(restate, (start, version), y);
+        assert(exists|y: V| #[trigger] call_ensures(restate, (start, version), y));
+        let c = choose|y: V| #[trigger] call_ensures(restate, (start, version), y);
         assert(call_ensures(restate, (start, version), c));
         assert(to_of(restate)(start as int, version) == c);
     }
@@ -97,7 +107,7 @@ pub(super) open spec fn total_covered<W, Covered: Fn(W) -> bool>(covered: Covere
 }
 
 pub(super) open spec fn erased_of<W, Covered: Fn(W) -> bool>(covered: Covered) -> Erased<W> {
-    |version: W| choose|held: bool| call_ensures(covered, (version,), held)
+    |version: W| choose|held: bool| #[trigger] call_ensures(covered, (version,), held)
 }
 
 proof fn total_covered_projects<W, Covered: Fn(W) -> bool>(covered: Covered)
@@ -107,8 +117,8 @@ proof fn total_covered_projects<W, Covered: Fn(W) -> bool>(covered: Covered)
 {
     assert forall|version: W, held: bool| #[trigger] call_ensures(covered, (version,), held)
         implies held == erased_of(covered)(version) by {
-        assert(exists|y: bool| call_ensures(covered, (version,), y));
-        let c = choose|y: bool| call_ensures(covered, (version,), y);
+        assert(exists|y: bool| #[trigger] call_ensures(covered, (version,), y));
+        let c = choose|y: bool| #[trigger] call_ensures(covered, (version,), y);
         assert(call_ensures(covered, (version,), c));
         assert(erased_of(covered)(version) == c);
     }
@@ -126,6 +136,7 @@ proof fn total_covered_projects<W, Covered: Fn(W) -> bool>(covered: Covered)
     ensures
         rises(out@),
         forall|at: int| #[trigger] counts(current, out@, at) == restates(current, changes@, to_of(restate), at),
+        forall|i: int| 0 <= i < changes@.len() ==> #[trigger] call_ensures(restate, (changes@[i].0, changes@[i].1), to_of(restate)(changes@[i].0 as int, changes@[i].1)),
 ))]
 pub(super) fn restated<V: Copy, Restate: Fn(i64, V) -> V, Same: Fn(V, V) -> bool>(
     current: V, changes: &[(i64, V)], restate: Restate, same: Same,
@@ -144,6 +155,7 @@ pub(super) fn restated<V: Copy, Restate: Fn(i64, V) -> V, Same: Fn(V, V) -> bool
             out@.len() == 0 ==> previous == current,
             out@.len() > 0 ==> next > 0 && out@.last().0 <= changes@[next - 1].0 && out@.last().1 == previous,
             forall|at: int| #[trigger] counts(current, out@, at) == restates(current, changes@.take(next as int), to, at),
+            forall|i: int| 0 <= i < next ==> #[trigger] call_ensures(restate, (changes@[i].0, changes@[i].1), to(changes@[i].0 as int, changes@[i].1)),
             forall|start: i64, version: V| #[trigger] call_requires(restate, (start, version)),
             forall|start: i64, version: V, new: V| #[trigger] call_ensures(restate, (start, version), new) ==> new == to(start as int, version),
             forall|a: V, b: V| #[trigger] call_requires(same, (a, b)),
@@ -214,14 +226,8 @@ pub(super) fn masked<W: Copy, Covered: Fn(W) -> bool, Same: Fn(Option<W>, Option
     #[cfg(verus_keep_ghost)]
     proof! {
         let to = to_of(mask);
-        assert forall|start: int, version: Option<W>| #[trigger] to(start, version) == left(version, erased) by {
-            let s = start as i64;
-            let v = cleared(version);
-            assert(call_ensures(mask, (s, version), v));
-            assert(exists|y: Option<W>| call_ensures(mask, (s, version), y));
-            let c = choose|y: Option<W>| call_ensures(mask, (s, version), y);
-            assert(call_ensures(mask, (s, version), c));
-            assert(to(start, version) == c);
+        assert forall|i: int| 0 <= i < changes@.len() implies #[trigger] to(changes@[i].0 as int, changes@[i].1) == left(changes@[i].1, erased) by {
+            assert(call_ensures(mask, (changes@[i].0, changes@[i].1), to(changes@[i].0 as int, changes@[i].1)));
         }
         assert forall|at: int| #[trigger] counts(current_left, out@, at) == left(counts(current, changes@, at), erased) by {
             masks_every_instant(current, changes@, erased, to, at);

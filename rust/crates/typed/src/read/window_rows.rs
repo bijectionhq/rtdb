@@ -80,7 +80,7 @@ pub open spec fn total_key<T, K: Fn(&T) -> Vec<u8>>(key: K) -> bool {
 }
 
 pub open spec fn key_of<T, K: Fn(&T) -> Vec<u8>>(key: K) -> KeyBytes<T> {
-    |row: T| choose|bytes: Seq<u8>| exists|v: Vec<u8>| call_ensures(key, (&row,), v) && v@ == bytes
+    |row: T| (choose|v: Vec<u8>| #[trigger] call_ensures(key, (&row,), v))@
 }
 
 proof fn total_key_projects<T, K: Fn(&T) -> Vec<u8>>(key: K)
@@ -90,10 +90,8 @@ proof fn total_key_projects<T, K: Fn(&T) -> Vec<u8>>(key: K)
 {
     assert forall|row: &T, said: Vec<u8>| #[trigger] call_ensures(key, (row,), said)
         implies said@ == key_of(key)(*row) by {
-        assert(exists|v: Vec<u8>| call_ensures(key, (row,), v) && v@ == said@);
-        assert(exists|b: Seq<u8>| exists|v: Vec<u8>| call_ensures(key, (row,), v) && v@ == b);
-        let c = key_of(key)(*row);
-        let v0 = choose|v: Vec<u8>| call_ensures(key, (row,), v) && v@ == c;
+        assert(exists|v: Vec<u8>| #[trigger] call_ensures(key, (row,), v));
+        let v0 = choose|v: Vec<u8>| #[trigger] call_ensures(key, (row,), v);
         assert(call_ensures(key, (row,), v0));
     }
 }

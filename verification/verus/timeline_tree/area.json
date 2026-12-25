@@ -15,7 +15,7 @@
     "silent"
   ],
   "required_functions": {
-    "proof::place::At::digit": "rust/crates/typed/src/bound/timeline/place.rs",
+    "proof::scan::At::digit": "rust/crates/typed/src/bound/timeline/place.rs",
     "proof::place::Place::free": "rust/crates/typed/src/bound/timeline/place.rs",
     "proof::place::Place::of": "rust/crates/typed/src/bound/timeline/place.rs",
     "proof::place::Place::meet": "rust/crates/typed/src/bound/timeline/place.rs",
@@ -55,14 +55,14 @@
     "proof::tree::Timeline::new": "rust/crates/typed/src/bound/timeline/tree.rs",
     "proof::tree::Timeline::open": "rust/crates/typed/src/bound/timeline/tree.rs",
     "proof::tree::Timeline::moved": "rust/crates/typed/src/bound/timeline/tree.rs",
-    "proof::node_bytes::At::new": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
-    "proof::node_bytes::At::micros": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
-    "proof::node_bytes::Place::to_bytes": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+    "proof::scan::At::new": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+    "proof::scan::At::micros": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+    "proof::place::Place::to_bytes": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
     "proof::node_bytes::read_rows": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
     "proof::node_bytes::read_points": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
     "proof::node_bytes::read_children": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
-    "proof::node_bytes::Node::encode": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
-    "proof::node_bytes::Node::decode": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+    "proof::tree::Node::encode": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
+    "proof::tree::Node::decode": "rust/crates/typed/src/bound/timeline/node_bytes.rs",
     "proof::laws::the_next_decision_begins_whole": "verification/verus/timeline_tree/laws.rs",
     "proof::laws::a_written_node_reads_back": "verification/verus/timeline_tree/laws.rs",
     "proof::laws::an_instant_reads_back": "verification/verus/timeline_tree/laws.rs",
@@ -159,8 +159,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/bound/timeline/place.rs",
-          "find": "at.0 <= self.last().0 }",
-          "replace": "at.0 < self.last().0 }"
+          "find": "at.0 <= self.last().0",
+          "replace": "at.0 < self.last().0"
         }
       ],
       "expect": [

@@ -1795,7 +1795,7 @@ rust/crates/geometry/src/float.rs	rust/crates/geometry	kernel+test	12	10	0	0	0	0
 rust/crates/geometry/src/generator.rs	rust/crates/geometry	kernel	37	0	0	0	0	32	0	0	0	5	0	0	-
 rust/crates/geometry/src/generator_tests.rs	rust/crates/geometry	test	25	0	0	0	0	0	0	0	25	0	0	0	-
 rust/crates/geometry/src/geodesy.rs	rust/crates/geometry	kernel+test	54	0	0	0	0	31	0	0	23	0	0	0	-
-rust/crates/geometry/src/lib.rs	rust/crates/geometry	kernel+test	136	0	0	10	0	0	0	118	1	7	0	0	-
+rust/crates/geometry/src/lib.rs	rust/crates/geometry	kernel+test	408	0	0	10	0	14	0	360	3	21	0	0	-
 rust/crates/geometry/src/measure.rs	rust/crates/geometry	kernel+test	18	0	0	0	0	11	0	0	6	1	0	0	-
 rust/crates/geometry/src/offset.rs	rust/crates/geometry	kernel	16	0	0	0	0	15	0	0	0	1	0	0	-
 rust/crates/geometry/src/operations.rs	rust/crates/geometry	kernel	21	0	0	1	0	11	0	0	0	9	0	0	-
@@ -3564,7 +3564,7 @@ rust/crates/typed/src/bound/timeline/node_bytes.rs	rust/crates/typed	kernel	8	8	
 rust/crates/typed/src/bound/timeline/place.rs	rust/crates/typed	kernel	10	10	0	0	0	0	0	0	0	0	10	0	timeline_tree
 rust/crates/typed/src/bound/timeline/scan.rs	rust/crates/typed	kernel	6	6	0	0	0	0	0	0	0	0	6	0	named_keys;timeline_scan;timeline_tree
 rust/crates/typed/src/bound/timeline/span.rs	rust/crates/typed	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	adapter_submit_judge;named_keys;timeline_scan;timeline_tree
-rust/crates/typed/src/bound/timeline/tree.rs	rust/crates/typed	kernel	30	28	0	0	0	0	0	0	0	2	28	0	timeline_tree
+rust/crates/typed/src/bound/timeline/tree.rs	rust/crates/typed	kernel	31	29	0	0	0	0	0	0	0	2	28	0	timeline_tree
 rust/crates/typed/src/changes.rs	rust/crates/typed	kernel+test	79	0	0	15	0	42	0	2	10	10	0	0	-
 rust/crates/typed/src/changes/after_erase.rs	rust/crates/typed	kernel	1	0	1	0	0	0	0	0	0	0	1	0	-
 rust/crates/typed/src/changes/coverage.rs	rust/crates/typed	kernel+test	7	4	0	0	0	0	0	0	2	1	4	0	feed_delivery
@@ -3598,7 +3598,7 @@ rust/crates/typed/src/count_contributors/ascent.rs	rust/crates/typed	kernel+test
 rust/crates/typed/src/count_contributors/cursor.rs	rust/crates/typed	kernel	11	7	3	0	0	0	0	0	0	1	10	0	contributor_page
 rust/crates/typed/src/count_contributors/frame.rs	rust/crates/typed	kernel	5	5	0	0	0	0	0	0	0	0	5	0	contributor_page;value_bytes
 rust/crates/typed/src/count_contributors/row.rs	rust/crates/typed	kernel	13	0	0	1	0	12	0	0	0	0	0	0	-
-rust/crates/typed/src/count_contributors/value_bytes.rs	rust/crates/typed	kernel+test	10	9	0	0	0	0	0	0	1	0	9	0	value_bytes
+rust/crates/typed/src/count_contributors/value_bytes.rs	rust/crates/typed	kernel+test	11	10	0	0	0	0	0	0	1	0	9	0	value_bytes
 rust/crates/typed/src/duty.rs	rust/crates/typed	kernel	10	0	0	2	0	8	0	0	0	0	0	0	-
 rust/crates/typed/src/erase.rs	rust/crates/typed	kernel+test	14	0	0	0	0	13	0	0	1	0	0	0	-
 rust/crates/typed/src/erase/binding.rs	rust/crates/typed	kernel+test	50	0	0	5	0	32	0	0	11	2	0	0	-

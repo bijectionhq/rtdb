@@ -54,11 +54,13 @@ fn an_erasure_scan_opens_the_page_of_its_unit<M: Fn(&Tag) -> u64, U: Fn(&Tag) ->
         fold.covers(rows@), rows@.len() > 0, 0 <= at@ < units@.len(),
         forall|mark: u64| #[trigger] call_ensures(mark_of, (&units@[at@],), mark) ==> mark != 0 && has_all(wanted, mark),
 {
-    let marks = with_units(before, Some(units), mark_of);
+    let opt_units = Some(units);
+    let marks = with_units(before, opt_units, mark_of);
     let page = summary_of(fold, marks, places, unit_tag);
     let opened = may_hold(&page, wanted);
     proof {
         assert(describes(stated(page), names@, rows@));
+        assert(opt_units matches Some(u) && u@ == units@);
         assert(raised(mark_of, units@[at@], marks));
         let mark = choose|mark: u64| #[trigger] call_ensures(mark_of, (&units@[at@],), mark) && has_all(marks, mark);
         assert(has_all(page.erasure_unit_bloom, mark));

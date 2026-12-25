@@ -49,6 +49,7 @@ pub(crate) open spec fn alike(a: Value, b: Value, one_nan: bool) -> bool
 }
 
 /// The same of the columns of two rows.
+#[verifier::opaque]
 pub(crate) open spec fn rows_alike(x: BTreeMap<String, Value>, y: BTreeMap<String, Value>, one_nan: bool) -> bool {
     &&& forall|name: String| #[trigger] x@.contains_key(name) ==>
         exists|other: String| #[trigger] y@.contains_key(other) && other@ == name@ && alike(x@[name], y@[other], one_nan)
@@ -96,6 +97,8 @@ proof fn numbers_end(a: Seq<u32>, b: Seq<u32>, upto: nat, x: Seq<u8>, y: Seq<u8>
 }
 
 /// VALUE-BYTES-1. Whatever follows the bytes of a value, they end where they end, and they say one thing.
+#[verifier::spinoff_prover]
+#[verifier::rlimit(40)]
 pub(crate) proof fn the_bytes_of_a_value_end(a: Said, b: Said, x: Seq<u8>, y: Seq<u8>)
     requires formed(a), formed(b), code(a) + x == code(b) + y,
     ensures a == b, x == y,
@@ -138,12 +141,15 @@ pub(crate) proof fn the_bytes_of_a_value_end(a: Said, b: Said, x: Seq<u8>, y: Se
             assert(one =~= other);
         },
         (Said::Struct(one), Said::Struct(other)) => {
+            assert(fields_formed(one) && fields_formed(other));
             assert(rest(a) + x == fields_block(one) + x);
             assert(rest(b) + y == fields_block(other) + y);
             let (m, n) = (one.len(), other.len());
+            assert(m <= u64::MAX && n <= u64::MAX);
             assert(fields_block(one) + x =~= counted(m) + (fields_code(one, m) + x));
             assert(fields_block(other) + y =~= counted(n) + (fields_code(other, n) + y));
             big_endian::ends(m as u64, n as u64, fields_code(one, m) + x, fields_code(other, n) + y);
+            assert(m == n);
             fields_end(one, other, m, x, y);
             assert(one =~= other);
         },
@@ -213,14 +219,19 @@ pub(crate) proof fn the_bytes_of_a_row_end(a: Seq<(Seq<u8>, Said)>, b: Seq<(Seq<
 }
 
 /// VALUE-BYTES-3. What says two values says alike values.
+#[verifier::spinoff_prover]
 pub(crate) proof fn one_meaning(said: Said, a: Value, b: Value, one_nan: bool)
     requires means(said, a, one_nan), means(said, b, one_nan), sound(a), sound(b),
     ensures alike(a, b, one_nan),
     decreases said,
 {
     match (said, a, b) {
-        (_, Value::Bool(p), Value::Bool(q)) => {
-            assert(seq![if p { 1u8 } else { 0u8 }][0] == seq![if q { 1u8 } else { 0u8 }][0]);
+        (Said::Word { word, .. }, Value::Bool(p), Value::Bool(q)) => {
+            let s1 = seq![if p { 1u8 } else { 0u8 }];
+            let s2 = seq![if q { 1u8 } else { 0u8 }];
+            assert(s1 == word && s2 == word);
+            assert(s1[0] == s2[0]);
+            assert(p == q);
         },
         (_, Value::Int64(p), Value::Int64(q)) | (_, Value::Timestamp(p), Value::Timestamp(q)) => {
             big_endian::value_bytes(p as u64);
@@ -257,7 +268,10 @@ pub(crate) proof fn one_meaning(said: Said, a: Value, b: Value, one_nan: bool)
             }
         },
         (Said::Struct(parts), Value::Struct(p), Value::Struct(q)) => {
+            struct_columns_sound(p);
+            struct_columns_sound(q);
             one_row(parts, p, q, one_nan);
+            reveal(rows_alike);
         },
         _ => {},
     }
@@ -269,8 +283,11 @@ pub(crate) proof fn one_row(parts: Seq<(Seq<u8>, Said)>, p: BTreeMap<String, Val
     ensures rows_alike(p, q, one_nan),
     decreases parts,
 {
+    reveal(rows_alike);
+    columns_map_inv(p);
     assert forall|name: String| #[trigger] p@.contains_key(name) implies
         exists|other: String| #[trigger] q@.contains_key(other) && other@ == name@ && alike(p@[name], q@[other], one_nan) by {
+        field_present(parts, p, name);
         let i = choose|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0 == encode_utf8(name@);
         let own = choose|own: String| #[trigger] p@.contains_key(own) && parts[i].0 == encode_utf8(own@)
             && means(parts[i].1, p@[own], one_nan);
@@ -279,10 +296,13 @@ pub(crate) proof fn one_row(parts: Seq<(Seq<u8>, Said)>, p: BTreeMap<String, Val
         one_text(own@, name@);
         one_text(other@, name@);
         one_key(p, own, name);
+        column_is_sound(p, name);
+        column_is_sound(q, other);
         one_meaning(parts[i].1, p@[name], q@[other], one_nan);
     }
     assert forall|other: String| #[trigger] q@.contains_key(other) implies
         exists|name: String| #[trigger] p@.contains_key(name) && name@ == other@ by {
+        field_present(parts, q, other);
         let i = choose|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0 == encode_utf8(other@);
         let name = choose|name: String| #[trigger] p@.contains_key(name) && parts[i].0 == encode_utf8(name@)
             && means(parts[i].1, p@[name], one_nan);
@@ -312,26 +332,31 @@ pub(crate) proof fn one_writing(s: Said, t: Said, a: Value, b: Value, one_nan: b
             assert(one =~= other);
         },
         (Said::Struct(one), Said::Struct(other), Value::Struct(p), Value::Struct(q)) => {
+            reveal(rows_alike);
             assert(rows_alike(p, q, one_nan));
+            struct_columns_sound(p);
+            struct_columns_sound(q);
             one_row_writing(one, other, p, q, one_nan);
         },
         _ => {},
     }
 }
 
-/// The same of the columns of a row.
-pub(crate) proof fn one_row_writing(
+#[verifier::spinoff_prover]
+proof fn alike_row_names_hold(
     one: Seq<(Seq<u8>, Said)>, other: Seq<(Seq<u8>, Said)>, p: BTreeMap<String, Value>, q: BTreeMap<String, Value>, one_nan: bool,
 )
-    requires
-        fields_mean(one, p, one_nan), fields_mean(other, q, one_nan), rows_alike(p, q, one_nan), columns_sound(p), columns_sound(q),
-    ensures one == other,
-    decreases one,
+    requires fields_mean(one, p, one_nan), fields_mean(other, q, one_nan), rows_alike(p, q, one_nan),
+    ensures
+        forall|i: int| 0 <= i < one.len() ==> holds(other, (#[trigger] one[i]).0),
+        forall|i: int| 0 <= i < other.len() ==> holds(one, (#[trigger] other[i]).0),
 {
+    reveal(rows_alike);
     assert forall|i: int| 0 <= i < one.len() implies holds(other, (#[trigger] one[i]).0) by {
         let name = choose|name: String| #[trigger] p@.contains_key(name) && one[i].0 == encode_utf8(name@)
             && means(one[i].1, p@[name], one_nan);
         let same = choose|same: String| #[trigger] q@.contains_key(same) && same@ == name@ && alike(p@[name], q@[same], one_nan);
+        field_present(other, q, same);
         let j = choose|j: int| 0 <= j < other.len() && (#[trigger] other[j]).0 == encode_utf8(same@);
         assert(other[j].0 == one[i].0);
     }
@@ -339,22 +364,72 @@ pub(crate) proof fn one_row_writing(
         let name = choose|name: String| #[trigger] q@.contains_key(name) && other[i].0 == encode_utf8(name@)
             && means(other[i].1, q@[name], one_nan);
         let same = choose|same: String| #[trigger] p@.contains_key(same) && same@ == name@;
+        field_present(one, p, same);
         let j = choose|j: int| 0 <= j < one.len() && (#[trigger] one[j]).0 == encode_utf8(same@);
         assert(one[j].0 == other[i].0);
     }
+}
+
+#[verifier::spinoff_prover]
+proof fn one_row_entry_writing(
+    one: Seq<(Seq<u8>, Said)>, other: Seq<(Seq<u8>, Said)>, p: BTreeMap<String, Value>, q: BTreeMap<String, Value>, one_nan: bool, i: int,
+)
+    requires
+        0 <= i < one.len(),
+        one.len() == other.len(),
+        one[i].0 == other[i].0,
+        fields_mean(one, p, one_nan), fields_mean(other, q, one_nan), rows_alike(p, q, one_nan), columns_sound(p), columns_sound(q),
+    ensures one[i] == other[i],
+    decreases one, 0nat,
+{
+    hide(sound);
+    reveal(rows_alike);
+    columns_map_inv(q);
+    let name = choose|name: String| #[trigger] p@.contains_key(name) && one[i].0 == encode_utf8(name@)
+        && means(one[i].1, p@[name], one_nan);
+    let held = choose|held: String| #[trigger] q@.contains_key(held) && other[i].0 == encode_utf8(held@)
+        && means(other[i].1, q@[held], one_nan);
+    let same = choose|same: String| #[trigger] q@.contains_key(same) && same@ == name@ && alike(p@[name], q@[same], one_nan);
+    one_text(held@, name@);
+    one_key(q, held, same);
+    column_is_sound(p, name);
+    column_is_sound(q, held);
+    one_writing(one[i].1, other[i].1, p@[name], q@[held], one_nan);
+}
+
+/// The same of the columns of a row.
+#[verifier::spinoff_prover]
+pub(crate) proof fn one_row_writing(
+    one: Seq<(Seq<u8>, Said)>, other: Seq<(Seq<u8>, Said)>, p: BTreeMap<String, Value>, q: BTreeMap<String, Value>, one_nan: bool,
+)
+    requires
+        fields_mean(one, p, one_nan), fields_mean(other, q, one_nan), rows_alike(p, q, one_nan), columns_sound(p), columns_sound(q),
+    ensures one == other,
+    decreases one, 1nat,
+{
+    alike_row_names_hold(one, other, p, q, one_nan);
     one_listing(one, other);
     assert forall|i: int| 0 <= i < one.len() implies one[i] == other[i] by {
-        assert(one[i].0 == other[i].0);
-        let name = choose|name: String| #[trigger] p@.contains_key(name) && one[i].0 == encode_utf8(name@)
-            && means(one[i].1, p@[name], one_nan);
-        let held = choose|held: String| #[trigger] q@.contains_key(held) && other[i].0 == encode_utf8(held@)
-            && means(other[i].1, q@[held], one_nan);
-        let same = choose|same: String| #[trigger] q@.contains_key(same) && same@ == name@ && alike(p@[name], q@[same], one_nan);
-        one_text(held@, name@);
-        one_key(q, held, same);
-        one_writing(one[i].1, other[i].1, p@[name], q@[held], one_nan);
+        one_row_entry_writing(one, other, p, q, one_nan, i);
     }
     assert(one =~= other);
+}
+
+#[verifier::spinoff_prover]
+proof fn equal_bytes_proof(one: BTreeMap<String, Value>, other: BTreeMap<String, Value>, left: Seq<u8>, right: Seq<u8>)
+    requires
+        columns_sound(one), columns_sound(other),
+        exists|p: Seq<(Seq<u8>, Said)>| #[trigger] fields_mean(p, one, true) && fields_formed(p) && left == fields_block(p),
+        exists|q: Seq<(Seq<u8>, Said)>| #[trigger] fields_mean(q, other, true) && fields_formed(q) && right == fields_block(q),
+    ensures left == right <==> rows_alike(one, other, true),
+{
+    let p = choose|p: Seq<(Seq<u8>, Said)>| #[trigger] fields_mean(p, one, true) && fields_formed(p) && left == fields_block(p);
+    let q = choose|q: Seq<(Seq<u8>, Said)>| #[trigger] fields_mean(q, other, true) && fields_formed(q) && right == fields_block(q);
+    if left == right {
+        the_bytes_of_a_row_end(p, q, Seq::empty(), Seq::empty());
+        one_row(p, one, other, true);
+    }
+    if rows_alike(one, other, true) { one_row_writing(p, q, one, other, true); }
 }
 
 /// VALUE-BYTES-5. The bytes that a live join keeps of two rows are the same exactly where the rows are alike.
@@ -364,15 +439,7 @@ pub(crate) fn equal_bytes_are_equal_rows(one: &BTreeMap<String, Value>, other: &
 {
     let left = shown_columns(one)?;
     let right = shown_columns(other)?;
-    proof {
-        let p = choose|p: Seq<(Seq<u8>, Said)>| #[trigger] fields_mean(p, *one, true) && fields_formed(p) && left@ == fields_block(p);
-        let q = choose|q: Seq<(Seq<u8>, Said)>| #[trigger] fields_mean(q, *other, true) && fields_formed(q) && right@ == fields_block(q);
-        if left@ == right@ {
-            the_bytes_of_a_row_end(p, q, Seq::empty(), Seq::empty());
-            one_row(p, *one, *other, true);
-        }
-        if rows_alike(*one, *other, true) { one_row_writing(p, q, *one, *other, true); }
-    }
+    proof { equal_bytes_proof(*one, *other, left@, right@); }
     Some((left, right))
 }
 

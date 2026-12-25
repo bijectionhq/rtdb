@@ -244,9 +244,8 @@ pub fn begin<E>(job: Job) -> Step<E> {
 
 /// The end of a job whose shown head has its timers. A new restore reads the head once more, for its answer.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    requires judged(job), ended(),
     ensures
-        leads::<Ask, Told<E>, End<E>, SettleRun>(out, job),
+        judged(job) && ended() ==> leads::<Ask, Told<E>, End<E>, SettleRun>(out, job),
         out matches Next::Ask(_, run) ==> run.rest() <= 1,
 ))]
 fn close<E>(job: Job) -> Step<E> {

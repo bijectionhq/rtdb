@@ -11,18 +11,27 @@ use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
+pub(super) open spec fn step_of(path: Seq<usize>, k: int) -> (usize, usize) {
+    (path[k], path[k + 1])
+}
+
+#[verifier::opaque]
+pub(super) open spec fn distinct_path(path: Seq<usize>) -> bool {
+    forall|j: int, k: int| 0 <= j < k < path.len() ==> path[j] != path[k]
+}
+
 /// `path` goes down from `head`, each step to the segment that the one above it names. It holds no segment twice.
 pub(super) open spec fn descends(path: Seq<usize>, head: usize, below: Seq<Option<usize>>) -> bool {
     &&& path.len() > 0
     &&& path[0] == head
     &&& forall|k: int| 0 <= k < path.len() ==> #[trigger] path[k] < below.len()
-    &&& forall|j: int, k: int| 0 <= j < k < path.len() ==> path[j] != path[k]
-    &&& forall|k: int| #![trigger path[k]] 0 <= k < path.len() - 1 ==> below[path[k] as int] == Some(path[k + 1])
+    &&& distinct_path(path)
+    &&& forall|k: int| 0 <= k < path.len() - 1 ==> below[(#[trigger] step_of(path, k)).0 as int] == Some(step_of(path, k).1)
 }
 
 /// Every step of `path` was judged, and `follows` accepted it.
 pub(super) open spec fn judged<F: Fn(usize, usize) -> bool>(path: Seq<usize>, follows: F) -> bool {
-    forall|k: int| #![trigger path[k]] 0 <= k < path.len() - 1 ==> call_ensures(follows, (path[k], path[k + 1]), true)
+    forall|k: int| 0 <= k < path.len() - 1 ==> call_ensures(follows, #[trigger] step_of(path, k), true)
 }
 
 pub(super) open spec fn reaches(path: Seq<usize>, segment: int) -> bool {
@@ -62,7 +71,10 @@ pub(super) fn whole<F: Fn(usize, usize) -> bool>(
     used[head] = true;
     let mut current = head;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(path@[0] == head); }
+    proof! {
+        reveal(distinct_path);
+        assert(path@[0] == head);
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             count == below@.len(),
@@ -102,10 +114,23 @@ pub(super) fn whole<F: Fn(usize, usize) -> bool>(
                     assert(before[k] == j);
                 }
             }
-            assert forall|j: int, k: int| 0 <= j < k < path@.len() implies path@[j] != path@[k] by {
-                if k == before.len() && path@[j] == path@[k] {
-                    assert(before[j] == older);
-                    assert(reaches(before, older as int));
+            assert forall|k: int| 0 <= k < path@.len() - 1 implies below@[(#[trigger] step_of(path@, k)).0 as int] == Some(step_of(path@, k).1) by {
+                if k < before.len() - 1 {
+                    assert(step_of(before, k) == step_of(path@, k));
+                }
+            }
+            assert forall|k: int| 0 <= k < path@.len() - 1 implies call_ensures(follows, #[trigger] step_of(path@, k), true) by {
+                if k < before.len() - 1 {
+                    assert(step_of(before, k) == step_of(path@, k));
+                }
+            }
+            assert(distinct_path(path@)) by {
+                reveal(distinct_path);
+                assert forall|j: int, k: int| 0 <= j < k < path@.len() implies path@[j] != path@[k] by {
+                    if k == before.len() && path@[j] == path@[k] {
+                        assert(before[j] == older);
+                        assert(reaches(before, older as int));
+                    }
                 }
             }
         }

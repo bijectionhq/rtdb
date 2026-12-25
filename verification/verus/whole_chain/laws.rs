@@ -34,6 +34,7 @@ pub(crate) proof fn no_segment_is_left_out<F: Fn(usize, usize) -> bool>(
     let k = choose|k: int| 0 <= k < path.len() && #[trigger] path[k] == segment;
     assert(k < path.len() - 1);
     assert(path[k + 1] < below.len());
+    assert(step_of(path, k) == (path[k], path[k + 1]));
     assert(call_ensures(follows, (path[k], path[k + 1]), true));
 }
 

@@ -391,7 +391,8 @@ pub fn scoped_holder_decision(holder_valid: bool, holder_changed: bool) -> Scope
         out is UnreadCounts <==> unread_counts,
         out is UnreadHolders <==> (!unread_counts && unread_holders),
         out is EvidenceMoved <==> (!unread_counts && !unread_holders && !evidence_matches),
-        (out matches ScopedFinalVerdict::Fits(v)) <==> (!unread_counts && !unread_holders && evidence_matches && v == fits),
+        out is Fits <==> (!unread_counts && !unread_holders && evidence_matches),
+        out matches ScopedFinalVerdict::Fits(v) ==> v == fits,
 ))]
 pub fn scoped_final_outcome(
     unread_counts: bool,

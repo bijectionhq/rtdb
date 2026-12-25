@@ -19,6 +19,7 @@ use vstd::{laws_cmp::{obeys_cmp, obeys_cmp_concrete_eq}, prelude::*, std_specs::
 use super::reach::Reach;
 
 /// The key that a written row was put under, as a range of keys finds it.
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(crate) enum RowKey {
     /// The bytes of its `_id`.
     Ordered(Vec<u8>),
@@ -30,7 +31,7 @@ pub(crate) enum RowKey {
 
 /// One table's part of a [`ReadFootprint`](super::ReadFootprint).
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(crate) struct TableTouch {
     /// The write may have changed any row of the table.
     whole: bool,

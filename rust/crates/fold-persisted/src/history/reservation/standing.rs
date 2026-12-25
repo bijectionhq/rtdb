@@ -42,7 +42,14 @@ pub(super) fn redeemed(receipt: Option<Option<[u8; 32]>>, principal: [u8; 32], a
         Some(Some(holder)) => {
             let same = holder == principal;
             #[cfg(verus_keep_ghost)]
-            proof! { assert(same == (holder@ =~= principal@)); }
+            proof! {
+                if vstd::std_specs::cmp::PartialEqSpec::eq_spec(&holder, &principal) {
+                    assert(holder@ =~= principal@);
+                }
+                if holder@ == principal@ {
+                    assert(holder =~= principal);
+                }
+            }
             if same { Redeemed::Replay } else { Redeemed::Refused }
         }
     }

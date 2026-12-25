@@ -282,6 +282,11 @@ proof fn a_date_stands(text: Seq<u8>, at: int, date: Date, rest: Seq<u8>)
     }
     assert forall|i: int| 0 <= i < size implies text[at + i] == own[i] by {}
     assert(text.subrange(at, at + size - 4) =~= year);
+    assert(year.len() == size - 4);
+    assert forall|i: int| 0 <= i < 2 implies text[at + size - 4 + i] == month[i] && text[at + size - 2 + i] == day[i] by {
+        assert(own[size - 4 + i] == month[i]);
+        assert(own[size - 2 + i] == day[i]);
+    }
     assert(text.subrange(at + size - 4, at + size - 2) =~= month);
     assert(text.subrange(at + size - 2, at + size) =~= day);
 }
@@ -314,6 +319,7 @@ proof fn one_more_member(named: Seq<Named>, next: Named, rest: Seq<u8>)
     }
 }
 
+#[verifier::spinoff_prover]
 proof fn members_go_on(named: Seq<Named>, rest: Seq<u8>)
     ensures members_text(named, rest) == members_text(named, Seq::empty()) + rest,
     decreases named.len(),
@@ -470,6 +476,8 @@ fn push_optional(out: &mut Vec<u8>, mark: u8, value: u64) {
     requires bucketed(place.part@),
     ensures final(out)@ == old(out)@ + place_text(lead, place.says(), Seq::empty()),
 ))]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(40))]
 pub(crate) fn push_place(out: &mut Vec<u8>, lead: u8, place: &Place) {
     out.push(lead);
     push_counted(out, place.level);
@@ -548,6 +556,8 @@ pub(crate) fn push_owner(out: &mut Vec<u8>, owner: &Owner) {
     requires owner_nameable(owner.says()),
     ensures out@ == artefact_text(owner.says(), kind@, ordinal, encoding@, version),
 ))]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(40))]
 pub(crate) fn write_artefact(owner: &Owner, kind: &[u8], ordinal: u32, encoding: &[u8], version: i64) -> Vec<u8> {
     let mut out: Vec<u8> = Vec::new();
     push_owner(&mut out, owner);
@@ -585,28 +595,33 @@ pub(crate) fn write_artefact(owner: &Owner, kind: &[u8], ordinal: u32, encoding:
     out
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    spec fn pair_bytes(first: u8, second: u8) -> Seq<u8> { seq![first, second] }
+}
+
 /// Behind the two bytes at `at`, where they are `first` and `second`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires at <= text@.len(),
     ensures
         out matches Some(end) ==> end == at + 2 && end <= text@.len()
-            && text@.skip(at as int) == seq![first, second] + text@.skip(end as int),
-        forall|rest: Seq<u8>| text@.skip(at as int) == #[trigger] (seq![first, second] + rest)
+            && text@.skip(at as int) == pair_bytes(first, second) + text@.skip(end as int),
+        forall|rest: Seq<u8>| text@.skip(at as int) == #[trigger] (pair_bytes(first, second) + rest)
             ==> (out matches Some(end) && text@.skip(end as int) == rest),
         out is None ==> !(text@.skip(at as int).len() >= 2 && text@.skip(at as int)[0] == first && text@.skip(at as int)[1] == second),
 ))]
 fn read_pair(text: &[u8], at: usize, first: u8, second: u8) -> Option<usize> {
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|rest: Seq<u8>| text@.skip(at as int) == #[trigger] (seq![first, second] + rest) implies
+        assert forall|rest: Seq<u8>| text@.skip(at as int) == #[trigger] (pair_bytes(first, second) + rest) implies
             at + 2 <= text@.len() && text@[at as int] == first && text@[at + 1] == second && text@.skip(at + 2) == rest by {
-            behind(text@, at as int, seq![first, second], rest);
-            assert(text@[at + 0] == seq![first, second][0] && text@[at + 1] == seq![first, second][1]);
+            behind(text@, at as int, pair_bytes(first, second), rest);
+            assert(text@[at + 0] == pair_bytes(first, second)[0] && text@[at + 1] == pair_bytes(first, second)[1]);
         }
     }
     if text.len() - at < 2 || text[at] != first || text[at + 1] != second { return None; }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(text@.skip(at as int) =~= seq![first, second] + text@.skip(at + 2)); }
+    proof! { assert(text@.skip(at as int) =~= pair_bytes(first, second) + text@.skip(at + 2)); }
     Some(at + 2)
 }
 
@@ -680,7 +695,7 @@ fn read_date(text: &[u8], at: usize) -> Option<(Option<Date>, usize)> {
     if at < text.len() && text[at] == b'c' {
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(counts(99) == 16);
+            assert(counts(99) == 12);
             assert(text@.skip(at as int) =~= date_text(None) + text@.skip(at + 1));
         }
         return Some((None, at + 1));
@@ -866,6 +881,7 @@ pub(crate) fn read_place(text: &[u8], at: usize, lead: u8) -> Option<(Place, usi
         forall|named: Seq<Named>, rest: Seq<u8>| #[trigger] members_at(text@, at as int, named, rest)
             ==> (out matches Some((places, end)) && all_say(places@) == named && text@.skip(end as int) == rest),
 ))]
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(40))]
 fn read_members(text: &[u8], at: usize) -> Option<(Vec<Place>, usize)> {
     let mut places: Vec<Place> = Vec::new();
     let mut end = at;
@@ -898,13 +914,13 @@ fn read_members(text: &[u8], at: usize) -> Option<(Vec<Place>, usize)> {
             assert(text@.skip(here) =~= seq![126u8] + text@.skip(here + 1));
             assert forall|named: Seq<Named>, rest: Seq<u8>| #[trigger] members_at(text@, at as int, named, rest) implies
                 held.len() < named.len()
-                && place_at(text@, here + 1, 108, named[held.len() as int], members_text(named.skip(held.len() + 1), rest)) by {
+                && place_at(text@, here + 1, 108, named[held.len() as int], members_text(named.skip(held.len() as int + 1), rest)) by {
                 let more = named.skip(held.len() as int);
                 assert(members_at(text@, here, more, rest));
                 assert(text@.skip(here)[0] == 126);
                 assert(more.len() > 0);
                 assert(more[0] == named[held.len() as int]);
-                assert(more.drop_first() =~= named.skip(held.len() + 1));
+                assert(more.drop_first() =~= named.skip(held.len() as int + 1));
                 members_stop(more.drop_first(), rest);
                 behind(text@, here, seq![126u8], place_text(108, more[0], members_text(more.drop_first(), rest)));
                 assert(nameable(named[held.len() as int]));
@@ -920,8 +936,8 @@ fn read_members(text: &[u8], at: usize) -> Option<(Vec<Place>, usize)> {
                 if i < held.len() { assert(nameable(held[i])); }
             }
             assert forall|named: Seq<Named>, rest: Seq<u8>| #[trigger] members_at(text@, at as int, named, rest) implies
-                held.len() + 1 <= named.len() && named.take(held.len() + 1) == held.push(next)
-                && members_at(text@, after as int, named.skip(held.len() + 1), rest) by {
+                held.len() + 1 <= named.len() && named.take(held.len() as int + 1) == held.push(next)
+                && members_at(text@, after as int, named.skip(held.len() as int + 1), rest) by {
                 let count = held.len() as int;
                 assert(place_at(text@, here + 1, 108, named[count], members_text(named.skip(count + 1), rest)));
                 assert(named.take(count + 1) =~= named.take(count).push(named[count]));
@@ -935,19 +951,42 @@ fn read_members(text: &[u8], at: usize) -> Option<(Vec<Place>, usize)> {
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|named: Seq<Named>, rest: Seq<u8>| #[trigger] members_at(text@, at as int, named, rest) implies
-            all_say(places@) == named && text@.skip(end as int) == rest by {
-            let more = named.skip(places@.len() as int);
-            assert(members_at(text@, end as int, more, rest));
-            members_stop(more, rest);
-            if more.len() > 0 {
-                assert(text@.skip(end as int)[0] == 126);
-                assert(text@[end as int] == 126);
-            }
-            assert(named.take(places@.len() as int) =~= named);
-        }
+        assert(end >= text@.len() || text@[end as int] != 126) by {};
+        read_members_done(text@, at as int, end as int, all_say(places@));
     }
     Some((places, end))
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+#[verifier::spinoff_prover]
+proof fn read_members_done(text: Seq<u8>, at: int, end: int, held: Seq<Named>)
+    requires
+        0 <= at <= end <= text.len(),
+        end >= text.len() || text[end] != 126,
+        forall|named: Seq<Named>, rest: Seq<u8>| #[trigger] members_at(text, at, named, rest)
+            ==> held.len() <= named.len() && named.take(held.len() as int) == held
+                && members_at(text, end, named.skip(held.len() as int), rest),
+    ensures
+        forall|named: Seq<Named>, rest: Seq<u8>| #[trigger] members_at(text, at, named, rest)
+            ==> held == named && text.skip(end) == rest,
+{
+    assert forall|named: Seq<Named>, rest: Seq<u8>| #[trigger] members_at(text, at, named, rest) implies
+        held == named && text.skip(end) == rest by {
+        let more = named.skip(held.len() as int);
+        assert(members_at(text, end, more, rest));
+        members_stop(more, rest);
+        if more.len() > 0 {
+            assert(text.skip(end).len() > 0);
+            assert(text.skip(end)[0] == 126);
+            assert(text[end] == 126);
+        }
+        assert(more =~= Seq::<Named>::empty());
+        assert(named.take(held.len() as int) =~= named);
+    }
+}
+
 }
 
 /// What the name at `at` says an artefact is derived from, and where the name ends.
@@ -1046,10 +1085,10 @@ fn read_version(text: &[u8], at: usize) -> Option<(usize, i64)> {
                 && text@[start - 1] == (if version < 0 { 45u8 } else { 118u8 })
                 && text@[at + encoding.len()] == 45 && text@[at + encoding.len() + 1] == 118 by {
             a_version_stands(text@, at as int, encoding, version);
-            let real = stop - numeral(magnitude(version), false).len();
+            let actual = stop - numeral(magnitude(version), false).len();
             assert(counts(45) == 16 && counts(118) == 16);
-            if start < real { assert(counts(text@[real - 1]) < 10); }
-            if start > real { assert(counts(text@[start - 1]) < 10); }
+            if start < actual { assert(counts(text@[actual - 1]) < 10); }
+            if start > actual { assert(counts(text@[start - 1]) < 10); }
         }
     }
     let size = match read_numeral(text, start, stop, false) {
@@ -1117,6 +1156,8 @@ fn read_version(text: &[u8], at: usize) -> Option<(usize, i64)> {
             && text@.subrange(read.kind.0 as int, read.kind.1 as int) == kind
             && text@.subrange(read.encoding.0 as int, read.encoding.1 as int) == encoding),
 ))]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(120))]
 pub(crate) fn read_artefact(text: &[u8]) -> Option<Artefact> {
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -1189,23 +1230,49 @@ pub(crate) fn read_artefact(text: &[u8]) -> Option<Artefact> {
     if encoding.0 == encoding.1 || slash < stop { return None; }
     #[cfg(verus_keep_ghost)]
     proof! {
-        let (k, e) = (text@.subrange(kind.0 as int, kind.1 as int), text@.subrange(encoding.0 as int, encoding.1 as int));
-        let number = numeral(ordinal as int, false);
-        assert(text@.skip(encoding.0 as int) =~= e + text@.skip(stop as int));
-        assert(text@.skip(digits as int) =~= seq![126u8] + text@.skip(digits + 1));
-        in_front(text@, kind.1 + 1, number);
-        assert(text@.skip(kind.1 as int) =~= seq![47u8] + text@.skip(kind.1 + 1));
-        assert(text@.skip(kind.0 as int) =~= k + text@.skip(kind.1 as int));
-        assert(text@.skip(end as int) =~= seq![47u8] + text@.skip(end + 1));
-        assert(text@.skip(end as int) == file_text(k, ordinal as u32, e, version));
-        assert forall|i: int| 0 <= i < e.len() implies #[trigger] e[i] != 47 by { assert(e[i] == text@[encoding.0 + i]); }
-        assert forall|i: int| 0 <= i < k.len() implies #[trigger] k[i] != 47 by { assert(k[i] == text@[kind.0 + i]); }
+        assert(slash >= stop) by {};
+        artefact_assembled(text@, end as int, kind.1 as int, digits as int, stop as int, owner.says(), ordinal as u32, version);
     }
     Some(Artefact { owner, kind, ordinal: ordinal as u32, encoding, version })
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
+
+#[verifier::spinoff_prover]
+proof fn artefact_assembled(
+    text: Seq<u8>, end: int, kind_end: int, digits: int, stop: int, owned: Owned, ordinal: u32, version: i64,
+)
+    requires
+        0 <= end < kind_end < digits < stop <= text.len(),
+        end + 1 < kind_end,
+        digits + 1 < stop,
+        owner_at(text, 0, owned, text.skip(end)),
+        text[end] == 47,
+        text[kind_end] == 47,
+        text[digits] == 126,
+        forall|i: int| end + 1 <= i < kind_end ==> #[trigger] text[i] != 47,
+        forall|i: int| digits + 1 <= i < stop ==> #[trigger] text[i] != 47,
+        text.subrange(kind_end + 1, digits) == numeral(ordinal as int, false),
+        text.skip(stop) == version_text(version),
+    ensures
+        component(text.subrange(end + 1, kind_end)),
+        component(text.subrange(digits + 1, stop)),
+        text == artefact_text(owned, text.subrange(end + 1, kind_end), ordinal, text.subrange(digits + 1, stop), version),
+{
+    let (k, e) = (text.subrange(end + 1, kind_end), text.subrange(digits + 1, stop));
+    let number = numeral(ordinal as int, false);
+    assert(text.skip(digits + 1) =~= e + text.skip(stop));
+    assert(text.skip(digits) =~= seq![126u8] + text.skip(digits + 1));
+    in_front(text, kind_end + 1, number);
+    assert(text.skip(kind_end) =~= seq![47u8] + text.skip(kind_end + 1));
+    assert(text.skip(end + 1) =~= k + text.skip(kind_end));
+    assert(text.skip(end) =~= seq![47u8] + text.skip(end + 1));
+    assert(text.skip(end) == file_text(k, ordinal, e, version));
+    assert forall|i: int| 0 <= i < e.len() implies #[trigger] e[i] != 47 by { assert(e[i] == text[digits + 1 + i]); }
+    assert forall|i: int| 0 <= i < k.len() implies #[trigger] k[i] != 47 by { assert(k[i] == text[end + 1 + i]); }
+    assert(text.skip(0) =~= text);
+}
 
 /// The pieces of [`file_text`] stand one behind the other from `at` on.
 pub open spec fn pieces(text: Seq<u8>, at: int, kind: Seq<u8>, ordinal: u32, encoding: Seq<u8>, version: i64) -> bool {

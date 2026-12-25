@@ -14,8 +14,9 @@ spec fn holds(held: u64, durable: Set<int>, count: u64, unsynced: Set<int>) -> b
 
 /// NAMES-1: no answer leaves the door while a loss of power can take it back. `kept`: the directory is synced. A directory that
 /// is not there holds no object to lose, so only an absence can be told of it.
-fn an_answer_survives_a_loss_of_power<T, E>(shown: Unsettled<T>, flush: Flush<E>, Ghost(kept): Ghost<bool>) -> (out: Option<T>)
+fn an_answer_survives_a_loss_of_power<T, E>(shown: Unsettled<T>, flush: Flush<E>, fallback: T, Ghost(kept): Ghost<bool>) -> (out: Option<T>)
     requires
+        fallback == shown.shown(),
         !(flush is Lease),
         flush is Known ==> kept,
         flush matches Flush::Ran(ran) ==> (ran is Ok ==> kept),
@@ -24,6 +25,7 @@ fn an_answer_survives_a_loss_of_power<T, E>(shown: Unsettled<T>, flush: Flush<E>
         out is Some && flush is Ran ==> kept,
         out matches Some(told) ==> told == shown.shown(),
 {
+    let _ = &fallback;
     match shown.settled(flush) {
         Ok((told, _)) => Some(told),
         Err(_) => None,
@@ -100,7 +102,8 @@ fn metadata_pack_unpack_roundtrips(generation: &[u8; 16], digest: &[u8; 32]) {
     let (gen_out, dig_out) = unpack_object_metadata(&packed);
     assert(gen_out@ =~= generation@);
     assert(dig_out@ =~= digest@);
-    assert(is_xattr_length_valid(METADATA_BYTES as isize));
+    let xattr_ok = is_xattr_length_valid(METADATA_BYTES as isize);
+    assert(xattr_ok);
 }
 
 /// NAMES-8: byte-range checks prevent underflow and out-of-bounds reads, and durability/path/listing guards uphold
@@ -123,16 +126,26 @@ fn fs_durability_and_path_guards(
     assert(is_symlink ==> rstep is Reject);
     let istep = inventory_path_step(!has_more, is_file, is_dir);
     assert(!has_more ==> istep is Found);
-    assert(child_page_limit(requested, cap) <= cap);
-    assert(child_listing_ended(interrupted, certified) ==> !interrupted && certified);
-    assert(is_same_identity(expected_id, observed_id) <==> expected_id == observed_id);
-    assert(is_dot_entry(name) ==> name@.len() == 1 || name@.len() == 2);
-    assert(is_sync_dir_valid(is_dir, is_symlink) ==> is_dir && !is_symlink);
-    assert(matches_expected_length(expected_len, length) <==> (expected_len matches Some(l) ==> l == length));
-    assert(is_hidden_inventory_name(true, false, false));
-    assert(!should_skip_inventory_entry(false, is_dir, false));
-    assert(child_cursor_matches(true, true));
-    assert(!is_plain_windows_entry(false, 0, 1));
+    let lim = child_page_limit(requested, cap);
+    assert(lim <= cap);
+    let ended = child_listing_ended(interrupted, certified);
+    assert(ended ==> !interrupted && certified);
+    let same_id = is_same_identity(expected_id, observed_id);
+    assert(same_id <==> expected_id == observed_id);
+    let dot = is_dot_entry(name);
+    assert(dot ==> name@.len() == 1 || name@.len() == 2);
+    let sync_ok = is_sync_dir_valid(is_dir, is_symlink);
+    assert(sync_ok ==> is_dir && !is_symlink);
+    let len_ok = matches_expected_length(expected_len, length);
+    assert(len_ok <==> (expected_len matches Some(l) ==> l == length));
+    let hidden = is_hidden_inventory_name(true, false, false);
+    assert(hidden);
+    let skip = should_skip_inventory_entry(false, is_dir, false);
+    assert(!skip);
+    let cursor_ok = child_cursor_matches(true, true);
+    assert(cursor_ok);
+    let win_ok = is_plain_windows_entry(false, 0, 1);
+    assert(!win_ok);
 }
 
 }

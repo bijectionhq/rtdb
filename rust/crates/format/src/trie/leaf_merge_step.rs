@@ -26,8 +26,11 @@ pub(crate) open spec fn total_iid<E, F: Fn(u32) -> Result<[u8; 16], E>>(read_iid
 }
 
 pub(crate) open spec fn iid_at_of<E, F: Fn(u32) -> Result<[u8; 16], E>>(read_iid: F) -> IidAt {
-    |row: u32| choose|iid: Seq<u8>| iid.len() == 16
-        && (forall|found: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid)
+    |row: u32| if exists|found: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), found) && found is Ok {
+        (choose|found: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), found) && found is Ok)->Ok_0@
+    } else {
+        [0u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]@
+    }
 }
 
 pub(crate) proof fn total_iid_reads<E, F: Fn(u32) -> Result<[u8; 16], E>>(read_iid: F)
@@ -38,20 +41,9 @@ pub(crate) proof fn total_iid_reads<E, F: Fn(u32) -> Result<[u8; 16], E>>(read_i
 {
     assert forall |row: u32| (#[trigger] iid_at_of(read_iid)(row)).len() == 16
         && (forall |found: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid_at_of(read_iid)(row)) by {
-        if exists|found: Result<[u8; 16], E>| read_iid.ensures((row,), found) && found is Ok {
-            let f0 = choose|found: Result<[u8; 16], E>| read_iid.ensures((row,), found) && found is Ok;
-            let w = f0->Ok_0@;
-            assert(w.len() == 16);
-            assert forall|found: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), found) && found is Ok implies found->Ok_0@ == w by {
-                assert(found->Ok_0 == f0->Ok_0);
-            }
-            assert(exists|iid: Seq<u8>| iid.len() == 16
-                && (forall|found: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid));
-        } else {
-            let w = Seq::new(16nat, |_i: int| 0u8);
-            assert(w.len() == 16);
-            assert(exists|iid: Seq<u8>| iid.len() == 16
-                && (forall|found: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid));
+        assert forall|found: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), found) && found is Ok implies found->Ok_0@ == iid_at_of(read_iid)(row) by {
+            let f0 = choose|f: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), f) && f is Ok;
+            assert(found->Ok_0 == f0->Ok_0);
         }
     }
 }
@@ -63,7 +55,11 @@ pub(crate) open spec fn total_read<E, F: Fn(u32) -> Result<[u8; 16], E>>(read_ii
 }
 
 pub(crate) open spec fn read_of<E, F: Fn(u32) -> Result<[u8; 16], E>>(read_iid: F) -> spec_fn(u32) -> Result<[u8; 16], E> {
-    |row: u32| choose |out: Result<[u8; 16], E>| read_iid.ensures((row,), out)
+    |row: u32| if exists |out: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), out) {
+        choose |out: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), out)
+    } else {
+        Ok([0u8, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
+    }
 }
 
 pub(crate) proof fn total_read_projects<E, F: Fn(u32) -> Result<[u8; 16], E>>(read_iid: F)
@@ -74,14 +70,13 @@ pub(crate) proof fn total_read_projects<E, F: Fn(u32) -> Result<[u8; 16], E>>(re
 {
     total_iid_reads(read_iid);
     assert forall |row: u32, out: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), out) implies out == read_of(read_iid)(row) by {
-        assert(exists |y: Result<[u8; 16], E>| read_iid.ensures((row,), y));
-        let c = choose |y: Result<[u8; 16], E>| read_iid.ensures((row,), y);
+        let c = choose |y: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), y);
         assert(read_iid.ensures((row,), c));
         assert(read_of(read_iid)(row) == c);
     }
     assert forall |row: u32| (#[trigger] read_of(read_iid)(row)) is Ok implies read_of(read_iid)(row)->Ok_0@ == iid_at_of(read_iid)(row) by {
-        if exists |y: Result<[u8; 16], E>| read_iid.ensures((row,), y) {
-            let c = choose |y: Result<[u8; 16], E>| read_iid.ensures((row,), y);
+        if exists |y: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), y) {
+            let c = choose |y: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), y);
             assert(read_iid.ensures((row,), c));
             assert(c == read_of(read_iid)(row));
             assert(c->Ok_0@ == iid_at_of(read_iid)(row));

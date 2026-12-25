@@ -10,6 +10,7 @@ use vstd::prelude::*;
 
 /// What one write did to a table that it names, as one read of the table sees it.
 #[derive(Clone, Copy)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(super) struct Reach {
     /// It may have changed any row.
     pub(super) whole: bool,
@@ -22,13 +23,13 @@ pub(super) struct Reach {
 /// The newest position that a kind of write was recorded at. Zero before the first.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(super) struct Newest(pub(super) u64);
 
 /// The newest writes of one table.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Default))]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(super) struct Marks {
     /// The newest write that reached any row or key of the table.
     pub(super) any: Newest,
@@ -96,7 +97,7 @@ impl Marks {
 
 /// What an index holds of one row of a table: the newest writes of the table, and the newest that names the row.
 #[derive(Clone, Copy)]
-#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(super) struct OfRow {
     pub(super) table: Marks,
     pub(super) row: Option<Newest>,

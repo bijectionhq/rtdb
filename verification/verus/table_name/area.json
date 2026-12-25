@@ -262,6 +262,11 @@
           "file": "rust/crates/format/src/key_number.rs",
           "function": "read_counted",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/key_number.rs",
+          "function": "read_counted",
+          "category": "postcondition not satisfied"
         }
       ]
     },

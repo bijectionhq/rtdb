@@ -159,7 +159,7 @@
       "expect": [
         {
           "file": "rust/crates/store-fs/src/settled.rs",
-          "function": "Unsettled::new",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]
@@ -170,7 +170,7 @@
         {
           "file": "verification/verus/settled_names/laws.rs",
           "find": "        Err(_) => None,\n    }\n}",
-          "replace": "        Err(_) => Some(shown.shown()),\n    }\n}"
+          "replace": "        Err(_) => Some(fallback),\n    }\n}"
         }
       ],
       "expect": [
@@ -330,7 +330,7 @@
         {
           "file": "rust/crates/store-fs/src/settled.rs",
           "function": "pack_object_metadata",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -347,7 +347,7 @@
         {
           "file": "rust/crates/store-fs/src/settled.rs",
           "function": "unpack_object_metadata",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

@@ -8,8 +8,8 @@
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::judged_step::Line::judged": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
-    "proof::judged_step::Unnamed::same_as": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
+    "proof::named_step::Line::judged": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
+    "proof::named_step::Unnamed::same_as": "rust/crates/fold-persisted/src/history/named_line/judged_step.rs",
     "proof::named_step::Line::lost": "rust/crates/fold-persisted/src/history/named_line/named_step.rs",
     "proof::laws::a_firing_gives_up_what_nobody_can_name_and_nothing_else": "verification/verus/stated_loss/laws.rs",
     "proof::laws::one_statement_passes": "verification/verus/stated_loss/laws.rs",

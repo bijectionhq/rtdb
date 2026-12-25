@@ -62,7 +62,7 @@
         {
           "file": "rust/crates/typed/src/query/whole_answer.rs",
           "find": "kept >= limit as u64",
-          "replace": "kept + 1 >= limit as u64"
+          "replace": "kept >= (limit as u64).saturating_sub(1)"
         }
       ],
       "expect": [

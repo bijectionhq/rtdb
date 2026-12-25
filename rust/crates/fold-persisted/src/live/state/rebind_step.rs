@@ -22,6 +22,7 @@ pub(super) struct Beside {
     pub(super) erased_series: bool,
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 pub(super) const NOTHING: Beside = Beside {
     labels: false, renewed: false, index_changes: false, sql_tables: false, index: false, automatic_expiries: false,
     erased_series: false,

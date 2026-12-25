@@ -443,9 +443,9 @@ pub fn window_message(not_before: Option<i64>, before: Option<i64>) -> HistoryWi
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == bound_says(bound)))]
-fn bound(bound: Option<ValidTimeBound>) -> Option<Reach<Instant>> {
-    let Some(ValidTimeBound { bound }) = bound else { return None };
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == bound_says(wire)))]
+fn bound(wire: Option<ValidTimeBound>) -> Option<Reach<Instant>> {
+    let Some(ValidTimeBound { bound }) = wire else { return None };
     match bound {
         Some(Bound::Unbounded(_)) => Some(Reach::Everything),
         Some(Bound::AtMicros(at)) => Some(Reach::To(Instant::At(at))),

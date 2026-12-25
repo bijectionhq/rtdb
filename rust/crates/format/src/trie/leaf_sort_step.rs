@@ -123,32 +123,51 @@ proof fn stable_projection_count(keys: Seq<KeyedRow>, iid_at: IidAt, wanted: Key
 }
 
 proof fn matching_bags_preserve_ordinal_multiplicity(
-    before: Seq<KeyedRow>, after: Seq<KeyedRow>, iid_at: IidAt,
+    before: Seq<KeyedRow>, after: Seq<KeyedRow>,
 )
 requires
     before.to_multiset() == after.to_multiset(),
-    carries_stable_iids(before, iid_at),
-    carries_stable_iids(after, iid_at),
 ensures row_projection(before).to_multiset() == row_projection(after).to_multiset(),
+decreases before.len(),
 {
     broadcast use vstd::multiset::group_multiset_axioms;
-    assert forall |row: u32| row_projection(before).to_multiset().count(row) ==
-        row_projection(after).to_multiset().count(row) by {
-        if row_projection(before).contains(row) {
-            let i = choose |i: int| 0 <= i < row_projection(before).len()
-                && #[trigger] row_projection(before)[i] == row;
-            let key = before[i];
-            stable_projection_count(before, iid_at, key);
-            stable_projection_count(after, iid_at, key);
-        } else if row_projection(after).contains(row) {
-            let i = choose |i: int| 0 <= i < row_projection(after).len()
-                && #[trigger] row_projection(after)[i] == row;
-            let key = after[i];
-            stable_projection_count(before, iid_at, key);
-            stable_projection_count(after, iid_at, key);
+    if before.len() == 0 {
+        assert(after.to_multiset().len() == 0);
+        assert(after.len() == 0);
+        assert(row_projection(before) =~= Seq::<u32>::empty());
+        assert(row_projection(after) =~= Seq::<u32>::empty());
+    } else {
+        let head = before[0];
+        let tail = before.drop_first();
+        assert(before =~= seq![head] + tail);
+        assert(before.to_multiset().count(head) > 0);
+        assert(after.contains(head));
+        let idx = choose |idx: int| 0 <= idx < after.len() && after[idx] == head;
+        let left = after.subrange(0, idx);
+        let right = after.subrange(idx + 1, after.len() as int);
+        let rest = left + right;
+        assert(after =~= left + seq![head] + right);
+        vstd::seq_lib::lemma_multiset_commutative(seq![head], tail);
+        vstd::seq_lib::lemma_multiset_commutative(left, seq![head]);
+        vstd::seq_lib::lemma_multiset_commutative(left + seq![head], right);
+        vstd::seq_lib::lemma_multiset_commutative(left, right);
+        assert(before.to_multiset() == seq![head].to_multiset().add(tail.to_multiset()));
+        assert(after.to_multiset() == rest.to_multiset().add(seq![head].to_multiset()));
+        assert forall |x: KeyedRow| tail.to_multiset().count(x) == rest.to_multiset().count(x) by {
+            assert(seq![head].to_multiset().add(tail.to_multiset()).count(x)
+                == rest.to_multiset().add(seq![head].to_multiset()).count(x));
         }
+        assert(tail.to_multiset() =~= rest.to_multiset());
+        matching_bags_preserve_ordinal_multiplicity(tail, rest);
+        assert(row_projection(before) =~= seq![head.1] + row_projection(tail));
+        assert(row_projection(after) =~= row_projection(left) + seq![head.1] + row_projection(right));
+        assert(row_projection(rest) =~= row_projection(left) + row_projection(right));
+        vstd::seq_lib::lemma_multiset_commutative(seq![head.1], row_projection(tail));
+        vstd::seq_lib::lemma_multiset_commutative(row_projection(left), seq![head.1]);
+        vstd::seq_lib::lemma_multiset_commutative(row_projection(left) + seq![head.1], row_projection(right));
+        vstd::seq_lib::lemma_multiset_commutative(row_projection(left), row_projection(right));
+        assert(row_projection(before).to_multiset() =~= row_projection(after).to_multiset());
     }
-    assert(row_projection(before).to_multiset() =~= row_projection(after).to_multiset());
 }
 
 proof fn merge_uses_original_rows<F, E>(
@@ -253,42 +272,47 @@ fn project_row_indices(keys: Vec<KeyedRow>) -> Vec<u32> {
                 ==> carries_stable_iids(result->Ok_0@, iid_at)),
         result is Err ==> declined_row(rows.remaining(), Seq::empty(), &read_iid, result->Err_0),
 ))]
-fn read_keyed_run<I, F, E>(mut rows: I, read_iid: F) -> Result<Vec<KeyedRow>, E>
+fn read_keyed_run<I, F, E>(rows: I, read_iid: F) -> Result<Vec<KeyedRow>, E>
 where
     I: ExactSizeIterator<Item = u32>,
     F: Fn(u32) -> Result<[u8; 16], E>,
 {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost source = rows.remaining(); }
+    let mut iter = rows;
     #[cfg(verus_keep_ghost)]
-    let _ = rows.len();
+    let _ = iter.len();
     let mut keyed = Vec::new();
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            rows.obeys_prophetic_iter_laws(),
-            rows.exact_len() == rows.remaining().len(),
-            row_projection(keyed@) + rows.remaining() == source,
+            source == rows.remaining(),
+            iter.obeys_prophetic_iter_laws(),
+            iter.exact_len() == iter.remaining().len(),
+            row_projection(keyed@) + iter.remaining() == source,
             forall |row: u32| #[trigger] read_iid.requires((row,)),
             forall |iid_at: IidAt| #[trigger] reads_iid(read_iid, iid_at) ==> carries_stable_iids(keyed@, iid_at),
-        decreases rows.exact_len(),
+        decreases iter.exact_len(),
     ))]
     loop {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
-            let ghost remaining = rows.remaining();
+            let ghost remaining = iter.remaining();
             let ghost previous = keyed@;
         }
-        let Some(row) = rows.next() else {
+        let Some(row) = iter.next() else {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(remaining.len() == 0); }
+            proof! {
+                assert(remaining.len() == 0);
+                assert(row_projection(keyed@) =~= source);
+            }
             return Ok(keyed);
         };
         #[cfg(verus_keep_ghost)]
-        let _ = rows.len();
+        let _ = iter.len();
         let observed = read_iid(row);
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(remaining =~= seq![row] + rows.remaining());
+            assert(remaining =~= seq![row] + iter.remaining());
             assert(read_iid.ensures((row,), observed));
         }
         let key = match observed {
@@ -358,8 +382,7 @@ where
                 iid_rank_exposes_the_row_key(iid_at, r.1);
             }
         }
-        let any_iid: IidAt = |_row: u32| Seq::new(16nat, |_i: int| 0u8);
-        matching_bags_preserve_ordinal_multiplicity(before, keyed@, any_iid);
+        matching_bags_preserve_ordinal_multiplicity(before, keyed@);
     }
     Ok(project_row_indices(keyed))
 }

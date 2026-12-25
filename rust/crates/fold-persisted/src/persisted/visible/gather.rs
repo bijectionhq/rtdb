@@ -80,6 +80,7 @@ pub(super) open spec fn total_project<E, Project: Fn(&E) -> Offer>(project: Proj
 }
 
 /// The offer `project` reads from each event.
+#[verifier::opaque]
 pub(super) open spec fn view_of<E, Project: Fn(&E) -> Offer>(project: Project) -> View<E> {
     |event: E| choose|found: Offer| #[trigger] project.ensures((&event,), found)
 }
@@ -88,6 +89,7 @@ proof fn total_project_reads<E, Project: Fn(&E) -> Offer>(project: Project)
     requires total_project(project),
     ensures reads(project, view_of(project)),
 {
+    reveal(view_of);
     let view = view_of(project);
     assert forall|event: &E, found: Offer| #[trigger] project.ensures((event,), found) implies found == view(*event) by {
         assert(project.ensures((&*event,), found));
@@ -249,6 +251,7 @@ pub(super) fn settles<E, Project: Fn(&E) -> Offer>(events: &[E], from: i64, to: 
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             count <= events@.len(),
+            view == view_of(project),
             reads(project, view),
             timeline.wf(),
             forall|at: int| #[trigger] timeline.taken(at) == defined(events@.map_values(view), count as int, at),
@@ -278,7 +281,7 @@ pub(super) fn settles<E, Project: Fn(&E) -> Offer>(events: &[E], from: i64, to: 
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 assert forall|at: int| from <= at < to
-                    implies #[trigger] defined(events@.map_values(view), count as int, at) by {
+                    implies #[trigger] defined(events@.map_values(view_of(project)), count as int, at) by {
                     assert(timeline.taken(at));
                 }
             }

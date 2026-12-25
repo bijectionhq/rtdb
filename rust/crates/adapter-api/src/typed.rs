@@ -989,10 +989,10 @@ fn decode_total_shape(total: &proto::query::Total) -> Result<Shape, Status> {
 fn decode_fuse_rank(rank: Option<&proto::query::fuse::component::Rank>) -> Result<FuseRank, Status> {
     use proto::query::fuse::component::Rank;
     match rank.ok_or_else(|| invalid("missing fusion ranking"))? {
-        Rank::Text(probe) if step::fuse_probe_shape_valid(probe.after.is_none(), probe.project.is_none(), probe.limit) => {
+        Rank::Text(probe) if step::fuse_probe_shape_valid(probe.after.is_none(), probe.project.is_none(), probe.limit.into()) => {
             Ok(FuseRank::Text { index: probe.index.clone(), query: probe.query.clone() })
         }
-        Rank::Vector(probe) if step::fuse_probe_shape_valid(probe.after.is_none(), probe.project.is_none(), probe.limit) => {
+        Rank::Vector(probe) if step::fuse_probe_shape_valid(probe.after.is_none(), probe.project.is_none(), probe.limit.into()) => {
             Ok(FuseRank::Vector {
                 index: probe.index.clone(), vector: probe.vector.iter().copied().map(F32).collect(),
                 near: nearness(probe.nearness.as_ref())?, within: probe.within.map(F64),

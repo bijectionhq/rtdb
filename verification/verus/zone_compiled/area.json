@@ -9,9 +9,9 @@
   ],
   "required_functions": {
     "proof::summary::a_join_has_both": "rust/crates/format/src/zone_map/summary.rs",
-    "proof::summary::PageZoneMap::empty": "rust/crates/format/src/zone_map/summary.rs",
-    "proof::summary::PageZoneMap::conservative_all": "rust/crates/format/src/zone_map/summary.rs",
-    "proof::summary::PageZoneMap::facts": "rust/crates/format/src/zone_map/summary.rs",
+    "proof::entry::PageZoneMap::empty": "rust/crates/format/src/zone_map/summary.rs",
+    "proof::entry::PageZoneMap::conservative_all": "rust/crates/format/src/zone_map/summary.rs",
+    "proof::entry::PageZoneMap::facts": "rust/crates/format/src/zone_map/summary.rs",
     "proof::summary::summary_of": "rust/crates/format/src/zone_map/summary.rs",
     "proof::summary::with_units": "rust/crates/format/src/zone_map/summary.rs",
     "proof::summary::may_hold": "rust/crates/format/src/zone_map/summary.rs",
@@ -19,10 +19,10 @@
     "proof::compiled::no_common_tag": "rust/crates/format/src/zone_map/compiled.rs",
     "proof::compiled::no_common_slot": "rust/crates/format/src/zone_map/compiled.rs",
     "proof::compiled::tags_have_one_width": "rust/crates/format/src/zone_map/compiled.rs",
-    "proof::compiled::CompiledLabelLattice::new": "rust/crates/format/src/zone_map/compiled.rs",
-    "proof::compiled::CompiledLabelLattice::compile": "rust/crates/format/src/zone_map/compiled.rs",
-    "proof::compiled::CompiledLabelLattice::intersects": "rust/crates/format/src/zone_map/compiled.rs",
-    "proof::compiled::CompiledLabelLattice::encoded_len": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::lattice::CompiledLabelLattice::new": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::lattice::CompiledLabelLattice::compile": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::lattice::CompiledLabelLattice::intersects": "rust/crates/format/src/zone_map/compiled.rs",
+    "proof::lattice::CompiledLabelLattice::encoded_len": "rust/crates/format/src/zone_map/compiled.rs",
     "proof::compiled::names_one": "rust/crates/format/src/zone_map/compiled.rs",
     "proof::compiled::compiled": "rust/crates/format/src/zone_map/compiled.rs",
     "proof::compiled::CompiledZoneMapQuery::closes": "rust/crates/format/src/zone_map/compiled.rs",
@@ -404,7 +404,7 @@
         {
           "file": "rust/crates/format/src/zone_map/compiled.rs",
           "function": "misses",
-          "category": "assertion failed"
+          "category": "precondition not satisfied"
         }
       ]
     },

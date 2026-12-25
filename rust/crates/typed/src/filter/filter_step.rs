@@ -311,8 +311,8 @@ pub fn predicate_spans_places(places_len: usize, families_len: usize) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         live_instant is None ==> out == cut,
-        (live_instant matches Some(inst) && inst > cut) ==> out == inst,
-        (live_instant matches Some(inst) && inst <= cut) ==> out == cut,
+        live_instant matches Some(inst) ==> (inst > cut ==> out == inst),
+        live_instant matches Some(inst) ==> (inst <= cut ==> out == cut),
 ))]
 pub fn expiry_instant_at(cut: i64, live_instant: Option<i64>) -> i64 {
     match live_instant {

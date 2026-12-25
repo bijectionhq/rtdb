@@ -52,6 +52,7 @@ impl orders::OrdSpecImpl for Iid {
 
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 impl PartialEq for Iid {
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.0@ == other.0@)))]
@@ -65,12 +66,14 @@ impl PartialEq for Iid {
 
 impl Eq for Iid {}
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 impl PartialOrd for Iid {
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == Some(byte_order(self.0@, other.0@))))]
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
 }
 
+#[cfg_attr(verus_keep_ghost, vstd::prelude::verus_verify)]
 impl Ord for Iid {
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == byte_order(self.0@, other.0@)))]

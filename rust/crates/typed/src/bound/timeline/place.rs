@@ -17,33 +17,33 @@ pub const DEPTHS: u8 = 11;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Place {
-    pub(super) depth: u8,
-    pub(super) first: At,
+    pub depth: u8,
+    pub first: At,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
 /// The bits that a range at `depth` leaves free.
-pub(super) open spec fn free(depth: int) -> u64 {
+pub open spec fn free(depth: int) -> u64 {
     if depth <= 0 { u64::MAX } else if depth <= 10 { u64::MAX >> ((6 * depth - 2) as u64) } else { 0 }
 }
 
 /// The digits of `at` before `depth`.
-pub(super) open spec fn prefix(at: u64, depth: int) -> u64 { at & !free(depth) }
+pub open spec fn prefix(at: u64, depth: int) -> u64 { at & !free(depth) }
 
 /// The digit of `at` at `depth`.
-pub(super) open spec fn digit(at: u64, depth: int) -> u64 {
+pub open spec fn digit(at: u64, depth: int) -> u64 {
     if depth <= 0 { (at >> 60u64) & 0xF } else { (at >> ((60 - 6 * depth) as u64)) & 0x3F }
 }
 
 impl Place {
-    pub(super) open spec fn proper(self) -> bool { self.depth <= DEPTHS && prefix(self.first.0, self.depth as int) == self.first.0 }
+    pub open spec fn proper(self) -> bool { self.depth <= DEPTHS && prefix(self.first.0, self.depth as int) == self.first.0 }
 
-    pub(super) open spec fn key(self) -> int { self.depth * 0x1_0000_0000_0000_0000 + self.first.0 }
+    pub open spec fn key(self) -> int { self.depth * 0x1_0000_0000_0000_0000 + self.first.0 }
 
     /// Whether this range lies in the range of `at` at `depth`.
-    pub(super) open spec fn below(self, depth: int, at: u64) -> bool {
+    pub open spec fn below(self, depth: int, at: u64) -> bool {
         self.depth >= depth && prefix(self.first.0, depth) == prefix(at, depth)
     }
 }
@@ -226,7 +226,11 @@ impl Place {
         requires self.proper(),
         ensures out == (prefix(at.0, self.depth as int) == self.first.0),
     ))]
-    pub(super) fn contains(self, at: At) -> bool { self.first.0 <= at.0 && at.0 <= self.last().0 }
+    pub(super) fn contains(self, at: At) -> bool {
+        #[cfg(verus_keep_ghost)]
+        proof! { range_of(self.first.0, self.depth as int); }
+        self.first.0 <= at.0 && at.0 <= self.last().0
+    }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.depth == 0 && self.first.0 == 0)))]
     pub(super) fn is_root(self) -> bool { self.depth == 0 && self.first.0 == 0 }

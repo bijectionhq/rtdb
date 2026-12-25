@@ -84,7 +84,7 @@
         {
           "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
           "find": "        if cell == cells.1 {",
-          "replace": "        if cell + 1 >= cells.1 {"
+          "replace": "        if cell >= cells.1.saturating_sub(1) {"
         }
       ],
       "expect": [
@@ -139,6 +139,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
+          "function": "each_uncovered",
+          "category": "decreases not satisfied at end of loop"
+        },
         {
           "file": "rust/crates/fold-core/src/temporal/shown_step.rs",
           "function": "each_uncovered",
@@ -227,7 +232,12 @@
         {
           "file": "verification/verus/shown_fragments/laws.rs",
           "function": "a_version_is_shown_until_its_ceiling",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/shown_fragments/laws.rs",
+          "function": "a_version_is_shown_until_its_ceiling",
+          "category": "precondition not satisfied"
         }
       ]
     },

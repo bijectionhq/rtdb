@@ -32,6 +32,8 @@ pub(crate) fn what_no_page_judged_is_found(r: Roll, id: u64, old: u64, other: u6
     judged(&mut r, other, None);
     let mut found = Found { ids: Vec::new(), sets: Vec::new() };
     to_judge(&r, uncertain, 0, None, 0, &mut found);
+    assert(r.fresh@.contains(id));
+    assert(r.fresh@.contains(old));
     assert(told(found, id));
     assert(told(found, old));
 }

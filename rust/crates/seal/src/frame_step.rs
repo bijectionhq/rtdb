@@ -103,12 +103,12 @@ pub(crate) fn stored_length(header: u64, plaintext: u64, chunks: u64) -> Option<
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(next) ==> (
         (starts_page == 1 && current is None && next == 0)
-        || (starts_page == 1 && current matches Some(prev) && prev < u32::MAX && next == prev + 1)
-        || (starts_page == 0 && current matches Some(cur) && next == cur)
+        || (starts_page == 1 && (current matches Some(prev) && prev < u32::MAX && next == prev + 1))
+        || (starts_page == 0 && (current matches Some(cur) && next == cur))
     ),
     out is None <==> !(
         (starts_page == 1 && current is None)
-        || (starts_page == 1 && current matches Some(prev) && prev < u32::MAX)
+        || (starts_page == 1 && (current matches Some(prev) && prev < u32::MAX))
         || (starts_page == 0 && current is Some)
     ),
 ))]
@@ -176,7 +176,7 @@ pub(crate) const fn record_sealed_size(random: bool, plaintext_bytes: usize) -> 
 /// Header byte length for a record wire envelope given its format and nonce mode byte.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out == Some(RECORD_FIXED_HEADER_BYTES) <==> (format == RECORD_FORMAT_V1 && mode == RECORD_MODE_DERIVED),
-    out == Some(RECORD_FIXED_HEADER_BYTES + RECORD_NONCE_BYTES) <==> (format == RECORD_FORMAT_V1 && mode == RECORD_MODE_RANDOM),
+    out == Some((RECORD_FIXED_HEADER_BYTES + RECORD_NONCE_BYTES) as usize) <==> (format == RECORD_FORMAT_V1 && mode == RECORD_MODE_RANDOM),
     out is None <==> (format != RECORD_FORMAT_V1 || (mode != RECORD_MODE_DERIVED && mode != RECORD_MODE_RANDOM)),
 ))]
 pub(crate) fn record_header_len(format: u8, mode: u8) -> Option<usize> {

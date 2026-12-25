@@ -403,6 +403,7 @@ pub(crate) fn read_counted(text: &[u8], at: usize) -> Option<(u64, usize)> {
         // Where the text has a number here, its count and its digits stand here.
         assert forall|value: u64, rest: Seq<u8>| text@.skip(at as int) == #[trigger] (counted(value) + rest) implies
             at < text@.len() && counts(text@[at as int]) == numeral(value as int, true).len() - 1
+            && numeral(value as int, true).len() <= 16
             && at + 1 + numeral(value as int, true).len() <= text@.len()
             && text@.subrange(at + 1, at + 1 + numeral(value as int, true).len()) == numeral(value as int, true)
             && text@.skip(at + 1 + numeral(value as int, true).len()) == rest by {

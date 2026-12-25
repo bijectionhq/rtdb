@@ -101,6 +101,7 @@ pub const fn retires(quarantined: bool, named: u128, fenced: Option<u128>) -> bo
         &&& to.place is Ended <==> act is End
         &&& from.place is Suspended && !(to.place is Suspended) ==> act is BeginResume || act is Restore || act is End
         &&& from.place is Resuming && to.place is Serving ==> act is CompleteResume || act is RecordQuarantine
+        &&& act is WithdrawResume ==> from.place is Resuming && to.place is Suspended
         &&& from.quarantined && !to.quarantined ==> act is ClearQuarantine || act is End
         &&& to.active() && !from.active() ==> act is CompleteResume || act is Restore || act is ClearQuarantine
         &&& to.retired >= from.retired || act is End

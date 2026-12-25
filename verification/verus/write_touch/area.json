@@ -296,6 +296,11 @@
       "expect": [
         {
           "file": "verification/verus/write_touch/laws.rs",
+          "function": "a_moved_write_names_its_new_rows",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/write_touch/laws.rs",
           "function": "no_written_row_is_left_out",
           "category": "assertion failed"
         }

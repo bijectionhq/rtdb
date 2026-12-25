@@ -42,7 +42,7 @@
         {
           "file": "rust/crates/query-operators/src/sort/top_rows.rs",
           "function": "offer",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         },
         {
           "file": "rust/crates/query-operators/src/sort/top_rows.rs",

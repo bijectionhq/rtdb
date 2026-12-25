@@ -405,6 +405,7 @@ impl<'a> Reader<'a> {
         mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
         mut visit: impl FnMut(&EventBatch, usize, Option<&CatalogTrie>) -> Result<()> + Send,
     ) -> Result<()> {
+        let written_after = written_after.map(Version);
         for segment in self.snapshot.iter_segments(table) {
             // The live directory lists keys, not versions. Probe small unions against the
             // segment itself so masks, cut checks and nomination multiplicity still apply.

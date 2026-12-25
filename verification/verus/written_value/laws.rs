@@ -61,18 +61,16 @@ proof fn three_values(a: Value, b: Value, c: Value)
 pub proof fn written_values_are_ordered()
     ensures obeys_cmp::<WrittenValue>(), obeys_cmp::<&WrittenValue>(),
 {
-    reveal(obeys_eq_spec_properties);
-    reveal(obeys_partial_cmp_spec_properties);
-    reveal(obeys_cmp_partial_ord);
-    reveal(obeys_cmp_ord);
-    assert forall|x: WrittenValue, y: WrittenValue| #[trigger] x.eq_spec(&y) <==> y.eq_spec(&x) by {
-        two_values(x.value(), y.value());
+    assert(obeys_eq_spec_properties::<WrittenValue>()) by {
+        reveal(obeys_eq_spec_properties);
+        assert forall|x: WrittenValue, y: WrittenValue| #[trigger] x.eq_spec(&y) <==> y.eq_spec(&x) by {
+            two_values(x.value(), y.value());
+        }
+        assert forall|x: WrittenValue, y: WrittenValue, z: WrittenValue| x.eq_spec(&y) && #[trigger] y.eq_spec(&z)
+            implies #[trigger] x.eq_spec(&z) by {
+            three_values(x.value(), y.value(), z.value());
+        }
     }
-    assert forall|x: WrittenValue, y: WrittenValue, z: WrittenValue| x.eq_spec(&y) && #[trigger] y.eq_spec(&z)
-        implies #[trigger] x.eq_spec(&z) by {
-        three_values(x.value(), y.value(), z.value());
-    }
-    assert(obeys_eq_spec_properties::<WrittenValue>());
     assert(obeys_eq::<WrittenValue>());
     assert forall|x: WrittenValue, y: WrittenValue| #[trigger] x.partial_cmp_spec(&y) == Some(Ordering::Less)
         <==> y.partial_cmp_spec(&x) == Some(Ordering::Greater) by {
@@ -91,9 +89,9 @@ pub proof fn written_values_are_ordered()
         two_values(x.value(), z.value());
         three_values(z.value(), y.value(), x.value());
     }
-    assert(obeys_partial_cmp_spec_properties::<WrittenValue>());
-    assert(obeys_cmp_partial_ord::<WrittenValue>());
-    assert(obeys_cmp_ord::<WrittenValue>());
+    assert(obeys_partial_cmp_spec_properties::<WrittenValue>()) by { reveal(obeys_partial_cmp_spec_properties); }
+    assert(obeys_cmp_partial_ord::<WrittenValue>()) by { reveal(obeys_cmp_partial_ord); }
+    assert(obeys_cmp_ord::<WrittenValue>()) by { reveal(obeys_cmp_ord); }
     broadcast use vstd::laws_cmp::lemma_ref_obeys_cmp_spec;
 }
 

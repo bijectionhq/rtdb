@@ -546,6 +546,7 @@ verus! {
 
 /// The last version that reflected an erase of one issuer at or below `through`. `above` is the first reflection of a
 /// position at or above `through`, and `below` is the last one of a position at or below it.
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out == if above is Some { above } else { below },
@@ -559,10 +560,11 @@ pub(crate) fn last_reflection(above: Option<u64>, below: Option<u64>) -> Option<
     let out = match above { Some(at) => Some(at), None => below };
     #[cfg(verus_keep_ghost)]
     proof! {
+        let expected = if above is Some { above } else { below };
         assert forall|through: u64, line: Seq<(u64, u64)>| #[trigger] brackets(line, through, above, below) implies {
-            &&& out is None <==> line.len() == 0
-            &&& out is Some ==> exists|i: int| 0 <= i < line.len() && (#[trigger] line[i]).1 == out->0
-            &&& forall|erase: u64, i: int| erase <= through && #[trigger] reflects(line, erase, i) ==> line[i].1 <= out->0
+            &&& expected is None <==> line.len() == 0
+            &&& expected is Some ==> exists|i: int| 0 <= i < line.len() && (#[trigger] line[i]).1 == expected->0
+            &&& forall|erase: u64, i: int| erase <= through && #[trigger] reflects(line, erase, i) ==> line[i].1 <= expected->0
         } by {
             if above is Some {
                 let k = choose|k: int| #[trigger] reflects(line, through, k) && line[k].1 == above->0;

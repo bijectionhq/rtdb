@@ -19,21 +19,35 @@ use rtdb_value::{lex, signed_bytes, text_order::{texts_are_ordered, texts_compar
 use vstd::{prelude::*, std_specs::{btree::*, cmp::OrdSpec, iter::IteratorSpec}, utf8::{encode_utf8, encode_utf8_decode_utf8}};
 
 use super::frame::Frame;
-use crate::model::Value;
+use crate::model::{F32, Value};
 
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const NULL: u8 = 0;
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const BOOL: u8 = 1;
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const INT64: u8 = 2;
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const FLOAT64: u8 = 3;
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const TIMESTAMP: u8 = 4;
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const DECIMAL: u8 = 5;
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const POINT: u8 = 6;
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const UTF8: u8 = 7;
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const BINARY: u8 = 8;
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const ID: u8 = 9;
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const GEOMETRY: u8 = 10;
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const VECTOR: u8 = 11;
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const LIST: u8 = 12;
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), vstd::prelude::verus_verify)]
 pub const STRUCT: u8 = 13;
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -134,6 +148,7 @@ pub open spec fn shown64(bits: u64, one_nan: bool) -> u64 { if one_nan { float_b
 pub open spec fn shown32(bits: u32, one_nan: bool) -> u32 { if one_nan && nan32(bits) { 0x7fc0_0000 } else { bits } }
 
 /// Whether each name stands before the next, by its bytes.
+#[verifier::opaque]
 pub open spec fn ascends(parts: Seq<(Seq<u8>, Said)>) -> bool {
     forall|a: int, b: int| 0 <= a < b < parts.len() ==> lex::before((#[trigger] parts[a]).0, (#[trigger] parts[b]).0)
 }
@@ -170,6 +185,19 @@ pub open spec fn means(said: Said, value: Value, one_nan: bool) -> bool
     }
 }
 
+#[verifier::opaque]
+pub open spec fn fields_cover(parts: Seq<(Seq<u8>, Said)>, of: BTreeMap<String, Value>) -> bool {
+    forall|name: String| #[trigger] of@.contains_key(name) ==>
+        exists|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0 == encode_utf8(name@)
+}
+
+pub(crate) proof fn field_present(parts: Seq<(Seq<u8>, Said)>, of: BTreeMap<String, Value>, name: String)
+    requires fields_cover(parts, of), of@.contains_key(name),
+    ensures exists|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0 == encode_utf8(name@),
+{
+    reveal(fields_cover);
+}
+
 /// Whether `parts` are the named values of `of`: each name once, in the order of the bytes, and no other.
 pub open spec fn fields_mean(parts: Seq<(Seq<u8>, Said)>, of: BTreeMap<String, Value>, one_nan: bool) -> bool
     decreases parts,
@@ -177,8 +205,12 @@ pub open spec fn fields_mean(parts: Seq<(Seq<u8>, Said)>, of: BTreeMap<String, V
     &&& ascends(parts)
     &&& forall|i: int| 0 <= i < parts.len() ==> exists|name: String| #[trigger] of@.contains_key(name)
         && (#[trigger] parts[i]).0 == encode_utf8(name@) && means(parts[i].1, of@[name], one_nan)
-    &&& forall|name: String| #[trigger] of@.contains_key(name) ==>
-        exists|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0 == encode_utf8(name@)
+    &&& fields_cover(parts, of)
+}
+
+#[verifier::opaque]
+pub open spec fn map_inv(of: BTreeMap<String, Value>) -> bool {
+    btree_map_inv(&of)
 }
 
 /// Whether each map within a value was built by the order of its names.
@@ -188,16 +220,38 @@ pub open spec fn sound(value: Value) -> bool
     match value {
         Value::List(of) => forall|i: int| 0 <= i < of.len() ==> sound(#[trigger] of[i]),
         Value::Struct(of) => {
-            &&& btree_map_inv(&of)
+            &&& map_inv(of)
             &&& forall|name: String| #[trigger] of@.contains_key(name) ==> sound(of@[name])
         },
         _ => true,
     }
 }
 
+#[verifier::opaque]
 pub open spec fn columns_sound(of: BTreeMap<String, Value>) -> bool {
-    &&& btree_map_inv(&of)
+    &&& map_inv(of)
     &&& forall|name: String| #[trigger] of@.contains_key(name) ==> sound(of@[name])
+}
+
+pub(crate) proof fn column_is_sound(of: BTreeMap<String, Value>, name: String)
+    requires columns_sound(of), of@.contains_key(name),
+    ensures sound(of@[name]),
+{
+    reveal(columns_sound);
+}
+
+pub(crate) proof fn columns_map_inv(of: BTreeMap<String, Value>)
+    requires columns_sound(of),
+    ensures map_inv(of),
+{
+    reveal(columns_sound);
+}
+
+pub(crate) proof fn struct_columns_sound(of: BTreeMap<String, Value>)
+    requires sound(Value::Struct(of)),
+    ensures columns_sound(of),
+{
+    reveal(columns_sound);
 }
 
 /// Whether lists and structs stand in one another at most `nesting` deep.
@@ -321,22 +375,29 @@ proof fn fields_code_kept(one: Seq<(Seq<u8>, Said)>, other: Seq<(Seq<u8>, Said)>
     }
 }
 
+#[verifier::opaque]
+pub open spec fn walks_ordered(all: Seq<(&String, &Value)>) -> bool {
+    forall|a: int, b: int| 0 <= a < b < all.len() ==>
+        lex::before(encode_utf8((#[trigger] all[a]).0@), encode_utf8((#[trigger] all[b]).0@))
+}
+
 /// Whether a walk of a map meets each of its names once, in the order of the bytes.
 pub open spec fn walks(all: Seq<(&String, &Value)>, of: Map<String, Value>) -> bool {
     &&& forall|k: int| 0 <= k < all.len() ==> of.contains_key(*(#[trigger] all[k]).0) && of[*all[k].0] == *all[k].1
     &&& forall|name: String| #[trigger] of.contains_key(name) ==> exists|k: int| 0 <= k < all.len() && *(#[trigger] all[k]).0 == name
-    &&& forall|a: int, b: int| 0 <= a < b < all.len() ==>
-        lex::before(encode_utf8((#[trigger] all[a]).0@), encode_utf8((#[trigger] all[b]).0@))
+    &&& walks_ordered(all)
 }
 
 proof fn names_walk(all: Seq<(&String, &Value)>, of: BTreeMap<String, Value>)
     requires
-        btree_map_inv(&of),
+        map_inv(of),
         forall|k: int| 0 <= k < all.len() ==> #[trigger] of@.contains_key(*all[k].0) && of@[*all[k].0] == *all[k].1,
         forall|name: String| #[trigger] of@.contains_key(name) ==> all.contains((&name, &of@[name])),
         increasing_seq(all.map_values(|kv: (&String, &Value)| *kv.0)),
     ensures walks(all, of@),
 {
+    reveal(map_inv);
+    reveal(walks_ordered);
     texts_are_ordered();
     texts_compare_by_their_bytes();
     let names = all.map_values(|kv: (&String, &Value)| *kv.0);
@@ -366,9 +427,10 @@ pub(crate) proof fn one_text(a: Seq<char>, b: Seq<char>)
 
 /// A map that was built by the order of its names holds one key for a text.
 pub(crate) proof fn one_key(of: BTreeMap<String, Value>, a: String, b: String)
-    requires btree_map_inv(&of), of@.contains_key(a), of@.contains_key(b), a@ == b@,
+    requires map_inv(of), of@.contains_key(a), of@.contains_key(b), a@ == b@,
     ensures a == b,
 {
+    reveal(map_inv);
     texts_are_ordered();
     assert(a.cmp_spec(&b) == core::cmp::Ordering::Equal);
 }
@@ -387,6 +449,7 @@ proof fn listed_alike(a: Seq<(Seq<u8>, Said)>, b: Seq<(Seq<u8>, Said)>, upto: na
     ensures forall|i: int| 0 <= i < upto ==> (#[trigger] a[i]).0 == b[i].0,
     decreases upto,
 {
+    reveal(ascends);
     if upto > 0 {
         listed_alike(a, b, (upto - 1) as nat);
         let last = upto - 1;
@@ -413,6 +476,7 @@ pub(crate) proof fn one_listing(a: Seq<(Seq<u8>, Said)>, b: Seq<(Seq<u8>, Said)>
         forall|i: int| 0 <= i < b.len() ==> holds(a, (#[trigger] b[i]).0),
     ensures a.len() == b.len(), forall|i: int| 0 <= i < a.len() ==> (#[trigger] a[i]).0 == b[i].0,
 {
+    reveal(ascends);
     let shorter = if a.len() < b.len() { a.len() } else { b.len() };
     listed_alike(a, b, shorter);
     if a.len() < b.len() {
@@ -453,7 +517,10 @@ pub(crate) proof fn one_reading(s: Said, t: Said, value: Value, one_nan: bool)
             }
             assert(one =~= other);
         },
-        (Said::Struct(one), Said::Struct(other), Value::Struct(of)) => { one_reading_of_fields(one, other, of, one_nan); },
+        (Said::Struct(one), Said::Struct(other), Value::Struct(of)) => {
+            struct_columns_sound(of);
+            one_reading_of_fields(one, other, of, one_nan);
+        },
         _ => {},
     }
 }
@@ -465,6 +532,7 @@ pub(crate) proof fn one_reading_of_fields(
     ensures one == other,
     decreases one,
 {
+    columns_map_inv(of);
     names_listed(one, other, of, one_nan);
     names_listed(other, one, of, one_nan);
     one_listing(one, other);
@@ -476,6 +544,7 @@ pub(crate) proof fn one_reading_of_fields(
             && means(other[i].1, of@[same], one_nan);
         one_text(name@, same@);
         one_key(of, name, same);
+        column_is_sound(of, name);
         one_reading(one[i].1, other[i].1, of@[name], one_nan);
     }
     assert(one =~= other);
@@ -489,6 +558,7 @@ proof fn names_listed(one: Seq<(Seq<u8>, Said)>, other: Seq<(Seq<u8>, Said)>, of
     assert forall|i: int| 0 <= i < one.len() implies holds(other, (#[trigger] one[i]).0) by {
         let name = choose|name: String| #[trigger] of@.contains_key(name) && one[i].0 == encode_utf8(name@)
             && means(one[i].1, of@[name], one_nan);
+        field_present(other, of, name);
         let j = choose|j: int| 0 <= j < other.len() && (#[trigger] other[j]).0 == encode_utf8(name@);
         assert(other[j].0 == one[i].0);
     }
@@ -597,7 +667,7 @@ proof fn fields_are_walked(parts: Seq<(Seq<u8>, Said)>, of: BTreeMap<String, Val
     ensures parts.len() == all.len(), forall|i: int| 0 <= i < parts.len() ==> read_at(#[trigger] parts[i], all[i], one_nan),
 {
     let names = Seq::new(all.len(), |i: int| (encode_utf8(all[i].0@), Said::List(Seq::empty())));
-    assert(ascends(names));
+    assert(ascends(names)) by { reveal(ascends); reveal(walks_ordered); }
     assert forall|i: int| 0 <= i < parts.len() implies holds(names, (#[trigger] parts[i]).0) by {
         let name = choose|name: String| #[trigger] of@.contains_key(name) && parts[i].0 == encode_utf8(name@)
             && means(parts[i].1, of@[name], one_nan);
@@ -606,10 +676,12 @@ proof fn fields_are_walked(parts: Seq<(Seq<u8>, Said)>, of: BTreeMap<String, Val
     }
     assert forall|i: int| 0 <= i < names.len() implies holds(parts, (#[trigger] names[i]).0) by {
         assert(of@.contains_key(*all[i].0));
+        field_present(parts, of, *all[i].0);
         let j = choose|j: int| 0 <= j < parts.len() && (#[trigger] parts[j]).0 == encode_utf8(all[i].0@);
         assert(parts[j].0 == names[i].0);
     }
     one_listing(parts, names);
+    columns_map_inv(of);
     assert forall|i: int| 0 <= i < parts.len() implies read_at(#[trigger] parts[i], all[i], one_nan) by {
         assert(parts[i].0 == names[i].0);
         let name = choose|name: String| #[trigger] of@.contains_key(name) && parts[i].0 == encode_utf8(name@)
@@ -641,6 +713,7 @@ proof fn room_for_the_next_name(
     assert forall|i: int| 0 <= i < at implies #[trigger] parts[i] == whole[i] by {
         assert(read_at(whole[i], all[i], one_nan));
         assert(of@.contains_key(*all[i].0) && of@[*all[i].0] == *all[i].1);
+        column_is_sound(of, *all[i].0);
         one_reading(parts[i].1, whole[i].1, *all[i].1, one_nan);
     }
     fields_code_kept(parts, whole, at);
@@ -742,9 +815,63 @@ fn component(bits: u32, one_nan: bool) -> u32 {
     if one_nan && bits & 0x7fff_ffff > 0x7f80_0000 { 0x7fc0_0000 } else { bits }
 }
 
+/// The length and components of a vector, each in four bytes.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::spinoff_prover)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires old(frame).exact(),
+    ensures
+        out is Some == (old(frame).used() + 8 + 4 * items@.len() <= u64::MAX),
+        out is Some ==> {
+            let numbers = Seq::new(items@.len(), |i: int| shown32(items@[i].raw(), one_nan));
+            adds(*old(frame), *final(frame), counted(items@.len()) + numbers_code(numbers, numbers.len()))
+        },
+))]
+fn put_vector(frame: &mut Frame, items: &[F32], one_nan: bool) -> Option<()> {
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof_decl! { let ghost tagged = *frame; }
+    put_count(frame, items.len())?;
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof_decl! {
+        let ghost numbers = Seq::new(items@.len(), |i: int| shown32(items@[i].raw(), one_nan));
+        let ghost count = counted(items@.len());
+    }
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! { assert(count + numbers_code(numbers, 0) =~= count); }
+    let mut at: usize = 0;
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+        invariant
+            tagged == *old(frame),
+            count == counted(items@.len()),
+            count.len() == 8,
+            at <= items.len(),
+            numbers.len() == items.len(),
+            numbers_code(numbers, at as nat).len() == 4 * at,
+            forall|i: int| 0 <= i < numbers.len() ==> #[trigger] numbers[i] == shown32(items@[i].raw(), one_nan),
+            adds(tagged, *frame, count + numbers_code(numbers, at as nat)),
+        decreases items.len() - at,
+    ))]
+    while at < items.len() {
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        proof_decl! { let ghost between = *frame; }
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        proof! { numbers_take(numbers, at as nat); }
+        frame.put(&big_endian::encode32(component(items[at].bits(), one_nan)))?;
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        proof! {
+            let (written, next) = (numbers_code(numbers, at as nat), big_endian::bytes32(numbers[at as int]));
+            adds_both(tagged, between, *frame, count + written, next);
+            assert((count + written) + next =~= count + numbers_code(numbers, (at + 1) as nat));
+        }
+        at += 1;
+    }
+    Some(())
+}
+
 /// Append one value. Lists and structs may stand in one another `nesting` deep. `one_nan` writes every NaN as one, and
 /// otherwise each keeps its bits. A deeper value has no answer, nor has one for whose bytes the count has no room, and what
 /// the frame then holds means nothing. Every other value is written.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::spinoff_prover)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::rlimit(80))]
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires old(frame).exact(), sound(*value),
     ensures
@@ -862,45 +989,11 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
             }
         }
         Value::Vector(items) => {
-            put_count(frame, items.len())?;
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-            proof_decl! {
-                let ghost numbers = Seq::new(items@.len(), |i: int| shown32(items[i].raw(), one_nan));
-                let ghost count = counted(items@.len());
-            }
-            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-            proof! { assert(count + numbers_code(numbers, 0) =~= count); }
-            let mut at: usize = 0;
-            #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-                invariant
-                    *value == Value::Vector(*items),
-                    before.used() == old(frame).used(),
-                    tagged.used() == before.used() + 1,
-                    before.used() + least(*value) > u64::MAX ==> !room(before.used() as nat, *value, nesting as nat, one_nan),
-                    count.len() == 8,
-                    at <= items.len(),
-                    numbers.len() == items.len(),
-                    forall|i: int| 0 <= i < numbers.len() ==> #[trigger] numbers[i] == shown32(items[i].raw(), one_nan),
-                    adds(tagged, *frame, count + numbers_code(numbers, at as nat)),
-                decreases items.len() - at,
-            ))]
-            while at < items.len() {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-                proof_decl! { let ghost between = *frame; }
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-                proof! { numbers_take(numbers, at as nat); }
-                frame.put(&big_endian::encode32(component(items[at].bits(), one_nan)))?;
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-                proof! {
-                    let (written, next) = (numbers_code(numbers, at as nat), big_endian::bytes32(numbers[at as int]));
-                    adds_both(tagged, between, *frame, count + written, next);
-                    assert((count + written) + next =~= count + numbers_code(numbers, (at + 1) as nat));
-                }
-                at += 1;
-            }
+            put_vector(frame, items.as_slice(), one_nan)?;
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
-                let rest = count + numbers_code(numbers, numbers.len());
+                let numbers = Seq::new(items@.len(), |i: int| shown32(items[i].raw(), one_nan));
+                let rest = counted(items@.len()) + numbers_code(numbers, numbers.len());
                 tag_and_rest(before, tagged, *frame, *value, nesting, one_nan, Said::Numbers(numbers), kind, rest);
             }
         }
@@ -913,12 +1006,17 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
                 let ghost mut parts: Seq<Said> = Seq::empty();
             }
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-            proof! { assert(count + list_code(parts, 0) =~= count); }
+            proof! {
+                assert(count + list_code(parts, 0) =~= count);
+                assert(decreases_to!(*value => *items));
+            }
             let mut at: usize = 0;
             #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
                 invariant
                     *value == Value::List(*items),
+                    decreases_to!(*value => *items),
                     sound(*value),
+                    forall|i: int| 0 <= i < items.len() ==> sound(#[trigger] items[i]),
                     before.used() == old(frame).used(),
                     tagged.used() == before.used() + 1,
                     inner + 1 == nesting,
@@ -972,6 +1070,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
             let inner = nesting.checked_sub(1)?;
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
+                struct_columns_sound(*fields);
                 if room(before.used() as nat, *value, nesting as nat, one_nan) {
                     room_for_the_fields(before.used() as nat, *value, *fields, inner as nat, one_nan);
                 }
@@ -994,6 +1093,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
 }
 
 /// Append how many values stand under a name, and each behind its name.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verifier::spinoff_prover)]
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     requires old(frame).exact(), columns_sound(*fields),
     ensures
@@ -1003,7 +1103,7 @@ pub(super) fn put_value(frame: &mut Frame, value: &Value, nesting: usize, one_na
 ))]
 fn put_fields(frame: &mut Frame, fields: &BTreeMap<String, Value>, nesting: usize, one_nan: bool) -> Option<()> {
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! { texts_are_ordered(); }
+    proof! { texts_are_ordered(); columns_map_inv(*fields); assert(btree_map_inv(fields)) by { reveal(map_inv); } }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost before = *frame; let ghost mut parts: Seq<(Seq<u8>, Said)> = Seq::empty(); }
     put_count(frame, fields.len())?;
@@ -1050,6 +1150,7 @@ fn put_fields(frame: &mut Frame, fields: &BTreeMap<String, Value>, nesting: usiz
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(fields@.contains_key(*name) && fields@[*name] == *value);
+            column_is_sound(*fields, *name);
             assert(decreases_to!(*fields => fields@));
             assert(decreases_to!(fields@ => fields@[*name]));
         }
@@ -1077,18 +1178,25 @@ fn put_fields(frame: &mut Frame, fields: &BTreeMap<String, Value>, nesting: usiz
     }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
-        assert forall|a: int, b: int| 0 <= a < b < parts.len() implies
-            lex::before((#[trigger] parts[a]).0, (#[trigger] parts[b]).0) by {
-            assert(lex::before(encode_utf8(all[a].0@), encode_utf8(all[b].0@)));
+        assert(ascends(parts)) by {
+            reveal(ascends);
+            reveal(walks_ordered);
+            assert forall|a: int, b: int| 0 <= a < b < parts.len() implies
+                lex::before((#[trigger] parts[a]).0, (#[trigger] parts[b]).0) by {
+                assert(lex::before(encode_utf8(all[a].0@), encode_utf8(all[b].0@)));
+            }
         }
         assert forall|i: int| 0 <= i < parts.len() implies exists|name: String| #[trigger] fields@.contains_key(name)
             && (#[trigger] parts[i]).0 == encode_utf8(name@) && means(parts[i].1, fields@[name], one_nan) by {
             assert(fields@.contains_key(*all[i].0));
         }
-        assert forall|name: String| #[trigger] fields@.contains_key(name) implies
-            exists|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0 == encode_utf8(name@) by {
-            let k = choose|k: int| 0 <= k < all.len() && *(#[trigger] all[k]).0 == name;
-            assert(parts[k].0 == encode_utf8(name@));
+        assert(fields_cover(parts, *fields)) by {
+            reveal(fields_cover);
+            assert forall|name: String| #[trigger] fields@.contains_key(name) implies
+                exists|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0 == encode_utf8(name@) by {
+                let k = choose|k: int| 0 <= k < all.len() && *(#[trigger] all[k]).0 == name;
+                assert(parts[k].0 == encode_utf8(name@));
+            }
         }
         assert(fields_mean(parts, *fields, one_nan));
     }

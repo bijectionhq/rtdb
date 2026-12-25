@@ -290,6 +290,7 @@ verus! {
             }
         },
 ))]
+#[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
 pub(crate) fn next_leaf<'a, N: Node>(nodes: &mut Vec<&'a N>) -> Option<&'a N> {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
@@ -298,6 +299,8 @@ pub(crate) fn next_leaf<'a, N: Node>(nodes: &mut Vec<&'a N>) -> Option<&'a N> {
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            all == old(nodes)@,
+            all_well(all, witness),
             all_well(nodes@, witness),
             forall|iid_at: IidAt| #[trigger] all_well(all, iid_at) ==> all_well(nodes@, iid_at),
             unread(nodes@) == unread(all),
@@ -306,7 +309,16 @@ pub(crate) fn next_leaf<'a, N: Node>(nodes: &mut Vec<&'a N>) -> Option<&'a N> {
     loop {
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = nodes@; }
-        let node: &'a N = match nodes.pop() { Some(node) => node, None => return None };
+        let node: &'a N = match nodes.pop() {
+            Some(node) => node,
+            None => {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(unread(old(nodes)@) == unread(nodes@));
+                }
+                return None;
+            }
+        };
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(before.last() == node && nodes@ == before.drop_last());
@@ -316,6 +328,7 @@ pub(crate) fn next_leaf<'a, N: Node>(nodes: &mut Vec<&'a N>) -> Option<&'a N> {
                 assert(all_well(before, iid_at));
                 assert(well(*before[before.len() - 1], iid_at));
             }
+            assert(unread(old(nodes)@) == runs_of(*node) + unread(nodes@));
         }
         let Opened::Branch(children) = node.open() else { return Some(node); };
         #[cfg(verus_keep_ghost)]
@@ -327,11 +340,17 @@ pub(crate) fn next_leaf<'a, N: Node>(nodes: &mut Vec<&'a N>) -> Option<&'a N> {
         proof_with! { Ghost(path.len()) }
         push_child(nodes, &children[3]);
         #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost after3 = nodes@; }
+        #[cfg(verus_keep_ghost)]
         proof_with! { Ghost(path.len()) }
         push_child(nodes, &children[2]);
         #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost after2 = nodes@; }
+        #[cfg(verus_keep_ghost)]
         proof_with! { Ghost(path.len()) }
         push_child(nodes, &children[1]);
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost after1 = nodes@; }
         #[cfg(verus_keep_ghost)]
         proof_with! { Ghost(path.len()) }
         push_child(nodes, &children[0]);
@@ -339,6 +358,15 @@ pub(crate) fn next_leaf<'a, N: Node>(nodes: &mut Vec<&'a N>) -> Option<&'a N> {
         proof! {
             layer_runs(*node, path, children@, witness);
             assert(unread(nodes@) =~= runs_of(*node) + unread(rest));
+            assert forall|iid_at: IidAt| #[trigger] all_well(all, iid_at) implies all_well(nodes@, iid_at) by {
+                assert(all_well(rest, iid_at));
+                assert(well(*node, iid_at));
+                assert(all_well(after3, iid_at));
+                assert(all_well(after2, iid_at));
+                assert(all_well(after1, iid_at));
+                assert(all_well(nodes@, iid_at));
+            }
+            assert(all_well(nodes@, witness));
         }
     }
 }

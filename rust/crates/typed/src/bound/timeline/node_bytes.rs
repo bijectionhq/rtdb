@@ -31,30 +31,30 @@ use super::tree::{Shape, writable};
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(super) open spec fn point_row(point: Point) -> stored::Point {
+pub open spec fn point_row(point: Point) -> stored::Point {
     stored::Point { at: point.at.0, change: point.change as u128 }
 }
 
-pub(super) open spec fn child_row(child: Child) -> stored::Child {
+pub open spec fn child_row(child: Child) -> stored::Child {
     stored::Child {
         depth: [child.place.depth], first: child.place.first.0,
         points: child.span.points, net: child.span.net as u128, high: child.span.high as u128,
     }
 }
 
-pub(super) open spec fn point_rows(points: Seq<Point>) -> Seq<stored::Point> { points.map_values(|point: Point| point_row(point)) }
+pub open spec fn point_rows(points: Seq<Point>) -> Seq<stored::Point> { points.map_values(|point: Point| point_row(point)) }
 
-pub(super) open spec fn child_rows(children: Seq<Child>) -> Seq<stored::Child> { children.map_values(|child: Child| child_row(child)) }
+pub open spec fn child_rows(children: Seq<Child>) -> Seq<stored::Child> { children.map_values(|child: Child| child_row(child)) }
 
 /// The bytes of rows one after another, in front of `rest`.
-pub(super) open spec fn laid<T: Image>(rows: Seq<T>, rest: Seq<u8>) -> Seq<u8>
+pub open spec fn laid<T: Image>(rows: Seq<T>, rest: Seq<u8>) -> Seq<u8>
     decreases rows.len(),
 {
     if rows.len() == 0 { rest } else { laid(rows.drop_last(), rows.last().ahead(rest)) }
 }
 
 /// All bytes of a node.
-pub(super) open spec fn written(shape: Shape) -> Seq<u8> {
+pub open spec fn written(shape: Shape) -> Seq<u8> {
     match shape {
         Shape::Leaf(points) => tagged(0, laid(point_rows(points), Seq::empty())),
         Shape::Inner(children) => tagged(1, laid(child_rows(children), Seq::empty())),

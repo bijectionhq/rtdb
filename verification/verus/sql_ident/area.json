@@ -355,14 +355,14 @@
         {
           "file": "rust/crates/sql-ident/src/unquoted.rs",
           "find": "    while i < end {",
-          "replace": "    while i + 1 < end {"
+          "replace": "    while i < end.saturating_sub(1) {"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/sql-ident/src/unquoted.rs",
           "function": "fold_range",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -378,7 +378,7 @@
       "expect": [
         {
           "file": "rust/crates/sql-ident/src/lexicon.rs",
-          "function": "Keyword::is_reserved",
+          "function": "is_reserved",
           "category": "postcondition not satisfied"
         }
       ]

@@ -29,8 +29,8 @@ pub const LEAF: usize = 64;
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Child {
-    pub(super) place: Place,
-    pub(super) span: Span,
+    pub place: Place,
+    pub span: Span,
 }
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
@@ -74,10 +74,10 @@ pub enum Shape {
     Inner(Seq<Child>),
 }
 
-pub(super) type Disk = spec_fn(Place) -> Option<Shape>;
+pub type Disk = spec_fn(Place) -> Option<Shape>;
 
 impl Node {
-    pub(super) open spec fn shape(self) -> Shape {
+    pub open spec fn shape(self) -> Shape {
         match self {
             Node::Leaf(points) => Shape::Leaf(points@),
             Node::Inner(children) => Shape::Inner(children@),
@@ -90,7 +90,7 @@ pub(super) open spec fn shape(node: Option<Node>) -> Option<Shape> {
 }
 
 /// The points under `place`, in the order that the tree lists them.
-pub(super) open spec fn run_of(disk: Disk, place: Place) -> Seq<Point>
+pub open spec fn run_of(disk: Disk, place: Place) -> Seq<Point>
     decreases 12 - place.depth, 1nat, 0nat,
 {
     if place.depth > DEPTHS {
@@ -105,7 +105,7 @@ pub(super) open spec fn run_of(disk: Disk, place: Place) -> Seq<Point>
 }
 
 /// The points under `children` of a node at `depth`.
-pub(super) open spec fn runs(disk: Disk, depth: int, children: Seq<Child>) -> Seq<Point>
+pub open spec fn runs(disk: Disk, depth: int, children: Seq<Child>) -> Seq<Point>
     decreases 12 - depth, 0nat, children.len(),
 {
     if children.len() == 0 || !(0 <= depth <= DEPTHS) {
@@ -116,28 +116,28 @@ pub(super) open spec fn runs(disk: Disk, depth: int, children: Seq<Child>) -> Se
     }
 }
 
-pub(super) open spec fn leaf_fits(place: Place, points: Seq<Point>) -> bool {
+pub open spec fn leaf_fits(place: Place, points: Seq<Point>) -> bool {
     &&& 0 < points.len() <= LEAF
     &&& canonical(points)
     &&& forall|i: int| 0 <= i < points.len() ==> prefix((#[trigger] points[i]).at.0, place.depth as int) == place.first.0
 }
 
 /// The children of a node at `depth` lie in its range and in the order of their digits there.
-pub(super) open spec fn in_digits(depth: int, first: u64, children: Seq<Child>) -> bool {
+pub open spec fn in_digits(depth: int, first: u64, children: Seq<Child>) -> bool {
     &&& forall|i: int| 0 <= i < children.len() ==> prefix((#[trigger] children[i]).place.first.0, depth) == first
     &&& forall|i: int, j: int| 0 <= i < j < children.len() ==>
         digit((#[trigger] children[i]).place.first.0, depth) < digit((#[trigger] children[j]).place.first.0, depth)
 }
 
 /// Where a child lies under a node at `depth`: a leaf one digit deeper, a fuller range at the digit its points differ in.
-pub(super) open spec fn lies(depth: int, child: Child) -> bool {
+pub open spec fn lies(depth: int, child: Child) -> bool {
     &&& child.place.proper()
     &&& child.span.points > 0
     &&& if child.span.points <= LEAF { child.place.depth == depth + 1 } else { depth < child.place.depth < DEPTHS }
 }
 
 /// Whether the canonical tree can hold this node at `place`.
-pub(super) open spec fn fits(place: Place, shape: Shape) -> bool {
+pub open spec fn fits(place: Place, shape: Shape) -> bool {
     match shape {
         Shape::Leaf(points) => leaf_fits(place, points),
         Shape::Inner(children) => {
@@ -151,7 +151,7 @@ pub(super) open spec fn fits(place: Place, shape: Shape) -> bool {
 
 /// What the spans of `children` add up to, one after another: the points, the change and the peak. `None` where a sum passes
 /// its type.
-pub(super) open spec fn total(children: Seq<Child>) -> Option<(int, int, int)>
+pub open spec fn total(children: Seq<Child>) -> Option<(int, int, int)>
     decreases children.len(),
 {
     if children.len() == 0 {
@@ -176,13 +176,13 @@ pub(super) open spec fn total(children: Seq<Child>) -> Option<(int, int, int)>
 }
 
 /// Whether the bytes of this node at `place` are read again: it fits there, and the sums over its children are numbers.
-pub(super) open spec fn writable(place: Place, shape: Shape) -> bool {
+pub open spec fn writable(place: Place, shape: Shape) -> bool {
     &&& fits(place, shape)
     &&& shape matches Shape::Inner(children) ==> (total(children) matches Some(all) && all.0 > LEAF)
 }
 
 /// The tree under `place` is canonical, and each span in it describes what lies under its child.
-pub(super) open spec fn sound(disk: Disk, place: Place) -> bool
+pub open spec fn sound(disk: Disk, place: Place) -> bool
     decreases 12 - place.depth, 1nat,
 {
     &&& place.proper()
@@ -195,7 +195,7 @@ pub(super) open spec fn sound(disk: Disk, place: Place) -> bool
 }
 
 /// `child` describes the canonical tree under its place, as a child of a node at `depth`.
-pub(super) open spec fn child_ok(disk: Disk, depth: int, child: Child) -> bool
+pub open spec fn child_ok(disk: Disk, depth: int, child: Child) -> bool
     decreases 12 - depth, 0nat,
 {
     &&& 0 <= depth < child.place.depth <= DEPTHS
@@ -236,12 +236,12 @@ pub(super) open spec fn describes(span: Span, shape: Shape) -> bool {
 }
 
 /// The list of the points that a timeline holds.
-pub(super) open spec fn list_of(disk: Disk) -> Seq<Point> { run_of(disk, Place::ROOT) }
+pub open spec fn list_of(disk: Disk) -> Seq<Point> { run_of(disk, Place::ROOT) }
 
-pub(super) open spec fn whole(disk: Disk) -> bool { disk(Place::ROOT) is None || sound(disk, Place::ROOT) }
+pub open spec fn whole(disk: Disk) -> bool { disk(Place::ROOT) is None || sound(disk, Place::ROOT) }
 
 /// `after` is `before` with `change` added from `at` onward.
-pub(super) open spec fn moved_by(before: Seq<Point>, after: Seq<Point>, point: Point) -> bool {
+pub open spec fn moved_by(before: Seq<Point>, after: Seq<Point>, point: Point) -> bool {
     forall|t: u64| #[trigger] quantity(after, t) == quantity(before, t) + if point.at.0 <= t { point.change as int } else { 0 }
 }
 
@@ -476,10 +476,117 @@ proof fn inner_stands(disk: Disk, depth: int, child: Child, children: Seq<Child>
         total(children) matches Some(all) && all.0 == child.span.points,
     ensures child_ok(disk, depth, child), run_of(disk, child.place) == runs(disk, child.place.depth as int, children),
 {
+    reveal(describes);
+    let shape = Shape::Inner(children);
+    if let Shape::Inner(inner) = shape { assert(inner == children); }
     family_spanned(disk, child.place.depth as int, child.place.first.0, children);
-    assert(child.span.of(changes(runs(disk, child.place.depth as int, children))));
+    assert(spanned(disk, child.place.depth as int, children));
+    let list = runs(disk, child.place.depth as int, children);
+    assert(child.span.of(changes(list)));
+    assert(changes(list).len() == list.len());
+    assert(child.span.points > LEAF);
     assert(fits(child.place, Shape::Inner(children)));
+    assert(writable(child.place, Shape::Inner(children)));
     assert(sound(disk, child.place));
+}
+
+#[verifier::spinoff_prover]
+proof fn removed_child_stands(
+    before: Disk, after: Disk, depth: int, first: u64, held: Seq<Child>, left: Seq<Child>, right: Seq<Child>, now: Seq<Child>, child: Child, point: Point,
+)
+    requires
+        now == left + right,
+        family(before, depth, first, held),
+        family(after, depth, first, left),
+        family(after, depth, first, right),
+        runs(after, depth, left) == runs(before, depth, left),
+        runs(after, depth, right) == runs(before, depth, right),
+        runs(before, depth, held) == runs(before, depth, left) + run_of(before, child.place) + runs(before, depth, right),
+        moved_by(run_of(before, child.place), Seq::empty(), point),
+        forall|k: int| 0 <= k < left.len() ==> digit((#[trigger] left[k]).place.first.0, depth) < digit(point.at.0, depth),
+        forall|k: int| 0 <= k < right.len() ==> digit((#[trigger] right[k]).place.first.0, depth) > digit(point.at.0, depth),
+    ensures
+        family(after, depth, first, now),
+        runs(after, depth, now) == runs(before, depth, left) + runs(before, depth, right),
+        moved_by(runs(before, depth, held), runs(after, depth, now), point),
+{
+    let none = Seq::<Child>::empty();
+    assert(runs(after, depth, none) =~= Seq::<Point>::empty());
+    family_joined(after, depth, first, left, none, right, point.at.0);
+    assert(now =~= left + none + right);
+    moved_within(runs(before, depth, left), run_of(before, child.place), Seq::empty(), runs(before, depth, right), point);
+}
+
+#[verifier::spinoff_prover]
+proof fn scan_step_take(
+    start: Scan, reached: Scan, scan: Scan, done: Seq<Point>, part: Seq<Point>, rest: Seq<Point>, begins: At, ends: At, span: Span,
+)
+    requires
+        within(part, begins, ends),
+        span.of(changes(part)),
+        !reached.is_past(begins),
+        forall|run: Seq<Point>| #[trigger] reached.passed(run) && in_order(run + part) ==> scan.passed(run + part),
+        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>
+            exists|n: int| 0 <= n <= done.len() && #[trigger] reached.passed(run + done.take(n)) && reached.stops(done, n),
+        forall|run: Seq<Point>, n: int| #![trigger reached.passed(run + done.take(n))]
+            start.passed(run) && in_order(run + (done + part + rest)) && 0 <= n < done.len() && reached.stops(done, n)
+                ==> reached.is_past(begins),
+    ensures
+        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>
+            exists|n: int| 0 <= n <= (done + part).len() && #[trigger] scan.passed(run + (done + part).take(n)) && scan.stops(done + part, n),
+{
+    let all = done + part + rest;
+    assert forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + all) implies
+        exists|n: int| 0 <= n <= (done + part).len() && #[trigger] scan.passed(run + (done + part).take(n)) && scan.stops(done + part, n) by {
+        assert(run + done + part =~= (run + all).take((run.len() + done.len() + part.len()) as int));
+        let n = choose|n: int| 0 <= n <= done.len() && #[trigger] reached.passed(run + done.take(n)) && reached.stops(done, n);
+        if n < done.len() {
+            assert(reached.is_past(begins));
+            assert(false);
+        }
+        assert(done.take(n) =~= done);
+        assert(reached.passed(run + done) && in_order(run + done + part));
+        assert(scan.passed(run + done + part));
+        let m = (done + part).len() as int;
+        assert(run + (done + part).take(m) =~= run + done + part);
+        assert(scan.stops(done + part, m));
+    }
+}
+
+#[verifier::spinoff_prover]
+proof fn scan_step_child(
+    start: Scan, reached: Scan, scan: Scan, done: Seq<Point>, part: Seq<Point>, rest: Seq<Point>, begins: At,
+)
+    requires
+        !reached.is_past(begins),
+        reached.reached(scan, part),
+        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>
+            exists|n: int| 0 <= n <= done.len() && #[trigger] reached.passed(run + done.take(n)) && reached.stops(done, n),
+        forall|run: Seq<Point>, n: int| #![trigger reached.passed(run + done.take(n))]
+            start.passed(run) && in_order(run + (done + part + rest)) && 0 <= n < done.len() && reached.stops(done, n)
+                ==> reached.is_past(begins),
+    ensures
+        forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + (done + part + rest)) ==>
+            exists|n: int| 0 <= n <= (done + part).len() && #[trigger] scan.passed(run + (done + part).take(n)) && scan.stops(done + part, n),
+{
+    let all = done + part + rest;
+    assert forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + all) implies
+        exists|n: int| 0 <= n <= (done + part).len() && #[trigger] scan.passed(run + (done + part).take(n)) && scan.stops(done + part, n) by {
+        assert(run + done + part =~= (run + all).take((run.len() + done.len() + part.len()) as int));
+        let n = choose|n: int| 0 <= n <= done.len() && #[trigger] reached.passed(run + done.take(n)) && reached.stops(done, n);
+        if n < done.len() {
+            assert(reached.is_past(begins));
+            assert(false);
+        }
+        assert(done.take(n) =~= done);
+        assert(reached.passed(run + done) && in_order(run + done + part));
+        let m = choose|m: int| 0 <= m <= part.len() && #[trigger] scan.passed(run + done + part.take(m)) && scan.stops(part, m);
+        assert(run + (done + part).take(done.len() + m) =~= run + done + part.take(m));
+        assert forall|i: int| done.len() + m <= i < (done + part).len() implies scan.is_past((#[trigger] (done + part)[i]).at) by {
+            assert((done + part)[i] == part[i - done.len()]);
+        }
+        assert(scan.passed(run + (done + part).take(done.len() + m)));
+    }
 }
 
 proof fn family_spanned(disk: Disk, depth: int, first: u64, children: Seq<Child>)
@@ -569,11 +676,11 @@ proof fn keys_are_ordered()
 }
 
 /// What a listed change leaves at its place.
-pub(super) open spec fn held(node: Option<&Node>) -> Option<Shape> {
+pub open spec fn held(node: Option<&Node>) -> Option<Shape> {
     match node { Some(node) => Some(node.shape()), None => None }
 }
 
-pub(super) open spec fn distinct(places: Seq<Place>) -> bool {
+pub open spec fn distinct(places: Seq<Place>) -> bool {
     forall|i: int, j: int| 0 <= i < j < places.len() ==> #[trigger] places[i] != #[trigger] places[j]
 }
 
@@ -613,22 +720,24 @@ proof fn nodes_walk(all: Seq<(&u128, &Option<Node>)>, nodes: Map<u128, Option<No
 }
 
 impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
+    pub closed spec fn reader(self) -> R { self.read }
+
     /// Whether the root is read.
-    pub(super) open spec fn roots(self) -> bool { self.stored@.contains_key(0) }
+    pub closed spec fn roots(self) -> bool { self.stored@.contains_key(0) }
 
     /// The reader answers for every place, and for one place always the same.
-    pub(super) open spec fn steady(self) -> bool {
+    pub closed spec fn steady(self) -> bool {
         &&& forall|place: Place| #[trigger] call_requires(self.read, (place,))
         &&& forall|place: Place, one: Option<Node>, other: Option<Node>|
             #[trigger] call_ensures(self.read, (place,), Ok(Some(one))) && #[trigger] call_ensures(self.read, (place,), Ok(Some(other)))
                 ==> shape(one) == shape(other)
     }
 
-    pub(super) open spec fn disk(self) -> Disk {
-        |place: Place| shape(choose|node: Option<Node>| call_ensures(self.read, (place,), Ok(Some(node))))
+    pub closed spec fn disk(self) -> Disk {
+        |place: Place| shape(choose|node: Option<Node>| #[trigger] call_ensures(self.read, (place,), Ok(Some(node))))
     }
 
-    pub(super) open spec fn ready(self) -> bool {
+    pub closed spec fn ready(self) -> bool {
         &&& self.steady() && btree_map_inv(&self.nodes) && btree_map_inv(&self.stored)
         &&& self.nodes@.contains_key(0) ==> self.roots()
         &&& forall|key: u128| #[trigger] self.nodes@.contains_key(key) ==> key < 0x100_0000_0000_0000_0000
@@ -642,12 +751,12 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
     }
 
     /// The tree as the edits so far leave it.
-    pub(super) open spec fn view(self) -> Disk {
+    pub closed spec fn view(self) -> Disk {
         |place: Place| if self.nodes@.contains_key(place.to_key_spec()) { shape(self.nodes@[place.to_key_spec()]) } else { self.disk()(place) }
     }
 
-    pub(super) open spec fn reads_as(self, other: Self) -> bool {
-        self.read == other.read && self.ready() && (other.roots() ==> self.roots())
+    pub open spec fn reads_as(self, other: Self) -> bool {
+        self.reader() == other.reader() && self.ready() && (other.roots() ==> self.roots())
     }
 }
 
@@ -1021,7 +1130,7 @@ fn add_each(places: &mut Vec<Place>, more: &[Place]) {
 impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
     /// A timeline of which nothing is read yet.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-        out.read == read, out.steady() ==> out.ready() && out.view() == out.disk(),
+        out.reader() == read, out.steady() ==> out.ready() && out.view() == out.disk(),
     ))]
     pub fn new(read: R) -> Self {
         let timeline = Self { read, stored: BTreeMap::new(), nodes: BTreeMap::new() };
@@ -1295,6 +1404,8 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
             out is Ok ==> old(scan).reached(*final(scan), runs(old(self).view(), depth as int, children@)),
         decreases 12 - depth,
     ))]
+    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+    #[cfg_attr(verus_keep_ghost, verifier::rlimit(100))]
     fn scan(&mut self, depth: u8, children: &[Child], scan: &mut Scan) -> Result<(), Fault> {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
@@ -1378,21 +1489,7 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
             if passed {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    assert forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + all) implies
-                        exists|n: int| 0 <= n <= (done + part).len() && #[trigger] scan.passed(run + (done + part).take(n)) && scan.stops(done + part, n) by {
-                        let n = choose|n: int| 0 <= n <= done.len() && #[trigger] reached.passed(run + done.take(n)) && reached.stops(done, n);
-                        if n < done.len() {
-                            assert(reached.is_past(begins));
-                            assert(false);
-                        }
-                        assert(done.take(n) =~= done);
-                        assert(reached.passed(run + done) && in_order(run + done + part));
-                        assert(child.span.of(changes(part)));
-                        assert(scan.passed(run + done + part));
-                        let m = (done + part).len() as int;
-                        assert(run + (done + part).take(m) =~= run + done + part);
-                        assert(scan.stops(done + part, m));
-                    }
+                    scan_step_take(start, reached, *scan, done, part, rest, begins, ends, child.span);
                 }
                 at += 1;
                 continue;
@@ -1429,23 +1526,7 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
             }
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(reached.reached(*scan, part));
-                assert forall|run: Seq<Point>| #[trigger] start.passed(run) && in_order(run + all) implies
-                    exists|n: int| 0 <= n <= (done + part).len() && #[trigger] scan.passed(run + (done + part).take(n)) && scan.stops(done + part, n) by {
-                    let n = choose|n: int| 0 <= n <= done.len() && #[trigger] reached.passed(run + done.take(n)) && reached.stops(done, n);
-                    if n < done.len() {
-                        assert(reached.is_past(begins));
-                        assert(false);
-                    }
-                    assert(done.take(n) =~= done);
-                    assert(reached.passed(run + done) && in_order(run + done + part));
-                    let m = choose|m: int| 0 <= m <= part.len() && #[trigger] scan.passed(run + done + part.take(m)) && scan.stops(part, m);
-                    assert(run + (done + part).take(done.len() + m) =~= run + done + part.take(m));
-                    assert forall|i: int| done.len() + m <= i < (done + part).len() implies scan.is_past((#[trigger] (done + part)[i]).at) by {
-                        assert((done + part)[i] == part[i - done.len()]);
-                    }
-                    assert(scan.passed(run + (done + part).take(done.len() + m)));
-                }
+                scan_step_child(start, reached, *scan, done, part, rest, begins);
             }
             at += 1;
         }
@@ -1575,6 +1656,8 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
             },
         decreases 12 - place.depth, 0nat,
     ))]
+    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+    #[cfg_attr(verus_keep_ghost, verifier::rlimit(80))]
     fn shift_child(&mut self, place: Place, children: &mut Vec<Child>, point: Point) -> Result<(), Fault> {
         let depth = place.depth;
         let digit_of_point = point.at.digit(depth);
@@ -1656,39 +1739,84 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
                     children.remove(i);
                     #[cfg(verus_keep_ghost)]
                     proof! {
-                        assert(runs(self.view(), depth as int, none) =~= Seq::<Point>::empty());
-                        family_joined(self.view(), depth as int, first, left, none, right, point.at.0);
-                        assert(children@ =~= left + none + right);
-                        moved_within(runs(before, depth as int, left), run_of(before, child.place), Seq::empty(),
-                            runs(before, depth as int, right), point);
+                        assert(children@.len() == held.len() - 1) by {};
+                        assert(children@ =~= left + right);
+                        removed_child_stands(before, self.view(), depth as int, first, held, left, right, children@, child, point);
                     }
                 }
             }
         } else {
-            let added = match self.store(Place::of(depth + 1, point.at), Node::Leaf(one_of(point))) {
-                Ok(added) => added,
-                Err(fault) => return Err(fault),
-            };
-            children.insert(i, added);
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                let one = seq![added];
-                range_of(point.at.0, depth + 1);
-                agree_before(added.place.first.0, point.at.0, depth as int, depth + 1);
-                next_digit(added.place.first.0, point.at.0, depth as int);
-                assert(only_in(before, self.view(), depth + 1, point.at.0));
-                others_kept(before, self.view(), depth as int, first, left, point.at.0);
-                others_kept(before, self.view(), depth as int, first, right, point.at.0);
-                leaf_stands(self.view(), depth as int, added, seq![point]);
-                assert(family(self.view(), depth as int, first, one));
-                runs_of_one(self.view(), depth as int, added);
-                assert(held =~= left + none + right);
-                family_joined(before, depth as int, first, left, none, right, point.at.0);
-                family_joined(self.view(), depth as int, first, left, one, right, point.at.0);
-                assert(children@ =~= left + one + right);
-                moved_from_nothing(point);
-                moved_within(runs(before, depth as int, left), Seq::empty(), seq![point], runs(before, depth as int, right), point);
+            return self.add_leaf_child(place, children, i, point);
+        }
+        Ok(())
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires
+            old(self).ready(), place.proper(), place.depth < DEPTHS, point.change != 0,
+            prefix(point.at.0, place.depth as int) == place.first.0,
+            family(old(self).view(), place.depth as int, place.first.0, old(children)@),
+            i <= old(children)@.len(),
+            forall|j: int| 0 <= j < i ==> digit((#[trigger] old(children)@[j]).place.first.0, place.depth as int) < digit(point.at.0, place.depth as int),
+            forall|j: int| i <= j < old(children)@.len() ==> digit((#[trigger] old(children)@[j]).place.first.0, place.depth as int) > digit(point.at.0, place.depth as int),
+        ensures
+            final(self).reads_as(*old(self)),
+            out is Ok ==> {
+                let (before, after) = (old(self).view(), final(self).view());
+                let depth = place.depth as int;
+                &&& family(after, depth, place.first.0, final(children)@)
+                &&& moved_by(runs(before, depth, old(children)@), runs(after, depth, final(children)@), point)
+                &&& runs(after, depth, final(children)@).len() + 1 >= runs(before, depth, old(children)@).len()
+                &&& only_in(before, after, depth + 1, point.at.0)
+            },
+    ))]
+    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
+    fn add_leaf_child(&mut self, place: Place, children: &mut Vec<Child>, i: usize, point: Point) -> Result<(), Fault> {
+        let depth = place.depth;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost before = self.view();
+            let ghost held = children@;
+            let ghost first = place.first.0;
+            let ghost left = held.subrange(0, i as int);
+            let ghost right = held.subrange(i as int, held.len() as int);
+            let ghost none = Seq::<Child>::empty();
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            part_of_family(before, depth as int, first, held, 0, i as int);
+            part_of_family(before, depth as int, first, held, i as int, held.len() as int);
+            assert forall|j: int| 0 <= j < left.len() implies digit((#[trigger] left[j]).place.first.0, depth as int) < digit(point.at.0, depth as int) by {
+                assert(left[j] == held[j]);
             }
+            assert forall|j: int| 0 <= j < right.len() implies digit((#[trigger] right[j]).place.first.0, depth as int) > digit(point.at.0, depth as int) by {
+                assert(right[j] == held[i as int + j]);
+            }
+            assert(runs(before, depth as int, none) =~= Seq::<Point>::empty());
+        }
+        let added = match self.store(Place::of(depth + 1, point.at), Node::Leaf(one_of(point))) {
+            Ok(added) => added,
+            Err(fault) => return Err(fault),
+        };
+        children.insert(i, added);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let one = seq![added];
+            range_of(point.at.0, depth + 1);
+            agree_before(added.place.first.0, point.at.0, depth as int, depth + 1);
+            next_digit(added.place.first.0, point.at.0, depth as int);
+            assert(only_in(before, self.view(), depth + 1, point.at.0));
+            others_kept(before, self.view(), depth as int, first, left, point.at.0);
+            others_kept(before, self.view(), depth as int, first, right, point.at.0);
+            leaf_stands(self.view(), depth as int, added, seq![point]);
+            assert(family(self.view(), depth as int, first, one));
+            runs_of_one(self.view(), depth as int, added);
+            assert(held =~= left + none + right);
+            family_joined(before, depth as int, first, left, none, right, point.at.0);
+            family_joined(self.view(), depth as int, first, left, one, right, point.at.0);
+            assert(children@ =~= left + one + right);
+            moved_from_nothing(point);
+            moved_within(runs(before, depth as int, left), Seq::empty(), seq![point], runs(before, depth as int, right), point);
         }
         Ok(())
     }
@@ -1907,6 +2035,7 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
                         if children.len() == 1 {
                             #[cfg(verus_keep_ghost)]
                             proof! {
+                                assert(children@.len() == 1) by {};
                                 let only = now[0];
                                 assert(child_ok(edited, lower, only));
                                 assert(now =~= seq![only]);
@@ -1958,7 +2087,7 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
         let mut at: usize = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                at <= children@.len(),
+                at <= children@.len(), self.reads_as(*old(self)), self.view() == before, before == old(self).view(),
                 forall|depth: int, first: u64| #[trigger] family(before, depth, first, children@) ==>
                     held == runs(before, depth, children@.take(at as int)).len(),
             decreases children@.len() - at,
@@ -2136,6 +2265,7 @@ impl<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>> Timeline<R> {
             },
         decreases 12 - depth, 0nat,
     ))]
+    #[cfg_attr(verus_keep_ghost, verifier::spinoff_prover)]
     fn children(&mut self, depth: u8, points: &[Point]) -> Result<Vec<Child>, Fault> {
         #[cfg(verus_keep_ghost)]
         proof_decl! {

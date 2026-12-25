@@ -46,6 +46,7 @@ proof fn the_last_step(run: Seq<Point>, t: u64)
         }
         if t > 0 { nothing_moves_between(fewer, t, (t - 1) as u64); } else {
             assert(fewer.len() == 0) by { if fewer.len() > 0 { assert(fewer[0].at.0 < 0); } }
+            assert(quantity(fewer, 0) == 0);
         }
     }
 }
@@ -82,6 +83,7 @@ proof fn one_list(left: Seq<Point>, right: Seq<Point>)
 
 /// An edit leaves the tree with exactly the points of a list with the same edit, and a scan of the tree answers what a scan
 /// of the list answers, whatever shape the edits have left.
+#[verifier::spinoff_prover]
 fn a_tree_answers_as_a_list<R: Fn(Place) -> Result<Option<Option<Node>>, Fault>>(
     tree: &mut Timeline<R>, points: &mut Vec<Point>, at: At, change: i128, from: At, to: Option<At>,
 )

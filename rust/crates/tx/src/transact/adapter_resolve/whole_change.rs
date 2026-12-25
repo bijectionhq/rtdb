@@ -99,7 +99,7 @@ pub fn whole_change<R, M: Fn(&R) -> u64>(
                     assert(0 <= i < next as int + 1 && counts(marked(restores@[i]), since));
                 }
                 if counts(at, since) {
-                    assert(0 <= next as int < next as int + 1 && counts(marked(restores@[next as int]), since));
+                    assert(0 <= (next as int) && (next as int) < (next as int) + 1 && counts(marked(restores@[next as int]), since));
                 }
             }
         }

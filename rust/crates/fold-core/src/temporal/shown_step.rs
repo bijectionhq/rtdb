@@ -115,6 +115,13 @@ pub(super) open spec fn open_end(covered: ValidCoverage) -> spec_fn(int) -> i64 
     |at: int| if covered.defines(at) { i64::MIN } else { i64::MAX }
 }
 
+/// The fragments handed to `step` from `start` to `last` are all that `asked` wants.
+pub(super) open spec fn showed<A, E, F: Fn(A, TemporalBounds) -> Result<A, E>>(
+    step: F, start: A, last: A, asked: Asked, until: spec_fn(int) -> i64,
+) -> bool {
+    exists|items: Seq<TemporalBounds>| #[trigger] led(step, start, last, items) && all_told(asked, until, items)
+}
+
 /// The cells from the first through the last are those that the span meets.
 pub(super) open spec fn window(valid_times: Seq<Timestamp>, ceilings: Seq<Timestamp>, span: (i64, i64), cells: (usize, usize)) -> bool {
     &&& cells.0 <= cells.1 < ceilings.len()
@@ -254,8 +261,7 @@ fn piece(asked: Asked, lower: Timestamp, upper: Timestamp, end: Timestamp) -> Op
         valid_ceiling(valid_times@, ceilings@), window(valid_times@, ceilings@, asked.valid_time.ends(), cells),
         forall|state: A, item: TemporalBounds| #[trigger] call_requires(step, (state, item)),
     ensures
-        out matches Ok(last) ==> exists|items: Seq<TemporalBounds>| #[trigger] led(step, start, last, items)
-            && all_told(asked, ending(valid_times@, ceilings@), items),
+        out matches Ok(last) ==> showed(step, start, last, asked, ending(valid_times@, ceilings@)),
         out matches Err(refused) ==> exists|state: A, item: TemporalBounds| #[trigger] call_ensures(step, (state, item), Err::<A, E>(refused)),
 ))]
 pub(super) fn each_shown<A, E, F: Fn(A, TemporalBounds) -> Result<A, E>>(
@@ -273,13 +279,17 @@ pub(super) fn each_shown<A, E, F: Fn(A, TemporalBounds) -> Result<A, E>>(
     let (lower, upper) = (asked.valid_time.lower(), asked.valid_time.upper());
     if lower.0 >= upper.0 {
         #[cfg(verus_keep_ghost)]
-        proof! { assert(all_told(asked, until, items)); }
+        proof! {
+            assert(all_told(asked, ending(valid_times@, ceilings@), items));
+            assert(led(step, start, start, items));
+        }
         return Ok(start);
     }
     let mut state = start;
     let mut cell = cells.0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            first == start,
             cells.0 <= cell <= cells.1, cells.1 < ceilings@.len(), valid_ceiling(valid_times@, ceilings@),
             window(valid_times@, ceilings@, span, cells),
             span == asked.valid_time.ends(), lower.0 == span.0, upper.0 == span.1, span.0 < span.1,
@@ -317,7 +327,8 @@ pub(super) fn each_shown<A, E, F: Fn(A, TemporalBounds) -> Result<A, E>>(
             proof! {
                 assert(to.0 == span.1);
                 assert forall|at: int| #[trigger] asked.wants(until, at) implies tells(items, at) by { assert(asked.valid_time.holds(at)); }
-                assert(all_told(asked, until, items));
+                assert(all_told(asked, ending(valid_times@, ceilings@), items));
+                assert(led(step, start, state, items));
             }
             return Ok(state);
         }
@@ -329,8 +340,7 @@ pub(super) fn each_shown<A, E, F: Fn(A, TemporalBounds) -> Result<A, E>>(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires covered.wf(), forall|state: A, item: TemporalBounds| #[trigger] call_requires(step, (state, item)),
     ensures
-        out matches Ok(last) ==> exists|items: Seq<TemporalBounds>| #[trigger] led(step, start, last, items)
-            && all_told(asked, open_end(*covered), items),
+        out matches Ok(last) ==> showed(step, start, last, asked, open_end(*covered)),
         out matches Err(refused) ==> exists|state: A, item: TemporalBounds| #[trigger] call_ensures(step, (state, item), Err::<A, E>(refused)),
 ))]
 pub(super) fn each_uncovered<A, E, F: Fn(A, TemporalBounds) -> Result<A, E>>(
@@ -350,6 +360,7 @@ pub(super) fn each_uncovered<A, E, F: Fn(A, TemporalBounds) -> Result<A, E>>(
     let mut from = lower;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            first == start,
             covered.wf(), span == asked.valid_time.ends(), lower == span.0, upper == span.1, lower <= from, from <= upper || from == lower,
             until == open_end(*covered),
             forall|state: A, item: TemporalBounds| #[trigger] call_requires(step, (state, item)),
@@ -366,7 +377,8 @@ pub(super) fn each_uncovered<A, E, F: Fn(A, TemporalBounds) -> Result<A, E>>(
                         assert(asked.valid_time.holds(at));
                         if at >= from { assert(covered.defines(at)); assert(until(at) == i64::MIN); }
                     }
-                    assert(all_told(asked, until, items));
+                    assert(all_told(asked, open_end(*covered), items));
+                    assert(led(step, start, state, items));
                 }
                 return Ok(state);
             }

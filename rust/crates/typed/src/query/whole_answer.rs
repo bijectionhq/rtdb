@@ -59,7 +59,15 @@ pub(super) fn last_is_past(kept: u64, last: u64, limit: Option<u32>) -> bool {
         assert forall|copies: Seq<u64>| copies.len() > 0 && #[trigger] ahead(copies, copies.len() as int) == kept && copies.last() == last
             implies kept >= last && ahead(copies, copies.len() - 1) == kept - last by { some_are_ahead(copies, copies.len() - 1); }
     }
-    full(if last < kept { kept - last } else { 0 }, limit)
+    let out = full(if last < kept { kept - last } else { 0 }, limit);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|copies: Seq<u64>| copies.len() > 0 && #[trigger] ahead(copies, copies.len() as int) == kept && copies.last() == last
+            implies ahead(copies.drop_last(), copies.drop_last().len() as int) == kept - last by {
+            ahead_prefix(copies, copies.drop_last(), copies.drop_last().len() as int);
+        }
+    }
+    out
 }
 
 /// The rank of a row behind `seen` others of its partition, and how many are seen with its own copies. None where one of
@@ -84,6 +92,15 @@ pub proof fn some_are_ahead(copies: Seq<u64>, row: int)
     decreases row,
 {
     if row > 0 { some_are_ahead(copies, row - 1); }
+}
+
+proof fn ahead_prefix(copies: Seq<u64>, prefix: Seq<u64>, row: int)
+    requires 0 <= row <= prefix.len(), prefix.len() <= copies.len(),
+        forall|i: int| 0 <= i < row ==> #[trigger] prefix[i] == copies[i],
+    ensures ahead(prefix, row) == ahead(copies, row),
+    decreases row,
+{
+    if row > 0 { ahead_prefix(copies, prefix, row - 1); }
 }
 
 }

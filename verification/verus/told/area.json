@@ -419,8 +419,18 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "function": "named_of",
+          "category": "postcondition not satisfied"
+        },
+        {
           "file": "verification/verus/told/laws.rs",
           "function": "a_cut_crosses",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_lost_position_says_no_cut",
           "category": "assertion failed"
         }
       ]
@@ -658,8 +668,18 @@
       "expect": [
         {
           "file": "verification/verus/told/laws.rs",
+          "function": "a_decision_keeps_the_restore_that_it_names",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
           "function": "a_decision_without_its_reading_drops_nothing",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_hold_decision_crosses",
+          "category": "precondition not satisfied"
         },
         {
           "file": "verification/verus/told/laws.rs",
@@ -699,6 +719,11 @@
           "file": "verification/verus/told/laws.rs",
           "function": "a_reading_without_its_time_is_refused",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_region_decision_crosses",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -748,8 +773,18 @@
       "expect": [
         {
           "file": "verification/verus/told/laws.rs",
+          "function": "a_cut_of_another_database_is_refused",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
           "function": "a_cut_without_its_position_is_refused",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_named_cut_crosses",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -780,6 +815,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_generation_crosses",
+          "category": "precondition not satisfied"
+        },
         {
           "file": "verification/verus/told/laws.rs",
           "function": "a_unit_without_its_generation_is_refused",
@@ -889,6 +929,11 @@
       "expect": [
         {
           "file": "verification/verus/told/laws.rs",
+          "function": "an_issuer_crosses",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
           "function": "an_issuer_without_its_epoch_is_refused",
           "category": "assertion failed"
         }
@@ -976,6 +1021,16 @@
           "file": "verification/verus/told/laws.rs",
           "function": "a_limit_crosses",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_series_removal_crosses",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_window_crosses",
+          "category": "assertion failed"
         }
       ]
     },
@@ -989,6 +1044,51 @@
         }
       ],
       "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_count_without_an_end_is_refused",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_fork_never_widens_by_silence",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_guard_without_its_time_is_refused",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_limit_crosses",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_series_removal_crosses",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_total_without_its_bound_is_refused",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_window_crosses",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_write_without_its_deadline_is_refused",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "an_erase_without_its_hold_is_refused",
+          "category": "assertion failed"
+        },
         {
           "file": "verification/verus/told/laws.rs",
           "function": "silence_reaches_nothing",
@@ -1375,8 +1475,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/family/kept_fields.rs",
-          "find": "let Some(RetractBound { kind }) = bound else { return None };",
-          "replace": "let Some(RetractBound { kind }) = bound else { return Some(Reach::Everything) };"
+          "find": "let Some(RetractBound { kind }) = wire else { return None };",
+          "replace": "let Some(RetractBound { kind }) = wire else { return Some(Reach::Everything) };"
         }
       ],
       "expect": [
@@ -1571,6 +1671,11 @@
           "file": "verification/verus/told/laws.rs",
           "function": "a_window_crosses",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_window_crosses",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -1817,8 +1922,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "    out is None <==> wire.spared is None,\n",
-          "replace": ""
+          "find": "    out is None <==> wire.spared is None,\n    (out matches Some(Reach::Everything)) <==> (wire.spared matches Some(Spared::NoHold(_))),\n    out matches Some(Reach::To(hold)) ==> wire.spared == Some(Spared::Hold(*hold)),\n",
+          "replace": "    true,\n"
         }
       ],
       "expect": [
@@ -1902,7 +2007,7 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "    out.inherits is None <==> wire.inherits is None,\n",
+          "find": "    out.inherits is None <==> wire.inherits is None,\n    (out.inherits matches Some(Reach::Everything)) <==> (wire.inherits matches Some(Inherits::EveryRow(_))),\n    out.inherits matches Some(Reach::To(filter)) ==> wire.inherits == Some(Inherits::Filter(*filter)),\n",
           "replace": ""
         }
       ],
@@ -1987,7 +2092,7 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-api/src/carried.rs",
-          "find": "    out.bound is None <==> wire.limit is None,\n",
+          "find": "    out.bound is None <==> wire.limit is None,\n    (out.bound matches Some(Reach::Everything)) <==> (wire.limit matches Some(Limit::Unbounded(_))),\n    out.bound matches Some(Reach::To(bound)) ==> wire.limit == Some(Limit::Bound(*bound)),\n",
           "replace": ""
         }
       ],

@@ -271,7 +271,8 @@ pub(super) fn masked_subject(wire: MaskedSubjectEntry) -> SubjectFields {
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.issuer_slot == Some(subject.issuer_slot), out.schema == Some(subject.schema), out.table == Some(subject.table),
-    out.row == Some(subject.row), out.exact == subject.exact, out.exact_count == Some(subject.exact@.len() as u64),
+    out.row == Some(subject.row), out.exact == subject.exact,
+    out.exact_count matches Some(c) && c == subject.exact@.len(),
     told(out.through_time, out.through_version, out.through_ordinal)
         == (match subject.through { Some(mark) => Told::Whole(mark), None => Told::Nothing }),
 ))]

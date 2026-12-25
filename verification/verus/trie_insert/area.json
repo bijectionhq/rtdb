@@ -48,7 +48,7 @@
         {
           "file": "rust/crates/format/src/trie/insert_step.rs",
           "find": "insert_leaf(node, rows, insert)",
-          "replace": "{ let _ = rows; insert_leaf(node, Vec::new(), insert) }"
+          "replace": "insert_leaf(node, { let _ = rows; Vec::new() }, insert)"
         }
       ],
       "expect": [
@@ -253,6 +253,11 @@
           "file": "rust/crates/format/src/trie/walk_step.rs",
           "function": "next_leaf",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "function": "next_leaf",
+          "category": "decreases not satisfied at end of loop"
         }
       ]
     },
@@ -270,6 +275,11 @@
           "file": "rust/crates/format/src/trie/walk_step.rs",
           "function": "push_child",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/trie/walk_step.rs",
+          "function": "push_child",
+          "category": "postcondition not satisfied"
         }
       ]
     },

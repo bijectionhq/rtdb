@@ -219,8 +219,33 @@
       ],
       "expect": [
         {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "put_fields",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "put_value",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "room_for_the_fields",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "room_for_the_next_name",
+          "category": "postcondition not satisfied"
+        },
+        {
           "file": "verification/verus/value_bytes/laws.rs",
           "function": "the_bytes_of_a_row_end",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "function": "the_bytes_of_a_value_end",
           "category": "assertion failed"
         }
       ]
@@ -254,7 +279,32 @@
       "expect": [
         {
           "file": "verification/verus/value_bytes/laws.rs",
+          "function": "alike_row_names_hold",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "function": "alike_row_names_hold",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "function": "one_meaning",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
           "function": "one_row",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "function": "one_row_entry_writing",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "function": "one_writing",
           "category": "assertion failed"
         }
       ]
@@ -281,15 +331,30 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
-          "find": "    &&& forall|name: String| #[trigger] of@.contains_key(name) ==>\n        exists|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0 == encode_utf8(name@)\n}",
+          "find": "    &&& fields_cover(parts, of)\n}",
           "replace": "}"
         }
       ],
       "expect": [
         {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "fields_are_walked",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "names_listed",
+          "category": "precondition not satisfied"
+        },
+        {
           "file": "verification/verus/value_bytes/laws.rs",
-          "function": "one_row_writing",
-          "category": "assertion failed"
+          "function": "alike_row_names_hold",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/value_bytes/laws.rs",
+          "function": "one_row",
+          "category": "precondition not satisfied"
         }
       ]
     },

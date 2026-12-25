@@ -309,7 +309,8 @@ pub fn union_intermediate_valid(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is FixedOne <==> !counted,
-        (out matches MultiplicityVerdict::Copies(n)) <==> (counted && is_int64 && value >= 1 && n == value),
+        out is Copies <==> (counted && is_int64 && value >= 1),
+        out matches MultiplicityVerdict::Copies(n) ==> n == value,
         out is Invalid <==> (counted && (!is_int64 || value < 1)),
 ))]
 pub fn counted_multiplicity(counted: bool, is_int64: bool, value: i64) -> MultiplicityVerdict {

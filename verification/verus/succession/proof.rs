@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
 pub mod lineage {
-    #[derive(Clone, Copy, PartialEq, Eq)]
+    #[derive(Clone, Copy)]
     pub enum ForkPurpose {
         Branch,
         Continue,

@@ -8,7 +8,7 @@ verus! {
 pub(crate) open spec fn ordered_key(key: RowKey) -> Seq<u8> {
     match key {
         RowKey::Ordered(bytes) => bytes@,
-        RowKey::Unordered => Seq::empty(),
+        RowKey::Unordered | RowKey::Keyless => Seq::empty(),
     }
 }
 
@@ -90,7 +90,17 @@ fn a_row_that_is_not_reached_reads_the_same<V>(
             ==> exists|j: int| 0 <= j < writes@.len() && (#[trigger] writes@[j]).0 == iid,
     ensures !reached ==> before@.contains_key(read) == after@.contains_key(read) && before@[read] == after@[read],
 {
-    no_written_row_is_left_out(writes).reaches_row(&read)
+    let ghost all = writes@;
+    let reached = no_written_row_is_left_out(writes).reaches_row(&read);
+    proof {
+        let _ = before@[read];
+        let _ = after@[read];
+        if before@.contains_key(read) != after@.contains_key(read) || before@[read] != after@[read] {
+            let j = choose|j: int| 0 <= j < all.len() && (#[trigger] all[j]).0 == read;
+            assert(all[j].0 == read);
+        }
+    }
+    reached
 }
 
 /// WRITE-TOUCH-3: a write that was moved to a later position names its rows as a write that was decided there.
