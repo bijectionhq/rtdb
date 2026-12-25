@@ -12,6 +12,9 @@ pub const SCALAR_INEXACT: Code = Code::new("rtdb.typed/scalar-inexact", Kind::In
 pub const SCALAR_BY_ZERO: Code = Code::new("rtdb.typed/division-by-zero", Kind::Incorrect(IncorrectKind::Invalid));
 pub const UNKNOWN_TABLE: Code = Code::new("rtdb/unknown-table", Kind::NotFound(rtdb_value::error::NotFoundKind::Table));
 pub const INVALID_HELD_IMAGE: Code = Code::new("rtdb.typed/invalid-held-image", Kind::Incorrect(IncorrectKind::Invalid));
+/// A geometry that a row holds is not a valid one, so no read can compare it. The read's own operands are not at fault.
+/// The row can still be carried, replaced and erased.
+pub const STORED_GEOMETRY: Code = Code::new("rtdb.typed/stored-geometry", Kind::Fault(FaultKind::CorruptObject));
 /// A snapshot or a decided submission of an embedded engine that another version wrote. Nothing of it is opened.
 pub const EMBEDDED_FORMAT: Code = Code::new("rtdb.typed/embedded-format", Kind::Unsupported(UnsupportedKind::Unsupported));
 pub const FENCED: Code = Code::new("rtdb/fenced", Kind::Conflict(ConflictKind::FenceValueChanged));

@@ -48,7 +48,7 @@ impl DeclaredReactionKey {
 
     fn value<'a>(&self, row: &'a Row) -> Result<&'a Value> {
         let value = row.columns.get(&self.column.name).unwrap_or(&Value::Null);
-        if self.column.ty.admits(value) || (value.is_null() && self.column.nullable) {
+        if self.column.ty.holds(value) || (value.is_null() && self.column.nullable) {
             Ok(value)
         } else {
             Err(Anomaly::from_code(Kind::Incorrect(IncorrectKind::Invalid).code(), "The reaction key does not fit its declared column"))

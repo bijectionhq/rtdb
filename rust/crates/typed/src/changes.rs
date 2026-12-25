@@ -616,7 +616,7 @@ impl<Image: Borrow<Row>> RowChange<Image> {
                     names.iter().map(|name| {
                         let column = def.column(name).ok_or_else(incomplete)?;
                         let value = row.columns.get(name).unwrap_or(&Value::Null);
-                        if !((column.nullable && value.is_null()) || column.ty.admits(value)) {
+                        if !((column.nullable && value.is_null()) || column.ty.holds(value)) {
                             return Err(incomplete());
                         }
                         Ok((name.clone(), value.clone()))

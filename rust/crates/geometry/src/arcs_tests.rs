@@ -523,3 +523,16 @@ fn grouped_bounds_keep_gaps_until_every_member_has_contributed() -> anyhow::Resu
     assert_eq!(reply["value"], serde_json::json!([0.0, 0.0, 190.0, 0.0]));
     Ok(())
 }
+
+#[test]
+fn a_box_is_tried_at_every_turn_that_can_meet_it() {
+    let meet = |a: [f64; 4], b: [f64; 4]| {
+        let held = turns(true, b);
+        turns(true, a).iter().any(|a| held.iter().any(|b| crate::boxes_meet(a, b)))
+    };
+    // A whole turn that starts at any longitude holds what lies west of it.
+    assert!(meet([-179.0, 0.0, 181.0, 1.0], [-179.8, 0.0, -179.4, 1.0]));
+    assert!(meet([179.0, 0.0, 181.0, 1.0], [-179.8, 0.0, -179.4, 1.0]));
+    assert!(meet([179.0, 0.0, 180.0, 1.0], [-180.0, 0.0, -179.0, 1.0]));
+    assert!(!meet([179.0, 0.0, 181.0, 1.0], [-178.0, 0.0, -177.0, 1.0]));
+}

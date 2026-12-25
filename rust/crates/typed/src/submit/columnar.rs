@@ -223,6 +223,7 @@ impl ColumnarSubmitBatch {
             if !array.is_null(row) {
                 let value = arrow_value_at(&col_def.ty, array.as_ref(), row)?;
                 if !value.is_null() {
+                    if !col_def.ty.admits(&value) { return Err("a typed value does not fit its column"); }
                     columns.insert(col_def.name.clone(), Term::Value(value));
                 }
             }
@@ -639,6 +640,7 @@ fn point_at(array: &dyn Array, index: usize) -> Result<Value, &'static str> {
 }
 
 /// Decodes one Arrow value at `index` according to `ty`.
+/// An answer is decoded here as well as a write, so a geometry is taken as its bytes. A write admits its values itself.
 pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Result<Value, &'static str> {
     let mismatch = "a typed column does not have its declared Arrow type";
     if index >= array.len() { return Err(mismatch); }
@@ -669,13 +671,7 @@ pub fn arrow_value_at(ty: &ColumnType, array: &dyn Array, index: usize) -> Resul
         }
         ColumnType::Utf8 => Value::Utf8(downcast!(StringArray).value(index).to_owned()),
         ColumnType::Binary => Value::Binary(downcast!(BinaryArray).value(index).to_vec()),
-        ColumnType::Geometry => {
-            let value = Value::Geometry(downcast!(BinaryArray).value(index).to_vec());
-            if !ty.admits(&value) {
-                return Err(mismatch);
-            }
-            value
-        }
+        ColumnType::Geometry => Value::Geometry(downcast!(BinaryArray).value(index).to_vec()),
         ColumnType::Id => Value::Id(downcast!(BinaryArray).value(index).to_vec()),
         ColumnType::Timestamp => Value::Timestamp(downcast!(TimestampMicrosecondArray).value(index)),
         ColumnType::Vector { dims } => Value::Vector(

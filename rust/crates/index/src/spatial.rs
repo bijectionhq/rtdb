@@ -55,7 +55,7 @@ impl SpatialImage<'_> {
                     Some(_) if geometry.as_ref().is_some_and(Geometry::is_empty) => return,
                     _ => {}
                 }
-                let cover = geometry.as_ref().map_or_else(|| CellId::faces().to_vec(), shape_cover);
+                let cover = geometry.as_ref().map_or_else(unread_cover, shape_cover);
                 let payload = shape_payload(&cover);
                 for cell in cover { post(&cell.range().0.to_be_bytes(), &payload); }
             }
@@ -100,9 +100,16 @@ fn posting_keys(location: &Location, work: &mut GeometryWork) -> Result<PostingK
 }
 
 /// The geometry a typed geometry column stores, or none where its bytes are not admitted WGS84 XY WKB.
-pub fn stored_shape(wkb: &[u8]) -> Option<Geometry> {
-    decode_with_work(wkb, &GeometrySpace::wgs84_xy(), &LARGE, &mut GeometryWork::with_limits(WORK_STEPS, WORK_BYTES)).ok()
+pub fn stored_shape(wkb: &[u8]) -> Option<Geometry> { admitted_shape(wkb).ok() }
+
+/// The geometry a typed geometry column stores, or why its bytes are not admitted.
+pub fn admitted_shape(wkb: &[u8]) -> std::result::Result<Geometry, GeometryRefusal> {
+    decode_with_work(wkb, &GeometrySpace::wgs84_xy(), &LARGE, &mut GeometryWork::with_limits(WORK_STEPS, WORK_BYTES))
 }
+
+/// The cells a value that is not admitted posts under. Every region meets it, so a read finds it and can refuse it, while
+/// a flush, a compaction and an erase carry it as they carry any other value.
+pub fn unread_cover() -> Vec<CellId> { CellId::faces().to_vec() }
 
 /// The cells a stored shape posts under, in leaf order: its bounded cover of the cells meeting it, or the six faces
 /// where that cover exceeds the spatial work bound. Either holds every leaf the shape meets.

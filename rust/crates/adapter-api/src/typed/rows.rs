@@ -171,7 +171,7 @@ pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Stat
             for value in values {
                 let start = items.len();
                 match value {
-                    Value::List(list) if ty.admits(value) => {
+                    Value::List(list) if ty.holds(value) => {
                         items.extend(list.iter());
                         valid.push(true);
                     }
@@ -191,7 +191,7 @@ pub(super) fn build(ty: &ColumnType, values: &[&Value]) -> Result<ArrayRef, Stat
             let mut valid = Vec::with_capacity(values.len());
             for value in values {
                 match value {
-                    Value::Struct(_) if ty.admits(value) => valid.push(true),
+                    Value::Struct(_) if ty.holds(value) => valid.push(true),
                     Value::Null => valid.push(false),
                     _ => return Err(mismatch()),
                 }

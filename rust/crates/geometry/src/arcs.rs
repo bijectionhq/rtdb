@@ -987,10 +987,15 @@ pub(crate) fn edge_bounds(rule: Rule, frame: &CoordinateFrame, p: Pos, q: Pos) -
 }
 
 /// A box and, in WGS84, its images one longitude turn away where it passes
-/// the seam: every box a search must try.
+/// the seam: every box a search must try. Two boxes with a common direction
+/// meet when one of them is tried so, whichever turn each is written in. A box
+/// of a whole turn has every longitude, wherever it starts.
 pub(crate) fn turns(geographic: bool, bounds: [f64; 4]) -> Vec<[f64; 4]> {
+    if geographic && bounds[2] - bounds[0] >= 360.0 {
+        return vec![[-180.0 - TOLERANCE, bounds[1], 180.0 + TOLERANCE, bounds[3]]];
+    }
     let mut boxes = vec![bounds];
-    if geographic && bounds[2] - bounds[0] < 360.0 {
+    if geographic {
         for (seam, shift) in [
             (bounds[0] < -180.0 + TOLERANCE, 360.0),
             (bounds[2] > 180.0 - TOLERANCE, -360.0),
@@ -1413,9 +1418,9 @@ impl Ring {
         !self.left[0]
     }
 
-    /// The box of the region on one side of the ring: its arcs' boxes, every
-    /// longitude where the ring crosses the seam, and every longitude to each
-    /// pole that side contains.
+    /// The box of the region on one side of the ring: its arcs' boxes, and
+    /// every longitude to each pole that side contains. A ring that crosses the
+    /// seam has a box of a whole turn, so compare it by [`turns`] alone.
     pub(crate) fn bounds(&self, left: bool) -> [f64; 4] {
         let n = self.vertices.len();
         let mut bounds = [
@@ -1434,11 +1439,6 @@ impl Ring {
             ];
         }
         if self.geographic {
-            // A ring that crosses the seam has a vertex on each side of it, so its box spans a turn from the western one,
-            // and says nothing of the longitudes before that.
-            if bounds[2] - bounds[0] >= 360.0 {
-                bounds = [-180.0 - TOLERANCE, bounds[1], 180.0 + TOLERANCE, bounds[3]];
-            }
             if self.left[0] == left {
                 bounds = [-180.0 - TOLERANCE, bounds[1], 180.0 + TOLERANCE, 90.0 + TOLERANCE];
             }

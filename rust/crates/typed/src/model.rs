@@ -374,8 +374,14 @@ impl ColumnType {
         scale == declared && self.valid() && unscaled.unsigned_abs() < 10u128.pow(u32::from(precision))
     }
 
-    /// Whether a non-null `value` has this type.
-    pub fn admits(&self, value: &Value) -> bool {
+    /// Whether a non-null `value` has this type, and its geometries are valid: what a write needs.
+    pub fn admits(&self, value: &Value) -> bool { self.fits(value, canonical_geometry) }
+
+    /// Whether a non-null `value` that a row holds has this type. A geometry is taken as its bytes: whoever carries a row
+    /// on does not judge the shape again, or one that was admitted by an earlier rule would stop it for good.
+    pub fn holds(&self, value: &Value) -> bool { self.fits(value, |_| true) }
+
+    fn fits(&self, value: &Value, shape: fn(&[u8]) -> bool) -> bool {
         match (self, value) {
             (Self::Bool, Value::Bool(_))
             | (Self::Int64, Value::Int64(_))
@@ -385,10 +391,10 @@ impl ColumnType {
             | (Self::Timestamp, Value::Timestamp(_))
             | (Self::Id, Value::Id(_))
             | (Self::Point, Value::Point { .. }) => true,
-            (Self::Geometry, Value::Geometry(wkb)) => canonical_geometry(wkb),
+            (Self::Geometry, Value::Geometry(wkb)) => shape(wkb),
             (Self::Decimal { .. }, Value::Decimal { scale, unscaled }) => self.admits_decimal(*unscaled, *scale),
             (Self::Vector { dims }, Value::Vector(vector)) => vector.len() == usize::from(*dims),
-            (Self::List(item), Value::List(items)) => items.iter().all(|value| !value.is_null() && item.admits(value)),
+            (Self::List(item), Value::List(items)) => items.iter().all(|value| !value.is_null() && item.fits(value, shape)),
             (Self::Struct(fields), Value::Struct(values)) => {
                 values.keys().all(|key| fields.iter().any(|field| &field.name == key))
                     && fields.iter().all(|field| match values.get(&field.name) {
@@ -396,7 +402,7 @@ impl ColumnType {
                         // survives opening a nullable child as the same typed map.
                         None => field.nullable,
                         Some(Value::Null) => false,
-                        Some(value) => field.ty.admits(value),
+                        Some(value) => field.ty.fits(value, shape),
                     })
             }
             _ => false,

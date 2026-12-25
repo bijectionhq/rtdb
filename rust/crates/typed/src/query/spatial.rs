@@ -16,7 +16,7 @@ use rtdb_value::{
     index_key::{KeyRange, ordered_bytes, successor, skip_ordered_field, split_ordered_place},
 };
 
-use rtdb_index::{derive::sliced_entry_key, spatial::{LeafRange, PointRegion, Posted, SoughtLeaves, canonical_meeting, clip, intersect, point_leaves, settles, shape_cover, stored_shape, uncovered}};
+use rtdb_index::{derive::sliced_entry_key, spatial::{LeafRange, PointRegion, Posted, SoughtLeaves, canonical_meeting, clip, intersect, point_leaves, settles, shape_cover, stored_shape, uncovered, unread_cover, admitted_shape}};
 use crate::{
     index_projection::projection, seek::{ordered_tuple_key, spatial_prefixes},
     model::{ColumnType, F64, IndexKind, Row, TableDef, Value},
@@ -218,7 +218,11 @@ impl<'a> SpatialProbe<'a> {
     pub fn sought_cell(&self, row: &Row) -> Option<u64> {
         let cell = match row.columns.get(self.column)? {
             Value::Point { lon, lat } => point_leaf([lon.0, lat.0])?,
-            Value::Geometry(wkb) => self.shape_cell(&stored_shape(wkb)?)?,
+            // A value that is not admitted stands where its entries do, so the read meets it and refuses it.
+            Value::Geometry(wkb) => match stored_shape(wkb) {
+                Some(geometry) => self.shape_cell(&geometry)?,
+                None => cover_cell_in(&unread_cover(), &self.full)?,
+            },
             _ => return None,
         };
         let tuple = self.partitions.iter()
@@ -365,7 +369,12 @@ impl SpatialRowScorer {
 fn shape_cell_in(geometry: &Geometry, full: &[LeafRange]) -> Option<u64> {
     if geometry.is_empty() { return None; }
     if let Coords::Point(position) = geometry.coords { return point_leaf(position); }
-    let cover: Vec<LeafRange> = shape_cover(geometry).iter().map(|cell| {
+    cover_cell_in(&shape_cover(geometry), full)
+}
+
+/// The first of a read's leaves where the cells of a cover meet them.
+fn cover_cell_in(cover: &[cells::CellId], full: &[LeafRange]) -> Option<u64> {
+    let cover: Vec<LeafRange> = cover.iter().map(|cell| {
         let (first, last) = cell.range();
         LeafRange { first, last }
     }).collect();
@@ -376,8 +385,8 @@ fn score_geometry_value(area: &Area, full: &[LeafRange], value: &Value, lookahea
     let geometry = match value {
         Value::Point { lon, lat } => ground_point([lon.0, lat.0]),
         Value::Geometry(wkb) => {
-            let Some(geometry) = stored_shape(wkb) else { return Ok(None) };
-            geometry
+            admitted_shape(wkb).map_err(|refusal| Anomaly::from_code(crate::errors::STORED_GEOMETRY,
+                format!("A geometry that a row holds cannot be read, and the query is not at fault: {refusal}")))?
         }
         _ => return Ok(None),
     };
@@ -787,5 +796,18 @@ mod tests {
         assert_eq!(shape_hit.score, F64(0.0));
         assert!(shape_hit.cell > 0);
         assert_eq!(region_scorer.score_value(&Value::Geometry(line_hole)).unwrap(), None);
+    }
+
+    #[test]
+    fn a_held_geometry_that_is_not_valid_is_refused_and_still_carried() {
+        let held = Value::Geometry(vec![1, 2, 3]);
+        assert!(ColumnType::Geometry.holds(&held) && !ColumnType::Geometry.admits(&held));
+        let nested = ColumnType::List(Box::new(ColumnType::Geometry));
+        assert!(nested.holds(&Value::List(vec![held.clone()])) && !nested.admits(&Value::List(vec![held.clone()])));
+        assert!(!ColumnType::Geometry.holds(&Value::Bool(true)));
+        for area in [region(&[SHELL], None), SpatialArea::Knn { lon: F64(0.0), lat: F64(0.0) }] {
+            let refused = SpatialRowScorer::new(&area, "shape").unwrap().score_value(&held).unwrap_err();
+            assert!(refused.code.is(&crate::errors::STORED_GEOMETRY));
+        }
     }
 }

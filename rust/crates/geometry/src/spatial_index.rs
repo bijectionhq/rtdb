@@ -29,7 +29,7 @@ use crate::spatial_key::{
     CELL_LEVELS,
 };
 
-pub const ENCODING: &str = "wgs84-aux-cube27-hilbert-v2";
+pub const ENCODING: &str = "wgs84-aux-cube27-hilbert-v3";
 pub const MAX_SHAPE_CELLS: usize = 32;
 pub const MAX_QUERY_CELLS: usize = 128;
 
