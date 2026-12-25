@@ -1,0 +1,53 @@
+{
+  "summary": "Whether the segments that a sweep was given are one chain from the head to the oldest one, with none left out (whole). Every link was accepted by the judge of links. The authorization to delete older keys rests on it. A segment that another one skips is never lost from sight (no_segment_is_left_out). Assumed: the judge is continuation_of, whose end and gap are proved in its own area, and the driver finds the place of a segment by its id.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/log/src/database_scope.rs"
+  ],
+  "required_functions": {
+    "proof::whole_chain::whole": "rust/crates/log/src/database_scope/whole_chain.rs",
+    "proof::laws::no_segment_is_left_out": "verification/verus/whole_chain/laws.rs"
+  },
+  "controls": {
+    "a_segment_outside_the_chain_is_ignored": {
+      "defect": "A segment that the chain never reaches is not told.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/whole_chain.rs",
+          "find": "if !used[at] { return None; }",
+          "replace": "if !used[at] { return Some(path); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/whole_chain.rs",
+          "function": "whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gap_between_two_segments_passes": {
+      "defect": "The law claims a segment that starts one position too late.",
+      "mutate": [
+        {
+          "file": "verification/verus/whole_chain/laws.rs",
+          "find": "older < below.len() && end[older as int] + 1 ==",
+          "replace": "older < below.len() && end[older as int] + 2 =="
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/whole_chain/laws.rs",
+          "function": "no_segment_is_left_out",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

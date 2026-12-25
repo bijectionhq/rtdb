@@ -37,6 +37,7 @@ use head_acts::Route;
 pub(crate) mod keeper_release;
 mod release_step;
 mod walk_step;
+mod whole_chain;
 pub use keeper_release::{MemberReleased, RELEASE_CALL_TIMEOUT, RELEASE_CALLS_PER_MEMBER, SegmentKeepers};
 use keeper_release::OwnKeepers;
 pub use rtdb_log_release::HistoryGivenUp;
@@ -413,31 +414,23 @@ fn complete_walk(
 ) -> bool {
     use crate::segment_continuity::SegmentContinuation;
     use logkeeper_contract::Predecessor;
-    let mut remaining = std::collections::BTreeMap::new();
-    for segment in live.iter().chain(retired) {
-        if !segment.consistent() || !segment.db().same_database(&head.db)
-            || remaining.insert(segment.id, segment).is_some()
-        {
+    let segments: Vec<&SegmentRef> = live.iter().chain(retired).collect();
+    let mut places = std::collections::BTreeMap::new();
+    for (place, segment) in segments.iter().enumerate() {
+        if !segment.consistent() || !segment.db().same_database(&head.db) || places.insert(segment.id, place).is_some() {
             return false;
         }
     }
-    let Some(mut current) = remaining.remove(&head.id()) else { return false };
-    if &current.genesis != head || !live.iter().any(|segment| segment.id == current.id) {
-        return false;
-    }
-    while current != parent {
-        let id = match &current.genesis.predecessor {
-            Predecessor::Segment { id, .. } => *id,
-            Predecessor::Checkpoint(cp) => cp.genesis().id(),
-            _ => return false,
-        };
-        let Some(older) = remaining.remove(&id) else { return false };
-        if current.genesis.continuation_of(&older.genesis, None, Some(verifier)).is_err() {
-            return false;
-        }
-        current = older;
-    }
-    remaining.is_empty()
+    let Some(top) = live.iter().position(|segment| &segment.genesis == head) else { return false };
+    let Some(oldest) = segments.iter().position(|segment| *segment == parent) else { return false };
+    let below: Vec<Option<usize>> = segments.iter().map(|segment| match &segment.genesis.predecessor {
+        Predecessor::Segment { id, .. } => places.get(id).copied(),
+        Predecessor::Checkpoint(cp) => places.get(&cp.genesis().id()).copied(),
+        _ => None,
+    }).collect();
+    whole_chain::whole(top, oldest, &below, |above, older| {
+        segments[above].genesis.continuation_of(&segments[older].genesis, None, Some(verifier)).is_ok()
+    }).is_some()
 }
 
 impl LiveSegmentReachability {

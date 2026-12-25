@@ -1558,6 +1558,7 @@ The table says what is registered. A run record says what passed.
 | [`warm_prefix`](../verus/warm_prefix/area.json) | 4 | 4 | `rust/crates/writer/src/pipeline/seat/warm_prefix.rs` |
 | [`watch_commands`](../verus/watch_commands/area.json) | 5 | 3 | `rust/crates/adapter-server/src/verbs/watch_step.rs` |
 | [`watch_opening`](../verus/watch_opening/area.json) | 7 | 7 | `rust/crates/adapter-server/src/cell/heads/route/pool_watch/subscription/opening.rs` |
+| [`whole_chain`](../verus/whole_chain/area.json) | 2 | 2 | `rust/crates/log/src/database_scope/whole_chain.rs` |
 | [`whole_change`](../verus/whole_change/area.json) | 4 | 2 | `rust/crates/tx/src/transact/adapter_resolve/whole_change.rs` |
 | [`whole_part`](../verus/whole_part/area.json) | 7 | 5 | `rust/crates/value/src/tens.rs`, `rust/crates/value/src/whole_part.rs` |
 | [`whole_stream`](../verus/whole_stream/area.json) | 8 | 5 | `rust/crates/adapter-api/src/whole_stream/step.rs` |

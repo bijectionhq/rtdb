@@ -11503,3 +11503,11 @@ verification/verus/row_failure/area.json	-	verus	keep	r-w4-query	A failure that 
 verification/verus/row_failure/area.json	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
 verification/verus/row_failure/proof.rs	-	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
 verification/verus/row_failure/proof.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
+rust/crates/log/src/database_scope/whole_chain.rs	whole_chain	verus	keep	r-w1-core	Whether some segments are one whole chain	design	active
+rust/crates/log/src/database_scope.rs	whole_chain	verus	keep	r-w1-core	Whether some segments are one whole chain	design	active
+verification/verus/whole_chain/area.json	-	verus	keep	r-w1-core	Whether some segments are one whole chain	design	active
+verification/verus/whole_chain/area.json	whole_chain	verus	keep	r-w1-core	Whether some segments are one whole chain	design	active
+verification/verus/whole_chain/laws.rs	-	verus	keep	r-w1-core	Whether some segments are one whole chain	design	active
+verification/verus/whole_chain/laws.rs	whole_chain	verus	keep	r-w1-core	Whether some segments are one whole chain	design	active
+verification/verus/whole_chain/proof.rs	-	verus	keep	r-w1-core	Whether some segments are one whole chain	design	active
+verification/verus/whole_chain/proof.rs	whole_chain	verus	keep	r-w1-core	Whether some segments are one whole chain	design	active
