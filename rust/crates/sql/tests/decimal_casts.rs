@@ -54,13 +54,19 @@ async fn decimal_casting_preserves_original_values_precision_scale_and_width_ass
 
 #[tokio::test]
 async fn explicit_decimal_cast_rounds_a_half_away_from_zero_and_preserves_nulls() {
-    for (text, coefficient) in [("1.245", 125), ("1.255", 126), ("1.2449", 124), ("-1.245", -125), ("-1.255", -126), ("-1.2449", -124), ("-0.005", -1), ("0.004", 0)] {
+    for (text, coefficient) in [("1.245", 125), ("1.255", 126), ("1.2449", 124), ("-1.245", -125), ("-1.255", -126), ("-1.2449", -124), ("-0.005", -1), ("0.004", 0), ("0.0049999999999999999999999999999999", 0)] {
         assert_eq!(query(&format!("SELECT '{text}'::DECIMAL(5, 2)")).await.unwrap().1, decimal(coefficient, 5, 2, 128));
         assert_eq!(query(&format!("SELECT '{text}'::DECIMAL(9, 4)::DECIMAL(5, 2)")).await.unwrap().1, decimal(coefficient, 5, 2, 128));
     }
     assert_eq!(query("SELECT '2.5'::DECIMAL(2, 1)::DECIMAL(1, 0)").await.unwrap().1, decimal(3, 1, 0, 128));
     assert_eq!(query("SELECT '9.4'::DECIMAL(2, 1)::DECIMAL(1, 0)").await.unwrap().1, decimal(9, 1, 0, 128));
     assert!(query("SELECT '9.5'::DECIMAL(2, 1)::DECIMAL(1, 0)").await.is_err());
+    let long = format!("SELECT '{}1.2{}'::DECIMAL(5, 2)", "0".repeat(300), "5".repeat(300));
+    assert_eq!(query(&long).await.unwrap().1, decimal(126, 5, 2, 128));
+    assert_eq!(query("SELECT '-12.5e1'::DECIMAL(5, 2)").await.unwrap().1, decimal(-12_500, 5, 2, 128));
+    assert_eq!(query("SELECT '125e-3'::DECIMAL(5, 2)").await.unwrap().1, decimal(13, 5, 2, 128));
+    assert_eq!(query("SELECT '9e-1000'::DECIMAL(5, 2)").await.unwrap().1, decimal(0, 5, 2, 128));
+    assert!(query(&format!("SELECT '{}'::DECIMAL(5, 2)", "9".repeat(300))).await.is_err());
     assert_eq!(query("SELECT NULL::DECIMAL(5, 2)").await.unwrap(), (LogicalType::Null, Value::Null));
     assert_eq!(query("SELECT NULL::DECIMAL(0, 3)").await.unwrap(), (LogicalType::Null, Value::Null));
     assert!(query("SELECT 1000::DECIMAL(3)").await.is_err());

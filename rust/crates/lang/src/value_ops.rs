@@ -14,7 +14,7 @@ use arrow_array::{
     },
 };
 use arrow_schema::{DataType, Field, TimeUnit as ArrowUnit, UnionMode};
-use num_bigint::{BigInt, BigUint, Sign};
+use num_bigint::BigUint;
 use num_traits::Zero;
 use rtdb_budget::{
     allocation::AllocationScope,
@@ -23,7 +23,7 @@ use rtdb_budget::{
 use rtdb_columnar::ArrowCell;
 use rtdb_value::{
     calendar::{CivilDate, CivilDateTime},
-    decimal_text::DecimalValue,
+    decimal_text::{DecimalValue, decimal_spelling},
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
     instant_text::Instant,
@@ -38,7 +38,7 @@ use rtdb_value::{
 
 use crate::{
     CastPlan, CastTarget, EmptyCatalogNames, EvalContext, NeverCancelled, StatementInstant,
-    decimal_bytes,
+    decimal_bytes, decimal_digits,
     decimal_row::{self, DecimalFault, Exact, Parts, Toward},
     decimal_shape::DecimalShape,
     operator_type::Arithmetic,
@@ -495,21 +495,27 @@ pub(crate) fn decimal_whole(value: &DecimalValue, to: Toward) -> Result<DecimalV
 
 fn no_division() -> Anomaly { Anomaly::from_code(crate::errors::DECIMAL_DIVISION, "A decimal division gave no quotient") }
 
-pub(crate) fn store_coefficient(
-    value: BigInt,
-    precision: i32,
-    scale: i32,
-    bit_width: u16,
-) -> Result<DecimalValue> {
-    if !matches!(bit_width, 32 | 64 | 128 | 256) { return Err(overflow()); }
-    let bytes = value.to_signed_bytes_be();
-    let width = usize::from(bit_width / 8);
-    if bytes.len() > width {
-        return Err(overflow());
+/// The coefficient in two's complement bytes at `scale`, as a decimal of this type, or an overflow where the type does not
+/// hold it.
+pub(crate) fn decimal_at(unscaled: &[u8], scale: i32, shape: DecimalShape) -> Result<DecimalValue> {
+    let number = Exact { limbs: limbs(unscaled)?, scale };
+    let (quotient, rest) = divided(decimal_row::quotient_parts(number, decimal_row::one(), shape.scale));
+    decimal_of(decimal_row::rescaled(number, shape, &quotient, &rest).map_err(refused)?, shape)
+}
+
+/// The number that a decimal text writes, as a decimal of this type, or an overflow where the type does not hold it.
+pub(crate) fn decimal_from_text(text: &str, shape: DecimalShape) -> Result<DecimalValue> {
+    let spelling = decimal_spelling(text)?;
+    let limbs = decimal_digits::coefficient_of(spelling.ascii().as_bytes(), spelling.scale(), shape);
+    decimal_of(limbs.ok_or_else(overflow)?, shape)
+}
+
+fn refused(fault: DecimalFault) -> Anomaly {
+    match fault {
+        DecimalFault::ByZero => Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "data exception - division by zero"),
+        DecimalFault::Overflow => overflow(),
+        DecimalFault::NoDivision => no_division(),
     }
-    let mut padded = vec![if value.sign() == Sign::Minus { 0xff } else { 0 }; width - bytes.len()];
-    padded.extend(bytes);
-    DecimalValue::new(padded, precision, scale, bit_width)
 }
 
 /// `+ - * / %` over exact numbers, as the decimal `gives`. A result with more digits than its precision is an overflow.
@@ -537,11 +543,7 @@ pub(crate) fn decimal_arithmetic(op: Arithmetic, left: &Value, right: &Value, gi
             decimal_row::remainder_of(left, right, shape, &quotient, &rest)
         }
     };
-    decimal_of(result.map_err(|fault| match fault {
-        DecimalFault::ByZero => Anomaly::from_code(crate::errors::DIVISION_BY_ZERO, "data exception - division by zero"),
-        DecimalFault::Overflow => overflow(),
-        DecimalFault::NoDivision => no_division(),
-    })?, shape).map(Value::Decimal)
+    decimal_of(result.map_err(refused)?, shape).map(Value::Decimal)
 }
 
 /// Quotient and rest of the two numbers. Nothing here is under contract: `decimal_row` tests the answer before it uses it.

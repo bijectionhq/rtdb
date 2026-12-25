@@ -154,7 +154,7 @@
 -- A one-dimensional PostgreSQL text array cast decodes its elements and nulls before applying the concrete element cast.
 -- A non-null decimal cast requires positive precision and a rounded coefficient that fits that precision.
 -- SQL FORMAT_TYPE uses the PostgreSQL catalog type descriptor for each known OID, including array names and the descriptor’s type modifier.
--- The bound decimal cast carries the dialect rule for rounding ties: SQL rounds a half away from zero, so -1.245 gives -1.25 at two places, and XTQL rounds a half to the even digit.
+-- A cast to a decimal of fewer places takes the nearest number of the last place, a half away from zero, so -1.245 gives -1.25 at two places, in SQL and in XTQL.
 -- The digits are counted after the rounding, so 9.5 does not fit one digit.
 -- ROUND of an exact number at a fixed scale rounds a half away from zero. Each place more than its type has is a digit more in the type of the result, up to 76 digits, and beyond that the statement is refused when it is bound. No value is refused when it runs.
 -- FLOOR, CEIL and ROUND of a DECIMAL give the exact whole number as a DECIMAL of its precision at scale 0, and no DECIMAL is refused. One whose scale is not above zero stays as it is.

@@ -21,6 +21,9 @@ pub mod decimal_row;
 #[path = "../../../rust/crates/lang/src/decimal_bytes.rs"]
 pub mod decimal_bytes;
 
+#[path = "../../../rust/crates/lang/src/decimal_digits.rs"]
+pub mod decimal_digits;
+
 mod laws;
 
 fn main() {}

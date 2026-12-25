@@ -12,14 +12,13 @@ use arrow_array::{
     BooleanArray, PrimitiveArray,
     types::{Float64Type, Int8Type, Int16Type, Int32Type, Int64Type},
 };
-use num_bigint::BigInt;
 use rtdb_columnar::{ChargedColumn, FundedColumnBuilder, FundedStringBuilder};
 use rtdb_value::{
     coercion::{Width, narrowed},
     calendar::{CivilDate, CivilDateTime, DateUnit, MILLIS_PER_DAY},
     cut_tick::{Cut, cut_tick},
     decimal_float::decimal_bytes_to_f64,
-    decimal_text::{decimal_text, hexadecimal_digit, parse_decimal},
+    decimal_text::{decimal_text, hexadecimal_digit},
     error::{Anomaly, Result},
     id::Keyword,
     instant_text::Instant,
@@ -36,7 +35,9 @@ use crate::cast_table::{Cast, Kind, cast_of, is_total_for_rows, qualified_interv
 use crate::context::EvalContext;
 use crate::errors::overflow;
 use crate::kernel::Operand;
-use crate::types::{CastTarget, CastTimezone, DecimalRounding, SqlInteger};
+use crate::decimal_shape::DecimalShape;
+use crate::types::{CastTarget, CastTimezone, SqlInteger};
+use crate::value_ops::{decimal_at, decimal_from_text};
 use crate::volatility::Volatility;
 
 /// Planned cast decision produced at bind time and executed at run time.
@@ -341,7 +342,7 @@ fn kind_of_target(target: &CastTarget) -> Option<Kind> {
         CastTarget::SqlInteger(integer) => kind_of(&integer.scalar_type()),
         CastTarget::SqlReal => Kind::Float,
         CastTarget::SqlText | CastTarget::Varchar { .. } | CastTarget::Char { .. } => Kind::Text,
-        CastTarget::DecimalDefault(_) | CastTarget::Decimal { .. } => Kind::Decimal,
+        CastTarget::DecimalDefault | CastTarget::Decimal { .. } => Kind::Decimal,
         CastTarget::Timestamp { .. } => Kind::Timestamp,
         CastTarget::Time { .. } => Kind::Time,
         CastTarget::Duration { .. } => Kind::Duration,
@@ -512,12 +513,12 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
             }
             Ok(Value::Utf8(text))
         }
-        CastTarget::DecimalDefault(rounding) => match value {
+        CastTarget::DecimalDefault => match value {
             Value::Decimal(_) => Ok(value.clone()),
-            _ => cast_to_decimal(value, 64, 9, 256, *rounding),
+            _ => cast_to_decimal(value, DecimalShape { precision: 64, scale: 9, bit_width: 256 }),
         },
-        CastTarget::Decimal { precision, scale, bit_width, rounding } => {
-            cast_to_decimal(value, *precision, *scale, *bit_width, *rounding)
+        CastTarget::Decimal { precision, scale, bit_width } => {
+            cast_to_decimal(value, DecimalShape { precision: *precision, scale: *scale, bit_width: *bit_width })
         }
         CastTarget::Timestamp { unit, timezone, precision } => {
             let zone_owned: Option<String> = match timezone {
@@ -675,7 +676,7 @@ fn cast_to_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> 
         S::F32 | S::F64 if matches!(value, Value::Utf8(_)) => rtdb_value::numeric::cast_number(value, scalar),
         S::F32 => real(value).map(Value::F32).ok_or_else(|| no_cast(Kind::Float)),
         S::F64 => cast_to_f64(value).map(Value::F64),
-        S::Decimal { precision, scale, bit_width } => cast_to_decimal(value, *precision, *scale, *bit_width, DecimalRounding::HalfUp),
+        S::Decimal { precision, scale, bit_width } => cast_to_decimal(value, DecimalShape { precision: *precision, scale: *scale, bit_width: *bit_width }),
         S::Utf8 => cast_to_text(value, ctx).map(Value::Utf8),
         S::Binary => match value {
             Value::Binary(b) | Value::FixedSizeBinary(b) => Ok(Value::Binary(b.clone())),
@@ -772,38 +773,20 @@ fn cast_to_f64(value: &Value) -> Result<f64> {
     }
 }
 
-fn cast_to_decimal(value: &Value, precision: i32, scale: i32, bit_width: u16, rounding: DecimalRounding) -> Result<Value> {
-    let bd = match value {
-        Value::Decimal(d) => {
-            if (d.precision, d.scale, d.bit_width) == (precision, scale, bit_width) {
-                return Ok(value.clone());
-            }
-            let unscaled = BigInt::from_signed_bytes_be(&d.unscaled);
-            bigdecimal::BigDecimal::new(unscaled, i64::from(d.scale))
+/// The nearest decimal of the type, a half away from zero, or an overflow where the type does not hold it.
+fn cast_to_decimal(value: &Value, shape: DecimalShape) -> Result<Value> {
+    if shape.precision <= 0 { return Err(cast_err("Decimal cast precision must be positive")); }
+    match value {
+        Value::Decimal(d) if (d.precision, d.scale, d.bit_width) == (shape.precision, shape.scale, shape.bit_width) => {
+            return Ok(value.clone());
         }
-        Value::Utf8(s) => parse_decimal(s.trim())?,
-        Value::F32(f) if f.is_finite() => parse_decimal(&f.to_string())?,
-        Value::F64(f) if f.is_finite() => parse_decimal(&f.to_string())?,
-        _ => integer(value)
-            .map(bigdecimal::BigDecimal::from)
-            .ok_or_else(|| no_cast(Kind::Decimal))?,
-    };
-    let maximum = u64::try_from(precision).ok().filter(|digits| *digits > 0)
-        .ok_or_else(|| cast_err("Decimal cast precision must be positive"))?;
-    let extra = i128::from(scale) - i128::from(bd.fractional_digit_count());
-    if extra > 0 && !num_traits::Zero::is_zero(&bd) && i128::from(bd.digits()) + extra > i128::from(maximum) {
-        return Err(overflow());
+        Value::Decimal(d) => decimal_at(&d.unscaled, d.scale, shape),
+        Value::Utf8(s) => decimal_from_text(s.trim(), shape),
+        Value::F32(f) if f.is_finite() => decimal_from_text(&f.to_string(), shape),
+        Value::F64(f) if f.is_finite() => decimal_from_text(&f.to_string(), shape),
+        _ => decimal_at(&integer(value).ok_or_else(|| no_cast(Kind::Decimal))?.to_be_bytes(), 0, shape),
     }
-    let rounding = match rounding {
-        DecimalRounding::HalfUp => bigdecimal::RoundingMode::HalfUp,
-        DecimalRounding::HalfEven => bigdecimal::RoundingMode::HalfEven,
-    };
-    let scaled = bd.with_scale_round(i64::from(scale), rounding);
-    if scaled.digits() > maximum {
-        return Err(overflow());
-    }
-    let (coeff, _) = scaled.into_bigint_and_exponent();
-    Ok(Value::Decimal(crate::value_ops::store_coefficient(coeff, precision, scale, bit_width)?))
+    .map(Value::Decimal)
 }
 
 /// The coefficient and scale of the shortest decimal that reads back as a finite float.

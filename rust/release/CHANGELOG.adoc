@@ -620,7 +620,7 @@ Finish the release before you compare such results.
 
 === SQL numbers and casts that follow PostgreSQL
 
-These answers change in SQL alone. XTQL and the typed API answer as before.
+These answers change in SQL, and in XTQL only where an entry says so. The typed API answers as before.
 
 * A `REAL` or `DOUBLE` cast to an integer type is rounded to the nearest integer, and a half goes to the even one.
 `CAST(2.7 AS INTEGER)` is `3`, and was `2`. `CAST(2.5 AS INTEGER)` stays `2`, and `CAST(-1.5 AS INTEGER)` is `-2`, and was `-1`.
@@ -633,6 +633,7 @@ Compute again: a column of an integer type that a statement filled from a `DECIM
 * A cast to a `DECIMAL` with fewer decimal places rounds a half away from zero, and used to round it to the even digit.
 `CAST('1.245' AS DECIMAL(5, 2))` is `1.25`, and was `1.24`. `CAST('-1.245' AS DECIMAL(5, 2))` is `-1.25`, and was `-1.24`.
 A half that rounds up can need one more digit: `CAST('8.5' AS DECIMAL(1, 0))` is `9`, and was `8`.
+An XTQL cast to a `DECIMAL` rounds a half the same way now.
 Compute again: a `DECIMAL` column that a statement filled from a value with more decimal places.
 * `FLOOR`, `CEIL` and `CEILING` of a `DECIMAL(p, s)` give the exact whole number as a `DECIMAL(p, 0)`, in SQL and in XTQL, and used to give a `DOUBLE`.
 `FLOOR('90071992547409931.5'::DECIMAL(20, 1))` is `90071992547409931`, and was the double `90071992547409936`.

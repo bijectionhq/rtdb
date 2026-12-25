@@ -44,9 +44,9 @@ pub enum Parts {
 }
 
 /// A number and its sign. Zero has no sign.
-struct Signed {
-    negative: bool,
-    size: Wide,
+pub struct Signed {
+    pub negative: bool,
+    pub size: Wide,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -103,7 +103,7 @@ pub open spec fn moved(left: Exact, right: Exact, scale: int) -> int { scale - l
 pub open spec fn finer(left: Exact, right: Exact) -> int { if left.scale >= right.scale { left.scale as int } else { right.scale as int } }
 
 impl Signed {
-    pub closed spec fn number(self) -> int { signed(self.negative, value(self.size)) }
+    pub open spec fn number(self) -> int { signed(self.negative, value(self.size)) }
 }
 
 /// The highest bit is the sign.
@@ -142,7 +142,7 @@ proof fn halves_are_short(bit_width: u16)
     assert(2 * (0x8000_0000_0000_0000 * place(0)) == place(0) * base()) by (nonlinear_arith);
 }
 
-proof fn a_sign_goes_out(negative: bool, number: int, factor: int)
+pub proof fn a_sign_goes_out(negative: bool, number: int, factor: int)
     ensures signed(negative, number) * factor == signed(negative, number * factor),
 {
     assert((-number) * factor == -(number * factor)) by (nonlinear_arith);
@@ -233,7 +233,7 @@ pub fn fits(limbs: [u64; 4], bit_width: u16) -> bool {
     out matches Some(limbs) ==> spelled(limbs@) == number.number() && holds(shape, number.number()),
     out is None ==> !holds(shape, number.number()),
 ))]
-fn settled(number: &Signed, shape: DecimalShape) -> Option<[u64; 4]> {
+pub fn settled(number: &Signed, shape: DecimalShape) -> Option<[u64; 4]> {
     let (negative, size) = (number.negative, &number.size);
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -418,7 +418,7 @@ pub open spec fn over(left: Exact, right: Exact, scale: int) -> (int, int) {
 /// The dividend and the divisor of `left % right`, as whole numbers.
 pub open spec fn past(left: Exact, right: Exact) -> (int, int) { (at(left, finer(left, right)), at(right, finer(left, right))) }
 
-proof fn a_nearest_quotient(left: bool, right: bool, dividend: int, divisor: int, quotient: int, rest: int, out: int)
+pub proof fn a_nearest_quotient(left: bool, right: bool, dividend: int, divisor: int, quotient: int, rest: int, out: int)
     requires
         is_division(dividend, divisor, quotient, rest),
         out == if 2 * rest >= divisor { quotient + 1 } else { quotient },
@@ -497,6 +497,42 @@ pub fn quotient_of(left: Exact, right: Exact, shape: DecimalShape, quotient: &Wi
         assert(nearest(over(left, right, shape.scale as int).0, over(left, right, shape.scale as int).1, near.number()));
     }
     match settled(&near, shape) { Some(limbs) => Ok(limbs), None => Err(DecimalFault::Overflow) }
+}
+
+/// The number one, over which a decimal is brought to another scale.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures spelled(out.limbs@) == 1, out.scale == 0))]
+pub fn one() -> Exact {
+    let out = Exact { limbs: [1, 0, 0, 0], scale: 0 };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        zeros_above(out.limbs@, 1, 4);
+        assert(low(out.limbs@, 1) == low(out.limbs@, 0) + 1 * place(0));
+        places_rise(0, 4);
+    }
+    out
+}
+
+/// The coefficient of a decimal or an integer at the scale of the type, from the quotient and the rest of
+/// [`quotient_parts`] over [`one`]. It is the nearest number of the last place, a half away from zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Ok(limbs) ==> holds(shape, spelled(limbs@))
+        && nearest(at(number, shape.scale as int), up(number.scale - shape.scale), spelled(limbs@)),
+    !(out matches Err(DecimalFault::ByZero)),
+    out matches Err(DecimalFault::Overflow) ==> size(at(number, shape.scale as int)) >= room()
+        || exists|other: int| #[trigger] nearest(at(number, shape.scale as int), up(number.scale - shape.scale), other)
+            && !holds(shape, other),
+    out matches Err(DecimalFault::NoDivision) ==> !is_division(size(at(number, shape.scale as int)),
+        up(number.scale - shape.scale), value(*quotient), value(*rest)),
+))]
+pub fn rescaled(number: Exact, shape: DecimalShape, quotient: &Wide, rest: &Wide) -> Result<[u64; 4], DecimalFault> {
+    let unit = one();
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let places = up(number.scale - shape.scale);
+        up_is_positive(number.scale - shape.scale);
+        assert(1 * places == places);
+    }
+    quotient_of(number, unit, shape, quotient, rest)
 }
 
 /// The coefficient of `left % right`, at the finer scale of the two, from the rest of [`remainder_parts`].
@@ -746,6 +782,8 @@ fn a_quotient_counts_only_as_the_quotient() {
     assert_eq!(quotient_of(seven, two, shape(0), &of(2), &of(3)), Err(DecimalFault::NoDivision));
     assert_eq!(remainder_of(seven, two, shape(0), &of(3), &of(1)), Ok(number(-1, 0).limbs));
     assert_eq!(quotient_of(seven, number(0, 0), shape(0), &of(0), &of(0)), Err(DecimalFault::ByZero));
+    assert_eq!(rescaled(number(-25, 1), shape(0), &of(2), &of(5)), Ok(number(-3, 0).limbs));
+    assert_eq!(rescaled(number(25, 1), shape(0), &of(2), &of(4)), Err(DecimalFault::NoDivision));
     // The two parts of the sum need 96 digits each, and the sum none.
     let (one, other) = (number(i64::MAX, 0), number(i64::MIN + 1, 0));
     assert_eq!(total_of(one, other, false, shape(77)), Ok([0; 4]));

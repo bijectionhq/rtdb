@@ -18,7 +18,7 @@ fn expression_target(data_type: LogicalType, options: Option<&Edn>, list_element
         LogicalType::Scalar(S::Decimal { .. }) => {
             let precision = options.and_then(|options| options.option("precision")).filter(|value| !matches!(value.kind, EdnKind::Nil)).map(integer).transpose()?;
             let scale = if precision.is_some() { options.and_then(|options| options.option("scale")).filter(|value| !matches!(value.kind, EdnKind::Nil)).map(integer).transpose()? } else { None };
-            CastTarget::decimal_with_rounding(precision, scale, rtdb_lang::DecimalRounding::HalfEven)?
+            CastTarget::decimal(precision, scale)?
         }
         LogicalType::List { kind: ListKind::List, element } => CastTarget::List(Box::new(expression_target(*element, options, true)?)),
         LogicalType::Scalar(S::Time { unit, .. }) => temporal_precision(CastTarget::Time { unit, precision: None }, options)?,

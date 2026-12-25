@@ -1,5 +1,5 @@
 {
-  "summary": "+ - * / % over two decimals, from their coefficients to the coefficient of the type that the table gives. A sum, a product and what % leaves are exact, and a quotient is the nearest number of its last place, a half away from zero (total_of, product_of, remainder_of, quotient_of). A result that the type does not hold is refused, by its precision and by its width, and never cut (settled). Each step between is exact in 640 bits. Quotient and rest come from code that is not read here: a pair that is not what the division gives is refused (divides), so it never becomes a value. -x, ABS and the term of a sum go the same way (sign_changed, at_more_places). The bytes of a decimal and its limbs write one number, read and written (limbs_of, bytes_of), and a number that the width does not hold is not written. FLOOR, CEIL and ROUND of a decimal give the whole number beside it, at most as long, so no decimal is refused (whole_of).",
+  "summary": "+ - * / % over two decimals, from their coefficients to the coefficient of the type that the table gives. A sum, a product and what % leaves are exact, and a quotient is the nearest number of its last place, a half away from zero (total_of, product_of, remainder_of, quotient_of). A result that the type does not hold is refused, by its precision and by its width, and never cut (settled). Each step between is exact in 640 bits. Quotient and rest come from code that is not read here: a pair that is not what the division gives is refused (divides), so it never becomes a value. -x, ABS and the term of a sum go the same way (sign_changed, at_more_places). The bytes of a decimal and its limbs write one number, read and written (limbs_of, bytes_of), and a number that the width does not hold is not written. FLOOR, CEIL and ROUND of a decimal give the whole number beside it, at most as long, so no decimal is refused (whole_of). A cast to a DECIMAL and ROUND to places take the nearest number of the last place, a half away from zero: of a decimal or an integer (rescaled), and of a text of any length, whose digits are each read once (coefficient_of). The place of the point comes from decimal_spelling in rtdb-value.",
   "caller_sources": [
     "rust/crates/lang/src/value_ops.rs"
   ],
@@ -42,7 +42,12 @@
     "proof::laws::the_scale_of_the_table_fits": "verification/verus/decimal_row/laws.rs",
     "proof::laws::the_digits_fit_the_width": "verification/verus/decimal_row/laws.rs",
     "proof::laws::more_tens": "verification/verus/decimal_row/laws.rs",
-    "proof::laws::no_rounded_value_is_refused": "verification/verus/decimal_row/laws.rs"
+    "proof::laws::no_rounded_value_is_refused": "verification/verus/decimal_row/laws.rs",
+    "proof::decimal_digits::digits": "rust/crates/lang/src/decimal_digits.rs",
+    "proof::decimal_digits::rounded": "rust/crates/lang/src/decimal_digits.rs",
+    "proof::decimal_digits::coefficient_of": "rust/crates/lang/src/decimal_digits.rs",
+    "proof::decimal_row::one": "rust/crates/lang/src/decimal_row.rs",
+    "proof::decimal_row::rescaled": "rust/crates/lang/src/decimal_row.rs"
   },
   "controls": {
     "a_lost_carry": {
@@ -739,6 +744,108 @@
           "file": "verification/verus/decimal_row/laws.rs",
           "function": "the_digits_fit_the_width",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_digit_is_lost": {
+      "defect": "The digit 9 of a text is not counted, so 9.5 is rounded at the wrong place.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_digits.rs",
+          "find": "text[i] >= 48 && text[i] <= 57",
+          "replace": "text[i] >= 48 && text[i] < 57"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_digits.rs",
+          "function": "digits",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_half_goes_to_the_even_digit": {
+      "defect": "1.245 is cast to 1.24, the banker's rounding.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_digits.rs",
+          "find": "further = digit >= 5;",
+          "replace": "further = digit > 5 || digit == 5 && out[0] % 2 == 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_digits.rs",
+          "function": "rounded",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_long_text_is_cut": {
+      "defect": "A text past 640 bits gives its first digits.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_digits.rs",
+          "find": "Some(out) => out, None => return None };\n            } else",
+          "replace": "Some(more) => more, None => return Some(out) };\n            } else"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_digits.rs",
+          "function": "rounded",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_text_longer_than_its_type_is_kept": {
+      "defect": "1000 is cast to a DECIMAL(3).",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_digits.rs",
+          "find": "    settled(&near, shape)\n",
+          "replace": "    settled(&near, DecimalShape { precision: 78, scale: shape.scale, bit_width: shape.bit_width })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_digits.rs",
+          "function": "coefficient_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_one_is_a_tenth": {
+      "defect": "The number over which a decimal is rescaled is not one, so each cast moves the point.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "Exact { limbs: [1, 0, 0, 0], scale: 0 }",
+          "replace": "Exact { limbs: [1, 0, 0, 0], scale: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decimal_longer_than_its_type_is_kept": {
+      "defect": "A decimal of 1000 is cast to a DECIMAL(3).",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "    quotient_of(number, unit, shape, quotient, rest)\n",
+          "replace": "    quotient_of(number, unit, DecimalShape { precision: 78, scale: shape.scale, bit_width: shape.bit_width }, quotient, rest)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "rescaled",
+          "category": "postcondition not satisfied"
         }
       ]
     }

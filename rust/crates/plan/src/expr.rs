@@ -263,7 +263,7 @@ impl Expr {
             (precision, bit_width) = (precision.max(shape.precision), bit_width.max(shape.bit_width));
         }
         Ok(Some(rtdb_lang::CastTarget::Decimal {
-            precision, scale, bit_width, rounding: rtdb_lang::DecimalRounding::HalfUp,
+            precision, scale, bit_width,
         }))
     }
 

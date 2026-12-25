@@ -267,7 +267,7 @@ fn expression_test_cast_list_applies_element_cast_opts() {
     assert_eq!(project("(cast (cast [1.5] #xt/type [:list [:decimal 64 9 256]]) #xt/type [:list [:decimal 64 9 256]] {:precision 10 :scale 2})"),
         (T::list(T::Scalar(S::Decimal { precision: 10, scale: 2, bit_width: 128 })), V::list(vec![decimal(150, 10, 2)])));
     assert_eq!(project("(cast [[1.245M nil] []] #xt/type [:list [:list [:decimal 64 9 256]]] {:precision 5 :scale 2})").1,
-        V::list(vec![V::list(vec![decimal(124, 5, 2), V::Null]), V::list(vec![])]));
+        V::list(vec![V::list(vec![decimal(125, 5, 2), V::Null]), V::list(vec![])]));
 }
 
 #[test]
@@ -275,7 +275,7 @@ fn unspecified_decimal_cast_preserves_literal_scale_and_scale_only_options() {
     for expression in ["(cast 1.25M #xt/type [:decimal 64 9 256])", "(cast 1.25M #xt/type [:decimal 64 9 256] {:scale 0})", "(cast 1.25M #xt/type [:decimal 64 9 256] {:scale :ignored})"] {
         assert_eq!(project(expression), (T::Scalar(S::Decimal { precision: 32, scale: 2, bit_width: 128 }), decimal(125, 32, 2)));
     }
-    assert_eq!(project("(cast 125 #xt/type [:decimal 64 9 256] {:precision 3 :scale -1})").1, decimal(12, 3, -1));
+    assert_eq!(project("(cast 125 #xt/type [:decimal 64 9 256] {:precision 3 :scale -1})").1, decimal(13, 3, -1));
 }
 
 #[test]

@@ -32,6 +32,8 @@ mod date_shift;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod decimal_bytes;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod decimal_digits;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod decimal_row;
 pub mod decimal_shape;
 mod declared_integers;
@@ -84,7 +86,7 @@ pub use kernel::{ColumnFn, Kernel, Operand, RowFn, TypedFn};
 pub use row_codes::{is_of_a_row, of_a_row};
 pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};
 pub use types::{
-    CastTarget, CastTimezone, DecimalRounding, DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput, IntervalQualifier,
+    CastTarget, CastTimezone, DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput, IntervalQualifier,
     MALFORMED_XTQL_CAST, SqlInteger, TemporalField, boolean_type,
     default_decimal_type, fractional_precision, is_float_scalar, is_integer_scalar, is_null_only, is_signed_integer,
     is_numeric_scalar, is_temporal_scalar, least_upper_bound, promote_scalar, arithmetic_scalar,

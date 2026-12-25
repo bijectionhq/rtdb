@@ -1015,7 +1015,7 @@ fn preserves_decimal(logical: &LogicalType, target: &CastTarget) -> bool {
         return false;
     };
     match target {
-        CastTarget::DecimalDefault(_) => true,
+        CastTarget::DecimalDefault => true,
         CastTarget::Decimal { precision: p, scale: s, bit_width: w, .. } =>
             (precision, scale, bit_width) == (p, s, w),
         CastTarget::Logical(LogicalType::Scalar(target)) =>
