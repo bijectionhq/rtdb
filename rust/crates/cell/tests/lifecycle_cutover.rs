@@ -2295,4 +2295,17 @@ async fn unbound_and_fork_expiry_retire_abandoned_unborn_births_and_protect_acce
     for db in [reserved, given_back] { assert_eq!(runner.fire_purpose(db, &whole).await.unwrap(), FireOutcome::Done); }
     assert!(heads.retired_unborn.lock().contains(&reserved) && heads.unborn_disposals.lock().contains(&reserved));
     assert!(!heads.retired_unborn.lock().contains(&given_back), "nothing is held for it");
+
+    // A create wrote its record between the look of an import and its reservation. The import stopped before it gave the route
+    // up. The timer gives up that route and leaves the other database alone, whether it was born yet or not.
+    for (id, born) in [(813, false), (814, true)] {
+        let another = Db(Uuid::from_u128(id));
+        records.create_named(&cell, another, &NamedRecord::new("another", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+        if born { heads.insert_live(another, 1, 5, 1); }
+        records.reserve_import(&cell, &pool, another).await.unwrap();
+        assert_eq!(runner.fire_purpose(another, &whole).await.unwrap(), FireOutcome::Done);
+        assert!(!heads.retired_unborn.lock().contains(&another) && !heads.unborn_disposals.lock().contains(&another));
+        assert!(records.import_reservation(&cell, another).await.unwrap().is_none());
+        assert!(records.named(&cell, another).await.unwrap().is_some());
+    }
 }

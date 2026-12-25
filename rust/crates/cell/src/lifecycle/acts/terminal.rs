@@ -762,8 +762,14 @@ impl LifecycleActs {
     pub async fn end_unborn_import(&self, db: Db, images: Option<rtdb_reclaim::ImportWindow>) -> Result<ImportEnd> {
         let tenancy = self.residency.tenancy(db);
         let _turn = tenancy.lock_turn().await;
-        if images.is_none() && self.records.import_reservation(&self.cell, db).await?.is_none() {
-            return Ok(ImportEnd::Settled);
+        if images.is_none() {
+            let Some(held) = self.records.import_reservation(&self.cell, db).await? else { return Ok(ImportEnd::Settled) };
+            // An import writes its birth record after its storage, so this record is of another birth. The import lost the id to
+            // it and stopped before it gave the route up. Nothing else here is the import's.
+            if self.records.named(&self.cell, db).await?.is_some() {
+                self.records.release_reserved(&self.cell, db, &held).await?;
+                return Ok(ImportEnd::Settled);
+            }
         }
         let now = self.heads.fork_time(rtdb_cell_records::timing::ValidatedClockBounds::DEFAULT).await?;
         let ended = images.is_none_or(|images| images.has_ended(Timestamp(now.lo_micros()), Timestamp(now.hi_micros())));
