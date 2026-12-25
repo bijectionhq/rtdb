@@ -121,6 +121,7 @@ pub use page_cuts::{CursorCut, CursorCuts};
 pub use row_page::RowPage;
 pub(crate) use primary::check_cursor as check_primary_cursor;
 pub(crate) use walk_ranges::owed_ranges;
+use walk_ranges::page_cut;
 pub use work::{AccessPath, AnswerWitness, ExactFallback, Executor, JoinWork, QueryWork, ReadEvidence, ReadRefusal, ReadReport, WorkClock};
 
 pub fn record_work(report: &ReadReport, work: &[QueryWork]) {
@@ -2258,13 +2259,8 @@ impl SectionPageCut {
     }
 
     pub fn context(&self, query: &Query, section: &SectionKey) -> Result<[u8; 32]> {
-        let context = SectionCursor::context(query, section, self.scope, self.erasures, self.incarnation);
-        if let Some(after) = &query.section_after
-            && (after.cut != self.cut.basis || after.context != context)
-        {
-            return Err(crate::query::page_ended());
-        }
-        Ok(context)
+        Ok(self.check_after(query, section)?
+            .unwrap_or_else(|| SectionCursor::context(query, section, self.scope, self.erasures, self.incarnation)))
     }
 
     /// Validates an existing section cursor eagerly while deferring cursor context hashing
@@ -4154,7 +4150,7 @@ fn select_page<'r, R: Clone + 'r>(
             *worst = candidate;
         }
     }
-    let mut more = first.len() > limit;
+    let mut more = page_cut(None, first.len(), limit).successor.is_some();
     if more && let Some(past) = first.pop() { budget.release(held(&past.key)); }
     let first = first.into_sorted_vec();
     let mut rows = Vec::with_capacity(first.len());

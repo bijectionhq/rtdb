@@ -1,6 +1,7 @@
 {
   "summary": "The key ranges that a page over rows walks. After a cursor the page still owes each key that it did not show, and no other. A walk takes ranges only where no key lies in two of them. A page shows the first matching rows of a window and ends before the first one that it has no room for.",
   "caller_sources": [
+    "rust/crates/typed/src/read.rs",
     "rust/crates/typed/src/read/primary.rs",
     "rust/crates/typed/src/count_contributors.rs"
   ],
