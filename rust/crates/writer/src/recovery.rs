@@ -255,6 +255,8 @@ pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<
             cp.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())
         }
         RootBasis::Fork { parent, .. } | RootBasis::Lost { durable: DurablePoint::Fork { parent, .. }, .. } => {
+            // The parent is another log than this one, so its policy is asked too.
+            rtdb_log::same_policy(log.verifier.as_ref(), &parent.genesis().members)?;
             parent.verify_evidence(log.verifier.as_ref()).map_err(|_| invalid())
         }
         RootBasis::Empty | RootBasis::Lost { durable: DurablePoint::Empty, .. } => Ok(()),
@@ -262,8 +264,8 @@ pub(crate) fn check_replay_base(log: &DatabaseLog, image: &ColdImage) -> Result<
 }
 
 /// Establish the anchor without relying on any older genesis still being
-/// readable. In particular this must precede every subtraction from base. Only here can a log of another replication policy
-/// show: one log has one policy, so other evidence of another one is damage.
+/// readable. In particular this must precede every subtraction from base. Only here can this log
+/// show another replication policy: one log has one policy, so further down another one is damage.
 fn check_anchor(log: &DatabaseLog, genesis: &logkeeper_contract::SegmentGenesis) -> Result<()> {
     let verifier = log.verifier.as_ref();
     rtdb_log::same_policy(verifier, &genesis.members)?;
