@@ -27,7 +27,7 @@
     "proof::laws::two_endings_are_none": "verification/verus/disposal_step/laws.rs"
   },
   "controls": {
-    "a_loss_names_a_dropped_log": {
+    "a_fork_gives_up_no_log": {
       "defect": "A fork that never sealed its birth gives up no log.",
       "mutate": [
         {

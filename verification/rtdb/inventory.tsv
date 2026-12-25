@@ -13734,3 +13734,19 @@ verification/verus/leaf_rights/laws.rs	-	verus	keep	r-w10-system	a leaf never ho
 verification/verus/leaf_rights/laws.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
 verification/verus/leaf_rights/proof.rs	-	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
 verification/verus/leaf_rights/proof.rs	leaf_rights	verus	keep	r-w10-system	a leaf never holds a right that was not signed for it [rtdb-trust]	design	active
+rust/crates/reclaim-ledger/src/collection/drop_gate.rs	drop_gate	verus	keep	r-w1-core	DROP-GATE-1..3: no live segment loses its key while the trim basis or an older segment still needs it	design	active
+rust/crates/reclaim-ledger/src/collection.rs	drop_gate	verus	keep	r-w1-core	DROP-GATE-1..3: no live segment loses its key while the trim basis or an older segment still needs it	design	active
+verification/verus/drop_gate/area.json	-	verus	keep	r-w1-core	DROP-GATE-1..3: no live segment loses its key while the trim basis or an older segment still needs it	design	active
+verification/verus/drop_gate/area.json	drop_gate	verus	keep	r-w1-core	DROP-GATE-1..3: no live segment loses its key while the trim basis or an older segment still needs it	design	active
+verification/verus/drop_gate/laws.rs	-	verus	keep	r-w1-core	DROP-GATE-1..3: no live segment loses its key while the trim basis or an older segment still needs it	design	active
+verification/verus/drop_gate/laws.rs	drop_gate	verus	keep	r-w1-core	DROP-GATE-1..3: no live segment loses its key while the trim basis or an older segment still needs it	design	active
+verification/verus/drop_gate/proof.rs	-	verus	keep	r-w1-core	DROP-GATE-1..3: no live segment loses its key while the trim basis or an older segment still needs it	design	active
+verification/verus/drop_gate/proof.rs	drop_gate	verus	keep	r-w1-core	DROP-GATE-1..3: no live segment loses its key while the trim basis or an older segment still needs it	design	active
+rust/crates/reclaim-ledger/src/collection/key_sweep.rs	key_sweep	verus	keep	r-w1-core	KEY-SWEEP-1..4: no key of a log is called gone that nobody saw gone	design	active
+rust/crates/reclaim-ledger/src/collection.rs	key_sweep	verus	keep	r-w1-core	KEY-SWEEP-1..4: no key of a log is called gone that nobody saw gone	design	active
+verification/verus/key_sweep/area.json	-	verus	keep	r-w1-core	KEY-SWEEP-1..4: no key of a log is called gone that nobody saw gone	design	active
+verification/verus/key_sweep/area.json	key_sweep	verus	keep	r-w1-core	KEY-SWEEP-1..4: no key of a log is called gone that nobody saw gone	design	active
+verification/verus/key_sweep/laws.rs	-	verus	keep	r-w1-core	KEY-SWEEP-1..4: no key of a log is called gone that nobody saw gone	design	active
+verification/verus/key_sweep/laws.rs	key_sweep	verus	keep	r-w1-core	KEY-SWEEP-1..4: no key of a log is called gone that nobody saw gone	design	active
+verification/verus/key_sweep/proof.rs	-	verus	keep	r-w1-core	KEY-SWEEP-1..4: no key of a log is called gone that nobody saw gone	design	active
+verification/verus/key_sweep/proof.rs	key_sweep	verus	keep	r-w1-core	KEY-SWEEP-1..4: no key of a log is called gone that nobody saw gone	design	active

@@ -843,14 +843,20 @@ mod demand_run;
 mod disposal_step;
 pub use disposal_step::DisposalEnd;
 use disposal_step::{Completion, Receipt};
+use drop_gate::{Gate, Opening};
+use key_sweep::Swept;
 mod ending;
 pub use ending::StoredEnding;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod drop_gate;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod frontier;
 pub mod keeper_release;
 use keeper_release::{DropsCompleted, journal_settles_log};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod key_leases;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod key_sweep;
 pub use key_leases::LeaseScope;
 #[cfg(test)]
 use key_leases::MAX_RETIRED_KEY_LEASES;
@@ -910,12 +916,8 @@ impl SegmentRetirement {
 
 /// The segments that `standing` or a row of `journal` names and that no settled row ended.
 fn owed_a_drop(standing: impl Iterator<Item = u128>, journal: &[(Uuid, SegmentRetirement)]) -> BTreeSet<u128> {
-    let standing: BTreeSet<u128> = standing.collect();
-    let rows: BTreeMap<u128, bool> =
-        journal.iter().map(|(segment, row)| (segment.as_u128(), row.state.deadline().is_some())).collect();
-    standing.iter().chain(rows.keys()).copied()
-        .filter(|segment| retirement::owes_a_drop(standing.contains(segment), rows.get(segment).copied()))
-        .collect()
+    let standing: Vec<u128> = standing.collect();
+    drop_gate::owed(&standing, journal, |segment| segment.as_u128()).into_iter().collect()
 }
 
 /// The first position without a gap-free covering set of settled, expired segment keys.
@@ -1485,25 +1487,22 @@ impl<'a> CollectionRecords<'a> {
     {
         let segment_id = Uuid::from_u128(segment.id.0);
         let extent = SegmentExtent::fenced(&segment.genesis, end);
-        let prepared = match self.segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)? {
-            Some(SegmentRetirementState::Settled(_)) => return Ok(DropDisposition::Dropped),
-            Some(SegmentRetirementState::Withdrawn(u128::MAX)) => return Ok(DropDisposition::StillNeeded),
-            Some(SegmentRetirementState::Terminal) => {
+        let state = self.segment_drop(log.database(), segment_id, extent).await.map_err(DropCoveredError::Evidence)?;
+        let prepared = match drop_gate::opening(state) {
+            Opening::Dropped => return Ok(DropDisposition::Dropped),
+            Opening::StillNeeded => return Ok(DropDisposition::StillNeeded),
+            Opening::Follow => {
                 return self.reconcile_segment_drop_if_tombstoned(log, segment.id, extent).await.map_err(DropCoveredError::Evidence);
             }
-            state => state.is_some_and(|state| state.prepared()),
+            Opening::Judge { prepared } => prepared,
         };
         let retirements = self.segment_retirements(log.database()).await.map_err(DropCoveredError::Evidence)?;
-        if !basis.covers(&log.db, end) || !predecessor_drop_admitted(&retirements, segment, &log.db, extent) {
-            // An earlier send may still have reached the key homes.
-            return if prepared {
-                self.reconcile_segment_drop(log, segment.id, extent).await.map_err(DropCoveredError::Evidence)
-            } else {
-                Ok(DropDisposition::StillNeeded)
-            };
-        }
-        if prepared {
-            return self.send_segment_drop(log, segment, extent, basis, LiveDrop::Retry).await;
+        let oldest = predecessor_drop_admitted(&retirements, segment, &log.db, extent);
+        match drop_gate::gate(prepared, basis.covers(&log.db, end), oldest) {
+            Gate::StillNeeded => return Ok(DropDisposition::StillNeeded),
+            Gate::Follow => return self.reconcile_segment_drop(log, segment.id, extent).await.map_err(DropCoveredError::Evidence),
+            Gate::Retry => return self.send_segment_drop(log, segment, extent, basis, LiveDrop::Retry).await,
+            Gate::Admit => {}
         }
         let admission = logkeeper_contract::admit_drop(
             log.head_reads.as_ref(), log.segments.as_ref(), segment, basis.named(), log.verifier.as_ref(), roots,
@@ -1869,57 +1868,40 @@ impl<'a> CollectionRecords<'a> {
                 }
             };
             self.recover_segment_leases(log).await?;
-            if !page.reconciliation_complete {
-                return Ok(());
-            }
+            let ends = page.reconciliation_complete && page.next_after.is_none();
+            let waiting = ends && !self.retired_key_leases(log.database()).await?.pending_segments.is_empty();
             let saw_work = prior_work || page.saw_work;
-            if let Some(next_after) = page.next_after {
-                self.save_key_sweep_cursor(
-                    log.database(), tag,
-                    KeySweepCursor {
-                        format: COLLECTION_FORMAT,
-                        scope,
-                        after: Some(Uuid::from_u128(next_after.0)),
-                        saw_work,
-                    },
-                ).await?;
-            } else if !self.retired_key_leases(log.database()).await?.pending_segments.is_empty() {
+            let cursor = |after, saw_work| KeySweepCursor { format: COLLECTION_FORMAT, scope, after, saw_work };
+            let clean = match key_sweep::after_page(
+                page.reconciliation_complete, page.next_after.is_some(), waiting, saw_work, after.is_none(),
+            ) {
+                Swept::Wait => return Ok(()),
+                Swept::Next => {
+                    let next = page.next_after.map(|id| Uuid::from_u128(id.0));
+                    return self.save_key_sweep_cursor(log.database(), tag, cursor(next, saw_work)).await;
+                }
                 // A missing key is absent from both listings too. Revisit the
                 // namespace until the named obligation settles positively.
-                self.clear_key_sweep_cursor(log.database(), tag).await?;
-            } else if saw_work {
-                // Single-page ended logs verify cleanliness immediately within the bounded two-page budget;
-                // multi-page domains reset the durable cursor to start a fresh verification sweep.
-                if after.is_none() {
+                Swept::Again => return self.clear_key_sweep_cursor(log.database(), tag).await,
+                Swept::Verify => {
                     let verify = log.retire_remaining_keys_page(
                         &ended,
                         &mut None,
                         rtdb_log::MAX_KEY_DISCOVERY_PAGE,
                         0,
                     ).await?;
-                    if verify.reconciliation_complete && !verify.saw_work && verify.next_after.is_none() {
-                        // Read after the clean final listing, so it bounds a lease taken before the listing found it gone.
-                        let lease_deadline = log.segment_key_lease_deadline().await?;
-                        self.record_log_keys_retired(log.database(), LogKeysRetired { end, lease_deadline }).await?;
-                        self.clear_key_sweep_cursor(log.database(), tag).await?;
-                    } else {
-                        self.save_key_sweep_cursor(
-                            log.database(), tag,
-                            KeySweepCursor { format: COLLECTION_FORMAT, scope, after: None, saw_work: false },
-                        ).await?;
-                    }
-                } else {
-                    self.save_key_sweep_cursor(
-                        log.database(), tag,
-                        KeySweepCursor { format: COLLECTION_FORMAT, scope, after: None, saw_work: false },
-                    ).await?;
+                    key_sweep::clean(verify.reconciliation_complete, verify.next_after.is_some(), verify.saw_work)
                 }
-            } else {
-                // Complete clean two-region sweep from `None` to `None` found zero unretired keys.
-                let lease_deadline = log.segment_key_lease_deadline().await?;
-                self.record_log_keys_retired(log.database(), LogKeysRetired { end, lease_deadline }).await?;
-                self.clear_key_sweep_cursor(log.database(), tag).await?;
+                Swept::Restart => false,
+                Swept::Clean => true,
+            };
+            if !clean {
+                return self.save_key_sweep_cursor(log.database(), tag, cursor(None, false)).await;
             }
+            // Read after the clean final listing, so it bounds a lease taken before the listing found it gone.
+            let lease_deadline = log.segment_key_lease_deadline().await?;
+            self.record_log_keys_retired(log.database(), LogKeysRetired { end, lease_deadline }).await?;
+            self.clear_key_sweep_cursor(log.database(), tag).await?;
         }
         Ok(())
     }
@@ -2104,16 +2086,13 @@ impl<'a> CollectionRecords<'a> {
         let key = CollectionKey::SegmentRetirement { database, segment: Uuid::from_u128(segment.0) }.encode()?;
         if let Some((bytes, _)) = self.store.get_tagged(&key).await? {
             let extent = SegmentRetirement::decode(&bytes)?.extent;
-            if extent.base >= barrier_base.0 || extent.end >= barrier_base.0 || extent.end > drop_limit.0 {
+            if !key_sweep::below(extent.base, extent.end, barrier_base.0, drop_limit.0) {
                 return Err(rtdb_log::log_error(Refusal::Busy));
             }
         }
         self.update_key_leases(database, |next| {
             let id = Uuid::from_u128(segment.0);
-            if !next.pending_segments.contains(&id) {
-                next.pending_segments.push(id);
-            }
-            if next.pending_segments.len() > rtdb_log::MAX_KEY_DISCOVERY_PAGE {
+            if !key_sweep::add(&mut next.pending_segments, id, rtdb_log::MAX_KEY_DISCOVERY_PAGE, |id| id.as_u128()) {
                 return Err(rtdb_log::log_error(Refusal::Busy));
             }
             Ok(())
@@ -2180,10 +2159,9 @@ impl<'a> CollectionRecords<'a> {
             .chain(in_flight.filter_map(futures::future::ready))
             .ready_chunks(rtdb_log::MAX_KEY_DISCOVERY_PAGE);
         while let Some(batch) = batches.next().await {
-            let confirmed: BTreeSet<_> = batch.into_iter().collect();
             let lease_deadline = log.segment_key_lease_deadline().await?;
             self.update_key_leases(database, |next| {
-                next.pending_segments.retain(|id| !confirmed.contains(id));
+                next.pending_segments = key_sweep::unconfirmed(&next.pending_segments, &batch, |id| id.as_u128());
                 next.merge(&[RetiredKeyLease { scope: LeaseScope::Unbounded, lease_deadline }], None);
                 Ok(())
             }).await?;
@@ -2784,9 +2762,7 @@ impl LeaseRow {
 
 impl RetiredKeyLeases {
     fn rotate_served_prefix(&mut self, served: &[Uuid]) {
-        if self.pending_segments.starts_with(served) {
-            self.pending_segments.rotate_left(served.len());
-        }
+        self.pending_segments = key_sweep::rotated(&self.pending_segments, served, |id| id.as_u128());
     }
 
     pub fn merge(&mut self, incoming: &[RetiredKeyLease], now: Option<rtdb_log::Witnessed>) {

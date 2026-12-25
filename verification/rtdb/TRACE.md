@@ -1029,6 +1029,7 @@ The table says what is registered. A run record says what passed.
 | [`domain_epoch`](../verus/domain_epoch/area.json) | 41 | 43 | `rust/crates/value/src/domain/declared.rs`, `rust/crates/value/src/epochs/domain_epoch.rs`, `rust/crates/value/src/epochs/expected.rs` |
 | [`drain_run`](../verus/drain_run/area.json) | 6 | 9 | `rust/crates/writer/src/pipeline/flush/drain_run.rs`, `rust/crates/writer/src/pipeline/flush/root_basis.rs` |
 | [`draw_once`](../verus/draw_once/area.json) | 9 | 9 | `rust/crates/eval/src/draws.rs` |
+| [`drop_gate`](../verus/drop_gate/area.json) | 7 | 10 | `rust/crates/reclaim-ledger/src/collection/drop_gate.rs` |
 | [`drop_park_step`](../verus/drop_park_step/area.json) | 3 | 2 | `rust/crates/cell/src/lifecycle/drop_park_step.rs` |
 | [`drop_read`](../verus/drop_read/area.json) | 7 | 10 | `rust/crates/log/src/ended/drop_read.rs` |
 | [`drop_row_run`](../verus/drop_row_run/area.json) | 8 | 12 | `rust/crates/cell-records/src/records/drop_row_run.rs` |
@@ -1233,13 +1234,14 @@ The table says what is registered. A run record says what passed.
 | [`kept_votes`](../verus/kept_votes/area.json) | 4 | 4 | `rust/crates/log/src/held_votes/quorum_step.rs` |
 | [`key_answer`](../verus/key_answer/area.json) | 4 | 2 | `rust/crates/cell/src/lifecycle/key_answer.rs` |
 | [`key_kind`](../verus/key_kind/area.json) | 3 | 5 | `rust/crates/query-operators/src/key_kind.rs` |
-| [`key_leases`](../verus/key_leases/area.json) | 14 | 13 | `rust/crates/reclaim-ledger/src/collection/key_leases.rs` |
+| [`key_leases`](../verus/key_leases/area.json) | 14 | 15 | `rust/crates/reclaim-ledger/src/collection/key_leases.rs` |
 | [`key_order`](../verus/key_order/area.json) | 3 | 3 | `rust/crates/value/src/key_order.rs` |
 | [`key_purpose`](../verus/key_purpose/area.json) | 3 | 3 | `rust/crates/query-operators/src/keys/purpose.rs` |
 | [`key_reading`](../verus/key_reading/area.json) | 35 | 33 | `rust/crates/value/src/float_bits.rs`, `rust/crates/value/src/index_key/bound.rs`, `rust/crates/value/src/index_key/fields.rs`, `rust/crates/value/src/index_key/place.rs`, `rust/crates/value/src/index_key/value.rs` |
 | [`key_sides`](../verus/key_sides/area.json) | 3 | 3 | `rust/crates/plan/src/key_sides.rs` |
 | [`key_span`](../verus/key_span/area.json) | 10 | 7 | `rust/crates/value/src/index_key/span.rs`, `rust/crates/value/src/lex_native.rs` |
 | [`key_state`](../verus/key_state/area.json) | 21 | 12 | `rust/crates/keys/src/family_head/recovery/settlement.rs`, `rust/crates/keys/src/key_state.rs`, `rust/crates/seal/src/chunk_nonce.rs`, `rust/crates/value/src/big_endian.rs` |
+| [`key_sweep`](../verus/key_sweep/area.json) | 11 | 12 | `rust/crates/reclaim-ledger/src/collection/key_sweep.rs` |
 | [`keyed_bags`](../verus/keyed_bags/area.json) | 6 | 9 | `rust/crates/typed/src/maintained/keyed_bags.rs` |
 | [`keyed_message`](../verus/keyed_message/area.json) | 16 | 10 | `rust/crates/crypto/src/keyed_message.rs` |
 | [`keyed_row`](../verus/keyed_row/area.json) | 4 | 3 | `rust/crates/tx/src/transact/keyed_row.rs` |

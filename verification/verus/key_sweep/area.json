@@ -1,0 +1,232 @@
+{
+  "summary": "Which segment keys wait for the confirmation that they are gone, and when an ended log has none left. A waiting key leaves the row only when it was confirmed, and the log is called clean only by a listing from its first key to its last that found no work while no key waited. Premises: a page of the listing says truly whether it had work, and nobody installs a segment on an ended log.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection.rs"
+  ],
+  "required_functions": {
+    "proof::key_sweep::listed": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+    "proof::key_sweep::below": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+    "proof::key_sweep::add": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+    "proof::key_sweep::rotated": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+    "proof::key_sweep::unconfirmed": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+    "proof::key_sweep::after_page": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+    "proof::key_sweep::clean": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+    "proof::laws::a_clean_log_was_listed_whole": "verification/verus/key_sweep/laws.rs",
+    "proof::laws::a_waiting_key_is_not_forgotten": "verification/verus/key_sweep/laws.rs",
+    "proof::laws::a_turn_loses_no_key": "verification/verus/key_sweep/laws.rs",
+    "proof::laws::a_key_waits_before_it_goes": "verification/verus/key_sweep/laws.rs"
+  },
+  "controls": {
+    "a_waiting_key_is_not_found": {
+      "defect": "A key that waits is not found in its row.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "if id(rows[at]) == segment { return true; }",
+          "replace": "if id(rows[at]) == segment { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "function": "listed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_barrier_itself_is_swept": {
+      "defect": "A sweep destroys the key of a segment that ends at the barrier.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "    base < barrier && end < barrier && end <= limit\n",
+          "replace": "    base < barrier && end <= barrier && end <= limit\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "function": "below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_is_destroyed_without_a_row": {
+      "defect": "A key may be destroyed though it is not on record as waiting.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "        rows.push(one);\n        #[cfg(verus_keep_ghost)]\n        proof! { assert(rows@[rows@.len() - 1] == one); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_turn_drops_the_served_keys": {
+      "defect": "The keys that were served leave the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "    let mut next: usize = 0;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant next <= from",
+          "replace": "    let mut next: usize = from;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant next <= from"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "function": "rotated",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "a_key_that_nobody_confirmed_leaves": {
+      "defect": "Every key leaves the row with the first confirmation.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "if !listed(gone, id(row), id, #[cfg(verus_keep_ghost)] view) {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "function": "unconfirmed",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_waiting_key_does_not_stop_the_proof": {
+      "defect": "A log is called clean while a key waits that no listing shows.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "    if waiting { return Swept::Again; }\n",
+          "replace": "    let _ = waiting;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_sweep_with_work_is_clean": {
+      "defect": "A sweep that had work proves the log clean.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "    if !saw_work { return Swept::Clean; }\n",
+          "replace": "    if !saw_work || first { return Swept::Clean; }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "function": "after_page",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_look_with_work_is_clean": {
+      "defect": "The second look at a log found a key and proves it clean.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "find": "{ complete && !more && !saw_work }",
+          "replace": "{ let _ = saw_work; complete && !more }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_sweep.rs",
+          "function": "clean",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_page_with_work_is_forgotten": {
+      "defect": "The note between two pages forgets that one had work.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_sweep/laws.rs",
+          "find": "saw_work = saw_work || pages[at].saw_work;",
+          "replace": "saw_work = pages[at].saw_work;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_sweep/laws.rs",
+          "function": "a_clean_log_was_listed_whole",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_law_confirms_every_key": {
+      "defect": "Every key that waits is taken as confirmed.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_sweep/laws.rs",
+          "find": "    unconfirmed(rows, gone, id, Ghost(view))\n",
+          "replace": "    unconfirmed(rows, rows, id, Ghost(view))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_sweep/laws.rs",
+          "function": "a_waiting_key_is_not_forgotten",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_forgets_the_row": {
+      "defect": "A turn answers an empty row.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_sweep/laws.rs",
+          "find": "            assert(out@[at] == rows@[i]);\n        }\n    }\n    out\n",
+          "replace": "            assert(out@[at] == rows@[i]);\n        }\n    }\n    let _ = out;\n    Vec::new()\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_sweep/laws.rs",
+          "function": "a_turn_loses_no_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_at_the_barrier_may_go": {
+      "defect": "The span of the segment is not looked at.",
+      "mutate": [
+        {
+          "file": "verification/verus/key_sweep/laws.rs",
+          "find": "if !below(held.0, held.1, barrier, limit) { return false; }",
+          "replace": "let _ = below(held.0, held.1, barrier, limit);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/key_sweep/laws.rs",
+          "function": "a_key_waits_before_it_goes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

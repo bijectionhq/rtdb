@@ -250,6 +250,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_incoming_lease_is_lost": {
+      "defect": "The last incoming lease is not recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "        keep(&mut rows, incoming[j], micros, #[cfg(verus_keep_ghost)] at);\n",
+          "replace": "        if j + 1 < incoming.len() { keep(&mut rows, incoming[j], micros, #[cfg(verus_keep_ghost)] at); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "merged",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_unbounded_lease_that_runs_holds_nothing": {
+      "defect": "Nobody waits for a lease that holds every erase and still runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "find": "if matches!(rows[i].scope, LeaseScope::Unbounded) && !past(rows[i].lease_deadline) { return true; }",
+          "replace": "if matches!(rows[i].scope, LeaseScope::Unbounded) && !past(rows[i].lease_deadline) { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/key_leases.rs",
+          "function": "every_erase_waits",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

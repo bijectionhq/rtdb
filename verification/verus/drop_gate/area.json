@@ -1,0 +1,194 @@
+{
+  "summary": "When a live segment may lose its key. Nothing is sent, not even a send that was prepared before, unless the trim basis covers the whole segment and every older one is settled, and a segment leaves the list of owed drops only by a settled row. Premises: the caller reads the journal after the installed record, and predecessor_drop_admitted compares names of Logkeeper.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/reclaim-ledger/src/collection.rs"
+  ],
+  "required_functions": {
+    "proof::drop_gate::opening": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+    "proof::drop_gate::gate": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+    "proof::drop_gate::named": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+    "proof::drop_gate::owed": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+    "proof::laws::a_needed_segment_is_not_sent": "verification/verus/drop_gate/laws.rs",
+    "proof::laws::a_first_send_is_admitted": "verification/verus/drop_gate/laws.rs",
+    "proof::laws::a_standing_segment_is_not_forgotten": "verification/verus/drop_gate/laws.rs"
+  },
+  "controls": {
+    "a_spent_segment_is_judged_again": {
+      "defect": "A segment whose generations are used up is sent once more.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+          "find": "        SegmentRetirementState::Withdrawn(last) if last == u128::MAX => Opening::StillNeeded,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_terminal_drop_is_sent_by_a_live_writer": {
+      "defect": "A live writer sends the drop that a terminal one owns.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+          "find": "SegmentRetirementState::Terminal => Opening::Follow,",
+          "replace": "SegmentRetirementState::Terminal => Opening::Judge { prepared: true },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_withdrawn_send_counts_as_prepared": {
+      "defect": "A send that was withdrawn goes out again without being admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+          "find": "_ => Opening::Judge { prepared: held.prepared() },",
+          "replace": "_ => Opening::Judge { prepared: true },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+          "function": "opening",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_above_the_basis_is_sent": {
+      "defect": "A segment that the trim basis does not cover loses its key.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+          "find": "match (covered && oldest, prepared) {",
+          "replace": "match (oldest, prepared) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+          "function": "gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_segment_is_passed_over": {
+      "defect": "A segment loses its key while an older one may have its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+          "find": "match (covered && oldest, prepared) {",
+          "replace": "match (covered, prepared) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+          "function": "gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_named_segment_is_not_found": {
+      "defect": "A row that names the segment is not found.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+          "find": "            return true;\n",
+          "replace": "            return false;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+          "function": "named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_journal_owes": {
+      "defect": "A segment that stands and has no row owes nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+          "find": "        if retirement::owes_a_drop(true, row) { out.push(segment); }",
+          "replace": "        if retirement::owes_a_drop(false, row) { out.push(segment); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/drop_gate.rs",
+          "function": "owed",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_law_sends_what_it_follows": {
+      "defect": "A drop that is only followed counts as sent.",
+      "mutate": [
+        {
+          "file": "verification/verus/drop_gate/laws.rs",
+          "find": "            Gate::Retry | Gate::Admit => true,\n            Gate::Follow | Gate::StillNeeded => false,",
+          "replace": "            Gate::Retry | Gate::Admit | Gate::Follow => true,\n            Gate::StillNeeded => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drop_gate/laws.rs",
+          "function": "a_needed_segment_is_not_sent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_admitted_segment_counts_as_sent_before": {
+      "defect": "A segment that nobody asked for counts as prepared.",
+      "mutate": [
+        {
+          "file": "verification/verus/drop_gate/laws.rs",
+          "find": "matches!(gate(prepared, covered, oldest), Gate::Retry)",
+          "replace": "matches!(gate(prepared, covered, oldest), Gate::Retry | Gate::Admit)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drop_gate/laws.rs",
+          "function": "a_first_send_is_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_standing_segments_are_not_asked": {
+      "defect": "The owed drops are read from the journal alone.",
+      "mutate": [
+        {
+          "file": "verification/verus/drop_gate/laws.rs",
+          "find": "    owed(standing, rows, key, Ghost(id))\n",
+          "replace": "    owed(&[], rows, key, Ghost(id))\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/drop_gate/laws.rs",
+          "function": "a_standing_segment_is_not_forgotten",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
