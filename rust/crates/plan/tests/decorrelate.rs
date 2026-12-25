@@ -499,3 +499,17 @@ fn a_test_that_can_fail_and_reads_no_outer_row_meets_no_row_that_a_filter_beneat
         assert!(!divides || reads(&ak) || prepared.nodes().iter().any(|node| matches!(node.node(), RelationNode::Apply { .. })));
     }
 }
+
+#[test]
+fn a_condition_over_two_sides_with_one_column_is_refused() {
+    let condition = equals(customer_id().expression(), customer_id().expression());
+    let mark = typed(12, "mark", bool_type().maybe());
+    let schema = customers().schema().concat(&Schema::new(vec![mark.clone()]).unwrap()).unwrap();
+    let marked = Relation::new(schema, RelationNode::Mark {
+        input: customers(), dependent: customers(), arguments: Vec::new(), condition: None, comparison: condition.clone(), output: mark,
+    });
+    let joined = |kind| Relation::join(customers(), customers(), kind, Some(condition.clone()));
+    for refused in [marked, joined(JoinKind::Semi), joined(JoinKind::Anti), joined(JoinKind::Inner)] {
+        assert_eq!(refused.unwrap_err().code, rtdb_plan::errors::DUPLICATE_COLUMN_ID);
+    }
+}

@@ -456,6 +456,7 @@ impl Relation {
         }
     }
 
+    /// The one list of the inputs of each operator, in their written order.
     pub fn for_each_child<'a>(&'a self, mut f: impl FnMut(&'a Arc<Self>)) {
         match &self.node {
             RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::List { .. } | RelationNode::ColumnTable { .. } | RelationNode::Scan(_) | RelationNode::Reference { .. } => {}
@@ -469,6 +470,8 @@ impl Relation {
         }
     }
 
+    /// The one list of the expressions that each operator evaluates. The columns that a plan keeps for an operator, and the
+    /// check that its inputs show them, both read it.
     pub fn for_each_expression<'a>(&'a self, mut f: impl FnMut(&'a Expr)) {
         match &self.node {
             RelationNode::Values { rows } => { for row in rows { for expr in row { f(expr); } } }
@@ -516,43 +519,18 @@ impl Relation {
     }
 
     pub fn children(&self) -> Vec<&Arc<Self>> {
-        match &self.node {
-            RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::List { .. } | RelationNode::ColumnTable { .. } | RelationNode::Scan(_) | RelationNode::Reference { .. } => vec![],
-            RelationNode::Project { input, .. } | RelationNode::Extend { input, .. } | RelationNode::Rename { input, .. } | RelationNode::Filter { input, .. }
-            | RelationNode::Aggregate { input, .. } | RelationNode::Window { input, .. } | RelationNode::Sort { input, .. } | RelationNode::SortLimit { input, .. }
-            | RelationNode::Limit { input, .. } | RelationNode::Distinct { input }
-            | RelationNode::Unnest { input, .. } | RelationNode::Ordinality { input, .. } | RelationNode::PatchGaps { input, .. } | RelationNode::Effect { input, .. } => vec![input],
-            RelationNode::Join { left, right, .. } | RelationNode::Set { left, right, .. } => vec![left, right],
-            RelationNode::Apply { input, dependent, .. } | RelationNode::Mark { input, dependent, .. } => vec![input, dependent],
-            RelationNode::Let { binding, body } => vec![&binding.relation, body],
-        }
+        let mut children = Vec::new();
+        self.for_each_child(|child| children.push(child));
+        children
     }
 
     /// Whether an evaluation of this relation draws a value, so that a second one can answer otherwise.
     pub fn is_volatile(&self) -> bool { crate::rules::has_volatile_input(self) }
 
     pub fn expressions(&self) -> Vec<&Expr> {
-        match &self.node {
-            RelationNode::Values { rows } => rows.iter().flatten().collect(),
-            RelationNode::LiteralPages { pages } => pages.iter().flatten().flatten().collect(),
-            RelationNode::ArrowLiteralPages { .. } => vec![],
-            RelationNode::Scan(scan) => scan.valid_time.expressions().into_iter().chain(scan.system_time.expressions()).chain(scan.predicates.iter()).collect(),
-            RelationNode::Project { expressions, .. } | RelationNode::Extend { expressions, .. } | RelationNode::Rename { expressions, .. } => expressions.iter().map(|expr| &expr.expr).collect(),
-            RelationNode::Filter { predicate, .. } => vec![predicate],
-            RelationNode::Join { condition, .. } => condition.iter().collect(),
-            RelationNode::Apply { arguments, .. } => arguments.iter().map(|(_, expr)| expr).collect(),
-            RelationNode::Mark { arguments, condition, comparison, .. } => arguments.iter().map(|(_, expr)| expr).chain(condition.iter()).chain(std::iter::once(comparison)).collect(),
-            RelationNode::Aggregate { groups, aggregates, .. } => groups.iter().map(|expr| &expr.expr).chain(aggregates.iter().flat_map(|agg| {
-                agg.argument.iter().chain(agg.filter.iter()).chain(agg.order_by.iter().map(|order| &order.expr))
-            })).collect(),
-            RelationNode::Sort { order_by, .. } => order_by.iter().map(|order| &order.expr).collect(),
-            RelationNode::SortLimit { order_by, offset, fetch, .. } => order_by.iter().map(|order| &order.expr).chain(offset.iter()).chain(fetch.iter()).collect(),
-            RelationNode::Window { order_by, .. } => order_by.iter().map(|order| &order.expr).collect(),
-            RelationNode::Limit { offset, fetch, .. } => offset.iter().chain(fetch.iter()).collect(),
-            RelationNode::Unnest { expr, .. } | RelationNode::List { expr, .. } | RelationNode::ColumnTable { expr, .. } => vec![expr],
-            RelationNode::Effect { args, .. } => args.iter().collect(),
-            RelationNode::PatchGaps { .. } | RelationNode::Distinct { .. } | RelationNode::Set { .. } | RelationNode::Let { .. } | RelationNode::Reference { .. } | RelationNode::Ordinality { .. } => vec![],
-        }
+        let mut expressions = Vec::new();
+        self.for_each_expression(|expression| expressions.push(expression));
+        expressions
     }
 
     pub fn parameter_count(&self) -> usize {
@@ -634,6 +612,11 @@ impl Relation {
             return Err(error);
         }
         let invalid = |message| Err(Anomaly::from_code(crate::errors::INVALID_RELATION, message));
+        // A condition over both sides names a column by its id alone. With one id on both, it would compare a side with itself.
+        let reads_apart = |left: &Self, right: &Self| match right.schema.fields().iter().find(|field| left.schema.get(field.id).is_some()) {
+            Some(field) => Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Column {} is on both sides", field.id.0))),
+            None => Ok(()),
+        };
         match &self.node {
             RelationNode::Values { rows } => {
                 if rows.iter().any(|row| row.len() != self.schema.len()) { return invalid("VALUES row width differs from schema"); }
@@ -675,9 +658,12 @@ impl Relation {
             RelationNode::Join { left, right, kind, condition } => {
                 if *kind == JoinKind::Cross && condition.is_some() { return invalid("Cross join cannot declare a condition"); }
                 let expected = kind.result_schema(left.schema(), right.schema())?;
+                // The other kinds show both sides, and a schema holds no column twice.
+                if matches!(kind, JoinKind::Semi | JoinKind::Anti) { reads_apart(left, right)?; }
                 if self.schema != expected { return invalid("Join schema does not describe its output"); }
             }
-            RelationNode::Mark { input, arguments, condition, comparison, output, .. } => {
+            RelationNode::Mark { input, dependent, arguments, condition, comparison, output } => {
+                reads_apart(input, dependent)?;
                 let mut parameters = BTreeSet::new();
                 for (index, expr) in arguments {
                     if !parameters.insert(index) { return invalid("Mark parameter is bound more than once"); }
