@@ -1,6 +1,6 @@
 //! The specification that stands for `filter/leaf.rs` and for the order of two values of one rank (`tuple_expr::alike`).
-//! That order, a prefix and a keyset position have no definition here: the proof holds for any order whose ties are as
-//! [`alike_ties`] states. That a reader shows one value for a column is the premise of `read`.
+//! That order, a prefix and a keyset position have no definition here: the proof holds for any order in which two ids tie
+//! only as [`alike_ties`] states. That a reader shows one value for a column is the premise of `read`.
 
 use std::cmp::Ordering;
 
@@ -33,16 +33,14 @@ pub uninterp spec fn shown<V, R>(read: R) -> spec_fn(Column) -> Value;
 /// What `tuple_expr::alike` answers.
 pub uninterp spec fn settled(left: Value, right: Value) -> Ordering;
 
-/// A tie is mutual, and two ids tie only where their bytes are the same.
+/// Two ids tie only where their bytes are the same. The law `a_tie_is_one_value` of the area `typed_value_order` proves it of
+/// `tuple_expr::alike`.
 pub axiom fn alike_ties(left: Value, right: Value)
-    ensures
-        (settled(left, right) == Ordering::Equal) == (settled(right, left) == Ordering::Equal),
-        settled(left, right) == Ordering::Equal ==> (left matches Value::Id(a) ==> (right matches Value::Id(b) ==> a@ == b@));
+    ensures settled(left, right) == Ordering::Equal ==> (left matches Value::Id(a) ==> (right matches Value::Id(b) ==> a@ == b@));
 
-/// A tie is mutual. A null ties with a null alone, and two ids tie only where their bytes are the same.
+/// A null ties with a null alone, and two ids tie only where their bytes are the same.
 pub proof fn ties(left: Value, right: Value)
     ensures
-        (order(left, right) == Ordering::Equal) == (order(right, left) == Ordering::Equal),
         order(left, right) == Ordering::Equal ==> null(left) == null(right),
         order(left, right) == Ordering::Equal ==> (left matches Value::Id(a) ==> (right matches Value::Id(b) ==> a@ == b@)),
 {

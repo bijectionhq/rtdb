@@ -1,8 +1,9 @@
 //! The parts of a filter's meaning that `meaning.rs` takes as given.
 //!
 //! The Verus area `filter_meaning` replaces this file with a specification of the same functions. So the proof takes from
-//! production that a reader shows one value for a column however often it is asked, that a tie of two values of one rank is
-//! mutual, that two ids tie only where they are the same bytes, and what that order, a prefix and a keyset position are.
+//! production that a reader shows one value for a column however often it is asked, and what the order of two values of one
+//! rank, a prefix and a keyset position are. That two ids tie only where they are the same bytes is a law of the area
+//! `typed_value_order`.
 
 use std::{borrow::Borrow, cmp::Ordering};
 

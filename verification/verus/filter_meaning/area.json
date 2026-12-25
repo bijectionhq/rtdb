@@ -78,8 +78,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
-          "find": "            proof! { assert(leaf::order(values@[at as int], *value) == Ordering::Equal); }\n            return true;",
-          "replace": "            proof! { assert(leaf::order(values@[at as int], *value) == Ordering::Equal); }\n            return at == 0;"
+          "find": "            proof! { assert(leaf::order(*value, values@[at as int]) == Ordering::Equal); }\n            return true;",
+          "replace": "            proof! { assert(leaf::order(*value, values@[at as int]) == Ordering::Equal); }\n            return at == 0;"
         }
       ],
       "expect": [

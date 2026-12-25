@@ -35,21 +35,21 @@ pub open spec fn selects(mask: Mask, page: Page, filter: Filter, want: bool) -> 
 }
 
 pub open spec fn listed(values: Seq<Value>, value: Value, n: int) -> bool {
-    exists|k: int| 0 <= k < n && leaf::order(#[trigger] values[k], value) == Ordering::Equal
+    exists|k: int| 0 <= k < n && leaf::order(value, #[trigger] values[k]) == Ordering::Equal
 }
 
 proof fn one_more_value(values: Seq<Value>, value: Value, n: int)
     requires 0 <= n < values.len(),
-    ensures listed(values, value, n + 1) == (listed(values, value, n) || leaf::order(values[n], value) == Ordering::Equal),
+    ensures listed(values, value, n + 1) == (listed(values, value, n) || leaf::order(value, values[n]) == Ordering::Equal),
 {
     if listed(values, value, n) {
-        let k = choose|k: int| 0 <= k < n && leaf::order(#[trigger] values[k], value) == Ordering::Equal;
-        assert(leaf::order(values[k], value) == Ordering::Equal);
+        let k = choose|k: int| 0 <= k < n && leaf::order(value, #[trigger] values[k]) == Ordering::Equal;
+        assert(leaf::order(value, values[k]) == Ordering::Equal);
     }
-    if listed(values, value, n + 1) && leaf::order(values[n], value) != Ordering::Equal {
-        let k = choose|k: int| 0 <= k < n + 1 && leaf::order(#[trigger] values[k], value) == Ordering::Equal;
+    if listed(values, value, n + 1) && leaf::order(value, values[n]) != Ordering::Equal {
+        let k = choose|k: int| 0 <= k < n + 1 && leaf::order(value, #[trigger] values[k]) == Ordering::Equal;
         assert(k != n);
-        assert(leaf::order(values[k], value) == Ordering::Equal);
+        assert(leaf::order(value, values[k]) == Ordering::Equal);
     }
 }
 
@@ -83,16 +83,15 @@ fn within(page: &Page<'_>, column: &Column, values: &[Value], want: bool) -> Res
             assert forall|i: int| 0 <= i < kernels::rows(*page) implies
                 #[trigger] listed(values@, kernels::row(*page, i)(*column), at + 1)
                     == (listed(values@, kernels::row(*page, i)(*column), at as int)
-                        || leaf::order(values@[at as int], kernels::row(*page, i)(*column)) == Ordering::Equal) by {
+                        || leaf::order(kernels::row(*page, i)(*column), values@[at as int]) == Ordering::Equal) by {
                 one_more_value(values@, kernels::row(*page, i)(*column), at as int);
             }
             assert forall|i: int| 0 <= i < kernels::rows(*page) implies {
                 let own = #[trigger] kernels::row(*page, i)(*column);
                 let value = values@[at as int];
-                &&& (leaf::order(value, own) == Ordering::Equal) == (leaf::order(own, value) == Ordering::Equal)
-                &&& leaf::order(value, own) == Ordering::Equal ==> null(value) == null(own)
+                leaf::order(own, value) == Ordering::Equal ==> null(value) == null(own)
             } by {
-                leaf::ties(values@[at as int], kernels::row(*page, i)(*column));
+                leaf::ties(kernels::row(*page, i)(*column), values@[at as int]);
             }
         }
         if !is_null(&values[at]) {
@@ -105,7 +104,7 @@ fn within(page: &Page<'_>, column: &Column, values: &[Value], want: bool) -> Res
                 == (!null(kernels::row(*page, i)(*column)) && listed(values@, kernels::row(*page, i)(*column), at + 1) == want) by {
                 assert(listed(values@, kernels::row(*page, i)(*column), at + 1)
                     == (listed(values@, kernels::row(*page, i)(*column), at as int)
-                        || leaf::order(values@[at as int], kernels::row(*page, i)(*column)) == Ordering::Equal));
+                        || leaf::order(kernels::row(*page, i)(*column), values@[at as int]) == Ordering::Equal));
             }
         }
         at += 1;

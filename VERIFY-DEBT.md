@@ -8903,4 +8903,4 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Not proved: that the sort of a level keeps its nodes (`ByMiddles::arrange` sorts a slice in place), that a join gives each pair once, and that `closest_pairs` drops only pairs that are farther away than the best one.
 - **The division of an exact sum, the reading of its limbs and membership in a list are proved bodies (value, typed, 2026-12-25, by reading).** `ratio::divided`, `ratio::of_limbs` and `meaning::one_ties` have the contracts that stand-ins gave before.
   Owes the areas `exact_sum` (3 new controls) and `filter_meaning` (1 new control), and the build and tests of `rtdb-value` (`exact_sum`) and `rtdb-typed` (`filter`).
-  Still trusted: the arithmetic of `num_bigint`, the Arrow kernels of a filter, the reader of a filter's columns, and that two values without a number or a key tie mutually.
+  Still trusted: the arithmetic of `num_bigint`, the Arrow kernels of a filter and the reader of a filter's columns.

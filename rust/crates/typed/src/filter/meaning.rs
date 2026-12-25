@@ -30,9 +30,9 @@ pub open spec fn holds_null(values: Seq<Value>) -> bool {
     exists|i: int| 0 <= i < values.len() && null(#[trigger] values[i])
 }
 
-/// One of `values` is `value` in the canonical order.
+/// `value` is one of `values` in the canonical order.
 pub open spec fn holds_value(values: Seq<Value>, value: Value) -> bool {
-    exists|i: int| 0 <= i < values.len() && leaf::order(#[trigger] values[i], value) == Ordering::Equal
+    exists|i: int| 0 <= i < values.len() && leaf::order(value, #[trigger] values[i]) == Ordering::Equal
 }
 
 /// `held` is a list that holds `value`.
@@ -203,8 +203,8 @@ proof fn a_true_test_names_its_id(term: Filter, row: spec_fn(Column) -> Value, i
         Filter::In { values, .. } => {
             assert(holds_value(values@, row(Column::Id)));
             let i = choose|i: int| 0 <= i < values@.len()
-                && leaf::order(#[trigger] values@[i], row(Column::Id)) == Ordering::Equal;
-            leaf::ties(values@[i], row(Column::Id));
+                && leaf::order(row(Column::Id), #[trigger] values@[i]) == Ordering::Equal;
+            leaf::ties(row(Column::Id), values@[i]);
             assert(is_id(values@[i], id@));
         }
         _ => {}
@@ -416,20 +416,20 @@ fn compared(left: &Value, op: Compare, right: &Value, want: bool) -> bool {
     !is_null(left) && !is_null(right) && holds(op, leaf::compare(left, right)) == want
 }
 
-/// Whether one of `values` is `value` in the canonical order.
+/// Whether `value` is one of `values` in the canonical order.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == holds_value(values@, *value)))]
 fn one_ties(values: &[Value], value: &Value) -> bool {
     let mut at = 0usize;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= values@.len(),
-            forall|i: int| 0 <= i < at ==> leaf::order(#[trigger] values@[i], *value) != Ordering::Equal,
+            forall|i: int| 0 <= i < at ==> leaf::order(*value, #[trigger] values@[i]) != Ordering::Equal,
         decreases values@.len() - at,
     ))]
     while at < values.len() {
-        if matches!(leaf::compare(&values[at], value), Ordering::Equal) {
+        if matches!(leaf::compare(value, &values[at]), Ordering::Equal) {
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-            proof! { assert(leaf::order(values@[at as int], *value) == Ordering::Equal); }
+            proof! { assert(leaf::order(*value, values@[at as int]) == Ordering::Equal); }
             return true;
         }
         at += 1;
