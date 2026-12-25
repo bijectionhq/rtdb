@@ -61,6 +61,7 @@ const MAX_LABEL_BYTES: usize = 1024;
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum LabelCoverage {
     #[default]
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     All,
     Only(LabelScope),
 }
@@ -137,6 +138,7 @@ fn in_order(names: &BTreeSet<Vec<u8>>) -> Vec<&[u8]> {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Coverage {
     /// Every database of the cell, in whichever of its pools serves it, and every pool-wide target.
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     Cell,
     KeyRanges { ranges: Vec<KeyRange> },
     Database { id: [u8; 16], birth_key: Vec<u8>, labels: LabelCoverage },
@@ -415,6 +417,7 @@ impl RootCeiling {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PoolCeiling {
+    #[serde(deserialize_with = "rtdb_value::bare_variant::alone")]
     CellWide,
     Pools { pools: NonemptyPools },
 }

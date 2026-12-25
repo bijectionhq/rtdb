@@ -1064,3 +1064,22 @@ fn a_join_of_versions_is_reached_only_with_both() {
     assert!(joined.reach(versions(3, 1)) && joined.reach(versions(2, 4)));
     assert!(!versions(3, 3).reach(joined) && !versions(2, 9).reach(joined));
 }
+
+#[test]
+fn a_ceiling_that_restricts_a_whole_kind_is_refused() {
+    let ceiling = |pools: &str, coverage: &str| {
+        serde_json::from_str::<RootCeiling>(&format!(r#"{{"pool_ceiling":{pools},"coverage":{coverage},"rights":["read"]}}"#))
+    };
+    let (every_pool, whole_cell) = (r#"{"kind":"cell_wide"}"#, r#"{"kind":"cell"}"#);
+    let whole = ceiling(every_pool, whole_cell).unwrap();
+    assert_eq!((whole.pool_ceiling, whole.coverage), (PoolCeiling::CellWide, Coverage::Cell));
+    assert!(ceiling(r#"{"kind":"cell_wide","pools":["pool"]}"#, whole_cell).is_err());
+    assert!(ceiling(every_pool, r#"{"kind":"cell","ranges":[]}"#).is_err());
+
+    let labels = |text: &str| serde_json::from_str::<LabelCoverage>(text);
+    assert_eq!(labels(r#"{"kind":"all"}"#).unwrap(), LabelCoverage::All);
+    assert_eq!(labels(r#"{"kind":"only","read":[],"write":[]}"#).unwrap(), LabelCoverage::Only(LabelScope::default()));
+    for refused in [r#"{"kind":"all","read":[],"write":[]}"#, r#"{"kind":"only","read":[],"write":[],"except":[]}"#] {
+        assert!(labels(refused).is_err(), "{refused}");
+    }
+}

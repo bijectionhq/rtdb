@@ -14,6 +14,7 @@ mod sight;
 use sight::{Narrowing, Reader, Sight};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct LabelScope {
     pub read: BTreeSet<Vec<u8>>,
     pub write: BTreeSet<Vec<u8>>,
