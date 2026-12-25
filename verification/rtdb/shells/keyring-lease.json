@@ -153,7 +153,9 @@
         "a page is resumed only by the reading identity that it was sealed for": "if !of_reader\\(\\&basis\\.database_id\\(\\), \\&scope\\.map_or\\(db, \\|scope\\| scope\\.main_read_database_id\\(db\\)\\)\\) \\{",
         "a scoped claim is of the reader's database and label scope": "if !of_reader\\(\\&basis\\.database_id\\(\\), database_id\\.as_bytes\\(\\)\\)\\s*\\|\\| !of_reader\\(\\&namespace, \\&scope\\.main_read_database_id\\(\\*database_id\\.as_bytes\\(\\)\\)\\)",
         "an unscoped claim is of the reader's database": "if !of_reader\\(\\&evidence\\.basis\\.database_id\\(\\), database_id\\.as_bytes\\(\\)\\) \\{",
-        "a token key that a store returns is of the generation that was asked": "if material\\.generation != number \\{\\s*return Err\\(invalid_metadata\\(\\)\\);"
+        "a token key that a store returns is of the generation that was asked": "if material\\.generation != number \\{\\s*return Err\\(invalid_metadata\\(\\)\\);",
+        "the page after a resumed one is sealed by an issuer of the newest generation": "let page = open_page_in\\(database_id, keys\\.as_ref\\(\\), token, scope, now\\)\\.await\\?;\\s*Ok\\(\\(page, issuer\\(database_id, keys\\)\\.await\\?\\)\\)",
+        "only the newest token generation seals": "fn seal_token<P: TokenPayload>\\(database_id: Uuid, key: &SealingTokenKey, plaintext: &\\[u8\\]\\)"
       }
     },
     {

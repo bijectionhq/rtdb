@@ -3,7 +3,7 @@ use std::sync::Arc;
 use {
     rtdb_index::{read_token::{DerivedReadToken, TokenPayload, TokenSealer}, token_place::{lasts, of_reader}},
     rtdb_index_witness::witness::WitnessEvidence,
-    rtdb_keys::tokens::{TokenKeyMaterial, TokenKeyRing},
+    rtdb_keys::tokens::{SealingTokenKey, TokenKeyMaterial, TokenKeyRing},
 };
 use logkeeper_contract::effects::Entropy;
 use {
@@ -130,9 +130,9 @@ impl StoredTokenKeyRing {
 
 #[async_trait::async_trait]
 impl TokenKeyRing for StoredTokenKeyRing {
-    async fn current(&self) -> Result<TokenKeyMaterial> {
+    async fn current(&self) -> Result<SealingTokenKey> {
         let key = self.keys.current().await?;
-        self.unwrap_material(&key).await
+        self.unwrap_material(&key).await.map(SealingTokenKey::newest)
     }
 
     async fn get(&self, number: u64) -> Result<Option<TokenKeyMaterial>> {
@@ -158,7 +158,7 @@ impl TokenKeyRing for StoredTokenKeyRing {
 pub struct TokenIssuer {
     database_id: Uuid,
     keys: Arc<dyn TokenKeyRing>,
-    material: TokenKeyMaterial,
+    key: SealingTokenKey,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -205,8 +205,8 @@ token_payload!(DeploymentErasureEvidence, "rtdb.erasure/deployment", ERASURE_EVI
     Anomaly::from_code(crate::errors::INVALID_DEPLOYMENT_ERASURE, "Invalid deployment erasure evidence"));
 
 pub async fn issuer(database_id: Uuid, keys: Arc<dyn TokenKeyRing>) -> Result<TokenIssuer> {
-    let material = keys.current().await?;
-    Ok(TokenIssuer { database_id, keys, material })
+    let key = keys.current().await?;
+    Ok(TokenIssuer { database_id, keys, key })
 }
 
 pub async fn seal_claim(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, evidence: &ClaimEvidence) -> Result<Claim> {
@@ -290,10 +290,11 @@ async fn seal_page(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, page: &PageTo
 }
 
 pub async fn open_page(database_id: Uuid, keys: Arc<dyn TokenKeyRing>, token: &[u8], now: Timestamp) -> Result<PageToken> {
-    resume_page_in(database_id, keys, token, None, now).await.map(|(page, _)| page)
+    open_page_in(database_id, keys.as_ref(), token, None, now).await
 }
 
-/// Refuses a token at or past its sealed expiry before any of its contents are compared.
+/// The page that `token` names, and the issuer of the next one. The issuer seals under the newest generation, whichever one the
+/// token was sealed under.
 pub async fn resume_page_in(
     database_id: Uuid,
     keys: Arc<dyn TokenKeyRing>,
@@ -301,7 +302,15 @@ pub async fn resume_page_in(
     scope: Option<&LabelScope>,
     now: Timestamp,
 ) -> Result<(PageToken, TokenIssuer)> {
-    let (bytes, material) = open_token::<QueryPage>(database_id, keys.as_ref(), token).await?;
+    let page = open_page_in(database_id, keys.as_ref(), token, scope, now).await?;
+    Ok((page, issuer(database_id, keys).await?))
+}
+
+/// Refuses a token at or past its sealed expiry before any of its contents are compared.
+async fn open_page_in(
+    database_id: Uuid, keys: &dyn TokenKeyRing, token: &[u8], scope: Option<&LabelScope>, now: Timestamp,
+) -> Result<PageToken> {
+    let (bytes, _) = open_token::<QueryPage>(database_id, keys, token).await?;
     let invalid = || QueryPage::invalid();
     let stored::Page { basis, clock, offset, request, erasure, sent, expires_at } =
         read_image(&bytes).map_err(|_| invalid())?;
@@ -313,22 +322,15 @@ pub async fn resume_page_in(
     if !of_reader(&basis.database_id(), &scope.map_or(db, |scope| scope.main_read_database_id(db))) {
         return Err(invalid());
     }
-    let page = PageToken {
-        basis,
-        clock: Timestamp(clock),
-        offset,
-        request,
-        erasure,
-        sent,
-    };
-    Ok((page, TokenIssuer { database_id, keys, material }))
+    Ok(PageToken { basis, clock: Timestamp(clock), offset, request, erasure, sent })
 }
 
-fn seal_token<P: TokenPayload>(database_id: Uuid, material: &TokenKeyMaterial, plaintext: &[u8]) -> Result<Vec<u8>> {
+fn seal_token<P: TokenPayload>(database_id: Uuid, key: &SealingTokenKey, plaintext: &[u8]) -> Result<Vec<u8>> {
     if plaintext.len() > P::MAX_BYTES {
         return Err(P::invalid());
     }
     let sealer = TokenSealer::new(*database_id.as_bytes());
+    let material = key.material();
     Ok(sealer.seal::<P>(material.generation, &material.key, plaintext)?.into_bytes())
 }
 
@@ -354,7 +356,7 @@ impl TokenIssuer {
     }
 
     pub fn seal_read_token<P: TokenPayload>(&self, payload: &[u8]) -> Result<Vec<u8>> {
-        seal_token::<P>(self.database_id, &self.material, payload)
+        seal_token::<P>(self.database_id, &self.key, payload)
     }
 
     pub async fn seal_claim(&self, evidence: &ClaimEvidence) -> Result<Claim> {
@@ -363,7 +365,7 @@ impl TokenIssuer {
         }
         let bytes =
             Zeroizing::new(serde_json::to_vec(evidence).map_err(|_| Claim::invalid())?);
-        Ok(Claim::from_bytes(seal_token::<Claim>(self.database_id, &self.material, &bytes)?))
+        Ok(Claim::from_bytes(seal_token::<Claim>(self.database_id, &self.key, &bytes)?))
     }
 
     #[cfg(test)]
@@ -381,7 +383,7 @@ impl TokenIssuer {
             basis: basis.to_bytes(), valid_at: valid_at.0, namespace: scope.main_read_database_id(database_id), nonce,
         }));
         let bytes = Zeroizing::new([SCOPED_CLAIM_DOMAIN.as_slice(), claim.as_slice()].concat());
-        Ok(Claim::from_bytes(seal_token::<Claim>(self.database_id, &self.material, &bytes)?))
+        Ok(Claim::from_bytes(seal_token::<Claim>(self.database_id, &self.key, &bytes)?))
     }
 
     pub async fn seal_page_in(&self, page: &PageToken, scope: Option<&LabelScope>, expires_at: Timestamp) -> Result<Vec<u8>> {
@@ -393,12 +395,12 @@ impl TokenIssuer {
             basis: page.basis.to_bytes(), clock: page.clock.0, offset: page.offset, request: page.request,
             erasure: page.erasure, sent: page.sent, expires_at: expires_at.0,
         });
-        seal_token::<QueryPage>(self.database_id, &self.material, &bytes)
+        seal_token::<QueryPage>(self.database_id, &self.key, &bytes)
     }
 
     /// Fails with `erased_under_view` once the issuer's token key generation is destroyed.
     pub async fn check_readable(&self) -> Result<()> {
-        self.keys.check_readable(self.material.generation).await
+        self.keys.check_readable(self.key.material().generation).await
     }
 }
 
@@ -543,9 +545,9 @@ mod tests {
         let ring: Arc<dyn TokenKeyRing> = Arc::new(StoredTokenKeyRing::new(kms, DOMAIN, Arc::new(Keys(vec![metadata]))));
         let token_issuer = issuer(database, Arc::clone(&ring)).await.unwrap();
         let body = &[0; 64];
-        let custody = seal_token::<RetiredCustodyRead>(database, &token_issuer.material, body).unwrap();
-        let request = seal_token::<RetiredPeerRequest>(database, &token_issuer.material, body).unwrap();
-        let reply = seal_token::<RetiredPeerReply>(database, &token_issuer.material, body).unwrap();
+        let custody = seal_token::<RetiredCustodyRead>(database, &token_issuer.key, body).unwrap();
+        let request = seal_token::<RetiredPeerRequest>(database, &token_issuer.key, body).unwrap();
+        let reply = seal_token::<RetiredPeerReply>(database, &token_issuer.key, body).unwrap();
         for token in [custody, request, reply] {
             assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(0)).await.unwrap_err().code.name, "rtdb/cursor-expired");
         }
@@ -598,6 +600,26 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_next_page_is_sealed_under_the_newest_generation() {
+        let database = Uuid::from_u128(42);
+        let kms = service().await;
+        let mut stored = Vec::new();
+        for number in 0..2 {
+            stored.push(TokenKey::create(kms.as_ref(), generation(number)).await.unwrap().encode());
+        }
+        let ring = |stored: &[Vec<u8>]| -> Arc<dyn TokenKeyRing> {
+            Arc::new(StoredTokenKeyRing::new(Arc::clone(&kms), DOMAIN, Arc::new(Keys(stored.to_vec()))))
+        };
+        let page = PageToken { basis: Basis::new(*database.as_bytes(), 3), clock: Timestamp(13), offset: 2, request: [4; 32], erasure: [5; 32], sent: [6; 32] };
+        let token = seal_page(database, ring(&stored[..1]), &page, Timestamp(1_000)).await.unwrap();
+        let sealed_under = |token: &[u8]| TokenSealer::new(*database.as_bytes()).generation::<QueryPage>(token).unwrap();
+        assert_eq!(sealed_under(&token), 0);
+        let (opened, issuer) = resume_page_in(database, ring(&stored), &token, None, Timestamp(0)).await.unwrap();
+        assert_eq!(opened, page);
+        assert_eq!(sealed_under(&issuer.seal_page(&page, Timestamp(1_000)).await.unwrap()), 1);
+    }
+
+    #[tokio::test]
     async fn page_tokens_without_a_sealed_expiry_do_not_open() {
         let database = Uuid::from_u128(42);
         let kms = service().await;
@@ -609,7 +631,7 @@ mod tests {
         legacy.extend_from_slice(&2_u64.to_be_bytes());
         legacy.extend_from_slice(&[4; 32]);
         legacy.extend_from_slice(&[5; 32]);
-        let token = seal_token::<QueryPage>(database, &token_issuer.material, &legacy).unwrap();
+        let token = seal_token::<QueryPage>(database, &token_issuer.key, &legacy).unwrap();
         assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(0)).await.unwrap_err().code.name, "rtdb/cursor-expired");
     }
 
@@ -627,7 +649,7 @@ mod tests {
         for more in [&[][..], &[5; 32]] {
             unbound.extend_from_slice(more);
             let sealed = [&unbound[..], &1_000_i64.to_be_bytes()].concat();
-            let token = seal_token::<QueryPage>(database, &token_issuer.material, &sealed).unwrap();
+            let token = seal_token::<QueryPage>(database, &token_issuer.key, &sealed).unwrap();
             assert_eq!(open_page(database, Arc::clone(&ring), &token, Timestamp(0)).await.unwrap_err().code.name, "rtdb/cursor-expired");
         }
     }

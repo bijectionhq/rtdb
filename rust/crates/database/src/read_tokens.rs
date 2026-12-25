@@ -344,7 +344,7 @@ impl ReadTokenIssuer {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rtdb_keys::tokens::TokenKeyMaterial;
+    use rtdb_keys::tokens::{SealingTokenKey, TokenKeyMaterial};
     use rtdb_typed::{filter::{Predicate, ValidSelect}, model::TableName};
 
     struct Key;
@@ -358,12 +358,12 @@ mod tests {
 
     #[async_trait::async_trait]
     impl TokenKeyRing for Key {
-        async fn current(&self) -> Result<TokenKeyMaterial> {
-            Ok(TokenKeyMaterial { generation: 1, key: [7; 32].into() })
+        async fn current(&self) -> Result<SealingTokenKey> {
+            Ok(SealingTokenKey::newest(TokenKeyMaterial { generation: 1, key: [7; 32].into() }))
         }
 
         async fn get(&self, generation: u64) -> Result<Option<TokenKeyMaterial>> {
-            Ok((generation == 1).then_some(self.current().await?))
+            Ok((generation == 1).then(|| TokenKeyMaterial { generation: 1, key: [7; 32].into() }))
         }
 
         async fn check_readable(&self, _: u64) -> Result<()> { Ok(()) }
