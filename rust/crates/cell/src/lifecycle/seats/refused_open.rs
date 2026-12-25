@@ -18,13 +18,14 @@ pub const OPEN_REFUSED_TOTAL: &str = "rtdb_open_refused_total";
 pub const OPEN_REFUSED: Code = Code::new("rtdb/open-refused", Kind::Fault(FaultKind::Internal));
 
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 10] = [
+pub const METRICS: [(&str, Code); 11] = [
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::GENESIS_MISSING), (OPEN_REFUSED_TOTAL, rtdb_cell_records::errors::LOSS_UNCOVERED),
     (OPEN_REFUSED_TOTAL, rtdb_writer::errors::SEGMENT_FORGOTTEN), (OPEN_REFUSED_TOTAL, rtdb_value::errors::BEHIND_SCHEMA),
     (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::FOLD_ENCODER), (OPEN_REFUSED_TOTAL, rtdb_tx::errors::MULTI_REPLAY),
     (OPEN_REFUSED_TOTAL, rtdb_erase_ledger::errors::FORMAT_UNSUPPORTED),
     (OPEN_REFUSED_TOTAL, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED),
-    (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::INSTALL_REFUSED), (OPEN_REFUSED_TOTAL, OPEN_REFUSED),
+    (OPEN_REFUSED_TOTAL, rtdb_fold_persisted::errors::INSTALL_REFUSED), (OPEN_REFUSED_TOTAL, rtdb_log::errors::HEAD_DAMAGED),
+    (OPEN_REFUSED_TOTAL, OPEN_REFUSED),
 ];
 
 /// How long a refusal that lasts stays untold after it was told. The alert looks back twice as long.
@@ -77,7 +78,10 @@ fn says(refused: &Anomaly) -> Says {
 
 /// What an operator does about `refused`.
 fn advice(refused: &Anomaly) -> &'static str {
-    if refused.code == rtdb_value::errors::BEHIND_SCHEMA {
+    if refused.code == rtdb_log::errors::HEAD_DAMAGED {
+        "Its head contradicts itself, and that says nothing of its records. Do not delete or replace the head, retire none of its keys, \
+         keep the disks of its keepers, and contact the developers with this line"
+    } else if refused.code == rtdb_value::errors::BEHIND_SCHEMA {
         "Its records are whole. A node of the build that wrote them, or a later one, opens it"
     } else if refused.code == rtdb_fold_persisted::errors::FOLD_ENCODER {
         "Its records are whole. Only a node of a build with the encoder that wrote them opens it"
@@ -356,6 +360,14 @@ mod tests {
         ] {
             assert!(opens.opening(DB, &refused(code), now).is_none());
         }
+    }
+
+    #[test]
+    fn a_damaged_head_is_told_at_once_and_is_no_absent_one() {
+        let (opens, now) = start();
+        let told = opens.opening(DB, &refused(rtdb_log::errors::HEAD_DAMAGED), now).expect("no later try opens it");
+        assert_eq!((told.kind, told.code), (OPEN_REFUSED_TOTAL, rtdb_log::errors::HEAD_DAMAGED.name));
+        assert!(told.detail.contains("Do not delete or replace the head"));
     }
 
     #[test]

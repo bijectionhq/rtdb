@@ -52,7 +52,7 @@ pub(crate) fn said(name: &str) -> Word {
         Word::Ended
     } else if is(&[
         REFUSED_FAULT, FENCE_CERTIFICATE, LOG_CORRUPTED, LOG_HISTORY_SPLIT, crate::errors::CHAIN_MISMATCH,
-        crate::errors::WRITER_EQUIVOCATED,
+        crate::errors::WRITER_EQUIVOCATED, crate::errors::HEAD_DAMAGED,
     ]) {
         Word::Damaged
     } else {
@@ -117,7 +117,7 @@ pub(crate) fn judge_anomaly(code: &str, detail: String) -> Anomaly {
     }
     let known = CUT_JUDGE_CODES.into_iter()
         .chain([
-            crate::errors::HISTORY_LOST, crate::errors::LOSS_REFUTED, crate::errors::RESUMING, crate::errors::WRITER_QUARANTINED, LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
+            crate::errors::HEAD_DAMAGED, crate::errors::HISTORY_LOST, crate::errors::LOSS_REFUTED, crate::errors::RESUMING, crate::errors::WRITER_QUARANTINED, LOG_MALFORMED_REQUEST, LOG_SCOPE, REFUSED_BUSY, REFUSED_CONFLICT, REFUSED_FORBIDDEN, REFUSED_INCORRECT,
             REFUSED_NOT_FOUND, REFUSED_UNAVAILABLE,
         ])
         .find(|known| judge_code(known) == code);
@@ -390,6 +390,8 @@ mod tests {
         assert_eq!(log_error(Refusal::FormatUnsupported).code, crate::errors::LOG_FORMAT);
         assert_eq!(judge_anomaly("rtdb/of-a-later-build", "refused".to_owned()).code, crate::errors::LOG_FORMAT);
         assert_eq!(crate::segment_log::log_error(Refusal::InvalidSegmentKey), SegmentLogError::Malformed);
+        let head = Refusal::JudgeRefused { code: crate::errors::HEAD_DAMAGED.name.to_owned(), detail: "its end".to_owned() };
+        assert_eq!((log_error(head.clone()).code, log_anomaly(head).code), (crate::errors::HEAD_DAMAGED, crate::errors::HEAD_DAMAGED));
         assert_eq!(weighed(Word::NotKnown, Anomaly::from_code(REFUSED_FAULT, "a row says too much")).code, REFUSED_UNAVAILABLE);
         for code in [
             rtdb_blob::error::KEY_HOME_BUSY, rtdb_blob::error::KEY_HOME_UNSETTLED, rtdb_blob::error::KEY_HOME_DAMAGED,

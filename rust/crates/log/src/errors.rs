@@ -15,6 +15,9 @@ pub const FENCE_CERTIFICATE: Code = Code::new("rtdb/fence-certificate", Kind::Fa
 pub const FORK_DISPOSITION: Code = Code::new("rtdb.multi/fork-disposition", Kind::Conflict(ConflictKind::Conflict));
 pub const FRESH_SETTLED_HOT: Code = Code::new("rtdb/fresh-settled-hot", Kind::Fault(FaultKind::Internal));
 pub const FRESH_UNCOMMITTED_ROUND: Code = Code::new("rtdb/fresh-uncommitted-round", Kind::Fault(FaultKind::Internal));
+/// The stored head of a database contradicts itself. The database exists and nothing says that a record is lost, so no reader
+/// takes it for an absent head, an ended database or an outage.
+pub const HEAD_DAMAGED: Code = Code::new("rtdb/head-damaged", Kind::Fault(FaultKind::Internal));
 pub const HEAD_MOVED: Code = Code::new("rtdb/head-moved", Kind::Conflict(ConflictKind::HeadMoved));
 /// Authentic quorum-authenticated history loss (wiped keepers, uncovered tombstone, or broken empty predecessor).
 pub const HISTORY_LOST: Code = Code::new("rtdb/history-lost", Kind::Fault(FaultKind::Internal));

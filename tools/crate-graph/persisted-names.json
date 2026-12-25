@@ -2029,6 +2029,7 @@
    "rtdb/group-count-full",
    "rtdb/group-count-row",
    "rtdb/hash-array-layout",
+   "rtdb/head-damaged",
    "rtdb/head-moved",
    "rtdb/held-answer",
    "rtdb/held-copies-later",
