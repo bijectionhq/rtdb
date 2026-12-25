@@ -3,12 +3,16 @@
 use std::{future::pending, time::Duration};
 
 use futures::future::BoxFuture;
+use logkeeper_contract::effects::Monotonic;
 use rtdb_fold_persisted::history::TrustRevocations;
 use rtdb_domain::principal_revocation::PrincipalRevocations;
+use rtdb_effects::HeldSince;
 
 use super::*;
 
 const POLL_INTERVAL: Duration = Duration::from_secs(1);
+/// How long a writer goes without a read of the revocations before an operator hears of it, and hears of it again.
+const UNSEEN_TOLD_EVERY: Duration = Duration::from_secs(3 * 60);
 
 pub(super) type Observation = Result<Arc<PrincipalRevocations>>;
 
@@ -16,11 +20,30 @@ pub(super) struct RevocationPoll {
     epoch: Option<AppendAuthority>,
     due: Tick,
     read: Option<BoxFuture<'static, Observation>>,
+    unseen: Option<Unseen>,
+}
+
+/// How long the writer has seen no complete set of revocations. It counts through a suspend of the host.
+struct Unseen {
+    /// The last read that succeeded, or the binding of the epoch.
+    since: HeldSince,
+    told: Option<HeldSince>,
+}
+
+impl Unseen {
+    fn from_now(clock: &dyn Monotonic) -> Self { Self { since: HeldSince::now(clock), told: None } }
+
+    /// The time without a read, once an operator must hear of it.
+    fn tell(&mut self, clock: &dyn Monotonic) -> Option<Duration> {
+        if self.told.as_ref().unwrap_or(&self.since).elapsed(clock) < UNSEEN_TOLD_EVERY { return None; }
+        self.told = Some(HeldSince::now(clock));
+        Some(self.since.elapsed(clock))
+    }
 }
 
 impl RevocationPoll {
     pub(super) fn new(now: Tick) -> Self {
-        Self { epoch: None, due: now, read: None }
+        Self { epoch: None, due: now, read: None, unseen: None }
     }
 
     pub(super) fn bind(&mut self, database: &WriterCore) {
@@ -30,6 +53,7 @@ impl RevocationPoll {
             self.epoch = epoch;
             self.read = None;
             self.due = database.monotonic().now();
+            self.unseen = Some(Unseen::from_now(database.monotonic().as_ref()));
         }
     }
 
@@ -47,6 +71,15 @@ impl RevocationPoll {
             let result = read.await;
             self.read = None;
             self.due = clock.now() + POLL_INTERVAL;
+            match &result {
+                Ok(_) => self.unseen = Some(Unseen::from_now(clock.as_ref())),
+                // The writer goes on: to refuse would stop sound work while the store of Control's registers is away.
+                Err(error) => if let Some(unread) = self.unseen.as_mut().and_then(|unseen| unseen.tell(clock.as_ref())) {
+                    tracing::error!(target: "rtdb::incident", database = %database.options.database, code = error.code.name,
+                        seconds = unread.as_secs(), "The writer of this database can not read the recorded revocations. A principal \
+                         revoked since the last read can still write and claim fences here. The warnings before this line name the cause");
+                },
+            }
             if let Ok(ref observed) = result
                 && !database.revocation_head().and_then(|head| head.meta.principal_revocations().delta(observed))
                     .is_ok_and(|delta| delta.is_none())
@@ -101,4 +134,22 @@ impl Writes<'_> {
 pub(super) fn unavailable() -> Anomaly {
     Anomaly::from_code(Kind::Unavailable(rtdb_value::error::UnavailableKind::Unavailable).code(),
         "A complete authenticated terminal revocation observation is unavailable")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn an_operator_hears_of_unread_revocations_every_three_minutes_from_the_last_read() {
+        let clock = rtdb_effects::system::monotonic();
+        let mut unseen = Unseen::from_now(clock.as_ref());
+        clock.sleep(UNSEEN_TOLD_EVERY - POLL_INTERVAL).await;
+        assert!(unseen.tell(clock.as_ref()).is_none());
+        clock.sleep(POLL_INTERVAL).await;
+        assert!(unseen.tell(clock.as_ref()).is_some_and(|unread| unread >= UNSEEN_TOLD_EVERY));
+        assert!(unseen.tell(clock.as_ref()).is_none());
+        clock.sleep(UNSEEN_TOLD_EVERY).await;
+        assert!(unseen.tell(clock.as_ref()).is_some_and(|unread| unread >= 2 * UNSEEN_TOLD_EVERY));
+    }
 }

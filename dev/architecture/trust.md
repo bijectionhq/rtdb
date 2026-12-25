@@ -371,7 +371,7 @@ The times below start when Control has the row, which is before the answer to th
 | Who checks | How it learns of the row | The longest wait |
 |---|---|---|
 | Control: operator calls, lifecycle orders, copy exports, new keys and key lookups | It reads the rows for each call. | None: the next call. A call that Control has admitted already runs on. |
-| The writer of a database: typed submissions that write or claim a fence | It reads the rows one second after its last read ended. | A second and the time of a read and an append. While it cannot read the rows it goes on with those it has, without a limit. |
+| The writer of a database: typed submissions that write or claim a fence | It reads the rows one second after its last read ended. | A second and the time of a read and an append. While it cannot read the rows it goes on with those it has, without a limit. An incident tells of it once no read has succeeded for three minutes, and again every three minutes (`writer/revocations.rs`). |
 | The writer of a database: reactions to the events of a revoked actor, credential or grant | The rows travel in the published grant roots, and a node acts on a read of them for at most 30 seconds from its start (`ROOT_SET_REFRESH`). | 30 seconds after the publication. A node that cannot read the roots for longer decides no such reaction. |
 
 The act publishes the roots before it answers, so an operator who has a success waits those 30 seconds at most.
