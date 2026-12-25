@@ -152,6 +152,7 @@ async fn an_unknown_answer_to_arming_withholds_the_root_until_the_job_is_armed_o
 
         child.erasure_work().cover_unrooted(root).await.unwrap();
         assert!(child.flush_cut.unrooted.is_some(), "the root stays withheld");
+        assert_eq!(cell.incidents.count(crate::incidents::ERASE_JOB_UNARMED_TOTAL), 1, "and an operator hears of it");
         let evidence = progress.evidence(DATABASE, position).await.unwrap();
         assert!(evidence.owed_roots.get(&CHILD).is_some_and(|roots| roots.contains(&root)));
         assert_eq!(evidence.judged_roots, judged, "no job ran while commits wait");
@@ -166,6 +167,23 @@ async fn an_unknown_answer_to_arming_withholds_the_root_until_the_job_is_armed_o
         }
         assert!(child.flush_cut.unrooted.is_none());
     }
+}
+
+/// Unrun. A control plane that refuses the due for good never carries the job. The writer runs it, the root is covered, and an
+/// operator hears of it.
+#[tokio::test(start_paused = true)]
+async fn a_job_whose_due_is_refused_for_good_runs_here_and_is_told_of() {
+    let (cell, _parent, mut child) = erased_in_a_family().await;
+    child.flush_writer().flush().await.unwrap();
+    let due = Arc::new(DueItems::default());
+    due.failing.store(true, Ordering::SeqCst);
+    due.refusing.store(true, Ordering::SeqCst);
+    child.options.due_reporter = Some(due);
+    child.flush_cut.unrooted = Some(rtdb_fold_core::erasure::LedgerMark::empty());
+    let root = (child.state().head.0 + 1, [7; 32]);
+    child.erasure_work().cover_unrooted(root).await.unwrap();
+    assert!(child.flush_cut.unrooted.is_none());
+    assert_eq!(cell.incidents.count(crate::incidents::ERASE_JOB_UNARMED_TOTAL), 1);
 }
 
 /// The writer drops the sketches of an ancestor's erase and cuts no root after it. Its next root owes the chain's erase

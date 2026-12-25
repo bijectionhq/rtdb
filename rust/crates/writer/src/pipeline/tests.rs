@@ -2560,9 +2560,12 @@ struct DueItems {
     arms_alone: std::sync::atomic::AtomicBool,
     armed: std::sync::Mutex<std::collections::BTreeMap<Uuid, (crate::due::ReportPosition, crate::due::DueSet)>>,
     failing: std::sync::atomic::AtomicBool,
+    /// Each error is a refusal for good.
+    refusing: std::sync::atomic::AtomicBool,
 }
 
 impl crate::due::DueReporter for DueItems {
+    fn refuses_for_good(&self, _: &Anomaly) -> bool { self.refusing.load(Ordering::SeqCst) }
     fn report<'a>(
         &'a self,
         database: Uuid,

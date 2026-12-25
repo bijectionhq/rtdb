@@ -457,6 +457,12 @@ RTDB does not do this by itself: `dev/architecture/damaged-object-repair-proposa
 What to do: look at the status of the erases that the log line counts, and end what they wait for. The first image after the last of their receipts covers the database again. An erase by unit does not cause this.
 |`RtdbRecoveryImageNotCovered`
 
+|`rtdb_erase_job_unarmed_total`
+|A new root of a database owes the erase job of an ancestor or of itself, and the control plane does not carry that job. Counted once for each such root and issuer. The log line names the database and the issuer, and says which of two cases it is.
+If the job is not armed for certain, the root is withheld and the log grows, until a later root arms the job or the database parks. The line before it has the error code. Check that the pool of the issuer runs and that its log takes writes.
+If the due was refused for good, the writer runs the job itself before every root, and commits wait for it, up to 15 minutes. Check that the cell of the node and the route of the issuer agree.
+|`RtdbEraseJobUnarmed`
+
 |`rtdb_kept_count_lost_total`
 |A fork recorded an erase of an ancestor, and the evidence of some erased rows was gone or too large. Counted once for each such record. Its totals declared with `keeps_erased`, and those that fold expired rows, stay too low by up to the number of rows in the log line, and no answer to a client says so.
 What to do: tell the owner of the database that those totals are lower bounds. The parent's own totals are not affected. A fork that is opened soon after its parent's erase keeps the counts.

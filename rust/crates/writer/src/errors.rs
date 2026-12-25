@@ -78,6 +78,8 @@ pub const RECOVERY_UNANSWERED: Code =
 pub const SPACE_UNANSWERED: Code = Code::new("rtdb.writer/space-unanswered", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The last commit of a database has a time that lies far ahead of the keepers' time. No request is refused with it.
 pub const COMMIT_TIME_AHEAD: Code = Code::new("rtdb.writer/commit-time-ahead", Kind::Fault(FaultKind::Internal));
+/// The control plane does not carry an erase job that a root owes. No request is refused with it.
+pub const ERASE_JOB_UNARMED: Code = Code::new("rtdb.writer/erase-job-unarmed", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The evidence of a kept count was gone when a fork recorded an ancestor's erase. No request is refused with it.
 pub const KEPT_COUNT_LOST: Code = Code::new("rtdb.writer/kept-count-lost", Kind::NotFound(NotFoundKind::IncompleteHistory));
 /// The counts of a text index are larger than the first write of a fork or a restored database can record. No request is

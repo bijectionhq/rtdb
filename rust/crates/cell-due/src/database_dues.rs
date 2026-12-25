@@ -170,6 +170,14 @@ mod tests {
         assert!(timers.markers_of(&here, &ancestor.to_string()).await.unwrap().is_empty());
     }
 
+    /// Only the refusal of a due that is wrong in itself is one for good. An unsettled route can settle.
+    #[test]
+    fn only_a_due_of_another_cell_is_refused_for_good() {
+        let reporter = CellDueReporter::new(DueStore::in_memory(), Cell::new("cell"), Pool::new("pool"), "n");
+        assert!(reporter.refuses_for_good(&Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "is of another cell")));
+        assert!(!reporter.refuses_for_good(&unsettled(Db(Uuid::from_u128(7)))));
+    }
+
     /// The eraser waits for the lease of a fork in another pool, and only that pool reaches the fork's writer.
     #[tokio::test]
     async fn an_eraser_arms_the_takeover_of_a_fork_in_the_pool_that_holds_the_fork() {

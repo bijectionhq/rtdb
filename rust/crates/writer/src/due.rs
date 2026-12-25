@@ -14,7 +14,7 @@ use std::pin::Pin;
 pub use rtdb_erase_ledger::settled::NamedDeadlines;
 pub use rtdb_row_deadlines::DueTarget;
 use rtdb_row_deadlines::{EventTimer, TimerId};
-use rtdb_value::{coord::Lsn, error::Result, id::TableRef, timestamp::Timestamp};
+use rtdb_value::{coord::Lsn, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -714,6 +714,13 @@ pub trait DueReporter: Send + Sync {
         };
         let set = derive_from_reclaim(&evidence, &DeriveInput::default(), Disposition::Serving);
         Box::pin(async move { self.report(issuer, ReportPosition::cover(0), &set).await })
+    }
+
+    /// Whether `error`, an answer of [`Self::arm_erase`], says for certain that no due stands and that to ask again never helps.
+    /// Every other error leaves both open.
+    fn refuses_for_good(&self, error: &Anomaly) -> bool {
+        let _ = error;
+        false
     }
 
     /// Arms collection now after archiving a purge receipt.

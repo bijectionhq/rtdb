@@ -125,8 +125,12 @@ pub const ROW_EXPIRY_STUCK_TOTAL: &str = "rtdb_row_expiry_stuck_total";
 /// commit time never falls, so the count goes on with the writes until the keepers' time has caught up.
 pub const COMMIT_TIME_AHEAD_TOTAL: &str = "rtdb_commit_time_ahead_total";
 
+/// Erase jobs that a new root owes and that no control plane carries: one for each such root and issuer. Either the root is
+/// withheld and the log is not trimmed, or the due was refused for good and commits wait while the writer runs the job.
+pub const ERASE_JOB_UNARMED_TOTAL: &str = "rtdb_erase_job_unarmed_total";
+
 /// Metric name and anomaly code for each series a host registers at startup.
-pub const METRICS: [(&str, Code); 35] = [
+pub const METRICS: [(&str, Code); 36] = [
     (WRITER_EQUIVOCATED_TOTAL, crate::errors::WRITER_EQUIVOCATED),
     (LOG_HISTORY_SPLIT_TOTAL, rtdb_log::errors::LOG_HISTORY_SPLIT),
     (SUSPENSION_NON_ERASE_RECORD_TOTAL, crate::errors::SUSPENSION_NON_ERASE_RECORD),
@@ -159,6 +163,7 @@ pub const METRICS: [(&str, Code); 35] = [
     (KEPT_COUNT_LOST_TOTAL, crate::errors::KEPT_COUNT_LOST),
     (TEXT_COUNTS_OUTGROWN_TOTAL, crate::errors::TEXT_COUNTS_OUTGROWN),
     (COMMIT_TIME_AHEAD_TOTAL, crate::errors::COMMIT_TIME_AHEAD),
+    (ERASE_JOB_UNARMED_TOTAL, crate::errors::ERASE_JOB_UNARMED),
     (ROOT_PAGE_LARGE_TOTAL, rtdb_fold_persisted::errors::ROOT_PAGE_UNREADABLE),
     (ROW_EXPIRY_STUCK_TOTAL, rtdb_log::errors::RECORD_TOO_LARGE),
     (ROW_EXPIRY_STUCK_TOTAL, rtdb_budget::errors::READ_OVER_MEMORY),

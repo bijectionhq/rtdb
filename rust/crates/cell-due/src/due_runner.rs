@@ -929,6 +929,10 @@ impl DueReporter for CellDueReporter {
         })
     }
 
+    /// The code says that the due itself is wrong: its database is of another cell. Each other refusal can end, and one of
+    /// another pool's node says nothing of why.
+    fn refuses_for_good(&self, error: &Anomaly) -> bool { error.code == rtdb_cell_records::errors::DUE_KEY }
+
     fn arm_restore(&self, database: Uuid, at_micros: i64) -> Pin<Box<dyn Future<Output = Result<()>> + Send + '_>> {
         Box::pin(async move {
             let marker = DueMarker::of_db(self.pool.clone(), crate::pacing::pacing_millis(at_micros), DueKind::Restore, Db(database));

@@ -643,7 +643,7 @@ The position of a root and the history it reflects say nothing about the masks i
 | A fork that joined the scope | `walks::Joins`, verified `joins::tells_later` | Does not take a birth root at or above it as clean by its position |
 
 A root is pending in the register from before its append until its `RootCovered`.
-In between the writer records the root in the progress of each erase that it owes (`EraseProgress::RootOwed`) and then arms the job of the issuer. Only after both may the root be covered. Commits wait for the writer, so it runs a job itself only where no control plane exists.
+In between the writer records the root in the progress of each erase that it owes (`EraseProgress::RootOwed`) and then arms the job of the issuer. Only after both may the root be covered. Commits wait for the writer, so it runs a job itself only where no control plane exists, or where the control plane refused the due for good. An operator is told of that refusal, and of every root that is withheld because an answer is unknown (`rtdb_erase_job_unarmed_total`).
 An error to arming says neither that the due stands nor that it does not. The root then stays withheld and the next root asks again. Before a park and for a boundary root no commit waits, so such a job runs here (Verus area `cover_step`).
 Readers hide the rows by their masks from the acknowledgement of the erase on, whenever the job runs. The armed job is the pass of the erase's own due, so it judges the deadline of the ledger entry and tells the operator of a late one.
 If the record cannot be written, the root stays withheld as well: the log is not trimmed and the database does not park until the root is recorded and the job armed, or the job ran.

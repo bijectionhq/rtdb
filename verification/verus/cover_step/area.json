@@ -1,5 +1,5 @@
 {
-  "summary": "Who runs the erase job that a new root owes. The root is covered only once the erase was told of it and the job is armed, or once the job ran. An unknown answer to arming counts as neither. While commits wait the writer runs a job only where no control plane exists.",
+  "summary": "Who runs the erase job that a new root owes. The root is covered only once the erase was told of it and the job is armed, or once the job ran. An unknown answer to arming counts as neither. While commits wait the writer runs a job only where no control plane exists or where it refused the due for good. An operator hears of each refusal and of each root that is withheld.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/erasure.rs"
   ],
@@ -12,7 +12,10 @@
     "proof::laws::a_covered_root_has_a_told_and_armed_job_or_one_that_ran": "verification/verus/cover_step/laws.rs",
     "proof::laws::an_unknown_answer_is_neither_armed_nor_refused": "verification/verus/cover_step/laws.rs",
     "proof::laws::a_park_leaves_no_job_open": "verification/verus/cover_step/laws.rs",
-    "proof::cover_step::left_open": "rust/crates/writer/src/pipeline/erasure/cover_step.rs"
+    "proof::cover_step::left_open": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+    "proof::cover_step::needs_a_person": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+    "proof::laws::no_root_is_withheld_in_silence": "verification/verus/cover_step/laws.rs",
+    "proof::laws::a_refusal_for_good_withholds_nothing": "verification/verus/cover_step/laws.rs"
   },
   "controls": {
     "an_untold_root_is_covered": {
@@ -130,6 +133,74 @@
         {
           "file": "verification/verus/cover_step/laws.rs",
           "function": "a_park_leaves_no_job_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refusal_withholds_the_root": {
+      "defect": "A due that is refused for good is asked for again before each root, and none is ever published.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "find": "Arming::Nobody | Arming::Refused => Job::RunHere,",
+          "replace": "Arming::Nobody => Job::RunHere,\n        Arming::Refused => left_open(commits_wait),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "function": "job_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_withheld_root_is_told_to_nobody": {
+      "defect": "The log of a database grows and no person hears why.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "find": "matches!(arming, Arming::Refused) || matches!(job, Job::Withheld)",
+          "replace": "matches!(arming, Arming::Refused)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/erasure/cover_step.rs",
+          "function": "needs_a_person",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_leaves_a_silent_root": {
+      "defect": "The law asks whether a carried job is told of.",
+      "mutate": [
+        {
+          "file": "verification/verus/cover_step/laws.rs",
+          "find": "(is_settled(job, ran), needs_a_person(arming, job))",
+          "replace": "(is_settled(job, ran), false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cover_step/laws.rs",
+          "function": "no_root_is_withheld_in_silence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_counts_a_refusal_as_unknown": {
+      "defect": "A refusal for good is judged like an unknown answer.",
+      "mutate": [
+        {
+          "file": "verification/verus/cover_step/laws.rs",
+          "find": "job_of(told, Arming::Refused, commits_wait)",
+          "replace": "job_of(told, Arming::Unknown, commits_wait)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/cover_step/laws.rs",
+          "function": "a_refusal_for_good_withholds_nothing",
           "category": "postcondition not satisfied"
         }
       ]

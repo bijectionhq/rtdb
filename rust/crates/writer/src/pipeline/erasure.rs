@@ -181,8 +181,9 @@ impl ErasureWork<'_> {
     /// Erasure due item of its issuer, due now. A debt whose root is never published does no harm: the next audit judges it by the
     /// root that replaced it. Rows are hidden by the masks from the acknowledgement of the erase on, whenever the job runs.
     ///
-    /// A process without a control plane runs the job here. Where the answer to arming is an error, the due may stand or not. The
-    /// root then stays withheld with the mark in place, and the next root asks again (`cover_step::job_of`). `root` is still
+    /// A process without a control plane runs the job here, and so does one whose control plane refused the due for good, which
+    /// an operator is told of. After any other error the due may stand or not. The
+    /// root then stays withheld with the mark in place, an operator is told, and the next root asks again (`cover_step::job_of`). `root` is still
     /// pending here, and a run judges it as such. The mark stays while a job runs, so a run cut short covers nothing.
     ///
     /// Sketch pages after a drop hold no erased value, so their jobs only have to pass once more, and a due item is enough.
@@ -211,6 +212,7 @@ impl ErasureWork<'_> {
             let told = self.owe_root(issuer, root, masked).await;
             let arming = self.database.erasure().arm_erasure(issuer).await;
             let job = cover_step::job_of(told, arming, commits_wait);
+            if cover_step::needs_a_person(arming, job) { self.tell_unarmed(issuer, root, arming); }
             let ran = match job {
                 Job::RunHere => self.run_here(issuer).await,
                 Job::Carried | Job::Withheld => Ok(()),
@@ -220,6 +222,22 @@ impl ErasureWork<'_> {
         }
         if settled { self.database.flush_cut.unrooted = None; }
         failed.map_or(Ok(()), Err)
+    }
+
+    /// Tells an operator of an erase job of `issuer` that no control plane carries, once for each root that owes it.
+    fn tell_unarmed(&self, issuer: Uuid, root: (u64, [u8; 32]), arming: Arming) {
+        let options = &self.database.options;
+        let what = if arming == Arming::Refused {
+            "was refused for good, so the writer runs it itself, and commits wait for it"
+        } else {
+            "is not armed for certain, so the root is withheld and the log is not trimmed"
+        };
+        options.incidents.record(rtdb_observe::Incident::new(
+            crate::incidents::ERASE_JOB_UNARMED_TOTAL, crate::errors::ERASE_JOB_UNARMED.name,
+            format!("The erase job of {issuer} that the root at {} of {} owes {what}", root.0, options.database),
+        ).with_database(options.database.to_string()));
+        tracing::error!(metric = crate::incidents::ERASE_JOB_UNARMED_TOTAL, database = %options.database, %issuer, root = root.0, ?arming, what,
+            "The control plane does not carry an erase job that a root owes");
     }
 
     async fn run_here(&self, issuer: Uuid) -> Result<()> {
@@ -1329,9 +1347,10 @@ impl ErasureView<'_> {
         match reporter.arm_erase(issuer, self.database.options.database).await {
             Ok(()) => Arming::Armed,
             Err(error) => {
-                tracing::error!(code = %error.code, %issuer, database = %self.database.options.database,
-                    "The erase job that this database's root owes may not be armed; the root is withheld until it is or the job ran");
-                Arming::Unknown
+                let refused = reporter.refuses_for_good(&error);
+                tracing::error!(code = %error.code, %issuer, database = %self.database.options.database, refused,
+                    "The erase job that this database's root owes was not armed");
+                if refused { Arming::Refused } else { Arming::Unknown }
             }
         }
     }

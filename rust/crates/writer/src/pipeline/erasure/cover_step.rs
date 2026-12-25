@@ -15,6 +15,8 @@ pub(super) enum Arming {
     Armed,
     /// This process has no control plane, so nothing holds it.
     Nobody,
+    /// The control plane refused it for good, so nothing holds it and to ask again does not help.
+    Refused,
     /// The answer was an error. The due may stand or not.
     Unknown,
 }
@@ -36,14 +38,14 @@ pub(super) enum Job {
 /// as well does no harm, so where nobody waits it is run.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Carried <==> told && arming is Armed,
-    arming is Nobody ==> out is RunHere,
-    commits_wait && !(arming is Nobody) ==> !(out is RunHere),
+    arming is Nobody || arming is Refused ==> out is RunHere,
+    commits_wait && (arming is Armed || arming is Unknown) ==> !(out is RunHere),
     !commits_wait ==> !(out is Withheld),
 ))]
 pub(super) fn job_of(told: bool, arming: Arming, commits_wait: bool) -> Job {
     match arming {
         Arming::Armed => if told { Job::Carried } else { left_open(commits_wait) },
-        Arming::Nobody => Job::RunHere,
+        Arming::Nobody | Arming::Refused => Job::RunHere,
         Arming::Unknown => left_open(commits_wait),
     }
 }
@@ -51,6 +53,13 @@ pub(super) fn job_of(told: bool, arming: Arming, commits_wait: bool) -> Job {
 /// What becomes of a job that the due does not carry for certain.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures if commits_wait { out is Withheld } else { out is RunHere }))]
 fn left_open(commits_wait: bool) -> Job { if commits_wait { Job::Withheld } else { Job::RunHere } }
+
+/// Whether an operator has to hear of a job. One that was refused for good runs here before each root, and a root that is withheld
+/// keeps the log from being trimmed for as long as nobody answers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (arming is Refused || job is Withheld)))]
+pub(super) fn needs_a_person(arming: Arming, job: Job) -> bool {
+    matches!(arming, Arming::Refused) || matches!(job, Job::Withheld)
+}
 
 /// Whether the root owes the job no more. `ran` says that the job ran here to its end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (job is Carried || (job is RunHere && ran))))]
