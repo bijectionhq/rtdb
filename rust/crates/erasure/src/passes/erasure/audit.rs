@@ -11,7 +11,7 @@ use rtdb_fold_core::erasure::{ErasedSubjects, LineageErasures};
 use rtdb_blob::key::ObjectKey;
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::keyrings::PublicationKeys;
-use rtdb_fold_persisted::{catalog::{BoundedCatalog, CatalogFile, TableTries}, history::DbHead};
+use rtdb_fold_persisted::{catalog::{BoundedCatalog, CatalogFile, TableTries}, history::DbHead, persisted::UnreadRow};
 use sha2::{Digest, Sha256};
 use {rtdb_budget::memory::MemoryBudget, rtdb_value::{error::{Anomaly, Result}, coord::Cut as Basis, id::TableRef}};
 use uuid::Uuid;
@@ -63,7 +63,7 @@ pub(super) enum Read {
     /// row is absent from the stored bytes.
     Clean,
     Holds,
-    /// The pass's page budget ran out before the object was read.
+    /// The pass's page budget ran out before the object was read, or it holds a row whose units cannot be read.
     Unread,
 }
 
@@ -90,6 +90,8 @@ pub(super) struct ContentAudit<'a> {
     pending: BTreeSet<String>,
     /// Each object this pass found holding a subject, so that it is read once.
     held: BTreeSet<String>,
+    /// The table and the data file of each object with rows whose units cannot be read, and those rows.
+    unread: BTreeMap<String, (TableRef, ObjectKey, BTreeSet<UnreadRow>)>,
     record: Option<AuditRecord<'a>>,
     budget: Budget,
     /// The newest root of the issuer, at or past the erase, whose files the search by unit was asked over. It counts only once
@@ -99,6 +101,21 @@ pub(super) struct ContentAudit<'a> {
 
 impl<'a> ContentAudit<'a> {
     pub(super) fn searched(&self) -> Option<u64> { self.searched }
+
+    /// The rows that keep the erase open because nobody can read their units, by table and data file.
+    pub(super) fn unread(&self) -> BTreeMap<(&TableRef, &ObjectKey), BTreeSet<UnreadRow>> {
+        let mut files = BTreeMap::<_, BTreeSet<UnreadRow>>::new();
+        for (table, file, rows) in self.unread.values() { files.entry((table, file)).or_default().extend(rows); }
+        files
+    }
+
+    /// Leaves the object `name` unread for `rows`, so that the audit does not pass and no later pass takes the object for clean.
+    fn leave_unread(&mut self, name: String, table: &TableRef, file: ObjectKey, rows: BTreeSet<UnreadRow>, pages: usize) -> Read {
+        self.budget.spend(pages);
+        self.budget.unfinished = true;
+        self.unread.insert(name, (table.clone(), file, rows));
+        Read::Unread
+    }
 
     fn settle(&mut self, name: String, holds: bool, pages: usize) -> Read {
         self.budget.spend(pages);
@@ -133,6 +150,7 @@ impl<'a> ContentAudit<'a> {
 
     fn known(&self, name: &str) -> Option<Read> {
         if self.clean.contains(name) || self.pending.contains(name) { return Some(Read::Clean) }
+        if self.unread.contains_key(name) { return Some(Read::Unread) }
         self.held.contains(name).then_some(Read::Holds)
     }
 
@@ -174,16 +192,24 @@ impl<'a> ContentAudit<'a> {
         if !self.budget.admit() { return Ok(Read::Unread) }
         let trie = CatalogTrie::published(file)?;
         let content = FileContent::new(&self.buffers, &self.memory, slug, &trie, table);
+        let mut unread = BTreeSet::new();
         let held_pages = if held {
             let mut found = self.dependencies.held_versions(&content, table, self.closed_units, source).await?;
             if let Some(below) = bound { super::plan::keep_below(&mut found, below); }
             if !found.versions.is_empty() {
                 return Ok(self.settle(name, true, found.pages));
             }
+            // The rows of a file that is searched whole can be of a history that a restore undid, which has an order of its own.
+            let whole = unnamed == Some(u64::MAX);
+            unread = found.unread;
+            unread.retain(|row| (whole || source.precedes_erase(&row.version))
+                && erased.slot(table, row.iid, row.version.time, row.version.version, row.version.ordinal).is_none());
             found.pages
         } else { 0 };
         let found = content.audit(&erased).await?;
-        Ok(self.settle(name, !found.holding.is_empty(), held_pages + found.read + found.sealed_off))
+        let (holds, pages) = (!found.holding.is_empty(), held_pages + found.read + found.sealed_off);
+        if !holds && !unread.is_empty() { return Ok(self.leave_unread(name, table, key, unread, pages)); }
+        Ok(self.settle(name, holds, pages))
     }
 
     /// Whether `file`, as the root of `head` reads it, holds a row of a closed unit that no entry of `ledgers` names. The
@@ -202,16 +228,20 @@ impl<'a> ContentAudit<'a> {
         if !self.budget.admit() { return Ok(Read::Unread) }
         let trie = CatalogTrie::published(&file.descriptor)?;
         let found = FileContent::new(&self.buffers, &self.memory, slug, &trie, table).shown_versions(self.closed_units, cap).await?;
-        let mut missed = false;
-        if !found.versions.is_empty() {
+        let (mut missed, mut unread) = (false, found.unread);
+        if !found.versions.is_empty() || !unread.is_empty() {
             let named = head.source_erasures(ledgers.read().await?);
-            let rows: Vec<_> = found.versions.iter().flat_map(|(iid, marks)| marks.iter().map(|mark| CarryingRow {
+            let carrying = |iid, mark: &rtdb_fold_core::erasure::EraseMark| CarryingRow {
                 version: mark.version,
                 shared_through: source.shared_through(),
-                named: named.erases(table, *iid, mark.time, mark.version, mark.ordinal),
-            })).collect();
+                named: named.erases(table, iid, mark.time, mark.version, mark.ordinal),
+            };
+            let rows: Vec<_> = found.versions.iter().flat_map(|(iid, marks)| marks.iter().map(|mark| carrying(*iid, mark))).collect();
             missed = unnamed_step::any_missed(&rows);
+            // A row whose units cannot be read counts only where it would be missed if it carried a closed unit.
+            unread.retain(|row| source.precedes_erase(&row.version) && unnamed_step::any_missed(&[carrying(row.iid, &row.version)]));
         }
+        if !missed && !unread.is_empty() { return Ok(self.leave_unread(name, table, key, unread, found.pages)); }
         Ok(self.settle(name, missed, found.pages))
     }
 
@@ -391,7 +421,7 @@ impl<'a> ErasureAudit<'a> {
     ) -> ContentAudit<'content> {
         ContentAudit {
             subjects, closed_units, dependencies: super::plan::ReceiptDependencies::of(subjects), buffers: self.storage.unshared_buffers(self.storage.options().buffer_bytes), memory: Arc::clone(&self.storage.options().memory),
-            clean, pending: BTreeSet::new(), held: BTreeSet::new(), record,
+            clean, pending: BTreeSet::new(), held: BTreeSet::new(), unread: BTreeMap::new(), record,
             budget: Budget::of(self.storage.options().erase_audit_pages), searched: None,
         }
     }

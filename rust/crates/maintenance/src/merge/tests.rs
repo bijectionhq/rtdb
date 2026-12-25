@@ -2977,3 +2977,55 @@ async fn a_merge_tells_of_a_unit_that_the_file_s_evidence_leaves_out_and_removes
     }
     Ok(())
 }
+
+/// One row with a cell of units that lists no binaries, beside one of a closed unit.
+#[tokio::test]
+async fn a_row_whose_units_cannot_be_read_holds_up_its_own_file_and_no_other_row_of_a_search() -> Result<()> {
+    use rtdb_catalog::{CatalogTrie, TableCatalog};
+    use rtdb_fold_persisted::persisted::held_versions_of;
+    use rtdb_value::{coord::Version, position::TxId, time::EventPosition, unit_digest::UnitDigest};
+
+    let database = uuid::Uuid::from_u128(0x0000_0000_0000_4000_8000_0000_0000_0095);
+    let store = Arc::new(rtdb_unit_store::memory::publisher(
+        &rtdb_unit_store::memory::units(), rtdb_keys::names::LineageId(*database.as_bytes()),
+    ).as_ref().clone());
+    let memory = MemoryBudget::new(64 << 20);
+    let table = TableRef::new("public", "rows");
+    let row = |n: u8, units: Value| StoredEvent {
+        admission: None, position: Some(EventPosition { transaction: TxId(3), ordinal: u64::from(n) }), origin: None, commit_position: 0,
+        entity_key: None, iid: Iid([n; 16]), system_from: Timestamp(30), valid_time: Interval::ALL, recency: None,
+        operation: StoredOperation::Put(StructFields::from([(UNITS_COLUMN.into(), units)])),
+    };
+    let listed = || Value::list(vec![Value::Binary(b"closed".to_vec())]);
+    let rows = [row(1, Value::Binary(b"closed".to_vec())), row(2, listed())];
+    let (first, second) = (TrieKey::l0(Version(3))?, TrieKey::l0(Version(4))?);
+    let damaged = stored_file(&store, &memory, database, 1, &first, &rows).await?;
+    let whole = stored_file(&store, &memory, database, 3, &second, &[row(3, listed())]).await?;
+
+    let tables = TableCatalog::default().with_entries_for([table.clone()])?;
+    let slug = tables.entry(&table).unwrap().slug.clone();
+    let pool = Arc::new(rtdb_unit_store::cache::BufferPool::new(Arc::clone(&store), 4 << 20, rtdb_effects::system::monotonic()));
+    let closed = [UnitDigest::of(b"closed").0];
+    let found = held_versions_of(&pool, &memory, &slug, &CatalogTrie::published(&damaged)?, &table, &closed, None).await?;
+    assert!(found.versions.keys().eq([&Iid([2; 16])]), "the readable row is found although its neighbour is damaged");
+    let unread: Vec<_> = found.unread.iter().map(|row| (row.page, row.row, row.iid)).collect();
+    assert_eq!(unread, [(0, 0, Iid([1; 16]))], "the damaged row is named and not passed over");
+
+    let state = PartitionValue::loaded(Default::default(), tables, None, rtdb_format::trie::TrieConfig::default(), rtdb_keys::memory::lineage_keys());
+    let compactor = SegmentCompactor::new(
+        OWNER, Arc::clone(&store), Arc::new(Held(Arc::new(state))), Arc::clone(&memory), MergeConfig::default(), rtdb_effects::system::monotonic(),
+    )?;
+    let input = |file: &rtdb_catalog::proto::publication::File| -> Result<_> {
+        crate::job::CompactionInput::from_descriptor(&rtdb_catalog::file_meta(file)?, file, Version(5), None)
+    };
+    let job = CompactionJob {
+        table: table.clone(), base: Version(5), inputs: vec![input(&whole)?, input(&damaged)?], part: Vec::new(),
+        output: TrieKey::compacted(1, None, Vec::new(), [&first, &second])?, recency_mode: RecencyMode::Partition,
+        absorbs_erase: None, horizon: None, certifies_pruning: false, retry_floor: None, dropped_below: None, mask: None, purge: None,
+    };
+    let refused = compactor.execute(&job, &CancellationToken::new()).await.unwrap_err();
+    let [file] = &crate::UnaccountedFile::refused_by(&refused)[..] else { panic!("the damaged file alone is refused") };
+    assert_eq!(file.file, input_key_of(database, 1).to_string());
+    assert_eq!(file.unjudged.as_ref().map(|row| (row.page, row.iid.clone())), Some((0, Iid([1; 16]).to_string())));
+    Ok(())
+}

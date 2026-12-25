@@ -671,6 +671,13 @@ pub enum ErasureIncident {
     /// The erase at `position` of `issuer` cannot patch `object`, a data object holding an erased version, before
     /// `erase_by`: its reached `pages` are punctured with no successor, so their rows cannot be read to re-encode.
     LostPage { issuer: Uuid, position: u64, object: ObjectKey, pages: BTreeSet<u32>, erase_by: Timestamp },
+    /// `file` of `table` holds `rows` rows whose units cannot be read, `first` among them. Nobody can tell whether one of them
+    /// carries a unit that the erase at `position` of `issuer` closed. That erase stays open until an erase by id takes them,
+    /// and everything else that it covers is rewritten. No other erase waits for it.
+    UnitsUnread {
+        issuer: Uuid, position: u64, erase_by: Timestamp, table: rtdb_value::id::TableRef, file: ObjectKey, rows: usize,
+        first: Vec<rtdb_fold_persisted::persisted::UnreadRow>,
+    },
     /// An erase job or its audit reached `object`, a file's object stored unsealed. No puncture makes it unreadable,
     /// so the job refuses rather than skip it.
     Unsealed { object: String },
@@ -795,6 +802,11 @@ impl ErasureIncident {
                 tracing::error!(metric = IncidentKind::LostPage.metric(), %issuer, position, %object, ?pages, erase_by = erase_by.0,
                     "An erase job cannot patch a file holding an erased version: pages of it are punctured with no successor");
                 (IncidentKind::LostPage, Some(*issuer))
+            }
+            Self::UnitsUnread { issuer, position, erase_by, table, file, rows, first } => {
+                tracing::error!(metric = IncidentKind::UnitsUnread.metric(), %issuer, position, erase_by = erase_by.0, %table, %file, rows, ?first,
+                    "The units of these stored rows cannot be read, so nobody can tell whether the erase covers them, and it stays open. Every other row that it covers is rewritten. Erase each of these rows by its id, and the next pass finishes");
+                (IncidentKind::UnitsUnread, Some(*issuer))
             }
             Self::Unsealed { object } => {
                 tracing::error!(metric = IncidentKind::Unsealed.metric(), %object,
@@ -1143,6 +1155,17 @@ impl Collector {
         Err(error)
     }
 
+    /// Raises one incident for each file with rows that keep the erase open because their units cannot be read.
+    fn tell_unread(&self, issuer: Uuid, position: u64, erase_by: Timestamp, content: &audit::ContentAudit<'_>) -> Vec<ErasureIncident> {
+        content.unread().into_iter().map(|((table, file), rows)| {
+            let incident = ErasureIncident::UnitsUnread {
+                issuer, position, erase_by, table: table.clone(), file: file.clone(), rows: rows.len(), first: rows.into_iter().take(8).collect(),
+            };
+            incident.raise(self.storage.incidents());
+            incident
+        }).collect()
+    }
+
     /// Raises [`ErasureIncident::PassFailedNearDeadline`] for the erase at `position`, still owed after a review that
     /// answered `code`, within [`DEADLINE_MARGIN`] of its deadline or where that deadline cannot be read. A retired erase
     /// owes nothing.
@@ -1415,6 +1438,11 @@ impl Collector {
                 } else if audit.unfinished {
                     *state = PassState::Blocked(entry.erase_by, crate::errors::ERASE_AUDIT_UNFINISHED.name);
                     unfinished.push(position);
+                }
+                let unread = self.tell_unread(issuer, position, entry.erase_by, &content);
+                if !unread.is_empty() {
+                    *state = PassState::Blocked(entry.erase_by, crate::errors::ERASURE_INCIDENT.name);
+                    incidents.extend(unread);
                 }
                 outcome.audit = Some(audit);
                 audited = roots;

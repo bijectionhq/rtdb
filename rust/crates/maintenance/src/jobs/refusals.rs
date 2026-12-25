@@ -286,7 +286,7 @@ mod tests {
     fn refused(sequence: u64, level: u8, read: Option<u64>) -> (ObjectName, RefusedFile) {
         (name(sequence), RefusedFile {
             database: DATABASE, table: TableRef::new("public", "docs"),
-            file: UnaccountedFile { file: sequence.to_string(), trie: format!("l{level:02}-rc-b07"), recorded: Some(5), read },
+            file: UnaccountedFile { file: sequence.to_string(), trie: format!("l{level:02}-rc-b07"), recorded: Some(5), read, unjudged: None },
         })
     }
 

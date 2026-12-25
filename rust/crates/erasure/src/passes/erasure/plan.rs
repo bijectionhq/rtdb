@@ -134,8 +134,9 @@ impl SourceCut {
     /// The last version of the line that the issuer's own history shares.
     pub(super) const fn shared_through(self) -> u64 { self.through }
 
-    /// Whether the receipt at `recorded` was decided before the erase.
-    fn precedes_erase(self, recorded: &EraseMark) -> bool { recorded.version < self.below }
+    /// Whether the receipt or the row at `recorded` was decided before the erase. A later row carries no unit that the erase
+    /// closed, since a write of one is refused.
+    pub(super) fn precedes_erase(self, recorded: &EraseMark) -> bool { recorded.version < self.below }
 
     pub(super) fn audit_name(self, table: &TableRef, object: &ObjectKey) -> String {
         use sha2::{Digest, Sha256};
@@ -547,7 +548,8 @@ impl<'a> SegmentPages<'a> {
         RootPages { catalog, segments: self, source }
     }
 
-    /// `unnamed` is what [`Visited::unnamed`] says of the file.
+    /// `unnamed` is what [`Visited::unnamed`] says of the file. A row whose units cannot be read is in no answer: the pass
+    /// rewrites what it can, and the audit after it finds the row again, tells of it and keeps the erase open.
     pub(super) async fn held_versions(
         &self, table: &TableRef, slug: &rtdb_format::table_keys::TableSlug, file: &publication::File, trie: &CatalogTrie,
         source: SourceCut, unnamed: Option<u64>,
@@ -718,6 +720,7 @@ pub(super) fn keep_below(found: &mut HeldVersions, below: u64) {
         marks.retain(|mark| mark.version < below);
         !marks.is_empty()
     });
+    found.unread.retain(|row| row.version.version < below);
 }
 
 /// Extend the ledger's selection for this file view alone.

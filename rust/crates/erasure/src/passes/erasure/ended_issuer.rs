@@ -85,6 +85,7 @@ impl Collector {
         let judged = self.relatives_searched(&erased, &auditor, &mut content).await;
         // What was read clean is kept, also where a later relative failed.
         content.checkpoint().await?;
+        self.tell_unread(issuer, position, entry.erase_by, &content);
         let judged = judged?;
         // A fork that linked during the search is in none of the judgements. Its parent may have lost the root that it was born
         // on since, and then counts as gone. Read after the last judgement, the scope names the fork, and the next pass judges it.

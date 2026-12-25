@@ -40,7 +40,8 @@ pub struct EraseAudit {
     /// Files the issuer reads that hold a row of a closed unit which no entry of its ledgers names. The unit index missed the
     /// row, so no pass takes it, and a further pass finds it again.
     pub unnamed_files: usize,
-    /// Whether the pass's page budget ran out before the audit read every object it had to.
+    /// Whether the audit left something unread: the pass's page budget ran out before every object that it had to read, or the
+    /// units of a row cannot be read.
     pub unfinished: bool,
 }
 
@@ -74,7 +75,7 @@ impl EraseAudit {
 /// The pages that one pass may still read.
 pub(super) struct Budget {
     pub(super) remaining: usize,
-    /// An object was left unread because the budget was spent.
+    /// An object was left unread because the budget was spent, or a row because its units cannot be read.
     pub(super) unfinished: bool,
 }
 

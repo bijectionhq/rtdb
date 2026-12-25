@@ -79,6 +79,14 @@ impl BloomFilter {
         if let Ok(other) = RoaringBitmap::from_sorted_iter(positions) { self.bitmap |= other; }
     }
 
+    /// The filter that may hold every value. It marks each place in one run per container, so it stays below a kilobyte.
+    pub fn of_every_value() -> Self {
+        let mut bitmap = RoaringBitmap::new();
+        bitmap.insert_range(0..PLACES);
+        bitmap.optimize();
+        Self { bitmap }
+    }
+
     pub fn insert_hashes(&mut self, hash1: i32, hash2: i32) {
         mark_all(&mut self.bitmap, &hashes(hash1, hash2));
     }

@@ -223,12 +223,15 @@ pub(crate) async fn write_l0(
     let mut earliest_retry_horizon: Option<rtdb_value::timestamp::Timestamp> = None;
     let mut retained = Vec::new();
     let mut written = 0u64;
+    let (mut pages_written, mut unread) = (0usize, Vec::new());
     let pages = live.block_pages(memory)?;
     let mut write = |page: &arrow_array::RecordBatch| {
-        units.observe_page(page, memory)?;
+        let damaged = units.observe_page(page, memory)?;
         if is_receipts {
             observe_receipt_horizons(page, &mut earliest_retry_horizon)?;
         }
+        for row in damaged { unread.push((pages_written, rtdb_format::batch::EventBatch::new(page.clone())?.iid(row)?)); }
+        pages_written += 1;
         write_file_page(&mut writer, &scratch, memory, page)?;
         written += page.num_rows() as u64;
         Ok(())
@@ -251,6 +254,12 @@ pub(crate) async fn write_l0(
         .map_err(io_error)?;
     let directory = PageDirectory::capture(&mut file.open().map_err(io_error)?, memory)?;
     let data = objects.put(store, reserved.data, Output::Arrow(&file)).await?;
+    if let Some((page, iid)) = unread.first() {
+        // The row is stored as it is. A flush that refused it would stop every table of the database, and each erase with it.
+        tracing::error!(target: "rtdb::incident", table = %live.table(), file = %rtdb_value::object::published_object_key(reserved.data.history_name())?,
+            page, %iid, rows = unread.len(), code = rtdb_catalog::errors::INVALID_ROW.name,
+            "A flushed file holds rows whose units cannot be read, this one first. Erase each by its id. Until then an erase by unit that searches the file stays open");
+    }
 
     let _serialization = memory.reserve(metadata_serialization_bound(&metadata, &directory)?)?;
     metadata.require_placed(trie.part())?;

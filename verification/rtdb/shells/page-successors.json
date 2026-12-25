@@ -14,7 +14,7 @@
         "rust/crates/erasure/src/passes/erasure/audit.rs"
       ],
       "require": {
-        "the audit records the verdict and the examined pages of the exact selected view": "let found = content\\.audit\\(&erased\\)\\.await\\?;\\s*Ok\\(self\\.settle\\(name, !found\\.holding\\.is_empty\\(\\), held_pages \\+ found\\.read \\+ found\\.sealed_off\\)\\)"
+        "the audit records the verdict and the examined pages of the exact selected view": "let found = content\\.audit\\(&erased\\)\\.await\\?;\\s*let \\(holds, pages\\) = \\(!found\\.holding\\.is_empty\\(\\), held_pages \\+ found\\.read \\+ found\\.sealed_off\\);\\s*if !holds && !unread\\.is_empty\\(\\) \\{ return Ok\\(self\\.leave_unread\\(name, table, key, unread, pages\\)\\); \\}\\s*Ok\\(self\\.settle\\(name, holds, pages\\)\\)"
       }
     },
     {

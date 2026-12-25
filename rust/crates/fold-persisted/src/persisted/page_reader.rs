@@ -1762,22 +1762,37 @@ pub async fn erased_pages_of(
     Ok(found)
 }
 
+/// A stored row whose units cannot be read. A search by unit cannot tell whether the row is one that it looks for.
+#[doc(hidden)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct UnreadRow {
+    /// Where its data file holds the row.
+    pub page: usize,
+    pub row: usize,
+    pub iid: Iid,
+    pub version: rtdb_fold_core::erasure::EraseMark,
+}
+
 #[doc(hidden)]
 pub struct HeldVersions {
     pub versions: BTreeMap<Iid, BTreeSet<rtdb_fold_core::erasure::EraseMark>>,
     pub pages: usize,
+    /// The rows of the pages read that the search could not judge. It goes on past them, so one damaged row does not keep the
+    /// others from being found. Whoever takes the file for searched has to answer for these.
+    pub unread: BTreeSet<UnreadRow>,
     _memory: Arc<MemoryReservation>,
     _absorbed: Vec<Arc<MemoryReservation>>,
 }
 
 impl HeldVersions {
     fn none(memory: &Arc<MemoryBudget>) -> Result<Self> {
-        Ok(Self { versions: BTreeMap::new(), pages: 0, _memory: memory.reserve(0)?, _absorbed: Vec::new() })
+        Ok(Self { versions: BTreeMap::new(), pages: 0, unread: BTreeSet::new(), _memory: memory.reserve(0)?, _absorbed: Vec::new() })
     }
 
     /// Adds the versions of `other` that `keep` admits, with the charge it holds for them.
     pub fn absorb(&mut self, other: Self, keep: impl Fn(&rtdb_fold_core::erasure::EraseMark) -> bool) {
         self.pages += other.pages;
+        self.unread.extend(other.unread);
         for (iid, mut versions) in other.versions {
             versions.retain(&keep);
             if !versions.is_empty() { self.versions.entry(iid).or_default().extend(versions); }
@@ -1861,7 +1876,8 @@ pub async fn emptied_versions_of(
     ).await
 }
 
-/// The versions of this physical file that `chosen` admits, read from each page that opens and that `skips` leaves.
+/// The versions of this physical file that `chosen` admits, read from each page that opens and that `skips` leaves. A row that
+/// `chosen` refuses as damaged is answered beside them.
 async fn versions_where(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, trie: &CatalogTrie, columns: &[String],
     skips: impl Fn(&PageReader, usize) -> bool, chosen: impl Fn(usize, &EventBatch, usize) -> Result<bool>,
@@ -1904,14 +1920,20 @@ async fn versions_where(
         } };
         let events = file.events(batch)?;
         for row in 0..events.len() {
-            if chosen(page, &events, row)? {
+            let judged = match chosen(page, &events, row) {
+                Err(error) if error.code == rtdb_catalog::errors::INVALID_ROW => None,
+                judged => Some(judged?),
+            };
+            if judged != Some(false) {
                 let header = events.header(row)?;
                 let charge = Arc::get_mut(&mut found._memory)
                     .ok_or_else(|| invalid(crate::errors::PAGE_METADATA, "An erase selection shares its charge before it is whole"))?;
                 charge.extend(128)?;
-                found.versions.entry(header.iid).or_default().insert(EraseMark {
+                let version = EraseMark {
                     time: header.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal(),
-                });
+                };
+                if judged.is_some() { found.versions.entry(header.iid).or_default().insert(version); }
+                else { found.unread.insert(UnreadRow { page, row, iid: header.iid, version }); }
             }
         }
     }

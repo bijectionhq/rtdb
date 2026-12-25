@@ -71,6 +71,7 @@ incidents! {
     PunctureUnjudged, PUNCTURE_UNJUDGED_TOTAL, "rtdb_erasure_puncture_unjudged_total";
     ReachedPastDeadline, REACHED_PAST_DEADLINE_TOTAL, "rtdb_erasure_reached_past_deadline_total";
     LostPage, LOST_PAGE_TOTAL, "rtdb_erasure_lost_page_total";
+    UnitsUnread, UNITS_UNREAD_TOTAL, "rtdb_erasure_units_unread_total";
     Unsealed, UNSEALED_TOTAL, "rtdb_erasure_unsealed_total";
     IssuerUnresolved, ISSUER_UNRESOLVED_TOTAL, "rtdb_erasure_issuer_unresolved_total";
     PassContended, PASS_CONTENDED_TOTAL, "rtdb_erasure_pass_contended_total";
