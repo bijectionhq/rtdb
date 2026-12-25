@@ -3705,7 +3705,13 @@ class HistoryShellTests(ShellCase):
     def test_page_values_rewrite_one_row_group_at_a_time(self):
         for law, original, replacement in (
             ("an erase goes through a Parquet file one row group at a time and sends the file that read back",
-             "|batch| Ok(slot_event_page(batch, slot, false, site.seed, memory)?.is_none()))?;", "|_| Ok(true))?;"),
+             "Ok(slot_event_page(batch, slot, false, seed, &room)?.is_none())", "Ok(true)"),
+            ("a rewrite runs on a thread for blocking work and ends with the wait for it",
+             "let _waits = stop.clone().drop_guard();", ""),
+            ("a rewrite runs on a thread for blocking work and ends with the wait for it",
+             "run_offloaded(runtime, move || {", "std::future::ready({"),
+            ("a row group is given back before the next one is read",
+             "if stop.is_cancelled() { return Err(crate::closed()); }\n                let (_held", "let (_held"),
             ("the rebuilt statistics of a row group are kept only once they are paid for",
              ".extend(bytes)?;", ";"),
             ("a row group is given back before the next one is read",

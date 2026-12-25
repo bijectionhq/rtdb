@@ -48,7 +48,7 @@
       ],
       "require": {
         "an erase that a page stops is told with the name of its file": "database:\\s+issuer,\\s+table:\\s+site\\.table\\.clone\\(\\),\\s+file:\\s+site\\.original\\.to_string\\(\\),\\s+block,\\s+\\};\\s+self\\.storage\\.incidents\\(\\)\\.record\\(rtdb_observe::Incident::new\\(rtdb_maintenance::PATCH_OUTGROWN_TOTAL,",
-        "an erase goes through a Parquet file one row group at a time and sends the file that read back": "let\\s+file\\s+=\\s+rewrite\\.rewrite\\(\\|index,\\s+batch\\|\\s+\\{[\\s\\S]*?\\},\\s+\\|batch\\|\\s+Ok\\(slot_event_page\\(batch,\\s+slot,\\s+false,\\s+site\\.seed,\\s+memory\\)\\?\\.is_none\\(\\)\\)\\)\\?;[\\s\\S]*?sealing\\.put_unit_scratch\\([^;]*?&PARQUET_FILE,\\s+&file\\)\\.await\\?;"
+        "an erase goes through a Parquet file one row group at a time and sends the file that read back": "let\\s+\\(\\(held,\\s+changed\\),\\s+file\\)\\s+=\\s+rewrite\\.rewrite_beside\\(runtime,\\s+state,\\s+move\\s+\\|\\(units,\\s+changed\\),\\s+index,\\s+batch\\|\\s+\\{[\\s\\S]*?\\},\\s+move\\s+\\|batch\\|\\s+\\{\\s+let\\s+slot\\s+=\\s+\\|iid,\\s+at,\\s+version,\\s+ordinal\\|\\s+left\\.slot\\(iid,\\s+at,\\s+version,\\s+ordinal\\);\\s+Ok\\(slot_event_page\\(batch,\\s+slot,\\s+false,\\s+seed,\\s+\\&room\\)\\?\\.is_none\\(\\)\\)\\s+\\}\\)\\.await\\?;\\s+units\\s+=\\s+held;[\\s\\S]*?sealing\\.put_unit_scratch\\([^;]*?&PARQUET_FILE,\\s+&file\\)\\.await\\?;"
       }
     },
     {
@@ -56,8 +56,9 @@
         "rust/crates/maintenance/src/row_groups.rs"
       ],
       "require": {
-        "a row group is given back before the next one is read": "for\\s+page\\s+in\\s+0\\.\\.reader\\.page_count\\(\\)\\s+\\{\\s+let\\s+\\(_held,\\s+batch\\)\\s+=\\s+read\\(&mut\\s+reader,\\s+page,\\s+&memory\\)\\?;\\s+let\\s+patched\\s+=\\s+patch\\(page,\\s+&batch\\)\\?;\\s+let\\s+next\\s+=\\s+patched\\.as_ref\\(\\)\\.unwrap_or\\(&batch\\);\\s+written\\.push\\(rows_of\\(next\\)\\?\\);\\s+writer\\.write_event_page\\(next,\\s+&memory\\)\\?;\\s+\\}",
-        "a rewritten Parquet file is given only once all of it read back": "if\\s+reader\\.page_count\\(\\)\\s+!=\\s+written\\.len\\(\\)\\s+\\{\\s+return\\s+Err\\(unlike_written\\(\\)\\);\\s+\\}\\s+for\\s+\\(page,\\s+rows\\)\\s+in\\s+written\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\{\\s+let\\s+\\(_held,\\s+batch\\)\\s+=\\s+read\\(&mut\\s+reader,\\s+page,\\s+&memory\\)\\?;\\s+if\\s+rows_of\\(&batch\\)\\?\\s+!=\\s+\\*rows\\s+\\|\\|\\s+!settled\\(&batch\\)\\?\\s+\\{\\s+return\\s+Err\\(unlike_written\\(\\)\\);\\s+\\}\\s+\\}\\s+Ok\\(file\\)"
+        "a row group is given back before the next one is read": "for\\s+page\\s+in\\s+0\\.\\.reader\\.page_count\\(\\)\\s+\\{\\s+if\\s+stop\\.is_cancelled\\(\\)\\s+\\{\\s+return\\s+Err\\(crate::closed\\(\\)\\);\\s+\\}\\s+let\\s+\\(_held,\\s+batch\\)\\s+=\\s+read\\(&mut\\s+reader,\\s+page,\\s+&memory\\)\\?;\\s+let\\s+patched\\s+=\\s+patch\\(page,\\s+&batch\\)\\?;\\s+let\\s+next\\s+=\\s+patched\\.as_ref\\(\\)\\.unwrap_or\\(&batch\\);\\s+written\\.push\\(rows_of\\(next\\)\\?\\);\\s+writer\\.write_event_page\\(next,\\s+&memory\\)\\?;\\s+\\}",
+        "a rewritten Parquet file is given only once all of it read back": "if\\s+reader\\.page_count\\(\\)\\s+!=\\s+written\\.len\\(\\)\\s+\\{\\s+return\\s+Err\\(unlike_written\\(\\)\\);\\s+\\}\\s+for\\s+\\(page,\\s+rows\\)\\s+in\\s+written\\.iter\\(\\)\\.enumerate\\(\\)\\s+\\{\\s+if\\s+stop\\.is_cancelled\\(\\)\\s+\\{\\s+return\\s+Err\\(crate::closed\\(\\)\\);\\s+\\}\\s+let\\s+\\(_held,\\s+batch\\)\\s+=\\s+read\\(&mut\\s+reader,\\s+page,\\s+&memory\\)\\?;\\s+if\\s+rows_of\\(&batch\\)\\?\\s+!=\\s+\\*rows\\s+\\|\\|\\s+!settled\\(&batch\\)\\?\\s+\\{\\s+return\\s+Err\\(unlike_written\\(\\)\\);\\s+\\}\\s+\\}\\s+Ok\\(file\\)",
+        "a rewrite runs on a thread for blocking work and ends with the wait for it": "let\\s+stop\\s+=\\s+CancellationToken::new\\(\\);\\s+let\\s+_waits\\s+=\\s+stop\\.clone\\(\\)\\.drop_guard\\(\\);\\s+run_offloaded\\(runtime,\\s+move\\s+\\|\\|\\s+\\{\\s+let\\s+file\\s+=\\s+self\\.rewrite\\(\\&stop,\\s+\\|page,\\s+batch\\|\\s+patch\\(\\&mut\\s+state,\\s+page,\\s+batch\\),\\s+settled\\)\\?;\\s+Ok\\(\\(state,\\s+file\\)\\)\\s+\\}\\)\\.await"
       }
     }
   ]

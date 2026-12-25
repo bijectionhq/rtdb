@@ -298,6 +298,11 @@ impl ErasureStorage {
         self.incidents.as_ref()
     }
 
+    /// [`Self::incidents`] for work on another thread.
+    pub(crate) fn shared_incidents(&self) -> Arc<dyn IncidentSink> {
+        Arc::clone(&self.incidents)
+    }
+
     pub fn unshared_buffers(&self, bytes: usize) -> Arc<BufferPool> {
         Arc::new(BufferPool::new(Arc::clone(&self.store), bytes, Arc::clone(&self.options.monotonic)))
     }

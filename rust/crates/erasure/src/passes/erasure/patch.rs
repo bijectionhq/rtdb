@@ -9,12 +9,13 @@ use rtdb_value::object::PhysicalObjectName;
 use rtdb_layout::{FIXED, Paging};
 use rtdb_format::ipc::pages::ARROW_FILE;
 use rtdb_catalog::{CatalogTrie, RecordedUnits};
-use rtdb_fold_core::erasure::ErasedSubjects;
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_fold_core::erasure::{ErasedSubjects, Slot};
 use rtdb_blob::{ExpectedObject, key::ObjectKey};
 use rtdb_unit_store::unit_name::UnitName;
 use rtdb_unit_store::page_view::PatchPage;
 use rtdb_unit_store::{keyrings::Successor, unit::UnitHeader};
-use {rtdb_value::{error::Result, id::{StatsSeed, TableRef}, timestamp::Timestamp, unit_digest::UnitDigest, value::Value}, rtdb_keys::names::UnitSeal};
+use {rtdb_value::{error::Result, id::{Iid, StatsSeed, TableRef}, timestamp::Timestamp, unit_digest::UnitDigest, value::Value}, rtdb_keys::names::UnitSeal};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -200,6 +201,35 @@ pub(super) struct FileView<'a> {
     pub(super) follows: &'a [[u8; 16]],
 }
 
+/// What an erase names in one table, as the worker that rewrites a file of the table keeps it.
+struct NamedIn {
+    table: TableRef,
+    subjects: ErasedSubjects,
+    _held: Arc<MemoryReservation>,
+}
+
+impl NamedIn {
+    fn of(subjects: &ErasedSubjects, table: &TableRef, memory: &Arc<MemoryBudget>) -> Result<Self> {
+        let (erased, versions) = (subjects.of(table), subjects.versions_of(table));
+        // A place in a map with its share of the nodes, and one node at least for the versions of a row.
+        let named = erased.map_or(0, BTreeMap::len).saturating_mul(64);
+        let exact = versions.into_iter().flat_map(BTreeMap::values)
+            .fold(0usize, |bytes, marks| bytes.saturating_add(512).saturating_add(marks.len().saturating_mul(64)));
+        let held = memory.reserve(named.saturating_add(exact))?;
+        let subjects = ErasedSubjects {
+            t_e: subjects.t_e,
+            version: subjects.version,
+            tables: erased.map(|iids| (table.clone(), iids.clone())).into_iter().collect(),
+            versions: versions.map(|rows| (table.clone(), rows.clone())).into_iter().collect(),
+        };
+        Ok(Self { table: table.clone(), subjects, _held: held })
+    }
+
+    fn slot(&self, iid: Iid, at: Timestamp, version: u64, ordinal: u64) -> Option<Slot> {
+        self.subjects.slot(&self.table, iid, at, version, ordinal)
+    }
+}
+
 /// One page leaf a patch replaces: page `page` of `object`, read from page `patch_page` of `patch` in its place, built
 /// while `over` were the leaf's successors.
 pub(super) struct PatchedLeaf {
@@ -264,7 +294,6 @@ impl<'a> Patcher<'a> {
         if metadata_bytes.len() as u64 != metadata_length { return Err(corrupt("Metadata length differs from the patch view")); }
         let basis = patch_basis(metadata_bytes.clone(), site.trie.run_index.as_ref(), memory)
             .map_err(|error| error.with_context("key", site.metadata.to_string().into()))?;
-        let blooming = &basis.blooming;
         let mut units = HeldUnits::of(RecordedUnits::filter_of(site.table, site.trie, memory)?);
         let closes = |unit: &UnitDigest| closed.contains(&unit.0);
         let mut pages = Vec::new();
@@ -282,29 +311,39 @@ impl<'a> Patcher<'a> {
             // goes to the store once it is whole, reads back and has nothing of an erased version. Nobody reads it until the
             // swap names it.
             let rewrite = RowGroupRewrite::of(store, site.view, site.trie.data_object().as_ref(), length, memory).await?;
-            let slot = |iid, at, version, ordinal| subjects.slot(site.table, iid, at, version, ordinal);
-            let mut changed = RebuiltLeaves::new(memory)?;
-            let file = rewrite.rewrite(|index, batch| {
-                units.hold_to_page(site.table, batch, closes, memory);
+            let named = Arc::new(NamedIn::of(subjects, site.table, memory)?);
+            let (left, budget, seed) = (Arc::clone(&named), Arc::clone(memory), site.seed);
+            let (closing, original) = (closed.to_vec(), site.original.to_string());
+            let (incidents, room) = (self.storage.shared_incidents(), Arc::clone(memory));
+            let state = (units, RebuiltLeaves::new(memory)?);
+            let runtime = self.storage.options().monotonic.as_ref();
+            let ((held, changed), file) = rewrite.rewrite_beside(runtime, state, move |(units, changed), index, batch| {
+                units.hold_to_page(&named.table, batch, |unit| closing.contains(&unit.0), &budget);
+                let blooms = basis.blooming.contains(&index);
                 let outside = basis.passed_over(index, batch)?;
                 if outside > 0 {
                     // The database is the one whose erase rewrites the file, which a descendant can hold too.
                     let found = rtdb_maintenance::OutsideBounds {
-                        database: issuer, table: site.table.clone(), file: site.original.to_string(), page: index, rows: outside,
+                        database: issuer, table: named.table.clone(), file: original.clone(), page: index, rows: outside,
                     };
-                    self.storage.incidents().record(rtdb_observe::Incident::new(rtdb_maintenance::ROWS_OUTSIDE_BOUNDS_TOTAL,
+                    incidents.record(rtdb_observe::Incident::new(rtdb_maintenance::ROWS_OUTSIDE_BOUNDS_TOTAL,
                         rtdb_maintenance::errors::OUTSIDE_BOUNDS.name, found.to_string()).with_database(issuer.to_string()));
                 }
-                let redacted = slot_event_page(batch, slot, blooming.contains(&index), site.seed, memory)?;
+                let slot = |iid, at, version, ordinal| named.slot(iid, at, version, ordinal);
+                let redacted = slot_event_page(batch, slot, blooms, seed, &budget)?;
                 if let Some(redacted) = redacted {
                     changed.insert(index, redacted.leaf)?;
                     return Ok(Some(redacted.batch));
                 }
                 if outside > 0 {
-                    changed.insert(index, rtdb_format::columns_for_event_page(batch, blooming.contains(&index), site.seed)?)?;
+                    changed.insert(index, rtdb_format::columns_for_event_page(batch, blooms, seed)?)?;
                 }
                 Ok(None)
-            }, |batch| Ok(slot_event_page(batch, slot, false, site.seed, memory)?.is_none()))?;
+            }, move |batch| {
+                let slot = |iid, at, version, ordinal| left.slot(iid, at, version, ordinal);
+                Ok(slot_event_page(batch, slot, false, seed, &room)?.is_none())
+            }).await?;
+            units = held;
             let name = PhysicalObjectName { database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 };
             let stored = sealing.put_unit_scratch(&UnitName::new(ObjectKey::new(name.to_string())?)?, &PARQUET_FILE, &file).await?;
             data = Some(publication::PhysicalObject {
@@ -314,6 +353,7 @@ impl<'a> Patcher<'a> {
             rtdb_maintenance::page_values::rewrite_parquet_metadata(metadata_bytes, &changed, memory)?
         } else {
             let (directory, decoder) = basis.pages(length)?;
+            let blooming = &basis.blooming;
             let starts: BTreeMap<u64, u32> = (0..site.header.page_count())
                 .filter_map(|page| site.header.page_range(page).map(|range| (range.start, page))).collect();
             let mut blocks = BTreeMap::new();

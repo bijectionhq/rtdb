@@ -1,11 +1,16 @@
 //! A stored Parquet file rewritten one row group at a time.
 //!
-//! The old file and the new one stand in scratch files, and memory holds one row group. So a file is rewritten in a budget
-//! that has room for its largest row group, however many it has.
+//! The old file and the new one stand in scratch files, and memory holds one row group. Only the metadata of both files and the
+//! writer's reservation grow with the number of row groups: by some hundred bytes for each column of each row group.
+//!
+//! The rewrite of a large file takes seconds of processor time, so it runs on a thread for blocking work. The act of a due
+//! shares its task with the renewal of its claim and with its limits, and an erase that a writer runs shares the only thread
+//! of the writer's runtime with the uploads, appends and timers there. None of them could go on beside it.
 
 use std::sync::Arc;
 
 use arrow_array::RecordBatch;
+use logkeeper_contract::effects::{Monotonic, run_offloaded};
 use rtdb_blob::key::ObjectKey;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_catalog::io::open_event_input_with_format;
@@ -37,11 +42,30 @@ impl RowGroupRewrite {
         Ok(Self { scratch, stored, memory: Arc::clone(memory) })
     }
 
+    /// [`Self::rewrite`] on a thread for blocking work, where `runtime` has one. `patch` keeps what it finds in `state`, which
+    /// is given back with the file.
+    ///
+    /// A caller that stops waiting drops this future. The worker then ends before its next row group, and what it made goes
+    /// with its scratch files: only a caller that still waits gets a file.
+    pub async fn rewrite_beside<S: Send + 'static>(
+        self, runtime: &dyn Monotonic, mut state: S,
+        mut patch: impl FnMut(&mut S, usize, &RecordBatch) -> Result<Option<RecordBatch>> + Send + 'static,
+        settled: impl Fn(&RecordBatch) -> Result<bool> + Send + 'static,
+    ) -> Result<(S, ScratchFile)> {
+        let stop = CancellationToken::new();
+        let _waits = stop.clone().drop_guard();
+        run_offloaded(runtime, move || {
+            let file = self.rewrite(&stop, |page, batch| patch(&mut state, page, batch), settled)?;
+            Ok((state, file))
+        }).await
+    }
+
     /// The file with each row group replaced by what `patch` makes of it, or as it was where `patch` makes nothing. The new
     /// file is read back from its first row group to its last before it is given: it has the same row groups, each has the
-    /// rows written to it, and `settled` holds of each. Otherwise there is no new file, and the scratch files go.
-    pub fn rewrite(
-        self, mut patch: impl FnMut(usize, &RecordBatch) -> Result<Option<RecordBatch>>,
+    /// rows written to it, and `settled` holds of each. Otherwise, or once `stop` is cancelled, there is no new file, and the
+    /// scratch files go.
+    fn rewrite(
+        self, stop: &CancellationToken, mut patch: impl FnMut(usize, &RecordBatch) -> Result<Option<RecordBatch>>,
         settled: impl Fn(&RecordBatch) -> Result<bool>,
     ) -> Result<ScratchFile> {
         let Self { scratch, stored, memory } = self;
@@ -53,6 +77,7 @@ impl RowGroupRewrite {
                 sink, reader.schema().as_ref(), ParquetWriteOptions::indexed_cold(), &memory,
             )?;
             for page in 0..reader.page_count() {
+                if stop.is_cancelled() { return Err(crate::closed()); }
                 let (_held, batch) = read(&mut reader, page, &memory)?;
                 let patched = patch(page, &batch)?;
                 let next = patched.as_ref().unwrap_or(&batch);
@@ -64,6 +89,7 @@ impl RowGroupRewrite {
         let (mut reader, _opened) = open(&file, &memory)?;
         if reader.page_count() != written.len() { return Err(unlike_written()); }
         for (page, rows) in written.iter().enumerate() {
+            if stop.is_cancelled() { return Err(crate::closed()); }
             let (_held, batch) = read(&mut reader, page, &memory)?;
             if rows_of(&batch)? != *rows || !settled(&batch)? { return Err(unlike_written()); }
         }
@@ -160,7 +186,7 @@ mod tests {
         assert!(bounds.iter().sum::<usize>() > memory.limit_bytes(), "all of them do not");
         drop(reader);
 
-        let file = rewrite.rewrite(|_, batch| slotted(batch, &memory), |batch| Ok(slotted(batch, &memory)?.is_none())).unwrap();
+        let file = rewrite.rewrite(&CancellationToken::new(), |_, batch| slotted(batch, &memory), |batch| Ok(slotted(batch, &memory)?.is_none())).unwrap();
         assert_eq!(memory.used_bytes(), 0);
         let (mut reader, _opened) = open(&file, &ample).unwrap();
         assert_eq!(reader.page_count(), ROW_GROUPS);
@@ -178,7 +204,7 @@ mod tests {
         let rewrite = rewrite_of(&memory);
         let scratch = Arc::clone(&rewrite.scratch);
         let mut patched = 0;
-        let stopped = rewrite.rewrite(|page, batch| {
+        let stopped = rewrite.rewrite(&CancellationToken::new(), |page, batch| {
             if page == ROW_GROUPS / 2 { return Err(crate::closed()); }
             patched += 1;
             slotted(batch, &memory)
@@ -191,8 +217,47 @@ mod tests {
     fn a_new_file_that_still_holds_an_erased_version_is_refused() {
         let memory = MemoryBudget::new(12 << 20);
         let forgetful = rewrite_of(&memory).rewrite(
-            |page, batch| if page == 5 { Ok(None) } else { slotted(batch, &memory) }, |batch| Ok(slotted(batch, &memory)?.is_none()),
+            &CancellationToken::new(), |page, batch| if page == 5 { Ok(None) } else { slotted(batch, &memory) }, |batch| Ok(slotted(batch, &memory)?.is_none()),
         );
         assert!(format!("{:?}", forgetful.err().unwrap()).contains("does not read back as it was written"));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_rewrite_runs_beside_the_thread_of_its_caller_and_ends_once_nobody_waits() {
+        let memory = MemoryBudget::new(12 << 20);
+        let runtime = rtdb_effects::system::monotonic();
+        let caller = std::thread::current().id();
+        let (budget, check) = (Arc::clone(&memory), Arc::clone(&memory));
+        let (seen, _file) = rewrite_of(&memory).rewrite_beside(runtime.as_ref(), Vec::new(), move |seen, _, batch| {
+            seen.push(std::thread::current().id());
+            slotted(batch, &budget)
+        }, move |batch| Ok(slotted(batch, &check)?.is_none())).await.unwrap();
+        assert_eq!(seen.len(), ROW_GROUPS);
+        assert!(runtime.parallel() && seen.iter().all(|thread| *thread != caller));
+
+        // The worker is in its first row group when the caller stops waiting, and gets no second one.
+        let rewrite = rewrite_of(&memory);
+        let scratch = Arc::clone(&rewrite.scratch);
+        let (entered, first) = tokio::sync::oneshot::channel();
+        let (go_on, wait) = std::sync::mpsc::channel::<()>();
+        let (ended, end) = tokio::sync::oneshot::channel::<()>();
+        let patched = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let (count, mut entered) = (Arc::clone(&patched), Some(entered));
+        let mut pass = Box::pin(rewrite.rewrite_beside(runtime.as_ref(), ended, move |_, _, _| {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            if let Some(entered) = entered.take() { entered.send(()).unwrap(); }
+            wait.recv().unwrap();
+            Ok(None)
+        }, |_| Ok(true)));
+        tokio::select! {
+            _ = &mut pass => panic!("the worker waits"),
+            entered = first => entered.unwrap(),
+        }
+        drop(pass);
+        go_on.send(()).unwrap();
+        // The state goes when the worker ends.
+        assert!(end.await.is_err());
+        assert_eq!(patched.load(std::sync::atomic::Ordering::SeqCst), 1);
+        while scratch.retained_bytes() > 0 || memory.used_bytes() > 0 { tokio::task::yield_now().await; }
     }
 }
