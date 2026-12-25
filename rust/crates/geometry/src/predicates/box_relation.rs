@@ -26,8 +26,8 @@ use crate::{
     predicates::{BoxRegion, box_sides, prepared::PreparedGeometry},
 };
 
-/// The sine of the longitudes' difference below which two directions stand on
-/// one meridian or on opposite ones: rounding leaves its sign unknown there.
+/// The tangent of the angle by which two meridians may miss being opposite and
+/// still be taken as such: rounding leaves its sign unknown there.
 const MERIDIAN: f64 = 16.0 * f64::EPSILON;
 
 /// Whether `geometry` meets the closed box: a position of it lies in the box,
@@ -323,7 +323,10 @@ fn edge(p: Pos, q: Pos, work: &mut GeometryWork) -> Result<Vec<Run>, GeometryRef
     }
     let (a, b) = (direction(p), direction(q));
     let turn = a[0] * b[1] - a[1] * b[0];
-    if turn.abs() <= MERIDIAN && a[0] * b[0] + a[1] * b[1] < 0.0 {
+    let along = a[0] * b[0] + a[1] * b[1];
+    // Both products shrink towards a pole with the distances from the axis, so
+    // only their ratio tells the angle.
+    if along < 0.0 && turn.abs() <= MERIDIAN * -along {
         // Opposite meridians are joined over the nearer pole. Rounding does
         // not tell on which side of it the arc passes. Admission refuses
         // antipodal ends.
@@ -510,6 +513,21 @@ mod tests {
                 assert!(box_intersects(&line, area(-180.0, 89.0, 180.0, 90.0), work)?, "{ends:?}");
                 assert!(box_covers(&line, area(-180.0, 69.0, 180.0, 90.0), work)?, "{ends:?}");
             }
+        }
+        Ok(())
+    }
+
+    /// Both ends stand 11 cm from the pole, and the edge passes it at 7 cm.
+    #[test]
+    fn an_edge_beside_a_pole_does_not_pass_it() -> Result<(), GeometryRefusal> {
+        let work = &mut GeometryWork::default();
+        for sign in [1.0, -1.0] {
+            let line = prepared(Kind::LineString, Coords::Points(vec![[0.0, sign * 89.999_999], [100.0, sign * 89.999_999]]));
+            let band = |west, east, low: f64, high: f64| {
+                if sign > 0.0 { area(west, low, east, high) } else { area(west, -high, east, -low) }
+            };
+            assert!(box_intersects(&line, band(40.0, 60.0, 89.999_999_1, 89.999_999_9), work)?, "{sign}");
+            assert!(!box_intersects(&line, band(-160.0, -150.0, 89.999_999_9, 90.0), work)?, "{sign}");
         }
         Ok(())
     }
