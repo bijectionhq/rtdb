@@ -15312,3 +15312,20 @@ verification/verus/polygon_regions/laws.rs	-	verus	keep	r-w4-query	A point is in
 verification/verus/polygon_regions/laws.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
 verification/verus/polygon_regions/proof.rs	-	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
 verification/verus/polygon_regions/proof.rs	polygon_regions	verus	keep	r-w4-query	A point is inside a polygon where its shell has it and no hole has it (polygon_regions)	design	active
+rust/vendor/arrow-ipc/src/reader.rs	decoder_counts	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
+rust/vendor/arrow-ipc/src/reader/counts.rs	decoder_counts	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
+rust/vendor/arrow-ipc/src/reader/stream.rs	decoder_counts	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
+verification/verus/decoder_counts/area.json	-	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
+verification/verus/decoder_counts/area.json	decoder_counts	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
+verification/verus/decoder_counts/laws.rs	-	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
+verification/verus/decoder_counts/laws.rs	decoder_counts	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
+verification/verus/decoder_counts/proof.rs	-	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
+verification/verus/decoder_counts/proof.rs	decoder_counts	verus	keep	r-w1-core	Counts and lengths that an Arrow message states	design	active
+rust/vendor/arrow-ipc/src/convert.rs	decoder_types	verus	keep	r-w1-core	Numbers that name an Arrow type	design	active
+rust/vendor/arrow-ipc/src/type_rules.rs	decoder_types	verus	keep	r-w1-core	Numbers that name an Arrow type	design	active
+verification/verus/decoder_types/area.json	-	verus	keep	r-w1-core	Numbers that name an Arrow type	design	active
+verification/verus/decoder_types/area.json	decoder_types	verus	keep	r-w1-core	Numbers that name an Arrow type	design	active
+verification/verus/decoder_types/laws.rs	-	verus	keep	r-w1-core	Numbers that name an Arrow type	design	active
+verification/verus/decoder_types/laws.rs	decoder_types	verus	keep	r-w1-core	Numbers that name an Arrow type	design	active
+verification/verus/decoder_types/proof.rs	-	verus	keep	r-w1-core	Numbers that name an Arrow type	design	active
+verification/verus/decoder_types/proof.rs	decoder_types	verus	keep	r-w1-core	Numbers that name an Arrow type	design	active

@@ -1301,6 +1301,30 @@ pub fn typed_read_cursor_cut(request: &proto::ReadRequest) -> Result<Option<Cut>
 mod tests {
     use super::*;
 
+    /// A request of a few hundred bytes whose overlay states a body of 64 TiB is refused. It must not make room for it: a
+    /// failed allocation ends the process, and with it every other client's work.
+    #[test]
+    fn an_overlay_that_states_more_than_it_holds_is_refused() {
+        let overlay = Staged::new(Vec::new(), vec![(b"place".to_vec(), b"id".to_vec())]).unwrap();
+        let honest = wire_ipc::encode_staged(&overlay).unwrap();
+        let wire = |arrow_ipc: Vec<u8>| proto::query::Staged { arrow_ipc: arrow_ipc.into(), ..Default::default() };
+        assert!(staged(&wire(honest.to_vec())).is_ok());
+
+        // The schema's message, then the prefix of the batch's message.
+        let schema = u32::from_le_bytes(honest[4..8].try_into().unwrap()) as usize;
+        let batch = 8 + schema + 8;
+        let message = arrow_ipc::root_as_message(&honest[batch..]).unwrap();
+        let slot = usize::from(message._tab.vtable().get(arrow_ipc::Message::VT_BODYLENGTH));
+        let at = batch + message._tab.loc() + slot;
+        assert!(slot != 0 && honest[at..at + 8] == message.bodyLength().to_le_bytes());
+        for stated in [1i64 << 46, i64::MAX, -1] {
+            let mut bytes = honest.to_vec();
+            bytes[at..at + 8].copy_from_slice(&stated.to_le_bytes());
+            let refused = staged(&wire(bytes)).unwrap_err();
+            assert_eq!(refused.code(), tonic::Code::InvalidArgument, "{stated}");
+        }
+    }
+
     #[test]
     fn a_filter_with_an_unknown_operator_or_side_is_refused() {
         use proto::filter::Filter as Wire;

@@ -392,7 +392,7 @@ fn decode_batch(bytes: Buffer, height: u8) -> Result<RecordBatch> {
         .recordBatches()
         .ok_or_else(|| invalid("Arrow footer has no record batches"))?;
     let expected = schema(height).fields();
-    let actual = Arc::new(arrow_ipc::convert::fb_to_schema(ipc_schema));
+    let actual = Arc::new(arrow_ipc::convert::checked_schema(ipc_schema).map_err(|error| invalid(error.to_string()))?);
     if actual.fields() != expected
         || blocks.len() != 1
         || footer

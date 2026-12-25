@@ -74,7 +74,7 @@ impl HistoryRange {
 
     fn read_batch(self, bytes: Buffer, schema: &SchemaRef) -> Result<RecordBatch> {
         let (footer, _) = self.verified_footer(&bytes)?;
-        let stored = Arc::new(arrow_ipc::convert::fb_to_schema(footer_schema(footer)?));
+        let stored = Arc::new(arrow_ipc::convert::checked_schema(footer_schema(footer)?).map_err(|error| damaged(error.to_string()))?);
         let decoder = load_decoder(footer, Arc::clone(&stored), &bytes)?;
         if stored != *schema { return Err(wrong_layout()); }
         let block = batch_block(footer)?;

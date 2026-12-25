@@ -49,6 +49,7 @@ pub mod reader;
 pub mod writer;
 
 mod compression;
+mod type_rules;
 
 #[cfg(test)]
 mod tests;

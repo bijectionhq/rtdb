@@ -690,7 +690,8 @@ impl ArrayData {
                     true,
                 ),
                 DataType::Union(f, mode) => {
-                    let (id, _) = f.iter().next().unwrap();
+                    // RTDB: a union without legs has no rows, so no row states this id.
+                    let id = f.iter().next().map_or(0, |(id, _)| id);
                     let ids = Buffer::from_iter(std::iter::repeat_n(id, len));
                     let buffers = match mode {
                         UnionMode::Sparse => vec![ids],
@@ -1144,7 +1145,9 @@ impl ArrayData {
 
                 let expected_values_len = self.len
                     .checked_mul(list_size)
-                    .expect("integer overflow computing expected number of expected values in FixedListSize");
+                    .ok_or_else(|| ArrowError::InvalidArgumentError(format!(
+                        "Length {} multiplied by the value size {} overflows for {}", self.len, list_size, self.data_type
+                    )))?;
 
                 if values_data.len < expected_values_len {
                     return Err(ArrowError::InvalidArgumentError(format!(

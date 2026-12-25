@@ -1369,6 +1369,8 @@ The table says what is registered. A run record says what passed.
 | [`merge_target`](../verus/merge_target/area.json) | 10 | 14 | `rust/crates/maintenance/src/compact/neighbour_step.rs` |
 | [`message_frame`](../verus/message_frame/area.json) | 7 | 7 | `rust/crates/columnar/src/ipc/message_frame.rs` |
 | [`message_place`](../verus/message_place/area.json) | 23 | 17 | `rust/crates/columnar/src/ipc/message_place.rs` |
+| [`decoder_counts`](../verus/decoder_counts/area.json) | `rows`, `node`, `view_buffers`, `all_read`, `next_room` | 6 | `vendor/arrow-ipc/src/reader/counts.rs` |
+| [`decoder_types`](../verus/decoder_types/area.json) | `integer`, `run_ends`, `known`, `time_of_day`, `decimal`, `fixed_size`, `numbered_legs`, `leg_ids` | 9 | `vendor/arrow-ipc/src/type_rules.rs` |
 | [`metric_stepping`](../verus/metric_stepping/area.json) | 2 | 4 | `rust/crates/host/src/metric_export/stepping.rs` |
 | [`missed_erases`](../verus/missed_erases/area.json) | 11 | 11 | `rust/crates/fold-core/src/erasure/missed_step.rs` |
 | [`move_claim`](../verus/move_claim/area.json) | 2 | 9 | `rust/crates/cell-records/src/records/move_claim.rs` |

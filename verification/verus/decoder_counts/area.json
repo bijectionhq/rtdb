@@ -1,0 +1,123 @@
+{
+  "summary": "The rows, nulls and view buffers that an Arrow message states are used as sizes only if a batch can have them, and a message with more than its schema takes is refused. A stated length takes memory only as its bytes arrive.",
+  "caller_sources": [
+    "rust/vendor/arrow-ipc/src/reader.rs",
+    "rust/vendor/arrow-ipc/src/reader/stream.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::counts::rows": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+    "proof::counts::node": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+    "proof::counts::view_buffers": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+    "proof::counts::all_read": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+    "proof::counts::next_room": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+    "proof::laws::a_stated_length_is_reached_as_it_arrives": "verification/verus/decoder_counts/laws.rs",
+    "proof::laws::a_column_that_is_accepted_has_its_sizes": "verification/verus/decoder_counts/laws.rs"
+  },
+  "controls": {
+    "a_negative_length_is_a_size": {
+      "defect": "A negative number of rows is cast to a size.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "find": "        Err(_) => None,\n",
+          "replace": "        Err(_) => Some(stated as usize),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "function": "rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uncounted_nulls_are_none": {
+      "defect": "A column with a negative number of nulls is shown without nulls.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "find": "rows(length).is_some() && 0 <= nulls && nulls",
+          "replace": "rows(length).is_some() && nulls"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "function": "node",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "more_nulls_than_rows": {
+      "defect": "A column has more nulls than rows.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "find": "nulls && nulls <= length\n}",
+          "replace": "nulls\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "function": "node",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_view_without_its_own_buffers": {
+      "defect": "The validity and the views of a column are not counted.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "find": "further.checked_add(2)",
+          "replace": "further.checked_add(1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "function": "view_buffers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_view_count_is_left_over": {
+      "defect": "A view count that no column took is passed over.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "find": "    nodes == 0 && buffers == 0 && views == 0\n}",
+          "replace": "    nodes == 0 && buffers == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "function": "all_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_whole_stated_length_at_once": {
+      "defect": "The stated length is allocated before its bytes arrive.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "find": "if stated - held < room { stated - held } else { room }",
+          "replace": "stated - held"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/reader/counts.rs",
+          "function": "next_room",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

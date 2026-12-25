@@ -28,6 +28,7 @@ use std::collections::HashMap;
 use std::fmt::{Debug, Formatter};
 use std::sync::Arc;
 
+use crate::type_rules;
 use crate::writer::DictionaryTracker;
 use crate::{CONTINUATION_MARKER, KeyValue, Message};
 use DataType::*;
@@ -225,11 +226,112 @@ pub fn fb_to_schema(fb: crate::Schema) -> Schema {
     Schema::new_with_metadata(fields, metadata)
 }
 
+/// RTDB: [`fb_to_schema`] of a schema that is not trusted yet. A schema that states no type that this crate knows, or the byte
+/// order of another machine, is an error, where the conversion itself would assert or read the numbers reversed.
+///
+/// A decimal whose precision or scale does not fit into a byte is refused as well.
+pub fn checked_schema(fb: crate::Schema) -> Result<Schema, ArrowError> {
+    if !fb.endianness().equals_to_target_endianness() {
+        return Err(ArrowError::IpcError(
+            "the endianness of the source system does not match the endianness of the target system.".to_string(),
+        ));
+    }
+    let fields = fb.fields().ok_or_else(|| unknown("has no list of fields"))?;
+    fields.iter().try_for_each(check_field)?;
+    Ok(fb_to_schema(fb))
+}
+
+fn unknown(what: impl std::fmt::Display) -> ArrowError {
+    ArrowError::SchemaError(format!("Arrow schema {what}"))
+}
+
+/// Refuses a field that [`get_data_type`] would assert on, or whose arrays could not be built.
+fn check_field(field: crate::Field) -> Result<(), ArrowError> {
+    let refuse = |what: &str| unknown(format_args!("states {what} for field {}", field.name().unwrap_or_default()));
+    let holds = |held: bool, what: &str| if held { Ok(()) } else { Err(refuse(what)) };
+    let children = field.children().map_or(0, |children| children.len());
+    let count = |wanted: usize| holds(children == wanted, "a type with another number of children than it has");
+    let absent = || refuse("a type without its parameters");
+
+    if let Some(index) = field.dictionary().and_then(|dictionary| dictionary.indexType()) {
+        holds(type_rules::integer(index.bitWidth()), "dictionary indices of an unknown width")?;
+    }
+    match field.type_type() {
+        crate::Type::Null | crate::Type::Bool | crate::Type::Binary | crate::Type::BinaryView | crate::Type::LargeBinary
+        | crate::Type::Utf8 | crate::Type::Utf8View | crate::Type::LargeUtf8 | crate::Type::Struct_ => {}
+        crate::Type::Int => {
+            holds(type_rules::integer(field.type_as_int().ok_or_else(absent)?.bitWidth()), "an integer of an unknown width")?;
+        }
+        crate::Type::FixedSizeBinary => {
+            let width = field.type_as_fixed_size_binary().ok_or_else(absent)?.byteWidth();
+            holds(type_rules::fixed_size(width), "a negative width")?;
+        }
+        crate::Type::FloatingPoint => {
+            let precision = field.type_as_floating_point().ok_or_else(absent)?.precision();
+            holds(type_rules::known(precision.0, 3), "an unknown precision")?;
+        }
+        crate::Type::Date => {
+            holds(type_rules::known(field.type_as_date().ok_or_else(absent)?.unit().0, 2), "an unknown unit")?;
+        }
+        crate::Type::Time => {
+            let time = field.type_as_time().ok_or_else(absent)?;
+            holds(type_rules::time_of_day(time.bitWidth(), time.unit().0), "an unknown time of day")?;
+        }
+        crate::Type::Timestamp => {
+            holds(type_rules::known(field.type_as_timestamp().ok_or_else(absent)?.unit().0, 4), "an unknown unit")?;
+        }
+        crate::Type::Interval => {
+            holds(type_rules::known(field.type_as_interval().ok_or_else(absent)?.unit().0, 3), "an unknown unit")?;
+        }
+        crate::Type::Duration => {
+            holds(type_rules::known(field.type_as_duration().ok_or_else(absent)?.unit().0, 4), "an unknown unit")?;
+        }
+        crate::Type::List | crate::Type::LargeList | crate::Type::ListView | crate::Type::LargeListView => count(1)?,
+        crate::Type::FixedSizeList => {
+            count(1)?;
+            let size = field.type_as_fixed_size_list().ok_or_else(absent)?.listSize();
+            holds(type_rules::fixed_size(size), "a negative list size")?;
+        }
+        crate::Type::RunEndEncoded => {
+            count(2)?;
+            let ends = field.children().filter(|children| !children.is_empty()).map(|children| children.get(0));
+            let ends = ends.filter(|ends| ends.dictionary().is_none()).and_then(|ends| ends.type_as_int());
+            holds(ends.is_some_and(|ends| type_rules::run_ends(ends.bitWidth(), ends.is_signed())), "run ends of an unknown type")?;
+        }
+        crate::Type::Map => {
+            count(1)?;
+            field.type_as_map().ok_or_else(absent)?;
+            let entries = field.children().filter(|children| !children.is_empty()).map(|children| children.get(0));
+            let pair = entries.is_some_and(|entries| {
+                entries.dictionary().is_none()
+                    && entries.type_type() == crate::Type::Struct_
+                    && entries.children().is_some_and(|children| children.len() == 2)
+            });
+            holds(pair, "map entries that are no pair")?;
+        }
+        crate::Type::Decimal => {
+            let decimal = field.type_as_decimal().ok_or_else(absent)?;
+            holds(type_rules::decimal(decimal.bitWidth(), decimal.precision(), decimal.scale()), "an unknown decimal")?;
+        }
+        crate::Type::Union => {
+            let union = field.type_as_union().ok_or_else(absent)?;
+            holds(type_rules::known(union.mode().0, 2), "an unknown union mode")?;
+            let named = match union.typeIds() {
+                None => type_rules::numbered_legs(children),
+                Some(ids) => type_rules::leg_ids(&ids.iter().collect::<Vec<i32>>(), children),
+            };
+            holds(named, "union ids that do not name each leg once")?;
+        }
+        _ => return Err(refuse("an unknown type")),
+    }
+    field.children().into_iter().flatten().try_for_each(check_field)
+}
+
 /// Try deserialize flat buffer format bytes into a schema
 pub fn try_schema_from_flatbuffer_bytes(bytes: &[u8]) -> Result<Schema, ArrowError> {
     if let Ok(ipc) = crate::root_as_message(bytes) {
-        if let Some(schema) = ipc.header_as_schema().map(fb_to_schema) {
-            Ok(schema)
+        if let Some(schema) = ipc.header_as_schema() {
+            checked_schema(schema)
         } else {
             Err(ArrowError::ParseError(
                 "Unable to get head as schema".to_string(),
@@ -289,15 +391,16 @@ pub fn try_schema_from_ipc_buffer(buffer: &[u8]) -> Result<Schema, ArrowError> {
     let ipc_schema = msg.header_as_schema().ok_or_else(|| {
         ArrowError::ParseError("Unable to convert flight info to a schema".to_string())
     })?;
-    Ok(fb_to_schema(ipc_schema))
+    checked_schema(ipc_schema)
 }
 
 /// Get the Arrow data type from the flatbuffer Field table
 pub(crate) fn get_data_type(field: crate::Field, may_be_dictionary: bool) -> DataType {
     if let Some(dictionary) = field.dictionary() {
         if may_be_dictionary {
-            let int = dictionary.indexType().unwrap();
-            let index_type = match (int.bitWidth(), int.is_signed()) {
+            // RTDB: indices whose type is left out are signed 32-bit integers, as the format says.
+            let index = dictionary.indexType().map_or((32, true), |int| (int.bitWidth(), int.is_signed()));
+            let index_type = match index {
                 (8, true) => DataType::Int8,
                 (8, false) => DataType::UInt8,
                 (16, true) => DataType::Int16,
@@ -1006,6 +1109,55 @@ impl MessageBuffer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// RTDB: a schema that names no type is an error, and one whose dictionary leaves its indices out has 32-bit ones.
+    #[test]
+    fn a_schema_that_names_no_type_is_refused() {
+        type Built = (crate::Type, Option<WIPOffset<UnionWIPOffset>>);
+        fn read(build: impl for<'a> Fn(&mut FlatBufferBuilder<'a>) -> Built, children: usize, endianness: crate::Endianness, indices: Option<Option<i32>>) -> Result<Schema, ArrowError> {
+            let mut fbb = FlatBufferBuilder::new();
+            let children = (0..children).map(|_| {
+                let int = crate::Int::create(&mut fbb, &crate::IntArgs { bitWidth: 32, is_signed: true });
+                crate::Field::create(&mut fbb, &crate::FieldArgs {
+                    type_type: crate::Type::Int, type_: Some(int.as_union_value()), ..Default::default()
+                })
+            }).collect::<Vec<_>>();
+            let children = fbb.create_vector(&children);
+            let (type_type, type_) = build(&mut fbb);
+            let dictionary = indices.map(|bits| {
+                let index_type = bits.map(|bitWidth| crate::Int::create(&mut fbb, &crate::IntArgs { bitWidth, is_signed: true }));
+                crate::DictionaryEncoding::create(&mut fbb, &crate::DictionaryEncodingArgs { indexType: index_type, ..Default::default() })
+            });
+            let field = crate::Field::create(&mut fbb, &crate::FieldArgs {
+                type_type, type_, children: Some(children), dictionary, ..Default::default()
+            });
+            let fields = fbb.create_vector(&[field]);
+            let schema = crate::Schema::create(&mut fbb, &crate::SchemaArgs { endianness, fields: Some(fields), ..Default::default() });
+            fbb.finish(schema, None);
+            checked_schema(crate::root_as_schema(fbb.finished_data()).unwrap())
+        }
+        let little = crate::Endianness::Little;
+        let int = |bits| move |fbb: &mut FlatBufferBuilder<'_>| {
+            (crate::Type::Int, Some(crate::Int::create(fbb, &crate::IntArgs { bitWidth: bits, is_signed: true }).as_union_value()))
+        };
+        let list = |fbb: &mut FlatBufferBuilder<'_>| (crate::Type::List, Some(crate::List::create(fbb, &crate::ListArgs {}).as_union_value()));
+        let binary = |width| move |fbb: &mut FlatBufferBuilder<'_>| {
+            let args = crate::FixedSizeBinaryArgs { byteWidth: width };
+            (crate::Type::FixedSizeBinary, Some(crate::FixedSizeBinary::create(fbb, &args).as_union_value()))
+        };
+        let map = |fbb: &mut FlatBufferBuilder<'_>| (crate::Type::Map, Some(crate::Map::create(fbb, &crate::MapArgs::default()).as_union_value()));
+
+        assert!(read(int(32), 0, little, None).is_ok() && read(list, 1, little, None).is_ok() && read(binary(16), 0, little, None).is_ok());
+        assert!(read(int(7), 0, little, None).is_err());
+        assert!(read(int(32), 0, crate::Endianness::Big, None).is_err());
+        assert!(read(list, 0, little, None).is_err() && read(list, 2, little, None).is_err());
+        assert!(read(binary(-1), 0, little, None).is_err());
+        // The entries of this map are integers.
+        assert!(read(map, 1, little, None).is_err());
+        assert!(read(int(64), 0, little, Some(Some(7))).is_err());
+        let implied = read(int(64), 0, little, Some(None)).unwrap();
+        assert_eq!(implied.field(0).data_type(), &Dictionary(Box::new(Int32), Box::new(Int64)));
+    }
 
     #[test]
     fn convert_schema_round_trip() {

@@ -283,8 +283,10 @@ fn compress_lz4(_input: &[u8], _output: &mut Vec<u8>) -> Result<(), ArrowError> 
 #[cfg(feature = "lz4")]
 fn decompress_lz4(input: &[u8], decompressed_size: usize) -> Result<Vec<u8>, ArrowError> {
     use std::io::Read;
-    let mut output = Vec::with_capacity(decompressed_size);
-    lz4_flex::frame::FrameDecoder::new(input).read_to_end(&mut output)?;
+    // RTDB: the stated size makes no more room than its content justifies. One byte past it shows a frame that holds more.
+    let mut output = Vec::with_capacity(decompressed_size.min(justified_room(input)));
+    let limit = (decompressed_size as u64).saturating_add(1);
+    lz4_flex::frame::FrameDecoder::new(input).take(limit).read_to_end(&mut output)?;
     Ok(output)
 }
 
@@ -357,9 +359,14 @@ fn decompress_zstd(
     decompressed_size: usize,
     context: &mut DecompressionContext,
 ) -> Result<Vec<u8>, ArrowError> {
-    let output = context
-        .zstd_decompressor()
-        .decompress(input, decompressed_size)?;
+    if decompressed_size <= justified_room(input) {
+        return Ok(context.zstd_decompressor().decompress(input, decompressed_size)?);
+    }
+    // RTDB: a size that its content hardly gives makes room as the bytes come. One byte past it shows a frame that holds more.
+    use std::io::Read;
+    let mut output = Vec::new();
+    let limit = (decompressed_size as u64).saturating_add(1);
+    zstd::stream::read::Decoder::new(input)?.take(limit).read_to_end(&mut output)?;
     Ok(output)
 }
 
@@ -402,6 +409,12 @@ fn decompress_zstd_into(
     Err(ArrowError::InvalidArgumentError(
         "zstd IPC decompression requires the zstd feature".to_string(),
     ))
+}
+
+/// RTDB: the bytes that may be allocated for `input` on the word of its prefix. More are allocated only as they are decoded.
+#[cfg(any(feature = "lz4", feature = "zstd"))]
+fn justified_room(input: &[u8]) -> usize {
+    input.len().saturating_mul(64).saturating_add(64 << 10)
 }
 
 /// Get the uncompressed length
@@ -459,6 +472,25 @@ mod tests {
             )
             .unwrap();
         assert_eq!(input_bytes, result.as_slice());
+    }
+
+    /// RTDB: a prefix that states 64 TiB in front of a short content is an error, and not a failed allocation.
+    #[test]
+    #[cfg(all(feature = "lz4", feature = "zstd"))]
+    fn a_size_that_the_content_does_not_give_is_refused() {
+        for codec in [super::CompressionCodec::Lz4Frame, super::CompressionCodec::Zstd] {
+            let mut packed = Vec::new();
+            codec.compress(b"short", &mut packed, &mut Default::default()).unwrap();
+            for stated in [1i64 << 46, i64::MAX, 6, 4] {
+                let input = arrow_buffer::Buffer::from([stated.to_le_bytes().as_slice(), &packed].concat());
+                assert!(codec.decompress_to_buffer(&input, &mut Default::default(), None).is_err(), "{codec:?} {stated}");
+            }
+            let zeros = vec![0u8; 1 << 20];
+            let mut packed = (zeros.len() as i64).to_le_bytes().to_vec();
+            codec.compress(&zeros, &mut packed, &mut Default::default()).unwrap();
+            let read = codec.decompress_to_buffer(&arrow_buffer::Buffer::from(packed), &mut Default::default(), None).unwrap();
+            assert_eq!(read.as_slice(), zeros);
+        }
     }
 
     #[test]

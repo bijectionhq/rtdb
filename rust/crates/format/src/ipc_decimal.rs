@@ -76,12 +76,12 @@ pub fn decode(schema: arrow_ipc::Schema<'_>) -> Result<Schema> {
         }
         Ok(())
     })?;
-    let native = if replacements.is_empty() { arrow_ipc::convert::fb_to_schema(schema) } else {
+    let native = if replacements.is_empty() { arrow_ipc::convert::checked_schema(schema).map_err(invalid_schema)? } else {
         let mut bytes = schema._tab.buf().to_vec();
         apply(&mut bytes, &replacements)?;
         let root = u32::try_from(schema._tab.loc()).map_err(invalid)?.to_le_bytes();
         bytes.get_mut(..4).ok_or_else(|| invalid("Arrow schema has no root offset"))?.copy_from_slice(&root);
-        arrow_ipc::convert::fb_to_schema(arrow_ipc::root_as_schema(&bytes).map_err(invalid)?)
+        arrow_ipc::convert::checked_schema(arrow_ipc::root_as_schema(&bytes).map_err(invalid)?).map_err(invalid_schema)?
     };
     let mut decimals = decimals.into_iter();
     let restored = map_schema_fields(&native, |field| {
@@ -127,3 +127,5 @@ fn apply(bytes: &mut [u8], patches: &[(usize, i32)]) -> Result<()> {
 }
 fn reserved(key: &str) -> bool { matches!(key, INTERNAL_DECIMAL_PRECISION_KEY | INTERNAL_DECIMAL_SCALE_KEY) }
 fn invalid(message: impl std::fmt::Display) -> Anomaly { Anomaly::from_code(crate::errors::DECIMAL_METADATA, message.to_string()) }
+/// A schema that states no type we know has the code of any other Arrow message that cannot be read.
+fn invalid_schema(error: arrow_schema::ArrowError) -> Anomaly { Anomaly::from_code(rtdb_columnar::errors::INVALID_ARROW, error.to_string()) }

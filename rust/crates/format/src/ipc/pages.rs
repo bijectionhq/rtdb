@@ -61,7 +61,7 @@ fn arrow_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
     let std::ops::Range { start: footer_start, end: footer_end } = footer_place(length, tail).map_err(invalid)?;
     let footer_bytes = read_at(reader, footer_start, usize::try_from(footer_end - footer_start).map_err(invalid)?)?;
     let footer = arrow_ipc::root_as_footer(&footer_bytes).map_err(invalid)?;
-    let schema = arrow_ipc::convert::fb_to_schema(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?);
+    let schema = arrow_ipc::convert::checked_schema(footer.schema().ok_or_else(|| invalid("Arrow footer has no schema"))?).map_err(invalid)?;
     let mut blocks: Vec<(FileBlock, bool)> = footer.dictionaries().into_iter().flatten().map(|block| (block, false))
         .chain(footer.recordBatches().into_iter().flatten().map(|block| (block, true)))
         .map(|(block, record)| Ok((file_block(block, 0..footer_start).map_err(invalid)?, record)))

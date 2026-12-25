@@ -1,0 +1,175 @@
+{
+  "summary": "A schema message names a type only by numbers that this type can have, and the ids of a union name each of its legs once.",
+  "caller_sources": [
+    "rust/vendor/arrow-ipc/src/convert.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::type_rules::integer": "rust/vendor/arrow-ipc/src/type_rules.rs",
+    "proof::type_rules::run_ends": "rust/vendor/arrow-ipc/src/type_rules.rs",
+    "proof::type_rules::known": "rust/vendor/arrow-ipc/src/type_rules.rs",
+    "proof::type_rules::time_of_day": "rust/vendor/arrow-ipc/src/type_rules.rs",
+    "proof::type_rules::decimal": "rust/vendor/arrow-ipc/src/type_rules.rs",
+    "proof::type_rules::fixed_size": "rust/vendor/arrow-ipc/src/type_rules.rs",
+    "proof::type_rules::numbered_legs": "rust/vendor/arrow-ipc/src/type_rules.rs",
+    "proof::type_rules::leg_ids": "rust/vendor/arrow-ipc/src/type_rules.rs",
+    "proof::laws::a_leg_is_found_by_its_id": "verification/verus/decoder_types/laws.rs"
+  },
+  "controls": {
+    "an_integer_of_seven_bits": {
+      "defect": "An integer of 7 bits is a type.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "find": "    bits == 8 || bits == 16 || bits == 32 || bits == 64\n}",
+          "replace": "    bits == 7 || bits == 8 || bits == 16 || bits == 32 || bits == 64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "function": "integer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "run_ends_without_a_sign": {
+      "defect": "Run ends without a sign are accepted.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "find": "    signed && (bits == 16",
+          "replace": "    (bits == 16"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "function": "run_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_unit_behind_the_last": {
+      "defect": "The number behind the last unit is a unit.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "find": "0 <= unit && unit < units",
+          "replace": "0 <= unit && unit <= units"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "function": "known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nanoseconds_in_32_bits": {
+      "defect": "A time of day in 32 bits has any unit.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "find": "if bits == 32 { unit == 0 || unit == 1 }",
+          "replace": "if bits == 32 { 0 <= unit && unit <= 3 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "function": "time_of_day",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_scale_past_its_byte": {
+      "defect": "A scale of 128 fits into a signed byte.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "find": "-128 <= scale && scale <= 127\n}",
+          "replace": "-128 <= scale && scale <= 128\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "function": "decimal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_width": {
+      "defect": "A negative size is a size.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "find": "    stated >= 0\n}",
+          "replace": "    stated >= -1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "function": "fixed_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_leg_too_many": {
+      "defect": "A union has 129 numbered legs.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "find": "    legs <= 128\n}",
+          "replace": "    legs <= 129\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "function": "numbered_legs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_legs_with_one_id": {
+      "defect": "Two legs share an id.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "find": "            if ids[before] == id { return false; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "function": "leg_ids",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_id_that_no_row_can_state": {
+      "defect": "An id past 127 is cut to a byte and names another leg.",
+      "mutate": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "find": "if id < 0 || id >= 128 {",
+          "replace": "if id < 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/vendor/arrow-ipc/src/type_rules.rs",
+          "function": "leg_ids",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

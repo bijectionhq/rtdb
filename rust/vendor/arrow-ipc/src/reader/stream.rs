@@ -203,7 +203,9 @@ impl StreamDecoder {
                 }
                 DecoderState::Body { message } => {
                     let message = message.as_ref();
-                    let body_length = message.bodyLength() as usize;
+                    let body_length = usize::try_from(message.bodyLength()).map_err(|_| {
+                        ArrowError::ParseError(format!("Invalid body length: {}", message.bodyLength()))
+                    })?;
 
                     let body = if self.buf.is_empty() && buffer.len() >= body_length {
                         let body = buffer.slice_with_length(0, body_length);
@@ -230,7 +232,7 @@ impl StreamDecoder {
                             }
 
                             let ipc_schema = message.header_as_schema().unwrap();
-                            let schema = crate::convert::fb_to_schema(ipc_schema);
+                            let schema = crate::convert::checked_schema(ipc_schema)?;
                             self.state = DecoderState::default();
                             self.schema = Some(Arc::new(schema));
                         }

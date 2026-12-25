@@ -24,6 +24,7 @@
 //!
 //! [`Seek`]: std::io::Seek
 
+mod counts;
 mod stream;
 pub use stream::*;
 
@@ -129,8 +130,7 @@ impl RecordBatchDecoder<'_> {
                     .ok_or(ArrowError::IpcError(format!(
                         "Missing variadic count for {data_type} column"
                     )))?;
-                let count = count + 2; // view and null buffer.
-                let buffers = (0..count)
+                let buffers = (0..view_buffers(count)?)
                     .map(|_| self.next_buffer())
                     .collect::<Result<Vec<_>, _>>()?;
                 let field_node = self.next_node(field)?;
@@ -658,7 +658,10 @@ impl<'a> RecordBatchDecoder<'a> {
             .flatten()
             .collect();
 
-        let options = RecordBatchOptions::new().with_row_count(Some(self.batch.length() as usize));
+        let rows = counts::rows(self.batch.length()).ok_or_else(|| {
+            ArrowError::IpcError(format!("Arrow batch states {} rows", self.batch.length()))
+        })?;
+        let options = RecordBatchOptions::new().with_row_count(Some(rows));
 
         let schema = Arc::clone(&self.schema);
         if let Some(projection) = self.projection {
@@ -674,6 +677,7 @@ impl<'a> RecordBatchDecoder<'a> {
                 }
             }
 
+            self.all_read(&variadic_counts)?;
             arrays.sort_by_key(|t| t.0);
 
             let schema = Arc::new(schema.project(projection)?);
@@ -685,11 +689,10 @@ impl<'a> RecordBatchDecoder<'a> {
                     Ok(RecordBatch::new_unchecked(
                         schema,
                         columns,
-                        self.batch.length() as usize,
+                        rows,
                     ))
                 }
             } else {
-                assert!(variadic_counts.is_empty());
                 RecordBatch::try_new_with_options(schema, columns, &options)
             }
         } else {
@@ -699,6 +702,7 @@ impl<'a> RecordBatchDecoder<'a> {
                 let child = self.create_array(field, &mut variadic_counts)?;
                 children.push(child);
             }
+            self.all_read(&variadic_counts)?;
 
             if self.skip_validation.get() {
                 // Safety: setting `skip_validation` requires `unsafe`, user assures data is valid
@@ -706,11 +710,10 @@ impl<'a> RecordBatchDecoder<'a> {
                     Ok(RecordBatch::new_unchecked(
                         schema,
                         children,
-                        self.batch.length() as usize,
+                        rows,
                     ))
                 }
             } else {
-                assert!(variadic_counts.is_empty());
                 RecordBatch::try_new_with_options(schema, children, &options)
             }
         }
@@ -729,16 +732,27 @@ impl<'a> RecordBatchDecoder<'a> {
         )
     }
 
-    fn skip_buffer(&mut self) {
-        self.buffers.next().unwrap();
+    fn skip_buffer(&mut self) -> Result<(), ArrowError> {
+        match self.buffers.next() {
+            Some(_) => Ok(()),
+            None => Err(ArrowError::IpcError("Buffer count mismatched with metadata".to_string())),
+        }
+    }
+
+    /// RTDB: refuses a message with more than the columns of the schema take.
+    fn all_read(&self, variadic_counts: &VecDeque<i64>) -> Result<(), ArrowError> {
+        if counts::all_read(self.nodes.len(), self.buffers.len(), variadic_counts.len()) { return Ok(()); }
+        Err(ArrowError::IpcError("Arrow message states more nodes, buffers or view counts than its schema has".to_string()))
     }
 
     fn next_node(&mut self, field: &Field) -> Result<&'a FieldNode, ArrowError> {
-        self.nodes.next().ok_or_else(|| {
-            ArrowError::SchemaError(format!(
-                "Invalid data for schema. {field} refers to node not found in schema",
-            ))
-        })
+        let node = self.nodes.next().ok_or_else(|| node_missing(field))?;
+        if !counts::node(node.length(), node.null_count()) {
+            return Err(ArrowError::IpcError(format!(
+                "Arrow column {field} states {} nulls among {} rows", node.null_count(), node.length(),
+            )));
+        }
+        Ok(node)
     }
 
     fn skip_field(
@@ -746,12 +760,12 @@ impl<'a> RecordBatchDecoder<'a> {
         field: &Field,
         variadic_count: &mut VecDeque<i64>,
     ) -> Result<(), ArrowError> {
-        self.next_node(field)?;
+        self.nodes.next().ok_or_else(|| node_missing(field))?;
 
         match field.data_type() {
             Utf8 | Binary | LargeBinary | LargeUtf8 => {
                 for _ in 0..3 {
-                    self.skip_buffer()
+                    self.skip_buffer()?;
                 }
             }
             Utf8View | BinaryView => {
@@ -761,32 +775,31 @@ impl<'a> RecordBatchDecoder<'a> {
                         "Missing variadic count for {} column",
                         field.data_type()
                     )))?;
-                let count = count + 2; // view and null buffer.
-                for _i in 0..count {
-                    self.skip_buffer()
+                for _i in 0..view_buffers(count)? {
+                    self.skip_buffer()?;
                 }
             }
             FixedSizeBinary(_) => {
-                self.skip_buffer();
-                self.skip_buffer();
+                self.skip_buffer()?;
+                self.skip_buffer()?;
             }
             List(list_field) | LargeList(list_field) | Map(list_field, _) => {
-                self.skip_buffer();
-                self.skip_buffer();
+                self.skip_buffer()?;
+                self.skip_buffer()?;
                 self.skip_field(list_field, variadic_count)?;
             }
             ListView(list_field) | LargeListView(list_field) => {
-                self.skip_buffer(); // Null buffer
-                self.skip_buffer(); // Offsets
-                self.skip_buffer(); // Sizes
+                self.skip_buffer()?; // Null buffer
+                self.skip_buffer()?; // Offsets
+                self.skip_buffer()?; // Sizes
                 self.skip_field(list_field, variadic_count)?;
             }
             FixedSizeList(list_field, _) => {
-                self.skip_buffer();
+                self.skip_buffer()?;
                 self.skip_field(list_field, variadic_count)?;
             }
             Struct(struct_fields) => {
-                self.skip_buffer();
+                self.skip_buffer()?;
 
                 // skip for each field
                 for struct_field in struct_fields {
@@ -798,17 +811,17 @@ impl<'a> RecordBatchDecoder<'a> {
                 self.skip_field(values_field, variadic_count)?;
             }
             Dictionary(_, _) => {
-                self.skip_buffer(); // Nulls
-                self.skip_buffer(); // Indices
+                self.skip_buffer()?; // Nulls
+                self.skip_buffer()?; // Indices
             }
             Union(fields, mode) => {
                 if self.version < MetadataVersion::V5 {
-                    self.skip_buffer(); // Null buffer
+                    self.skip_buffer()?; // Null buffer
                 }
-                self.skip_buffer(); // Type ids
+                self.skip_buffer()?; // Type ids
 
                 match mode {
-                    UnionMode::Dense => self.skip_buffer(), // Offsets
+                    UnionMode::Dense => self.skip_buffer()?, // Offsets
                     UnionMode::Sparse => {}
                 };
 
@@ -843,12 +856,22 @@ impl<'a> RecordBatchDecoder<'a> {
             | Decimal64(_, _)
             | Decimal128(_, _)
             | Decimal256(_, _) => {
-                self.skip_buffer();
-                self.skip_buffer();
+                self.skip_buffer()?;
+                self.skip_buffer()?;
             }
         };
         Ok(())
     }
+}
+
+fn node_missing(field: &Field) -> ArrowError {
+    ArrowError::SchemaError(format!("Invalid data for schema. {field} refers to node not found in schema"))
+}
+
+/// RTDB: the buffers of a column of views, or an error where the message states a count that no column has.
+fn view_buffers(further: i64) -> Result<usize, ArrowError> {
+    counts::view_buffers(further)
+        .ok_or_else(|| ArrowError::IpcError(format!("Arrow view column states {further} further buffers")))
 }
 
 /// RTDB: the first `bytes` of `buffer`, or an error where the IPC message declares a shorter buffer.
@@ -1136,7 +1159,9 @@ fn get_dictionary_values(
             // Read a single column
             let record_batch = RecordBatchDecoder::try_new(
                 buf,
-                batch.data().unwrap(),
+                batch.data().ok_or_else(|| {
+                    ArrowError::IpcError(format!("dictionary id {id} has no record batch data"))
+                })?,
                 Arc::new(schema),
                 dictionaries_by_id,
                 metadata,
@@ -1159,23 +1184,32 @@ fn get_dictionary_values(
 /// Read the data for a given block
 fn read_block<R: Read + Seek>(mut reader: R, block: &Block) -> Result<Buffer, ArrowError> {
     reader.seek(SeekFrom::Start(block.offset() as u64))?;
-    let body_len = block.bodyLength().to_usize().unwrap();
-    let metadata_len = block.metaDataLength().to_usize().unwrap();
-    let total_len = body_len.checked_add(metadata_len).unwrap();
+    let total_len = block.bodyLength().to_usize()
+        .zip(block.metaDataLength().to_usize())
+        .and_then(|(body, metadata)| body.checked_add(metadata))
+        .ok_or_else(|| ArrowError::ParseError("Arrow block states no length".to_string()))?;
+    Ok(read_stated(&mut reader, total_len)?.into())
+}
 
-    let mut buf = MutableBuffer::from_len_zeroed(total_len);
-    reader.read_exact(&mut buf)?;
-    Ok(buf.into())
+/// RTDB: the next `stated` bytes, with room made for them as they arrive.
+fn read_stated<R: Read>(reader: &mut R, stated: usize) -> Result<MutableBuffer, ArrowError> {
+    let mut buf = MutableBuffer::new(0);
+    while buf.len() < stated {
+        let held = buf.len();
+        buf.resize(held + counts::next_room(held, stated), 0);
+        reader.read_exact(&mut buf[held..])?;
+    }
+    Ok(buf)
 }
 
 /// Parse an encapsulated message
 ///
 /// <https://arrow.apache.org/docs/format/Columnar.html#encapsulated-message-format>
 fn parse_message(buf: &[u8]) -> Result<Message::Message<'_>, ArrowError> {
-    let buf = match buf[..4] == CONTINUATION_MARKER {
-        true => &buf[8..],
-        false => &buf[4..],
-    };
+    let prefix = if buf.starts_with(&CONTINUATION_MARKER) { 8 } else { 4 };
+    let buf = buf
+        .get(prefix..)
+        .ok_or_else(|| ArrowError::ParseError("Arrow message has no whole prefix".to_string()))?;
     crate::root_as_message(buf)
         .map_err(|err| ArrowError::ParseError(format!("Unable to get root as message: {err:?}")))
 }
@@ -1492,22 +1526,17 @@ impl FileReaderBuilder {
 
         let total_blocks = blocks.len();
 
-        let ipc_schema = footer.schema().unwrap();
-        if !ipc_schema.endianness().equals_to_target_endianness() {
-            return Err(ArrowError::IpcError(
-                "the endianness of the source system does not match the endianness of the target system.".to_owned()
-            ));
-        }
-
-        let schema = crate::convert::fb_to_schema(ipc_schema);
+        let ipc_schema = footer
+            .schema()
+            .ok_or_else(|| ArrowError::ParseError("Unable to get schema from IPC Footer".to_string()))?;
+        let schema = crate::convert::checked_schema(ipc_schema)?;
 
         let mut custom_metadata = HashMap::new();
         if let Some(fb_custom_metadata) = footer.custom_metadata() {
             for kv in fb_custom_metadata.into_iter() {
-                custom_metadata.insert(
-                    kv.key().unwrap().to_string(),
-                    kv.value().unwrap().to_string(),
-                );
+                if let (Some(key), Some(value)) = (kv.key(), kv.value()) {
+                    custom_metadata.insert(key.to_string(), value.to_string());
+                }
             }
         }
 
@@ -1837,7 +1866,7 @@ impl<R: Read> StreamReader<R> {
         let schema = message.header_as_schema().ok_or_else(|| {
             ArrowError::ParseError("Failed to parse schema from message header".to_string())
         })?;
-        let schema = crate::convert::fb_to_schema(schema);
+        let schema = crate::convert::checked_schema(schema)?;
 
         // Create an array of optional dictionary value arrays, one per field.
         let dictionaries_by_id = HashMap::new();
@@ -1928,7 +1957,7 @@ impl<R: Read> StreamReader<R> {
                 let schema = message.header_as_schema().ok_or_else(|| {
                     ArrowError::ParseError("Failed to parse schema from message header".to_string())
                 })?;
-                let arrow_schema = crate::convert::fb_to_schema(schema);
+                let arrow_schema = crate::convert::checked_schema(schema)?;
                 IpcMessage::Schema(arrow_schema)
             }
             Message::MessageHeader::RecordBatch => {
@@ -2079,15 +2108,20 @@ impl<R: Read> MessageReader<R> {
             return Ok(None);
         };
 
-        self.buf.resize(meta_len, 0);
-        self.reader.read_exact(&mut self.buf)?;
+        self.buf.clear();
+        while self.buf.len() < meta_len {
+            let held = self.buf.len();
+            self.buf.resize(held + counts::next_room(held, meta_len), 0);
+            self.reader.read_exact(&mut self.buf[held..])?;
+        }
 
         let message = crate::root_as_message(self.buf.as_slice()).map_err(|err| {
             ArrowError::ParseError(format!("Unable to get root as message: {err:?}"))
         })?;
 
-        let mut buf = MutableBuffer::from_len_zeroed(message.bodyLength() as usize);
-        self.reader.read_exact(&mut buf)?;
+        let body_len = usize::try_from(message.bodyLength())
+            .map_err(|_| ArrowError::ParseError(format!("Invalid body length: {}", message.bodyLength())))?;
+        let buf = read_stated(&mut self.reader, body_len)?;
 
         Ok(Some((message, buf)))
     }
@@ -2337,6 +2371,25 @@ mod tests {
         );
     }
 
+    /// RTDB: a stream that states a body of 64 TiB, or a negative one, is an error before that much is allocated.
+    #[test]
+    fn a_body_that_does_not_arrive_is_not_allocated() {
+        for stated in [1i64 << 46, i64::MAX, -1] {
+            let mut fbb = flatbuffers::FlatBufferBuilder::new();
+            let fields = fbb.create_vector::<flatbuffers::ForwardsUOffset<crate::Field<'_>>>(&[]);
+            let schema = crate::Schema::create(&mut fbb, &crate::SchemaArgs { fields: Some(fields), ..Default::default() });
+            let message = Message::Message::create(&mut fbb, &Message::MessageArgs {
+                version: MetadataVersion::V5, header_type: Message::MessageHeader::Schema,
+                header: Some(schema.as_union_value()), bodyLength: stated, custom_metadata: None,
+            });
+            fbb.finish(message, None);
+            let mut stream = CONTINUATION_MARKER.to_vec();
+            stream.extend((fbb.finished_data().len() as i32).to_le_bytes());
+            stream.extend(fbb.finished_data());
+            assert!(StreamReader::try_new(Cursor::new(stream), None).is_err());
+        }
+    }
+
     #[test]
     fn test_missing_buffer_metadata_error() {
         use crate::r#gen::Message::*;
@@ -2383,6 +2436,49 @@ mod tests {
                 assert_eq!(msg, "Buffer count mismatched with metadata");
             }
             other => panic!("unexpected error: {other:?}"),
+        }
+    }
+
+    /// RTDB: a message that states other counts than its schema has is an error, not a panic and not another batch.
+    #[test]
+    fn a_batch_with_other_counts_than_its_schema_is_refused() {
+        use crate::r#gen::Message::*;
+        use flatbuffers::FlatBufferBuilder;
+
+        fn read(
+            schema: Schema, rows: i64, nodes: &[FieldNode], buffers: &[crate::Buffer], views: Option<&[i64]>, projection: Option<&[usize]>,
+        ) -> Result<arrow_array::RecordBatch, ArrowError> {
+            let mut fbb = FlatBufferBuilder::new();
+            let nodes = fbb.create_vector(nodes);
+            let buffers = fbb.create_vector(buffers);
+            let views = views.map(|views| fbb.create_vector(views));
+            let batch = RecordBatch::create(&mut fbb, &RecordBatchArgs {
+                length: rows, nodes: Some(nodes), buffers: Some(buffers), compression: None, variadicBufferCounts: views,
+            });
+            fbb.finish_minimal(batch);
+            let batch = flatbuffers::root::<RecordBatch>(fbb.finished_data()).unwrap();
+            let body = Buffer::from(vec![0u8; 32]);
+            super::read_record_batch(&body, batch, Arc::new(schema), &HashMap::new(), projection, &MetadataVersion::V5)
+        }
+        let integers = |count: usize| Schema::new((0..count).map(|at| Field::new(format!("c{at}"), DataType::Int32, true)).collect::<Vec<_>>());
+        let view = || Schema::new(vec![Field::new("v", DataType::Utf8View, true)]);
+        let (node, bits, cells) = (FieldNode::new(2, 0), crate::Buffer::new(0, 0), crate::Buffer::new(0, 8));
+
+        assert_eq!(read(integers(2), 2, &[node, node], &[bits, cells, bits, cells], None, Some(&[0])).unwrap().num_rows(), 2);
+        // The column that is not selected has one buffer too few.
+        assert!(read(integers(2), 2, &[node, node], &[bits, cells, bits], None, Some(&[0])).is_err());
+        // A view count, a node and a buffer that no column takes.
+        assert!(read(integers(1), 2, &[node], &[bits, cells], Some(&[1]), None).is_err());
+        assert!(read(integers(1), 2, &[node, node], &[bits, cells], None, None).is_err());
+        assert!(read(integers(1), 2, &[node], &[bits, cells, cells], None, None).is_err());
+        // Rows, nulls and further buffers that nothing can have.
+        assert_eq!(read(integers(0), 2, &[], &[], None, None).unwrap().num_rows(), 2);
+        assert!(read(integers(0), -1, &[], &[], None, None).is_err());
+        assert!(read(integers(1), 2, &[FieldNode::new(2, -1)], &[bits, cells], None, None).is_err());
+        assert!(read(integers(1), 2, &[FieldNode::new(2, 3)], &[bits, cells], None, None).is_err());
+        for further in [-1, -2, i64::MIN, i64::MAX] {
+            assert!(read(view(), 2, &[node], &[bits, cells], Some(&[further]), None).is_err());
+            assert!(read(view(), 2, &[node], &[bits, cells], Some(&[further]), Some(&[])).is_err());
         }
     }
 
