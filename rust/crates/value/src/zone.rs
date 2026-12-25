@@ -14,6 +14,7 @@ const MAX_INSTANT_SECOND: i64 = 31_556_889_864_403_199;
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::INVALID_TIMEZONE)))]
 fn invalid(message: impl crate::error::Wording) -> Anomaly { Anomaly::from_code(crate::errors::INVALID_TIMEZONE, message) }
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.raised_by(crate::errors::ZONE_TIME_OVERFLOW)))]
 fn overflow() -> Anomaly { Anomaly::from_code(crate::errors::ZONE_TIME_OVERFLOW, "Temporal value exceeds its calendar representation") }
 
 /// An integral UTC offset in the inclusive range −18 through +18 hours.
@@ -187,12 +188,20 @@ impl ZoneId {
     /// Without a preference overlaps use the earlier offset; gaps use the offset before the transition.
     pub fn offset_for_local(self, local_second: i64, preferred: Option<FixedOffset>) -> Result<FixedOffset> {
         if let Some(offset) = self.fixed_offset() { return Ok(offset); }
-        let before = self.offset_at(local_second.wrapping_sub(64_800))?;
-        let after = self.offset_at(local_second.wrapping_add(64_800))?;
-        if before == after { return Ok(before); }
-        let before_valid = self.offset_at(local_second.wrapping_sub(i64::from(before.0)))? == before;
-        let after_valid = self.offset_at(local_second.wrapping_sub(i64::from(after.0)))? == after;
-        Ok(FixedOffset(offsets::chosen(before.0, after.0, before_valid, after_valid, preferred.map(|offset| offset.0))))
+        offsets::taken_by(|second| self.seconds_at(second), local_second, preferred.map(|offset| offset.0)).map(FixedOffset)
+    }
+
+    /// The offset at an instant as [`offsets`] reads it: a function of the instant alone, within 18 hours.
+    fn seconds_at(self, second: i128) -> Result<i32> {
+        self.offset_at(i64::try_from(second).map_err(|_| overflow())?).map(FixedOffset::seconds)
+    }
+
+    /// The instant whose local date lies `months` and then `days` after that of the instant `second`, at the same time of day.
+    /// A day that the month lacks becomes its last day. Where the clock shows that reading twice, the offset of `second`
+    /// is kept if it is one of the two, and else the earlier instant is taken; where the clock skips it, the reading moves
+    /// forward by the length of the gap.
+    pub fn moved(self, second: i64, months: i64, days: i64) -> Result<i64> {
+        offsets::moved(|second| self.seconds_at(second), second, months, days)
     }
 
     /// Resolves a local date-time to an instant, moving readings in a gap forward by the gap length.

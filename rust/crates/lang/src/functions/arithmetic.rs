@@ -5,13 +5,11 @@ use arrow_array::{PrimitiveArray, types::{Float32Type, Float64Type, Int8Type, In
 use rtdb_columnar::{ChargedColumn, column_type::ColumnKind};
 
 use rtdb_value::{
-    calendar::CivilDateTime,
     coercion::Width,
     division::{self, Refusal},
     error::{Anomaly, Result},
     errors::OVERFLOW_ERROR,
     extremum,
-    instant_text::Instant,
     logical::{LogicalType, ScalarType, TimeUnit},
     numeric::{floating_value, integer, number},
     order::compare_extremum_values,
@@ -125,11 +123,7 @@ fn calendar_shift(value: i64, unit: TimeUnit, timezone: Option<&str>, months: i6
     let ticks_per_second = unit.units_per_second();
     let seconds = value.div_euclid(ticks_per_second);
     let subsecond = value.rem_euclid(ticks_per_second) * (1_000_000_000 / ticks_per_second);
-    let instant = Instant::new(seconds, subsecond as u32)?;
-    let local = zone.local_datetime(instant)?;
-    let target = CivilDateTime::new(local.date().plus_months(months)?.plus_days(days)?, local.nano_of_day())?;
-    let shifted = zone.resolve_local(target, Some(zone.offset_at(seconds)?))?;
-    Ok(i128::from(shifted.seconds()) * 1_000_000_000 + i128::from(shifted.nanos()))
+    Ok(i128::from(zone.moved(seconds, months, days)?) * 1_000_000_000 + i128::from(subsecond))
 }
 
 /// The ticks of a timestamp, or of the midnight of a date. None for an offset.
@@ -1056,7 +1050,7 @@ fn each_operator_gives_a_value_of_the_type_that_the_table_gives() {
         budget: &budget,
         allocation: &allocation,
         cancellation: &crate::NeverCancelled,
-        statement_instant: crate::StatementInstant::pinned(Instant::new(0, 0).unwrap()),
+        statement_instant: crate::StatementInstant::pinned(rtdb_value::instant_text::Instant::new(0, 0).unwrap()),
         timezone: rtdb_value::zone::ZoneId::utc(),
         entropy: None,
         names: &crate::EmptyCatalogNames,

@@ -148,6 +148,31 @@ pub proof fn day_in_calendar(year: int, month: int, day: int)
     }
 }
 
+/// No other year holds a day of the calendar.
+pub proof fn outside_the_calendar(year: int, month: int, day: int)
+    requires !(MIN_CALENDAR_YEAR <= year <= MAX_CALENDAR_YEAR), real(year, month, day),
+    ensures !in_calendar(day_number(year, month, day)),
+{
+    within_its_year(year, month, day);
+    month_starts();
+    let march = march_year(year, month);
+    let (first, last) = (-1_000_000_000int, 999_999_999int);
+    assert(year_start(first) == -365_242_500_000);
+    assert(year_start(last) == 365_242_499_634);
+    if year < MIN_CALENDAR_YEAR {
+        if march == first {
+            assert(3 <= month <= 12);
+            assert(month_start(march_month(month)) + day - 1 <= 305);
+        } else {
+            year_starts_rise(march, first);
+        }
+    } else if march == last {
+        assert(month == 1 || month == 2);
+    } else {
+        year_starts_rise(last, march);
+    }
+}
+
 /// The start of a year from its cycle of 400 years and its place in it.
 proof fn start_in_cycle(era: int, of_era: int)
     requires 0 <= of_era < 400,

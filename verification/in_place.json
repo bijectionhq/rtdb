@@ -127,6 +127,7 @@
         "rtdb_value::calendar::civil_date::CivilDate::on_date": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::CivilDate::on_day": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::CivilDate::plus_days": "rust/crates/value/src/calendar.rs",
+        "rtdb_value::calendar::civil_date::CivilDate::plus_months": "rust/crates/value/src/calendar.rs",
         "rtdb_value::calendar::civil_date::CivilDate::ymd": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::date_of": "rust/crates/value/src/calendar/civil_date.rs",
         "rtdb_value::calendar::civil_date::day_of": "rust/crates/value/src/calendar/civil_date.rs",
@@ -1055,7 +1056,10 @@
         "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs",
         "rtdb_value::zone::offsets::chosen": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::in_force": "rust/crates/value/src/zone/offsets.rs",
+        "rtdb_value::zone::offsets::moved": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::skips": "rust/crates/value/src/zone/offsets.rs",
+        "rtdb_value::zone::offsets::taken_by": "rust/crates/value/src/zone/offsets.rs",
+        "rtdb_value::zone::overflow": "rust/crates/value/src/zone.rs",
         "rtdb_value::order::matching::a_matching_is_one_kind": "rust/crates/value/src/order/matching.rs",
         "rtdb_value::order::matching::members_that_tie": "rust/crates/value/src/order/matching.rs",
         "rtdb_value::order::matching::a_value_is_with_itself": "rust/crates/value/src/order/matching.rs",
@@ -1855,6 +1859,54 @@
           "file": "rust/crates/value/src/zone/offsets.rs",
           "find": "(!before_shows || asked)",
           "replace": "!before_shows"
+        },
+        "a_month_too_short_keeps_the_day": {
+          "function": "rtdb_value::calendar::civil_date::CivilDate::plus_months",
+          "file": "rust/crates/value/src/calendar.rs",
+          "find": "if day <= last { day } else { last })\n    }\n}",
+          "replace": "day)\n    }\n}"
+        },
+        "a_move_by_months_loses_a_month": {
+          "function": "rtdb_value::calendar::civil_date::CivilDate::plus_months",
+          "file": "rust/crates/value/src/calendar.rs",
+          "find": "let to_month = (target - to_year * 12) as u32 + 1;",
+          "replace": "let to_month = (if target - to_year * 12 == 0 { 0 } else { target - to_year * 12 - 1 }) as u32 + 1;"
+        },
+        "a_reading_is_seen_only_an_hour_ahead": {
+          "function": "rtdb_value::zone::offsets::taken_by",
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "at(local as i128 + 64_800)",
+          "replace": "at(local as i128 + 3_600)"
+        },
+        "the_second_showing_is_taken_unasked": {
+          "function": "rtdb_value::zone::offsets::taken_by",
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "chosen(before, after, shown, shown_after, asked)",
+          "replace": "chosen(before, after, shown, shown_after, Some(after))"
+        },
+        "a_move_forgets_the_offset_it_starts_with": {
+          "function": "rtdb_value::zone::offsets::moved",
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "taken_by(at, reading, Some(offset))",
+          "replace": "taken_by(at, reading, None)"
+        },
+        "a_move_keeps_the_offset_across_a_change": {
+          "function": "rtdb_value::zone::offsets::moved",
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": "Ok(reading - taken as i64)",
+          "replace": "Ok(reading - offset as i64)"
+        },
+        "a_move_loses_the_time_of_day": {
+          "function": "rtdb_value::zone::offsets::moved",
+          "file": "rust/crates/value/src/zone/offsets.rs",
+          "find": " * 86_400 + (from - day * 86_400);",
+          "replace": " * 86_400;"
+        },
+        "zone_overflow_has_another_code": {
+          "function": "rtdb_value::zone::overflow",
+          "file": "rust/crates/value/src/zone.rs",
+          "find": "from_code(crate::errors::ZONE_TIME_OVERFLOW,",
+          "replace": "from_code(crate::errors::TIME_OVERFLOW,"
         },
         "a_gap_holds_its_end": {
           "function": "rtdb_value::zone::offsets::skips",

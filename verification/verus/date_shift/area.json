@@ -1,5 +1,5 @@
 {
-  "summary": "A date or a local time moved by whole days and by a length of time, as whole numbers: a day has 24 hours, the result is the tick of the exact moment, and one that 64 bits do not hold is refused and never cut (moved, tick_of). The days between two dates are their difference, or refused past an INTEGER (days_between). Not here: a move by months, and one by days in a zone, whose moment comes from the calendar and the rules of the zone (calendar_shift, read).",
+  "summary": "A date or a local time moved by whole days and by a length of time, as whole numbers: a day has 24 hours, the result is the tick of the exact moment, and one that 64 bits do not hold is refused and never cut (moved, tick_of). The days between two dates are their difference, or refused past an INTEGER (days_between). Not here: a move by months, and one by days in a zone, which rtdb-value proves (zone/offsets.rs moved).",
   "caller_sources": [
     "rust/crates/lang/src/functions/arithmetic.rs"
   ],

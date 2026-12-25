@@ -8,7 +8,7 @@ pub mod age;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod civil_date;
 #[cfg(verus_keep_ghost)]
-pub(crate) use civil_date::{day_number, in_calendar, month_days, real};
+pub(crate) use civil_date::{day_number, in_calendar, month_days, one_date_a_day, outside_the_calendar, real};
 pub use civil_date::{CivilDate, MAX_CALENDAR_YEAR, MAX_EPOCH_DAY, MIN_CALENDAR_YEAR, MIN_EPOCH_DAY};
 
 pub const MILLIS_PER_DAY: i64 = 86_400_000;
@@ -20,6 +20,23 @@ verus! {
 
 /// Two ASCII digits write `n`.
 pub open spec fn writes_pair(tens: u8, ones: u8, n: u32) -> bool { n < 100 && tens == 48 + n / 10 && ones == 48 + n % 10 }
+
+/// The year, month and day that lie `months` after a date: its own day of that month, or the month's last day where the
+/// month is too short.
+pub open spec fn months_after(year: int, month: int, day: int, months: int) -> (int, int, int) {
+    let at = 12 * year + month - 1 + months;
+    let last = month_days(at / 12, at % 12 + 1);
+    (at / 12, at % 12 + 1, if day <= last { day } else { last })
+}
+
+/// The day number `to` lies `months` after the day number `from`.
+pub open spec fn months_lead(from: int, months: int, to: int) -> bool {
+    exists|year: int, month: int, day: int| #![trigger day_number(year, month, day)]
+        real(year, month, day) && day_number(year, month, day) == from && ({
+            let (y, m, d) = months_after(year, month, day, months);
+            to == day_number(y, m, d)
+        })
+}
 
 impl CivilDateTime {
     pub closed spec fn date_spec(self) -> CivilDate { self.date }
@@ -63,6 +80,32 @@ impl CivilDate {
         let Some(day) = self.epoch_day().checked_add(days) else { return Err(overflow()); };
         Self::from_epoch_day(day)
     }
+
+    /// Adds calendar months, clamping the day to the target month's last day.
+    /// Overflow and years outside the supported range return an error.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires in_calendar(self.day_spec()),
+        ensures
+            out matches Ok(date) ==> in_calendar(date.day_spec()) && months_lead(self.day_spec(), months as int, date.day_spec()),
+            out is Err ==> forall|to: int| in_calendar(to) ==> !#[trigger] months_lead(self.day_spec(), months as int, to),
+    ))]
+    pub fn plus_months(self, months: i64) -> Result<Self> {
+        let (year, month, day) = self.ymd();
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            let (y, m, d) = months_after(year as int, month as int, day as int, months as int);
+            assert(real(y, m, d));
+            if !(MIN_CALENDAR_YEAR <= y <= MAX_CALENDAR_YEAR) { outside_the_calendar(y, m, d); }
+            assert forall|y: int, m: int, d: int| real(y, m, d) && #[trigger] day_number(y, m, d) == self.day_spec()
+                implies y == year && m == month && d == day by { one_date_a_day(y, m, d, year as int, month as int, day as int); }
+        }
+        let Some(target) = (year as i64 * 12 + month as i64 - 1).checked_add(months) else { return Err(overflow()); };
+        let Some(to_year) = target.checked_div_euclid(12) else { return Err(overflow()); };
+        if to_year < i32::MIN as i64 || i32::MAX as i64 < to_year { return Err(overflow()); }
+        let to_month = (target - to_year * 12) as u32 + 1;
+        let last = Self::month_length(to_year as i32, to_month);
+        Self::from_ymd(to_year as i32, to_month, if day <= last { day } else { last })
+    }
 }
 
 impl CivilDate {
@@ -92,16 +135,6 @@ impl CivilDate {
     pub fn day_of_year(self) -> u32 {
         let (year, month, day) = self.ymd();
         (1..month).map(|month| Self::month_length(year, month)).sum::<u32>() + day
-    }
-
-    /// Adds calendar months, clamping the day to the target month's last day.
-    /// Overflow and years outside the supported range return an error.
-    pub fn plus_months(self, months: i64) -> Result<Self> {
-        let (year, month, day) = self.ymd();
-        let target = (i64::from(year) * 12 + i64::from(month) - 1).checked_add(months).ok_or_else(overflow)?;
-        let year = i32::try_from(target.div_euclid(12)).map_err(|_| overflow())?;
-        let month = target.rem_euclid(12) as u32 + 1;
-        Self::from_ymd(year, month, day.min(Self::month_length(year, month)))
     }
 }
 

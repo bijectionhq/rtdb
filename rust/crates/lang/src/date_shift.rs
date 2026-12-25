@@ -1,7 +1,7 @@
 //! Dates and local times moved by days and by a length of time, and the days between two dates.
 //!
-//! A day here has 24 hours, as each day has where no zone is. A move by months, and one by days in a zone, asks the
-//! calendar and the rules of the zone and is not here; only the tick of its result is ([`tick_of`]).
+//! A day here has 24 hours, as each day has where no zone is. A move by months, and one by days in a zone, is
+//! `rtdb_value::zone::ZoneId::moved`; only the tick of its result is here ([`tick_of`]).
 //! `verification/verus/date_shift` mounts this file.
 
 #![allow(unexpected_cfgs)]

@@ -8,7 +8,7 @@ use rtdb_value::{
     error::{Anomaly, Result},
     logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
     value::Value,
-    zone::{FixedOffset, ZoneId},
+    zone::ZoneId,
 };
 
 use crate::{EvalContext, errors::{self, overflow}, series_members::{Uncounted, member_at, member_count}};
@@ -349,7 +349,7 @@ impl TemporalSeries {
                     .ok_or_else(overflow)?;
                 if !last {
                     let stepped = if stride.months != 0 || stride.days != 0 {
-                        calendar_step(second, *stride, *zone)?
+                        zone.unwrap_or_else(ZoneId::utc).moved(second, i64::from(stride.months), i64::from(stride.days))?
                     } else {
                         second
                     };
@@ -386,32 +386,6 @@ fn timestamp(value: &Value, date_unit: TimeUnit) -> Result<Point> {
         value.div_euclid(unit.units_per_second()),
         value.rem_euclid(unit.units_per_second()) * (1_000_000_000 / unit.units_per_second()),
     ))
-}
-
-fn calendar_step(second: i64, stride: Stride, zone: Option<ZoneId>) -> Result<i64> {
-    let offset = zone
-        .map(|zone| zone.offset_at(second))
-        .transpose()?
-        .unwrap_or(FixedOffset::UTC);
-    let local = second
-        .checked_add(i64::from(offset.seconds()))
-        .ok_or_else(overflow)?;
-    let date = CivilDate::from_epoch_day(local.div_euclid(86_400))?
-        .plus_months(i64::from(stride.months))?
-        .plus_days(i64::from(stride.days))?;
-    let local = date
-        .epoch_day()
-        .checked_mul(86_400)
-        .and_then(|day| day.checked_add(local.rem_euclid(86_400)))
-        .ok_or_else(overflow)?;
-    match zone {
-        Some(zone) => local
-            .checked_sub(i64::from(
-                zone.offset_for_local(local, Some(offset))?.seconds(),
-            ))
-            .ok_or_else(overflow),
-        None => Ok(local),
-    }
 }
 
 pub(crate) fn materialize(arguments: &[Value], context: &EvalContext<'_>) -> Result<Value> {
