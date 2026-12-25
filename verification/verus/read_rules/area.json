@@ -1,0 +1,85 @@
+{
+  "summary": "A column goes without a check of its cells only if none of them can fail to read, and a period is read only from two timestamps.",
+  "caller_sources": [
+    "rust/crates/columnar/src/read_check.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::read_rules::reading": "rust/crates/columnar/src/read_rules.rs",
+    "proof::read_rules::is_bottom": "rust/crates/columnar/src/read_rules.rs",
+    "proof::read_rules::reads_as": "rust/crates/columnar/src/read_rules.rs",
+    "proof::laws::a_period_is_never_passed_over": "verification/verus/read_rules/laws.rs"
+  },
+  "controls": {
+    "a_period_is_passed_over": {
+      "defect": "A column that holds periods is taken without a look at them.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_rules.rs",
+          "find": "if unsure || periods {",
+          "replace": "if unsure {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_rules.rs",
+          "function": "reading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_renamed_leg_is_read_by_its_field": {
+      "defect": "A leg whose name gives it another type is checked along its field.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_rules.rs",
+          "find": "    if renamed { return Reading::Logical; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_rules.rs",
+          "function": "reading",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_field_is_refused": {
+      "defect": "A struct field that no row has is refused as a value without a type.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_rules.rs",
+          "find": "null && !nullable && !under_struct }",
+          "replace": "null && !nullable }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_rules.rs",
+          "function": "is_bottom",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_has_one_bound": {
+      "defect": "A period is read from any number of timestamps.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/read_rules.rs",
+          "find": "        Shape::Bounds => count == 2 && stamps,\n    }\n}",
+          "replace": "        Shape::Bounds => stamps,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/read_rules.rs",
+          "function": "reads_as",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

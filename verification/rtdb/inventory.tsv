@@ -15564,3 +15564,28 @@ verification/verus/found_writes/laws.rs	-	verus	keep	r-w4-query	FOUND-WRITES	des
 verification/verus/found_writes/laws.rs	found_writes	verus	keep	r-w4-query	FOUND-WRITES	design	active
 verification/verus/found_writes/proof.rs	-	verus	keep	r-w4-query	FOUND-WRITES	design	active
 verification/verus/found_writes/proof.rs	found_writes	verus	keep	r-w4-query	FOUND-WRITES	design	active
+rust/crates/columnar/src/read_check.rs	read_rules	verus	keep	r-w1-core	How the cells of a column are checked	design	active
+rust/crates/columnar/src/read_rules.rs	read_rules	verus	keep	r-w1-core	How the cells of a column are checked	design	active
+verification/verus/read_rules/area.json	-	verus	keep	r-w1-core	How the cells of a column are checked	design	active
+verification/verus/read_rules/area.json	read_rules	verus	keep	r-w1-core	How the cells of a column are checked	design	active
+verification/verus/read_rules/laws.rs	-	verus	keep	r-w1-core	How the cells of a column are checked	design	active
+verification/verus/read_rules/laws.rs	read_rules	verus	keep	r-w1-core	How the cells of a column are checked	design	active
+verification/verus/read_rules/proof.rs	-	verus	keep	r-w1-core	How the cells of a column are checked	design	active
+verification/verus/read_rules/proof.rs	read_rules	verus	keep	r-w1-core	How the cells of a column are checked	design	active
+rust/crates/columnar/src/charge_step.rs	column_charge	verus	keep	r-w1-core	Blocks, keepers and charges of a column's buffers	design	active
+rust/crates/columnar/src/funded.rs	column_charge	verus	keep	r-w1-core	Blocks, keepers and charges of a column's buffers	design	active
+rust/crates/columnar/src/ipc.rs	column_charge	verus	keep	r-w1-core	Blocks, keepers and charges of a column's buffers	design	active
+verification/verus/column_charge/area.json	-	verus	keep	r-w1-core	Blocks, keepers and charges of a column's buffers	design	active
+verification/verus/column_charge/area.json	column_charge	verus	keep	r-w1-core	Blocks, keepers and charges of a column's buffers	design	active
+verification/verus/column_charge/laws.rs	-	verus	keep	r-w1-core	Blocks, keepers and charges of a column's buffers	design	active
+verification/verus/column_charge/laws.rs	column_charge	verus	keep	r-w1-core	Blocks, keepers and charges of a column's buffers	design	active
+verification/verus/column_charge/proof.rs	-	verus	keep	r-w1-core	Blocks, keepers and charges of a column's buffers	design	active
+verification/verus/column_charge/proof.rs	column_charge	verus	keep	r-w1-core	Blocks, keepers and charges of a column's buffers	design	active
+rust/crates/columnar/src/hash.rs	vector_hash	verus	keep	r-w1-core	The step of the vector hash	design	active
+rust/crates/columnar/src/hash_step.rs	vector_hash	verus	keep	r-w1-core	The step of the vector hash	design	active
+verification/verus/vector_hash/area.json	-	verus	keep	r-w1-core	The step of the vector hash	design	active
+verification/verus/vector_hash/area.json	vector_hash	verus	keep	r-w1-core	The step of the vector hash	design	active
+verification/verus/vector_hash/laws.rs	-	verus	keep	r-w1-core	The step of the vector hash	design	active
+verification/verus/vector_hash/laws.rs	vector_hash	verus	keep	r-w1-core	The step of the vector hash	design	active
+verification/verus/vector_hash/proof.rs	-	verus	keep	r-w1-core	The step of the vector hash	design	active
+verification/verus/vector_hash/proof.rs	vector_hash	verus	keep	r-w1-core	The step of the vector hash	design	active

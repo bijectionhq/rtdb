@@ -11,6 +11,7 @@ use rtdb_budget::credit::{Credit, try_funded_vec_with_capacity, try_resize};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_value::error::{Anomaly, Result};
 
+use crate::charge_step::{self, Keeper};
 use crate::funded::{
     AlignedBlock64, FundedAllocation, FundedBatch, FundedColumn, FundedCustody, visit_data_buffers,
 };
@@ -20,6 +21,9 @@ pub mod framing;
 pub mod message_frame;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod message_place;
+
+// `charge_step` counts and aligns by these blocks.
+const _: () = assert!(size_of::<AlignedBlock64>() == charge_step::BLOCK && align_of::<AlignedBlock64>() == charge_step::BLOCK);
 
 /// Funded [`BufferAllocator`] for `arrow-ipc` decoding.
 ///
@@ -61,7 +65,7 @@ impl BufferAllocator for FundedIpcAllocator {
         init: &mut dyn FnMut(&mut [u8]) -> std::result::Result<(), ArrowError>,
     ) -> std::result::Result<Buffer, ArrowError> {
         let block_align = std::mem::align_of::<AlignedBlock64>();
-        if align == 0 || !align.is_power_of_two() || align > block_align {
+        if !charge_step::aligned(align) {
             return Err(ArrowError::InvalidArgumentError(format!(
                 "IPC buffer alignment {align} is unsupported (maximum {block_align})"
             )));
@@ -70,8 +74,7 @@ impl BufferAllocator for FundedIpcAllocator {
             init(&mut [])?;
             return Ok(Buffer::from(MutableBuffer::new(0)));
         }
-        let block_size = std::mem::size_of::<AlignedBlock64>();
-        let block_count = len.div_ceil(block_size);
+        let block_count = charge_step::blocks_for(len);
         let credit = Credit::with_chunk(&self.budget, 0);
         let mut blocks = match try_funded_vec_with_capacity::<AlignedBlock64>(
             block_count,
@@ -125,8 +128,7 @@ pub fn copy_into_funded_ipc_body(
     if bytes.is_empty() {
         return Ok((Buffer::from(MutableBuffer::new(0)), None));
     }
-    let block_size = std::mem::size_of::<AlignedBlock64>();
-    let block_count = bytes.len().div_ceil(block_size);
+    let block_count = charge_step::blocks_for(bytes.len());
     let credit = Credit::with_chunk(budget, 0);
     let mut blocks = try_funded_vec_with_capacity::<AlignedBlock64>(block_count, credit.allocator())?;
     try_resize(&mut blocks, block_count, AlignedBlock64([0u8; 64]))?;
@@ -272,21 +274,15 @@ fn attribute_column(
             return;
         }
         let ptr = buffer.data_ptr().as_ptr() as usize;
-        if let Some((_, owner)) = allocated.iter().find(|(entry_ptr, _)| *entry_ptr == ptr) {
-            owners.push(Arc::clone(owner));
-            return;
+        let own = allocated.iter().find(|(entry_ptr, _)| *entry_ptr == ptr).map(|(_, owner)| owner);
+        let body = body_owner.filter(|_| body_ptr == Some(ptr));
+        let dictionary = dict_owners.get(&ptr);
+        match charge_step::keeper(own.is_some(), body.is_some(), dictionary.is_some()) {
+            Keeper::Own => owners.extend(own.cloned()),
+            Keeper::Body => owners.extend(body.cloned()),
+            Keeper::Dictionary => owners.extend(dictionary.into_iter().flatten().cloned()),
+            Keeper::Nobody => missing = true,
         }
-        if body_ptr == Some(ptr) {
-            if let Some(owner) = body_owner {
-                owners.push(Arc::clone(owner));
-                return;
-            }
-        }
-        if let Some(dict_list) = dict_owners.get(&ptr) {
-            owners.extend(dict_list.iter().cloned());
-            return;
-        }
-        missing = true;
     });
     if missing {
         return Err(Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "Decoded IPC column contains a buffer without a funded allocation owner"));

@@ -21,7 +21,7 @@ use rtdb_budget::{
 };
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::raw_cell::Raw;
+use crate::{charge_step, raw_cell::Raw};
 
 /// 64-byte aligned storage unit for funded Arrow buffers whose alignment requirements exceed `u8`
 /// (such as IPC decompression and alignment copies).
@@ -231,9 +231,12 @@ impl FundedAllocation {
 
 /// Deduplicates allocation owners by `Arc::ptr_eq`, preserving first-seen order.
 pub fn dedup_owners(owners: impl IntoIterator<Item = Arc<FundedAllocation>>) -> Arc<[Arc<FundedAllocation>]> {
+    let mut seen: Vec<usize> = Vec::new();
     let mut unique: Vec<Arc<FundedAllocation>> = Vec::new();
     for owner in owners {
-        if !unique.iter().any(|existing| Arc::ptr_eq(existing, &owner)) {
+        let address = Arc::as_ptr(&owner) as usize;
+        if charge_step::is_new(&seen, address) {
+            seen.push(address);
             unique.push(owner);
         }
     }
@@ -242,11 +245,12 @@ pub fn dedup_owners(owners: impl IntoIterator<Item = Arc<FundedAllocation>>) -> 
 
 /// Sums `charged_bytes()` across distinct [`FundedAllocation`] owners identified by `Arc::ptr_eq`.
 pub fn retained_bytes_of<'a>(owners: impl IntoIterator<Item = &'a Arc<FundedAllocation>>) -> usize {
-    let mut seen: Vec<&'a Arc<FundedAllocation>> = Vec::new();
+    let mut seen: Vec<usize> = Vec::new();
     let mut total = 0usize;
     for owner in owners {
-        if !seen.iter().any(|existing| Arc::ptr_eq(existing, owner)) {
-            seen.push(owner);
+        let address = Arc::as_ptr(owner) as usize;
+        if charge_step::is_new(&seen, address) {
+            seen.push(address);
             total = total.saturating_add(owner.charged_bytes());
         }
     }
@@ -532,32 +536,27 @@ impl FundedColumn {
         let mut shared_bufs = Vec::new();
         let mut new_bufs = Vec::new();
         let mut new_allocs: BTreeMap<usize, usize> = BTreeMap::new();
-        let mut metadata_extra = 0usize;
+        let mut buffers = 0usize;
         visit_data_buffers(&data, &mut |buffer| {
             if buffer.capacity() == 0 {
                 return;
             }
             if is_shared(buffer) {
                 shared_bufs.push(buffer.clone());
-                metadata_extra = metadata_extra.saturating_add(128);
             } else {
                 new_bufs.push(buffer.clone());
                 let base = buffer.data_ptr().as_ptr() as usize;
                 let entry = new_allocs.entry(base).or_insert(0);
                 *entry = (*entry).max(buffer.capacity());
-                metadata_extra = metadata_extra.saturating_add(128);
             }
+            buffers = buffers.saturating_add(1);
         });
 
         let new_buffer_bytes = new_allocs
             .into_values()
             .try_fold(0usize, |acc, cap| acc.checked_add(cap))
             .ok_or_else(builder_overflow)?;
-        let settled_bytes = descriptors
-            .checked_add(new_buffer_bytes)
-            .and_then(|bytes| bytes.checked_add(metadata_extra))
-            .and_then(|bytes| bytes.checked_add(256))
-            .ok_or_else(builder_overflow)?;
+        let settled_bytes = charge_step::settled(descriptors, new_buffer_bytes, buffers).ok_or_else(builder_overflow)?;
         let lease = Arc::get_mut(&mut grant).ok_or_else(|| {
             Anomaly::from_code(crate::errors::SHARED_ALLOCATION_RESERVATION, "Result column construction grant escaped")
         })?;
@@ -979,9 +978,7 @@ fn view_buffers_covered(view: &ArrayData, mut includes: impl FnMut(&Buffer) -> b
 fn covers_buffer(source: &ArrayData, view: &Buffer) -> bool {
     let includes = |buffer: &Buffer| {
         view.data_ptr() == buffer.data_ptr()
-            && view.ptr_offset().checked_sub(buffer.ptr_offset())
-                .and_then(|offset| offset.checked_add(view.len()))
-                .is_some_and(|end| end <= buffer.len())
+            && charge_step::covers(buffer.ptr_offset(), buffer.len(), view.ptr_offset(), view.len())
     };
     source.buffers().iter().any(includes)
         || source.nulls().is_some_and(|nulls| includes(nulls.buffer()))

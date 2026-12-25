@@ -5,7 +5,7 @@ use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, Scal
 
 use crate::{EXTENSION_NAME_KEY, from_field, leg_name, read_value_as, schema::scalar_reader_accepts, to_field};
 use rtdb_budget::memory::MemoryBudget;
-use crate::values::held_type;
+use crate::{read_rules::{self, Reading, Shape}, values::held_type};
 
 pub struct ColumnPresence<'a> {
     field: &'a Field,
@@ -178,15 +178,16 @@ impl<'a> CellReadCheck<'a> {
     }
 
     fn for_layout(field: &'a Field, logical: &LogicalType, memory: &Arc<MemoryBudget>) -> Result<Self> {
-        let mode = if ambiguous_union(field, logical)? {
-            let reservation = reserve_plan(field, memory)?;
-            CellReadMode::Logical { plan: ReadPlan::new(field, logical), reservation }
-        } else if needs_check(field, false) {
-            CellReadMode::Physical
-        } else {
-            CellReadMode::Plain
+        let periods = holds_period(field);
+        let mode = match read_rules::reading(ambiguous_union(field, logical)?, needs_check(field, false), periods) {
+            Reading::Logical => {
+                let reservation = reserve_plan(field, memory)?;
+                CellReadMode::Logical { plan: ReadPlan::new(field, logical), reservation }
+            }
+            Reading::Physical => CellReadMode::Physical,
+            Reading::Plain => CellReadMode::Plain,
         };
-        Ok(Self { field, periods: holds_period(field), mode })
+        Ok(Self { field, periods, mode })
     }
 
     fn check(&self, array: &dyn Array, row: usize) -> Result<()> {
@@ -364,7 +365,8 @@ impl ReadPlan {
             Self::Sequence { child, kind } => {
                 let cell = crate::ArrowCell { field, array, row };
                 let (field, values, range) = cell.sequence_range().ok_or_else(layout)?;
-                let mut range_ok = range.len() == 2;
+                let count = range.len();
+                let mut range_ok = true;
                 let mut entries_ok = true;
                 for row in range {
                     let result = child.check(field, values, row, memory)?;
@@ -372,9 +374,9 @@ impl ReadPlan {
                     entries_ok &= result == MapEntry;
                 }
                 match kind {
-                    ListKind::TimestampTzRange if !range_ok =>
+                    ListKind::TimestampTzRange if !read_rules::reads_as(Shape::Bounds, count, range_ok, entries_ok) =>
                         return Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps")),
-                    ListKind::Map { .. } if !entries_ok => return Err(layout()),
+                    ListKind::Map { .. } if !read_rules::reads_as(Shape::Entries, count, range_ok, entries_ok) => return Err(layout()),
                     _ => {}
                 }
                 Present
@@ -421,7 +423,7 @@ fn extension(field: &Field) -> Option<crate::ExtensionType> {
 fn needs_check(field: &Field, under_struct: bool) -> bool {
     if matches!(extension(field), Some(crate::ExtensionType::Uri | crate::ExtensionType::TimestampTzRange)) { return true; }
     match field.data_type() {
-        DataType::Null => !field.is_nullable() && !under_struct,
+        DataType::Null => read_rules::is_bottom(true, field.is_nullable(), under_struct),
         DataType::Struct(fields) => fields.iter().any(|child| needs_check(child, true)),
         DataType::Union(fields, UnionMode::Dense) => fields.iter().any(|(_, child)| needs_check(child, false)),
         DataType::List(child) | DataType::FixedSizeList(child, _) | DataType::Map(child, _) | DataType::RunEndEncoded(_, child) => {
@@ -436,7 +438,7 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
     if let Some(held) = crate::parts::held(field, array, row)? { return check_cell(held.field, held.array, held.row, false); }
     match field.data_type() {
         DataType::Null => {
-            if !field.is_nullable() && !under_struct {
+            if read_rules::is_bottom(true, field.is_nullable(), under_struct) {
                 return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read"));
             }
         }
@@ -454,13 +456,14 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
                 check_cell(child, values, index, false)?;
             }
         }
-        DataType::FixedSizeList(child, width) => {
+        DataType::FixedSizeList(child, _) => {
             let (values, range) = crate::parts::children(array, row)?;
+            let count = range.len();
             let mut endpoints = true;
             for index in range {
                 endpoints &= check_cell(child, values, index, false)?;
             }
-            if extension(field) == Some(crate::ExtensionType::TimestampTzRange) && (*width != 2 || !endpoints) {
+            if extension(field) == Some(crate::ExtensionType::TimestampTzRange) && !read_rules::reads_as(Shape::Bounds, count, endpoints, false) {
                 return Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps"));
             }
         }

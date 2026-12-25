@@ -1,0 +1,32 @@
+{
+  "summary": "The hash of a sequence takes in each member as the JVM does, and two sequences that differ in one last member differ in their hash.",
+  "caller_sources": [
+    "rust/crates/columnar/src/hash.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::hash_step::combine": "rust/crates/columnar/src/hash_step.rs",
+    "proof::laws::the_last_member_counts": "verification/verus/vector_hash/laws.rs"
+  },
+  "controls": {
+    "the_order_is_lost": {
+      "defect": "Two sequences with the same members in another order hash alike.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/hash_step.rs",
+          "find": "((31 * current as u64 + next as u64)",
+          "replace": "((current as u64 + next as u64)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/hash_step.rs",
+          "function": "combine",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

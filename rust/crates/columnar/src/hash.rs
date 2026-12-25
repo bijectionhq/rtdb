@@ -13,6 +13,7 @@ use crate::{
 };
 use rtdb_value::{column_type::{ColumnKind, IntervalUnit}, scalar_table::{carrier, column_unit}};
 
+use crate::hash_step::combine;
 use rtdb_value::murmur3::murmur3_32;
 
 /// XXHash32 with the same unsigned wraparound and seed as `xtdb.util.Hasher.Xx`.
@@ -56,8 +57,6 @@ pub fn xxhash32(bytes: &[u8], seed: u32) -> u32 {
     hash ^ (hash >> 16)
 }
 
-fn combine(current: i32, next: i32) -> i32 { current.wrapping_mul(31).wrapping_add(next) }
-
 /// Hashes the JVM vector interpretation of one semantic value.
 /// Struct children follow this value's key order; use `hash_cell` for an existing physical schema.
 /// Unadmitted calendar objects are rejected.
@@ -82,7 +81,7 @@ struct VectorHash { seed: u32, hash_bytes: fn(&[u8], u32) -> u32 }
 
 impl VectorHash {
     fn of(self, node: &Hashed<'_>) -> Result<i32> {
-        gather(node, |node| self.says(node), |hash, member| combine(hash as i32, member as i32) as u32, u32::wrapping_add)
+        gather(node, |node| self.says(node), combine, u32::wrapping_add)
             .map(|hash| hash as i32)
     }
 
@@ -99,7 +98,7 @@ impl VectorHash {
                 Value::Set(_) => Gather::Sum,
                 Value::TimestampTzRange(period) => {
                     let bound = |micros| self.raw(ColumnKind::Timestamp { unit: column_unit(TimeUnit::Microsecond), zoned: true }, Raw::Count64(micros), 0);
-                    Gather::Leaf(combine(bound(period.lower())?, bound(period.upper())?) as u32)
+                    Gather::Leaf(combine(bound(period.lower())? as u32, bound(period.upper())? as u32))
                 }
                 single => {
                     let (kind, raw, scale) = raw_of(single)?;
@@ -374,7 +373,7 @@ mod tests {
         let field = Field::new("item", DataType::Float64, true);
         let seed = 174;
         let hash = |row| hash_cell(&field, &float, row, seed).unwrap();
-        let expected = (1..4).fold(0, |acc, row| combine(acc, hash(row)));
+        let expected = (1..4).fold(0, |acc, row| combine(acc, hash(row) as u32)) as i32;
         let run = |field: &Field, array: &dyn Array, rows, set|
             VectorHash { seed, hash_bytes: xxhash32 }.of(&Hashed::Run { field, array, column: SingleColumn::open(field, array).unwrap(), rows, set }).unwrap();
         assert_eq!(run(&field, &float, 1..4, false), expected);

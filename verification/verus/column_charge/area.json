@@ -1,0 +1,124 @@
+{
+  "summary": "A decoded buffer has blocks enough and one keeper of its charge, a view lies in the bytes that its owner holds, and an owner that several columns share is counted once.",
+  "caller_sources": [
+    "rust/crates/columnar/src/funded.rs",
+    "rust/crates/columnar/src/ipc.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::charge_step::aligned": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::blocks_for": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::keeper": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::covers": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::is_new": "rust/crates/columnar/src/charge_step.rs",
+    "proof::charge_step::settled": "rust/crates/columnar/src/charge_step.rs",
+    "proof::laws::a_view_of_a_view_is_covered": "verification/verus/column_charge/laws.rs",
+    "proof::laws::blocks_never_run_short": "verification/verus/column_charge/laws.rs"
+  },
+  "controls": {
+    "a_part_of_a_block_is_left_out": {
+      "defect": "The last bytes of a buffer lie behind its blocks.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "if bytes % BLOCK == 0 { bytes / BLOCK } else { bytes / BLOCK + 1 }",
+          "replace": "bytes / BLOCK"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "function": "blocks_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_alignment_of_nothing": {
+      "defect": "An alignment of zero is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "matches!(align, 1 |",
+          "replace": "matches!(align, 0 | 1 |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "function": "aligned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_buffer_without_a_keeper_passes": {
+      "defect": "A buffer that nobody paid for is said to be the body's.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "Keeper::Dictionary } else { Keeper::Nobody }",
+          "replace": "Keeper::Dictionary } else { Keeper::Body }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "function": "keeper",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_view_runs_past_its_owner": {
+      "defect": "A view may end behind the bytes that its owner holds.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "skipped <= held_len && view_len <= held_len - skipped",
+          "replace": "skipped <= held_len && view_len <= held_len"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "function": "covers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shared_owner_counts_twice": {
+      "defect": "An owner that was counted counts again.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "if seen[at] == owner { return false; }",
+          "replace": "if seen[at] == owner { return true; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "function": "is_new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "buffers_are_not_charged": {
+      "defect": "The cost of each buffer's own record is left out.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "find": "let each = 128 * buffers;",
+          "replace": "let each = 0;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/charge_step.rs",
+          "function": "settled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

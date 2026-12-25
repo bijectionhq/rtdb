@@ -31,6 +31,13 @@ pub mod picks;
 mod cell_ranges;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod column_presence;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod charge_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod hash_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod read_rules;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod one_type;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
