@@ -1,10 +1,11 @@
 use std::collections::BTreeMap;
-use std::{io, pin::Pin, sync::{Arc, Mutex, MutexGuard, PoisonError}, task::{Context, Poll}, time::Duration};
+use std::{io, ops::Range, pin::Pin, sync::{Arc, Mutex, MutexGuard, PoisonError}, task::{Context, Poll}, time::Duration};
 use logkeeper_contract::effects::{Monotonic, Tick};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_pg_codec::{EncodedValue, Format};
 use rtdb_pg_codec::PgType;
 use rtdb_value::byte_reader::{self, Misread};
+use rtdb_value::stated::Stated;
 use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result, RouteRefusal, UnavailableKind};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use rtdb_auth::AnswerRelease;
@@ -91,8 +92,6 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for Offered<W> {
 }
 
 pub(crate) const STARTUP_LIMIT: usize = 10_000;
-/// What a message is charged before any of its body arrives.
-const FRAME_STEP: usize = 64 * 1024;
 /// ErrorResponse field carrying the code of a Busy, stopping or placement refusal in every detail format.
 pub const ANOMALY_CODE_FIELD: u8 = b'y';
 /// ErrorResponse fields of a `Moved` refusal, in every detail format: the pool that holds the database now and RTDB's
@@ -117,11 +116,10 @@ impl<R: AsyncRead + Unpin> Reader<R> {
         let length = usize::try_from(length).ok().and_then(|n| n.checked_sub(4)).filter(|n| *n <= limit).ok_or_else(|| protocol("Invalid message length"))?;
         // The frame charges its body; a decoder charges whatever it builds from it. The charge follows the bytes that
         // arrived, at most doubling them: a length alone, up to a gigabyte, takes nothing from the other sessions.
-        let mut held = length.min(FRAME_STEP);
-        let mut charge = self.memory.reserve(held)?;
-        let mut body = vec![0; held]; self.input.read_exact(&mut body).await.map_err(network)?;
-        while held < length {
-            let next = held.saturating_mul(2).min(length);
+        let mut arriving = Stated::new(length as u64).arriving(limit).map_err(|_| protocol("Invalid message length"))?;
+        let mut charge = self.memory.reserve(0)?;
+        let mut body = Vec::new();
+        while let Some(Range { start: held, end: next }) = arriving.step() {
             {
                 // Growing can hold the old allocation beside the new one while it copies.
                 let _moved = self.memory.reserve(held)?;
@@ -130,7 +128,6 @@ impl<R: AsyncRead + Unpin> Reader<R> {
                 body.resize(next, 0);
             }
             self.input.read_exact(body.split_at_mut(held).1).await.map_err(network)?;
-            held = next;
         }
         Ok(Frame { tag, body, charge })
     }
@@ -323,8 +320,9 @@ mod tests {
 
     #[tokio::test]
     async fn a_message_is_charged_for_what_arrived_and_not_for_what_it_declares() {
+        use rtdb_value::stated::FIRST_ROOM;
         let memory = MemoryBudget::new(4 << 20);
-        let length = 3 * FRAME_STEP + 17;
+        let length = 3 * FIRST_ROOM + 17;
         let body: Vec<u8> = (0..length).map(|at| at as u8).collect();
         let mut whole = vec![b'd'];
         whole.extend_from_slice(&i32::try_from(length + 4).unwrap().to_be_bytes());
@@ -341,7 +339,7 @@ mod tests {
         let mut reader = Reader::new(server, Arc::clone(&memory));
         let mut read = Box::pin(reader.read(0x3fff_ffff));
         assert!(tokio::time::timeout(std::time::Duration::from_millis(50), &mut read).await.is_err());
-        assert_eq!(memory.used_bytes(), FRAME_STEP);
+        assert_eq!(memory.used_bytes(), FIRST_ROOM);
         drop(client);
         assert!(read.await.is_err());
         drop(reader);

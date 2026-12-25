@@ -1,0 +1,69 @@
+{
+  "checks": [
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/acceptance/src/pgwire.rs",
+        "rust/crates/columnar/src/batch_contract.rs",
+        "rust/crates/format/src/ipc/read.rs",
+        "rust/crates/format/src/run_index.rs",
+        "rust/crates/format/src/segment_bitmap/wire.rs",
+        "rust/crates/format/src/timeseries/block_frame.rs",
+        "rust/crates/format/src/timeseries/retraction_frame.rs",
+        "rust/crates/log/src/seal_pack.rs",
+        "rust/crates/log/src/seat.rs",
+        "rust/crates/read-tiers/src/disk_cache.rs",
+        "rust/crates/scratch/src/lib.rs",
+        "rust/crates/seal/src/frames.rs",
+        "rust/crates/session/src/analytical/slice_step.rs",
+        "rust/crates/store-fs/src/blob_store.rs",
+        "rust/crates/tx/src/transact/receipts/body.rs",
+        "rust/crates/tx/src/transact/recorded.rs",
+        "rust/crates/typed/src/procedure.rs",
+        "rust/crates/typed/src/reservation.rs"
+      ],
+      "forbid": {
+        "memory is made for a stated number only through its door": "(?:vec!\\[0(?:u8)?; *|\\bwith_capacity\\(|\\.resize\\()[^;)\\n]*(?:\\bas usize\\b|usize::try_from)"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/cell-membership/src/membership/gossip.rs",
+        "rust/crates/cell-membership/src/peer_protocol.rs",
+        "rust/crates/host/src/peer_cache_server.rs",
+        "rust/crates/maintenance/src/jobs.rs",
+        "rust/crates/net/src/lib.rs",
+        "rust/crates/pgwire/src/wire.rs"
+      ],
+      "forbid": {
+        "a stream reader makes no room for a length before its bytes arrive": "vec!\\[0(?:u8)?; *[a-z]|\\bwith_capacity\\((?:stated|total|declared)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/net/src/lib.rs"
+      ],
+      "require": {
+        "the bytes of a peer are read as they arrive": "let mut arriving = Stated::new\\(u64::from\\(stated\\)\\)\\.arriving\\(grant\\)[\\s\\S]{0,260}?while let Some\\(next\\) = arriving\\.step\\(\\) \\{\\s*bytes\\.resize\\(next\\.end, 0\\);\\s*stream\\.read_exact\\(bytes\\.split_at_mut\\(next\\.start\\)\\.1\\)\\.await\\?;"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/pgwire/src/wire.rs"
+      ],
+      "require": {
+        "a message pays for its next room before the room is made": "arriving\\(limit\\)[\\s\\S]*?while let Some\\(Range \\{ start: held, end: next \\}\\) = arriving\\.step\\(\\) \\{[\\s\\S]*?let _moved = self\\.memory\\.reserve\\(held\\)\\?;\\s*Arc::get_mut\\(&mut charge\\)[^;]*\\.cover\\(next\\)\\?;\\s*body\\.reserve_exact\\(next - held\\);\\s*body\\.resize\\(next, 0\\);"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/unit_store.rs"
+      ],
+      "require": {
+        "a composed view makes room for what opened and wipes the buffer that it leaves": "fn append_opened\\([\\s\\S]*?let mut larger = zeroize::Zeroizing::new\\(Vec::with_capacity\\(needed\\.max\\(most\\.min\\(needed\\.saturating_mul\\(2\\)\\)\\)\\)\\);[\\s\\S]*?async fn compose_view\\([\\s\\S]*?let mut bytes = zeroize::Zeroizing::new\\(Vec::new\\(\\)\\);\\s*let mut patches[\\s\\S]*?append_opened\\(&mut bytes, &base\\.read\\([\\s\\S]*?append_opened\\(&mut bytes, &patched\\.read\\("
+      }
+    }
+  ]
+}

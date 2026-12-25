@@ -36,9 +36,9 @@ use logkeeper_net::WireStream;
 use rtdb_crypto::ConnectionProof;
 use logkeeper_contract::effects::{Monotonic, Pause, Tick, WallClock, WallTime};
 use rtdb_effects::HeldSince;
-use rtdb_value::error::{Anomaly, Result};
+use rtdb_value::{error::{Anomaly, Result}, stated::Stated};
 use rustls_pki_types::CertificateDer;
-use tokio::{io::{AsyncRead, AsyncWrite, ReadBuf}, sync::OwnedSemaphorePermit};
+use tokio::{io::{AsyncRead, AsyncReadExt, AsyncWrite, ReadBuf}, sync::OwnedSemaphorePermit};
 use tokio_util::sync::CancellationToken;
 
 pub use memory::MemoryNetwork;
@@ -441,6 +441,18 @@ pub async fn dial_name(network: &dyn Network, address: &str, within: Duration) -
         }
     }
     Err(last_error)
+}
+
+/// The `stated` bytes that a peer says follow, of which the caller grants `grant`. Room is made as they arrive.
+pub async fn read_stated(stream: &mut (impl AsyncRead + Unpin), stated: u32, grant: usize) -> std::io::Result<Vec<u8>> {
+    let mut arriving = Stated::new(u64::from(stated)).arriving(grant)
+        .map_err(|_| std::io::Error::new(std::io::ErrorKind::InvalidData, format!("A peer states {stated} bytes, and {grant} are granted")))?;
+    let mut bytes = Vec::new();
+    while let Some(next) = arriving.step() {
+        bytes.resize(next.end, 0);
+        stream.read_exact(bytes.split_at_mut(next.start).1).await?;
+    }
+    Ok(bytes)
 }
 
 /// Waits for an operation using the supplied effects clock.

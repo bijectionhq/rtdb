@@ -386,8 +386,6 @@ pub enum CastTarget {
     Logical(LogicalType),
     DecimalDefault,
     Decimal { precision: i32, scale: i32, bit_width: u16 },
-    Varchar { max_len: Option<u32> },
-    Char { len: Option<u32> },
     Timestamp { unit: TimeUnit, timezone: CastTimezone, precision: Option<i64> },
     Time { unit: TimeUnit, precision: Option<i64> },
     Duration { unit: TimeUnit, precision: Option<i64> },
@@ -561,7 +559,7 @@ impl CastTarget {
                 scale: *scale,
                 bit_width: *bit_width,
             }),
-            Self::Varchar { .. } | Self::Char { .. } | Self::SqlText => LogicalType::Scalar(ScalarType::Utf8),
+            Self::SqlText => LogicalType::Scalar(ScalarType::Utf8),
             Self::Timestamp { unit, timezone, .. } => LogicalType::Scalar(ScalarType::Timestamp {
                 unit: *unit,
                 timezone: match timezone {

@@ -21,7 +21,7 @@ use rtdb_budget::memory::MemoryBudget;
 use rtdb_layout::FIXED;
 use rtdb_store::ObjectRead;
 use rtdb_unit_store::{unit_name::UnitName, unit_store::UnitStore};
-use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, object::PhysicalObjectName, varint};
+use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, object::PhysicalObjectName, stated::Stated, varint};
 #[cfg(any(test, feature = "test-support"))]
 use rtdb_value::unit_digest::UnitDigest;
 
@@ -88,7 +88,8 @@ impl UnitSet {
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let mut rest = bytes.strip_prefix(MAGIC.as_slice()).ok_or_else(|| corrupt("it does not begin with its magic"))?;
         let count = varint::read(&mut rest, corrupt)?;
-        let mut fingerprints = Vec::with_capacity(usize::try_from(count).unwrap_or(0).min(rest.len()));
+        let count = Stated::new(count).items(rest.len(), 1).map_err(|_| corrupt("its count exceeds its bytes"))?;
+        let mut fingerprints = Vec::with_capacity(count);
         let mut previous = None::<u64>;
         for _ in 0..count {
             let value = varint::read(&mut rest, corrupt)?;

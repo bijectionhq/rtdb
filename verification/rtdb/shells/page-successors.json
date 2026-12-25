@@ -121,9 +121,9 @@
         "rust/crates/unit-store/src/unit_store.rs"
       ],
       "require": {
-        "an overlay without a mapping reads the original bytes": "while end < range\\.end && !view\\.pages\\(\\)\\.contains_key\\(&next\\) \\{\\s*end = range\\.end\\.min\\(page_range\\(&base\\.header, view\\.base\\(\\), next\\)\\?\\.end\\);\\s*next \\+= 1;\\s*\\}\\s*bytes\\.extend_from_slice\\(&base\\.read\\(at\\.\\.end\\)\\.await\\?\\);",
+        "an overlay without a mapping reads the original bytes": "while end < range\\.end && !view\\.pages\\(\\)\\.contains_key\\(&next\\) \\{\\s*end = range\\.end\\.min\\(page_range\\(&base\\.header, view\\.base\\(\\), next\\)\\?\\.end\\);\\s*next \\+= 1;\\s*\\}\\s*append_opened\\(&mut bytes, &base\\.read\\(at\\.\\.end\\)\\.await\\?, most\\);",
         "a unit read through ends only under its published digest": "(?s)pub async fn next\\(&mut self\\).*?if self\\.next >= header\\.chunk_count\\(\\) \\{\\s*if digest_is\\(&self\\.published, &self\\.hashed\\.clone\\(\\)\\.finalize\\(\\)\\.into\\(\\)\\) \\{ return Ok\\(None\\); \\}.*?return Err\\(digest_mismatch\\(key\\)\\);\\s*\\}.*?self\\.hashed\\.update\\(&sealed\\);\\s*self\\.next = end;",
-        "the selected patch preserves the original page bounds": "if replaced\\.end - replaced\\.start != pages\\.end - pages\\.start \\{[\\s\\S]*?let from = replaced\\.start \\+ \\(at - pages\\.start\\);\\s*bytes\\.extend_from_slice\\(&patched\\.read\\(from\\.\\.from \\+ \\(end - at\\)\\)\\.await\\?\\);"
+        "the selected patch preserves the original page bounds": "if replaced\\.end - replaced\\.start != pages\\.end - pages\\.start \\{[\\s\\S]*?let from = replaced\\.start \\+ \\(at - pages\\.start\\);\\s*append_opened\\(&mut bytes, &patched\\.read\\(from\\.\\.from \\+ \\(end - at\\)\\)\\.await\\?, most\\);"
       }
     },
     {

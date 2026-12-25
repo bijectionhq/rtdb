@@ -465,3 +465,25 @@ class SystemShellTests(ShellCase):
              "if !owner.is_unsharded() || placed != 0 {", "if placed != 0 {"),
         ):
             self.check_rejected_replacements(shell, law, original, (mutant,))
+
+    def test_a_stated_length_makes_no_room_before_its_bytes(self):
+        shell = "stated-lengths"
+        self.check_forbidden_replacements(
+            shell, "memory is made for a stated number only through its door",
+            "        let mut fingerprints = Vec::with_capacity(count);\n",
+            ("        let mut fingerprints = Vec::with_capacity(stated as usize);\n",
+             "        let mut fingerprints = vec![0; usize::try_from(stated).unwrap_or(0)];\n"))
+        self.check_forbidden_replacements(
+            shell, "a stream reader makes no room for a length before its bytes arrive",
+            "let key = read_stated(stream, key_length, MAX_KEY_BYTES).await.map_err(wire_error)?;",
+            ("let mut key = vec![0; key_length];\n        stream.read_exact(&mut key).await.map_err(wire_error)?;",))
+        for law, original, mutant in (
+            ("the bytes of a peer are read as they arrive",
+             "bytes.resize(next.end, 0);", "bytes.resize(grant, 0);"),
+            ("a message pays for its next room before the room is made",
+             "                let _moved = self.memory.reserve(held)?;\n", ""),
+            ("a composed view makes room for what opened and wipes the buffer that it leaves",
+             "let mut bytes = zeroize::Zeroizing::new(Vec::new());\n        let mut patches",
+             "let mut bytes = zeroize::Zeroizing::new(Vec::with_capacity(most));\n        let mut patches"),
+        ):
+            self.check_rejected_replacements(shell, law, original, (mutant,))

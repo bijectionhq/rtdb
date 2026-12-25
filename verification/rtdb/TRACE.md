@@ -1802,6 +1802,7 @@ The table says what is registered. A run record says what passed.
 | [`standing_discharge`](../verus/standing_discharge/area.json) | 4 | 9 | `rust/crates/erasure/src/receipt/standing.rs` |
 | [`standing_step`](../verus/standing_step/area.json) | 9 | 15 | `rust/crates/cell-records/src/standing/lawful_step.rs` |
 | [`standing_turn`](../verus/standing_turn/area.json) | 4 | 6 | `rust/crates/fold-persisted/src/history/reservation/standing.rs` |
+| [`stated_length`](../verus/stated_length/area.json) | 7 | 6 | `rust/crates/value/src/stated.rs` |
 | [`stated_loss`](../verus/stated_loss/area.json) | 6 | 5 | `rust/crates/fold-persisted/src/history/named_line/judged_step.rs`, `rust/crates/fold-persisted/src/history/named_line/named_step.rs` |
 | [`statement_choices`](../verus/statement_choices/area.json) | 22 | 16 | `rust/crates/session/src/connection/attached_connection/placement_step.rs`, `rust/crates/session/src/connection/control/show_step.rs`, `rust/crates/session/src/statement/prepared_result.rs`, `rust/crates/session/src/statement/rebind_step.rs`, `rust/crates/session/src/statement_read/arrow_step.rs` |
 | [`stepped_line`](../verus/stepped_line/area.json) | 13 | 10 | `rust/crates/fold-persisted/src/history/stepped_line.rs` |

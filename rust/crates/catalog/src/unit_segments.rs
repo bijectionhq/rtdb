@@ -18,7 +18,7 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use rtdb_format::segment_bitmap::UnitSegmentBitmap;
-use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, object::{ObjectName, ObjectSpace}, unit_digest::UnitDigest, varint};
+use rtdb_value::{canonical::is_encoding, error::{Anomaly, Result}, object::{ObjectName, ObjectSpace}, stated::Stated, unit_digest::UnitDigest, varint};
 
 use super::{PublishedUnitSet, proto::publication, unit_set::UnitSet};
 
@@ -82,7 +82,7 @@ impl SegmentSet {
 
     fn decode_from(input: &mut &[u8]) -> Result<Self> {
         let count = varint::read(input, corrupt)?;
-        if count > input.len() as u64 / 33 { return Err(corrupt("a segment set's space count exceeds its bytes")); }
+        let count = Stated::new(count).items(input.len(), 33).map_err(|_| corrupt("a segment set's space count exceeds its bytes"))?;
         let mut spaces = BTreeMap::new();
         let mut previous = None;
         for _ in 0..count {
@@ -185,7 +185,7 @@ impl UnitSegmentIndex {
         let mut rest = bytes.strip_prefix(MAGIC.as_slice()).ok_or_else(|| corrupt("it does not begin with its magic"))?;
         let registered = SegmentSet::decode_from(&mut rest)?;
         let count = varint::read(&mut rest, corrupt)?;
-        if count > rest.len() as u64 / 2 { return Err(corrupt("its unit count exceeds its bytes")); }
+        let count = Stated::new(count).items(rest.len(), 2).map_err(|_| corrupt("its unit count exceeds its bytes"))?;
         let mut units = BTreeMap::new();
         let mut held: BTreeMap<ObjectName, Vec<u64>> = registered.iter().map(|segment| (segment, Vec::new())).collect();
         let mut previous = None::<u64>;

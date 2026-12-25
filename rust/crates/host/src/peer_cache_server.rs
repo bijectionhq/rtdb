@@ -9,6 +9,7 @@ use rtdb_blob::{error::{Error, Result as BlobResult}, key::ObjectKey};
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_cell_membership::membership::CacheRoute;
 use rtdb_cell::zone_peers::RosterPeers;
+use rtdb_net::read_stated;
 use rtdb_read_tiers::peer_cache::{
     MAX_PEER_RANGE_BYTES, PeerCacheConfig, PeerFetch, PeerTransport,
 };
@@ -110,7 +111,8 @@ async fn request(
     match stream.read_u8().await.map_err(wire_error)? {
         MISS => Ok(None),
         HIT => {
-            let length = u64::from(stream.read_u32().await.map_err(wire_error)?);
+            let stated = stream.read_u32().await.map_err(wire_error)?;
+            let length = u64::from(stated);
             if length > maximum_bytes as u64 {
                 return Err(Error::MessageTooLarge { size: length as usize, maximum: maximum_bytes });
             }
@@ -120,9 +122,7 @@ async fn request(
                     range.end - range.start
                 )));
             }
-            let mut bytes = vec![0; length as usize];
-            stream.read_exact(&mut bytes).await.map_err(wire_error)?;
-            Ok(Some(bytes.into()))
+            Ok(Some(read_stated(stream, stated, maximum_bytes).await.map_err(wire_error)?.into()))
         }
         other => Err(Error::Task(format!("A peer answered with unknown tag {other}"))),
     }
@@ -135,15 +135,14 @@ async fn serve_peer_connection(
 ) -> BlobResult<()> {
     loop {
         let key_length = match stream.read_u32().await {
-            Ok(length) => length as usize,
+            Ok(length) => length,
             Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
             Err(error) => return Err(wire_error(error)),
         };
-        if key_length > MAX_KEY_BYTES {
+        if key_length as usize > MAX_KEY_BYTES {
             return Err(Error::Task("A peer cache request named an oversized key".into()));
         }
-        let mut key = vec![0; key_length];
-        stream.read_exact(&mut key).await.map_err(wire_error)?;
+        let key = read_stated(stream, key_length, MAX_KEY_BYTES).await.map_err(wire_error)?;
         let start = stream.read_u64().await.map_err(wire_error)?;
         let end = stream.read_u64().await.map_err(wire_error)?;
         let key = String::from_utf8(key)

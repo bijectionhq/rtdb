@@ -54,12 +54,11 @@ pub async fn read_frame<T: DeserializeOwned>(
 ) -> Result<T> {
     let mut len_buf = [0u8; 4];
     stream.read_exact(&mut len_buf).await.map_err(io_error)?;
-    let total = u32::from_be_bytes(len_buf) as usize;
-    if total < 2 || total > MAX_PEER_FRAME_BYTES {
+    let total = u32::from_be_bytes(len_buf);
+    if total < 2 || total as usize > MAX_PEER_FRAME_BYTES {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::PEER_MALFORMED_FRAME, "Invalid peer frame length"));
     }
-    let mut buf = vec![0u8; total];
-    stream.read_exact(&mut buf).await.map_err(io_error)?;
+    let buf = rtdb_net::read_stated(stream, total, MAX_PEER_FRAME_BYTES).await.map_err(io_error)?;
     let Some((protocol, body)) = buf.split_first_chunk::<2>()
         .and_then(|(proto_len, rest)| rest.split_at_checked(usize::from(u16::from_be_bytes(*proto_len))))
     else {

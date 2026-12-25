@@ -193,6 +193,18 @@ fn malformed(key: &ObjectKey, error: rtdb_value::error::Anomaly) -> Error {
 /// Whether `key` names a unit, refusing a key in no family.
 fn sealed_family(key: &ObjectKey) -> Result<bool> { Ok(KeyFamily::of(key)?.sealed()) }
 
+/// Puts `part`, which opened, behind `bytes`, of which there will be at most `most`. A header can state any length before a
+/// page has opened under it, so the room follows what opened. The buffer that is left is wiped.
+fn append_opened(bytes: &mut zeroize::Zeroizing<Vec<u8>>, part: &[u8], most: usize) {
+    let needed = bytes.len() + part.len();
+    if needed > bytes.capacity() {
+        let mut larger = zeroize::Zeroizing::new(Vec::with_capacity(needed.max(most.min(needed.saturating_mul(2)))));
+        larger.extend_from_slice(bytes);
+        *bytes = larger;
+    }
+    bytes.extend_from_slice(part);
+}
+
 /// A unit opened under a keyring lease, with an insertion for the cache that admitted it.
 struct Leased {
     plaintext: Bytes,
@@ -854,8 +866,8 @@ impl UnitStore {
         let range = range.unwrap_or(0..length);
         let invalid = || Error::InvalidRange { key: view.base().to_string(), start: range.start, end: range.end, length };
         if range.start > range.end || range.end > length { return Err(invalid()); }
-        let capacity = usize::try_from(range.end - range.start).map_err(|_| invalid())?;
-        let mut bytes = zeroize::Zeroizing::new(Vec::with_capacity(capacity));
+        let most = usize::try_from(range.end - range.start).map_err(|_| invalid())?;
+        let mut bytes = zeroize::Zeroizing::new(Vec::new());
         let mut patches = HashMap::new();
         let mut at = range.start;
         while at < range.end {
@@ -869,7 +881,7 @@ impl UnitStore {
                         end = range.end.min(page_range(&base.header, view.base(), next)?.end);
                         next += 1;
                     }
-                    bytes.extend_from_slice(&base.read(at..end).await?);
+                    append_opened(&mut bytes, &base.read(at..end).await?, most);
                     base_opened = true;
                     at = end;
                 }
@@ -884,7 +896,7 @@ impl UnitStore {
                         return Err(Error::CorruptUnit { key: patch.patch.to_string(), reason: format!("patch page {} differs in length from page {page} of {}", patch.page, view.base()) });
                     }
                     let from = replaced.start + (at - pages.start);
-                    bytes.extend_from_slice(&patched.read(from..from + (end - at)).await?);
+                    append_opened(&mut bytes, &patched.read(from..from + (end - at)).await?, most);
                     at = end;
                 }
             }

@@ -3019,3 +3019,18 @@ No writer changes an anchor and no head holds one. `effect_of` in `rtdb-tx` refu
 | Prior law | What enforces it now |
 | --- | --- |
 | `embedded-reservation`: a digest of the source text of each stored type, file and name | The stored shape itself, stated type by type beside the form's name: the derived codecs, the serde attributes and the members in order. A type may move, and its order and methods may change. A changed member, a codec written by hand or an unlisted type fails and is named. |
+
+## The files outside `stated-lengths`
+
+`stated-lengths` forbids memory for a number that is cast in the same expression. A file is left out for one of these reasons.
+
+| File | Why its number is a size |
+| --- | --- |
+| `format/src/segment_bitmap/wire.rs`, `format/src/timeseries/retraction_frame.rs`, `seal/src/frames.rs` | The count is held to the bytes that are there, or to a limit of the format, in the line before it. The first two have a contract. |
+| `format/src/timeseries/block_frame.rs` | The number of columns has sixteen bits. |
+| `format/src/ipc/read.rs`, `read-tiers/src/disk_cache.rs`, `store-fs/src/blob_store.rs` | The range was placed inside a file of known length. |
+| `scratch/src/lib.rs` | At most one block of the format. |
+| `format/src/run_index.rs`, `log/src/seal_pack.rs`, `log/src/seat.rs`, `tx/src/transact/recorded.rs`, `tx/src/transact/receipts/body.rs` | Bytes that this process writes, or a constant. |
+| `session/src/analytical/slice_step.rs` | The number of slices is the operator's setting. |
+| `typed/src/procedure.rs`, `typed/src/reservation.rs`, `columnar/src/batch_contract.rs` | A checked limit of 4,095, and two tests. |
+| `acceptance/src/pgwire.rs` | The client of the acceptance tests. |

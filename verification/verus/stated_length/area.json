@@ -1,0 +1,126 @@
+{
+  "summary": "A count that came from outside is a size only if the bytes that are there hold as many items, and it is refused only if they do not. A stream that states its length is given room as its bytes arrive, up to what the caller grants, and ends with exactly what was stated.",
+  "caller_sources": [
+    "rust/crates/catalog/src/unit_segments.rs",
+    "rust/crates/catalog/src/unit_set.rs",
+    "rust/crates/maintenance/src/jobs.rs",
+    "rust/crates/net/src/lib.rs",
+    "rust/crates/pgwire/src/wire.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::stated::Stated::new": "rust/crates/value/src/stated.rs",
+    "proof::stated::Stated::items": "rust/crates/value/src/stated.rs",
+    "proof::stated::Stated::arriving": "rust/crates/value/src/stated.rs",
+    "proof::stated::Arriving::step": "rust/crates/value/src/stated.rs",
+    "proof::laws::every_counted_item_has_its_bytes": "verification/verus/stated_length/laws.rs",
+    "proof::laws::a_stated_length_takes_room_as_it_arrives": "verification/verus/stated_length/laws.rs",
+    "proof::laws::a_count_that_fits_is_not_refused": "verification/verus/stated_length/laws.rs"
+  },
+  "controls": {
+    "items_without_their_bytes": {
+      "defect": "A count is held to the bytes as if each item had one.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stated.rs",
+          "find": "if self.length > most as u64 {",
+          "replace": "if self.length > there as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stated.rs",
+          "function": "items",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stream_without_a_grant": {
+      "defect": "A stream may state more than the caller grants.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stated.rs",
+          "find": "        if self.length > grant as u64 { return Err(Overstated::Ungranted); }\n        Ok(Arriving",
+          "replace": "        if grant == 0 && self.length > 0 { return Err(Overstated::Ungranted); }\n        if self.length > usize::MAX as u64 { return Err(Overstated::Ungranted); }\n        Ok(Arriving"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stated.rs",
+          "function": "arriving",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_whole_length_at_once": {
+      "defect": "The whole stated length is given room before its bytes arrive.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stated.rs",
+          "find": "start + if room < left { room } else { left };",
+          "replace": "start + if room < left { left } else { left };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stated.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stream_ends_early": {
+      "defect": "The last bytes of a stream are never asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stated.rs",
+          "find": "if self.held >= self.stated { return None; }",
+          "replace": "if self.held >= self.stated || (self.held > 0 && self.stated - self.held == 1) { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stated.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_item_too_many": {
+      "defect": "A count that is one more than the bytes hold is given as a size.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stated.rs",
+          "find": "if self.length > most as u64 {",
+          "replace": "if self.length > 1 && self.length - 1 > most as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stated.rs",
+          "function": "items",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_count_that_fits_is_refused": {
+      "defect": "A count that just fits is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/stated.rs",
+          "find": "if self.length > most as u64 {",
+          "replace": "if self.length >= most as u64 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/stated.rs",
+          "function": "items",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

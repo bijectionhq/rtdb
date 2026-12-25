@@ -21,6 +21,7 @@
 use rtdb_value::coord::HOME_OWNER;
 use async_trait::async_trait;
 use rtdb_value::schema::Schema;
+use rtdb_value::stated::Stated;
 use rtdb_catalog::{PlannedRoot, PublishRecord};
 use rtdb_index::section::SectionKey;
 use rtdb_unit_store::publication::lease::UploadLease;
@@ -572,9 +573,13 @@ async fn read_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Option<Vec<u
         Err(error) => return Err(lost(error)),
     }
     let length = u32::from_be_bytes(length);
-    if length > MAX_FRAME_BYTES { return Err(malformed(format!("A job frame of {length} bytes exceeds {MAX_FRAME_BYTES}"))); }
-    let mut bytes = vec![0; length as usize];
-    stream.read_exact(&mut bytes).await.map_err(lost)?;
+    let mut arriving = Stated::new(u64::from(length)).arriving(MAX_FRAME_BYTES as usize)
+        .map_err(|_| malformed(format!("A job frame of {length} bytes exceeds {MAX_FRAME_BYTES}")))?;
+    let mut bytes = Vec::new();
+    while let Some(next) = arriving.step() {
+        bytes.resize(next.end, 0);
+        stream.read_exact(bytes.split_at_mut(next.start).1).await.map_err(lost)?;
+    }
     Ok(Some(bytes))
 }
 

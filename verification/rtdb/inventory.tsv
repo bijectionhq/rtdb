@@ -15727,3 +15727,16 @@ verification/verus/deadline_judgement/proof.rs	deadline_judgement	verus	keep	r-w
 rust/crates/cell/src/head_access/listed_deadlines.rs	deadline_judgement	verus	keep	r-w1-core	The listed deadlines of a fork are judged by its rows, within the forks that a page may open (deadline_judgement) [spec/log.allium]	inferred	active
 rust/crates/cell/src/head_access/fired_databases.rs	deadline_judgement	verus	keep	r-w1-core	The listed deadlines of a fork are judged by its rows, within the forks that a page may open (deadline_judgement) [spec/log.allium]	inferred	active
 verification/rtdb/shells/request-facts.json	-	shell	keep	r-w4-query	the facts that a request is judged by are read from its shape, its section cursor, its selection and its table [rtdb-typed]	design	active
+verification/verus/stated_length/area.json	-	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
+verification/verus/stated_length/area.json	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
+verification/verus/stated_length/laws.rs	-	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
+verification/verus/stated_length/laws.rs	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
+verification/verus/stated_length/proof.rs	-	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
+verification/verus/stated_length/proof.rs	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
+rust/crates/value/src/stated.rs	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
+rust/crates/catalog/src/unit_segments.rs	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
+rust/crates/catalog/src/unit_set.rs	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
+rust/crates/maintenance/src/jobs.rs	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
+rust/crates/net/src/lib.rs	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
+rust/crates/pgwire/src/wire.rs	stated_length	verus	keep	r-w1-core	A length that came from outside is a size only up to the bytes that are there or arrive (stated_length)	design	active
+verification/rtdb/shells/stated-lengths.json	-	shell	keep	r-w1-core	memory is made for a stated number only through its door [rtdb-net, rtdb-cell-membership, rtdb-host, rtdb-maintenance, rtdb-pgwire, rtdb-unit-store, rtdb-catalog]	design	active

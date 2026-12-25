@@ -344,7 +344,7 @@ fn kind_of_target(target: &CastTarget) -> Option<Kind> {
         CastTarget::Logical(LogicalType::Scalar(scalar)) => kind_of(scalar),
         CastTarget::SqlInteger(integer) => kind_of(&integer.scalar_type()),
         CastTarget::SqlReal => Kind::Float,
-        CastTarget::SqlText | CastTarget::Varchar { .. } | CastTarget::Char { .. } => Kind::Text,
+        CastTarget::SqlText => Kind::Text,
         CastTarget::DecimalDefault | CastTarget::Decimal { .. } => Kind::Decimal,
         CastTarget::Timestamp { .. } => Kind::Timestamp,
         CastTarget::Time { .. } => Kind::Time,
@@ -491,31 +491,6 @@ fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -
         CastTarget::RegClass => cast_to_regclass(value, ctx),
         CastTarget::RegProc => cast_to_regproc(value, ctx),
         CastTarget::Oid => cast_to_oid(value),
-        CastTarget::Varchar { max_len } => {
-            let mut text = cast_to_text(value, ctx)?;
-            if let Some(limit) = max_len {
-                let limit = *limit as usize;
-                if text.chars().count() > limit {
-                    text = text.chars().take(limit).collect();
-                }
-            }
-            Ok(Value::Utf8(text))
-        }
-        CastTarget::Char { len } => {
-            let mut text = cast_to_text(value, ctx)?;
-            if let Some(width) = len {
-                let width = *width as usize;
-                let count = text.chars().count();
-                if count > width {
-                    text = text.chars().take(width).collect();
-                } else if count < width {
-                    for _ in 0..(width - count) {
-                        text.push(' ');
-                    }
-                }
-            }
-            Ok(Value::Utf8(text))
-        }
         CastTarget::DecimalDefault => match value {
             Value::Decimal(_) => Ok(value.clone()),
             _ => cast_to_decimal(value, DecimalShape { precision: 64, scale: 9, bit_width: 256 }),

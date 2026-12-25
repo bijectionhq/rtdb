@@ -6,14 +6,14 @@ use std::{sync::Arc, time::Duration};
 
 use bytes::Bytes;
 use logkeeper_contract::effects::{Monotonic, WallClock};
-use rtdb_net::{Network, timeout};
+use rtdb_net::{Network, read_stated, timeout};
 use rtdb_identity::{NodeSubject, Trust};
 use rtdb_identity::network_caps::{GossipDial, GossipDialer, GossipServing, GossipTarget};
 use rtdb_blob::Tag;
 use rtdb_store::register::{Pool, Tagged};
 use rtdb_value::error::{Anomaly, Result};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::io::AsyncWriteExt;
 
 use super::{Membership, PoolView};
 use crate::{peer_protocol::{read_frame, write_frame}, rank::Candidate};
@@ -113,9 +113,7 @@ impl MembershipClient {
 
 async fn read_body(stream: &mut (impl tokio::io::AsyncRead + Unpin), bytes: u32) -> Result<Bytes> {
     if bytes as usize > MAXIMUM_EXCHANGE_BYTES { return Err(unavailable("Membership exchange exceeds the transfer limit")); }
-    let mut body = vec![0; bytes as usize];
-    stream.read_exact(&mut body).await.map_err(unavailable)?;
-    Ok(Bytes::from(body))
+    read_stated(stream, bytes, MAXIMUM_EXCHANGE_BYTES).await.map(Bytes::from).map_err(unavailable)
 }
 
 pub async fn serve_gossip(membership: &Membership, pool: &Pool, mut channel: GossipServing, wall: &dyn WallClock, monotonic: &dyn Monotonic) {
