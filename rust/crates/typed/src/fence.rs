@@ -1,6 +1,6 @@
 //! The ordered predecessor's tenure-fence register (R84).
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::ops::Bound::{Excluded, Included, Unbounded};
 use std::sync::Arc;
@@ -22,8 +22,11 @@ mod lineage;
 mod mark;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reseal;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spans;
-use spans::{Stretch, sealed_runs};
+use reseal::{Seal, resealed, touches};
 pub use authority::{FenceAuthority, FenceAuthorityRefusal, FenceIssuer, FenceWrite, LineageStamp};
 pub use lineage::{FenceLineage, FenceSpan, FenceUpper};
 
@@ -272,51 +275,33 @@ struct LedgerFences {
     confirmed: BTreeMap<FenceLineage, (FenceIncarnation, Version)>,
 }
 
+fn seal_of((&from, &(upper, at)): (&FenceLineage, &(FenceUpper, Version))) -> Seal { Seal { from, upper, at: at.0 } }
+
 impl LedgerFences {
     fn seal_at(&self, lineage: FenceLineage) -> Option<Version> {
         let (_, &(upper, at)) = self.sealed.range(..=lineage).next_back()?;
         (FenceUpper::To(lineage) < upper).then_some(at)
     }
 
-    /// Partition at the old and new endpoints, coalescing adjacent pieces with the same receipt.
+    /// Puts what [`resealed`] says in the place of the seals that the new one touches. Neighbours with one receipt are one seal.
     fn put_seal(&mut self, span: FenceSpan, at: Version, join: bool) -> bool {
         let touching = self
             .sealed
             .range(..span.from)
             .next_back()
-            .filter(|(_, (upper, _))| *upper >= FenceUpper::To(span.from))
+            .map(seal_of)
+            .filter(|seal| touches(*seal, span))
             .into_iter()
-            .chain(
-                self.sealed
-                    .range(span.from..)
-                    .take_while(|(from, _)| FenceUpper::To(**from) <= span.upper),
-            )
-            .map(|(&from, &entry)| (from, entry))
+            .chain(self.sealed.range(span.from..).map(seal_of).take_while(|seal| touches(*seal, span)))
             .collect::<Vec<_>>();
-        let mut cuts = BTreeSet::from([FenceUpper::To(span.from), span.upper]);
-        for &(from, (upper, _)) in &touching {
-            cuts.extend([FenceUpper::To(from), upper]);
-        }
-        let cuts: Vec<_> = cuts.into_iter().collect();
-        // The open end is the last cut, so every stretch begins at a lineage.
-        let starts: Vec<_> = cuts.iter().zip(cuts.iter().skip(1)).map_while(|(cut, _)| match cut {
-            FenceUpper::To(from) => Some(*from),
-            FenceUpper::IdEnd => None,
-        }).collect();
-        let stretches: Vec<_> = starts.iter()
-            .map(|&from| Stretch { old: self.seal_at(from).map(|old| old.0), covered: span.contains(from) })
-            .collect();
-        let sealed = sealed_runs(&stretches, at.0, join)
-            .into_iter()
-            .filter_map(|run| Some((*starts.get(run.from)?, (*cuts.get(run.to)?, Version(run.at)))))
-            .collect::<Vec<_>>();
+        let sealed = resealed(&touching, span, at.0, join);
         if touching == sealed {
             return false;
         }
-        for (from, _) in touching {
-            self.sealed.remove(&from);
+        for seal in touching {
+            self.sealed.remove(&seal.from);
         }
-        self.sealed.extend(sealed);
+        self.sealed.extend(sealed.into_iter().map(|seal| (seal.from, (seal.upper, Version(seal.at)))));
         true
     }
 
@@ -551,7 +536,8 @@ impl FenceRegister {
         true
     }
 
-    /// RC7 joins durable floors and lineage tags. Claim permission is installed by the new open.
+    /// RC7 joins durable floors and lineage tags. Claim permission is installed by the new open. A lineage is sealed afterwards
+    /// where one of the two sealed it, with the later receipt (`reseal::a_join_takes_every_seal`).
     pub fn join(&mut self, other: &Self) -> Result<(), FenceAuthorityRefusal> {
         let mut joined = self.clone();
         for (namespace, authority) in other.authorities() {

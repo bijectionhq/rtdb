@@ -52,16 +52,23 @@ mod debits;
 mod movement;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod moved;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod prefix;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod rows;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod shifts;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod verdict;
 use debits::{Changes, Charge, Histories, Share, Unruled};
 use movement::{Counted, Generation, Lent, Touch};
+use moved::Moved;
 use rows::Groups;
+use shifts::Shifts;
 use verdict::{Netted, earliest, gathered, netted};
 
 use crate::bound::ledger::{self, BlockRow, BoundRow, Judged, Mode, OnFull};
@@ -161,43 +168,29 @@ impl From<Refusal> for Unread {
     fn from(refusal: Refusal) -> Self { Self::Refused(refusal) }
 }
 
-/// What one bound holds at the cut as the judge has read and moved it.
+/// What one bound holds at the cut, and its rows as the judge has read and moved them.
 struct Held {
     max: u64,
     /// The batch drops or defines its table anew: every bound starts unlent, and no row of the table's earlier generation is read.
     fresh: bool,
     /// The bound's signed net change in this batch.
     spend: i128,
-    parent: Option<BoundRow>,
-    blocks: BTreeMap<u64, BlockRow>,
-    moved_parent: bool,
-    moved: BTreeSet<u64>,
+    rows: Moved<BoundRow>,
 }
 
 impl Held {
     fn new(max: u64, fresh: bool) -> Self {
-        Self {
-            max, fresh, spend: 0,
-            parent: None, blocks: BTreeMap::new(), moved_parent: false,
-            moved: BTreeSet::new(),
-        }
-    }
-
-    fn settle_block(&mut self, owner: u64, before: BlockRow, after: BlockRow) {
-        if after != before {
-            self.moved.insert(owner);
-        }
-        self.blocks.insert(owner, after);
+        Self { max, fresh, spend: 0, rows: Moved::read(None, BTreeMap::new()) }
     }
 
     /// `owner`'s block, read once. A block row is written whenever a parent lists its owner, so a listed owner whose block reads as
     /// absent contradicts the parent. Only an unopened key may request another read.
     fn block<S: StoredRows>(&mut self, view: &S, key: &LedgerKey, owner: u64, listed: bool) -> Result<BlockRow, Unread> {
-        if let Some(block) = self.blocks.get(&owner) {
+        if let Some(block) = self.rows.blocks().get(&owner) {
             return Ok(*block);
         }
         if self.fresh {
-            self.blocks.insert(owner, BlockRow::default());
+            self.rows.read_block(owner, BlockRow::default());
             return Ok(BlockRow::default());
         }
         let table = bound::bound_blocks_table().table;
@@ -213,7 +206,7 @@ impl Held {
             Read::Row(None) => return Err(contradicts(&table).into()),
             Read::Unread => return Err(Unread::Keys(vec![(table, storage)])),
         };
-        self.blocks.insert(owner, block);
+        self.rows.read_block(owner, block);
         Ok(block)
     }
 
@@ -236,11 +229,11 @@ impl Held {
 
     /// The bound's parent, read once; a bound never lent is all free.
     fn parent<S: StoredRows>(&mut self, view: &S, key: &LedgerKey) -> Result<BoundRow, Unread> {
-        if let Some(parent) = &self.parent {
+        if let Some(parent) = self.rows.parent() {
             return Ok(parent.clone());
         }
         if self.fresh {
-            self.parent = Some(BoundRow::new(self.max));
+            self.rows.read_parent(BoundRow::new(self.max));
             return Ok(BoundRow::new(self.max));
         }
         let table = bound::bounds_table().table;
@@ -255,7 +248,7 @@ impl Held {
             Read::Row(None) => BoundRow::new(self.max),
             Read::Unread => return Err(Unread::Keys(vec![(table, storage)])),
         };
-        self.parent = Some(parent.clone());
+        self.rows.read_parent(parent.clone());
         Ok(parent)
     }
 
@@ -269,7 +262,7 @@ impl Held {
     ) -> Result<BTreeMap<u64, BlockRow>, Unread> {
         let read = owners.map(|other| -> Result<_, Unread> {
             let block = self.block(view, key, other, true)?;
-            let parent = self.parent.as_ref().ok_or(Refusal::EvidenceUnavailable)?;
+            let parent = self.rows.parent().ok_or(Refusal::EvidenceUnavailable)?;
             parent.stores(other, &block).ok_or_else(|| contradicts(&bound::bound_blocks_table().table))?;
             Ok(Some((other, block)))
         }).collect();
@@ -407,7 +400,7 @@ struct Subject<'d> {
 struct Moves {
     flat: Changes,
     /// By group, the maximum and the change at each instant.
-    timed: BTreeMap<usize, (u64, BTreeMap<At, i128>)>,
+    timed: BTreeMap<usize, Shifts<At>>,
 }
 
 impl Moves {
@@ -415,14 +408,11 @@ impl Moves {
 
     /// Moves a group's quantity by `quantity` over the valid time of `row`. An open end never moves it back.
     fn over(&mut self, max: u64, group: usize, row: &Row, quantity: i128) -> Option<()> {
-        let (held, changes) = self.timed.entry(group).or_insert_with(|| (max, BTreeMap::new()));
-        if *held != max { return None; }
+        let shifts = self.timed.entry(group).or_insert_with(|| Shifts::new(max));
+        if shifts.max != max { return None; }
         let (start, end) = movement::ends(row.valid.from, row.valid.to, quantity)?;
-        for (at, change) in std::iter::once(start).chain(end) {
-            let held = changes.entry(At::new(at)).or_insert(0);
-            *held = held.checked_add(change)?;
-        }
-        Some(())
+        let change = |(at, change)| (At::new(at), change);
+        shifts.over(change(start), end.map(change))
     }
 }
 
@@ -485,7 +475,7 @@ impl Charges {
         let at = DebitSite { order: 0, site: SubmitSite::Primary, ordinal: 0 };
         let debits = moves.flat.debits();
         self.histories.record(&debits, &vec![false; debits.len()], at).ok_or(Refusal::EvidenceUnavailable)?;
-        for (group, (max, mut changes)) in moves.timed {
+        for (group, Shifts { max, mut changes }) in moves.timed {
             changes.retain(|_, change| *change != 0);
             let steps = self.groups.get_mut(group).and_then(|group| group.timed.as_mut()).ok_or(Refusal::EvidenceUnavailable)?;
             steps.push(TimedStep { max, refuses: false, changes, at });
@@ -667,7 +657,7 @@ impl<'v, V: Predecessor> Plan<'v, V> {
         let Moves { flat: changes, timed } = moves;
         let at = DebitSite { order, site, ordinal: u32::try_from(ordinal).map_err(|_| invalid())? };
         let op = Operation { client: table.is_some(), dispositions, seeding: seeded, at };
-        for (group, (max, mut changes)) in timed {
+        for (group, Shifts { max, mut changes }) in timed {
             changes.retain(|_, change| *change != 0);
             if changes.is_empty() { continue; }
             let rise = rises(&changes).ok_or_else(invalid)?.into_iter().map(|(_, _, rise)| rise).max().unwrap_or(0);
@@ -832,8 +822,8 @@ impl Reclaims {
 
     fn seed(&self, key: &LedgerKey, state: &mut Held) {
         if !state.fresh && let Some(reclaim) = self.0.get(key) {
-            state.parent = Some(reclaim.parent.clone());
-            state.blocks.clone_from(&reclaim.blocks);
+            // The writes of the reclaim store these rows.
+            state.rows = Moved::read(Some(reclaim.parent.clone()), reclaim.blocks.clone());
         }
     }
 }
@@ -910,23 +900,22 @@ fn settle<S: StoredRows>(
     for (key, mut state) in held {
         reclaims.seed(&key, &mut state);
         judge_bound(view, &key, &mut state).map_err(refusal)?;
-        let Some(parent) = &state.parent else { continue };
+        let Some(parent) = state.rows.parent() else { continue };
         if !parent.accounts().is_some_and(|accounts| accounts.conserved()) {
             return Err(contradicts(&bound::bounds_table().table));
         }
-        let leased = !for_good && state.blocks.values().any(|block| block.live_headroom(state.max, view.time()) != 0);
-        if parent.emptied(&state.blocks, leased) {
+        let leased = !for_good && state.rows.blocks().values().any(|block| block.live_headroom(state.max, view.time()) != 0);
+        if parent.emptied(state.rows.blocks(), leased) {
             writes.push(Ended::Parent.write(OwnTable::Parents.table(), key.parent_key()));
-            let owners: BTreeSet<u64> = parent.owners().chain(state.moved.iter().copied()).collect();
-            writes.extend(owners.into_iter().map(|owner| Ended::Block.write(OwnTable::Blocks.table(), key.block_key(owner))));
+            let listed: Vec<u64> = parent.owners().collect();
+            writes.extend(state.rows.ended(&listed).into_iter().map(|owner| Ended::Block.write(OwnTable::Blocks.table(), key.block_key(owner))));
             continue;
         }
-        if state.moved_parent {
+        if state.rows.is_parent_moved() {
             writes.push(parent_write(&key, parent)?);
         }
-        for owner in &state.moved {
-            let block = state.blocks.get(owner).ok_or(Refusal::EvidenceUnavailable)?;
-            writes.push(block_write(&key, parent, *owner, block)?);
+        for (owner, block) in state.rows.written() {
+            writes.push(block_write(&key, parent, owner, &block)?);
         }
     }
     Ok(writes)
@@ -1056,36 +1045,26 @@ fn judge_bound<S: StoredRows>(
         } else {
             account.credits.insert(owner, remaining);
         }
-        bound.moved_parent = true;
-        bound.parent = Some(account.clone());
+        bound.rows.move_parent(account.clone());
     }
     if delta == 0 { return Ok(()); }
     let mut others = None;
     loop {
         match ledger::judge(owner, block, delta, bound.max, view.time(), Some(&account), others.as_ref(), OnFull::Owe) {
             Judged::Local(after) => {
-                bound.settle_block(owner, block, after);
+                bound.rows.settle_block(owner, after);
                 break;
             }
             Judged::Borrowed { bound: lent, block } => {
-                bound.parent = Some(lent);
-                bound.moved_parent = true;
-                bound.blocks.insert(owner, block);
-                bound.moved.insert(owner);
+                bound.rows.move_parent(lent);
+                bound.rows.move_block(owner, block);
                 break;
             }
             // A spend owed as debt by a writer the bound is above moves the rows as a reclaim does: it commits.
             Judged::Reclaimed { bound: lent, block, others: folded } | Judged::Owed { bound: lent, block, others: folded } => {
-                bound.parent = Some(lent);
-                bound.moved_parent = true;
-                bound.blocks.insert(owner, block);
-                bound.moved.insert(owner);
-                for (other, folded) in folded {
-                    if bound.blocks.get(&other) != Some(&folded) {
-                        bound.moved.insert(other);
-                    }
-                    bound.blocks.insert(other, folded);
-                }
+                bound.rows.move_parent(lent);
+                bound.rows.move_block(owner, block);
+                for (other, folded) in folded { bound.rows.settle_block(other, folded); }
                 break;
             }
             Judged::Refused(_) | Judged::Unrepresentable => return Err(Refusal::EvidenceUnavailable.into()),

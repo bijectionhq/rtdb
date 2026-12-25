@@ -144,9 +144,11 @@ pub(super) fn names(takes: Takes, gone: Gone) -> Names {
 
 /// Whether a deadline that was found for `names` is told now. `row_gone` and `ended` say what the batch did to it before.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures forall|told: Told, step: Step|
-        told.gone.row == row_gone && told.ended == ended && #[trigger] asked(step.takes, told.gone) == names
-            && (names is Ended ==> step.ends) ==> out == #[trigger] tells(told, step),
+    ensures
+        out == (!(names is Nothing) && !row_gone && !ended),
+        forall|told: Told, step: Step|
+            told.gone.row == row_gone && told.ended == ended && #[trigger] asked(step.takes, told.gone) == names
+                && (names is Ended ==> step.ends) ==> out == #[trigger] tells(told, step),
 ))]
 pub(super) fn is_told(names: Names, row_gone: bool, ended: bool) -> bool {
     match names {

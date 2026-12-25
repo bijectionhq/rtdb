@@ -46,6 +46,11 @@ mod removals;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod replaced;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod seen;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod told;
 pub mod stage_rights;
 pub use fence::judge_fence_claims;
 mod bounds;
@@ -56,8 +61,9 @@ pub use bounds::{StoredRows, settle_erased};
 use arm::{AfterPass, Checked, Next, Pass, Reach, Together};
 use guard_reads::{Claim, Places, reads, registry_at};
 use own_write::{Ended, OwnTable};
-use removals::{Gone, Names, Takes};
+use removals::{Names, Takes};
 use replaced::{Edit, Standing, may_edit};
+use told::Told;
 use unique_read::{Counts, Named, counts};
 use write_gate::Written;
 
@@ -1261,18 +1267,17 @@ fn append<V: Predecessor>(overlay: &mut Overlay<'_, V>, writes: &mut Vec<Write>,
 ///
 /// A write that leaves the row in place names the deadlines of it that had ended before the batch
 /// ([`Predecessor::ended_deadlines`]). It takes the evidence away, since a slice that it hides can be compacted.
-#[derive(Default)]
 struct Cancellations {
     commit_time: i64,
-    rows: BTreeSet<(TableName, Vec<u8>)>,
-    tables: BTreeSet<TableName>,
-    /// The deadlines reported at a write that left their row in place.
-    ended: BTreeSet<(TableName, Vec<u8>, String)>,
+    /// Each row stands with its table, and each deadline with its row and its role.
+    told: Told<TableName, (TableName, Vec<u8>), (TableName, Vec<u8>, String)>,
     cancelled: Vec<RowDeadlineCancelled>,
 }
 
 impl Cancellations {
-    /// Records what `write`, of operation `mutation`, removes. [`removals::is_told`] says which deadlines are new.
+    fn at(commit_time: i64) -> Self { Self { commit_time, told: Told::new(), cancelled: Vec::new() } }
+
+    /// Records what `write`, of operation `mutation`, removes. [`Told::note`] says which deadlines are new.
     fn removes(&mut self, view: &impl Predecessor, mutation: u32, write: &Write) -> Result<(), Refusal> {
         let (table, key, takes, erased) = match write {
             Write::Delete { table, key, valid, .. } if !valid.at(self.commit_time).contains(self.commit_time) =>
@@ -1287,32 +1292,22 @@ impl Cancellations {
                 return Ok(()),
         };
         let row = (table.clone(), key.into_owned());
-        let names = removals::names(takes, Gone { table: self.tables.contains(table), row: self.rows.contains(&row) });
+        let names = self.told.asks(takes, table, &row);
         let found = match names {
             Names::Nothing => return Ok(()),
             Names::Row => view.row_deadlines(table, Some(&row.1))?,
             Names::Table => view.row_deadlines(table, None)?,
             Names::Ended => view.ended_deadlines(table, &row.1, erased)?,
         };
-        let mut ended = Vec::new();
-        for held in found {
-            let deadline = (table.clone(), held.row_key.clone(), held.role.clone());
-            let row_gone = self.rows.contains(&(table.clone(), held.row_key.clone()));
-            if removals::is_told(names, row_gone, self.ended.contains(&deadline)) {
-                self.cancelled.push(RowDeadlineCancelled {
-                    mutation_ordinal: mutation,
-                    address: RowDeadlineAddress { key: Key { table: table.table_ref(), bytes: held.row_key.into() }, role: held.role },
-                    armed: held.armed,
-                });
-            }
-            ended.push(deadline);
-        }
-        match names {
-            Names::Row => { self.rows.insert(row); }
-            Names::Table => { self.tables.insert(table.clone()); }
-            Names::Ended => self.ended.extend(ended),
-            Names::Nothing => {}
-        }
+        let deadlines = found.iter().map(|held| {
+            ((table.clone(), held.row_key.clone()), (table.clone(), held.row_key.clone(), held.role.clone()))
+        }).collect();
+        let told = self.told.note(names, table.clone(), row, deadlines);
+        self.cancelled.extend(found.into_iter().zip(told).filter(|(_, told)| *told).map(|(held, _)| RowDeadlineCancelled {
+            mutation_ordinal: mutation,
+            address: RowDeadlineAddress { key: Key { table: table.table_ref(), bytes: held.row_key.into() }, role: held.role },
+            armed: held.armed,
+        }));
         Ok(())
     }
 }
@@ -1704,7 +1699,7 @@ fn materialize<'v, V: Predecessor>(
     if defer_bindings { require_open_bindings(judged, ops, &closing)?; }
     let raised = GenerationFloors::of_arm(ops);
     let predecessor_floor = |protection: &[u8; 32]| view.generation_floor(protection);
-    let mut cancellations = Cancellations { commit_time: identity.time.0, ..Cancellations::default() };
+    let mut cancellations = Cancellations::at(identity.time.0);
     let mut writes = Vec::with_capacity(initial.len());
     for (mutation, write) in initial.into_iter().enumerate() {
         if let Write::Put { table, row } = &write && !table.is_legal_hold() {
@@ -2520,7 +2515,8 @@ fn folded_expiry<V: Predecessor>(view: &AtCommit<'_, V>, overlay: &Overlay<'_, V
         let (table, key) = match write {
             Write::Put { table, row } => (table, row.key()),
             Write::Delete { table, key, .. } | Write::Erase { table, key, ends_visible: true, .. } => (table, key.clone()),
-            _ => continue,
+            Write::Erase { ends_visible: false, .. } | Write::Define { .. } | Write::Drop(_) | Write::EndExpiries { .. }
+            | Write::FoldExpired { .. } | Write::SetGlobal { .. } | Write::InstantSeries(_) => continue,
         };
         if !overlay.fresh.contains(table) {
             ended.insert((table, key));

@@ -3968,7 +3968,33 @@
         "rtdb_typed::maintained::number_sum::NumberSum::settle": "rust/crates/typed/src/maintained/number_sum.rs",
         "rtdb_typed::maintained::number_sum::NumberSum::take_decimal": "rust/crates/typed/src/maintained/number_sum.rs",
         "rtdb_typed::maintained::number_sum::NumberSum::take_double": "rust/crates/typed/src/maintained/number_sum.rs",
-        "rtdb_typed::maintained::number_sum::NumberSum::take_integer": "rust/crates/typed/src/maintained/number_sum.rs"
+        "rtdb_typed::maintained::number_sum::NumberSum::take_integer": "rust/crates/typed/src/maintained/number_sum.rs",
+        "rtdb_typed::fence::reseal::below": "rust/crates/typed/src/fence/reseal.rs",
+        "rtdb_typed::fence::reseal::extend": "rust/crates/typed/src/fence/reseal.rs",
+        "rtdb_typed::fence::reseal::go_on": "rust/crates/typed/src/fence/reseal.rs",
+        "rtdb_typed::fence::reseal::resealed": "rust/crates/typed/src/fence/reseal.rs",
+        "rtdb_typed::fence::reseal::touches": "rust/crates/typed/src/fence/reseal.rs",
+        "rtdb_typed::judge::bounds::moved::Moved::blocks": "rust/crates/typed/src/judge/bounds/moved.rs",
+        "rtdb_typed::judge::bounds::moved::Moved::ended": "rust/crates/typed/src/judge/bounds/moved.rs",
+        "rtdb_typed::judge::bounds::moved::Moved::is_parent_moved": "rust/crates/typed/src/judge/bounds/moved.rs",
+        "rtdb_typed::judge::bounds::moved::Moved::move_block": "rust/crates/typed/src/judge/bounds/moved.rs",
+        "rtdb_typed::judge::bounds::moved::Moved::move_parent": "rust/crates/typed/src/judge/bounds/moved.rs",
+        "rtdb_typed::judge::bounds::moved::Moved::parent": "rust/crates/typed/src/judge/bounds/moved.rs",
+        "rtdb_typed::judge::bounds::moved::Moved::read": "rust/crates/typed/src/judge/bounds/moved.rs",
+        "rtdb_typed::judge::bounds::moved::Moved::read_block": "rust/crates/typed/src/judge/bounds/moved.rs",
+        "rtdb_typed::judge::bounds::moved::Moved::read_parent": "rust/crates/typed/src/judge/bounds/moved.rs",
+        "rtdb_typed::judge::bounds::moved::Moved::settle_block": "rust/crates/typed/src/judge/bounds/moved.rs",
+        "rtdb_typed::judge::bounds::moved::Moved::written": "rust/crates/typed/src/judge/bounds/moved.rs",
+        "rtdb_typed::judge::bounds::moved::is_same": "rust/crates/typed/src/judge/bounds/moved.rs",
+        "rtdb_typed::judge::bounds::shifts::Shifts::add": "rust/crates/typed/src/judge/bounds/shifts.rs",
+        "rtdb_typed::judge::bounds::shifts::Shifts::new": "rust/crates/typed/src/judge/bounds/shifts.rs",
+        "rtdb_typed::judge::bounds::shifts::Shifts::over": "rust/crates/typed/src/judge/bounds/shifts.rs",
+        "rtdb_typed::judge::seen::Seen::enter": "rust/crates/typed/src/judge/seen.rs",
+        "rtdb_typed::judge::seen::Seen::holds": "rust/crates/typed/src/judge/seen.rs",
+        "rtdb_typed::judge::seen::Seen::new": "rust/crates/typed/src/judge/seen.rs",
+        "rtdb_typed::judge::told::Told::asks": "rust/crates/typed/src/judge/told.rs",
+        "rtdb_typed::judge::told::Told::new": "rust/crates/typed/src/judge/told.rs",
+        "rtdb_typed::judge::told::Told::note": "rust/crates/typed/src/judge/told.rs"
       },
       "areas_only": [
         "rust/crates/typed/src/changes/prior_slices.rs",
@@ -4702,6 +4728,144 @@
           "file": "rust/crates/typed/src/maintained/number_sum.rs",
           "find": "if linear.contributors() == 0 { NumberSum::Empty } else { NumberSum::Linear(linear) }",
           "replace": "NumberSum::Linear(linear)"
+        },
+        "cut_at_the_end_stands_before_itself": {
+          "function": "rtdb_typed::fence::reseal::below",
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "find": "                proof! { ranks_are_the_line(one, one); }\n                true",
+          "replace": "                proof! { ranks_are_the_line(one, one); }\n                false"
+        },
+        "seal_that_ends_at_the_new_one_is_not_touched": {
+          "function": "rtdb_typed::fence::reseal::touches",
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "find": "|| below(seal.upper, FenceUpper::To(span.from()));",
+          "replace": "|| !below(FenceUpper::To(span.from()), seal.upper);"
+        },
+        "stretch_past_the_new_seal_is_covered": {
+          "function": "rtdb_typed::fence::reseal::extend",
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "find": "!below(last, FenceUpper::To(span.from())) && below(last, span.upper())",
+          "replace": "!below(last, FenceUpper::To(span.from()))"
+        },
+        "line_stops_at_the_start_of_the_seal": {
+          "function": "rtdb_typed::fence::reseal::go_on",
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "find": "    extend(cuts, stretches, to, old, span);\n}",
+          "replace": "}"
+        },
+        "touched_seals_are_forgotten": {
+          "function": "rtdb_typed::fence::reseal::resealed",
+          "file": "rust/crates/typed/src/fence/reseal.rs",
+          "find": "            reseals_one(ledger, held@, span, at, join, cuts@, stretches@, runs@, out@, n, old);\n        }\n    }\n    out\n}",
+          "replace": "            reseals_one(ledger, held@, span, at, join, cuts@, stretches@, runs@, out@, n, old);\n        }\n    }\n    Vec::new()\n}"
+        },
+        "met_key_is_not_kept": {
+          "function": "rtdb_typed::judge::seen::Seen::enter",
+          "file": "rust/crates/typed/src/judge/seen.rs",
+          "find": "        self.0.insert(key);\n",
+          "replace": ""
+        },
+        "no_key_was_met": {
+          "function": "rtdb_typed::judge::seen::Seen::holds",
+          "file": "rust/crates/typed/src/judge/seen.rs",
+          "find": "        found\n    }",
+          "replace": "        false\n    }"
+        },
+        "write_asks_without_the_table_that_went": {
+          "function": "rtdb_typed::judge::told::Told::asks",
+          "file": "rust/crates/typed/src/judge/told.rs",
+          "find": "table: self.tables.holds(table), row: self.rows.holds(row) })",
+          "replace": "table: false, row: self.rows.holds(row) })"
+        },
+        "row_that_went_is_not_noted": {
+          "function": "rtdb_typed::judge::told::Told::note",
+          "file": "rust/crates/typed/src/judge/told.rs",
+          "find": "Names::Row => self.rows.enter(row),",
+          "replace": "Names::Row => {}"
+        },
+        "row_starts_as_moved": {
+          "function": "rtdb_typed::judge::bounds::moved::Moved::read",
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "Self { parent, parent_moved: false, blocks, moved: BTreeSet::new() }",
+          "replace": "Self { parent_moved: parent.is_some(), parent, blocks, moved: BTreeSet::new() }"
+        },
+        "no_parent_is_held": {
+          "function": "rtdb_typed::judge::bounds::moved::Moved::parent",
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "{ self.parent.as_ref() }",
+          "replace": "{ None }"
+        },
+        "moved_parent_is_not_written_back": {
+          "function": "rtdb_typed::judge::bounds::moved::Moved::is_parent_moved",
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "fn is_parent_moved(&self) -> bool { self.parent_moved }",
+          "replace": "fn is_parent_moved(&self) -> bool { false }"
+        },
+        "parent_is_read_over_the_moved_one": {
+          "function": "rtdb_typed::judge::bounds::moved::Moved::read_parent",
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "if self.parent.is_none() { self.parent = Some(parent); }",
+          "replace": "self.parent = Some(parent);"
+        },
+        "block_is_read_over_the_moved_one": {
+          "function": "rtdb_typed::judge::bounds::moved::Moved::read_block",
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "if !self.blocks.contains_key(&owner) { self.blocks.insert(owner, block); }",
+          "replace": "self.blocks.insert(owner, block);"
+        },
+        "parent_moves_without_a_mark": {
+          "function": "rtdb_typed::judge::bounds::moved::Moved::move_parent",
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "        self.parent_moved = true;\n",
+          "replace": ""
+        },
+        "block_moves_without_a_mark": {
+          "function": "rtdb_typed::judge::bounds::moved::Moved::move_block",
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "        self.blocks.insert(owner, block);\n        self.moved.insert(owner);\n",
+          "replace": "        self.blocks.insert(owner, block);\n"
+        },
+        "changed_block_is_settled_without_a_mark": {
+          "function": "rtdb_typed::judge::bounds::moved::Moved::settle_block",
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "        if !stays { self.moved.insert(owner); }\n",
+          "replace": ""
+        },
+        "blocks_that_differ_only_in_their_lease_are_one": {
+          "function": "rtdb_typed::judge::bounds::moved::is_same",
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": " && a.lease_until == b.lease_until",
+          "replace": ""
+        },
+        "moved_block_is_not_written_back": {
+          "function": "rtdb_typed::judge::bounds::moved::Moved::written",
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "        out\n    }\n\n    /// The owners whose",
+          "replace": "        Vec::new()\n    }\n\n    /// The owners whose"
+        },
+        "listed_block_outlives_its_account": {
+          "function": "rtdb_typed::judge::bounds::moved::Moved::ended",
+          "file": "rust/crates/typed/src/judge/bounds/moved.rs",
+          "find": "            out.insert(listed[next]);\n",
+          "replace": ""
+        },
+        "shifts_keep_another_maximum": {
+          "function": "rtdb_typed::judge::bounds::shifts::Shifts::new",
+          "file": "rust/crates/typed/src/judge/bounds/shifts.rs",
+          "find": "Self { max, changes: BTreeMap::new() }",
+          "replace": "Self { max: 0, changes: BTreeMap::new() }"
+        },
+        "row_counts_past_its_end": {
+          "function": "rtdb_typed::judge::bounds::shifts::Shifts::over",
+          "file": "rust/crates/typed/src/judge/bounds/shifts.rs",
+          "find": "Some(end) => self.add(end.0, end.1),",
+          "replace": "Some(_) => Some(()),"
+        },
+        "later_change_replaces_the_earlier": {
+          "function": "rtdb_typed::judge::bounds::shifts::Shifts::add",
+          "file": "rust/crates/typed/src/judge/bounds/shifts.rs",
+          "find": "self.changes.insert(at, sum);",
+          "replace": "self.changes.insert(at, change);"
         }
       }
     },

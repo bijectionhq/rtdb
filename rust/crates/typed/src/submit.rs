@@ -1089,7 +1089,13 @@ pub fn new_units<'a>(
             Mutation::Erase(EraseUnits { hold: Some(hold), .. }) => {
                 units.insert(crate::erase::hold_unit(&hold.id));
             }
-            _ => {}
+            // Without a hold it writes no row. `supplied_units` gives what it closes.
+            Mutation::Erase(EraseUnits { hold: None, .. }) => {}
+            Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
+            | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_) | Mutation::Reaction(_)
+            | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::RequireUnique(_)
+            | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
+            | Mutation::Observe(_) | Mutation::Delta(_) => {}
         }
     }
     units
@@ -1103,7 +1109,11 @@ pub(crate) fn supplied_units(op: &Mutation) -> Option<&BTreeSet<Vec<u8>>> {
         Mutation::InstantSeries(edit) => edit.units(),
         Mutation::Add(add) => Some(&add.units_on_create),
         Mutation::Erase(erase) => Some(&erase.units),
-        _ => None,
+        Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. } | Mutation::PrepareIndex { .. }
+        | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::RowDeadline(_) | Mutation::Reaction(_)
+        | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_) | Mutation::RequireUnique(_)
+        | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
+        | Mutation::Observe(_) | Mutation::Delta(_) => None,
     }
 }
 

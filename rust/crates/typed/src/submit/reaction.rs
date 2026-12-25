@@ -670,7 +670,13 @@ pub fn gated_consumes(ops: &[super::Mutation]) -> Option<Vec<SourceConsume<'_>>>
                 });
             }
             Mutation::Observe(_) | Mutation::RequireUnique(_) => {}
-            _ => effects = true,
+            Mutation::Reaction(ReactionMutation::Enroll(_) | ReactionMutation::Withdraw { .. } | ReactionMutation::Repartition { .. })
+            | Mutation::InstantSeries(_) | Mutation::Define(_) | Mutation::DefineGoverned { .. } | Mutation::DefineWithCoverage { .. }
+            | Mutation::PrepareIndex { .. } | Mutation::ExpireIndexStage(_) | Mutation::DropTable { .. } | Mutation::Put { .. }
+            | Mutation::PutBound { .. } | Mutation::Delete { .. } | Mutation::Retract { .. } | Mutation::Add(_) | Mutation::Erase(_)
+            | Mutation::RowDeadline(_) | Mutation::SweepExpired(_) | Mutation::ReclaimBounds(_) | Mutation::SeedBound(_)
+            | Mutation::Fence(_) | Mutation::SetGlobal { .. } | Mutation::AddOwnerCounter(_) | Mutation::SettleOwnerCounter(_)
+            | Mutation::Delta(_) => effects = true,
         }
     }
     (effects && !consumes.is_empty()).then_some(consumes)
