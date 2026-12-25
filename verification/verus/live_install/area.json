@@ -63,7 +63,7 @@
         {
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
           "function": "add_group",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -196,6 +196,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "function": "pack_tail",
+          "category": "assertion failed"
+        },
         {
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
           "function": "pack_tail",
@@ -409,6 +414,11 @@
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
           "function": "joined_level",
           "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/live/relation.rs",
+          "function": "joined_level",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },

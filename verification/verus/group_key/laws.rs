@@ -47,6 +47,7 @@ pub(crate) proof fn one_group_is_said_once(p: Said, q: Said, x: Value, y: Value)
     requires said_of(p, x), said_of(q, y), sound(x), sound(y),
     ensures (p == q) == same_group(x, y),
 {
+    hide(order);
     let fx = choose|form: Value| #[trigger] is_shown_as(form, x) && means(p, form, true);
     let fy = choose|form: Value| #[trigger] is_shown_as(form, y) && means(q, form, true);
     if number(x) is Some && number(y) is Some {

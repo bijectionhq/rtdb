@@ -169,8 +169,28 @@
       "expect": [
         {
           "file": "verification/verus/pack_walk/laws.rs",
+          "function": "every_position_has_a_seal",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "function": "no_position_has_two_seals",
+          "category": "precondition not satisfied"
+        },
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "function": "seals_lie_inside",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
           "function": "walked",
           "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "verification/verus/pack_walk/laws.rs",
+          "function": "walked",
+          "category": "postcondition not satisfied"
         }
       ]
     },

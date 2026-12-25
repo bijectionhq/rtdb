@@ -146,7 +146,10 @@ pub open spec fn rounds_widen(floor: ClockBounds, rounds: Seq<IdleRound>, n: nat
 fn same(one: &[u8; 32], other: &[u8; 32]) -> bool {
     let same = *one == *other;
     #[cfg(verus_keep_ghost)]
-    proof! { if one@ == other@ { assert(*one =~= *other); } }
+    proof! {
+        if one@ == other@ { assert(*one =~= *other); }
+        if vstd::std_specs::cmp::PartialEqSpec::eq_spec(one, other) { assert(one@ =~= other@); }
+    }
     same
 }
 

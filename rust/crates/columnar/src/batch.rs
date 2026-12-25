@@ -510,7 +510,7 @@ impl SelectedColumn {
         Ok(((array, field, Some(LogicalType::Null)), reservation))
     }
 
-    fn uniform_fragment_bound(&self, field: &ArrowField, cells: impl ExactSizeIterator<Item = (usize, usize)>) -> Result<usize> {
+    fn uniform_fragment_bound(&self, field: &ArrowField, mut cells: impl ExactSizeIterator<Item = (usize, usize)>) -> Result<usize> {
         let sources = self.sources.len().min(cells.len());
         let base = sources.checked_mul(64)
             .and_then(|bytes| field.size().checked_mul(8).and_then(|schema| bytes.checked_add(schema)))
@@ -1778,15 +1778,15 @@ impl SelectedColumn {
 }
 
 fn finish_scalar_nullable_copy(
-    mut arrays: Vec<&dyn Array>, picks: &[Option<(usize, usize)>], field: &ArrowField,
+    arrays: Vec<&dyn Array>, picks: &[Option<(usize, usize)>], field: &ArrowField,
     base: usize, mut scratch: Arc<MemoryReservation>,
 ) -> Option<(ArrayRef, Arc<MemoryReservation>)> {
-    let empty;
-    if arrays.is_empty() {
-        empty = arrow_array::new_empty_array(field.data_type());
-        arrays.push(empty.as_ref());
-    }
-    let array = crate::copy_nullable_cells(&arrays, picks).ok()?;
+    let array = if arrays.is_empty() {
+        let empty = arrow_array::new_empty_array(field.data_type());
+        crate::copy_nullable_cells(&[empty.as_ref()], picks).ok()?
+    } else {
+        crate::copy_nullable_cells(&arrays, picks).ok()?
+    };
     cover_built(&mut scratch, base, array.as_ref(), &[]).ok()?;
     Some((array, scratch))
 }
@@ -2504,7 +2504,7 @@ pub fn scalar_result_type<'a>(values: impl Iterator<Item = &'a Value>) -> Option
 /// page, so its precision error is raised only where that cell is read.
 fn packable_decimal(value: &Value) -> bool {
     let Value::Decimal(decimal) = value else { return true; };
-    if !batch_step::decimal128_precision_valid(decimal.bit_width, decimal.unscaled.len(), decimal.precision) {
+    if !batch_step::decimal128_precision_valid(decimal.bit_width.into(), decimal.unscaled.len(), decimal.precision) {
         return false;
     }
     if let Ok(coefficient) = <[u8; 16]>::try_from(decimal.unscaled.as_slice())

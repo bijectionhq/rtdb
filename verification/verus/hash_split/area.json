@@ -197,7 +197,7 @@
         {
           "file": "rust/crates/query-operators/src/hash_split.rs",
           "function": "with",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -214,7 +214,7 @@
         {
           "file": "rust/crates/query-operators/src/hash_split.rs",
           "function": "beside",
-          "category": "postcondition not satisfied"
+          "category": "precondition not satisfied"
         }
       ]
     },

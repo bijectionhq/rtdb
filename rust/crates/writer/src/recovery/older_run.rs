@@ -171,6 +171,15 @@ pub open spec fn true_of<E>(end: End<E>) -> bool {
     }
 }
 
+proof fn ends_is_true<E>(at: u64, left: bool)
+    requires ends(at, left),
+    ensures true_of::<E>(Ok(left)),
+{
+    let end: End<E> = Ok(left);
+    assert(end is Ok && end->Ok_0 == left);
+    assert(ends(at, end->Ok_0));
+}
+
 impl<E> Law<Ask, Told<E>, End<E>> for OlderRun {
     type Goal = ();
 
@@ -202,8 +211,8 @@ impl<E> Plan<Ask, Told<E>, End<E>> for OlderRun {
         let OlderRun { at, left, joined, stage } = self;
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
-            assert(ends(at, left) ==> true_of::<E>(Ok(left)));
-            assert(ends(at, true) ==> true_of::<E>(Ok(true)));
+            if ends(at, left) { ends_is_true::<E>(at, left); }
+            if ends(at, true) { ends_is_true::<E>(at, true); }
         }
         match (stage, answer) {
             (_, Told::Failed(why)) => Next::Done(Err(Refusal::Failed(why))),

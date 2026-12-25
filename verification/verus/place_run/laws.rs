@@ -52,7 +52,7 @@ fn a_disputed_drop_ends_where_the_quorum_stands(told: Vec<u64>, holds: u64) -> (
     let mut turn: Turn<(), u64, u64, ()> = run.on(Told::Guesses(told));
     proof { the_last_one_or_another(all, holds); }
     loop
-        invariant looks_for(turn, all, holds),
+        invariant all == told@, looks_for(turn, all, holds),
         decreases guesses_left(turn),
     {
         match turn {

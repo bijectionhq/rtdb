@@ -218,7 +218,22 @@ pub fn stated_metadata(bytes: &[u8], position: usize) -> Result<Range<usize>, Me
             == Some((bytes@.subrange(place.start as int, place.end as int), bytes@.skip(place.end as int))),
 ))]
 pub fn metadata_place(bytes: &[u8], position: usize) -> Result<Range<usize>, MessageFault> {
-    let place = match stated_metadata(bytes, position) { Ok(place) => place, Err(why) => return Err(why) };
+    let total = bytes.len();
+    let place = match stated_metadata(bytes, position) {
+        Ok(place) => place,
+        Err(why) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                if position <= total {
+                    assert(bytes@.len() <= usize::MAX);
+                    if let Some((_, length, rest)) = prefix_in(bytes@.skip(position as int)) {
+                        assert(taken(rest, length) is None);
+                    }
+                }
+            }
+            return Err(why);
+        }
+    };
     if place.end > bytes.len() { return Err(MessageFault::Outside); }
     #[cfg(verus_keep_ghost)]
     proof! {

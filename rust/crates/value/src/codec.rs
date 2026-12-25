@@ -9,6 +9,7 @@
 
 #![allow(unexpected_cfgs)]
 
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub use rtdb_codec_derive::CanonicalCodec;
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;

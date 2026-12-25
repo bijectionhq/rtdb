@@ -24,7 +24,7 @@ pub(super) type NamedKey = (Iid, EraseMark);
 verus! {
 
 /// The first place comes before the second: by time, then by version, then by ordinal.
-pub(super) open spec fn precedes(a: EraseMark, b: EraseMark) -> bool {
+pub open spec fn precedes(a: EraseMark, b: EraseMark) -> bool {
     a.time.0 < b.time.0 || (a.time.0 == b.time.0 && (a.version < b.version || (a.version == b.version && a.ordinal < b.ordinal)))
 }
 
@@ -110,7 +110,7 @@ pub(super) fn first_named<M: Ascending<NamedKey, (Timestamp, u64)>, T: Fn(EraseM
     };
     let last = EraseMark { time: Timestamp(i64::MAX), version: u64::MAX, ordinal: u64::MAX };
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    let test_g = Ghost(test);
+    let test_g: Ghost<T> = verus_exec_expr! { Ghost(test) };
     let passes = {
         #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(said => ensures call_ensures(test_g@, (key.1, erase.1), said)))]
         |key: &NamedKey, erase: &(Timestamp, u64)| -> bool { test(key.1, erase.1) }

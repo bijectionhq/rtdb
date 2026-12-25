@@ -41,10 +41,24 @@ fn a_mark_without_an_answer_is_read_for<S, F>(why: F, held: bool) -> (out: Route
 {
     let run = RouteRun { stage: RouteStage::Marking };
     let asked: RouteTurn<S, F> = run.on(RouteTold::Failed(why));
-    match asked {
-        Next::Ask(_, run) => run.on(if held { RouteTold::Held } else { RouteTold::Over }),
+    let out = match asked {
+        Next::Ask(_, run) => if held { run.on(RouteTold::Held) } else { run.on(RouteTold::Over) },
         other => other,
+    };
+    proof {
+        let g_out = out;
+        if !held {
+            match g_out {
+                Next::Done(res) => {
+                    assert(res is Ok);
+                    let u: () = res->Ok_0;
+                    assert(u == ());
+                }
+                _ => {}
+            }
+        }
     }
+    out
 }
 
 }

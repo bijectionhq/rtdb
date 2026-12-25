@@ -2604,7 +2604,7 @@ fn catalog_already_applied(catalog: &BoundedCatalog, version: Version, event: &C
         Err(CatalogRefusal(BoundedCatalogDecision::Table(rtdb_catalog::Decision::AlreadyApplied))))
 }
 
-fn folded_drop_sketches(catalog: &BoundedCatalog, version: Version, tables: &[rtdb_catalog::DroppedSketches]) -> bool {
+fn folded_drop_sketches(catalog: &BoundedCatalog, version: Version, tables: &[rtdb_format::catalog::entry::DroppedSketches]) -> bool {
     let registry = catalog.table_catalog();
     tables.iter().all(|dropped| registry.table_of(dropped.oid).and_then(|table| registry.metadata(table))
         .is_none_or(|meta| meta.sketches_dropped.is_some_and(|drop| drop.at >= version)))
@@ -2640,7 +2640,7 @@ fn require_base_entry(entry: &Entry<Record>) -> Result<()> {
     if entry.coordinates.stream != FrameStream::Home || entry.coordinates.ordinal != 0 {
         return Err(rtdb_history::frame_header::extension_unsupported());
     }
-    if !replay_step::base_entry_coordinates_valid(entry.coordinates.stream == FrameStream::Home, entry.coordinates.ordinal) {
+    if !replay_step::base_entry_coordinates_valid(entry.coordinates.stream == FrameStream::Home, entry.coordinates.ordinal.into()) {
         return Err(rtdb_history::frame_header::extension_unsupported());
     }
     entry.coordinates.require_aligned()?;

@@ -111,7 +111,7 @@
         {
           "file": "rust/crates/columnar/src/one_type.rs",
           "function": "take",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

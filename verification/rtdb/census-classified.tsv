@@ -3407,7 +3407,6 @@ rust/crates/fold-persisted/src/persisted/page_reader.rs	read_parquet_routed_batc
 rust/crates/fold-persisted/src/persisted/page_reader.rs	read_point_directory	shell	gives back what `load_point_directory` answers and names its error; adds no argument
 rust/crates/fold-persisted/src/persisted/page_reader.rs	read_point_prefix_bytes	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	read_range	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
-rust/crates/fold-persisted/src/persisted/page_reader.rs	record_array_buffers	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	record_decision	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	record_decoded	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules
 rust/crates/fold-persisted/src/persisted/page_reader.rs	record_unique_buffer	shell	thin orchestration shell delegating pure decisions to verified `reader_step` and sibling step modules

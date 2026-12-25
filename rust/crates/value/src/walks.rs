@@ -186,6 +186,9 @@ pub fn each<S, E, I: Iterator, F: Fn(&mut S, I::Item) -> Result<(), E>>(state: &
         if told.is_err() { return told; }
         #[cfg(verus_keep_ghost)]
         proof! {
+            assert(told is Ok);
+            let u = told->Ok_0;
+            assert(u == ());
             assert(told == Ok::<(), E>(()));
             let next = states.push(*state);
             let seen = all.take(at + 1);

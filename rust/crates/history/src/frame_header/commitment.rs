@@ -129,7 +129,10 @@ pub fn segment_starts_with(
 ) -> bool {
     let same_chain = *prev_chain == *genesis_chain;
     #[cfg(verus_keep_ghost)]
-    proof! { if prev_chain@ == genesis_chain@ { assert(*prev_chain =~= *genesis_chain); } }
+    proof! {
+        if prev_chain@ == genesis_chain@ { assert(*prev_chain =~= *genesis_chain); }
+        if vstd::std_specs::cmp::PartialEqSpec::eq_spec(prev_chain, genesis_chain) { assert(prev_chain@ =~= genesis_chain@); }
+    }
     batch_seg == seg_id && prev_end == before_first && same_chain
 }
 
@@ -175,7 +178,9 @@ pub fn segment_identity_matches(
     #[cfg(verus_keep_ghost)]
     proof! {
         if actual_seg@ == expected_seg@ { assert(*actual_seg =~= *expected_seg); }
+        if vstd::std_specs::cmp::PartialEqSpec::eq_spec(actual_seg, expected_seg) { assert(actual_seg@ =~= expected_seg@); }
         if actual_db@ == expected_db@ { assert(*actual_db =~= *expected_db); }
+        if vstd::std_specs::cmp::PartialEqSpec::eq_spec(actual_db, expected_db) { assert(actual_db@ =~= expected_db@); }
     }
     seg_ok && db_ok
 }
@@ -191,6 +196,9 @@ pub fn certified_segment_fits(genesis_len: usize, max_bytes: usize) -> bool {
 pub fn birth_matches_database(birth_db: &[u8; 16], genesis_db: &[u8; 16]) -> bool {
     let same = *birth_db == *genesis_db;
     #[cfg(verus_keep_ghost)]
-    proof! { if birth_db@ == genesis_db@ { assert(*birth_db =~= *genesis_db); } }
+    proof! {
+        if birth_db@ == genesis_db@ { assert(*birth_db =~= *genesis_db); }
+        if vstd::std_specs::cmp::PartialEqSpec::eq_spec(birth_db, genesis_db) { assert(birth_db@ =~= genesis_db@); }
+    }
     same
 }

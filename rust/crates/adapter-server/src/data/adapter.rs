@@ -28,6 +28,7 @@ use crate::protocol::pages::{
 };
 use super::writer_step::{Grant, WriterVerb, needs, verb_of};
 pub use super::writer_step::WriterPurpose;
+pub use rtdb_database::serving::PlannedJoinOrder;
 use crate::verbs;
 use crate::protocol::{
     ChangeFeedPort, DataSubmitError, database::to_wire, EraseAnswer, EraseStatus, FeedPage, FeedRead, Outcome, ReadStream,

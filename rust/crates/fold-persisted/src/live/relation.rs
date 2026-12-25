@@ -564,7 +564,7 @@ verus! {
         &&& shares(packing.share, rows_of)
     }
 
-    pub(super) open spec fn packing_ready<
+    pub open spec fn packing_ready<
         B, Weigh: Fn(&B) -> (usize, u8), Bytes: Fn(&B) -> usize, Alike: Fn(&B, &B) -> bool,
         Join: Fn(&[(u32, B)]) -> Option<B>, Share: Fn(&B) -> B,
     >(packing: Packing<Weigh, Bytes, Alike, Join, Share>) -> bool {
@@ -577,13 +577,13 @@ verus! {
         &&& forall|batch: &B| #[trigger] packing.share.requires((batch,))
     }
 
-    pub(super) open spec fn total_batch<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(batch: Batch) -> bool {
+    pub open spec fn total_batch<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(batch: Batch) -> bool {
         &&& forall|write: &W| #[trigger] batch.requires((write,))
         &&& forall|write: &W, a: Option<(usize, B)>, b: Option<(usize, B)>|
             #[trigger] batch.ensures((write,), a) && #[trigger] batch.ensures((write,), b) ==> a == b
     }
 
-    pub(super) open spec fn model_of<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(batch: Batch) -> super::install::BatchModel<W, B> {
+    pub open spec fn model_of<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(batch: Batch) -> super::install::BatchModel<W, B> {
         |write: W| choose|held: Option<(usize, B)>| batch.ensures((&write,), held)
     }
 
@@ -836,9 +836,13 @@ pub fn append<
             && placed(batches.contents(), starts.contents(), rows_of)
             && count == table_rows(batches.contents(), rows_of).len() implies
             follows_on(incoming@, table_rows(batches.contents(), rows_of).len() as int, rows_of)
-                && table_rows(incoming@, rows_of) == flat(writes@, write_rows(model, rows_of)) by {
+                && table_rows(incoming@, rows_of) == flat(writes@, write_rows(model, rows_of))
+                && end == count + table_rows(incoming@, rows_of).len() by {
             laid_follows_on(writes@, incoming@, count, end, model, rows_of);
             held_rows(writes@, incoming@, model, rows_of);
+            prefix_rows(writes@, incoming@, incoming@.len() as int, model, rows_of);
+            assert(holding(writes@, model).take(incoming@.len() as int) =~= holding(writes@, model));
+            assert(incoming@.take(incoming@.len() as int) =~= incoming@);
         }
     }
     add_group(batches, starts, incoming.as_slice(), pack, packing);

@@ -43,8 +43,9 @@ impl NumberSet {
         ))]
         while self.words.len() <= word {
             #[cfg(verus_keep_ghost)]
+            proof_decl! { let ghost words = self.words@; }
+            #[cfg(verus_keep_ghost)]
             proof! {
-                let words = self.words@;
                 assert forall|n: int| 0 <= n < 64 * (words.len() + 1) implies
                     #[trigger] bit(words.push(0u64), n) == (n < 64 * words.len() && bit(words, n)) by {
                     if n >= 64 * words.len() { no_bit_of_zero((n % 64) as u64); }
@@ -54,11 +55,21 @@ impl NumberSet {
                 }
             }
             self.words.push(0);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|n: int| #[trigger] self.has(n) <==> old(self).has(n) by {
+                    assert(self.words@ == words.push(0u64));
+                    if 0 <= n < 64 * (words.len() + 1) {
+                        assert(bit(words.push(0u64), n) == bit(self.words@, n));
+                    }
+                }
+            }
         }
         let marks = self.words[word] | (1u64 << place);
         #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost words = self.words@; }
+        #[cfg(verus_keep_ghost)]
         proof! {
-            let words = self.words@;
             assert forall|n: int| 0 <= n < 64 * words.len() implies
                 #[trigger] bit(words.update(word as int, marks), n) == (n == number || bit(words, n)) by {
                 if n / 64 == word { marked(words[word as int], place, (n % 64) as u64); }
@@ -69,6 +80,15 @@ impl NumberSet {
             }
         }
         self.words[word] = marks;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|n: int| #[trigger] self.has(n) <==> (old(self).has(n) || n == number) by {
+                assert(self.words@ == words.update(word as int, marks));
+                if 0 <= n < 64 * words.len() {
+                    assert(bit(words.update(word as int, marks), n) == bit(self.words@, n));
+                }
+            }
+        }
     }
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.has(number as int)))]

@@ -18,6 +18,7 @@ pub(crate) fn a_source_behind_the_line_takes_only_what_the_oldest_inherited(line
         longer@.len() == line@.len() + 1,
         forall|i: int| 0 <= i < line@.len() ==> #[trigger] longer@[i] == line@[i],
 {
+    let _ = longer.len();
     let short = Ancestor::holder(line, position);
     let long = Ancestor::holder(longer, position);
     proof {

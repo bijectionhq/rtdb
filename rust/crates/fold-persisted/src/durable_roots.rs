@@ -2242,7 +2242,7 @@ async fn record_birth(store: &UnitStore, database: Uuid, root: &ColdRoot) -> Res
     apply_birth_family(store, database, family_of(database.as_u128(), descent, recorded)).await
 }
 
-fn birth_descent(root: &ColdRoot) -> Descent<u128> {
+fn birth_descent(root: &ColdRoot) -> Descent {
     match root {
         ColdRoot::Empty { lost: None, .. } => Descent::Alone,
         ColdRoot::Empty { lost: Some(lost), .. } => Descent::After(lost.as_u128()),
@@ -2253,7 +2253,7 @@ fn birth_descent(root: &ColdRoot) -> Descent<u128> {
 }
 
 async fn apply_birth_family(
-    store: &UnitStore, database: Uuid, decision: std::result::Result<Family<u128>, Stray>,
+    store: &UnitStore, database: Uuid, decision: std::result::Result<Family, Stray>,
 ) -> Result<()> {
     match decision {
         Ok(Family::Founds) => rtdb_lineage::lineage_secrets::write_birth(store, database, database).await,

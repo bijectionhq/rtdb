@@ -1162,12 +1162,12 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
                 Turn::Keys(keys) => keys@.len() <= room,
                 Turn::Drained => final(self).given() == old(self).given(),
             },
-            forall|t: Stored| #[trigger] old(self).stands(t) ==> out matches Ok(turn) ==> final(self).stands(t) && match turn {
+            forall|t: Stored| #[trigger] old(self).stands(t) ==> (out matches Ok(turn) ==> final(self).stands(t) && match turn {
                 Turn::Page { .. } => true,
                 Turn::Keys(keys) => 0 < keys@.len() <= room
                     && gave(t, old(self).reverse(), old(self).given(), final(self).given(), keys@),
                 Turn::Drained => final(self).is_done(t),
-            },
+            }),
     ))]
     pub fn turn<S, E, F: Fn(&mut S, Option<usize>) -> Result<Charged, E>>(
         &mut self, room: usize, state: &mut S, took: F,
@@ -1196,6 +1196,7 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
             #[cfg_attr(verus_keep_ghost, verus_spec(
                 invariant
                     start.well(), self.well(), *self == (Self { live: self.live, ..start }),
+                    start.reverse == old(self).reverse, start.end == old(self).end,
                     forall|t: Stored| #[trigger] start.stands(t) ==> self.stands_beside(t, taken@),
                     vstd::laws_cmp::obeys_cmp::<[u8; 16]>(), vstd::laws_cmp::obeys_cmp_concrete_eq::<[u8; 16]>(),
                     settled <= room, taken@.len() <= room - settled,
@@ -1331,6 +1332,7 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
         add_names(&mut self.named, found.as_slice());
         self.waiting.join(found);
         let row = self.pages[self.read].row;
+        let _ = self.pages.len();
         if row.is_some() { self.last_row = row; }
         self.read += 1;
         #[cfg(verus_keep_ghost)]
@@ -1480,6 +1482,8 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
         #[cfg(verus_keep_ghost)]
         proof! {
             let none = Seq::<Named>::empty();
+            assert(self.pages@ == before.pages@ && self.read == before.read && self.live == before.live
+                && self.end == before.end && self.reverse == before.reverse);
             assert forall|key: Seq<u8>| #[trigger] self.settles(key) == before.settles(key) by {}
             assert forall|t: Stored| #[trigger] before.stands(t) implies self.stands(t) by {
                 assert forall|iid: [u8; 16]| #[trigger] self.is_left(t, none, iid) == before.is_left(t, none, iid) by {}
@@ -1577,8 +1581,9 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
                 before.end is Some ==> self.end is Some,
                 forall|key: Seq<u8>| before.end is Some && !#[trigger] comes(start.reverse, key, before.end->Some_0@)
                     ==> !comes(start.reverse, key, self.end->Some_0@),
+                rest@.len() < gone.len() ==> self.end is Some,
                 forall|k: int| rest@.len() <= k < gone.len()
-                    ==> self.end is Some && !comes(start.reverse, (#[trigger] gone[k]).0@, self.end->Some_0@),
+                    ==> (self.end matches Some(end) && !comes(start.reverse, (#[trigger] gone[k]).0@, end@)),
                 self.end == before.end || exists|k: int| 0 <= k < gone.len() && self.end->Some_0@ == (#[trigger] gone[k]).0@,
                 rest@.len() == gone.len() ==> self.end == before.end,
             ensures rest@.len() == 0,
@@ -1594,7 +1599,11 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
             }
             let (key, iid) = match rest.pop() {
                 Some(named) => named,
-                None => break,
+                None => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! { assert(rest@ == some); }
+                    break;
+                }
             };
             #[cfg(verus_keep_ghost)]
             proof! { assert(gone[n] == (key, iid)); }

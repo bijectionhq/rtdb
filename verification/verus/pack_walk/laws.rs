@@ -26,12 +26,15 @@ proof fn seals_lie_inside(seals: Seq<(u64, u64)>, first: int, last: int, i: int)
 {
     let end = seals.last();
     let front = seals.drop_last();
+    assert(tiled(front, first, end.0 as int));
     if front.len() > 0 {
         seals_lie_inside(front, first, end.0 as int, front.len() - 1);
     }
     if i < front.len() {
         seals_lie_inside(front, first, end.0 as int, i);
         assert(front[i] == seals[i]);
+    } else {
+        assert(seals[i] == end);
     }
 }
 

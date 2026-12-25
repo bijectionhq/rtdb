@@ -100,7 +100,7 @@
         {
           "file": "rust/crates/keys/src/keyrings/edit_step.rs",
           "function": "ordinal_among",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -117,7 +117,7 @@
         {
           "file": "rust/crates/keys/src/keyrings/edit_step.rs",
           "function": "ordinal_among",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },

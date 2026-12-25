@@ -504,7 +504,8 @@ pub(super) fn forget<S: Ord, K: Ord>(places: &mut Places<S, K>, key: &K) -> Opti
     let score = places.remove(key);
     #[cfg(verus_keep_ghost)]
     proof! {
-        if let Some(was) = score {
+        if score is Some {
+            let was = score->0;
             let held = choose|held: K| #[trigger] start@.contains_key(held) && same(*key, held) && start@[held] == was
                 && places@ == start@.remove(held);
             assert(same(was, start@[held]));

@@ -153,7 +153,7 @@
         {
           "file": "verification/verus/named_versions/laws.rs",
           "function": "no_erase_since_the_cut_is_passed_over",
-          "category": "postcondition not satisfied"
+          "category": "unable to prove post-condition of closure"
         }
       ]
     },

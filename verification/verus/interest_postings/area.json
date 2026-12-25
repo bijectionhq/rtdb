@@ -296,8 +296,8 @@
       "mutate": [
         {
           "file": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
-          "find": "if !postings.all.is_empty() { map.insert",
-          "replace": "if postings.all.is_empty() { map.insert"
+          "find": "if !postings.all.is_empty() {\n                let copy = keys[at].copy();",
+          "replace": "if postings.all.is_empty() {\n                let copy = keys[at].copy();"
         }
       ],
       "expect": [

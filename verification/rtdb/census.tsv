@@ -1424,7 +1424,7 @@ rust/crates/fold-persisted/src/persisted/last_below.rs	rust/crates/fold-persiste
 rust/crates/fold-persisted/src/persisted/open_basis.rs	rust/crates/fold-persisted	kernel+test	14	0	0	0	0	9	0	1	3	1	0	0	-
 rust/crates/fold-persisted/src/persisted/page_choice.rs	rust/crates/fold-persisted	kernel+test	23	11	0	0	0	0	0	0	10	2	11	0	page_choice
 rust/crates/fold-persisted/src/persisted/page_fetch.rs	rust/crates/fold-persisted	kernel+test	16	9	0	0	0	0	0	0	5	2	9	0	page_fetch
-rust/crates/fold-persisted/src/persisted/page_reader.rs	rust/crates/fold-persisted	kernel+test	263	0	0	12	0	4	1	206	35	5	0	4	-
+rust/crates/fold-persisted/src/persisted/page_reader.rs	rust/crates/fold-persisted	kernel+test	262	0	0	12	0	4	1	205	35	5	0	4	-
 rust/crates/fold-persisted/src/persisted/page_reader/reader_step.rs	rust/crates/fold-persisted	kernel	27	22	0	0	0	0	0	0	0	5	22	0	fold_tx_engine_steps
 rust/crates/fold-persisted/src/persisted/page_routes.rs	rust/crates/fold-persisted	kernel+test	7	4	0	0	0	0	0	0	2	1	4	0	page_routes
 rust/crates/fold-persisted/src/persisted/page_times.rs	rust/crates/fold-persisted	kernel+test	6	5	0	0	0	0	0	0	1	0	5	0	page_instants;page_times
@@ -2745,7 +2745,7 @@ rust/crates/query-operators/src/group_order.rs	rust/crates/query-operators	kerne
 rust/crates/query-operators/src/group_table.rs	rust/crates/query-operators	kernel+test	69	0	0	12	0	48	0	0	6	3	0	0	-
 rust/crates/query-operators/src/grouped.rs	rust/crates/query-operators	kernel	20	0	0	2	0	16	0	0	0	2	0	0	-
 rust/crates/query-operators/src/hash_spill.rs	rust/crates/query-operators	kernel+test	24	0	0	3	0	19	0	0	1	1	0	0	-
-rust/crates/query-operators/src/hash_split.rs	rust/crates/query-operators	kernel+test	23	16	0	1	0	0	0	0	5	1	16	0	hash_split
+rust/crates/query-operators/src/hash_split.rs	rust/crates/query-operators	kernel+test	23	16	0	1	0	0	0	0	5	1	15	0	hash_split
 rust/crates/query-operators/src/join_filters.rs	rust/crates/query-operators	kernel+test	58	0	0	1	0	32	0	0	22	3	0	0	-
 rust/crates/query-operators/src/join_key.rs	rust/crates/query-operators	kernel+test	24	0	0	4	0	16	0	0	4	0	0	0	-
 rust/crates/query-operators/src/join_key/hash_tests.rs	rust/crates/query-operators	test	6	0	0	0	0	0	0	0	6	0	0	0	-

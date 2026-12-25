@@ -13,7 +13,7 @@ use std::cmp::Ordering;
 
 use rtdb_value::lex;
 
-use crate::read::first_rows::{self, FirstRows, replace_latest};
+use crate::read::first_rows::{self, FirstRows};
 #[cfg(verus_keep_ghost)]
 use crate::read::first_rows::{Before, ranks};
 #[cfg(verus_keep_ghost)]
@@ -276,7 +276,7 @@ pub(crate) fn take_entry<E>(walk: &mut LeafWalk<E>, next: Option<LeafHead<E>>) -
     };
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(turned::<E>()) }
-    let taken = replace_latest(&mut walk.heads, next, first);
+    let taken = first_rows::replace_latest(&mut walk.heads, next, first);
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(walk.heads() == old(walk).heads().update(old(walk).run(), next));

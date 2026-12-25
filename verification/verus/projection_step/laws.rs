@@ -20,7 +20,7 @@ pub proof fn a_page_holds_what_is_read(steps: Seq<Step>, count: int)
         assert forall|at: int| 0 <= at < before.len() implies #[trigger] before[at] < last by {
             let c = before[at];
             assert(before.contains(c));
-            assert(steps[c as int] == steps[c as int]);
+            let _ = steps[c as int];
         }
         if !(steps[count - 1] is Skip) {
             let now = before.push(last);

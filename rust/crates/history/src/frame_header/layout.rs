@@ -229,6 +229,11 @@ proof fn without_a_front(bytes: Seq<u8>)
     ensures unwritten(bytes),
 {}
 
+proof fn front_has_image(bytes: Seq<u8>, front: Front, rest: Seq<u8>)
+    requires bytes == front.image(rest),
+    ensures exists|tail: Seq<u8>| bytes == #[trigger] front.image(tail),
+{}
+
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == plain(tag)))]
@@ -488,9 +493,21 @@ pub fn read(bytes: &[u8], limit: usize) -> Option<Read<'_>> {
                 );
             }
         }
-        assert(bytes@ == front.image(inner@));
+        front_has_image(bytes@, front, inner@);
     }
-    if is_extension(&front, inner) && bytes.len() <= limit { Some(Read::Extension(front)) } else { None }
+    let out = if is_extension(&front, inner) && bytes.len() <= limit { Some(Read::Extension(front)) } else { None };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let g_out = out;
+        match g_out {
+            Some(Read::Extension(f)) => {
+                assert(f == front);
+                assert(bytes@ == f.image(inner@));
+            }
+            _ => {}
+        }
+    }
+    out
 }
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]

@@ -153,6 +153,11 @@
         {
           "file": "verification/verus/projection_step/laws.rs",
           "function": "a_page_holds_what_is_read",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/projection_step/laws.rs",
+          "function": "a_page_holds_what_is_read",
           "category": "postcondition not satisfied"
         }
       ]
@@ -170,7 +175,7 @@
         {
           "file": "verification/verus/projection_step/laws.rs",
           "function": "all_that_is_wanted_is_read",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -184,6 +189,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "verification/verus/projection_step/laws.rs",
+          "function": "a_reader_finds_its_columns",
+          "category": "assertion failed"
+        },
         {
           "file": "verification/verus/projection_step/laws.rs",
           "function": "a_reader_finds_its_columns",

@@ -81,16 +81,16 @@ struct Publisher<'a> {
     wakes: bool,
 }
 
-fn done(step: Result<()>) -> Told<Anomaly> {
+fn done(step: Result<()>) -> Told<HoldFence, Anomaly> {
     step.map_or_else(Told::Failed, |()| Told::Done)
 }
 
 trait IntoSettled {
-    fn into_settled(self) -> Told<Anomaly>;
+    fn into_settled(self) -> Told<HoldFence, Anomaly>;
 }
 
 impl IntoSettled for Result<HoldFence> {
-    fn into_settled(self) -> Told<Anomaly> {
+    fn into_settled(self) -> Told<HoldFence, Anomaly> {
         self.map_or_else(Told::Failed, Told::Settled)
     }
 }
@@ -114,11 +114,11 @@ fn lost_mark_outcome(
     proved.map_or(Outcome::Undecided, |proved| Outcome::Restored { erase: proved.owes().or(proved.erase()) })
 }
 
-fn floor_history_flags(head: &logkeeper_contract::Head, raised: rtdb_fold_persisted::history::RaisedFloor) -> (bool, bool, bool) {
+fn floor_history_flags(head: &logkeeper_contract::Versioned<logkeeper_contract::Head>, raised: rtdb_fold_persisted::history::RaisedFloor) -> (bool, bool, bool) {
     let history = rtdb_log::restorable_floor::RetainedHistory::from_head(head);
-    let time_behind = history.as_ref().is_some_and(|h| h.in_force.time_micros.is_none_or(|t| t < raised.time.0));
-    let collected_below = history.as_ref().is_some_and(|h| h.collected_before < raised.position.min(h.in_force.position));
-    (history.is_some(), time_behind, collected_below)
+    let time_behind = history.as_ref().is_ok_and(|h| h.in_force.time_micros.is_none_or(|t| t < raised.time.0));
+    let collected_below = history.as_ref().is_ok_and(|h| h.collected_before < raised.position.min(h.in_force.position));
+    (history.is_ok(), time_behind, collected_below)
 }
 
 fn untold(refusal: Refusal<Anomaly>) -> Anomaly {

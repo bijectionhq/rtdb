@@ -110,7 +110,9 @@ pub fn nodes<'a, T: Inputs>(root: &'a T) -> Vec<&'a T> {
     pending.push(root);
     #[cfg(verus_keep_ghost)]
     proof! {
+        assert(pending@.last() == root);
         assert(pending@.drop_last() =~= Seq::<&T>::empty());
+        assert(waiting(pending@.drop_last()) == Seq::<T>::empty());
         assert(waiting(pending@) =~= within(*root));
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(

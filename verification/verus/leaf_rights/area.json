@@ -441,7 +441,7 @@
         {
           "file": "rust/crates/trust/src/rights/set.rs",
           "function": "from_distinct",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

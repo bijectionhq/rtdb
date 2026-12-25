@@ -132,7 +132,10 @@ pub fn schema_id_matches(held: Option<&[u8; 32]>, expected: &[u8; 32]) -> bool {
         Some(id) => {
             let same = *id == *expected;
             #[cfg(verus_keep_ghost)]
-            proof! { if id@ == expected@ { assert(*id =~= *expected); } }
+            proof! {
+                if id@ == expected@ { assert(*id =~= *expected); }
+                if vstd::std_specs::cmp::PartialEqSpec::eq_spec(id, expected) { assert(id@ =~= expected@); }
+            }
             same
         }
         None => false,

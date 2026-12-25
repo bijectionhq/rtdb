@@ -227,7 +227,7 @@ proof fn a_changed_key_is_seen<Table, Rows, Meta, Event, Notice, Key, Value>(
     requires
         is_seen(after, value, touches),
         after(table, Seq::empty()) == table,
-        forall|first: Seq<Rows>, then: Seq<Rows>| #[trigger] after(after(table, first), then) == after(table, first + then),
+        forall|first: Seq<Rows>, then: Seq<Rows>| after(after(table, first), then) == #[trigger] after(table, first + then),
         group.holds(changes),
         value(after(table, group.rows@), key) != value(table, key),
     ensures exists|i: int| 0 <= i < changes.len() && touches((#[trigger] changes[i]).rows, key),
@@ -244,7 +244,7 @@ proof fn the_write_that_changed<Table, Rows, Key, Value>(
     requires
         is_seen(after, value, touches),
         after(table, Seq::empty()) == table,
-        forall|first: Seq<Rows>, then: Seq<Rows>| #[trigger] after(after(table, first), then) == after(table, first + then),
+        forall|first: Seq<Rows>, then: Seq<Rows>| after(after(table, first), then) == #[trigger] after(table, first + then),
         value(after(table, writes), key) != value(table, key),
     ensures 0 <= at < writes.len(), touches(writes[at], key),
     decreases writes.len(),

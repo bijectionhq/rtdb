@@ -293,7 +293,8 @@ pub fn file_meta(file: &publication::File) -> Result<FileMeta> {
 pub(super) fn file_identity(file: &publication::File) -> Result<(FileMeta, TrieKey)> {
     file.check()?;
     let key: TrieKey = file.trie_key.as_deref().ok_or_else(|| missing("output trie key"))?.parse()?;
-    let class = match step::file_class_of(key.level(), key.recency().is_some()) {
+    let level_usize = usize::try_from(key.level()).map_err(|_| invalid_publication("Publication output level exceeds the catalog's range"))?;
+    let class = match step::file_class_of(level_usize, key.recency().is_some()) {
         FileClassTag::L0 => FileClass::L0,
         FileClassTag::Current => FileClass::Current,
         FileClassTag::Historical => FileClass::Historical,
@@ -683,9 +684,10 @@ impl ColdReplacement {
         let source = run.source.as_ref().ok_or_else(|| missing("cold input descriptor"))?;
         let descriptor = publication::File::decode_descriptor_body(&source.descriptor)?;
         let trie = crate::CatalogTrie::published(&descriptor)?.with_first(run.first.ok_or_else(|| missing("cold first version"))?);
+        let level = usize::try_from(trie.key.level()).map_err(|_| invalid_publication("Cold input is not a graduated historical run"))?;
         match step::cold_entry_eligible(
             trie.metadata_object().is_some(), trie.metadata_file_size.is_some(),
-            trie.run_index.is_some(), trie.metadata_file.view.is_some(), trie.key.level(),
+            trie.run_index.is_some(), trie.metadata_file.view.is_some(), level,
         ) {
             ColdEntryGate::Eligible => {}
             ColdEntryGate::MissingMetadata => return Err(missing("cold metadata identity and length")),
@@ -875,7 +877,7 @@ impl ColdSuccessor {
         let successor_key = publication_object_key(successor_key, "cold successor key")?;
         let manifest = crate::ColdManifest::decode(plan.manifest.as_deref().ok_or_else(|| missing("cold successor manifest"))?)?;
         let summary = manifest.summary(manifest_key.clone())?;
-        let (successor, change) = Self::decode_change(runs, settled, &manifest, &summary, &table)?;
+        let (successor, change) = Self::decode_change(runs, settled.as_ref(), &manifest, &summary, &table)?;
         let successor_summary = successor.summary(successor_key.clone())?;
         Self::check_successor_post(&manifest, &manifest_key, &successor, &successor_key, &successor_summary, &change)?;
         Ok(Self { database, table, root, manifest, summary, successor, successor_summary, change })

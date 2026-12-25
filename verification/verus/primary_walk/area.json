@@ -888,6 +888,11 @@
           "file": "rust/crates/value/src/near_list.rs",
           "function": "join",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/value/src/near_list.rs",
+          "function": "join",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -1049,8 +1054,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/waiting.rs",
-          "find": "near_list::join(&mut self.items, more, test);",
-          "replace": "let _ = more;"
+          "find": "        #[cfg(verus_keep_ghost)]\n        proof_with! { Ghost(ahead(reverse)) }\n        near_list::join(&mut self.items, more, test);",
+          "replace": "        let _ = more;"
         }
       ],
       "expect": [
@@ -1550,6 +1555,11 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
           "function": "pass_over",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "pass_over",
           "category": "invariant not satisfied at end of loop body"
         }
       ]
@@ -1568,6 +1578,11 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
           "function": "take_passed",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "take_passed",
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -1601,7 +1616,7 @@
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
           "function": "exhausted",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -1619,6 +1634,11 @@
           "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
           "function": "a_stop_leaves_nothing_out",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
+          "function": "a_stop_leaves_nothing_out",
+          "category": "postcondition not satisfied"
         }
       ]
     },

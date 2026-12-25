@@ -21,9 +21,18 @@ use super::{join_step::note, mark_step::EraseMark};
 use super::join_step::{at, met, one_more_is_met, pairs_walk, sound, walks};
 
 /// A missed erase has no recorded deadline.
+#[cfg(not(all(verus_keep_ghost, not(feature = "verus"))))]
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
 pub(super) struct Unrecorded;
+
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+verus! {
+
+#[derive(Clone, Copy)]
+pub(super) struct Unrecorded;
+
+}
 
 /// The admission times of the erases that a row may miss: above the first, where there is one, and at or below the second.
 pub(super) type Span = (Option<Timestamp>, Timestamp);
@@ -217,9 +226,20 @@ pub(super) fn earliest_of<K: Ord, V, F: Fn(&K, &V) -> Result<Option<Timestamp>, 
             assert(*all[iter.index@ as int].0 == *key);
             assert(entries@.contains_key(*key) && entries@[*key] == *value);
         }
-        let said = match deadline(key, value) {
+        let res = deadline(key, value);
+        let said = match res {
             Ok(said) => said,
-            Err(Unrecorded) => return Err(Unrecorded),
+            Err(Unrecorded) => {
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                proof! {
+                    assert(res is Err);
+                    let u: Unrecorded = res->Err_0;
+                    assert(u == Unrecorded);
+                    assert(res == Err::<Option<Timestamp>, Unrecorded>(Unrecorded));
+                    assert(call_ensures(deadline, (&*key, &entries@[*key]), Err::<Option<Timestamp>, Unrecorded>(Unrecorded)));
+                }
+                return Err(Unrecorded);
+            }
         };
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost was = kept; }
@@ -266,9 +286,20 @@ pub(super) fn earliest_in<B, F: Fn(&B) -> Result<Option<Timestamp>, Unrecorded>>
         decreases entries@.len() - next,
     ))]
     while next < entries.len() {
-        let said = match deadline(&entries[next]) {
+        let res = deadline(&entries[next]);
+        let said = match res {
             Ok(said) => said,
-            Err(Unrecorded) => return Err(Unrecorded),
+            Err(Unrecorded) => {
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                proof! {
+                    assert(res is Err);
+                    let u: Unrecorded = res->Err_0;
+                    assert(u == Unrecorded);
+                    assert(res == Err::<Option<Timestamp>, Unrecorded>(Unrecorded));
+                    assert(call_ensures(deadline, (&entries@[next as int],), Err::<Option<Timestamp>, Unrecorded>(Unrecorded)));
+                }
+                return Err(Unrecorded);
+            }
         };
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost was = kept; }

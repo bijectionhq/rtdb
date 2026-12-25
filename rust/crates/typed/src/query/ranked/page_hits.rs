@@ -150,6 +150,24 @@ pub(super) open spec fn fits<K, T, C: Fn(&K) -> Option<u64>>(
     }
 }
 
+proof fn cursor_fits<K, T, C: Fn(&K) -> Option<u64>>(
+    hits: Seq<Hit<K, T>>, stop: Option<&K>, more: bool, room: u64, cursor_bytes: C, taken: u64,
+)
+    requires
+        total(hits) + taken <= room,
+        more ==> hits.len() > 0 && call_ensures(cursor_bytes, (&hits.last().position,), Some(taken)),
+        !more ==> (stop matches Some(s) ==> call_ensures(cursor_bytes, (s,), Some(taken))),
+    ensures fits(hits, stop, more, Some(room), cursor_bytes),
+{
+    let r = Some(room);
+    assert(r->0 == room);
+    let c = cursor(hits, stop, more);
+    if c is Some {
+        let at = c->0;
+        assert(call_ensures(cursor_bytes, (&at,), Some(taken)));
+    }
+}
+
 proof fn a_total_is_small<K, T>(hits: Seq<Hit<K, T>>)
     ensures total(hits) <= hits.len() * 0xffff_ffff_ffff_ffff,
     decreases hits.len(),
@@ -261,6 +279,16 @@ proof fn a_page_is_whole<K, T>(
     }
 }
 
+/// Whether `other` does not come before `position` (so `position` comes before `other`).
+pub(super) open spec fn position_before<K>(before: Before<K>, position: K) -> spec_fn(K) -> bool {
+    |other: K| !before(other, position)
+}
+
+/// Whether `position` does not come before `other` (so `position` comes after `other`).
+pub(super) open spec fn position_after<K>(before: Before<K>, position: K) -> spec_fn(K) -> bool {
+    |other: K| !before(position, other)
+}
+
 }
 
 /// No hit was offered yet.
@@ -276,7 +304,7 @@ pub(super) fn no_hits<K, T>() -> PageHits<K, T> { PageHits { kept: Vec::new(), n
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires forall|p: &K| #[trigger] call_requires(earlier, (p,)),
     ensures forall|before: Before<K>, position: K| ranks(before) && #[trigger] page.sound(before)
-        && #[trigger] tells(earlier, |other: K| !before(other, position)) ==> {
+        && #[trigger] tells(earlier, position_before(before, position)) ==> {
         &&& out ==> page.open_to(before, position)
         &&& !out ==> forall|seen: Seen<K>| #[trigger] page.knows(before, seen) ==> page.knows(before, joined(seen, position))
     },
@@ -286,7 +314,7 @@ pub(super) fn may_enter<K, T, E: Fn(&K) -> bool>(page: &PageHits<K, T>, earlier:
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|before: Before<K>, position: K| ranks(before) && #[trigger] page.sound(before)
-            && #[trigger] tells(earlier, |other: K| !before(other, position)) implies {
+            && #[trigger] tells(earlier, position_before(before, position)) implies {
             &&& out ==> page.open_to(before, position)
             &&& !out ==> forall|seen: Seen<K>| #[trigger] page.knows(before, seen) ==> page.knows(before, joined(seen, position))
         } by {
@@ -305,7 +333,7 @@ pub(super) fn may_enter<K, T, E: Fn(&K) -> bool>(page: &PageHits<K, T>, earlier:
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires page.counted(), forall|p: &K| #[trigger] call_requires(later, (p,)),
     ensures forall|before: Before<K>, position: K| ranks(before) && #[trigger] page.sound(before)
-        && #[trigger] tells(later, |other: K| !before(position, other)) ==>
+        && #[trigger] tells(later, position_after(before, position)) ==>
         (out ==> (capacity matches Some(most) && page_bytes > most) || (
             over(page.hits().len() + 1, total(page.hits()) + page_bytes as nat, limit as nat, capacity)
             && forall|i: int| 0 <= i < page.hits().len() ==> before((#[trigger] page.hits()[i]).position, position))),
@@ -323,7 +351,7 @@ pub(super) fn has_no_room<K, T, L: Fn(&K) -> bool>(
         a_hit_can_be_counted(page.kept@, page_bytes);
         let last = page.kept@[held - 1].position;
         assert forall|before: Before<K>, position: K| ranks(before) && #[trigger] page.sound(before)
-            && #[trigger] tells(later, |other: K| !before(position, other)) implies
+            && #[trigger] tells(later, position_after(before, position)) implies
             forall|i: int| 0 <= i < page.kept@.len() ==> before((#[trigger] page.kept@[i]).position, position) by {
             compares(before, last, position);
             assert forall|i: int| 0 <= i < page.kept@.len() implies before((#[trigger] page.kept@[i]).position, position) by {
@@ -445,7 +473,7 @@ pub(super) fn take_in<K, T, P: Fn(&K, &K) -> bool>(page: &mut PageHits<K, T>, hi
     }
     let at = {
         #[cfg(verus_keep_ghost)]
-        let new_g = Ghost(hit);
+        let new_g: Ghost<Hit<K, T>> = verus_exec_expr! { Ghost(hit) };
         let test = {
             #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == before(held.position, new_g@.position)))]
             |held: &Hit<K, T>| -> bool { !later(&held.position, &hit.position) }
@@ -636,8 +664,9 @@ pub(super) fn end<K, T, C: Fn(&K) -> Option<u64>, P: Fn(&K, &K) -> bool>(
     #[cfg(verus_keep_ghost)]
     proof! {
         if !more {
-            if let Some(next) = next {
-                if let Some(stop) = stop { compares(before, *stop, next); }
+            if next is Some {
+                let next_val = next->0;
+                if let Some(stop) = stop { compares(before, *stop, next_val); }
             }
         }
     }
@@ -669,6 +698,7 @@ pub(super) fn end<K, T, C: Fn(&K) -> Option<u64>, P: Fn(&K, &K) -> bool>(
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            was == page, before == before_of(later),
             ranks(before), was.sound(before), was.kept@ == all, was.next == next,
             hits@.len() <= within <= all.len(), hits@ =~= all.take(hits@.len() as int), bytes == total(hits@),
             forall|at: &K| #[trigger] call_requires(cursor_bytes, (at,)),
@@ -690,14 +720,25 @@ pub(super) fn end<K, T, C: Fn(&K) -> Option<u64>, P: Fn(&K, &K) -> bool>(
         if more && hits.len() == 0 { return Ended::TooLarge; }
         let has_room = match room {
             None => true,
-            Some(room) => {
+            Some(cap) => {
                 let taken = if more {
                     cursor_bytes(&hits[hits.len() - 1].position)
                 } else {
                     match stop { Some(stop) => cursor_bytes(stop), None => Some(0) }
                 };
                 match taken {
-                    Some(taken) => bytes <= room as u128 && taken <= room - bytes as u64,
+                    Some(taken) => {
+                        let ok = bytes <= cap as u128 && taken <= cap - bytes as u64;
+                        #[cfg(verus_keep_ghost)]
+                        proof! {
+                            if ok {
+                                cursor_fits(hits@, stop, more, cap, cursor_bytes, taken);
+                                assert(room == Some(cap));
+                                assert(fits(hits@, stop, more, room, cursor_bytes));
+                            }
+                        }
+                        ok
+                    }
                     None => false,
                 }
             }

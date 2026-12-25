@@ -71,7 +71,7 @@
         {
           "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
           "function": "missed_spans",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -80,8 +80,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
-          "find": "            assert(entries@.contains_key(*key) && entries@[*key] == *value);\n        }\n        let said = match deadline(key, value) {\n            Ok(said) => said,\n            Err(Unrecorded) => return Err(Unrecorded),\n        };",
-          "replace": "            assert(entries@.contains_key(*key) && entries@[*key] == *value);\n        }\n        let said = match deadline(key, value) {\n            Ok(said) => said,\n            Err(Unrecorded) => None,\n        };"
+          "find": "            assert(entries@.contains_key(*key) && entries@[*key] == *value);\n        }\n        let res = deadline(key, value);\n        let said = match res {\n            Ok(said) => said,\n            Err(Unrecorded) => {\n                #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n                proof! {\n                    assert(res is Err);\n                    let u: Unrecorded = res->Err_0;\n                    assert(u == Unrecorded);\n                    assert(res == Err::<Option<Timestamp>, Unrecorded>(Unrecorded));\n                    assert(call_ensures(deadline, (&*key, &entries@[*key]), Err::<Option<Timestamp>, Unrecorded>(Unrecorded)));\n                }\n                return Err(Unrecorded);\n            }\n        };",
+          "replace": "            assert(entries@.contains_key(*key) && entries@[*key] == *value);\n        }\n        let res = deadline(key, value);\n        let said = match res {\n            Ok(said) => said,\n            Err(Unrecorded) => None,\n        };"
         }
       ],
       "expect": [
@@ -102,6 +102,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "function": "earliest_of",
+          "category": "invariant not satisfied at end of loop body"
+        },
         {
           "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
           "function": "earliest_of",

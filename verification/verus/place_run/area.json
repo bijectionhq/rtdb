@@ -41,11 +41,6 @@
           "file": "rust/crates/cell/src/lifecycle/place_run.rs",
           "function": "begin",
           "category": "postcondition not satisfied"
-        },
-        {
-          "file": "verification/verus/place_run/laws.rs",
-          "function": "a_head_that_can_be_parked_is_left_alone",
-          "category": "postcondition not satisfied"
         }
       ]
     },

@@ -358,6 +358,7 @@ pub fn take<T>(list: &mut Vec<T>, count: usize) -> Vec<T> {
     let mut out: Vec<T> = Vec::new();
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            all == old(list)@,
             out@.len() <= count, out@.len() <= all.len(),
             list@ == all.take(all.len() - out@.len()),
             forall|k: int| 0 <= k < out@.len() ==> #[trigger] out@[k] == all[all.len() - 1 - k],

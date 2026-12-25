@@ -25,6 +25,7 @@ use super::window_step::{
     holds, placed, ties, Offer, Seen,
 };
 
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verifier::reject_recursive_types(S))]
 #[cfg_attr(verus_keep_ghost, verifier::reject_recursive_types(K))]
 #[cfg_attr(verus_keep_ghost, verifier::reject_recursive_types(R))]
@@ -48,6 +49,8 @@ impl<S: Again, K: Again, R> Window<S, K, R> {
     pub(super) closed spec fn seen(self) -> Seen<RankedKey<S, K>> {
         Seen { kept: maps::kept(self.entries), count: maps::number(self.entries) as int, cut: self.cutoff }
     }
+
+    pub(super) closed spec fn held(self) -> Entries<S, K, R> { self.entries }
 
     /// The window has room for an entry, its entries hold no more bytes than it may, and each key has the place of its one entry.
     pub(super) closed spec fn sound(self) -> bool {
@@ -125,7 +128,7 @@ impl<S: Again, K: Again, R> Window<S, K, R> {
             final(self).direction() == old(self).direction(),
             final(self).seen().cut == old(self).seen().cut,
             final(self).over() == old(self).over(),
-            out == old(self).entries,
+            out == old(self).held(),
     ))]
     pub(super) fn take_all(&mut self) -> Entries<S, K, R> {
         let mut taken = maps::no_entries();

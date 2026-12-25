@@ -154,7 +154,7 @@
         {
           "file": "rust/crates/query-operators/src/join_sides.rs",
           "function": "with",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

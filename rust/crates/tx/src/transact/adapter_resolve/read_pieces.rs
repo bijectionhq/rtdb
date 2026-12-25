@@ -187,6 +187,8 @@ pub(super) fn seen<'a, K, P, R, M: Tables<K, Vec<R>>, S: Tables<P, Vec<R>>, N: F
     let items = keys.into_iter();
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(iter =>
         invariant
+            defined,
+            pinned matches Some(k) && k@ == whole,
             iter.seq() == whole,
             call_requires(lacks, ()),
             forall|i: int| 0 <= i < iter.index@ ==> rows.held(#[trigger] whole[i]) is Some,

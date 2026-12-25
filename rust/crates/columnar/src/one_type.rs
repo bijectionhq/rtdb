@@ -81,7 +81,18 @@ impl<T> OneType<T> {
             let ghost before = *self;
             let ghost told = cell;
         }
-        if bytes > self.room { return false; }
+        if bytes > self.room {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|cells: Seq<Told<T>>| #[trigger] before.tells(cells) implies
+                    !one_column(cells.push((told, bytes as int))) by {
+                    let all = cells.push((told, bytes as int));
+                    assert(all.drop_last() =~= cells);
+                    assert(bytes_of(all) == bytes_of(cells) + bytes);
+                }
+            }
+            return false;
+        }
         let fits = match (&self.ty, &cell) { (Some(ty), Some(own)) => same(ty, own), _ => true };
         if !fits {
             #[cfg(verus_keep_ghost)]

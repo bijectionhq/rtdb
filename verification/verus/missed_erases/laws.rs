@@ -50,7 +50,10 @@ fn no_missed_erase_is_served_past_its_deadline<M: Ascending<Timestamp, Timestamp
     proof { iids_are_ordered(); spans_are_ordered(); }
     let mut spans: BTreeMap<Span, ()> = BTreeMap::new();
     let find = |iid: &Iid, mark: &EraseMark| -> (said: Option<Span>)
-        ensures forall|time: Timestamp| #[trigger] misses(*mark, at(held@, *iid), time) ==> (said matches Some(span) && within(span, time))
+        ensures said == match at(held@, *iid) {
+            Some(h) => if h.reaches(mark.time, mark.version, mark.ordinal) { None } else { Some((Some(h.time), mark.time)) },
+            None => Some((None::<Timestamp>, mark.time)),
+        }
     {
         let known = match held.get(iid) { Some(known) => Some(*known), None => None };
         mark_span(*mark, known)
@@ -70,8 +73,11 @@ fn no_missed_erase_is_served_past_its_deadline<M: Ascending<Timestamp, Timestamp
                 ours@.contains_key(iid) && misses(ours@[iid], at(held@, iid), time) implies no_later(kept, recorded.held(time)) by {
                 let mark = ours@[iid];
                 assert(lists(find, iid, mark, spans@));
-                let span = (choose|said: Option<Span>| #[trigger] call_ensures(find, (&iid, &mark), said)
-                    && (said matches Some(span) ==> spans@.contains_key(span)))->Some_0;
+                let said = choose|said: Option<Span>| #[trigger] call_ensures(find, (&iid, &mark), said)
+                    && (said matches Some(span) ==> spans@.contains_key(span));
+                assert(misses(mark, at(held@, iid), time));
+                assert(said is Some);
+                let span = said->Some_0;
                 assert(spans@.contains_key(span) && within(span, time));
                 assert(respects(ask, span, spans@[span], kept));
             }

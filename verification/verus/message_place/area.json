@@ -247,7 +247,7 @@
         {
           "file": "rust/crates/columnar/src/ipc/message_place.rs",
           "find": "    let padding = frame.padding();",
-          "replace": "    let padding = 0;"
+          "replace": "    let padding: usize = 0;"
         }
       ],
       "expect": [

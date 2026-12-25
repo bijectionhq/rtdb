@@ -441,7 +441,7 @@ impl PageReader {
         reader.known_format = trie.data_format.or(reader.known_format);
         reader.published = trie.data_object();
         reader.published_size = Some(u64::try_from(trie.data_file_size).map_err(|error| invalid(crate::errors::FILE_SIZE, error))?);
-        if reader_step::trie_inferred_arrow(reader.known_format.is_some(), trie.key.level(), trie.run_index.is_some()) {
+        if reader_step::trie_inferred_arrow(reader.known_format.is_some(), u32::try_from(trie.key.level()).unwrap_or(u32::MAX), trie.run_index.is_some()) {
             reader.known_format = Some(rtdb_format::DataFormat::ArrowIpc);
         }
         Ok(reader)
@@ -1849,7 +1849,7 @@ pub async fn erased_pages_of(
     let Some(iids) = subjects.reach(table) else { return Ok(ErasedPages::default()) };
     let reader = PageReader::for_trie(storage, trie)?;
     let Some(parquet) = try_detect_parquet_readable(&reader, memory).await? else { return Ok(ErasedPages::default()) };
-    let (mut file, routes) = resolve_erased_routes(storage, memory, cancellation, trie, iids, reader, parquet, routed).await?;
+    let (mut file, routes) = resolve_erased_routes(storage, memory, cancellation, trie, &iids, reader, parquet, routed).await?;
     let Some((mut cold, count)) = open_erased_source(&mut file, memory, parquet).await? else { return Ok(ErasedPages::default()) };
     let mut found = ErasedPages::default();
     for page in routes.for_erase(count) {
@@ -1872,7 +1872,7 @@ async fn try_detect_parquet_readable(reader: &PageReader, memory: &Arc<MemoryBud
 #[allow(clippy::too_many_arguments)]
 async fn resolve_erased_routes(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    trie: &CatalogTrie, iids: &BTreeSet<Iid>, reader: PageReader, parquet: bool, routed: bool,
+    trie: &CatalogTrie, iids: &BTreeMap<Iid, u64>, reader: PageReader, parquet: bool, routed: bool,
 ) -> Result<(PageReader, Routes<Vec<usize>>)> {
     match reader_step::erased_route_mode(parquet, routed) {
         reader_step::ErasedRouteMode::ParquetAll => Ok((reader, Routes::Unknown)),
@@ -1883,7 +1883,7 @@ async fn resolve_erased_routes(
 
 async fn route_erased_index(
     storage: &Arc<BufferPool>, memory: &Arc<MemoryBudget>, cancellation: &tokio_util::sync::CancellationToken,
-    trie: &CatalogTrie, iids: &BTreeSet<Iid>, reader: PageReader,
+    trie: &CatalogTrie, iids: &BTreeMap<Iid, u64>, reader: PageReader,
 ) -> Result<(PageReader, Routes<Vec<usize>>)> {
     let check = || if cancellation.is_cancelled() { Err(point_cancelled()) } else { Ok(()) };
     match find_routes(storage, memory, check, trie, |lo, hi| lo <= hi && iids.range(lo..=hi).next().is_some()).await {
@@ -2076,8 +2076,8 @@ fn collect_puts_only_pages(file: &MetadataFile, puts_alone: &mut BTreeMap<usize,
     for node in file.nodes() {
         let MetadataNode::Leaf { data_page_index, columns } = node else { continue };
         let stats = columns.statistics()?;
-        let ids = stats.root_column("_id").and_then(|c| c.count());
-        let sys = stats.root_column("_system_from").and_then(|c| c.count());
+        let ids = stats.root_column("_id").and_then(|c| c.count()).and_then(|c| u64::try_from(c).ok());
+        let sys = stats.root_column("_system_from").and_then(|c| c.count()).and_then(|c| u64::try_from(c).ok());
         *puts_alone.entry(*data_page_index).or_insert(true) &= reader_step::page_is_puts_only(ids, sys);
     }
     Ok(())
@@ -2223,6 +2223,7 @@ fn skip_refused_event(
     indexed: bool, dropped_below: Option<rtdb_value::coord::Version>, newer: &mut NewerOfRow,
     event: &rtdb_format::event::PageEvent, memory: &Arc<MemoryBudget>,
 ) -> Result<bool> {
+    use rtdb_format::event::EncodedEvent;
     let header = event.header();
     let cap_hides = trie.fork_cap.is_some_and(|cap| cap.hides(&header));
     let below_drop = header.position.is_some() && dropped_below.is_some_and(|b| header.version().transaction_version() < b);
@@ -2672,15 +2673,11 @@ pub fn unique_batch_memory_size(batch: &arrow_array::RecordBatch) -> usize {
     let mut stack: Vec<_> = batch.columns().iter().map(|c| c.to_data()).collect();
     while let Some(data) = stack.pop() {
         metadata_bytes = metadata_bytes.saturating_add(std::mem::size_of_val(&data));
-        record_array_buffers(&data, &mut allocations);
+        if let Some(nulls) = data.nulls() { record_unique_buffer(nulls.buffer(), &mut allocations); }
+        for buf in data.buffers() { record_unique_buffer(buf, &mut allocations); }
         stack.extend(data.child_data().iter().cloned());
     }
     allocations.into_values().fold(metadata_bytes, usize::saturating_add)
-}
-
-fn record_array_buffers(data: &arrow_array::ArrayData, allocations: &mut std::collections::HashMap<usize, usize>) {
-    if let Some(nulls) = data.nulls() { record_unique_buffer(nulls.buffer(), allocations); }
-    for buf in data.buffers() { record_unique_buffer(buf, allocations); }
 }
 
 fn record_unique_buffer(buf: &Buffer, allocations: &mut std::collections::HashMap<usize, usize>) {
@@ -2737,7 +2734,8 @@ async fn decode_and_cache_keyed_trie(
     let pages = extract_keyed_pages(&file_meta)?;
     let pages_bytes: usize = pages.iter().map(KeyedPage::memory_bytes).sum();
     let charge_bytes = reader_step::metadata_charge_bytes(decoded_bytes, usize::try_from(length).unwrap_or(usize::MAX), pages_bytes);
-    let caller_charge = memory.reserve_with_backing(charge_bytes - decoded_bytes, decoded.into_iter().flatten())?;
+    let backing: Vec<_> = decoded.into_iter().flatten().collect();
+    let caller_charge = memory.reserve_with_backing(charge_bytes - decoded_bytes, backing.into_iter())?;
     let data_format = match file.known_format { Some(f) => f, None => file.detect_format(memory).await? };
     file.known_format = Some(data_format);
     if let Some(decoded_lease) = decoded_lease {

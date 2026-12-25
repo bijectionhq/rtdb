@@ -345,7 +345,7 @@ verus! {
     }
 
     pub open spec fn names_of_fn<S, K, W, Named: Fn(&S) -> Vec<(K, W)>>(named: Named) -> NamesModel<S, K, W> {
-        |write: S| choose|list: Seq<(K, W)>| exists|v: Vec<(K, W)>| named.ensures((&write,), v) && v@ == list
+        |write: S| (choose|v: Vec<(K, W)>| #[trigger] named.ensures((&write,), v))@
     }
 
     proof fn total_named_projects<S, K, W, Named: Fn(&S) -> Vec<(K, W)>>(named: Named)
@@ -355,10 +355,7 @@ verus! {
     {
         assert forall|write: &S, list: Vec<(K, W)>| #[trigger] named.ensures((write,), list)
             implies list@ == names_of_fn(named)(*write) by {
-            assert(exists|v: Vec<(K, W)>| named.ensures((write,), v) && v@ == list@);
-            assert(exists|l: Seq<(K, W)>| exists|v: Vec<(K, W)>| named.ensures((write,), v) && v@ == l);
-            let c = names_of_fn(named)(*write);
-            let v0 = choose|v: Vec<(K, W)>| named.ensures((write,), v) && v@ == c;
+            let v0 = choose|v: Vec<(K, W)>| #[trigger] named.ensures((write,), v);
             assert(named.ensures((write,), v0));
         }
     }

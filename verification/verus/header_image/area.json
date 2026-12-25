@@ -30,12 +30,12 @@
     "proof::header::FrameHeader::extension": "rust/crates/history/src/frame_header/header.rs",
     "proof::wire::is_founded": "rust/crates/history/src/frame_header/wire.rs",
     "proof::wire::idle_commitment": "rust/crates/history/src/frame_header/wire.rs",
-    "proof::wire::ContinuingHeader::encode": "rust/crates/history/src/frame_header/wire.rs",
-    "proof::wire::ContinuingHeader::of": "rust/crates/history/src/frame_header/wire.rs",
-    "proof::wire::FrameHeader::encode": "rust/crates/history/src/frame_header/wire.rs",
-    "proof::wire::FrameHeader::decode": "rust/crates/history/src/frame_header/wire.rs",
-    "proof::wire::FrameHeader::decode_genesis": "rust/crates/history/src/frame_header/wire.rs",
-    "proof::wire::FrameHeader::decode_continuing": "rust/crates/history/src/frame_header/wire.rs",
+    "proof::header::ContinuingHeader::encode": "rust/crates/history/src/frame_header/wire.rs",
+    "proof::header::ContinuingHeader::of": "rust/crates/history/src/frame_header/wire.rs",
+    "proof::header::FrameHeader::encode": "rust/crates/history/src/frame_header/wire.rs",
+    "proof::header::FrameHeader::decode": "rust/crates/history/src/frame_header/wire.rs",
+    "proof::header::FrameHeader::decode_genesis": "rust/crates/history/src/frame_header/wire.rs",
+    "proof::header::FrameHeader::decode_continuing": "rust/crates/history/src/frame_header/wire.rs",
     "proof::laws::no_two_headers_share_their_bytes": "verification/verus/header_image/laws.rs",
     "proof::laws::what_was_written_is_what_is_read": "verification/verus/header_image/laws.rs",
     "proof::laws::a_created_genesis_is_read": "verification/verus/header_image/laws.rs",
@@ -432,6 +432,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/opening.rs",
+          "function": "parted",
+          "category": "postcondition not satisfied"
+        },
         {
           "file": "rust/crates/history/src/frame_header/opening.rs",
           "function": "parted",

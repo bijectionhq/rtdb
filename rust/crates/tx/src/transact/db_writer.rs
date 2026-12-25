@@ -637,8 +637,8 @@ pub(crate) fn authenticate_kept_event(
     Ok(())
 }
 
-fn named_rows_erased_after(
-    rows: &BTreeMap<Iid, Vec<LedgerBoundary>>, iid: Option<Iid>, named_after: &impl Fn([u8; 16], u64) -> bool,
+fn named_rows_erased_after<R: std::ops::Deref<Target = [LedgerBoundary]>>(
+    rows: &BTreeMap<Iid, R>, iid: Option<Iid>, named_after: &impl Fn([u8; 16], u64) -> bool,
 ) -> bool {
     let entry = |boundary: &LedgerBoundary| named_after(boundary.issuer, boundary.version.0);
     match iid {
@@ -647,10 +647,10 @@ fn named_rows_erased_after(
     }
 }
 
-fn event_erased_after(
+fn event_erased_after<R: std::ops::Deref<Target = [LedgerBoundary]>>(
     event: &StoredEvent,
-    rows: Option<&BTreeMap<Iid, Vec<LedgerBoundary>>>,
-    taken: Option<&rtdb_fold_core::erasure::TableErasures>,
+    rows: Option<&BTreeMap<Iid, R>>,
+    taken: Option<&rtdb_fold_core::erasure::ErasedIids>,
     later: &impl Fn(EraseSeen) -> bool,
 ) -> bool {
     let header = event.header();
@@ -661,7 +661,7 @@ fn event_erased_after(
             .is_some_and(|(_, at)| later(EraseSeen::Mask { at, named: mark_in_ledger(rows, event.iid, &mark) }))
 }
 
-fn mark_in_ledger(rows: Option<&BTreeMap<Iid, Vec<LedgerBoundary>>>, iid: Iid, mark: &EraseMark) -> bool {
+fn mark_in_ledger<R: std::ops::Deref<Target = [LedgerBoundary]>>(rows: Option<&BTreeMap<Iid, R>>, iid: Iid, mark: &EraseMark) -> bool {
     rows.and_then(|rows| rows.get(&iid)).is_some_and(|named| named.iter().any(|boundary| {
         matches!(&boundary.target, LedgerTarget::Exact(versions) if versions.contains(mark))
     }))

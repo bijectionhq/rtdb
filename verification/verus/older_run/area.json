@@ -132,6 +132,11 @@
         {
           "file": "verification/verus/older_run/laws.rs",
           "function": "a_standing_key_is_never_passed",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/older_run/laws.rs",
+          "function": "a_standing_key_is_never_passed",
           "category": "postcondition not satisfied"
         }
       ]

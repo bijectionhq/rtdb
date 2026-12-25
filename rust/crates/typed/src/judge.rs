@@ -1077,7 +1077,7 @@ impl<'v, V: Predecessor> Overlay<'v, V> {
         Ok(())
     }
 
-    fn record_define(&mut self, def: &TableDef, lineage: &Lineage, visibility: Option<&crate::submit::Visibility>) {
+    fn record_define(&mut self, def: &TableDef, lineage: &Lineage, visibility: Option<&rtdb_value::labels::Visibility>) {
         let table = def.table.clone();
         if let Some(visibility) = visibility {
             self.visibility.insert(table.clone(), visibility.column.clone());
@@ -2744,7 +2744,8 @@ fn precheck_scoped_unique<V: Predecessor>(
     let index = def.index(scope.index()).ok_or_else(invalid)?;
     let IndexKind::Ordered { columns } = &index.kind else { return Err(invalid()); };
     let projection = index_projection::projection(&def, index, &[]).ok_or_else(invalid)?.identity();
-    Ok((def, columns.clone(), projection))
+    let columns = columns.clone();
+    Ok((def, columns, projection))
 }
 
 /// The signed count establishes completeness, including the empty set.

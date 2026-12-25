@@ -60,7 +60,7 @@
         {
           "file": "rust/crates/plan/src/join_order.rs",
           "function": "run_of",
-          "category": "assertion failed"
+          "category": "invariant not satisfied before loop"
         }
       ]
     },

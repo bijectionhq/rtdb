@@ -185,6 +185,7 @@ impl<'a> Merge<'a> {
         };
         if is_late { return Step::Late; }
         let (rows, group) = (self.heads[worker].rows, self.heads[worker].taken);
+        let _ = rows.len();
         self.heads[worker] = Head { rows, taken: group + 1 };
         self.last = Some(row);
         Step::Group { worker, group }

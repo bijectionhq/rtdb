@@ -12,6 +12,7 @@ pub open spec fn rises(rows: Seq<usize>) -> bool { forall|a: int, b: int| 0 <= a
 pub proof fn no_group_is_late(heads: Seq<Head<'_>>, next: int)
     requires
         forall|at: int| 0 <= at < heads.len() ==> rises((#[trigger] heads[at]).rows@),
+        forall|at: int| 0 <= at < heads.len() ==> (#[trigger] heads[at]).rows@.len() <= usize::MAX,
         forall|one: int, other: int, a: int, b: int|
             0 <= one < heads.len() && 0 <= other < heads.len() && one != other && 0 <= a < heads[one].rows@.len()
                 && 0 <= b < heads[other].rows@.len() ==> #[trigger] heads[one].rows@[a] != #[trigger] heads[other].rows@[b],

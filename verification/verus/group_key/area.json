@@ -112,6 +112,11 @@
           "file": "verification/verus/group_key/laws.rs",
           "function": "one_form",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/group_key/laws.rs",
+          "function": "one_form",
+          "category": "precondition not satisfied"
         }
       ]
     },

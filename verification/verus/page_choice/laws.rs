@@ -137,6 +137,12 @@ fn the_page_of_a_sought_key_is_opened(
 {
     let rows = Rows::Each(row);
     let looks = Looks { keys: Some((lo, hi)), named: false, rows, cut, standing: None, valid: None, since: None };
+    proof {
+        match rows {
+            Rows::Each(few) => { assert(few@[0].0@ == version@.id); }
+            _ => {}
+        }
+    }
     assert(rows.has(version@.id));
     assert(looks.wants(version@));
     looks.opens(page)

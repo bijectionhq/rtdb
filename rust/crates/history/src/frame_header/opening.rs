@@ -10,7 +10,7 @@ use rtdb_value::{error::Result, framing::Framing, record_field};
 use super::header::FrameHeader;
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use super::wire::{refused, written};
+use super::{layout::unwritten, wire::{refused, written}};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
@@ -70,7 +70,8 @@ impl FrameOpening {
     }
 
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-        out matches Ok(opening) ==> opened(opening, bytes@),
+        out matches Ok(opening) ==> opened(opening, bytes@)
+            && (!opening.header.readable() ==> unwritten(bytes@.skip(32))),
         out is Err ==> bytes@.len() < 32 || refused(bytes@.skip(32)),
     ))]
     pub fn decode(bytes: &[u8]) -> Result<Self> {

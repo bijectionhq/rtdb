@@ -98,6 +98,43 @@ impl Hashes {
             }
         }
     }
+    proof fn beside_of(self, other: Self, out: Self, seen: Seq<u32>, also: Seq<u32>)
+        requires
+            self.of(seen), other.of(also),
+            match (self.first, other.first) {
+                (None, _) => out == other,
+                (Some(_), None) => out == self,
+                (Some(first), Some(theirs)) => out.first == Some(first)
+                    && out.varied == (self.varied || other.varied || first != theirs),
+            },
+        ensures out.of(seen + also),
+    {
+        let all = seen + also;
+        if self.first is None {
+            assert(all =~= also);
+        } else if other.first is None {
+            assert(all =~= seen);
+        } else {
+            let first = self.first->Some_0;
+            let theirs = other.first->Some_0;
+            let at = choose|at: int| 0 <= at < seen.len() && seen[at] == first;
+            assert(all[at] == first);
+            let place = choose|place: int| 0 <= place < also.len() && also[place] == theirs;
+            assert(all[seen.len() + place] == theirs);
+            if self.varied {
+                let far = choose|far: int| 0 <= far < seen.len() && #[trigger] seen[far] != first;
+                assert(all[far] != first);
+            }
+            if other.varied {
+                let far = choose|far: int| 0 <= far < also.len() && #[trigger] also[far] != theirs;
+                assert(all[seen.len() + far] == also[far]);
+            }
+            assert forall|far: int| 0 <= far < all.len() && #[trigger] all[far] != first implies
+                self.varied || other.varied || first != theirs by {
+                if far < seen.len() { assert(seen[far] != first); } else { assert(also[far - seen.len()] == all[far]); }
+            }
+        }
+    }
 }
 
 impl Walk {
@@ -420,27 +457,7 @@ impl Hashes {
         proof! {
             assert forall|seen: Seq<u32>, also: Seq<u32>|
                 #[trigger] self.of(seen) && #[trigger] other.of(also) implies out.of(seen + also) by {
-                let all = seen + also;
-                if self.first is None { assert(all =~= also); }
-                if other.first is None { assert(all =~= seen); }
-                if let (Some(first), Some(theirs)) = (self.first, other.first) {
-                    let at = choose|at: int| 0 <= at < seen.len() && seen[at] == first;
-                    assert(all[at] == first);
-                    let place = choose|place: int| 0 <= place < also.len() && also[place] == theirs;
-                    assert(all[seen.len() + place] == theirs);
-                    if self.varied {
-                        let far = choose|far: int| 0 <= far < seen.len() && #[trigger] seen[far] != first;
-                        assert(all[far] != first);
-                    }
-                    if other.varied {
-                        let far = choose|far: int| 0 <= far < also.len() && #[trigger] also[far] != theirs;
-                        assert(all[seen.len() + far] == also[far]);
-                    }
-                    assert forall|far: int| 0 <= far < all.len() && #[trigger] all[far] != first implies
-                        self.varied || other.varied || first != theirs by {
-                        if far < seen.len() { assert(seen[far] != first); } else { assert(also[far - seen.len()] == all[far]); }
-                    }
-                }
+                self.beside_of(other, out, seen, also);
             }
         }
         out

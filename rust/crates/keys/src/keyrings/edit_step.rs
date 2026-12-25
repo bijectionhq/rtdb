@@ -116,8 +116,9 @@ pub(super) fn ordinal_among<V, F: Fn(&V) -> bool>(names: &BTreeMap<u32, V>, is_i
             forall|k: int| 0 <= k < all.len() ==> names@.contains_key(*(#[trigger] all[k]).0) && names@[*all[k].0] == *all[k].1,
             forall|held: u32| #[trigger] names@.contains_key(held) ==> all.contains((&held, &names@[held])),
             greatest matches Some(greatest) ==> names@.contains_key(greatest),
+            iter.index@ > 0 ==> greatest is Some,
             forall|k: int| 0 <= k < iter.index@ ==> told(names@, is_it, *(#[trigger] all[k]).0, false)
-                && greatest is Some && *all[k].0 <= greatest->0,
+                && (greatest matches Some(g) && *all[k].0 <= g),
     ))]
     for (ordinal, held) in walk {
         #[cfg(verus_keep_ghost)]
@@ -131,6 +132,12 @@ pub(super) fn ordinal_among<V, F: Fn(&V) -> bool>(names: &BTreeMap<u32, V>, is_i
         };
         if raises {
             greatest = Some(*ordinal);
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(names@.contains_key(*ordinal) && names@[*ordinal] == *held);
+            assert(told(names@, is_it, *ordinal, false));
+            assert(greatest matches Some(g) && *ordinal <= g);
         }
     }
     let out = next_ordinal(None, greatest);

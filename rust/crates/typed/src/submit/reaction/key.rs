@@ -254,7 +254,15 @@ pub(super) fn read(data: &[u8], most: usize) -> Option<ReactionKey<'_>> {
         i += 1;
     }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(id@ =~= data@.subrange(2, 18)); }
+    proof! {
+        assert(id@ =~= data@.subrange(2, 18));
+        if nil {
+            assert(forall|j: int| 0 <= j < 16 ==> #[trigger] data@.subrange(2, 18)[j] == 0);
+        } else {
+            let j = choose|j: int| 0 <= j < 16 && #[trigger] id@[j] != 0;
+            assert(data@.subrange(2, 18)[j] != 0);
+        }
+    }
     if nil { None } else { Some(ReactionKey { id, lane, place }) }
 }
 

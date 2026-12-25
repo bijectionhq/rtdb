@@ -540,7 +540,19 @@ pub(super) fn post<I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
                     implies posted(*p, s, other) by {
                     if let Shape::Values { columns: c, values: v } = s {
                         let x = choose|x: (C, Shelf<W>)| #[trigger] old(p).by_values@.contains(x) && x.0.alike(&c) && named(x.1, v, other);
-                        if held == Some(x) { assert(named(before, v, other) && named(shelf, v, other)); } else { assert(rest.contains(x)); }
+                        if held == Some(x) {
+                            assert(x.0 == under && under.alike(&c));
+                            assert(named(before, v, other) && named(shelf, v, other));
+                            let y = (under, shelf);
+                            assert(p.by_values@.contains(y) && y.0.alike(&c) && named(y.1, v, other));
+                        } else {
+                            assert(rest.contains(x));
+                            assert(p.by_values@.contains(x));
+                        }
+                    } else if let Shape::Range { order: o, after: a, through: t } = s {
+                        let e = range_entry(a, t, other);
+                        let x = choose|x: (O, Tree<T>)| #[trigger] old(p).ranges@.contains(x) && x.0.alike(&o) && has(x.1, e);
+                        assert(p.ranges@.contains(x));
                     }
                 }
             }
@@ -565,7 +577,14 @@ pub(super) fn post<I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
                     if let Shape::Range { order: o, after: a, through: t } = s {
                         let e = range_entry(a, t, other);
                         let x = choose|x: (O, Tree<T>)| #[trigger] old(p).ranges@.contains(x) && x.0.alike(&o) && has(x.1, e);
-                        if held == Some(x) { assert(has(now, e)); } else { assert(rest.contains(x)); }
+                        if held == Some(x) {
+                            assert(x.0 == under && under.alike(&o));
+                            assert(has(now, e));
+                            assert(p.ranges@.contains((under, now)));
+                        } else {
+                            assert(rest.contains(x));
+                            assert(p.ranges@.contains(x));
+                        }
                     }
                 }
             }
@@ -607,13 +626,19 @@ pub(super) fn withdraw<I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
                         if let Shape::Values { columns: c, values: v } = s {
                             let x = choose|x: (C, Shelf<W>)| #[trigger] old(p).by_values@.contains(x) && x.0.alike(&c) && named(x.1, v, other);
                             if held == Some(x) {
+                                assert(x.0 == under && under.alike(&c));
                                 assert(named(before, v, other));
                                 assert(named(shelf, v, other));
-                                assert(p.by_values@.contains((under, shelf)));
+                                let y = (under, shelf);
+                                assert(p.by_values@.contains(y) && y.0.alike(&c) && named(y.1, v, other));
                             } else {
                                 assert(rest.contains(x));
                                 assert(p.by_values@.contains(x));
                             }
+                        } else if let Shape::Range { order: o, after: a, through: t } = s {
+                            let e = range_entry(a, t, other);
+                            let x = choose|x: (O, Tree<T>)| #[trigger] old(p).ranges@.contains(x) && x.0.alike(&o) && has(x.1, e);
+                            assert(p.ranges@.contains(x));
                         }
                     }
                 }
@@ -639,12 +664,16 @@ pub(super) fn withdraw<I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
                             let e = range_entry(a, t, other);
                             let x = choose|x: (O, Tree<T>)| #[trigger] old(p).ranges@.contains(x) && x.0.alike(&o) && has(x.1, e);
                             if held == Some(x) {
+                                assert(x.0 == under && under.alike(&o));
                                 assert(has(left, e));
                                 assert(p.ranges@.contains((under, left)));
                             } else {
                                 assert(rest.contains(x));
                                 assert(p.ranges@.contains(x));
                             }
+                        } else if let Shape::Values { columns: c, values: v } = s {
+                            let x = choose|x: (C, Shelf<W>)| #[trigger] old(p).by_values@.contains(x) && x.0.alike(&c) && named(x.1, v, other);
+                            assert(p.by_values@.contains(x));
                         }
                     }
                 }
@@ -978,7 +1007,24 @@ fn withdraw_each<K: Key, I: Key, C: Heading, W: Key, O: Order<T> + Heading, T>(
         if let Some(held) = taken {
             let mut postings = held;
             withdraw(&mut postings, shape, id);
-            if !postings.all.is_empty() { map.insert(keys[at].copy(), postings); }
+            if !postings.all.is_empty() {
+                let copy = keys[at].copy();
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                proof_decl! { let ghost copy_g = copy; }
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                proof! {
+                    comparison::<K>();
+                    assert(same(key, copy_g));
+                    assert forall|k: K| #[trigger] between@.contains_key(k) implies !same(copy_g, k) by {
+                        assert(!same(key, k));
+                    }
+                }
+                map.insert(copy, postings);
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                proof! {
+                    assert(same(key, copy_g) && map@ == between@.insert(copy_g, postings));
+                }
+            }
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 if !postings.all@.is_empty() {

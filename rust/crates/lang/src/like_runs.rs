@@ -156,9 +156,17 @@ proof fn the_ends_are_fixed<R>(s: Seq<char>, first: R, middle: Seq<R>, last: R, 
     if is_like(s, first, Some((middle, last))) {
         let (a, b) = choose|a: int, b: int| 0 <= a <= b <= end && #[trigger] fit_at(first, s, 0, a)
             && #[trigger] fit_at(last, s, b, end) && inside(s, a, b, middle);
+        assert(inside(s, a, b, middle));
         assert(s.subrange(0, a).len() == a && s.subrange(0, n).len() == n);
         assert(s.subrange(b, end).len() == end - b && s.subrange(m, end).len() == end - m);
         assert(a == n && b == m);
+        assert(inside(s, n, m, middle));
+    }
+    if inside(s, n, m, middle) {
+        let after = Some((middle, last));
+        assert((after->0).0 == middle && (after->0).1 == last);
+        assert(0 <= n <= m <= end && fit_at(first, s, 0, n) && fit_at((after->0).1, s, m, end) && inside(s, n, m, (after->0).0));
+        assert(is_like(s, first, after));
     }
 }
 
