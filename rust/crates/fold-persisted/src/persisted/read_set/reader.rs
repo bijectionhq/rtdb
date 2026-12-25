@@ -465,7 +465,7 @@ impl<'a> Reader<'a> {
             let partition = captured_cold.is_some().then(|| path_range(trie.key.part())).transpose()?;
             Ok::<_, Anomaly>(SeenFile { trie, partition, evidence, pool, files: Files::of(trie) })
         }).collect::<Result<Vec<_>>>()?;
-        let wanted = Wanted { read: &selected, points: selected.small_points(), after: written_after };
+        let wanted = Wanted { read: &selected, points: selected.small_points(), after: written_after.map(Version) };
         for SeenFile { trie, files, .. } in kept(files, &wanted) {
             let check = || if self.cancellation.is_cancelled() { Err(page_reader::point_cancelled()) } else { Ok(()) };
             check()?;

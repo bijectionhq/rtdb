@@ -492,7 +492,7 @@ fn pack_tail<
 ) -> (T, bool) {
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost witness = choose|c: spec_fn(T) -> Seq<(u32, B)>| store_ready(store, c); }
-    let taken = joinable(&batches, store.len, store.weigh_at);
+    let taken = joinable::<B, _, _, _>(&batches, store.len, store.weigh_at);
     let Some(taken) = taken else { return (batches, false); };
     let count = (store.len)(&batches);
     let first = count - taken;
