@@ -10,7 +10,7 @@ publish = false
 verify = true
 
 [features]
-verus = ["rtdb-value/verus"]
+verus = ["rtdb-budget/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-budget.workspace = true

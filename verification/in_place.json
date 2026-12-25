@@ -7967,6 +7967,51 @@
           "replace": "{ required }"
         }
       }
+    },
+    "rust/crates/budget": {
+      "areas_only": [
+        "rust/crates/budget/src/memory/held.rs",
+        "rust/crates/budget/src/memory/levels.rs",
+        "rust/crates/budget/src/memory/room.rs"
+      ],
+      "required": {
+        "rtdb_budget::fair::share_step::give_back": "rust/crates/budget/src/fair/share_step.rs",
+        "rtdb_budget::fair::share_step::grant": "rust/crates/budget/src/fair/share_step.rs",
+        "rtdb_budget::fair::shares::MemoryShares::available": "rust/crates/budget/src/fair/shares.rs",
+        "rtdb_budget::fair::shares::MemoryShares::databases": "rust/crates/budget/src/fair/shares.rs",
+        "rtdb_budget::fair::shares::MemoryShares::enter": "rust/crates/budget/src/fair/shares.rs",
+        "rtdb_budget::fair::shares::MemoryShares::give_back": "rust/crates/budget/src/fair/shares.rs",
+        "rtdb_budget::fair::shares::MemoryShares::leave": "rust/crates/budget/src/fair/shares.rs",
+        "rtdb_budget::fair::shares::MemoryShares::new": "rust/crates/budget/src/fair/shares.rs",
+        "rtdb_budget::fair::shares::MemoryShares::share": "rust/crates/budget/src/fair/shares.rs",
+        "rtdb_budget::fair::shares::MemoryShares::take": "rust/crates/budget/src/fair/shares.rs",
+        "rtdb_budget::fair::shares::MemoryShares::unheld": "rust/crates/budget/src/fair/shares.rs",
+        "rtdb_budget::fair_share::databases_are_keys": "rust/crates/budget/src/fair_share.rs",
+        "rtdb_budget::fair_share::owed": "rust/crates/budget/src/fair_share.rs",
+        "rtdb_budget::fair_share::share": "rust/crates/budget/src/fair_share.rs",
+        "rtdb_budget::memory::overdraft::keeps_turn": "rust/crates/budget/src/memory/overdraft.rs",
+        "rtdb_budget::memory::overdraft::repaid": "rust/crates/budget/src/memory/overdraft.rs",
+        "rtdb_budget::qos::slots::RequestSlots::databases": "rust/crates/budget/src/qos/slots.rs",
+        "rtdb_budget::qos::slots::RequestSlots::give_back": "rust/crates/budget/src/qos/slots.rs",
+        "rtdb_budget::qos::slots::RequestSlots::held": "rust/crates/budget/src/qos/slots.rs",
+        "rtdb_budget::qos::slots::RequestSlots::new": "rust/crates/budget/src/qos/slots.rs",
+        "rtdb_budget::qos::slots::RequestSlots::take": "rust/crates/budget/src/qos/slots.rs",
+        "rtdb_budget::qos::slots::others_stay": "rust/crates/budget/src/qos/slots.rs",
+        "rtdb_budget::qos::slots::slots_for": "rust/crates/budget/src/qos/slots.rs",
+        "rtdb_budget::traffic_lane::lanes::LaneConcurrencyLimits::from_total": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::LaneConcurrencyLimits::from_total_keeping_one": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::LaneConcurrencyLimits::new": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::Lanes::counts_add_up": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::Lanes::counts_make_it_sound": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::Lanes::give_back": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::Lanes::new": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::Lanes::reserve_and_rest": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::Lanes::take": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::Lanes::used": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::least": "rust/crates/budget/src/traffic_lane/lanes.rs",
+        "rtdb_budget::traffic_lane::lanes::part": "rust/crates/budget/src/traffic_lane/lanes.rs"
+      },
+      "controls": {}
     }
   }
 }

@@ -3,6 +3,7 @@
 //! [`SharedQosGovernor`] keeps the slots behind a lock and [`slots`] decides who gets the next one. A [`QosLease`] is one slot,
 //! and gives it back when it drops.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod slots;
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};

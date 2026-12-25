@@ -6,6 +6,7 @@
 //! reserved concurrency headroom, while letting interactive work burst into idle capacity. A gate made with
 //! [`LaneConcurrencyGate::with_total`] keeps one place that interactive work cannot take. [`lanes`] decides.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lanes;
 
 use std::fmt;

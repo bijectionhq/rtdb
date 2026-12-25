@@ -4,7 +4,9 @@
 //! of them, also while it holds nothing, and a database takes more only while the others could still have theirs. The last
 //! handle of a database takes its share away. [`shares`] decides, and the root judges every reservation by its own limit too.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod share_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod shares;
 mod tenant;
 

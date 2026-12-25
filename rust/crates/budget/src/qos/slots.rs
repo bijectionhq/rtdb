@@ -29,7 +29,8 @@ const MEMORY_FOR_EACH: u64 = 64 * 1024 * 1024;
 const SLOTS_FOR_EACH: u64 = 128;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Refused {
     /// Every slot is in use.
     Full,
@@ -38,7 +39,8 @@ pub(super) enum Refused {
 }
 
 /// The slots in use, by database.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct RequestSlots {
     held: BTreeMap<DatabaseId, u64>,
     taken: u64,

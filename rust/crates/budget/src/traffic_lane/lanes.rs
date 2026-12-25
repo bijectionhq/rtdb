@@ -17,10 +17,11 @@ use vstd::prelude::*;
 
 /// Latency isolation class for incoming requests and scan admission.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TrafficLane {
     /// Low-latency point reads, mutations, and reactive watch steps.
-    #[cfg_attr(not(verus_keep_ghost), default)]
+    #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), default)]
     Interactive,
     /// Large range scans, columnar exports, and bulk replay transfers.
     Bulk,
@@ -32,7 +33,8 @@ pub enum TrafficLane {
 /// the total, bulk and background work together have what the reserve for interactive work leaves, and inside that each has its
 /// own limit. Interactive work has a limit between its reserve and the total.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct LaneConcurrencyLimits {
     pub(super) total: usize,
     pub(super) interactive_reserve: usize,
@@ -42,7 +44,8 @@ pub struct LaneConcurrencyLimits {
 }
 
 /// The places in use, by lane.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Lanes {
     limits: LaneConcurrencyLimits,
     interactive: usize,
@@ -52,7 +55,8 @@ pub(super) struct Lanes {
 
 /// Why a lane gets no place.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Exhausted {
     Gate,
     Lane,

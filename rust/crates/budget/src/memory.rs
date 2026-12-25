@@ -22,6 +22,7 @@ mod held;
 mod kinds;
 mod levels;
 mod need;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod overdraft;
 pub(crate) mod room;
 

@@ -7,14 +7,14 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_value::container_bytes::{self, Claim};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use super::held::{Account, Held};
 
 /// The kind of a container and the bytes of one of its entries.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 pub enum Kind {
     Vector(usize),
     HashTable(usize),
@@ -28,7 +28,7 @@ pub(crate) enum Short<R> {
     TooLarge,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 impl Kind {
@@ -54,12 +54,12 @@ impl Room {
 }
 
 /// The entries that are paid for.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 pub struct Room { entries: usize }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Kind {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out matches Some(claim) ==> claim.entries >= entries
             && forall|n: int| 0 <= n <= claim.entries ==> claim.bytes >= #[trigger] self.bound(n),
     ))]
@@ -67,7 +67,7 @@ impl Kind {
         match self {
             Kind::Vector(entry) => {
                 let claim = container_bytes::vector(entries, entry);
-                #[cfg(verus_keep_ghost)]
+                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                 proof! {
                     if let Some(all) = claim {
                         assert forall|n: int| 0 <= n <= all.entries implies all.bytes >= #[trigger] self.bound(n) by {
@@ -83,17 +83,17 @@ impl Kind {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Room {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.spec_entries() == 0))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.spec_entries() == 0))]
     pub(crate) fn none() -> Self { Self { entries: 0 } }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.spec_entries()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.spec_entries()))]
     pub(crate) fn entries(&self) -> usize { self.entries }
 
     /// Pays for at least `entries`, with `beside` more for a buffer that the entries still move from. Asks the account
     /// only where `entries` pass the room there is.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires old(account).stands(), old(account).taken() == old(held).spec_bytes(),
         ensures
             final(account).stands(), final(account).taken() == final(held).spec_bytes(),
@@ -119,7 +119,7 @@ impl Room {
     }
 
     /// Gives back what the room for `entries` does not need, and has room for at least those.
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         requires old(account).stands(), old(account).taken() == old(held).spec_bytes(),
         ensures
             final(account).stands(), final(account).taken() == final(held).spec_bytes(),
@@ -138,7 +138,7 @@ impl Room {
 }
 
 /// The capacity that a full container asks for: twice what it has, at least `fewest` and at least `needed`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out >= needed, out >= fewest, needed <= held ==> out >= held,
 ))]
 pub(crate) fn grown(held: usize, needed: usize, fewest: usize) -> usize {
