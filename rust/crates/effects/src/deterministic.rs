@@ -38,8 +38,8 @@ impl Seed {
 pub struct ProcessIdentity(String);
 
 impl ProcessIdentity {
-    pub fn new(id: impl Into<String>) -> Self {
-        Self(id.into())
+    pub fn new(id: impl rtdb_value::error::Wording) -> Self {
+        Self(id.worded())
     }
 
     pub fn as_str(&self) -> &str {
@@ -68,11 +68,11 @@ pub struct CallSite {
 }
 
 impl CallSite {
-    pub fn new(domain: &'static str, operation: &'static str, detail: impl Into<String>) -> Self {
+    pub fn new(domain: &'static str, operation: &'static str, detail: impl rtdb_value::error::Wording) -> Self {
         Self {
             domain,
             operation,
-            detail: detail.into(),
+            detail: detail.worded(),
         }
     }
 
@@ -98,11 +98,11 @@ pub struct StreamSite {
 }
 
 impl StreamSite {
-    pub fn new(domain: &'static str, operation: &'static str, detail: impl Into<String>) -> Self {
+    pub fn new(domain: &'static str, operation: &'static str, detail: impl rtdb_value::error::Wording) -> Self {
         Self {
             domain,
             operation,
-            detail: detail.into(),
+            detail: detail.worded(),
         }
     }
 
@@ -222,9 +222,9 @@ impl SiteFilter {
         Self::default()
     }
 
-    pub fn for_domain(domain: impl Into<String>) -> Self {
+    pub fn for_domain(domain: impl rtdb_value::error::Wording) -> Self {
         Self {
-            domain: Some(domain.into()),
+            domain: Some(domain.worded()),
             ..Self::default()
         }
     }
@@ -252,13 +252,13 @@ impl SiteFilter {
         self
     }
 
-    pub fn with_operation(mut self, operation: impl Into<String>) -> Self {
-        self.operation = Some(operation.into());
+    pub fn with_operation(mut self, operation: impl rtdb_value::error::Wording) -> Self {
+        self.operation = Some(operation.worded());
         self
     }
 
-    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
-        self.detail = Some(detail.into());
+    pub fn with_detail(mut self, detail: impl rtdb_value::error::Wording) -> Self {
+        self.detail = Some(detail.worded());
         self
     }
 

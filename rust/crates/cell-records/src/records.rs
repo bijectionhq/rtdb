@@ -401,8 +401,8 @@ pub struct NamedRecord {
 }
 
 impl NamedRecord {
-    pub fn new(name: impl Into<String>, statement: BirthStatement) -> Self {
-        Self::at_birth(Some(name.into()), Some(statement))
+    pub fn new(name: impl rtdb_value::error::Wording, statement: BirthStatement) -> Self {
+        Self::at_birth(Some(name.worded()), Some(statement))
     }
 
     /// The record with which a fence takes an id that no birth recorded. It names no birth.

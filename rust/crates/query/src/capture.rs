@@ -42,9 +42,9 @@ impl CommittedCapture {
         Self { default_database, default, others }
     }
 
-    pub fn single(database: impl Into<String>, capture: DatabaseCapture) -> Self {
+    pub fn single(database: impl rtdb_value::error::Wording, capture: DatabaseCapture) -> Self {
         Self {
-            default_database: database.into(),
+            default_database: database.worded(),
             default: capture,
             others: BTreeMap::new(),
         }
@@ -97,8 +97,8 @@ pub struct OverlaidCapture {
 }
 
 impl OverlaidCapture {
-    pub fn new(database: impl Into<String>, capture: DatabaseCapture) -> Self {
-        Self { database: database.into(), capture }
+    pub fn new(database: impl rtdb_value::error::Wording, capture: DatabaseCapture) -> Self {
+        Self { database: database.worded(), capture }
     }
 
     /// Single-partition overlaid capture, as index-time transaction resolution reads at one shard.

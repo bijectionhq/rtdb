@@ -182,8 +182,8 @@ impl Error {
         Self::Io { path: path.into(), source: Arc::new(source) }
     }
 
-    pub fn probe_refused(provider: impl Into<String>, reason: impl Into<String>) -> Self {
-        Self::ProbeRefused { provider: provider.into(), reason: reason.into() }
+    pub fn probe_refused(provider: impl rtdb_value::error::Wording, reason: impl rtdb_value::error::Wording) -> Self {
+        Self::ProbeRefused { provider: provider.worded(), reason: reason.worded() }
     }
 
     /// Whether this error leaves a write or cancellation outcome unknown (the provider may have

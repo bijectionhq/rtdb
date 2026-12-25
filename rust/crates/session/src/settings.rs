@@ -67,7 +67,7 @@ impl SessionSettings {
         self.user_gucs.iter().map(|(name, value)| (name.as_str(), value.as_str()))
     }
 
-    pub fn with_database(mut self, database: impl Into<String>) -> Self { self.database = database.into(); self }
+    pub fn with_database(mut self, database: impl rtdb_value::error::Wording) -> Self { self.database = database.worded(); self }
     pub fn with_timezone(mut self, timezone: &str) -> Result<Self> { self.timezone = rtdb_lang::normalize_timezone(timezone)?; Ok(self) }
     pub fn with_default_access(mut self, access: Option<AccessMode>) -> Self { self.default_access = access; self }
     pub fn with_clock(mut self, clock: SessionClock) -> Self { self.clock = clock; self }

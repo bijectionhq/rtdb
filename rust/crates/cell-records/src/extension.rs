@@ -14,8 +14,8 @@ pub struct ExtensionPayload {
 }
 
 impl ExtensionPayload {
-    pub fn new(family: impl Into<String>, payload: Vec<u8>) -> Self {
-        Self { family: family.into(), payload }
+    pub fn new(family: impl rtdb_value::error::Wording, payload: Vec<u8>) -> Self {
+        Self { family: family.worded(), payload }
     }
 
     pub fn parts(&self) -> (&str, &[u8]) { (&self.family, &self.payload) }

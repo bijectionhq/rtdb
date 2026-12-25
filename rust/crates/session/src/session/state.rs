@@ -329,14 +329,14 @@ impl SessionState {
     /// yet is not to be answered as a mere rollback.
     pub fn failure_is_told(&self) -> bool { self.txn.failed_by() == Some(FailedBy::Statement) }
     pub fn database(&self) -> &str { self.settings().database() }
-    pub fn set_database(&mut self, database: impl Into<String>) -> Result<()> {
+    pub fn set_database(&mut self, database: impl rtdb_value::error::Wording) -> Result<()> {
         let next = self.settings().clone().with_database(database);
         self.replace_settings(next)
     }
     /// The name the session's statements are observed under: its application name, `XTDB` when it set none.
     pub fn application_name(&self) -> &str { self.settings().application_name().unwrap_or("XTDB") }
-    pub fn set_application_name(&mut self, name: impl Into<String>) -> Result<()> {
-        let next = self.settings().clone().with_application_name(Some(name.into()));
+    pub fn set_application_name(&mut self, name: impl rtdb_value::error::Wording) -> Result<()> {
+        let next = self.settings().clone().with_application_name(Some(name.worded()));
         self.replace_settings(next)
     }
     pub fn user(&self) -> Option<&str> { self.service.user() }

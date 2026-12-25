@@ -27,21 +27,21 @@ pub struct ScopedObjectPath {
 
 impl ScopedObjectPath {
     /// The directory of `database` in `family`, named by its id without hyphens.
-    pub fn new(family: impl Into<String>, database: Uuid) -> Result<Self> {
+    pub fn new(family: impl rtdb_value::error::Wording, database: Uuid) -> Result<Self> {
         Self::named(family, database, database.simple().to_string())
     }
 
     /// The directory of `database` in `family`, named by its id with hyphens.
-    pub fn hyphenated(family: impl Into<String>, database: Uuid) -> Result<Self> {
+    pub fn hyphenated(family: impl rtdb_value::error::Wording, database: Uuid) -> Result<Self> {
         Self::named(family, database, database.hyphenated().to_string())
     }
 
     /// The directory of `database` in `family`, named by its catalog space.
-    pub fn catalog(family: impl Into<String>, database: Uuid) -> Result<Self> {
+    pub fn catalog(family: impl rtdb_value::error::Wording, database: Uuid) -> Result<Self> {
         Self::named(family, database, rtdb_value::ordered_hex::hex_bytes(&SpaceId::catalog(database.into()).0))
     }
 
-    fn named(family: impl Into<String>, database: Uuid, component: String) -> Result<Self> {
+    fn named(family: impl rtdb_value::error::Wording, database: Uuid, component: String) -> Result<Self> {
         Ok(Self { database, path: ObjectKey::new(family)?.join(&ObjectKey::new(component)?)? })
     }
 
@@ -52,7 +52,7 @@ impl ScopedObjectPath {
     pub fn into_key(self) -> ObjectKey { self.path }
 
     /// The key of the object that this directory holds as `name`.
-    pub fn object(&self, name: impl Into<String>) -> Result<ObjectKey> { self.path.join(&ObjectKey::new(name)?) }
+    pub fn object(&self, name: impl rtdb_value::error::Wording) -> Result<ObjectKey> { self.path.join(&ObjectKey::new(name)?) }
 
     /// The name that `key` has in this directory, or `None` for a key outside it. Takes the text of a key, which a stored
     /// record may hold.

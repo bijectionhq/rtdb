@@ -70,7 +70,7 @@ pub struct ArtefactId {
 pub const BUILT_IN_ARTEFACT_ORDINAL: u32 = 0;
 
 impl ArtefactId {
-    pub fn new(ordinal: u32, encoding: impl Into<String>) -> Self { Self { ordinal, encoding: encoding.into() } }
+    pub fn new(ordinal: u32, encoding: impl rtdb_value::error::Wording) -> Self { Self { ordinal, encoding: encoding.worded() } }
 }
 
 impl fmt::Display for ArtefactId {

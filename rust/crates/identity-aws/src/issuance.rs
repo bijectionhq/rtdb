@@ -33,8 +33,8 @@ struct KeeperAttestation {
 }
 
 impl AwsAttestation {
-    pub fn new(account: AccountId, members: Arc<dyn CellAccountSource>, cell: impl Into<String>) -> Self {
-        Self { account, members, cell: cell.into(), keepers: None }
+    pub fn new(account: AccountId, members: Arc<dyn CellAccountSource>, cell: impl rtdb_value::error::Wording) -> Self {
+        Self { account, members, cell: cell.worded(), keepers: None }
     }
 
     pub fn with_keepers(mut self, role: String, region: String, placement: Arc<dyn KeeperPlacement>) -> Self {

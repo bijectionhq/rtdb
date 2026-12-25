@@ -31,10 +31,10 @@ impl DeclaredLocale {
         }
     }
 
-    pub fn new(language: impl Into<String>, region: impl Into<String>) -> Self {
+    pub fn new(language: impl rtdb_value::error::Wording, region: impl rtdb_value::error::Wording) -> Self {
         Self {
-            language: language.into(),
-            region: region.into(),
+            language: language.worded(),
+            region: region.worded(),
             script: String::new(),
             variant: String::new(),
         }

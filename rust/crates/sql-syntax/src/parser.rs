@@ -169,7 +169,7 @@ impl<'b> Parser<'b> {
         ParseError::Syntax(self.furthest.merge_with(err))
     }
 
-    fn detail_error(&mut self, span: Span, msg: impl Into<String>) -> ParseError {
+    fn detail_error(&mut self, span: Span, msg: impl rtdb_value::error::Wording) -> ParseError {
         let tok = self.current().clone();
         let found = match &tok.kind {
             TokenKind::Eof => Found::EndOfInput,

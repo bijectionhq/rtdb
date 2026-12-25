@@ -108,8 +108,8 @@ pub use reading::{Dated, Gathering, Listing, Observed, ReadSince};
 pub use walked::Walked;
 
 impl ListContinuation {
-    pub fn new(token: impl Into<String>) -> Self {
-        Self(token.into())
+    pub fn new(token: impl rtdb_value::error::Wording) -> Self {
+        Self(token.worded())
     }
 }
 

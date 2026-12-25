@@ -155,7 +155,7 @@ impl Keyword {
         Ok(Self::named(name.to_owned()))
     }
     pub fn retained_bytes(&self) -> usize { self.0.capacity() }
-    pub fn from_name(name: impl Into<String>) -> Self { Self::named(name.into()) }
+    pub fn from_name(name: impl crate::error::Wording) -> Self { Self::named(name.worded()) }
 }
 
 impl From<String> for Keyword { fn from(value: String) -> Self { Self::from_name(value) } }

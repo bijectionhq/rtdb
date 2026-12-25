@@ -61,8 +61,8 @@ impl NetAddress {
         }
     }
 
-    pub fn memory(name: impl Into<String>) -> Self {
-        Self::Memory(name.into())
+    pub fn memory(name: impl rtdb_value::error::Wording) -> Self {
+        Self::Memory(name.worded())
     }
 
     pub fn ephemeral_memory() -> Self {

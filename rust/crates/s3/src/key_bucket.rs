@@ -23,10 +23,10 @@ pub struct KmsDomainKey {
 
 impl KmsDomainKey {
     /// `client` must be configured for the region `key_arn` names.
-    pub fn new(client: aws_sdk_kms::Client, key_arn: impl Into<String>) -> Self {
+    pub fn new(client: aws_sdk_kms::Client, key_arn: impl rtdb_value::error::Wording) -> Self {
         Self {
             client,
-            key_arn: key_arn.into(),
+            key_arn: key_arn.worded(),
         }
     }
 

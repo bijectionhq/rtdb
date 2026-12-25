@@ -80,12 +80,12 @@ impl SyntaxError {
         Self { span, expected, found, detail: None }
     }
 
-    pub fn with_detail(span: Span, found: Found, detail: impl Into<String>) -> Self {
+    pub fn with_detail(span: Span, found: Found, detail: impl rtdb_value::error::Wording) -> Self {
         Self {
             span,
             expected: Vec::new(),
             found,
-            detail: Some(detail.into()),
+            detail: Some(detail.worded()),
         }
     }
 

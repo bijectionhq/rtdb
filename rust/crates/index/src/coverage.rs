@@ -109,12 +109,12 @@ pub struct IndexColumnDescriptor {
 }
 
 impl IndexColumnDescriptor {
-    pub fn lossless(name: impl Into<String>) -> Self {
-        Self { name: name.into(), fidelity: ColumnFidelity::Lossless }
+    pub fn lossless(name: impl rtdb_value::error::Wording) -> Self {
+        Self { name: name.worded(), fidelity: ColumnFidelity::Lossless }
     }
 
-    pub fn lossy(name: impl Into<String>) -> Self {
-        Self { name: name.into(), fidelity: ColumnFidelity::Lossy }
+    pub fn lossy(name: impl rtdb_value::error::Wording) -> Self {
+        Self { name: name.worded(), fidelity: ColumnFidelity::Lossy }
     }
 }
 

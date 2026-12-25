@@ -112,8 +112,8 @@ impl PortableBinding {
         self
     }
 
-    pub fn for_principal(mut self, principal: impl Into<String>) -> Self {
-        self.principal = Some(principal.into());
+    pub fn for_principal(mut self, principal: impl rtdb_value::error::Wording) -> Self {
+        self.principal = Some(principal.worded());
         self
     }
 

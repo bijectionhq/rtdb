@@ -10,8 +10,8 @@ pub use space::FamilySpace;
 pub use path::{KEY_HOME_PREFIX, ObjectKey};
 
 impl ObjectKey {
-    pub fn new(key: impl Into<String>) -> Result<Self> {
-        Self::validated(key.into()).map_err(Error::InvalidKey)
+    pub fn new(key: impl rtdb_value::error::Wording) -> Result<Self> {
+        Self::validated(key.worded()).map_err(Error::InvalidKey)
     }
 
     pub fn join(&self, suffix: &ObjectKey) -> Result<Self> {

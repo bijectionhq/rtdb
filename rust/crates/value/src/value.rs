@@ -114,8 +114,8 @@ impl Value {
     }
 
     /// A timestamp in a zone. An instant is never refused here: the count alone names it.
-    pub fn instant(value: i64, unit: TimeUnit, zone: impl Into<String>) -> Self {
-        Self::Timestamp { value, unit, timezone: Some(zone.into()) }
+    pub fn instant(value: i64, unit: TimeUnit, zone: impl crate::error::Wording) -> Self {
+        Self::Timestamp { value, unit, timezone: Some(zone.worded()) }
     }
 
     /// Preserves calendar days and unit, using physical storage only when that representation is lossless.

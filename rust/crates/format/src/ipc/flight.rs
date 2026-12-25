@@ -24,8 +24,8 @@ pub enum FlightDecodeError {
     Admission(Anomaly),
 }
 
-fn invalid(message: impl Into<String>) -> FlightDecodeError {
-    FlightDecodeError::Invalid(message.into())
+fn invalid(message: impl rtdb_value::error::Wording) -> FlightDecodeError {
+    FlightDecodeError::Invalid(message.worded())
 }
 
 fn arrow(error: impl std::fmt::Display) -> FlightDecodeError {

@@ -77,12 +77,12 @@ pub struct PrivateCa {
 
 impl PrivateCa {
     pub fn new(
-        client: aws_sdk_acmpca::Client, authority_arn: impl Into<String>, codec: Arc<dyn SubjectCodec>,
+        client: aws_sdk_acmpca::Client, authority_arn: impl rtdb_value::error::Wording, codec: Arc<dyn SubjectCodec>,
         clients: Option<ClientDomain>, domain: DomainName, bindings: Arc<dyn PoolDomainSource>,
     ) -> Self {
         Self {
             client,
-            authority_arn: authority_arn.into(),
+            authority_arn: authority_arn.worded(),
             codec,
             clients,
             domain,

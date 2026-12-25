@@ -852,8 +852,8 @@ pub struct CellDueReporter {
 
 impl CellDueReporter {
     /// `cell` is the one whose routes say where a database's dues go, and `pool` the reporter's own.
-    pub fn new(registers: crate::due_store::DueStore, cell: Cell, pool: Pool, armed_by: impl Into<String>) -> Arc<Self> {
-        Arc::new(Self { registers, cell, pool, armed_by: armed_by.into() })
+    pub fn new(registers: crate::due_store::DueStore, cell: Cell, pool: Pool, armed_by: impl rtdb_value::error::Wording) -> Arc<Self> {
+        Arc::new(Self { registers, cell, pool, armed_by: armed_by.worded() })
     }
 
     /// Arms a due that `database`'s own code owes.

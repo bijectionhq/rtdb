@@ -23,8 +23,8 @@ pub enum GenesisCreator {
 }
 
 impl GenesisCreator {
-    pub fn for_account(subject: impl Into<String>, incarnation: AccountIncarnation) -> Self {
-        Self::Granted { subject: subject.into(), incarnation }
+    pub fn for_account(subject: impl rtdb_value::error::Wording, incarnation: AccountIncarnation) -> Self {
+        Self::Granted { subject: subject.worded(), incarnation }
     }
 }
 

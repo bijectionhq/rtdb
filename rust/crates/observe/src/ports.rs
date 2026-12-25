@@ -174,17 +174,17 @@ pub struct Incident {
 }
 
 impl Incident {
-    pub fn new(kind: &'static str, code: &'static str, detail: impl Into<String>) -> Self {
+    pub fn new(kind: &'static str, code: &'static str, detail: impl rtdb_value::error::Wording) -> Self {
         Self {
             kind,
             code,
             database: None,
-            detail: detail.into(),
+            detail: detail.worded(),
         }
     }
 
-    pub fn with_database(mut self, database: impl Into<String>) -> Self {
-        self.database = Some(database.into());
+    pub fn with_database(mut self, database: impl rtdb_value::error::Wording) -> Self {
+        self.database = Some(database.worded());
         self
     }
 }

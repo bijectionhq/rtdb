@@ -144,8 +144,8 @@ impl CellPolicy {
 pub struct Secret(Zeroizing<String>);
 
 impl Secret {
-    pub fn new(value: impl Into<String>) -> Self {
-        Self(Zeroizing::new(value.into()))
+    pub fn new(value: impl rtdb_value::error::Wording) -> Self {
+        Self(Zeroizing::new(value.worded()))
     }
 
     pub fn expose(&self) -> &str {
