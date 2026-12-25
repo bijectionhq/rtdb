@@ -29,7 +29,10 @@
     "proof::laws::each_turn_brings_the_others_nearer": "verification/verus/admission_queue/laws.rs",
     "proof::laws::a_newcomer_moves_nobody_back": "verification/verus/admission_queue/laws.rs",
     "proof::laws::no_turn_stays_with_one_that_left": "verification/verus/admission_queue/laws.rs",
-    "proof::laws::no_more_slots_than_there_are": "verification/verus/admission_queue/laws.rs"
+    "proof::laws::no_more_slots_than_there_are": "verification/verus/admission_queue/laws.rs",
+    "proof::queue_step::Queue::pass": "rust/crates/cell/src/agent/queue_step.rs",
+    "proof::queue_step::Queue::next_owed": "rust/crates/cell/src/agent/queue_step.rs",
+    "proof::laws::a_paced_waiter_holds_nobody_up": "verification/verus/admission_queue/laws.rs"
   },
   "controls": {
     "two_waiters_get_one_number": {
@@ -96,23 +99,6 @@
         {
           "file": "rust/crates/cell/src/agent/queue_step.rs",
           "function": "end",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
-    "an_owed_turn_is_lost": {
-      "defect": "A turn that is owed is not given once the one before it is used.",
-      "mutate": [
-        {
-          "file": "rust/crates/cell/src/agent/queue_step.rs",
-          "find": "self.owed -= 1;\n        self.give_turn()",
-          "replace": "self.owed = 0;\n        self.granted = None;\n        None"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/cell/src/agent/queue_step.rs",
-          "function": "admit",
           "category": "postcondition not satisfied"
         }
       ]
@@ -232,6 +218,40 @@
         {
           "file": "rust/crates/cell/src/agent/queue_step.rs",
           "function": "empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owed_turn_is_lost": {
+      "defect": "A turn that is owed is not given once the one before it is over.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "self.owed -= 1;\n        self.give_turn()",
+          "replace": "self.owed = 0;\n        self.granted = None;\n        None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "function": "next_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_paced_waiter_holds_up_the_node": {
+      "defect": "A waiter that only a pace stops keeps its turn, and every other request of the node waits behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "find": "if self.is_anothers_turn(Some(id)) || self.granted.is_none() { return None; }\n        self.next_owed()",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/agent/queue_step.rs",
+          "function": "pass",
           "category": "postcondition not satisfied"
         }
       ]

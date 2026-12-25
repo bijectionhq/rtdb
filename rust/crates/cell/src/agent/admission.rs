@@ -327,7 +327,11 @@ impl Admission {
             Decision::Refuse(_) => {
                 if let Some((id, _)) = waiter.take() { state.remove_waiter(id); }
             }
-            Decision::Queue(_) => {
+            Decision::Queue(short) => {
+                if let (Some(id), Short::Pace(_)) = (mine, short) {
+                    let next = state.queue.pass(id);
+                    state.wake(next);
+                }
                 if waiter.is_none() {
                     *waiter = state.enqueue_waiter(database);
                     if waiter.is_none() { return Decision::Refuse(ResidencyOverload::WakesInFlight); }

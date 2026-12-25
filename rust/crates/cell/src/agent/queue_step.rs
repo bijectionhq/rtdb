@@ -1,7 +1,8 @@
 //! Who waits for an activation on a node, whose turn it is, and how many activations hold a slot.
 //!
 //! The databases take turns, and within one database the first that came is the first that goes. Each slot that comes free
-//! gives one turn. A waiter keeps its turn until it is admitted or leaves, and the turn of one that leaves goes to the next.
+//! gives one turn. A waiter keeps its turn until it is admitted, leaves, or passes it on because a pace stops it, and the turn
+//! of one that leaves goes to the next.
 //! What a request does beside another one's turn, and whether the budgets admit it, is decided in
 //! `residency/admission_step.rs`. The Verus area `admission_queue` proves the steps.
 
@@ -350,6 +351,37 @@ impl Queue {
         let Some(at) = self.place_of(id) else { return None };
         self.take_out(at);
         if self.is_anothers_turn(mine) || self.granted.is_none() { return None; }
+        self.next_owed()
+    }
+
+    /// The waiter `id` was asked and only a pace stops it, so another one can use the slot. It goes on waiting, without the turn.
+    /// Answers whom to wake: the next turn that is owed begins, and with none owed everybody may ask.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).is_sound(),
+        ensures
+            final(self).is_sound(),
+            final(self).waiting@ == old(self).waiting@, final(self).held == old(self).held,
+            old(self).granted != Some(id) ==> out is None && final(self).granted == old(self).granted,
+            old(self).granted == Some(id) ==> out == final(self).granted && (out is Some <==> old(self).owed > 0),
+            old(self).owed > 0 && old(self).granted == Some(id) ==> final(self).owed < old(self).owed,
+    ))]
+    pub(super) fn pass(&mut self, id: u64) -> Option<u64> {
+        if self.is_anothers_turn(Some(id)) || self.granted.is_none() { return None; }
+        self.next_owed()
+    }
+
+    /// The turn that stands is over, and the next one that is owed begins.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires old(self).is_placed(),
+        ensures
+            final(self).is_sound(),
+            final(self).waiting@ == old(self).waiting@, final(self).held == old(self).held,
+            out == final(self).granted,
+            out is Some <==> old(self).owed > 0 && old(self).waiting@.len() > 0,
+            old(self).owed > 0 ==> final(self).owed < old(self).owed,
+            out is None ==> final(self).turns@ == old(self).turns@,
+    ))]
+    fn next_owed(&mut self) -> Option<u64> {
         if self.owed == 0 {
             self.granted = None;
             return None;
@@ -396,6 +428,20 @@ mod tests {
         assert_eq!(queue.admit(Some(b1)), None);
         assert_eq!((queue.held, queue.waiting.len()), (2, 1));
         assert_eq!(queue.end(), Some(a2));
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn a_waiter_that_a_pace_stops_does_not_hold_up_the_others() {
+        let mut queue = Queue::empty();
+        for _ in 0..2 { assert_eq!(queue.admit(None), None); }
+        let [a, b] = [7, 8].map(|database| queue.join(database).unwrap());
+        assert_eq!((queue.end(), queue.end()), (Some(a), None));
+        assert_eq!(queue.pass(b), None, "it has no turn to pass on");
+        assert_eq!(queue.pass(a), Some(b), "the second free slot goes to the next one");
+        assert_eq!(queue.pass(b), None);
+        assert!(!queue.is_anothers_turn(None), "with no turn left everybody may ask");
+        assert_eq!(queue.waiting.len(), 2);
     }
 
     /// (Unrun.)

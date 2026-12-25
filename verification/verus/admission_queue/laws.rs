@@ -58,4 +58,14 @@ fn no_more_slots_than_there_are(queue: &mut Queue, activation: Activation, budge
     }
 }
 
+/// ADMISSION-QUEUE-5: a waiter that a pace stops holds nobody up for longer than the turns that are owed. With none owed, a
+/// request without a place in the queue is asked at once.
+fn a_paced_waiter_holds_nobody_up(queue: &mut Queue, id: u64) -> (asked: bool)
+    requires old(queue).is_sound(), old(queue).granted == Some(id), old(queue).owed == 0,
+    ensures asked,
+{
+    let _ = queue.pass(id);
+    !queue.is_anothers_turn(None)
+}
+
 }
