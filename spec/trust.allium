@@ -327,6 +327,8 @@ rule ConfiguredLoginSelectsAccountGrants {
 -- Control is a configured whole-database right independent of data rights.
 -- The built-in root account has Control in both single-root modes.
 -- Other configured accounts require an explicit all-label Control grant.
+-- A Control grant whose access reads also gives ReadFootprint. It gives neither Erase nor HandoffWriter, which a grant states itself.
+-- A grant that states Erase or Export without all labels or without an access that reads, a list of labels that its access cannot use, and a grant or login rule for an unlisted local name refuse the entire configuration.
 -- Disabled and OIDC authentication publish no local users in the configured user directory.
 -- Pgwire, gRPC and Flight SQL apply the same ordered authentication rule and transport check.
 -- Password and client-credentials authentication require TLS on these listeners.
@@ -529,7 +531,7 @@ rule FootprintOnlyLeafReadsOnlyFootprints {
     -- After each observation a footprint Permit requires ReadFootprint on the exact birth in the admitting pool under the current roots and covers all labels.
     -- Consuming that Permit releases only the footprint answer within root freshness and chain expiry.
     -- Where configured grants support ReadFootprint, the configured principal must still hold the whole grant on the bound name at release.
-    -- Hosted configured accounts cannot grant ReadFootprint, so ordinary Read receives Unauthorized with NotApplied and no operational evidence.
+    -- A configured account has ReadFootprint only through a Control grant whose access reads, so ordinary Read receives Unauthorized with NotApplied and no operational evidence.
     -- Failure to read a binding from storage yields Unavailable without evidence about the target.
     -- Access Read keeps only the leaf's own rights, so such a leaf is refused row reads, writes, handoff, feeds and every lifecycle verb.
     when: AssignedCallRequested(leaf, verb)

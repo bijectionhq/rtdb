@@ -90,10 +90,12 @@ Authentication supplies the configured identity or the verified capability and k
 A `!UserList` account is `rtdb_auth::LocalAccount { password, incarnation }`; a proved local `AccountIdentity` carries its incarnation, and `receipt_namespace::Owner::LocalAccount` encodes name and incarnation, so a reassigned name is another key space while a password change is not.
 `TenantSelector::Local`, `TenantMember::Local` and `PermitOrigin::Development` carry that incarnation too, so tenant audiences, fence lineages, permit provenance and Control birth-binding owners name the person and never the name.
 Every decoder requires it and none falls back to the name; a local name without an incarnation is no tenant member and no stable actor.
-`AuthConfig::policy_digest` binds every local account's incarnation beside the configured grant ids, and refuses a grant to a name the configuration does not list.
+`AuthConfig::policy_digest` binds every local account's incarnation beside the configured grant ids, and refuses a grant to a name the configuration does not list. A node outside a cell refuses it when it decodes its configuration.
 A configured account has no rights on a database unless its grants name that database or include an explicit wildcard.
 The shared decoder reads optional `erase` and `export` booleans beside `access` and `labels` on each `!UserList` database grant.
 Each defaults to false and enters the policy digest through its own right bit.
+`control: true` implies neither. Beside an `access` that reads it adds the footprint read, which the kernel needs for the floors of its own database.
+`config/stated_grant.rs` decides the rights of a grant and refuses one that contradicts itself, such as `erase: true` without all labels.
 For example, `{access: READ_WRITE, labels: {all: true}, erase: true}` grants a proved Local account whole-database erasure without Export or a capability-key ceiling.
 On a cell node every configured decision holds only at the grant-root stream position that recorded the node's policy digest as the cell's latest revision (`PoolRoots::configured_position`).
 A node whose digest differs is refused `rtdb.authz/configuration-drift` (`ForbiddenKind::ConfigurationDrift`, `ERROR_KIND_FORBIDDEN_CONFIGURATION_DRIFT`, Data `Refusal.configuration_drift`), a definite refusal clients alert on and do not retry; a stream with no recorded revision is `rtdb.multi/grant-roots`, unavailable.

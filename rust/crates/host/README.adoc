@@ -17,6 +17,8 @@ The node requires Control and tenant access for that attachment and gives absent
 The password-authenticated single-root account has Control.
 For a UserList or OpenIdConnect account, set `control: true` together with `labels: {all: true}` on its database grant.
 Control is independent of the grant's data `access` and defaults to denied.
+With an `access` that reads, a Control grant also reads footprints: the retained and restorable floors and the place census.
+It gives no other right. An account orders erasures only with `erase: true`, and hands a writer off only with `access: READ_AND_HANDOFF_WRITER`.
 
 The serving engine constructs the node, authenticator, shared metrics registry, pgwire service and gRPC services.
 It binds no sockets.

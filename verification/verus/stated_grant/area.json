@@ -1,0 +1,192 @@
+{
+  "summary": "The rights that one database grant of the configuration gives. A right is given only where the grant states it, Control adds the footprint read alone, and a grant that states a right which it can never use is refused. The shell keeps how the YAML is read, that an unknown field is refused, that a grant and a login rule name a listed account, and how the rights enter the policy.",
+  "caller_sources": [
+    "rust/crates/host/src/config/authentication.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::stated_grant::give": "rust/crates/host/src/config/stated_grant.rs",
+    "proof::laws::only_erase_erases": "verification/verus/stated_grant/laws.rs",
+    "proof::laws::control_adds_the_footprint_alone": "verification/verus/stated_grant/laws.rs",
+    "proof::laws::a_denial_gives_nothing": "verification/verus/stated_grant/laws.rs",
+    "proof::laws::a_plain_grant_is_taken": "verification/verus/stated_grant/laws.rs"
+  },
+  "controls": {
+    "control_erases": {
+      "defect": "Control with write access brings Erase, which nobody wrote.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "find": "        erase: stated.erase,\n",
+          "replace": "        erase: stated.erase || (stated.control && write),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "function": "give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "control_hands_off": {
+      "defect": "Control with write access brings the handoff of a writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "find": "        handoff,\n        footprint",
+          "replace": "        handoff: handoff || (stated.control && write),\n        footprint"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "function": "give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_denied_operator_reads_footprints": {
+      "defect": "A Control grant that denies access reads footprints.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "find": "footprint: stated.control && read",
+          "replace": "footprint: stated.control"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "function": "give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_erase_of_some_labels_is_accepted": {
+      "defect": "A grant that can never erase is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "find": "if stated.erase && !stated.all_labels {",
+          "replace": "if stated.erase && !stated.all_labels && !write {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "function": "give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_denied_account_erases": {
+      "defect": "DENY beside erase is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "find": "if stated.erase && !read {",
+          "replace": "if stated.erase && !read && !stated.control {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "function": "give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_export_of_some_labels_is_accepted": {
+      "defect": "A grant whose copy would hold rows that it cannot read is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "find": "if stated.export && !stated.all_labels {",
+          "replace": "if stated.export && !stated.all_labels && !read {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "function": "give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unwritten_labels_are_accepted": {
+      "defect": "A list of labels to write is accepted from a reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "find": "if stated.write_labels && !write {",
+          "replace": "if stated.write_labels && !read {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "function": "give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unread_labels_are_accepted": {
+      "defect": "A list of labels to read is accepted beside DENY.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "find": "if stated.read_labels && !read {",
+          "replace": "if stated.read_labels && !read && stated.write_labels {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "function": "give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "control_of_some_labels_is_accepted": {
+      "defect": "Control is given over a part of a database.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "find": "if stated.control && !stated.all_labels {",
+          "replace": "if stated.control && !stated.all_labels && !stated.read_labels {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "function": "give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unlabelled_readers_see_labelled_rows": {
+      "defect": "An account without any label reads protected rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "find": "protected: read && (stated.all_labels || stated.read_labels)",
+          "replace": "protected: read"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/stated_grant.rs",
+          "function": "give",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

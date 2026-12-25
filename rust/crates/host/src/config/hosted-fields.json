@@ -6,15 +6,15 @@
     "!SingleRootUser": {"password": true, "insecureLocal": true},
     "!UserList": {
       "users": {"*": {"incarnation": true, "password": {"$tags": {"!Argon2id": true, "!BCrypt": true}}}},
-      "grants": {"*": {"*": {"access": true, "assertReaderScope": true, "control": true, "erase": true, "export": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
-      "roles": {"*": {"*": {"access": true, "assertReaderScope": true, "control": true, "erase": true, "export": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
+      "grants": {"*": {"*": {"access": true, "control": true, "erase": true, "export": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
+      "roles": {"*": {"*": {"access": true, "control": true, "erase": true, "export": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
       "memberships": true,
       "rules": [{"method": true, "user": true, "remoteAddress": true}]
     },
     "!OpenIdConnect": {
       "issuerUrl": true, "issuerCaCertificate": true, "endpointHosts": true, "audience": true, "clientId": true, "clientSecret": true,
       "maxProofAgeSeconds": true, "acceptedClientCredentialIds": true,
-      "grants": {"*": {"*": {"access": true, "assertReaderScope": true, "control": true, "erase": true, "export": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
+      "grants": {"*": {"*": {"access": true, "control": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
       "rules": [{"method": true, "user": true, "remoteAddress": true}]
     }
   }},

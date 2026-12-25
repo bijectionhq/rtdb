@@ -41,7 +41,7 @@ fn engine_refuses_probe_and_retired_healthz_even_when_null() {
 fn configured_control_is_independent_of_data_rights_and_requires_all_labels() {
     let yaml = |labels: &str| format!(r#"
 authn: !UserList
-  users: {{}}
+  users: {{operator: {{incarnation: 00000000-0000-0000-0000-000000000001, password: !Argon2id encoded}}}}
   rules: []
   grants:
     operator:

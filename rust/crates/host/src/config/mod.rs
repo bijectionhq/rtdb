@@ -1,4 +1,5 @@
 mod authentication;
+mod stated_grant;
 pub mod yaml;
 mod remotes;
 mod node;

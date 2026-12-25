@@ -2866,7 +2866,7 @@ async fn start_as(server: &Served, user: &str) -> std::result::Result<Client, St
 #[tokio::test]
 async fn pgwire_refuses_login_without_an_authentication_rule_even_with_a_grant() {
     let config = rtdb_host::config::NodeConfiguration::from_yaml_with_environment(
-        "authn: !UserList\n  users: {}\n  grants: {alice: {rtdb: {access: READ_WRITE, labels: {all: true}}}}",
+        "authn: !UserList\n  users: {alice: {incarnation: 00000000-0000-0000-0000-000000000001, password: !BCrypt fixture}}\n  grants: {alice: {rtdb: {access: READ_WRITE, labels: {all: true}}}}",
         &|_| None, false, std::time::UNIX_EPOCH,
     ).unwrap();
     let running = Running::start_with(ServerConfig::default(), config.auth).await;

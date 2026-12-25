@@ -4,7 +4,7 @@ use super::yaml::{Yaml, YamlFields, scalar_string};
 use rtdb_trust::rights::{Right, RightSet};
 use rtdb_value::error::{Anomaly, Result};
 use rtdb_value::labels::LabelScope;
-use super::invalid;
+use super::{invalid, stated_grant::{self, Access, Stated}};
 
 pub(super) fn default_auth(environment: &impl Fn(&str) -> Option<String>) -> AuthConfig {
     match environment("RTDB_PASSWORD").filter(|password| !password.is_empty()) {
@@ -37,7 +37,9 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
                 users.insert(name, account);
             }
             let grants = configured_roles(&mut fields, &users)?;
-            AuthConfig::UserList { users, rules: rules(fields.sequence("rules")?)?, grants }
+            let config = AuthConfig::UserList { users, rules: rules(fields.sequence("rules")?)?, grants };
+            names_only_accounts(&config)?;
+            config
         }
         "!OpenIdConnect" => {
             let issuer_url = fields.required_string("issuerUrl")?;
@@ -97,6 +99,19 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
     };
     fields.finish()?;
     Ok(config)
+}
+
+/// Refuses a grant or a login rule for a name that is no account of the list. The grant would belong to nobody, or to
+/// whoever a trust rule lets in under that name. A misspelled name in a rule would send the real account to a later rule.
+fn names_only_accounts(config: &AuthConfig) -> Result<()> {
+    let AuthConfig::UserList { users, rules, grants } = config else { return Ok(()) };
+    if let Some(name) = grants.keys().find(|name| !users.contains_key(*name)) {
+        return Err(invalid(format!("The grants name '{name}', which is no account in 'users'")));
+    }
+    if let Some(name) = rules.iter().filter_map(|rule| rule.user.as_ref()).find(|name| !users.contains_key(*name)) {
+        return Err(invalid(format!("An authentication rule names '{name}', which is no account in 'users'")));
+    }
+    Ok(())
 }
 
 /// A local account: `{incarnation: <uuid>, password: !Argon2id|!BCrypt <hash>}`. The operator assigns a new incarnation
@@ -172,50 +187,42 @@ fn decode_grants(value: Option<Yaml>, issuer: GrantIssuer) -> Result<Grants> {
 
 fn decode_grant(value: Yaml, issuer: GrantIssuer) -> Result<PolicyGrant> {
     let mut grant = YamlFields::new(value, "database grant")?;
-    let mut rights = match grant.required_string("access")?.as_str() {
-        "DENY" => RightSet::NONE,
-        "READ" => RightSet::only(Right::Read),
-        "READ_AND_HANDOFF_WRITER" => RightSet::only(Right::Read).with(Right::HandoffWriter),
-        "READ_WRITE" => RightSet::only(Right::Read).with(Right::Write),
+    let access = match grant.required_string("access")?.as_str() {
+        "DENY" => Access::Deny,
+        "READ" => Access::Read,
+        "READ_AND_HANDOFF_WRITER" => Access::ReadAndHandoffWriter,
+        "READ_WRITE" => Access::ReadWrite,
         _ => return Err(invalid("A grant's access is DENY, READ, READ_AND_HANDOFF_WRITER or READ_WRITE")),
     };
     let mut labels = YamlFields::new(grant.require("labels")?, "grant labels")?;
     let all_labels = labels.boolean("all")? == Some(true);
     let control = grant.boolean("control")? == Some(true);
-    if let GrantIssuer::Local = issuer {
-        if grant.boolean("erase")? == Some(true) { rights = rights.with(Right::Erase); }
-        if grant.boolean("export")? == Some(true) { rights = rights.with(Right::Export); }
-    }
-    grant.finish()?;
-    let read_protected = |requested: bool| {
-        if requested && rights.contains(Right::Read) { rights.with(Right::ReadProtected) } else { rights }
+    let (erase, export) = match issuer {
+        GrantIssuer::Local => (grant.boolean("erase")? == Some(true), grant.boolean("export")? == Some(true)),
+        GrantIssuer::Oidc => (false, false),
     };
-    let policy = if all_labels {
-        let mut rights = read_protected(true);
-        if control {
-            if rights.contains(Right::Read) {
-                rights = rights.with(Right::ReadFootprint);
-            }
-            if rights.contains(Right::Write) {
-                rights = rights.with(Right::HandoffWriter).with(Right::Erase);
-            }
-        }
-        PolicyGrant::rights(rights)
-    } else {
+    grant.finish()?;
+    // Beside `all`, a list of labels is a field that nobody asked for, and `finish` refuses it.
+    let scope = if all_labels { LabelScope::default() } else {
         let mut decode_labels = |key| -> Result<_> {
             labels.sequence(key)?.unwrap_or_default().into_iter().map(|value| match value {
                 Yaml::String(label) if !label.is_empty() => Ok(label.into_bytes()),
                 _ => Err(invalid("A grant label must be a nonempty string")),
             }).collect()
         };
-        let scope = LabelScope { read: decode_labels("read")?, write: decode_labels("write")? };
-        PolicyGrant::scoped(read_protected(!scope.read.is_empty()), scope)
+        LabelScope { read: decode_labels("read")?, write: decode_labels("write")? }
     };
     labels.finish()?;
-    if control {
-        return policy.with_control().map_err(|_| invalid("A Control grant requires labels: {all: true}"));
-    }
-    Ok(policy)
+    let given = stated_grant::give(Stated {
+        access, all_labels, read_labels: !scope.read.is_empty(), write_labels: !scope.write.is_empty(), control, erase, export,
+    }).map_err(|why| invalid(why.reason()))?;
+    let rights: RightSet = [
+        (given.read, Right::Read), (given.write, Right::Write), (given.handoff, Right::HandoffWriter),
+        (given.footprint, Right::ReadFootprint), (given.protected, Right::ReadProtected),
+        (given.erase, Right::Erase), (given.export, Right::Export),
+    ].into_iter().filter_map(|(held, right)| held.then_some(right)).collect();
+    let policy = if all_labels { PolicyGrant::rights(rights) } else { PolicyGrant::scoped(rights, scope) };
+    if control { policy.with_control() } else { Ok(policy) }
 }
 
 fn rules(values: Option<Vec<Yaml>>) -> Result<Vec<MethodRule>> {
@@ -345,7 +352,6 @@ grants:
     source: {{access: READ_WRITE, labels: {{all: true}}{extra}}}
     reader: {{access: READ, labels: {{all: true}}, export: true}}
     ordinary: {{access: READ_WRITE, labels: {{all: true}}, control: true}}
-    limited: {{access: READ_WRITE, labels: {{}}, erase: true}}
 "#, hash.encoded())).unwrap()
         };
         let realm = rtdb_domain::names::CellName::try_from("cell".to_owned()).unwrap();
@@ -363,8 +369,33 @@ grants:
         assert!(!local.rights_on("source").contains(Right::Export));
         assert!(local.rights_on("reader").contains(Right::Export));
         assert!(local.require_erasure("reader").is_err());
-        assert!(local.require_erasure("limited").is_err());
         assert!(local.require_erasure("ordinary").is_err());
-        assert!(!local.rights_on("ordinary").contains(Right::Export));
+        let control = RightSet::only(Right::Read).with(Right::Write).with(Right::ReadProtected).with(Right::ReadFootprint);
+        assert_eq!(local.rights_on("ordinary"), control, "Control adds the footprint read and nothing else");
+    }
+
+    #[test]
+    fn a_grant_that_contradicts_itself_or_names_no_account_is_refused_by_its_reason() {
+        let list = |rules: &str, subject: &str, grant: &str| decode(serde_yaml::from_str(&format!(
+            "!UserList {{users: {{kernel: {{incarnation: 00000000-0000-0000-0000-000000000001, password: !BCrypt x}}}}, rules: [{rules}], grants: {{{subject}: {{db: {grant}}}}}}}"
+        )).unwrap(), &|_| None);
+        let plain = "{access: READ, labels: {all: true}}";
+        assert!(list("{method: PASSWORD, user: kernel}", "kernel", plain).is_ok());
+        for (rules, subject, grant, reason) in [
+            ("", "kernel", "{access: READ_WRITE, labels: {}, erase: true}", "erase: true requires labels: {all: true}"),
+            ("", "kernel", "{access: DENY, labels: {all: true}, erase: true}", "DENY cannot have erase: true"),
+            ("", "kernel", "{access: READ, labels: {read: [a]}, export: true}", "export: true requires labels: {all: true}"),
+            ("", "kernel", "{access: DENY, labels: {all: true}, export: true}", "export: true requires an access that reads"),
+            ("", "kernel", "{access: DENY, labels: {read: [a]}}", "lists labels.read"),
+            ("", "kernel", "{access: READ, labels: {write: [a]}}", "lists labels.write"),
+            ("", "kernel", "{access: READ, labels: {read: [a]}, control: true}", "Control grant requires"),
+            ("", "kernal", plain, "'kernal'"),
+            ("{method: TRUST}", "kernal", plain, "'kernal'"),
+            ("{method: PASSWORD, user: kernal}, {method: TRUST}", "kernel", plain, "'kernal'"),
+        ] {
+            let error = list(rules, subject, grant).unwrap_err();
+            assert_eq!(error.code, crate::errors::INVALID_NODE_CONFIG);
+            assert!(error.to_string().contains(reason), "{reason}: {error}");
+        }
     }
 }

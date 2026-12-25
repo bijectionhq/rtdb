@@ -765,16 +765,26 @@ struct GcsRefusal {
 struct GcsRefusalReason {
     code: u16,
     message: String,
+    #[serde(default)]
+    errors: Vec<GcsRefusalItem>,
+}
+
+#[derive(Deserialize)]
+struct GcsRefusalItem {
+    reason: String,
 }
 
 /// Whether the body of a `404` is the store's own word that the object is not there. A `404` with any other body, or with none,
 /// says nothing about the object: the bucket may be missing, or something on the way may have answered.
 /// The reference of the JSON API shows `Not Found` for a missing object. The service also names the object, and it answers a
-/// download with that sentence alone.
+/// download with that sentence alone. The reason `notFound` is of the same form for every kind of resource, so it is needed
+/// where reasons are given, and it does not suffice.
 fn says_missing_object(body: &str) -> bool {
     let names_an_object = |message: &str| message.starts_with("No such object: ");
     match serde_json::from_str::<GcsRefusal>(body) {
-        Ok(GcsRefusal { error }) => error.code == 404 && (error.message == "Not Found" || names_an_object(&error.message)),
+        Ok(GcsRefusal { error }) => error.code == 404
+            && error.errors.iter().all(|item| item.reason == "notFound")
+            && (error.message == "Not Found" || names_an_object(&error.message)),
         Err(_) => names_an_object(body),
     }
 }
@@ -2019,6 +2029,8 @@ mod tests {
         for body in [
             "", "Not Found", "<html>404 Not Found</html>", "The specified bucket does not exist.",
             r#"{"error":{"code":404,"message":"The specified bucket does not exist."}}"#,
+            r#"{"error":{"code":404,"message":"The specified bucket does not exist.","errors":[{"reason":"notFound"}]}}"#,
+            r#"{"error":{"code":404,"message":"Not Found","errors":[{"reason":"backendError"}]}}"#,
             r#"{"error":{"code":502,"message":"Not Found"}}"#, r#"{"message":"Not Found"}"#,
         ] {
             assert!(!says_missing_object(body), "{body}");
