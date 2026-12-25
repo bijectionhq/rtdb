@@ -1,0 +1,64 @@
+{
+  "summary": "A version that a pin holds can be opened by a read for as long as the pin holds: neither the version floor nor the time floor of any later root passes it. The pin has to record the time of the version that it holds. With the later time that somebody asked for, the floor keeps the version and refuses every read of it. That the writer records that time, and the admission of the pin, stays with the callers.",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/backup.rs",
+    "rust/crates/writer/src/retention.rs",
+    "rust/crates/history/src/basis.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::selection::select": "rust/crates/history/src/basis/selection.rs",
+    "proof::selection::before_time_floor": "rust/crates/history/src/basis/selection.rs",
+    "proof::time_floor::trailing": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+    "proof::time_floor::CatalogFloor::raise": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+    "proof::time_floor::CatalogFloor::at": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+    "proof::version_floor::kept_floor": "rust/crates/writer/src/retention/floor_step.rs",
+    "proof::laws::the_lowest_is_at_most_a_hold": "verification/verus/pin_opens/laws.rs",
+    "proof::laws::a_root_leaves_the_time_of_a_pin": "verification/verus/pin_opens/laws.rs",
+    "proof::laws::a_held_version_opens": "verification/verus/pin_opens/laws.rs",
+    "proof::laws::a_later_time_loses_the_version": "verification/verus/pin_opens/laws.rs"
+  },
+  "controls": {
+    "a_pin_records_the_time_that_was_asked": {
+      "defect": "A pin between two commits records the time asked and not that of its version, so the floor rises past the version.",
+      "mutate": [
+        {
+          "file": "verification/verus/pin_opens/laws.rs",
+          "find": "        pin == recorded,\n",
+          "replace": "        recorded.0 <= pin.0,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pin_opens/laws.rs",
+          "function": "a_held_version_opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_passes_the_oldest_pin": {
+      "defect": "A root lets the time floor rise to the start of the window, past the oldest pin.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "    ensures out <= start, pin is Some ==> out <= pin->Some_0, out == start || pin == Some(out),\n",
+          "replace": "    ensures out == start,\n"
+        },
+        {
+          "file": "rust/crates/fold-persisted/src/catalog/pages/floor_step.rs",
+          "find": "        Some(at) => if at < start { at } else { start },\n        None => start,",
+          "replace": "        Some(_) => start,\n        None => start,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pin_opens/laws.rs",
+          "function": "a_root_leaves_the_time_of_a_pin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

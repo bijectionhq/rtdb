@@ -15,9 +15,10 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
-use rtdb_fold_persisted::persisted::{history::basis_retired, retention_version_at};
+use rtdb_fold_persisted::persisted::history::basis_retired;
 
 use super::fork::{ForkHistory, Forks};
+use crate::retention::standing;
 
 impl Forks<'_> {
     /// Admits or advances a cursor pin on the writer's ordered cut line.
@@ -116,11 +117,12 @@ impl Forks<'_> {
         })
     }
 
-    /// Pins this database's history from `time` under `name` until `expires`. A repeat with the same name and time
-    /// keeps the later expiry.
-    /// Refuses `basis-retired` below [`ForkHistory::restorable_range`] or past the head, `PIN_OUT_OF_WINDOW` for an
-    /// expiry not after `time` or beyond [`MAX_HISTORY_WINDOW`](rtdb_history::history_pin::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name held at another
-    /// time, `rtdb/pin-expiry` once the newest keeper witness has reached `expires`, and `CapacityExceeded` naming the class once the durable class of the database's pin register is full.
+    /// Pins the version that stands at `time` under `name` until `expires`. The pin records that version's own time, because a
+    /// read judges a version by it: a floor at a later time would keep the version and refuse every read of it.
+    /// A repeat at any time at which the same version stands keeps the later expiry.
+    /// Refuses `basis-retired` below [`ForkHistory::restorable_range`], past the head or before the first commit, `PIN_OUT_OF_WINDOW` for an
+    /// expiry not after the recorded time or beyond [`MAX_HISTORY_WINDOW`](rtdb_history::history_pin::MAX_HISTORY_WINDOW) of it, `rtdb/pin-conflict` for a name that holds another
+    /// version, `rtdb/pin-expiry` once the newest keeper witness has reached `expires`, and `CapacityExceeded` naming the class once the durable class of the database's pin register is full.
     /// A named time pin outlives its caller until its expiry, so it is a durable hold (R45).
     pub async fn pin_time(&mut self, name: &str, time: Timestamp, expires: Timestamp) -> Result<HistoryPinState> {
         self.database.refresh().await?;
@@ -138,9 +140,12 @@ impl Forks<'_> {
                 return Err(basis_retired());
             }
             let head = self.database.require_prefix()?.transactions.head();
-            let cut = match after {
-                Some(position) => position,
-                None => retention_version_at(head, &self.database.buffers, time).await?.0,
+            let (cut, time) = match after {
+                Some(position) => (position, time),
+                None => {
+                    let (at, recorded) = standing(head, &self.database.buffers, time).await?;
+                    (at.0, recorded.ok_or_else(basis_retired)?)
+                }
             };
             let log = &self.database.db_log.seat().ok_or_else(no_writer)?.log;
             let floor = RestorableFloor::from_head(&log.head().await.map_err(log_error)?).map_err(log_error)?;

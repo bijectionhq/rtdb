@@ -899,6 +899,8 @@ entity PinRegister {
     -- read: holds of live readers, renewed while an owner lives: every cursor enrollment and every feed pin naming read.
     -- The whole read class is the read headroom: no durable holder occupies it.
     -- durable: holds that outlive their requester's process until the commit that ends their record releases them (PinLeaseSettlement), or their own expiry: version pins, workflow-retained holds and named time pins.
+    -- A named time pin holds the version that stands at the time asked and records that version's own time, so a read at the version, and at every time from it to the time asked, is never refused as retired while the pin holds.
+    -- Two times at which the same version stands name the same pin. A time before the first commit refuses BasisRetired.
     -- system: holds the database's host takes for its own machinery (deployments, fork reservations, lagging reactions, copies), until the commit that ends their record releases them (PinLeaseSettlement), or their own expiry.
     -- The system class is the host's reserve: an application pin never occupies it, and a system hold never takes an application pin's slot, so a holder that admits its application pins against its own quotas within the durable budget is never refused by the class.
     -- A pin names its class on the request (PinFeed pin_class) and records it in its HistoryPin record and the retention snapshot.

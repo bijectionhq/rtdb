@@ -3266,8 +3266,11 @@ class HistoryShellTests(ShellCase):
              "hold(FloorHolder::PinnedCut, retention_version_at(head, &self.buffers, time).await?.0);",
              ("hold(FloorHolder::PinnedCut, batch_at(head, &self.buffers, time).await?.0);",)),
             ("floor-raise", "pin admission compares the cursor or surviving held version against the version floor",
-             "None => retention_version_at(head, &self.database.buffers, time).await?.0,",
-             ("None => batch_at(head, &self.database.buffers, time).await?.0,",)),
+             "let (at, recorded) = standing(head, &self.database.buffers, time).await?;",
+             ("let (at, recorded) = (batch_at(head, &self.database.buffers, time).await?, Some(time));",)),
+            # A pin at 120 over a version of 90 lets the floor rise to 120, and every read of the version is refused.
+            ("floor-raise", "pin admission compares the cursor or surviving held version against the version floor",
+             "(at.0, recorded.ok_or_else(basis_retired)?)", ("(at.0, time)", "(at.0, recorded.unwrap_or(time))")),
             ("floor-raise", "the projected floor is clamped by the cursor or surviving held version",
              "None => retention_version_at(head, &self.buffers, pin.time).await?.0,",
              ("None => batch_at(head, &self.buffers, pin.time).await?.0,",)),
@@ -3303,6 +3306,8 @@ class HistoryShellTests(ShellCase):
              "Some(after.min(standing))", ("Some(after)", "Some(after.max(standing))")),
             ("floor-raise", "the standing version is the one below the first commit after the opening moment",
              "opening.0.saturating_add(1)", ("opening.0",)),
+            ("floor-raise", "the standing version is the one below the first commit after the opening moment",
+             "if !in_moment && head.meta", ("if head.meta",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
 

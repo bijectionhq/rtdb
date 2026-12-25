@@ -13921,3 +13921,19 @@ verification/verus/closed_bounds/laws.rs	-	verus	keep	r-w2-fold	A receipt that i
 verification/verus/closed_bounds/laws.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 verification/verus/closed_bounds/proof.rs	-	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
 verification/verus/closed_bounds/proof.rs	closed_bounds	verus	keep	r-w2-fold	A receipt that is older than an erase of what it read is not shown, and no other receipt is withheld	design	active
+verification/verus/pin_opens/area.json	-	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
+verification/verus/pin_opens/area.json	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
+verification/verus/pin_opens/laws.rs	-	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
+verification/verus/pin_opens/laws.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
+verification/verus/pin_opens/proof.rs	-	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
+verification/verus/pin_opens/proof.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
+rust/crates/history/src/basis/selection.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
+rust/crates/fold-persisted/src/catalog/pages/floor_step.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
+rust/crates/writer/src/retention/floor_step.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
+rust/crates/history/src/basis/interval.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
+rust/crates/value/src/cut_selection.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
+rust/crates/value/src/coord/line.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
+rust/crates/value/src/timestamp.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	design	active
+rust/crates/writer/src/pipeline/backup.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	inferred	active
+rust/crates/writer/src/retention.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	inferred	active
+rust/crates/history/src/basis.rs	pin_opens	verus	keep	r-w1-core	A version that a pin holds can be opened by a read as long as the pin holds (pin_opens)	inferred	active

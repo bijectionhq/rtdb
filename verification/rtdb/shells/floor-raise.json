@@ -59,7 +59,7 @@
         "rust/crates/writer/src/pipeline/backup.rs"
       ],
       "require": {
-        "pin admission compares the cursor or surviving held version against the version floor": "let cut = match after \\{\\s*Some\\(position\\) => position,\\s*None => retention_version_at\\(head, &self\\.database\\.buffers, time\\)\\.await\\?\\.0,\\s*\\};[\\s\\S]*?if !admits_hold\\(cut, time\\.0, floor\\.position, range\\.from\\.0\\) \\{ return Err\\(basis_retired\\(\\)\\); \\}"
+        "pin admission compares the cursor or surviving held version against the version floor": "let \\(cut, time\\) = match after \\{\\s*Some\\(position\\) => \\(position, time\\),\\s*None => \\{\\s*let \\(at, recorded\\) = standing\\(head, &self\\.database\\.buffers, time\\)\\.await\\?;\\s*\\(at\\.0, recorded\\.ok_or_else\\(basis_retired\\)\\?\\)\\s*\\}\\s*\\};[\\s\\S]*?if !admits_hold\\(cut, time\\.0, floor\\.position, range\\.from\\.0\\) \\{ return Err\\(basis_retired\\(\\)\\); \\}"
       }
     },
     {
@@ -68,7 +68,7 @@
       ],
       "require": {
         "the version that stood as the window opened joins the holds of every floor": "history\\.fold_publish\\(through, window, None\\);\\s*let opening = history\\.read_floor\\(\\);\\s*let after = match \\(after, self\\.standing_at\\(opening\\)\\.await\\?\\) \\{\\s*\\(Some\\(after\\), Some\\(standing\\)\\) => Some\\(after\\.min\\(standing\\)\\),\\s*\\(after, standing\\) => after\\.or\\(standing\\),\\s*\\};",
-        "the standing version is the one below the first commit after the opening moment": "let moment = Timestamp\\(opening\\.0\\.saturating_add\\(1\\)\\);\\s*let before = match first_surviving_version_at_or_after\\(&self\\.head, &self\\.buffers, moment\\)\\.await\\? \\{[\\s\\S]*?let Some\\(before\\) = next\\.0\\.checked_sub\\(1\\)[\\s\\S]*?Ok\\(holds_opening\\(floor\\.0, opening\\.0, recorded\\.map\\(\\|time\\| time\\.0\\)\\)\\.then_some\\(at\\)\\)",
+        "the standing version is the one below the first commit after the opening moment": "pub\\(crate\\) async fn standing\\([\\s\\S]*?let at = match first_surviving_version_at_or_after\\(head, buffers, moment\\)\\.await\\? \\{[\\s\\S]*?let in_moment = surviving_data_time\\(head, buffers, next\\)\\.await\\? == Some\\(moment\\);\\s*match next\\.0\\.checked_sub\\(1\\) \\{\\s*Some\\(before\\) if !in_moment && head\\.meta\\.check_not_undone\\(before\\)\\.is_ok\\(\\) => Version\\(before\\),[\\s\\S]*?Ok\\(\\(at, surviving_data_time\\(head, buffers, at\\)\\.await\\?\\)\\)[\\s\\S]*?let \\(at, recorded\\) = standing\\(&self\\.head, &self\\.buffers, Timestamp\\(opening\\.0\\.saturating_add\\(1\\)\\)\\)\\.await\\?;[\\s\\S]*?Ok\\(holds_opening\\(floor\\.0, opening\\.0, recorded\\.map\\(\\|time\\| time\\.0\\)\\)\\.then_some\\(at\\)\\)",
         "a projected time floor uses the first surviving version from History": "let time = history\\.read_floor\\(\\);\\s*let readable = if time == Timestamp::MIN \\{ 0 \\} else \\{\\s*first_surviving_version_at_or_after\\(head, &self\\.buffers, time\\)\\.await\\?\\s*\\.unwrap_or\\(head\\.cut\\(\\)\\.basis\\.version\\(\\)\\)\\.0",
         "the projected floor is clamped by the cursor or surviving held version": "for \\(_, pin\\) in head\\.meta\\.live_pins\\(witnessed\\) \\{\\s*let held = match pin\\.after \\{\\s*Some\\(after\\) => after,\\s*None => retention_version_at\\(head, &self\\.buffers, pin\\.time\\)\\.await\\?\\.0,\\s*\\};\\s*holds\\.push\\(held\\);\\s*\\}\\s*let position = kept_floor\\(readable, &holds, head\\.meta\\.raised_floor\\(\\)\\.map\\(\\|raised\\| raised\\.position\\)\\);"
       }

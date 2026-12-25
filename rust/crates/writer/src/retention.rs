@@ -14,6 +14,23 @@ use rtdb_value::{coord::{SuspensionFence, Version}, error::Result, timestamp::Ti
 pub(crate) mod floor_step;
 use floor_step::{fenced_lane, holds_opening, kept_floor, lowest_lane, past_opening};
 
+/// The version whose state stands at `moment`, and its recorded time, which the floor is compared with. A moment that a restore
+/// undid shows the state that the restore kept.
+pub(crate) async fn standing(head: &HeadState, buffers: &Arc<BufferPool>, moment: Timestamp) -> Result<(Version, Option<Timestamp>)> {
+    let at = match first_surviving_version_at_or_after(head, buffers, moment).await? {
+        Some(next) => {
+            let in_moment = surviving_data_time(head, buffers, next).await? == Some(moment);
+            match next.0.checked_sub(1) {
+                Some(before) if !in_moment && head.meta.check_not_undone(before).is_ok() => Version(before),
+                // A commit in the moment itself stands there, and the versions right below a restore are undone.
+                _ => retention_version_at(head, buffers, moment).await?,
+            }
+        }
+        None => head.cut().basis.version(),
+    };
+    Ok((at, surviving_data_time(head, buffers, at).await?))
+}
+
 /// One applied prefix and its logical-to-physical mapping for every history search.
 pub(crate) struct RetentionSnapshot {
     pub(crate) head: HeadState,
@@ -58,21 +75,7 @@ impl RetentionSnapshot {
     async fn standing_at(&self, opening: Timestamp) -> Result<Option<Version>> {
         let floor = self.head.catalog().fold().read_floor();
         if opening <= floor { return Ok(None); }
-        let moment = Timestamp(opening.0.saturating_add(1));
-        let before = match first_surviving_version_at_or_after(&self.head, &self.buffers, moment).await? {
-            Some(next) => {
-                // A commit in the moment itself stands there.
-                if self.recorded_time(next).await? == Some(moment) { return Ok(None); }
-                let Some(before) = next.0.checked_sub(1) else { return Ok(None) };
-                Version(before)
-            }
-            None => self.head.cut().basis.version(),
-        };
-        // The versions right below a restore are undone, so the state before it is searched by its time.
-        let at = if self.head.meta.check_not_undone(before.0).is_ok() { before } else {
-            retention_version_at(&self.head, &self.buffers, moment).await?
-        };
-        let recorded = self.recorded_time(at).await?;
+        let (at, recorded) = standing(&self.head, &self.buffers, Timestamp(opening.0.saturating_add(1))).await?;
         Ok(holds_opening(floor.0, opening.0, recorded.map(|time| time.0)).then_some(at))
     }
 

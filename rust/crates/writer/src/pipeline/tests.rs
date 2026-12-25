@@ -2096,7 +2096,8 @@ async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() 
     assert!(writer.history_floor().unwrap() <= time, "the pin holds the floor at its time");
     assert!(writer.state().compaction_horizon() <= time, "and the horizon");
     assert_eq!(writer.head().meta.pin("nightly").map(|pin| pin.time), Some(time));
-    assert_eq!(writer.forks().pin_time("nightly", Timestamp(time.0 + 1), longest(Timestamp(time.0 + 1))).await.unwrap_err().code.name, "rtdb/pin-conflict");
+    let second = writer.head().cut().system_time;
+    assert_eq!(writer.forks().pin_time("nightly", second, longest(second)).await.unwrap_err().code.name, "rtdb/pin-conflict", "another version stands there");
 
     writer.forks().release_pin("nightly").await.unwrap();
     writer.forks().release_pin("nightly").await.unwrap();
@@ -2112,6 +2113,37 @@ async fn a_pin_holds_the_floor_and_the_horizon_and_its_release_lets_them_rise() 
     assert!(writer.history_floor().unwrap() > time, "released, the floor rises with the window");
     assert!(writer.state().compaction_horizon() > time, "and so does the horizon");
     assert_eq!(writer.forks().pin_time("late", time, longest(time)).await.unwrap_err().code.name, "rtdb/basis-retired", "a pin below the floor is refused");
+}
+
+/// The first version stands until the second commit, so a pin at any time between them holds it, and reads of it go on.
+#[tokio::test]
+async fn a_pin_between_two_commits_keeps_the_version_that_stands_there_open() {
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    writer.set_history_window(Duration::from_micros(1)).await.unwrap();
+    let nothing = writer.forks().pin_time("early", Timestamp(1), longest(Timestamp(1))).await.unwrap_err();
+    assert_eq!(nothing.code.name, "rtdb/basis-retired", "no version stands before the first commit");
+    cell.at(1_000_000);
+    let first = writer.apply_transaction(&put(1, 1, "pinned")).await.unwrap();
+    cell.at(3_000_000);
+    writer.apply_transaction(&put(2, 2, "second")).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    let between = Timestamp(first.system_time.0 + 1_000_000);
+    let held = writer.forks().pin_time("nightly", between, longest(first.system_time)).await.unwrap();
+    assert_eq!(held.time, first.system_time, "it records the time of the version that it holds");
+    let again = writer.forks().pin_time("nightly", Timestamp(between.0 + 1), longest(first.system_time)).await.unwrap();
+    assert_eq!(again, held, "the same version stands there");
+    for key in 4..=5u8 {
+        cell.at(i64::from(key) * 1_000_000);
+        writer.apply_transaction(&put(key, i64::from(key), "after the pin")).await.unwrap();
+        writer.flush_writer().flush().await.unwrap();
+    }
+    assert!(writer.history_floor().unwrap() <= first.system_time);
+    for (asked, child) in [(first.system_time, Uuid::from_u128(0xc3)), (between, Uuid::from_u128(0xc4))] {
+        let child = capped_fork_as(&cell, &mut writer, asked, child).await;
+        assert_eq!(visible_docs(&child).await, 1, "the pinned state opens at {asked:?}");
+    }
 }
 
 /// A parked database whose one-microsecond window has passed five flushed writes, a second apart, with a pin at the

@@ -1402,6 +1402,7 @@ The table says what is registered. A run record says what passed.
 | [`physical_admission`](../verus/physical_admission/area.json) | 60 | 40 | `rust/crates/unit-store/src/retirement/admission.rs`, `rust/crates/unit-store/src/retirement/codec.rs`, `rust/crates/value/src/submessage.rs`, `rust/crates/value/src/varint.rs` |
 | [`picked_rows`](../verus/picked_rows/area.json) | 14 | 22 | `rust/crates/columnar/src/picks.rs` |
 | [`pin_charge`](../verus/pin_charge/area.json) | 9 | 8 | `rust/crates/history/src/pin_charge.rs` |
+| [`pin_opens`](../verus/pin_opens/area.json) | 10 | 2 | `rust/crates/fold-persisted/src/catalog/pages/floor_step.rs`, `rust/crates/history/src/basis/selection.rs`, `rust/crates/writer/src/retention/floor_step.rs` |
 | [`place_authority`](../verus/place_authority/area.json) | 24 | 12 | `rust/crates/adapter-server/src/data/adapter/authority_step.rs`, `rust/crates/adapter-server/src/protocol/lapse_step.rs`, `rust/crates/adapter-server/src/protocol/renewal_step.rs` |
 | [`place_run`](../verus/place_run/area.json) | 9 | 7 | `rust/crates/cell/src/lifecycle/place_run.rs` |
 | [`placed_address`](../verus/placed_address/area.json) | 5 | 3 | `rust/crates/value/src/id/placed.rs` |
