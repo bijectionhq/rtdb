@@ -12,6 +12,10 @@ mod boxes;
 mod nodes;
 #[path = "../../../rust/crates/geometry/src/spatial_tree/frontier.rs"]
 mod frontier;
+#[path = "../../../rust/crates/geometry/src/spatial_tree/tiles.rs"]
+mod tiles;
+#[path = "../../../rust/crates/geometry/src/spatial_tree/walks.rs"]
+mod walks;
 #[path = "../../../rust/crates/geometry/src/predicates/places.rs"]
 mod places;
 

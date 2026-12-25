@@ -4,62 +4,61 @@ use crate::{
     GeometryRefusal,
     GeometryWork,
 };
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frontier;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod nodes;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod tiles;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod walks;
 use frontier::Frontier;
-use nodes::{Arranges, Node, Nodes, Visits, VisitsPairs, packed};
+use nodes::{Node, Nodes, packed};
+use tiles::{ByMiddles, Spends};
+use walks::{Pairs, Search, Steers, SteersPairs};
 
 pub struct PackedBoxes {
     nodes: Nodes,
     root: Option<usize>,
 }
 
-/// Sorts the nodes of a level by the middles of their boxes, and charges for it.
-struct ByMiddles<'a>(&'a mut GeometryWork);
+/// The account to which the order of a level is charged.
+struct Charged<'a>(&'a mut GeometryWork);
 
-impl Arranges<GeometryRefusal> for ByMiddles<'_> {
-    fn tile(&self, length: usize) -> usize {
-        (((length as f64 / 16.0).ceil().sqrt().ceil() as usize) * 16).max(16)
-    }
-
-    fn arrange(&mut self, nodes: &Nodes, ids: &mut Vec<usize>, from: usize, to: usize, across: bool) -> Result<(), GeometryRefusal> {
-        let part = &mut ids[from..to];
-        self.0.charge(part.len() * (part.len().max(2).ilog2() as usize + 1))?;
-        let side = if across { 0 } else { 1 };
-        let middle = |id: usize| nodes.bbox(id)[side] + nodes.bbox(id)[side + 2];
-        part.sort_by(|&a, &b| middle(a).total_cmp(&middle(b)));
-        Ok(())
+impl Spends<GeometryRefusal> for Charged<'_> {
+    fn sort(&mut self, length: usize) -> Result<(), GeometryRefusal> {
+        self.0.charge(length * (length.max(2).ilog2() as usize + 1))
     }
 }
 
-/// A search that the callers of the tree steer by node and by item.
-struct Search<'a> {
+/// The caller of a search, by node and by item.
+struct Steered<'a> {
     allow: &'a mut dyn FnMut(usize) -> bool,
     visit: &'a mut dyn FnMut(usize) -> bool,
     work: &'a mut GeometryWork,
 }
 
-impl Visits<GeometryRefusal> for Search<'_> {
-    fn enter(&mut self, id: usize) -> Result<bool, GeometryRefusal> {
-        self.work.charge(1)?;
-        Ok((self.allow)(id))
-    }
+impl Steers<GeometryRefusal> for Steered<'_> {
+    fn charge(&mut self) -> Result<(), GeometryRefusal> { self.work.charge(1) }
 
-    fn visit(&mut self, item: usize) -> Result<bool, GeometryRefusal> { Ok((self.visit)(item)) }
+    fn allow(&mut self, id: usize) -> bool { (self.allow)(id) }
+
+    fn take(&mut self, item: usize) -> bool { (self.visit)(item) }
 }
 
-struct Pairs<'a> {
+/// The caller of a join, by pair of nodes and by pair of items.
+struct SteeredPairs<'a> {
     allow: &'a mut dyn FnMut(usize, usize) -> bool,
     visit: &'a mut dyn FnMut(usize, usize, &mut GeometryWork) -> Result<bool, GeometryRefusal>,
     work: &'a mut GeometryWork,
 }
 
-impl VisitsPairs<GeometryRefusal> for Pairs<'_> {
+impl SteersPairs<GeometryRefusal> for SteeredPairs<'_> {
     fn charge(&mut self) -> Result<(), GeometryRefusal> { self.work.charge(1) }
 
     fn allow(&mut self, left: usize, right: usize) -> bool { (self.allow)(left, right) }
 
-    fn visit(&mut self, a: usize, b: usize) -> Result<bool, GeometryRefusal> { (self.visit)(a, b, self.work) }
+    fn take(&mut self, a: usize, b: usize) -> Result<bool, GeometryRefusal> { (self.visit)(a, b, self.work) }
 }
 
 impl PackedBoxes {
@@ -83,7 +82,7 @@ impl PackedBoxes {
                 .saturating_add(256),
         )?;
         work.charge(boxes.len())?;
-        let (nodes, root) = packed(boxes, node_count, &mut ByMiddles(work))?;
+        let (nodes, root) = packed(boxes, node_count, &mut ByMiddles(Charged(work)))?;
         Ok(Self { nodes, root })
     }
 
@@ -153,7 +152,7 @@ impl PackedBoxes {
         let Some(root) = self.root else {
             return Ok(false);
         };
-        self.nodes.paired(root, &mut Pairs { allow: allow_nodes, visit, work })
+        self.nodes.paired(root, &mut Pairs::new(SteeredPairs { allow: allow_nodes, visit, work }))
     }
 
     pub fn search(
@@ -177,7 +176,7 @@ impl PackedBoxes {
         let Some(root) = self.root else {
             return Ok(false);
         };
-        self.nodes.searched(root, bbox, &mut Search { allow: allow_node, visit, work })
+        self.nodes.searched(root, bbox, &mut Search::new(Steered { allow: allow_node, visit, work }))
     }
 }
 

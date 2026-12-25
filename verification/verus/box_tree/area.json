@@ -1,5 +1,5 @@
 {
-  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, that of a cell holds every latitude between its sides, boxes with a common point meet, and a box with NaN for a side meets nothing. Round the earth, two boxes that hold one place meet, whichever turn each is written in, if rounding keeps the order. A position that is told as certainly inside a circle or outside it is so itself, and a box has a pole whatever its longitude. What is passed over in the search for the nearest is no nearer than what was found, and of the pairs that wait the one with the least bound is taken first. A cover is sought as far as the test by distance accepts a position, since the test refuses that reach itself. Premises: the machine compares and rounds as IEEE 754 says (`ieee`), and the sort of a level keeps its nodes.",
+  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, that of a cell holds every latitude between its sides, boxes with a common point meet, and a box with NaN for a side meets nothing. Round the earth, two boxes that hold one place meet, whichever turn each is written in, if rounding keeps the order. A position that is told as certainly inside a circle or outside it is so itself, and a box has a pole whatever its longitude. What is passed over in the search for the nearest is no nearer than what was found, and of the pairs that wait the one with the least bound is taken first. A cover is sought as far as the test by distance accepts a position, since the test refuses that reach itself. The order in which a level is packed keeps its nodes, and the walks tell what the caller was given and what it passed over. Premise: the machine compares and rounds as IEEE 754 says (`ieee`).",
   "caller_sources": [
     "rust/crates/geometry/src/arcs.rs",
     "rust/crates/geometry/src/cells.rs",
@@ -74,6 +74,30 @@
     "proof::frontier::Frontier::new": "rust/crates/geometry/src/spatial_tree/frontier.rs",
     "proof::frontier::Frontier::add": "rust/crates/geometry/src/spatial_tree/frontier.rs",
     "proof::frontier::Frontier::take": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+    "proof::tiles::an_empty_one_has_none": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::nothing_is_merged_yet": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::one_more": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::one_of_the_first": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::one_of_the_second": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::both_are_merged": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::added_to_nothing": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::joined_ranges": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::same_members": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::in_either_part": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::tile_of": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::middle": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::merge": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::in_order_of_middles": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::arrange_part": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::ByMiddles::tile": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::tiles::ByMiddles::arrange": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+    "proof::walks::Search::new": "rust/crates/geometry/src/spatial_tree/walks.rs",
+    "proof::walks::Search::enter": "rust/crates/geometry/src/spatial_tree/walks.rs",
+    "proof::walks::Search::visit": "rust/crates/geometry/src/spatial_tree/walks.rs",
+    "proof::walks::Pairs::new": "rust/crates/geometry/src/spatial_tree/walks.rs",
+    "proof::walks::Pairs::charge": "rust/crates/geometry/src/spatial_tree/walks.rs",
+    "proof::walks::Pairs::allow": "rust/crates/geometry/src/spatial_tree/walks.rs",
+    "proof::walks::Pairs::visit": "rust/crates/geometry/src/spatial_tree/walks.rs",
     "proof::places::spanned": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::way_in_parts": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::box_has": "rust/crates/geometry/src/predicates/places.rs",
@@ -830,6 +854,244 @@
           "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
           "function": "take",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_tile_is_one_node": {
+      "defect": "A tile has the children of one node, however long the level is.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "    side * 16\n",
+          "replace": "    let _ = side; 16\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "function": "tile_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nodes_are_placed_by_their_western_side": {
+      "defect": "A node is placed by its western side, not by its middle.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "if across { raised(bbox[0], bbox[2]) }",
+          "replace": "if across { bbox[0] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "function": "middle",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_merge_repeats_a_node": {
+      "defect": "The first run's node is given again in place of the second run's.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "            out.push(ids[j]);\n",
+          "replace": "            out.push(ids[lo]);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "function": "merge",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_tail_without_a_partner_is_lost": {
+      "defect": "A run without a partner is dropped from the next level of runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "            let hi = if n - mid > width { mid + width } else { n };\n            merge(nodes, run.as_slice(), lo, mid, hi, across, &mut next);",
+          "replace": "            let hi = if n - mid > width { mid + width } else { n };\n            if mid < hi { merge(nodes, run.as_slice(), lo, mid, hi, across, &mut next); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "function": "in_order_of_middles",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_last_node_of_a_part_is_not_written": {
+      "defect": "The last node of the part keeps its place, so one is lost and one is there twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "    while at < run.len() {\n        ids[from + at] = run[at];",
+          "replace": "    while at + 1 < run.len() {\n        ids[from + at] = run[at];"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "function": "arrange_part",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_empty_tile": {
+      "defect": "A level is arranged in tiles of no nodes.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "-> usize { tile_of(length) }",
+          "replace": "-> usize { let _ = length; 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "function": "tile",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_part_is_arranged": {
+      "defect": "The nodes before the part are arranged in its place.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "        arrange_part(nodes, ids, from, to, across);\n",
+          "replace": "        arrange_part(nodes, ids, to, from, across);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "function": "arrange",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_node_is_passed_over_unasked": {
+      "defect": "A node that the caller allows is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "find": "        Ok(allowed)\n",
+          "replace": "        let _ = allowed; Ok(false)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "function": "enter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_item_is_not_told_as_given": {
+      "defect": "The walk doesn't say which item it gave out.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "find": "        proof! { self.given@ = self.given@.insert(item); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "function": "visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_search_has_given_everything": {
+      "defect": "A search says at its start that every item was given out.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "find": "impl<S> Search<S> {\n    /// Nothing was given and nothing passed over yet.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures forall|item: usize| !(#[trigger] out.seen(item)), forall|id: usize| !(#[trigger] out.refused(id)),\n    ))]\n    pub(crate) fn new(steer: S) -> Self {\n        Search {\n            steer,\n            #[cfg(verus_keep_ghost)]\n            given: verus_exec_expr!(Ghost(Set::empty())),",
+          "replace": "impl<S> Search<S> {\n    /// Nothing was given and nothing passed over yet.\n    #[cfg_attr(verus_keep_ghost, verus_spec(out =>\n        ensures forall|item: usize| !(#[trigger] out.seen(item)), forall|id: usize| !(#[trigger] out.refused(id)),\n    ))]\n    pub(crate) fn new(steer: S) -> Self {\n        Search {\n            steer,\n            #[cfg(verus_keep_ghost)]\n            given: verus_exec_expr!(Ghost(Set::full())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_join_has_given_everything": {
+      "defect": "A join says at its start that every pair was given out.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "find": "        Pairs {\n            steer,\n            #[cfg(verus_keep_ghost)]\n            given: verus_exec_expr!(Ghost(Set::empty())),",
+          "replace": "        Pairs {\n            steer,\n            #[cfg(verus_keep_ghost)]\n            given: verus_exec_expr!(Ghost(Set::full())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pair_of_nodes_is_passed_over_unasked": {
+      "defect": "A pair of nodes that the caller allows is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "find": "        allowed\n",
+          "replace": "        let _ = allowed; false\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "function": "allow",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pair_is_told_the_other_way": {
+      "defect": "The walk says that it gave out the pair with its higher item first.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "find": "self.given@.insert((a, b));",
+          "replace": "self.given@.insert((b, a));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "function": "visit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_charge_forgets_what_was_given": {
+      "defect": "Charging a step forgets the pairs that were given out.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "find": "    fn charge(&mut self) -> Result<(), E> { self.steer.charge() }\n",
+          "replace": "    fn charge(&mut self) -> Result<(), E> {\n        #[cfg(verus_keep_ghost)]\n        proof! { self.given@ = Set::empty(); }\n        self.steer.charge()\n    }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/walks.rs",
+          "function": "charge",
+          "category": "postcondition not satisfied"
         }
       ]
     },

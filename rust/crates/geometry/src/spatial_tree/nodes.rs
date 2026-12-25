@@ -16,6 +16,7 @@ use vstd::prelude::*;
 /// Children of one node, at most.
 const FANOUT: usize = 16;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Node {
     bbox: Bounds,
     item: Option<usize>,
@@ -23,6 +24,7 @@ pub(crate) struct Node {
 }
 
 /// The items stand first, in their order, and each node stands after its children.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Nodes {
     list: Vec<Node>,
 }
@@ -336,9 +338,10 @@ pub(crate) trait Arranges<E> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out > 0))]
     fn tile(&self, length: usize) -> usize;
 
-    /// Orders `ids[from..to]`, by their middles from west to east where `across`, and else from south to north.
+    /// Orders `ids[from..to]`, by their middles from west to east where `across`, and else from south to north. The order
+    /// changes what a search costs and not what it finds, so nothing is promised of it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires from <= to <= old(ids)@.len(), present(nodes.nodes(), old(ids)@),
+        requires ieee(), from <= to <= old(ids)@.len(), present(nodes.nodes(), old(ids)@),
         ensures
             final(ids)@.len() == old(ids)@.len(),
             forall|id: usize| #[trigger] final(ids)@.contains(id) == old(ids)@.contains(id),

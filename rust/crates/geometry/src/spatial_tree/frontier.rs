@@ -16,6 +16,7 @@ use vstd::prelude::*;
 pub(crate) type Waiting = (f64, usize, usize);
 
 /// Each pair stands before the two at twice its place, so the first one has the least bound.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Frontier {
     heap: Vec<Waiting>,
 }
