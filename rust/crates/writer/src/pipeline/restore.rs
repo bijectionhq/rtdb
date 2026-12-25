@@ -2145,6 +2145,11 @@ impl StoredReceipt {
         }
     }
 
+    /// Whether this build knows the format of `bytes`.
+    fn knows(bytes: &[u8]) -> bool {
+        [RESTORE_RECEIPT_FORMAT, STAMPED_HEAD_FORMAT, GIVEN_UP_FORMAT].into_iter().any(|format| bytes.starts_with(format))
+    }
+
     fn decode(
         bytes: &[u8], database: Uuid, retry: [u8; 32], facts: &dyn rtdb_history::frame_facts::FrameFacts,
         replication: logkeeper_contract::Replication,
@@ -2165,15 +2170,15 @@ pub enum HiddenReceipt {
     /// The receipt of a stamp. Only the keepers of its segment can finish the stamp until its private head is parked.
     Stamp,
     /// The receipt is absent although the private head is parked, which happens only after it was stored, or its bytes fail
-    /// their seal, their format or their check against the private segment, or its key is destroyed. It is stored once and
+    /// their seal, their encoding or their check against the private segment, or its key is destroyed. It is stored once and
     /// never replaced, and a destroyed key never returns, so nobody can finish the restore.
     Unreadable,
 }
 
 impl HiddenReceipt {
     /// Reads the receipt of the restore that `hidden` names. A read that fails or gives no answer is an error and never a
-    /// damaged receipt: so do a key home that does not answer, is damaged or knows no key. A receipt of another format of this
-    /// software is unreadable here.
+    /// damaged receipt: so do a key home that does not answer, is damaged or knows no key. A receipt in a format that this
+    /// build does not know is an error too, because another build can read it.
     pub async fn read(
         store: &rtdb_unit_store::unit_store::UnitStore, domain: &str, hidden: &rtdb_log::HiddenBase,
     ) -> Result<Self> {
@@ -2181,6 +2186,7 @@ impl HiddenReceipt {
         let database = log.database();
         let parked = matches!(hidden.working.value, Head::Cold(..)) && hidden.working.version > hidden.base.head.version;
         let word = match receipt_seals::restore(store, domain, database, &retry).await {
+            Ok(Some(bytes)) if !StoredReceipt::knows(&bytes) => StoredWord::OtherFormat,
             Ok(Some(bytes)) => match StoredReceipt::decode(&bytes, database, retry, log.facts(), log.verifier.now().replication()) {
                 Err(_) => StoredWord::Damaged,
                 Ok(StoredReceipt::GivenUp) => StoredWord::GivenUp,
@@ -2206,6 +2212,8 @@ impl HiddenReceipt {
             HiddenVerdict::Settles => Self::Settles,
             HiddenVerdict::NeedsKeepers => Self::Stamp,
             HiddenVerdict::Lost => Self::Unreadable,
+            HiddenVerdict::Unread => return Err(Anomaly::from_code(crate::errors::RESTORE_EVIDENCE,
+                "The receipt of the restore has a format that this build does not know, so nothing is known of the restore")),
         })
     }
 }

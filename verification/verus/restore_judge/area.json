@@ -257,6 +257,23 @@
           "category": "precondition not satisfied"
         }
       ]
+    },
+    "an_unknown_format_is_damage": {
+      "defect": "A receipt in a format that this build does not know is told as damaged, so the restore as lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "find": "StoredWord::OtherFormat => HiddenVerdict::Unread,",
+          "replace": "StoredWord::OtherFormat => HiddenVerdict::Lost,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/judge_step.rs",
+          "function": "hidden",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

@@ -266,6 +266,8 @@ class WriterShellTests(ShellCase):
             ('hold-private-rewind', 'a stamp is lost only for the same restore over the same base and under checked evidence',
              '        crate::decide::check_loss_evidence(evidence)?;\n        match self.log(db)', ('        match self.log(db)',)),
             ('hold-private-rewind', 'a receipt is unreadable only when it is absent under a parked private head or its stored bytes fail their checks or their key is destroyed',
+             'Ok(Some(bytes)) if !StoredReceipt::knows(&bytes) => StoredWord::OtherFormat,', ('Ok(Some(bytes)) if !StoredReceipt::knows(&bytes) => StoredWord::Damaged,',)),
+            ('hold-private-rewind', 'a receipt is unreadable only when it is absent under a parked private head or its stored bytes fail their checks or their key is destroyed',
              'Ok(None) => StoredWord::Absent,', ('Ok(None) => StoredWord::Damaged,',)),
             ('hold-private-rewind', 'a receipt is unreadable only when it is absent under a parked private head or its stored bytes fail their checks or their key is destroyed',
              'Err(error) if [rtdb_blob::error::CORRUPT_UNIT, rtdb_blob::error::UNIT_UNREADABLE].contains(&error.code) =>', ('Err(_) =>',)),

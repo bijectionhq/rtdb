@@ -42,8 +42,10 @@ pub enum CutEvidence {
 #[derive(Clone, Copy)]
 pub enum StoredWord {
     Absent,
-    /// Its bytes, its seal or its format are damaged, or its key is destroyed. None of them changes again.
+    /// Its bytes or its seal are damaged, or its key is destroyed. None of them changes again.
     Damaged,
+    /// Whole bytes in a format that this build does not know. Another build can read them, so they prove nothing.
+    OtherFormat,
     GivenUp,
     Stamp,
     /// Whether its end is the one of the private segment. `None` where there is no segment to compare with.
@@ -59,6 +61,8 @@ pub enum HiddenVerdict {
     NeedsKeepers,
     /// Nobody can finish it.
     Lost,
+    /// What stands there was not read, so nothing is known of it.
+    Unread,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -77,6 +81,7 @@ pub open spec fn unfinishable(word: StoredWord, parked: bool) -> bool {
     match word {
         StoredWord::Absent => parked,
         StoredWord::Damaged => true,
+        StoredWord::OtherFormat => false,
         StoredWord::GivenUp => false,
         StoredWord::Stamp => false,
         StoredWord::Rewind { fits } => !parked && fits == Some(false),
@@ -124,11 +129,13 @@ pub fn kept(floor: u64, position: u64) -> bool { floor <= position }
     ensures
         out is Lost <==> unfinishable(word, parked),
         out is NeedsKeepers <==> word is Stamp && !parked,
+        out is Unread <==> word is OtherFormat,
 ))]
 pub fn hidden(word: StoredWord, parked: bool) -> HiddenVerdict {
     match word {
         StoredWord::Absent => if parked { HiddenVerdict::Lost } else { HiddenVerdict::Settles },
         StoredWord::Damaged => HiddenVerdict::Lost,
+        StoredWord::OtherFormat => HiddenVerdict::Unread,
         StoredWord::GivenUp => HiddenVerdict::Settles,
         StoredWord::Stamp => if parked { HiddenVerdict::Settles } else { HiddenVerdict::NeedsKeepers },
         StoredWord::Rewind { fits: Some(false) } => if parked { HiddenVerdict::Settles } else { HiddenVerdict::Lost },

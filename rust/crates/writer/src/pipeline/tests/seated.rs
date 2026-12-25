@@ -8513,8 +8513,12 @@ async fn a_finisher_behind_the_erases_of_the_receipt_or_without_a_readable_one_i
     for refused in [
         recorded.encode().unwrap(), good.slice(..good.len() - 1), bytes::Bytes::from_static(b"RTDB-RESTORED\x05"), damaged_stamp,
     ] {
+        let known = !refused.starts_with(b"RTDB-RESTORED\x05");
         replace_receipt(&cell, &base, refused).await;
         let mut later = cell.storage.reader_state(DATABASE).await.unwrap();
+        let hidden = log.hidden_base().await.unwrap().expect("the restore hides the head");
+        let told = crate::HiddenReceipt::read(&later.store, &later.options.domain, &hidden).await;
+        assert_eq!(told.is_ok(), known, "a format that this build does not know proves nothing");
         let error = later.forks().settle_standing_restore(&log, None).await.unwrap_err();
         assert_eq!(error.code, crate::errors::RESTORE_EVIDENCE, "it is an error and not an absent receipt");
         assert!(log.head().await.is_err(), "the mark stands");
