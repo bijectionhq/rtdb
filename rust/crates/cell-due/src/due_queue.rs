@@ -647,6 +647,16 @@ pub struct ArmedDeadlinePage {
     pub resume: Option<ArmedDeadlinePosition>,
 }
 
+/// The expiry that an unbound timer keeps when a second attempt takes it over: the later one, so neither attempt loses time.
+/// The timer's fire refuses one that is no time.
+fn later_expiry(held: Option<String>, armed: Option<&str>) -> Option<String> {
+    let micros = |expiry: &str| expiry.parse::<i64>().ok();
+    match (held.as_deref().and_then(micros), armed.and_then(micros)) {
+        (Some(before), Some(now)) if now > before => armed.map(str::to_owned),
+        _ => held,
+    }
+}
+
 /// The item an arm of `marker` (index key `item`, body `body`) finds already indexed by its subject, the marker it is
 /// indexed under and its entry: `marker`'s own key; for an id with no token, the key a claim or a back-off re-timed the item
 /// to, which keeps the item's kind and the deadline it was armed for under any generation. An arm for now of a kind that
@@ -781,7 +791,7 @@ impl DueRegisters<'_> {
     }
 
     /// Arms the timer of one attempt to bear `db`. An attempt that meets the timer of another one takes it over, so that one
-    /// does not clear it.
+    /// does not clear it, and the timer keeps the later of the two expiries. `name` is the expiry of this attempt.
     pub async fn arm_unbound(&self, pool: &Pool, at: Millis, db: Db, armed_by: &str, name: &str) -> Result<ArmedTimer> {
         let marker = DueMarker::of_db(pool.clone(), at, DueKind::Unbound, db);
         let body = MarkerBody::new(&marker, armed_by, Some(name.to_owned()));
@@ -850,6 +860,7 @@ impl DueRegisters<'_> {
                     continue;
                 }
                 if marker.kind == DueKind::Unbound && entry.body.claim.is_none() {
+                    entry.body.name = later_expiry(entry.body.name, body.name.as_deref());
                     let work = DueWork { marker: armed, shard: entry.shard, generation: entry.generation };
                     if let Some(work) = self.replace_occurrence(&key, index.clone(), &work, work.marker.at, entry.body).await? {
                         return Ok(ArmedTimer { marker: work.marker, generation: work.generation });
@@ -1960,11 +1971,12 @@ mod tests {
         let registers = DueStore::in_memory();
         let (pool, timers) = (Pool::new("p"), registers.timers());
         let first = timers.arm_unbound(&pool, 20, db(1), "a", "20000").await.unwrap();
-        let second = timers.arm_unbound(&pool, 20, db(1), "b", "20000").await.unwrap();
+        let second = timers.arm_unbound(&pool, 20, db(1), "b", "20500").await.unwrap();
         timers.clear_armed(&first).await.unwrap();
         let left = timers.markers_of(&pool, &db(1).to_string()).await.unwrap();
         assert_eq!(left.iter().map(|marker| (marker.kind, marker.at)).collect::<Vec<_>>(), [(DueKind::Unbound, 20)]);
         assert_eq!(timers.due(&pool, &left[0].prefix(), 20, 8).await.unwrap().len(), 1, "it is still due, once");
+        assert_eq!(timers.marker_name(&left[0]).await.unwrap().as_deref(), Some("20500"), "neither attempt loses time");
         timers.clear_armed(&second).await.unwrap();
         assert!(timers.markers_of(&pool, &db(1).to_string()).await.unwrap().is_empty());
     }

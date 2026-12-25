@@ -3646,6 +3646,8 @@ class ControlPlaneShellTests(ShellCase):
             ("an attempt to bear a database clears only the unbound timer of its own arm",
              "if marker.kind == DueKind::Unbound && entry.body.claim.is_none() {", "if false {"),
             ("an attempt to bear a database clears only the unbound timer of its own arm",
+             "entry.body.name = later_expiry(entry.body.name, body.name.as_deref());", ""),
+            ("an attempt to bear a database clears only the unbound timer of its own arm",
              "self.clear_exactly(&armed.marker, armed.generation, Clearing::Clear).await", "self.clear(&armed.marker).await"),
             ("an arm finds its item under any generation's key and never indexes it twice",
              "(untokened && entry.body.deadline == body.deadline)", "false"),
