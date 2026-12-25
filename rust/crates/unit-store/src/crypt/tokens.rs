@@ -67,10 +67,7 @@ impl TokenKey {
         if wrapped.is_empty() || wrapped.len() > MAX_WRAPPED_KEY_BYTES {
             return Err(invalid_metadata());
         }
-        let generation = ServiceGeneration {
-            space: SpaceId(space),
-            generation: number,
-        };
+        let generation = ServiceGeneration::token(SpaceId(space), number);
         Ok(Self {
             generation,
             wrapped: wrapped.to_vec(),
@@ -142,7 +139,7 @@ impl TokenKeyRing for StoredTokenKeyRing {
         let Some(key) = self.keys.get(number).await? else {
             return Ok(None);
         };
-        let generation = ServiceGeneration { space: self.domain, generation: number };
+        let generation = ServiceGeneration::token(self.domain, number);
         if key.generation != generation {
             return Err(invalid_metadata());
         }
@@ -150,7 +147,7 @@ impl TokenKeyRing for StoredTokenKeyRing {
     }
 
     async fn check_readable(&self, generation: u64) -> Result<()> {
-        let generation = ServiceGeneration { space: self.domain, generation };
+        let generation = ServiceGeneration::token(self.domain, generation);
         if self.service.state(generation).await? == rtdb_keys::GenerationState::Destroyed {
             return Err(Anomaly::from(rtdb_blob::error::Error::ErasedUnderView));
         }
@@ -451,7 +448,7 @@ mod tests {
 
     #[test]
     fn a_wrapped_key_is_its_format_its_generation_and_the_wrapped_bytes() {
-        let key = TokenKey { generation: ServiceGeneration { space: SpaceId([5; 32]), generation: 3 }, wrapped: vec![8, 9] };
+        let key = TokenKey { generation: ServiceGeneration::token(SpaceId([5; 32]), 3), wrapped: vec![8, 9] };
         let bytes = [&b"RTDBT\x02"[..], &[5; 32], &[0, 0, 0, 0, 0, 0, 0, 3], &[8, 9]].concat();
         assert_eq!(key.encode(), bytes);
         let read = TokenKey::decode(&bytes).unwrap();
@@ -483,7 +480,7 @@ mod tests {
     }
 
     fn generation(generation: u64) -> ServiceGeneration {
-        ServiceGeneration { space: DOMAIN, generation }
+        ServiceGeneration::token(DOMAIN, generation)
     }
 
     #[async_trait::async_trait]

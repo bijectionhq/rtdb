@@ -41,7 +41,7 @@ impl StoredTokenKeys {
 
     fn decode(&self, number: u64, bytes: &[u8]) -> Result<TokenKey> {
         let key = TokenKey::decode(bytes)?;
-        if key.generation() != (KeyName { space: self.domain, generation: number }) {
+        if key.generation() != KeyName::token(self.domain, number) {
             return Err(invalid_metadata());
         }
         Ok(key)

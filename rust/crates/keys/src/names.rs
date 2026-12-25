@@ -5,8 +5,23 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct KeyName {
+    pub series: KeySeries,
     pub space: SpaceId,
     pub generation: u64,
+}
+
+/// What the generations of a space protect. Each has a path of its own in the key buckets, so a grant can name one alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum KeySeries {
+    /// The token keys of a database.
+    Tokens,
+    /// The keys of a database's recovery buckets.
+    RecoveryBuckets,
+}
+
+impl KeyName {
+    /// Generation `generation` of the token keys in `space`.
+    pub const fn token(space: SpaceId, generation: u64) -> Self { Self { series: KeySeries::Tokens, space, generation } }
 }
 
 /// A fork family, named by the id of the database that founded it. Its lineage key seals every keyring its publications

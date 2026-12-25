@@ -1950,7 +1950,7 @@ async fn rtdb_v1_native_consumer() {
 struct FixtureTokenKeys(rtdb_unit_store::crypt::tokens::TokenKey);
 
 fn fixture_generation(database: uuid::Uuid) -> rtdb_keys::names::KeyName {
-    rtdb_keys::names::KeyName { space: rtdb_value::coord::SpaceId::catalog(database.into()), generation: 1 }
+    rtdb_keys::names::KeyName::token(rtdb_value::coord::SpaceId::catalog(database.into()), 1)
 }
 
 #[async_trait]

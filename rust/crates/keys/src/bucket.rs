@@ -46,7 +46,7 @@ use {
             RetirementBackend, unwrap_wrapped_key, wrap_with_key,
         },
     },
-    crate::names::KeyName as ServiceGeneration,
+    crate::names::{KeyName as ServiceGeneration, KeySeries},
 };
 
 mod file;
@@ -386,7 +386,11 @@ impl BucketKeyService {
 }
 
 fn object_name(domain: &StorageDomain, generation: ServiceGeneration) -> String {
-    format!("keys/{}/{}/{:020}", domain, hex_bytes(&generation.space.0), generation.generation)
+    let series = match generation.series {
+        KeySeries::Tokens => "",
+        KeySeries::RecoveryBuckets => "recovery/",
+    };
+    format!("keys/{domain}/{series}{}/{:020}", hex_bytes(&generation.space.0), generation.generation)
 }
 
 fn encryption_context(domain: &StorageDomain, generation: ServiceGeneration) -> EncryptionContext {
@@ -607,9 +611,20 @@ mod tests {
             Medium { bucket: Arc::new(MemoryBucket::new("eu-west-1")), key: Arc::new(replica) },
             &effects,
         ).await.unwrap();
-        let generation = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };
+        let generation = ServiceGeneration::token(SpaceId([1; 32]), 1);
         assert!(service.create(generation).await.is_err());
         assert_eq!(service.state(generation).await.unwrap(), GenerationState::Absent);
+    }
+
+    /// The grants of the key buckets name these paths (`rtdb-cell/grants.tf`, `recovery_partners.tf`).
+    #[test]
+    fn the_keys_of_recovery_buckets_have_a_path_of_their_own() {
+        let domain = StorageDomain::new("d").unwrap();
+        let token = ServiceGeneration::token(SpaceId([1; 32]), 7);
+        let space = "01".repeat(32);
+        assert_eq!(object_name(&domain, token), format!("keys/d/{space}/00000000000000000007"));
+        let recovery = ServiceGeneration { series: KeySeries::RecoveryBuckets, ..token };
+        assert_eq!(object_name(&domain, recovery), format!("keys/d/recovery/{space}/00000000000000000007"));
     }
 
     #[tokio::test]
@@ -660,7 +675,7 @@ mod tests {
             replica.clone(),
             &rtdb_effects::system::effects(),
         ).await.unwrap();
-        let generation = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };
+        let generation = ServiceGeneration::token(SpaceId([1; 32]), 1);
         service.create(generation).await.unwrap();
         let served = service.derived_key(generation, b"purpose", b"binding").await.unwrap();
 
@@ -669,7 +684,7 @@ mod tests {
         assert_eq!(regional.domain(), &domain);
         assert_eq!(*regional.derived_key(generation, b"purpose", b"binding").await.unwrap(), *served);
         assert_ne!(*regional.derived_key(generation, b"purpose", b"other").await.unwrap(), *served);
-        let absent = ServiceGeneration { space: SpaceId([1; 32]), generation: 2 };
+        let absent = ServiceGeneration::token(SpaceId([1; 32]), 2);
         assert!(matches!(regional.derived_key(absent, b"purpose", b"binding").await, Err(KeyFailure::Unknown)));
 
         service.destroy_key(generation).await.unwrap();
@@ -707,7 +722,7 @@ mod tests {
         }
     }
 
-    const GENERATION: ServiceGeneration = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };
+    const GENERATION: ServiceGeneration = ServiceGeneration::token(SpaceId([1; 32]), 1);
 
     #[tokio::test]
     async fn a_contended_destroy_is_refused_and_a_repeat_finishes_it_in_both_regions() {
@@ -768,7 +783,7 @@ mod tests {
         let mut reader = BucketKeyService::open(domain, replica, primary, &rtdb_effects::system::effects()).await.unwrap();
         let clock = Arc::new(crate::memory::ManualLeaseClock::default());
         reader.masters = Leases::new(clock.clone(), rtdb_effects::system::monotonic());
-        let generation = ServiceGeneration { space: SpaceId([1; 32]), generation: 1 };
+        let generation = ServiceGeneration::token(SpaceId([1; 32]), 1);
         let key = DataKey::new([42; 32]);
         let context = b"series";
         writer.create(generation).await.unwrap();

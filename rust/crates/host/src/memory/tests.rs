@@ -64,7 +64,7 @@ async fn processes_over_one_memory_media_share_registers_objects_and_keys_under_
     let shared = rtdb_store::register::RegisterStore::new(one.registers.clone());
     shared.create("probe", &b"x"[..]).await.unwrap();
     assert!(rtdb_store::register::RegisterStore::new(two.registers.clone()).get_tagged("probe").await.unwrap().is_some());
-    let generation = KeyName { space: SpaceId([3; 32]), generation: 1 };
+    let generation = KeyName::token(SpaceId([3; 32]), 1);
     one.domain.storage.keys.service().create(generation).await.unwrap();
     assert_eq!(two.domain.storage.keys.service().state(generation).await.unwrap(), GenerationState::Live);
 }

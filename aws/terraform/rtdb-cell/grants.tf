@@ -37,6 +37,7 @@
 #   lineage-kek/<cell>/<pool>                    a pool's lineage KEK            node: create-only; workers: read
 #   due-signing/v1/<cell>/<pool>/<version>       a pool's due signing key        control: create-only; pool nodes: read
 #   <database id>/<generation>                   token keys (BucketKeyService)   node: create-only; disposal If-Match
+#   recovery/<space>/<generation>                keys of the recovery buckets    node: create-only; past expiry If-Match
 # KMS wraps each pool's lineage and segment KEKs under the domain key and the exact KEK's context.
 # Each process unwraps a needed pool KEK once and locally wraps and unwraps lineage or segment keys.
 # The lineage key continues to seal keyrings and custody groups locally.
@@ -94,6 +95,8 @@ locals {
     # A token-key generation, `<database id>/<generation>`: the database id is 64 hex digits, which no key-home
     # directory name matches.
     tokens = "${join("", [for _ in range(64) : "?"])}/*"
+    # The keys of the recovery buckets, `recovery/<space>/<generation>`.
+    recovery = "recovery/*"
   } : name => [for home in local.key_homes : "${home}/${path}"] }
 
   # A function URL call needs `InvokeFunctionUrl` and `InvokeFunction`. A direct invoke carries no IAM authorizer
@@ -191,15 +194,15 @@ locals {
         Sid      = "KeyObjectsRead"
         Effect   = "Allow"
         Action   = "s3:GetObject"
-        Resource = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens)
+        Resource = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens, local.key_paths.recovery)
       },
       # Create a name: a lineage key at database birth, a custody group key, a publication's keyring, a segment's key
-      # at genesis, its pool's KEK (the first node of the pool wins), a token-key generation.
+      # at genesis, its pool's KEK (the first node of the pool wins), a generation of token keys or of a recovery bucket.
       {
         Sid       = "KeyObjectsCreateOnly"
         Effect    = "Allow"
         Action    = "s3:PutObject"
-        Resource  = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens)
+        Resource  = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens, local.key_paths.recovery)
         Condition = local.key_create_only
       },
       # Replace a keyring read: name its objects at publish, puncture an object, record an erase; and retire it by
@@ -235,7 +238,7 @@ locals {
         Sid      = "KeyObjectsRead"
         Effect   = "Allow"
         Action   = "s3:GetObject"
-        Resource = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens)
+        Resource = concat(local.key_paths.lineage, local.key_paths.keyrings, local.key_paths.segments, local.key_paths.kek, local.key_paths.lineage_kek, local.key_paths.tokens, local.key_paths.recovery)
       },
     ]
   }
@@ -243,8 +246,8 @@ locals {
   key_retirement = [
     { Sid = "LineageTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.lineage, Condition = local.key_if_match },
     { Sid = "SegmentKeyTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.segments, Condition = local.key_if_match },
-    # A database's token keys, at its disposal.
-    { Sid = "GenerationTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = local.key_paths.tokens, Condition = local.key_if_match },
+    # A database's token keys, at its disposal, and the keys of a recovery bucket past its expiry.
+    { Sid = "GenerationTombstone", Effect = "Allow", Action = "s3:PutObject", Resource = concat(local.key_paths.tokens, local.key_paths.recovery), Condition = local.key_if_match },
   ]
 
   grants = {

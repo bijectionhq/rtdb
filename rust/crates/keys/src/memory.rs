@@ -326,7 +326,7 @@ mod tests {
     async fn a_clone_of_a_local_key_service_sees_the_keys_the_original_creates_and_destroys() {
         let original = LocalKeyService::new(rtdb_effects::system::entropy());
         let (opened, retirement) = original.clone().with_retirement();
-        let generation = ServiceGeneration { space: rtdb_value::coord::SpaceId([1; 32]), generation: 7 };
+        let generation = ServiceGeneration::token(rtdb_value::coord::SpaceId([1; 32]), 7);
         original.create(generation).await.unwrap();
         assert_eq!(opened.state(generation).await.unwrap(), GenerationState::Live);
         retirement.destroy_generation(generation).await.unwrap();

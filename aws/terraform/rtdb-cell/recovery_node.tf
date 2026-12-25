@@ -120,7 +120,7 @@ locals {
   source_key_bucket      = var.recovery_source == null ? null : "arn:${local.partition}:s3:::${var.recovery_source.replica_key_bucket}"
   source_key_objects = var.recovery_source == null ? [] : [
     "${local.source_key_bucket}/keys/${var.recovery_source.domain}/lineage/*",
-    "${local.source_key_bucket}/keys/${var.recovery_source.domain}/${join("", [for _ in range(64) : "?"])}/*",
+    "${local.source_key_bucket}/keys/${var.recovery_source.domain}/recovery/*",
   ]
 
   # The partner half of the source's grants, for Control and the designated node: the source witness replica here.

@@ -24,7 +24,7 @@ fn refuse_first_key_create(process: &str) -> FaultPlan {
 #[test]
 fn a_planned_key_service_fault_fires_on_the_named_process_only_and_is_traced() {
     let cell = CellMedia::new(Seed(7), refuse_first_key_create("node-1")).unwrap();
-    let generation = KeyName { space: SpaceId([5; 32]), generation: 1 };
+    let generation = KeyName::token(SpaceId([5; 32]), 1);
     cell.block_on(async {
         let Providers::Node(one) = cell.providers(ProcessIdentity::new("node-1"), "pool-a").await.unwrap() else { panic!("expected node") };
         let Providers::Node(two) = cell.providers(ProcessIdentity::new("node-2"), "pool-a").await.unwrap() else { panic!("expected node") };

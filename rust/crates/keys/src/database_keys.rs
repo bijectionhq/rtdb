@@ -39,7 +39,7 @@ impl DatabaseKeys {
     }
 
     pub fn name(&self, generation: u64) -> KeyName {
-        KeyName { space: self.domain, generation }
+        KeyName::token(self.domain, generation)
     }
 
     /// Mints generation `generation` densely: generation 1 is always first, and any `generation > 1`

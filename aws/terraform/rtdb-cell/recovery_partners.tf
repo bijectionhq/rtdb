@@ -2,7 +2,7 @@
 # (dev/architecture/storage.md, "Recovery witness"). A partner runs in this Cell's recovery region and reads, with that
 # region alone, what the replacement needs from the lost source:
 # - the lineage keys and bucket generations in this Cell's recovery-region key bucket (`keys/<domain>/lineage/*` and
-#   the generation objects `keys/<domain>/<64-hex space>/*`), GetObject only;
+#   the recovery buckets' `keys/<domain>/recovery/*`), GetObject only;
 # - the domain key's recovery-region replica, Decrypt only: the key envelopes carrying this Cell's domain in their
 #   encryption context, and that key bucket's SSE-KMS objects through S3 in the recovery region;
 # - the recovery witness's recovery-region replica, GetItem only, where the writer tenure evidence, fences and
@@ -57,7 +57,7 @@ locals {
   ])
   recovery_partner_key_objects = [
     "${local.key_bucket_arns.replica}/keys/${local.domain}/lineage/*",
-    "${local.key_bucket_arns.replica}/keys/${local.domain}/${join("", [for _ in range(64) : "?"])}/*",
+    "${local.key_bucket_arns.replica}/keys/${local.domain}/recovery/*",
   ]
 
   # The recovery-region key bucket: lineage keys and bucket generations, read only.

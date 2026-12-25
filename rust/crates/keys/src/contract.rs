@@ -8,14 +8,8 @@ use crate::{GenerationState, KeyFailure, KeyService, random_key};
 /// Exercises generation creation (including idempotency), three-way state, wrap/unwrap round-trip,
 /// AAD context binding, and unknown generation refusal over any [`KeyService`].
 pub async fn exercise(service: &dyn KeyService, domain: SpaceId) {
-    let gen1 = ServiceGeneration {
-        space: domain,
-        generation: 1,
-    };
-    let missing = ServiceGeneration {
-        space: domain,
-        generation: 99,
-    };
+    let gen1 = ServiceGeneration::token(domain, 1);
+    let missing = ServiceGeneration::token(domain, 99);
 
     assert_eq!(service.state(gen1).await.unwrap(), GenerationState::Absent);
     assert!(matches!(

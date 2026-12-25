@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 pub use super::destroyed::{DestroyedBucket, ExpiredBucket};
 use super::{Bucket, Generation, RegionalKey, Window, bucket_step, fault};
-use crate::{KeyRetirement, KeyService, StorageDomain, names::KeyName};
+use crate::{KeyRetirement, KeyService, StorageDomain, names::{KeyName, KeySeries}};
 
 const BUCKET_SPACE: &[u8] = b"rtdb.recovery-bucket-space/v1\0";
 
@@ -28,7 +28,7 @@ pub fn generation_name(generation: Generation) -> KeyName {
     let mut digest = Sha256::new();
     digest.update(BUCKET_SPACE);
     digest.update(generation.database.as_bytes());
-    KeyName { space: SpaceId(digest.finalize().into()), generation: generation.number }
+    KeyName { series: KeySeries::RecoveryBuckets, space: SpaceId(digest.finalize().into()), generation: generation.number }
 }
 
 fn epoch_generations(database: Uuid, epoch: NonZeroU64) -> Result<[Generation; 3]> {
@@ -212,6 +212,7 @@ mod tests {
     fn bucket_generations_live_outside_the_token_key_series() {
         let generation = Generation { database: Uuid::from_u128(1), number: 1 };
         let catalog = SpaceId::catalog(rtdb_value::coord::DatabaseId(generation.database.into_bytes()));
+        assert_eq!(generation_name(generation).series, KeySeries::RecoveryBuckets);
         assert_ne!(generation_name(generation).space, catalog);
         assert_ne!(generation_name(generation).space, generation_name(Generation { database: Uuid::from_u128(2), number: 1 }).space);
     }
