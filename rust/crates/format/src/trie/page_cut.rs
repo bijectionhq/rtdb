@@ -14,7 +14,7 @@ use vstd::prelude::*;
 
 /// The most that a page holds.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[derive(Clone, Copy)]
 pub struct PageLimit {
     pub rows: usize,
@@ -23,7 +23,7 @@ pub struct PageLimit {
 
 /// A part of a file's tree. The parts stand in the order in which the file stores them, each child before its branch.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[derive(Clone, Copy)]
 pub enum Cut {
     /// A page of the rows from the first place to before the second.

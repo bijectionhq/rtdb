@@ -1,5 +1,6 @@
 //! RTDB's versioned plaintext log records.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operation;
 mod wire;
 

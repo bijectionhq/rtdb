@@ -6,11 +6,14 @@
 
 pub mod alp;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod arrow_tail;
 pub mod dod;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod packed_bits;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod packed_cells;
 mod series_pack;
 pub mod basis;
@@ -29,6 +32,7 @@ pub mod derived;
 pub mod diagnostic;
 pub mod entity_history;
 pub mod held;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod kind_summary;
 pub mod hll;
 pub mod ipc;
@@ -38,16 +42,20 @@ pub mod table_keys;
 pub use event_file::EventFile;
 pub use table_keys::DataFormat;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod magic;
 pub use magic::detect_format;
 pub mod metadata;
 pub mod ordered_index_key;
 pub mod spatial_index_spec;
 pub mod vector_index_spec;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod file_block;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod list_ends;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod frame_step;
 pub mod page_directory;
 pub mod probe;
@@ -56,31 +64,44 @@ pub mod float_xor;
 pub mod segment_bitmap;
 pub mod timeline_segments;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tag_marks;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod time_rows;
 pub mod timeseries;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod label_slots;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_facts;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_bounds;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod page_ids;
 pub mod page_limit;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_instants;
 pub use page_instants::LeafTimes;
 pub mod zone_map;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod zone_skip;
 mod statistics;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod dated_file;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod key_bound;
 pub use statistics::columns_for_event_page;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod iid_block;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod iid_block;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod iid_bounds;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod iid_bounds;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod iid_native;
 mod iid_prefix;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

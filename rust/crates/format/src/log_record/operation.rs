@@ -14,7 +14,8 @@ use vstd::prelude::*;
 
 /// Why bytes are no operation.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Misread {
     /// The key is cut, too large or padded.
     Key,
@@ -98,7 +99,8 @@ pub(super) fn tag_of(input: &[u8]) -> Result<u32, Misread> {
     Ok(tag as u32)
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Misread {
     pub(super) fn reason(self) -> &'static str {
         match self {

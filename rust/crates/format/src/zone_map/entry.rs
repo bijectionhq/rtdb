@@ -33,7 +33,8 @@ pub(super) const FREE: u8 = 0x5e;
 /// Guarantees zero false negatives: whenever a page contains at least one readable row
 /// matching a filter, [`PageZoneMap::may_match`] is guaranteed to return `true`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct PageZoneMap {
     /// 64-bit bloom/bitset of salted/hashed or interned label/place IDs present in this page.
     pub label_bloom_or_bitset: u64,
@@ -53,7 +54,8 @@ pub struct PageZoneMap {
 
 /// Why a summary is none that a writer stores.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Unsound {
     UnknownFlag,
     /// A flag says other than its field.
@@ -331,7 +333,8 @@ pub(super) fn read_entry(bytes: &[u8; PAGE_ZONE_MAP_LEN]) -> Result<PageZoneMap,
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Unsound {
     pub(super) fn reason(self) -> &'static str {
         match self {

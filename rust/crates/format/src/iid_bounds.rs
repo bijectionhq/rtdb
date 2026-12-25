@@ -507,7 +507,8 @@ fn prefix_of(id: &[u8; 16]) -> [u8; IID_PREFIX_BYTES] {
 /// The `iid` range a file's summary records, each end cut to its first [`IID_PREFIX_BYTES`].
 /// The catalog holds a file's descriptor, so it holds only these prefixes; the full `iid`s stay in the sealed meta file.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct IidPrefixRange {
     first: [u8; IID_PREFIX_BYTES],
     last: [u8; IID_PREFIX_BYTES],

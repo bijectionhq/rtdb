@@ -13,7 +13,8 @@ use vstd::prelude::*;
 
 /// A leg of an operation union, by its name and the type of its values.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum LegKind {
     Delete,
     Erase,
@@ -34,7 +35,8 @@ pub enum LegName {
     Other,
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl LegName {
     fn of(name: &str) -> Self {
         match name {
@@ -49,7 +51,8 @@ impl LegName {
 
 /// Why the legs of a union are not those of an event page.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum LegFault {
     Start,
     Put,
@@ -116,7 +119,8 @@ pub fn leg_kind(name: LegName, kind: ColumnKind) -> LegKind {
 }
 
 /// [`leg_kind`] of Arrow's field.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 pub fn leg_of(field: &arrow_schema::Field) -> LegKind {
     ColumnKind::of(field.data_type()).map_or(LegKind::Other, |kind| leg_kind(LegName::of(field.name()), kind))
 }

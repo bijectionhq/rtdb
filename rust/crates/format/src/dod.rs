@@ -9,9 +9,11 @@ use rtdb_value::error::{Anomaly, Result};
 use std::ops::Range;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod directory;
 use directory::{Entry, Misread, read_directory, rows_at, write_directory};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page;
 use page::{Taken, read_page};
 

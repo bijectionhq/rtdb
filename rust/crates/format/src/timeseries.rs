@@ -38,17 +38,26 @@ use crate::page_facts::{facts_of_known, flags_of};
 use crate::zone_map::{PageZoneMap, label_mask, salted_unit_tag, unit_mask};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod block_frame;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod column_frame;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod column_values;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod decode_charge;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod int_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retracted_rows;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retraction_cut;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod retraction_frame;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod value_tag;
 
 pub use value_tag::TimeSeriesValueType;

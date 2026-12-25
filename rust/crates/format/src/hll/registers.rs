@@ -14,7 +14,8 @@ use {rtdb_value::field::be_number, vstd::prelude::*};
 
 /// Why stored bytes are no sketch, or two of them have no union.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Unsound {
     /// They are not `2^bits` registers.
     Shape,
@@ -145,7 +146,8 @@ pub(crate) fn union_of(left: &[u8], right: &[u8]) -> Result<Vec<u8>, Unsound> {
     Ok(both)
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Unsound {
     pub(crate) fn reason(self) -> &'static str {
         match self {

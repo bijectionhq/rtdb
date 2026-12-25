@@ -1,3 +1,4 @@
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod element_place;
 pub mod iid_path;
 

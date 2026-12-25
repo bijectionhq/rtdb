@@ -31,7 +31,8 @@ pub const LITERAL: u64 = 1;
 pub const FILL: u64 = 2;
 
 /// Why bytes are no set.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Malformed {
     /// A number is cut off.
     Truncated,
@@ -198,7 +199,8 @@ pub fn read_set<'a>(input: &mut &'a [u8]) -> Result<Chunks, Malformed> {
     Ok(chunks)
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Malformed {
     pub fn reason(self) -> &'static str {
         match self {

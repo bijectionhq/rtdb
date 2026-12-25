@@ -111,7 +111,8 @@ pub fn byte_bound_prefix(value: &[u8]) -> &[u8] {
 }
 
 /// The least and greatest prefix of the keys added so far. Only a key makes or moves them.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ByteBounds {
     min: Vec<u8>,
     max: Vec<u8>,
@@ -488,7 +489,8 @@ pub fn settles(reverse: bool, key: &[u8], following: Option<Option<(&[u8], &[u8]
 
 /// What a walk does once it can take no live key.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum WalkStep {
     /// Nominate the keys of the first unread page.
     ReadPage,

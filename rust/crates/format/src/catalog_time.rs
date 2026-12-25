@@ -5,6 +5,7 @@
 //! reveals of an erased version is then no finer than what the database's own history already keeps, and a bound that
 //! was sound before widening, for pruning or for supersession, is sound after it.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod grain;
 
 pub use grain::{ceil, floor, is_coarse};

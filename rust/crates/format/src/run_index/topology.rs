@@ -18,7 +18,8 @@ use rtdb_value::field;
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const ABSENT_CHILD: u32 = 4294967295;
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PointNode {
     Nil,
     IidBranch([Option<usize>; 4]),
@@ -44,7 +45,8 @@ pub(super) struct Topology {
 
 /// Why bytes are no topology.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Misread {
     Nodes,
     Truncated,
@@ -402,7 +404,8 @@ pub(super) fn read(input: &[u8], count: usize, pages: usize, blocked: bool, star
     Ok(Topology { nodes, blocks, end })
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Misread {
     pub(super) fn reason(self) -> &'static str {
         match self {

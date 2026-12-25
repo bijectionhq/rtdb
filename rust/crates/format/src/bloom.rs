@@ -6,16 +6,21 @@ use roaring::RoaringBitmap;
 use rtdb_columnar::{ArrowCell, Cells, Raw};
 use rtdb_value::{error::{Anomaly, Result}, logical::{LogicalType, ScalarType}, id::StatsSeed, value::Value};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod container;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod layout;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod low_values;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod place_walk;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod probe_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod run_step;
 
 use container::Stored;

@@ -35,10 +35,10 @@ pub(super) const MAX_ROOT_BYTES: usize = 4194304;
 pub(super) const MAX_RANGE_BYTES: usize = 16777216;
 
 /// The place and the digest of a directory, as the catalog records them.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy))]
 pub struct HistoryRoot { pub offset: u64, pub length: u32, pub(super) digest: [u8; 32] }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy))]
 pub struct HistoryRange {
     pub first: Iid,
     pub last: Iid,
@@ -52,7 +52,8 @@ pub struct HistoryRange {
 
 /// Why bytes are no root or no directory of an object.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Unsound {
     RootLength,
     RootPlace,
@@ -453,7 +454,8 @@ pub(super) fn check(bytes: &[u8], magic: &[u8; 8], owner: &[u8; 32], limit: u64)
     Ok(count)
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Unsound {
     pub(super) fn reason(self) -> &'static str {
         match self {

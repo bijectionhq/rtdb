@@ -8,7 +8,8 @@ use vstd::prelude::*;
 
 /// Why bytes are no declaration.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Misread {
     Shape,
     Length,
@@ -67,7 +68,8 @@ pub(super) fn read(bytes: &[u8]) -> Result<&[u8], Misread> {
     Ok(name)
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Misread {
     pub(super) fn reason(self) -> &'static str {
         match self {

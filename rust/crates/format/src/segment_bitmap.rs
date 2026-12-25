@@ -22,7 +22,9 @@ use chunks::{Chunk, Chunks, Merge};
 use wire::{FILL, LITERAL, Malformed, SINGLE};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod chunks;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod wire;
 
 /// The compressed, canonical set of the segment identifiers one unit is stored in.

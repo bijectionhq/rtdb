@@ -13,15 +13,20 @@ use crate::{
 };
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod one_parent;
 use one_parent::OneParent;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod page_leaves;
 use page_leaves::PageLeaves;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod header;
 use header::Header;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod prefix;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod topology;
 pub use topology::PointNode;
 use topology::ABSENT_CHILD;

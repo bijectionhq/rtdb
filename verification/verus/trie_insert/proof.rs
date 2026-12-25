@@ -18,7 +18,7 @@ mod leaf_split_step;
 mod partition_step;
 #[path = "../../../rust/crates/format/src/trie/walk_step.rs"]
 mod walk_step;
-#[path = "../trie_leaf_merge/laws.rs"]
+#[path = "../../../rust/crates/format/src/trie/laws.rs"]
 mod laws;
 
 fn main() {}

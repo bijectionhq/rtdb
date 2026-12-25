@@ -26,11 +26,14 @@ use rtdb_value::field;
 use crate::ipc::read::{block_header, file_block};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves that nothing here panics.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reference;
 pub use reference::{MAX_PAGE_BYTES, ROOT_REF_FIXED_BYTES};
 use reference::{Invalid, Reference};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stored;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_range;
 use page_range::in_order;
 

@@ -20,7 +20,8 @@ pub const ROWS: usize = 128;
 
 /// What the directory says of one page.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Entry {
     pub first: i64,
     pub max: i64,
@@ -31,7 +32,8 @@ pub struct Entry {
 }
 
 /// Why bytes are no directory.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Misread {
     /// The first byte does not say whether the stream is ordered.
     Order,

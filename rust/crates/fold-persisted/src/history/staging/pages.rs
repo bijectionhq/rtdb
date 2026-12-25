@@ -6,13 +6,13 @@
 
 use rtdb_value::big_endian;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const BODY_PAGE_BYTES: usize = 64 * 1024;
 /// RootRef with an empty summary, wrapped in a length-delimited protobuf field.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 const PROTECTED_PAGE_REFERENCE_BYTES: u64 = rtdb_format::cow_page::ROOT_REF_FIXED_BYTES as u64 + 2;
 
 #[derive(Clone, Copy)]
@@ -21,7 +21,7 @@ pub(super) struct Pages {
     index: u64,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 pub(super) open spec fn references(bytes: u64) -> int {
@@ -45,7 +45,7 @@ impl Pages {
 
 } // verus!
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out == 75 * references(bytes),
 ))]
 pub(super) fn reference_bytes(bytes: u64) -> u64 {
@@ -54,17 +54,17 @@ pub(super) fn reference_bytes(bytes: u64) -> u64 {
     count * PROTECTED_PAGE_REFERENCE_BYTES
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures out.valid(), out.left() == bytes, out.ordinal() == 0,
 ))]
 pub(super) fn begin(bytes: u64) -> Pages {
     Pages { remaining: bytes, index: 0 }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Pages {
     /// Reject a short interior page, wrong final length or any trailing page.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ok =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
         requires old(self).valid(),
         ensures
             final(self).valid(),
@@ -82,7 +82,7 @@ impl Pages {
     }
 
     /// Tree rows name successive indices from zero, even for an empty body.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ok =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
         requires old(self).valid(),
         ensures
             final(self).valid(),
@@ -93,7 +93,7 @@ impl Pages {
             !ok ==> *final(self) == *old(self),
     ))]
     pub(super) fn tree_row(&mut self, key: &[u8], length: usize) -> bool {
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! { big_endian::value_bytes(self.index); };
         let Some((index, suffix)) = big_endian::split(key) else { return false; };
         if index != self.index || !suffix.is_empty() { return false; }
@@ -101,7 +101,7 @@ impl Pages {
     }
 
     /// Direct references are nonempty leaves with no summary.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ok =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
         requires old(self).valid(),
         ensures
             final(self).valid(),
@@ -114,7 +114,7 @@ impl Pages {
         length != 0 && height == 0 && summary.is_empty() && self.consume(length)
     }
 
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         ensures out == (self.ordinal() > 0 && self.left() == 0),
     ))]
     pub(super) fn complete(&self) -> bool {

@@ -6,9 +6,12 @@ use rtdb_value::error::{Anomaly, Result};
 
 pub mod admission;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod allocation;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod buffer_layout;
 mod canonical;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod column_shape;
 pub mod copy_input;
 pub mod copy_stream;
@@ -18,17 +21,22 @@ pub mod flight;
 pub mod funded;
 mod nulls;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_cut;
 pub mod pages;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod patch_room;
 mod projection;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod projection_step;
 pub mod read;
 mod record_spans;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod slice_rules;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod validity;
 pub mod write;
 

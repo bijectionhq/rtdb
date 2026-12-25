@@ -32,12 +32,15 @@ pub use crate::page_facts::{
 pub use crate::zone_skip::ZoneMapDecision;
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod entry;
 pub use entry::{PAGE_ZONE_MAP_LEN, PageZoneMap};
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod lattice;
 pub(crate) use lattice::CompiledLabelLattice;
 use lattice::{read_lattice, write_lattice};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod summaries;
 use summaries::read_summaries;
 

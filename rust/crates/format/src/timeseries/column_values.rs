@@ -19,7 +19,8 @@ use {
 };
 
 /// Why bytes are not the values of a column.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Misread {
     Number(Issue),
     /// A step leads out of `i64`.
@@ -226,7 +227,8 @@ pub(super) fn read_bits(bytes: &[u8], len: usize) -> Option<PackedBits> {
     PackedBits::masked(words, len)
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Misread {
     pub(super) fn reason(self) -> &'static str {
         match self {

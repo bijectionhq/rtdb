@@ -13,7 +13,8 @@ use std::ops::Range;
 use vstd::prelude::*;
 
 /// Blocks compare by where they start.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct FileBlock {
     start: u64,
     body: u64,

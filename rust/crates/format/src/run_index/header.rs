@@ -31,7 +31,8 @@ pub(super) struct Header<'a> {
 
 /// Why bytes are no prefix of a run index.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Misread {
     Truncated,
     /// No writer pads a prefix to the stated length.
@@ -134,7 +135,8 @@ pub(super) fn read(prefix: &[u8]) -> Result<Header<'_>, Misread> {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Misread {
     pub(super) fn reason(self) -> &'static str {
         match self {

@@ -21,7 +21,8 @@ use rtdb_value::field::{bytes16, bytes32, number16, number32, taken};
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 const MAGIC: u64 = 0x3330_5354_4244_5452;
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Header {
     pub rows: u32,
     pub columns: u16,
@@ -44,7 +45,8 @@ pub struct Sections<'a> {
 }
 
 /// Why bytes are no block.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Broken {
     Header,
     NoColumns,

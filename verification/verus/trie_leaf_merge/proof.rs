@@ -7,6 +7,7 @@ mod leaf_sort_step;
 #[path = "../../../rust/crates/format/src/trie/leaf_find_step.rs"]
 mod leaf_find_step;
 
+#[path = "../../../rust/crates/format/src/trie/laws.rs"]
 mod laws;
 
 extern crate self as rtdb_value;

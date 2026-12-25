@@ -35,7 +35,7 @@ use crate::{funded::{FundedAllocation, FundedColumn, builder_overflow}, page::Pa
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
-pub(crate) mod bit_run;
+pub mod bit_run;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod row_ends;
 use bit_run::Filled;

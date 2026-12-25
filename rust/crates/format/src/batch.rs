@@ -1,13 +1,17 @@
 //! Arrow event batch construction, projection, copy, spill, and compaction layouts.
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cell_rules;
 mod columns;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod event_columns;
 mod layout;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod legs;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod page_rules;
 mod selected;
 

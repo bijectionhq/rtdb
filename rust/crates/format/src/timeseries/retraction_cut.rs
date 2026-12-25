@@ -263,7 +263,8 @@ pub fn follows(previous: Option<Version>, version: Version) -> bool {
 
 /// The cut-stamped deltas of one block. Each change keeps them ascending, so no caller can break the order that every read
 /// decides by.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Deltas<T> {
     held: Vec<(Version, T)>,
 }

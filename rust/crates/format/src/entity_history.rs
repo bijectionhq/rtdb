@@ -25,7 +25,9 @@ use crate::batch::EventBatch;
 use crate::table_keys::{TableSlug, TrieKey};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod directory;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tiling;
 
 const ROOT_MAGIC: &[u8; 8] = b"RTDBHST2";

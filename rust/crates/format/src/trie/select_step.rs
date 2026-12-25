@@ -7,21 +7,21 @@
 #![allow(unexpected_cfgs)]
 
 use super::reach_step::may_supersede;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use super::reach_step::supersedes;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub trait Recorded<P> {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<P, T> Recorded<P> for T {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 pub trait Judged<P> {}
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl<P, C> Judged<P> for C {}
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// What a page records, and the scan's times.
@@ -86,30 +86,30 @@ proof fn pushed<A>(s: Seq<A>, x: A)
 }
 
 /// The tests of one page.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub trait PageTests<P>: Recorded<P> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out == self.shows(*page),
         out ==> self.starts(*page) < self.till(),
     ))]
     fn may_show(&self, page: &P) -> bool;
 
     /// The least start of the page's versions in valid time and in system time, and the greatest in system time.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out.1 == self.starts(*page), out.2 == self.newest(*page),
     ))]
     fn bounds(&self, page: &P) -> (i64, i64, i64);
 
     /// Whether a page that is no match may matter to one.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures self.shows(*page) || self.erases(*page) ==> out))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures self.shows(*page) || self.erases(*page) ==> out))]
     fn may_matter(&self, page: &P) -> bool;
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self.starts(*page) < self.till())))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (self.starts(*page) < self.till())))]
     fn starts_in_time(&self, page: &P) -> bool;
 
     /// Whether a page that shows nothing may erase one of the first `count` pages' matches or constrain its times. `first`
     /// is the least start of those pages, in valid time and in system time.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         requires count <= pages@.len(),
         ensures
             out == self.limits(*page, first, pages@.take(count as int)),
@@ -119,9 +119,9 @@ pub trait PageTests<P>: Recorded<P> {
 }
 
 /// The caller's test of a page's content.
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 pub trait Content<P>: Judged<P> {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
         out == old(self).may_match(*page),
         forall|other: P| #[trigger] final(self).may_match(other) == old(self).may_match(other),
     ))]
@@ -130,7 +130,7 @@ pub trait Content<P>: Judged<P> {
 
 /// Puts the pages that a scan reads in `emitted`: the matches, and then the pages that matter to them. Both keep the order of
 /// `eligible`. `dependent` is a worklist. `content` is asked once, in order, of each page that shows something.
-#[cfg_attr(verus_keep_ghost, verus_spec(
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
     requires old(emitted)@.len() == 0, old(dependent)@.len() == 0,
     ensures exists|oldest: int, stale: bool|
         #[trigger] chosen(*pages, *old(content), eligible@, final(emitted)@, oldest, stale),
@@ -141,7 +141,7 @@ pub fn select<'a, P, T: PageTests<P>, C: Content<P>>(
     let mut first_valid = i64::MAX;
     let mut first_system = i64::MAX;
     let mut k = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             k <= eligible@.len(),
             forall|other: P| #[trigger] content.may_match(other) == old(content).may_match(other),
@@ -156,7 +156,7 @@ pub fn select<'a, P, T: PageTests<P>, C: Content<P>>(
     ))]
     while k < eligible.len() {
         let page = eligible[k];
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(eligible@.contains(eligible@[k as int]));
             pushed(emitted@, page);
@@ -174,16 +174,16 @@ pub fn select<'a, P, T: PageTests<P>, C: Content<P>>(
     }
     let count = emitted.len();
     if count == 0 {
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(chosen(*pages, *old(content), eligible@, emitted@, i64::MAX + 1, false)); }
         return;
     }
     let first = (first_valid, first_system);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost matched = emitted@; }
     let mut stale = false;
     let mut i = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= dependent@.len(),
             emitted@ == matched,
@@ -194,16 +194,16 @@ pub fn select<'a, P, T: PageTests<P>, C: Content<P>>(
     ))]
     while i < dependent.len() && !stale {
         let page = dependent[i];
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! { assert(emitted@.take(count as int) =~= matched); }
         stale = !pages.may_show(page) && pages.starts_in_time(page)
             && pages.may_limit(page, first, emitted.as_slice(), count);
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(emitted@.take(count as int) =~= matched); }
     let mut i = 0;
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= dependent@.len(),
             count == matched.len(),
@@ -230,7 +230,7 @@ pub fn select<'a, P, T: PageTests<P>, C: Content<P>>(
             pages.may_limit(page, first, emitted.as_slice(), count)
         };
         if retained {
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
                 pushed(emitted@, page);
                 assert(emitted@.push(page).take(count as int) =~= emitted@.take(count as int));
@@ -239,7 +239,7 @@ pub fn select<'a, P, T: PageTests<P>, C: Content<P>>(
         }
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert forall|j: int| 0 <= j < eligible@.len() && pages.shows(*#[trigger] eligible@[j])
             && (old(content).may_match(*eligible@[j]) || supersedes(pages.newest(*eligible@[j]) as int, first.1 as int, stale))

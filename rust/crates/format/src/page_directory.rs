@@ -20,7 +20,9 @@ use crate::{
 };
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod parts;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sections;
 
 use parts::{Misread, Salted, read_head, read_parts};

@@ -7,8 +7,10 @@ use rtdb_columnar::ColumnPresence;
 use crate::{catalog::entry::combine_hll_registers, ipc::funded::sole_grant};
 use {rtdb_value::{error::{Anomaly, Result}, id::StatsSeed}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod register_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod registers;
 
 pub const DEFAULT_REGISTER_COUNT: usize = 1024;

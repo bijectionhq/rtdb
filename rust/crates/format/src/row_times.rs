@@ -6,14 +6,14 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use crate::trie::proto::TemporalMetadata;
 
 /// The least and the greatest of one time of some rows. Both are `None` where there is no row.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
 pub struct Extremes {
     pub least: Option<i64>,
     pub most: Option<i64>,
@@ -21,14 +21,14 @@ pub struct Extremes {
 
 /// The extremes of each time of some rows.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
 pub struct RowTimes {
     pub valid_from: Extremes,
     pub valid_to: Extremes,
     pub system_from: Extremes,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 impl Extremes {
@@ -50,7 +50,7 @@ impl Extremes {
 }
 
 /// The extremes of two sets of rows together.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.joins(left, right)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.joins(left, right)))]
 fn joined(left: Extremes, right: Extremes) -> Extremes {
     let least = match (left.least, right.least) {
         (Some(left), Some(right)) => Some(if left <= right { left } else { right }),
@@ -66,7 +66,7 @@ fn joined(left: Extremes, right: Extremes) -> Extremes {
 }
 
 /// The times of two sets of rows together.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.valid_from.joins(left.valid_from, right.valid_from), out.valid_to.joins(left.valid_to, right.valid_to),
     out.system_from.joins(left.system_from, right.system_from),
 ))]
@@ -77,7 +77,7 @@ pub fn merged(left: RowTimes, right: RowTimes) -> RowTimes {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.valid_from.least == wire.min_valid_from, out.valid_from.most == wire.max_valid_from,
     out.valid_to.least == wire.min_valid_to, out.valid_to.most == wire.max_valid_to,
     out.system_from.least == wire.min_system_from, out.system_from.most == wire.max_system_from,
@@ -91,7 +91,7 @@ pub fn row_times(wire: &TemporalMetadata) -> RowTimes {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.min_valid_from == times.valid_from.least, out.max_valid_from == times.valid_from.most,
     out.min_valid_to == times.valid_to.least, out.max_valid_to == times.valid_to.most,
     out.min_system_from == times.system_from.least, out.max_system_from == times.system_from.most,

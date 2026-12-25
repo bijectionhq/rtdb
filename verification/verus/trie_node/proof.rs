@@ -14,6 +14,8 @@ mod leaf_merge_step;
 mod leaf_sort_step;
 #[path = "../../../rust/crates/format/src/trie/leaf_split_step.rs"]
 mod leaf_split_step;
+#[path = "../../../rust/crates/format/src/trie/laws.rs"]
+mod laws;
 #[path = "../../../rust/crates/format/src/trie/node.rs"]
 mod node;
 #[path = "../../../rust/crates/format/src/trie/partition_step.rs"]

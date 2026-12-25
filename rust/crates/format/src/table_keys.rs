@@ -24,6 +24,7 @@ fn signed_position(value: &str) -> Result<i64> {
 
 /// The physical file format of a persisted table data file.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Ord, PartialOrd, Hash, Serialize, Deserialize)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 pub enum DataFormat {
     /// Arrow IPC file (`tables/<slug>/data/<trie>.arrow`).
     #[default]

@@ -33,7 +33,8 @@ pub(super) const UNLABELED: u8 = 0x02;
 
 /// Directory-local tag identities are full salted digests of opaque label bytes.
 /// A colon in an RTDB label has no special meaning.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum CompiledLabelLattice {
     Compact { stems: Arc<Dictionary>, pages: Vec<Slots> },
     Overflow(Vec<Stems>),
@@ -41,7 +42,8 @@ pub(crate) enum CompiledLabelLattice {
 
 /// Why bytes are not the labels of a directory's pages.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Misread {
     Truncated,
     /// The length of a list of tags is no `usize`.
@@ -58,7 +60,8 @@ pub(super) enum Misread {
 
 /// Why labels have no stored form.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Unwritable {
     /// A list has more tags than its length can say.
     Long,
@@ -399,14 +402,16 @@ pub(super) fn write_lattice(lattice: &CompiledLabelLattice, bytes: &mut Vec<u8>)
     Ok(())
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Unwritable {
     pub(super) fn reason(self) -> &'static str {
         match self { Self::Long => "A list of labels is longer than its stored length can say" }
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Misread {
     pub(super) fn reason(self) -> &'static str {
         match self {

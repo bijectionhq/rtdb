@@ -12,17 +12,17 @@ use rtdb_value::{id::Iid, timestamp::Timestamp};
 
 use super::page_times::PageTimes;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use super::page_times::Held;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use rtdb_format::{iid_block::{disjoint, selected}, iid_bounds::between, key_bound};
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use rtdb_value::lex;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 /// What the metadata of a file records of one of its pages. What is None is not known.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(crate) struct PageSeen<'p> {
     /// The least and the greatest prefix of the `_id` of its puts.
     pub(crate) keys: Option<(&'p [u8], &'p [u8])>,
@@ -35,7 +35,7 @@ pub(crate) struct PageSeen<'p> {
 }
 
 /// The rows that a read looks for.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
 pub(crate) enum Rows<'q> {
     /// Those with an id from the first one up to the second.
@@ -47,7 +47,7 @@ pub(crate) enum Rows<'q> {
 }
 
 /// Only versions that are current somewhere from `floor` on.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
 pub(crate) struct Standing {
     pub(crate) floor: i64,
@@ -57,7 +57,7 @@ pub(crate) struct Standing {
 }
 
 /// What a read looks for on a page.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
 pub(crate) struct Looks<'q> {
     /// Only versions with an `_id` in `[lo, hi)`. An empty `hi` leaves the range unbounded.
@@ -74,7 +74,7 @@ pub(crate) struct Looks<'q> {
     pub(crate) since: Option<Timestamp>,
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 /// One stored version, as far as a read chooses by it.
@@ -146,10 +146,10 @@ pub(crate) open spec fn sought(windows: Seq<(Iid, Iid)>, id: Seq<u8>) -> bool {
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<'q> Looks<'q> {
     /// A read at `cut` of every version of `rows`.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         out.rows == rows, out.cut == cut,
         forall|version: Stored| rows.has(version.id) && version.times.system_from <= cut.0 ==> #[trigger] out.wants(version),
     ))]
@@ -158,7 +158,7 @@ impl<'q> Looks<'q> {
     }
 
     /// Whether `page` may hold a version that the read looks for.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.sound(),
         ensures !out ==> forall|version: Stored| #[trigger] page.encloses(version) ==> !self.wants(version),
     ))]
@@ -166,7 +166,7 @@ impl<'q> Looks<'q> {
         if self.named && !page.names_keys { return false; }
         if let (Some((lo, hi)), Some((least, most))) = (self.keys, page.keys) {
             if !byte_bounds_meet((least, most), lo, hi) {
-                #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                #[cfg(verus_keep_ghost)]
                 proof! {
                     assert forall|version: Stored| #[trigger] page.encloses(version) implies !self.wants(version) by {
                         if self.wants(version) {
@@ -192,10 +192,10 @@ impl<'q> Looks<'q> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Rows<'_> {
     /// Whether a page of `bounds` may hold one of the rows.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires self.ordered(),
         ensures !out ==> forall|id: Seq<u8>| #[trigger] page_ids::admits(bounds, id) ==> !self.has(id),
     ))]
@@ -208,7 +208,7 @@ impl Rows<'_> {
             },
             Rows::Within(spans) => match bounds {
                 Some((least, most)) => {
-                    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+                    #[cfg(verus_keep_ghost)]
                     proof! {
                         assert forall|id: Seq<u8>, i: int| #[trigger] page_ids::admits(bounds, id) && 0 <= i < spans@.len()
                             && between((#[trigger] spans@[i]).0.0@, id, spans@[i].1.0@)
@@ -225,22 +225,22 @@ impl Rows<'_> {
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Standing {
     /// Whether a version that ends at `until` or earlier may stand for the read.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
         !out ==> forall|end: int| end <= until ==> !#[trigger] self.admits(end),
     ))]
     fn reaches(&self, until: i64) -> bool { if self.head { self.floor < until } else { self.floor <= until } }
 }
 
 /// Whether `bounds` leave room for an id from `first` up to `last`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     !out ==> forall|id: Seq<u8>| #[trigger] page_ids::admits(bounds, id) ==> !between(first.0@, id, last.0@),
 ))]
 fn overlap(bounds: Option<(Iid, Iid)>, first: &Iid, last: &Iid) -> bool {
     let Some((least, most)) = bounds else { return true; };
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|id: Seq<u8>| #[trigger] page_ids::admits(bounds, id) && between(first.0@, id, last.0@)
             implies !lex::before(last.0@, least.0@) && !lex::before(most.0@, first.0@) by {
@@ -254,7 +254,7 @@ fn overlap(bounds: Option<(Iid, Iid)>, first: &Iid, last: &Iid) -> bool {
 /// The instant from which no version of a page is current: what the page records, and no later than what its file records.
 /// A file that is read under a cap records nothing (`CatalogTrie::bounding_recency`), and then its page does not either: the
 /// cap can hide the version that closed another one.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     file is None ==> out is None,
     out matches Some(until) ==> forall|end: int|
         (file matches Some(last) ==> end <= last) && (page matches Some(last) ==> end <= last) ==> #[trigger] at_most(end, until),
@@ -268,7 +268,7 @@ pub(crate) fn current_until(file: Option<i64>, page: Option<i64>) -> Option<i64>
 }
 
 /// The instant from which no version is current on a page of two parts. What one part does not record, the page does not know.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(until) ==> here is Some && there is Some
         && forall|end: int| end <= here->Some_0 || end <= there->Some_0 ==> #[trigger] at_most(end, until),
 ))]
@@ -281,14 +281,14 @@ pub(crate) fn joined_until(here: Option<i64>, there: Option<i64>) -> Option<i64>
 
 /// Whether a page may hold a put with a key in one of `ranges`. `bounds` are the ends of its keys, or None where they are
 /// not known. An empty second end leaves a range unbounded.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     !out ==> (bounds matches Some(ends) && forall|key: Seq<u8>| #[trigger] key_bound::encloses((ends.0@, ends.1@), key)
         ==> !asked(ranges@, ranges@.len() as int, key)),
 ))]
 pub(crate) fn keys_meet(bounds: Option<(&[u8], &[u8])>, ranges: &[(&[u8], &[u8])]) -> bool {
     let Some(ends) = bounds else { return true; };
     let mut at: usize = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= ranges@.len(),
             forall|key: Seq<u8>| #[trigger] key_bound::encloses((ends.0@, ends.1@), key) ==> !asked(ranges@, at as int, key),
@@ -297,7 +297,7 @@ pub(crate) fn keys_meet(bounds: Option<(&[u8], &[u8])>, ranges: &[(&[u8], &[u8])
     while at < ranges.len() {
         let (lo, hi) = ranges[at];
         if byte_bounds_meet(ends, lo, hi) { return true; }
-        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        #[cfg(verus_keep_ghost)]
         proof! {
             assert forall|key: Seq<u8>| #[trigger] key_bound::encloses((ends.0@, ends.1@), key) implies !asked(ranges@, at + 1, key) by {
                 if asked(ranges@, at + 1, key) {
@@ -315,7 +315,7 @@ pub(crate) fn keys_meet(bounds: Option<(&[u8], &[u8])>, ranges: &[(&[u8], &[u8])
     false
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 pub(crate) open spec fn in_range(range: (&[u8], &[u8]), key: Seq<u8>) -> bool {
@@ -333,12 +333,12 @@ pub(crate) open spec fn at_most(end: int, until: i64) -> bool { end <= until }
 
 /// Whether a file may hold a row within one of `windows`. `path` are the ends of its partition and `recorded` the ends of the
 /// ids that it records. Each is None where it is not known.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     !out ==> forall|id: Seq<u8>| #[trigger] page_ids::admits(path, id) && page_ids::admits(recorded, id) ==> !sought(windows@, id),
 ))]
 pub(crate) fn file_meets(path: Option<(Iid, Iid)>, recorded: Option<(Iid, Iid)>, windows: &[(Iid, Iid)]) -> bool {
     let mut at: usize = 0;
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
+    #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= windows@.len(),
             forall|w: int, id: Seq<u8>| 0 <= w < at && #[trigger] page_ids::admits(path, id) && page_ids::admits(recorded, id)
@@ -355,7 +355,7 @@ pub(crate) fn file_meets(path: Option<(Iid, Iid)>, recorded: Option<(Iid, Iid)>,
 
 /// The last of the numbered rows at or below `target` that a file can show, or None where it shows none. Its rows lie from
 /// `first` up to `last`, and `first` is None where it is not known. A cut that hides the end of the file lowers `last`.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     match out {
         Some(upper) => upper <= target && forall|row: u128| row <= last && row <= target ==> #[trigger] below(row, upper),
         None => forall|row: u128| (first matches Some(first) ==> first <= row) && row <= last ==> !#[trigger] below(row, target),
@@ -369,7 +369,7 @@ pub(crate) fn last_shown(target: u128, first: Option<u128>, last: u128) -> Optio
     }
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 pub(crate) open spec fn below(row: u128, upper: u128) -> bool { row <= upper }
@@ -377,7 +377,7 @@ pub(crate) open spec fn below(row: u128, upper: u128) -> bool { row <= upper }
 }
 
 /// What the summary of a page says of the `_id` of its versions.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
 pub(crate) enum IdSummary {
     /// The page has no summary that can be read. It can hold anything.
@@ -388,7 +388,7 @@ pub(crate) enum IdSummary {
     Column(Option<i64>),
 }
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 verus! {
 
 impl IdSummary {
@@ -404,10 +404,10 @@ impl IdSummary {
 
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 impl IdSummary {
     /// Whether a version on the page may have an `_id`.
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures !out ==> forall|ids: nat| #[trigger] self.fits(ids) ==> ids == 0))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures !out ==> forall|ids: nat| #[trigger] self.fits(ids) ==> ids == 0))]
     pub(crate) fn may_name(self) -> bool {
         match self {
             IdSummary::Unread => true,

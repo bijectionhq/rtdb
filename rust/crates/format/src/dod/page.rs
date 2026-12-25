@@ -30,7 +30,8 @@ pub(super) enum Taken {
 }
 
 /// Why bytes are not the page of an entry.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Misread {
     Codes(Unpacked),
     /// The rows are not what the entry says of them.

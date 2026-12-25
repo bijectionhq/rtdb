@@ -6,8 +6,12 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.verus]
+verify = true
+
 [features]
 sim = []
+verus = ["rtdb-columnar/verus", "rtdb-history/verus", "rtdb-value/verus"]
 
 [dependencies]
 rtdb-history.workspace = true

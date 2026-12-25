@@ -36,7 +36,8 @@ impl LeafTimes {
 
 /// The bounds that the statistics of a leaf keep of the times of its rows, as a reader finds them. None where they keep none.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct LeafTimes {
     pub least_valid_from: Option<Timestamp>,
     pub most_valid_to: Option<Timestamp>,

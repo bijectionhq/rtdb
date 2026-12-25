@@ -6,10 +6,11 @@
 use rtdb_format::event::Operation;
 use rtdb_value::timestamp::Timestamp;
 
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+#[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ReceiptVersion<T> {
     Body { cells: T, position: u64, system_time: Timestamp },
     /// A family erase closed a unit the receipt depends on. Retention
@@ -17,7 +18,7 @@ pub enum ReceiptVersion<T> {
     Redacted { position: u64, system_time: Timestamp },
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         out is Some <==> (op is Put || op is Redacted),
         op matches Operation::Put(cells) ==> out == Some(ReceiptVersion::Body { cells, position, system_time }),

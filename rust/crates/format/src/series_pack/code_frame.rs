@@ -23,7 +23,8 @@ pub(crate) struct Packed<'a> {
 }
 
 /// Why bytes hold no codes of a page.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Misread {
     /// No page has so many codes, or codes so wide.
     Shape,

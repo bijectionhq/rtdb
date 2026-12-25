@@ -12,9 +12,11 @@ mod body;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod custody;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod extensions;
 mod fold_set;
 mod objects;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pages;
 pub use custody::{unit_custody_address, unit_custody_key, staging_range};
 pub use fold_set::StagedFoldSet;

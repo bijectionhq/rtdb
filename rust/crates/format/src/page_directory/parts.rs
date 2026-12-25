@@ -55,7 +55,8 @@ pub(super) struct Parts<'a> {
 
 /// Why bytes are no page directory.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Misread {
     /// The head is cut off or names a format that no build knows.
     Unknown,
@@ -269,7 +270,8 @@ pub(super) fn read_parts<'a>(input: &mut &'a [u8], format: Format, pages: usize)
     Ok(Parts { digests, audit, zone_maps })
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Misread {
     pub(super) fn reason(self) -> &'static str {
         match self {

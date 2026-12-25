@@ -17,7 +17,8 @@ use vstd::prelude::*;
 pub const WORDS: u64 = 0x0400_0000_0000_0000;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Chunk {
     /// The word `word`, holding the identifiers of `bits`: neither none nor all of them.
     Word { word: u64, bits: u64 },
@@ -25,7 +26,8 @@ pub enum Chunk {
     Fill { word: u64, words: u64 },
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Chunks {
     held: Vec<Chunk>,
 }

@@ -1,6 +1,8 @@
-use crate::byte_order_keys::{byte_order, two_byte_strings};
-use crate::leaf_merge_step::{leaf_le, ordered, RowRank};
-use crate::lex::{first_difference, shared, shifted};
+//! The order of rows in a leaf as one number, for the proofs of the steps beside it. Nothing here ships.
+
+use rtdb_value::byte_order_keys::{byte_order, two_byte_strings};
+use super::leaf_merge_step::{leaf_le, ordered, RowRank};
+use rtdb_value::lex::{first_difference, shared, shifted};
 use vstd::prelude::*;
 use vstd::relations::{sorted_by, total_ordering};
 use vstd::seq_lib::lemma_sorted_unique;

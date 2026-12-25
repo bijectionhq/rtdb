@@ -12,7 +12,8 @@ use vstd::prelude::*;
 
 /// The types of one arrangement of buffers.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ColumnShape {
     Null,
     RunEnds,
@@ -156,7 +157,8 @@ impl ColumnShape {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl ColumnShape {
     /// The shape of a column of Arrow's type.
     pub(super) fn of(data_type: &arrow_schema::DataType) -> rtdb_value::error::Result<Self> {

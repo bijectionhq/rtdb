@@ -14,6 +14,14 @@
     },
     {
       "paths": [
+        "rust/crates/fold-persisted/src/persisted/read_set/walk.rs"
+      ],
+      "require": {
+        "a walk takes its charges from the reader and makes none itself": "\\A(?:(?!Charged\\s*(?:::|\\{))[\\s\\S])*?#\\[cfg\\(test\\)\\]\\s*mod\\s*tests"
+      }
+    },
+    {
+      "paths": [
         "rust/crates/typed/src/read/primary.rs"
       ],
       "require": {

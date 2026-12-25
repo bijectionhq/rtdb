@@ -27,7 +27,8 @@ pub(super) struct Reference<'a> {
     pub summary: &'a [u8],
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Invalid {
     Magic,
     AddressWidth,

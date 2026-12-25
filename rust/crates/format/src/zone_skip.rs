@@ -14,7 +14,8 @@ pub type UnitTag = [u8; 16];
 
 /// Exact outcome of asking a page's summary.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ZoneMapDecision {
     /// Page may contain matching readable rows and must be opened.
     MayMatch,
