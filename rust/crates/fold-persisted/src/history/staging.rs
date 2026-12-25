@@ -235,9 +235,14 @@ impl StagingRoot {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StagingDisposition {
+    /// Its caller gave the publication up.
     Abandoned,
+    /// An erase took a unit that one of its parts carried.
     Erased,
+    /// A restore cleared the directory.
     Restored { cap: u64 },
+    /// The lease of one of its parts ended.
+    Lapsed,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -256,6 +261,7 @@ impl StagingRelease {
             StagingDisposition::Abandoned => (Disposition::Abandoned, None),
             StagingDisposition::Erased => (Disposition::Erased, None),
             StagingDisposition::Restored { cap } => (Disposition::Restored, Some(cap)),
+            StagingDisposition::Lapsed => (Disposition::Lapsed, None),
         };
         proto::StagingRelease {
             manifest: Some(self.manifest.to_vec()),
@@ -274,6 +280,7 @@ impl StagingRelease {
         let disposition = match (Disposition::try_from(receipt.disposition), receipt.restore_cap) {
             (Ok(Disposition::Abandoned), None) => StagingDisposition::Abandoned,
             (Ok(Disposition::Erased), None) => StagingDisposition::Erased,
+            (Ok(Disposition::Lapsed), None) => StagingDisposition::Lapsed,
             (Ok(Disposition::Restored), Some(cap)) if cap < position => StagingDisposition::Restored { cap },
             _ => return Err(invalid()),
         };

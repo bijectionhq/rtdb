@@ -16,6 +16,7 @@ use rtdb_typed::submit::HistoryWindow;
 use rtdb_value::{error::{Anomaly, ConflictKind, ForbiddenKind, Kind, PublicationMoveCause, Result}, hash::Digest, labels::{DecisionVisibility, RowAnswers}, retry_identity::split_derived, timestamp::Timestamp, unit_digest::UnitDigest};
 
 use super::{balance::{Refusal, revise}, stock::part_charge};
+use crate::pipeline::writer::publication_step::release_stands;
 
 pub struct Directory<'a> {
     pages: &'a dyn AllocatedPageStore,
@@ -65,8 +66,10 @@ impl PreparedStagePart {
 
 #[derive(Clone, Copy)]
 pub(crate) enum ReleaseSlot {
+    /// What the caller abandoned.
     Abandon,
-    Discard(Digest),
+    /// What a lapse, an erase or a restore took.
+    Discard,
 }
 
 pub(crate) fn release_refusal(release: StagingRelease) -> Anomaly {
@@ -76,6 +79,7 @@ pub(crate) fn release_refusal(release: StagingRelease) -> Anomaly {
         StagingDisposition::Abandoned => ConflictKind::PublicationAbandoned { position, released_bytes },
         StagingDisposition::Erased => ConflictKind::StagedErased { position, released_bytes: Some(released_bytes) },
         StagingDisposition::Restored { cap } => ConflictKind::StagedRestored { position, cap, released_bytes },
+        StagingDisposition::Lapsed => ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease },
     };
     Anomaly::from_code(Kind::Conflict(kind).code(), "The staged manifest was already released")
 }
@@ -174,31 +178,39 @@ impl<'a> Directory<'a> {
         Ok((released, edit))
     }
 
-    /// The current branch's newest matching release.
+    /// The newest release of `id` in `slot` that stands, whatever manifest it names.
     pub(crate) async fn release_for(
         &self, head: &DbHead, id: &PublicationId, slot: ReleaseSlot, retention: std::time::Duration,
     ) -> Result<Option<StagingRelease>> {
         let Some(ledger) = head.staging_root().release_ledger() else { return Ok(None); };
         let key = id.receipt_key();
         let prefix = release_prefix(key.as_bytes(), slot);
+        let (by_caller, named) = match slot {
+            ReleaseSlot::Abandon => (true, 0),
+            ReleaseSlot::Discard => (false, size_of::<Digest>()),
+        };
         let mut end = prefix.clone();
-        end.extend_from_slice(&[u8::MAX; 9]);
-        let mut found = None;
+        end.resize(prefix.len() + named + 9, u8::MAX);
+        let mut found: Option<StagingRelease> = None;
         rtdb_cow_tree::visit(self.pages, ledger, prefix.clone()..end, self.memory, |row| {
             let suffix = row.key.strip_prefix(prefix.as_slice())
+                .and_then(|bytes| bytes.get(named..))
                 .and_then(|bytes| <[u8; 8]>::try_from(bytes).ok())
                 .ok_or_else(|| invalid("A staging release has an invalid ledger address"))?;
             let position = !u64::from_be_bytes(suffix);
-            if head.undone_restore(position).is_some() { return Ok(true); }
+            if !release_stands(by_caller, head.undone_restore(position).is_some()) { return Ok(true); }
             let release = StagingRelease::decode(&row.value)
                 .map_err(|_| rtdb_tx::ledger::retry_unverifiable(position))?;
             if row.key != release_key(key.as_bytes(), release) {
                 return Err(rtdb_tx::ledger::retry_unverifiable(position));
             }
-            rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lower())?;
-            found = Some(release);
-            Ok(false)
+            if found.is_none_or(|newest| newest.position < release.position) { found = Some(release); }
+            // The rows of a slot without a manifest in its key come newest first.
+            Ok(named != 0)
         }).await?;
+        if let Some(release) = found {
+            rtdb_tx::transact::require_retained_staging_release(release, retention, head.witnessed_lower())?;
+        }
         Ok(found)
     }
 
@@ -267,24 +279,49 @@ impl<'a> Directory<'a> {
         Ok((row.key.clone(), release))
     }
 
-    /// The edit that takes out every part whose lease is over, with its charge and its custody, and the bytes that it gives
-    /// back. `None` where there is none. No release is recorded: nobody holds a claim on the bytes, and a Publish or an Abandon
-    /// that names such a part hears that its manifest moved.
+    /// The edit that takes out every publication with a part whose lease is over, closes its key, and gives back the bytes.
+    /// `None` where there is none. No Publish can take such a publication any more, so its other parts go with it.
     pub(crate) async fn discard_lapsed(
-        &self, root: &StagingRoot, is_over: impl Fn(Option<Timestamp>) -> bool + Send + Sync,
+        &self, root: &StagingRoot, position: u64, decided_at: Timestamp, is_over: impl Fn(Option<Timestamp>) -> bool + Send + Sync,
     ) -> Result<Option<(u64, StagingRootEdit)>> {
         let Some(directory) = root.directory() else { return Ok(None); };
-        let mut over = Vec::new();
+        let mut over = BTreeSet::new();
         rtdb_cow_tree::visit(self.pages, directory, Vec::new()..publication::directory_end(), self.memory, |row| {
-            let part = StagingPartRef::decode(&row.value)?;
-            if is_over(part.lease_until) {
-                let (_, address) = parse_entry(&row.key)?;
-                over.push((row.key, address, part));
+            if is_over(StagingPartRef::decode(&row.value)?.lease_until) {
+                over.insert(parse_entry(&row.key)?.0.to_vec());
             }
             Ok(true)
         }).await?;
         if over.is_empty() { return Ok(None); }
-        self.remove_leaves(root, over.iter().map(|(key, address, part)| (key.clone(), address, part))).await.map(Some)
+        self.close_publications(root, over, position, decided_at, StagingDisposition::Lapsed).await.map(Some)
+    }
+
+    /// Takes every part of the publications `closing` out and closes their keys, in one edit: no record of the log has the one
+    /// without the other. A key left open would take further parts, which a Publish would then apply without the lost ones.
+    async fn close_publications(
+        &self, root: &StagingRoot, closing: BTreeSet<Vec<u8>>, position: u64, decided_at: Timestamp, disposition: StagingDisposition,
+    ) -> Result<(u64, StagingRootEdit)> {
+        let directory = root.directory().ok_or_else(|| invalid("A closed publication has no staged part"))?;
+        let mut retired = Vec::new();
+        let mut records = Vec::with_capacity(closing.len());
+        for key in closing {
+            let mut parts = BTreeMap::new();
+            let mut affected = BTreeMap::new();
+            rtdb_cow_tree::visit(self.pages, directory, staging_range(&key), self.memory, |row| {
+                let (receipt_key, address) = parse_entry(&row.key)?;
+                if receipt_key != key { return Err(invalid("A staged part key is outside its publication")); }
+                let part = StagingPartRef::decode(&row.value)?;
+                accumulate_release(&mut affected, receipt_key, &row.key, &address, &part)?;
+                parts.insert(address.clone(), part.clone());
+                retired.push((row.key, address, part));
+                Ok(true)
+            }).await?;
+            let released = affected.remove(&key).unwrap_or(0);
+            records.push((key, release_fact(manifest(&parts), released, position, decided_at, disposition)?));
+        }
+        let (released, mut edit) = self.remove_leaves(root, retired.iter().map(|(key, address, part)| (key.clone(), address, part))).await?;
+        edit.next = edit.next.with_releases(self.record_releases(root, records).await?);
+        Ok((released, edit))
     }
 
     async fn remove(
@@ -391,7 +428,8 @@ impl<'a> Directory<'a> {
         Ok(parts)
     }
 
-    /// Settles K6 over the root after any selected Publish release. The emitted edit still compares the original root.
+    /// Settles K6 over the root after any selected Publish release. The emitted edit still compares the original root. The other
+    /// parts of a publication that carries a closed unit go with it, since no Publish may apply them without the erased one.
     pub(crate) async fn settle_erased_units(
         &self, predecessor: &StagingRoot, root: &StagingRoot, closed: &BTreeSet<UnitDigest>,
         position: u64, decided_at: Timestamp,
@@ -404,26 +442,17 @@ impl<'a> Directory<'a> {
         }
         if matches.is_empty() { return Ok(None); }
 
-        let mut retired = Vec::with_capacity(matches.len());
-        let mut affected = BTreeMap::<Vec<u8>, u64>::new();
+        let mut closing = BTreeSet::new();
         for (key, indexed) in matches {
-            let (receipt_key, address) = parse_entry(&key)?;
+            let (receipt_key, _) = parse_entry(&key)?;
             let part = self.leaf(root, &key).await?.ok_or_else(|| invalid("Staging custody names an absent part"))?;
             if !indexed.is_subset(part.units()) {
                 return Err(invalid("Staging custody names a part outside its units"));
             }
-            accumulate_release(&mut affected, receipt_key, &key, &address, &part)?;
-            retired.push((key, address, part));
+            closing.insert(receipt_key.to_vec());
         }
-        let mut records = Vec::with_capacity(affected.len());
-        for (key, released) in affected {
-            let before = self.entries_for_key(root, &key).await?;
-            let release = release_fact(manifest(&before), released, position, decided_at, StagingDisposition::Erased)?;
-            records.push((key, release));
-        }
-        let (_, edit) = self.remove_leaves(root, retired.iter().map(|(key, address, part)| (key.clone(), address, part))).await?;
-        let ledger = self.record_releases(root, records).await?;
-        Ok(Some(StagingRootEdit::new(predecessor.clone(), edit.next.with_releases(ledger))))
+        let (_, edit) = self.close_publications(root, closing, position, decided_at, StagingDisposition::Erased).await?;
+        Ok(Some(StagingRootEdit::new(predecessor.clone(), edit.next)))
     }
 
     /// Clears pending stock at the restore marker and records each released manifest under that marker.
@@ -545,21 +574,23 @@ fn release_prefix(key: &[u8], slot: ReleaseSlot) -> Vec<u8> {
             address.push(0);
             address.extend_from_slice(key);
         }
-        ReleaseSlot::Discard(manifest) => {
+        ReleaseSlot::Discard => {
             address.push(1);
             address.extend_from_slice(key);
-            address.extend_from_slice(&manifest);
         }
     }
     address
 }
 
 fn release_key(key: &[u8], release: StagingRelease) -> Vec<u8> {
-    let slot = match release.disposition {
-        StagingDisposition::Abandoned => ReleaseSlot::Abandon,
-        StagingDisposition::Erased | StagingDisposition::Restored { .. } => ReleaseSlot::Discard(release.manifest),
+    let mut key = match release.disposition {
+        StagingDisposition::Abandoned => release_prefix(key, ReleaseSlot::Abandon),
+        StagingDisposition::Erased | StagingDisposition::Restored { .. } | StagingDisposition::Lapsed => {
+            let mut key = release_prefix(key, ReleaseSlot::Discard);
+            key.extend_from_slice(&release.manifest);
+            key
+        }
     };
-    let mut key = release_prefix(key, slot);
     key.extend_from_slice(&(!release.position).to_be_bytes());
     key
 }
@@ -716,7 +747,8 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let directory = Directory::new(&pages, &memory);
         for identity in [RetryIdentity::perpetual([3; 16]).unwrap(), RetryIdentity::bounded(Timestamp(500), [3; 16]).unwrap()] {
-            for disposition in [StagingDisposition::Abandoned, StagingDisposition::Erased, StagingDisposition::Restored { cap: 1 }] {
+            for disposition in [StagingDisposition::Abandoned, StagingDisposition::Erased, StagingDisposition::Restored { cap: 1 },
+                StagingDisposition::Lapsed] {
                 let key = rtdb_typed::submit::receipt_key(&[1; 32], &identity);
                 let release = release_fact([7; 32], 10, 2, Timestamp(20), disposition).unwrap();
                 let ledger = directory.record_releases(&StagingRoot::EMPTY, [(key.into_bytes(), release)]).await.unwrap();
@@ -880,16 +912,16 @@ mod tests {
         assert_eq!(removal.predecessor, root);
         let next = removal.next;
         let head = with_staging(&next);
-        let release = directory.release_for(&head, &id, ReleaseSlot::Discard(staged.manifest), std::time::Duration::from_secs(1))
+        let release = directory.release_for(&head, &id, ReleaseSlot::Discard, std::time::Duration::from_secs(1))
             .await.unwrap().unwrap();
         assert_eq!(release.disposition, StagingDisposition::Erased);
         assert_eq!(release.position, 6);
         // The release row holds the acknowledged manifest and not the salt a guess of the erased body needs.
         assert_eq!(release.manifest, staged.manifest);
         assert!(!release.encode().windows(32).any(|bytes| bytes == target.salt));
-        assert_eq!(release.released_bytes.get(), root.charged_bytes() - next.charged_bytes());
-        assert_eq!(next.charged_bytes(), kept.charged_bytes());
-        assert_eq!(directory.entries(&next, &id).await.unwrap().into_keys().collect::<Vec<_>>(), [unrelated]);
+        assert_eq!(release.released_bytes.get(), root.charged_bytes());
+        assert_eq!(next.charged_bytes(), 0);
+        assert!(directory.entries(&next, &id).await.unwrap().is_empty(), "no Publish may apply {unrelated:?} without the erased part");
         assert!(directory.part_keys_for_unit(&next, UnitDigest::of(b"also-indexed")).await.unwrap().is_empty());
         assert!(directory.settle_erased_units(&next, &next, &closed, 7, Timestamp(11)).await.unwrap().is_none());
     }

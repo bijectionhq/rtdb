@@ -1379,9 +1379,14 @@ It says `MAY_HAVE_APPLIED` now. No wait and no repeat settles it: read the rows 
 === Staged parts whose lease is over give their room back
 
 A process that ended between a Stage and its Publish left its parts in the staging directory for good, and their bytes counted against the staging stock of the database (64 MiB unless configured). After enough of them every Stage was refused with `rtdb.writer/staging-exhausted`.
-Each flush takes the parts out now whose lease is over by the earliest time that the keepers may mean, and so does a Stage that finds no room, before it is refused.
-A Publish or an Abandon that names such a part is refused as `PublicationMoved` with the cause Manifest. Before, a Publish was refused with the cause Lease.
-In a database that continues a declared loss or a regional replacement, a Publish whose parts are all gone hears `RetryHistoryLost` with `MAY_HAVE_APPLIED` instead, because the publication may have applied in the lost history.
+Each flush takes every publication out now that has a part whose lease is over by the earliest time that the keepers may mean, and so does a Stage that finds no room, before it is refused.
+That closes the key of the publication: until the retention of adapter receipts has passed, each Stage, Publish and Abandon under it is refused as `PublicationMoved` with the cause Lease, and nothing was applied. Stage all parts again under a new key.
+
+=== A publication is applied with every part that was staged, or not at all
+
+An erase took only the staged parts out that carried the erased unit, and a restore took all of them. The key stayed open to other manifests, so a Publish could apply the parts that were left, or staged later, without the lost ones and without their guards.
+A key that lost a part is closed now. Each Stage and Publish under it is refused with `StagedErased` or `StagedRestored`, whatever manifest it names, until the retention of adapter receipts has passed. An erase takes the other parts of the publication with it.
+Stage all parts again under a new key. A key that its caller abandoned is reopened by a restore to before the Abandon, as before.
 A part that was staged without a lease keeps its room until a Publish or an Abandon.
 
 === A writer that cannot finish its recovery is reported

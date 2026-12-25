@@ -12,7 +12,7 @@ fn a_named_payload_stays(epoch: u64, through: u64, named: bool)
     assert(named || epoch > through ==> !goes);
 }
 
-/// A part that was discarded is in no publication that is decided later. The record of the discard has the time `at`, which is
+/// A publication whose part was discarded could not be published any more. The record of the discard has the time `at`, which is
 /// no earlier than `earliest`, later records have later times, and a Publish takes the earliest lease of its parts, `cutoff`.
 fn a_discarded_part_is_published_by_nobody(until: i64, earliest: i64, at: i64, cutoff: i64, later: i64)
     requires
@@ -23,6 +23,38 @@ fn a_discarded_part_is_published_by_nobody(until: i64, earliest: i64, at: i64, c
     let over = is_over(Some(until), earliest);
     let found = lapse(later, cutoff, at);
     assert(over ==> found is Recorded);
+}
+
+/// The parts of one key: the places that were ever staged, those that the directory holds, and the release that stands.
+pub struct Parts {
+    pub ever: Set<int>,
+    pub held: Set<int>,
+    pub released: Option<Released>,
+}
+
+/// While no release stands, nothing that was staged is gone.
+pub open spec fn whole(parts: Parts) -> bool { parts.released is None ==> parts.held == parts.ever }
+
+/// An applied publication has every part that was ever staged under its key, or nothing is applied: a Publish takes what the
+/// directory holds, and a key that answers holds all of it. A Stage that is admitted keeps this.
+fn a_publication_has_every_part_or_none(Ghost(parts): Ghost<Parts>, released: Option<Released>, Ghost(place): Ghost<int>)
+    requires
+        whole(parts),
+        parts.released == released,
+{
+    let answer = key_answer(released);
+    assert(answer is Open ==> parts.held == parts.ever);
+    assert(answer is Open ==> whole(Parts {
+        ever: parts.ever.insert(place), held: parts.held.insert(place), released,
+    }));
+}
+
+/// A lapse, an erase and a restore take parts and close the key in one record. No later restore opens it again.
+fn a_key_that_lost_a_part_stays_closed(same: bool, undone: bool)
+{
+    let stands = release_stands(false, undone);
+    let answer = key_answer(Some(Released { by_caller: false, same }));
+    assert(stands && answer is Gone);
 }
 
 /// A part whose lease still runs at `now` stays.

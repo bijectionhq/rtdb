@@ -460,7 +460,9 @@ async fn a_staged_part_gives_its_room_back_once_its_lease_is_over() {
     assert_eq!(writer.head().meta.staging_root().charged_bytes(), room, "the new part alone is charged");
     let refused = writer.publish_publication(admission, &id(4), ended.manifest, None, None, DecisionVisibility::unrestricted())
         .await.unwrap_err();
-    assert!(refused.is(&Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Manifest })));
+    let lapsed = Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease });
+    assert!(refused.is(&lapsed) && !refused.prior_use_unknown());
+    assert!(writer.abandon_publication(admission, &id(4), ended.manifest).await.unwrap_err().is(&lapsed));
 
     cell.at(120_000_000);
     writer.flush_writer().flush().await.unwrap();
@@ -470,6 +472,60 @@ async fn a_staged_part_gives_its_room_back_once_its_lease_is_over() {
     cell.at(900_000_000);
     writer.flush_writer().flush().await.unwrap();
     assert_ne!(writer.head().meta.staging_root().charged_bytes(), 0, "a part without a lease stays until somebody ends it");
+}
+
+/// A key that lost a part takes no other one, also after a restore to before the loss: a Publish would apply the rest alone.
+#[tokio::test]
+async fn a_key_that_lost_a_part_takes_no_other_part() {
+    use crate::test_support::{Cell, DATABASE};
+    use rtdb_tx::publication::{Part, PartCell, PartKey, PublicationId, StageLease};
+    use rtdb_value::{coord::{DatabaseId, LogId}, error::PublicationMoveCause, retry_identity::RetryIdentity};
+
+    let cell = Cell::new();
+    cell.create(DATABASE).await;
+    let mut writer = cell.writer(DATABASE, 1).await;
+    let admission = PublicationAdmission { writer: writer.writes().adapter_writer().await.unwrap(), grant: None, request: None };
+    let id = |name| PublicationId {
+        database: LogId::of(DatabaseId(*DATABASE.as_bytes())), principal: [3; 32], key: RetryIdentity::perpetual([name; 16]).unwrap(),
+    };
+    let key = |name| PartKey { cell: PartCell::HOME, name: vec![name] };
+    let part = |until| Part::new(Vec::new(), Vec::new(), None).unwrap()
+        .with_stage_lease(Some(StageLease::Requested { until: Timestamp(until) }));
+    let lapsed = Kind::Conflict(ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease });
+
+    let write = |tag: u8| GuardedWrite::adapter([1; 32], rtdb_typed::submit::Submit {
+        fence_lineage: None, blinding: None, database_id: admission.writer.db_log.bytes(),
+        retry_key: RetryIdentity::perpetual([tag; 16]).unwrap(), guards: vec![],
+        ops: vec![adapter::Mutation::SetGlobal { key: vec![1], value_digest: [tag; 32] }], alternative: None, within: None,
+    });
+
+    cell.at(10_000_000);
+    let before_the_loss = writer.apply_transaction(&write(8)).await.unwrap().system_time;
+    let first = writer.stage_publication_part(admission, &id(4), key(1), None, part(20_000_000), 4096).await.unwrap();
+    writer.stage_publication_part(admission, &id(4), key(2), None, part(35_000_000), 4096).await.unwrap();
+    cell.at(30_000_000);
+    writer.apply_transaction(&write(9)).await.unwrap();
+    writer.flush_writer().flush().await.unwrap();
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0, "no Publish could take the live part without the lapsed one");
+    let refused = writer.stage_publication_part(admission, &id(4), key(3), None, part(50_000_000), 4096).await.unwrap_err();
+    assert!(refused.is(&lapsed), "{refused:?}");
+
+    // A Stage that finds no room gets none from its own publication.
+    writer.stage_publication_part(admission, &id(5), key(1), None, part(40_000_000), 4096).await.unwrap();
+    let room = writer.head().meta.staging_root().charged_bytes();
+    cell.at(70_000_000);
+    let refused = writer.stage_publication_part(admission, &id(5), key(2), None, part(90_000_000), room).await.unwrap_err();
+    assert!(refused.is(&lapsed), "{refused:?}");
+    assert_eq!(writer.head().meta.staging_root().charged_bytes(), 0);
+
+    writer.forks().restore_to(before_the_loss).await.unwrap();
+    for (name, place) in [(4, 1), (4, 3), (5, 2)] {
+        let refused = writer.stage_publication_part(admission, &id(name), key(place), None, part(90_000_000), 4096).await.unwrap_err();
+        assert!(refused.is(&lapsed), "{refused:?}");
+    }
+    let refused = writer.publish_publication(admission, &id(4), first.manifest, None, None, DecisionVisibility::unrestricted())
+        .await.unwrap_err();
+    assert!(refused.is(&lapsed), "{refused:?}");
 }
 
 #[tokio::test]
@@ -1286,6 +1342,8 @@ async fn restore_preserves_surviving_abandon_and_records_its_own_staging_release
     assert_eq!(release.kind, Kind::Conflict(ConflictKind::StagedRestored {
         position: marker, cap: cap.basis.position(), released_bytes: pending_bytes,
     }));
+    let closed = writer.stage_publication_part(admission, &id(4), key.clone(), None, body.clone(), 4096).await.unwrap_err();
+    assert_eq!(closed.kind, release.kind, "a key whose part a restore took takes no other one");
     assert_eq!(writer.state().head, at);
     let anew = writer.stage_publication_part(admission, &id(3), key, None, body, 4096).await.unwrap();
     assert_ne!(anew.manifest, undone.manifest, "the same body staged anew commits under its own salt");

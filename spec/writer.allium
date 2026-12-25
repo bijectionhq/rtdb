@@ -466,10 +466,13 @@ rule ReleaseAbandonedPublication {
 -- The next mapped grant is contiguous only with version space and no reservation beyond the replayed logical frontier.
 -- Restart filters inherited erase jobs by the member's marked resolutions through the recovered logical head.
 -- Lapse alone leaves the part and its stock held in the Home directory, until a discard.
--- Each flush discards every part whose lease the keepers' lower bound has reached, and so does a Stage that finds no room, before it is refused.
--- One record takes the parts out with their charge and custody. Its time is no earlier than the keepers' latest bound, so no later Publish finds such a part live.
--- A discard records no release: a Publish or an Abandon that names a discarded part is refused, because its manifest moved.
--- At a declared-loss successor or a regional replacement a Publish whose parts are all discarded returns RetryHistoryLost with MAY_HAVE_APPLIED.
+-- Each flush discards every publication with a part whose lease the keepers' lower bound has reached, and so does a Stage that finds no room, before it is refused.
+-- One record takes all its parts out with their charge and custody, and closes its key. Its time is no earlier than the keepers' latest bound, so no later Publish finds such a part live.
+-- A key that lost a part takes no further Stage and no Publish until its release ends its retention, whatever manifest the call names.
+-- So an applied publication has every part that was ever staged under its key, with its guards, or nothing is applied.
+-- The release says how the part was lost: a lapse answers PublicationMoved with the cause Lease, an erase StagedErased and a restore StagedRestored.
+-- A Stage whose own publication lapsed gets no room from it: the discard closes its key, and the Stage is refused.
+-- A restore to before an Abandon undoes the Abandon and opens its key. It opens no key whose part a lapse, an erase or an earlier restore took.
 -- A part without a lease is never discarded, and a suspended writer discards nothing.
 -- A lease-bearing Publish requires every staged leg to carry a lease and its deciding commit time to precede every deadline.
 -- A lapsed leg refuses the whole decision with no edits, and a retained Publish receipt still answers its original decision.
@@ -499,7 +502,7 @@ rule ReleaseAbandonedPublication {
 -- A surviving Abandon replay returns the original released byte count and precludes reuse of its key.
 -- Abandon classifies its own retained release before the consumed Publish verdict and matching discard disposition.
 -- Erasure and restore record StagedErased and StagedRestored for each pre-release manifest they affect, in the same record as the stock release.
--- Restore clears the pending directory and keeps the release ledger, which answers only dispositions whose original cut survives.
+-- Restore clears the pending directory and keeps the release ledger. An Abandon whose original cut does not survive answers no more, and every other release still does.
 -- Release evidence uses the common receipt expiry and keeps its elapsed key as a tombstone.
 -- Stage checks its candidate manifest against surviving retained releases at installation, including a same-body acknowledgement.
 -- A part's digest commits to its body under a random salt its directory leaf alone holds (erasure.allium), so a retry of the same body finds the held leaf by that leaf's salt.
@@ -515,7 +518,7 @@ rule ReleaseAbandonedPublication {
 -- An older writer cannot retire allocations claimed by a newer writer epoch.
 -- Replacement, Publish, Abandon, erasure and writer recovery puncture detached payload keys.
 -- Recovery and reclaim retry custody until both regions hold the puncture or the keyring's retirement.
--- A single-log unit erase or family resolution removes all matching parts once in the closing record and settles their staged keys before its ledger mark.
+-- A single-log unit erase or family resolution removes all matching parts once in the closing record, with the other parts of their publications, and settles their staged keys before its ledger mark.
 -- A terminal erase in an applied Publish and the Publish release share one staging transition.
 -- The page keyring publishes before the root edit can enter the ordered log.
 -- The single-log entrypoint refuses the retired participant request with its typed refusal.

@@ -152,6 +152,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_lapsed_publication_is_told_as_open": {
+      "defect": "A Publish whose parts lapsed is told as one that may have applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
+          "find": "            | ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_told.rs",
+          "function": "after_release_lookup",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

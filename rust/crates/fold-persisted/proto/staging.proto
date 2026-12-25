@@ -18,6 +18,7 @@ message StagingRelease {
     ABANDONED = 1;
     ERASED = 2;
     RESTORED = 3;
+    LAPSED = 4;
   }
   optional bytes manifest = 1;
   optional uint64 released_bytes = 2;

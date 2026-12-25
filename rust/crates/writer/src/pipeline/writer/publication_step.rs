@@ -53,6 +53,46 @@ pub fn lapse(at: i64, cutoff: i64, ordered: i64) -> Lapse {
     }
 }
 
+/// The release that stands for a publication's key.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub struct Released {
+    /// Its caller abandoned the publication. Otherwise a lapse, an erase or a restore took the parts.
+    pub by_caller: bool,
+    /// The release names the manifest that is asked for.
+    pub same: bool,
+}
+
+/// What the key of a publication answers to its next Stage and Publish.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum KeyAnswer {
+    /// No part that was ever staged under the key is gone.
+    Open,
+    /// The caller abandoned another manifest under the key.
+    Foreign,
+    /// The parts of the publication are gone, and the release says why.
+    Gone,
+}
+
+/// A key that lost a part takes no further Stage and no Publish, whatever manifest they name: the parts that would follow would
+/// be published without the lost one and without its guards.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Open <==> released is None,
+    out is Foreign <==> (released matches Some(release) && release.by_caller && !release.same),
+))]
+pub fn key_answer(released: Option<Released>) -> KeyAnswer {
+    match released {
+        None => KeyAnswer::Open,
+        Some(release) => if release.by_caller && !release.same { KeyAnswer::Foreign } else { KeyAnswer::Gone },
+    }
+}
+
+/// Whether a release still stands. A restore to before an Abandon undoes it, as it undoes what was published after that place.
+/// It brings no part back that a lapse, an erase or an earlier restore took, so those releases stand.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(by_caller && undone)))]
+pub fn release_stands(by_caller: bool, undone: bool) -> bool { !by_caller || !undone }
+
 /// Whether a staged part is over: it has a lease, and even the earliest time that the keepers may mean, `earliest`, has reached
 /// its end. No Publish can take such a part, and a part without a lease stays until somebody publishes or abandons it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (until matches Some(end) && end <= earliest)))]
@@ -71,5 +111,15 @@ mod tests {
     fn only_a_part_whose_lease_the_keepers_have_passed_is_over() {
         assert!(is_over(Some(20), 20) && is_over(Some(20), 21));
         assert!(!is_over(Some(20), 19) && !is_over(None, i64::MAX));
+    }
+
+    #[test]
+    fn a_key_that_lost_a_part_answers_no_manifest() {
+        for same in [false, true] {
+            assert_eq!(key_answer(Some(Released { by_caller: false, same })), KeyAnswer::Gone);
+        }
+        assert_eq!(key_answer(Some(Released { by_caller: true, same: false })), KeyAnswer::Foreign);
+        assert_eq!(key_answer(None), KeyAnswer::Open);
+        assert!(release_stands(false, true) && !release_stands(true, true));
     }
 }

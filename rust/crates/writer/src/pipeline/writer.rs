@@ -14,7 +14,7 @@ mod leave;
 mod maintenance_authority;
 mod ports;
 mod publication;
-mod publication_step;
+pub(crate) mod publication_step;
 mod publication_told;
 mod publish_run;
 mod commit_run;

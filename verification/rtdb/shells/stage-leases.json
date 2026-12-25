@@ -107,7 +107,8 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "a staged part is discarded only on the keepers' lower bound, in a record whose time holds the lapse": "(?s)async fn discard_over_parts\\(.*?let at = self\\.publication_decision_time\\(witnessed\\.upper\\(\\)\\)\\?;.*?directory\\.discard_lapsed\\(&root, \\|until\\| is_over\\(until\\.map\\(\\|until\\| until\\.0\\), witnessed\\.lower\\(\\)\\.0\\)\\)\\.await\\?;.*?pages\\.finish\\(\\)\\.await\\?;\\s*let edit = edit\\.at_stage_decision\\(at, None\\)\\?;\\s*self\\.writes\\(\\)\\.append_sections\\(epoch, rtdb_history::Entry::single\\(&edit\\)\\?\\)\\.await\\?;",
+        "a staged part is discarded only on the keepers' lower bound, in a record whose time holds the lapse": "(?s)async fn discard_over_parts\\(.*?let at = self\\.publication_decision_time\\(witnessed\\.upper\\(\\)\\)\\?;.*?directory\\.discard_lapsed\\(&root, position, at, \\|until\\| is_over\\(until\\.map\\(\\|until\\| until\\.0\\), witnessed\\.lower\\(\\)\\.0\\)\\)\\.await\\?;.*?pages\\.finish\\(\\)\\.await\\?;\\s*let edit = edit\\.at_stage_decision\\(at, None\\)\\?;\\s*self\\.writes\\(\\)\\.append_sections\\(epoch, rtdb_history::Entry::single\\(&edit\\)\\?\\)\\.await\\?;",
+        "a key that lost a part takes no Stage and no Publish": "(?s)self\\.require_staging_units_open\\(&staged_units\\)\\.await\\?;\\s*self\\.require_open_key\\(id, None\\)\\.await\\?;.*?for slot in \\[ReleaseSlot::Abandon, ReleaseSlot::Discard\\] \\{\\s*let prior = directory\\.release_for\\(meta, id, slot, retention\\)\\.await\\?;.*?match \\(key_answer\\(released\\), prior\\) \\{.*?\\(KeyAnswer::Gone, Some\\(prior\\)\\) => return Err\\(release_refusal\\(prior\\)\\),",
         "a Stage is refused for want of room only when no lapsed part holds any": "Err\\(full\\) if full\\.code\\.is_one_of\\(&\\[crate::errors::STAGING_EXHAUSTED\\]\\) => \\{\\s*if !self\\.discard_lapsed_parts\\(\\)\\.await \\{ return Err\\(full\\); \\}\\s*self\\.stage_within_room\\("
       }
     },
@@ -116,7 +117,7 @@
         "rust/crates/writer/src/publication/directory.rs"
       ],
       "require": {
-        "a discarded part gives back its charge and its custody once": "(?s)async fn discard_lapsed\\(.*?if is_over\\(part\\.lease_until\\) \\{.*?self\\.remove_leaves\\(root, over\\.iter\\(\\).*?async fn remove_leaves<.*?if !keys\\.insert\\(key\\) \\{ return Err\\(.*?let edit = self\\.edit\\(\\s*root, keys\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\), custody\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\),\\s*remaining, "
+        "a discarded part gives back its charge and its custody once": "(?s)async fn discard_lapsed\\(.*?if is_over\\(StagingPartRef::decode\\(&row\\.value\\)\\?\\.lease_until\\) \\{.*?async fn close_publications\\(.*?self\\.remove_leaves\\(root, retired\\.iter\\(\\).*?async fn remove_leaves<.*?if !keys\\.insert\\(key\\) \\{ return Err\\(.*?let edit = self\\.edit\\(\\s*root, keys\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\), custody\\.into_iter\\(\\)\\.map\\(Edit::Delete\\)\\.collect\\(\\),\\s*remaining, "
       }
     },
     {

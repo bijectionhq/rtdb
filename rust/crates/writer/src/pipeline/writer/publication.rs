@@ -4,7 +4,7 @@ use bytes::Bytes;
 use logkeeper_contract::Lsn;
 use rtdb_blob::key::ObjectKey;
 use rtdb_cow_tree::{AllocatedPageStore, PageReader};
-use rtdb_fold_persisted::history::{StagingPageReader, StagingRoot, StagingRootEdit};
+use rtdb_fold_persisted::history::{StagingDisposition, StagingPageReader, StagingRoot, StagingRootEdit};
 use rtdb_format::cow_page::{PageDescriptor, RootRef};
 use rtdb_unit_store::{allocation::ObjectAllocator, unit_name::UnitName, unit_store::UnitStore};
 use rtdb_reclaim_ledger::{collection::CollectionRecords, collection::StagedPayloadKey};
@@ -16,7 +16,7 @@ use uuid::Uuid;
 use crate::publication::{Directory, ReleaseSlot, permits, release_refusal};
 
 use super::super::{flush::Publication, receipt_evidence::{ReceiptsNow, Recorded}};
-use super::publication_step::{Lapse, is_over, lapse, lets_payload_go, may_lease, within_longest};
+use super::publication_step::{KeyAnswer, Lapse, Released, is_over, key_answer, lapse, lets_payload_go, may_lease, within_longest};
 use super::publication_told::{after_order, after_release_lookup, failed};
 use super::publish_run::{self, Ask, Decided, Refusal, Told};
 use super::{Anomaly, ConflictKind, DecisionVisibility, GuardedWrite, Kind, PublicationAdmission, Receipt, RequestKind, Timestamp, TransactState, TransactionOrder, WriterCore, no_writer};
@@ -236,7 +236,8 @@ impl WriterCore {
     }
 
     /// Stage one cell-keyed body against the caller's admitted staging stock. A Stage is refused for want of room only when no
-    /// part whose lease is over holds any: a publisher that ended before its Publish must not keep its room for good.
+    /// part whose lease is over holds any: a publisher that ended before its Publish must not keep its room for good. A Stage
+    /// whose own publication lapsed gets no room from it: the discard closes the key, and the second try is refused with it.
     pub(in crate::pipeline) async fn stage_stored_part(
         &mut self, admission: PublicationAdmission, id: &rtdb_tx::publication::PublicationId,
         key: rtdb_tx::publication::PartKey, expected: Option<[u8; 32]>, body: rtdb_tx::publication::StoredPartBody,
@@ -252,7 +253,7 @@ impl WriterCore {
         }
     }
 
-    /// Takes the staged parts out whose lease is over, and answers whether it gave room back. A failure leaves them for the
+    /// Takes the publications out that have a part whose lease is over, and answers whether it gave room back. A failure leaves them for the
     /// next flush or the next Stage that finds no room, and does not fail its caller, which did nothing yet.
     pub(in crate::pipeline) async fn discard_lapsed_parts(&mut self) -> bool {
         match self.discard_over_parts().await {
@@ -275,7 +276,8 @@ impl WriterCore {
         let pages = self.publication_pages().await?;
         let root = self.require_prefix()?.transactions.head().meta.staging_root().clone();
         let directory = Directory::new(&pages, &self.options.memory);
-        let over = directory.discard_lapsed(&root, |until| is_over(until.map(|until| until.0), witnessed.lower().0)).await?;
+        let position = self.require_prefix()?.stream.version(pages.next)?.0;
+        let over = directory.discard_lapsed(&root, position, at, |until| is_over(until.map(|until| until.0), witnessed.lower().0)).await?;
         let Some((released, edit)) = over else { return Ok(0) };
         pages.finish().await?;
         let edit = edit.at_stage_decision(at, None)?;
@@ -325,6 +327,7 @@ impl WriterCore {
         })?;
         self.require_stage_rights(part, &staged_units, visibility).await?;
         self.require_staging_units_open(&staged_units).await?;
+        self.require_open_key(id, None).await?;
         let unchanged_prefix = if part.guards().any(|guard| matches!(guard,
             rtdb_typed::submit::Guard::Absent { .. } | rtdb_typed::submit::Guard::Unchanged { .. })) {
             let (prefix, _) = self.write_view().durable_lookup(TransactState::staged_guard_reads(), |state, reads| {
@@ -418,7 +421,7 @@ impl WriterCore {
         self.write_view().durable_lookup(BTreeSet::new(), |state, reads| {
             state.require_unconsumed_publication(reads, &key)
         }).await?;
-        if let Some(prior) = directory.release_for(meta, id, ReleaseSlot::Discard(manifest), retention).await? {
+        if let Some(prior) = directory.release_for(meta, id, ReleaseSlot::Discard, retention).await? {
             return Err(release_refusal(prior));
         }
         let witnessed = self.seat.phase.writer().ok_or_else(no_writer)?.keeper_time.witness().await?;
@@ -456,17 +459,27 @@ impl WriterCore {
     }
 
     async fn require_unreleased_publication(&self, id: &rtdb_tx::publication::PublicationId, manifest: [u8; 32]) -> Result<()> {
+        self.require_open_key(id, Some(manifest)).await
+    }
+
+    /// Refuses a key whose parts were released, by the name of the release. `manifest` is the one that the caller asks for.
+    async fn require_open_key(&self, id: &rtdb_tx::publication::PublicationId, manifest: Option<[u8; 32]>) -> Result<()> {
         let pages = self.publication_pages().await?;
         let directory = Directory::new(&pages, &self.options.memory);
         let meta = &self.durable_transactions()?.head().meta;
         let retention = self.publication_release_retention()?;
-        for slot in [ReleaseSlot::Abandon, ReleaseSlot::Discard(manifest)] {
-            if let Some(prior) = directory.release_for(meta, id, slot, retention).await? {
-                if prior.manifest != manifest {
+        for slot in [ReleaseSlot::Abandon, ReleaseSlot::Discard] {
+            let prior = directory.release_for(meta, id, slot, retention).await?;
+            let released = prior.map(|prior| Released {
+                by_caller: prior.disposition == StagingDisposition::Abandoned, same: manifest == Some(prior.manifest),
+            });
+            match (key_answer(released), prior) {
+                (KeyAnswer::Open, _) | (_, None) => {}
+                (KeyAnswer::Foreign, Some(_)) => {
                     let kind = Kind::Conflict(ConflictKind::KeyConflict);
                     return Err(Anomaly::from_code(kind.code(), "The released publication key names a different manifest"));
                 }
-                return Err(release_refusal(prior));
+                (KeyAnswer::Gone, Some(prior)) => return Err(release_refusal(prior)),
             }
         }
         Ok(())

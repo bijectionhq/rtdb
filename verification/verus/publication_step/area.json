@@ -1,5 +1,5 @@
 {
-  "summary": "What the writer may let go and admit for a staged publication. A staged payload goes only when the installed root of its writer or a later one does not name it, and a lease that is over is in the log before anybody is told. A staged part is discarded only when its lease is over by the earliest time that the keepers may mean, so no later Publish can take it.",
+  "summary": "What the writer may let go and admit for a staged publication. A staged payload goes only when the installed root of its writer or a later one does not name it, and a lease that is over is in the log before anybody is told. A staged part is discarded only when its lease is over by the earliest time that the keepers may mean, so no later Publish can take it. A key whose parts a lapse, an erase or a restore took answers no manifest, so an applied publication has every part that was ever staged under its key.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/writer/publication.rs"
   ],
@@ -15,7 +15,11 @@
     "proof::laws::a_recorded_lapse_stays": "verification/verus/publication_step/laws.rs",
     "proof::publication_step::is_over": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
     "proof::laws::a_discarded_part_is_published_by_nobody": "verification/verus/publication_step/laws.rs",
-    "proof::laws::a_part_that_can_be_published_stays": "verification/verus/publication_step/laws.rs"
+    "proof::laws::a_part_that_can_be_published_stays": "verification/verus/publication_step/laws.rs",
+    "proof::publication_step::key_answer": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+    "proof::publication_step::release_stands": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+    "proof::laws::a_publication_has_every_part_or_none": "verification/verus/publication_step/laws.rs",
+    "proof::laws::a_key_that_lost_a_part_stays_closed": "verification/verus/publication_step/laws.rs"
   },
   "controls": {
     "a_named_payload_goes": {
@@ -187,6 +191,89 @@
         {
           "file": "verification/verus/publication_step/laws.rs",
           "function": "a_part_that_can_be_published_stays",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_key_stays_open_after_a_discard": {
+      "defect": "A key whose parts were discarded answers as open to every other manifest.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "        Some(release) => if release.by_caller && !release.same { KeyAnswer::Foreign } else { KeyAnswer::Gone },",
+          "replace": "        Some(release) => if !release.by_caller && !release.same { KeyAnswer::Open } else if release.by_caller && !release.same { KeyAnswer::Foreign } else { KeyAnswer::Gone },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "function": "key_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_opens_a_key_that_lost_a_part": {
+      "defect": "A restore undoes the release of a discard as it undoes an Abandon.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "-> bool { !by_caller || !undone }",
+          "replace": "-> bool { !undone }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "function": "release_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_leave_a_discarded_key_open": {
+      "defect": "Code and contract let a key that lost a part take others.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "    out is Open <==> released is None,",
+          "replace": "    out is Open <==> (released matches Some(release) ==> !release.by_caller && !release.same),"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "        Some(release) => if release.by_caller && !release.same { KeyAnswer::Foreign } else { KeyAnswer::Gone },",
+          "replace": "        Some(release) => if !release.by_caller && !release.same { KeyAnswer::Open } else if release.by_caller && !release.same { KeyAnswer::Foreign } else { KeyAnswer::Gone },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_step/laws.rs",
+          "function": "a_publication_has_every_part_or_none",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/publication_step/laws.rs",
+          "function": "a_key_that_lost_a_part_stays_closed",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_undo_every_release": {
+      "defect": "Code and contract let a restore undo every release.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "ensures out == !(by_caller && undone)",
+          "replace": "ensures out == !undone"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/publication_step.rs",
+          "find": "-> bool { !by_caller || !undone }",
+          "replace": "-> bool { !undone }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/publication_step/laws.rs",
+          "function": "a_key_that_lost_a_part_stays_closed",
           "category": "assertion failed"
         }
       ]

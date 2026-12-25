@@ -8,18 +8,19 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::plan::Outcome;
-use rtdb_value::{ending::WriteState, error::{ConflictKind, Kind, OutcomeEffect}};
+use rtdb_value::{ending::WriteState, error::{ConflictKind, Kind, OutcomeEffect, PublicationMoveCause}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-/// The lookup read a release that stands for this publication: its stock was let go undecided, or the key is another
+/// The lookup read a release that stands for this publication: its stock was let go undecided, by a lapse too, or the key is another
 /// manifest's. An unreadable release is told as open by its own kind.
 pub open spec fn reads_a_release(kind: Kind) -> bool {
     kind matches Kind::Conflict(conflict) && (conflict is KeyConflict || conflict is PublicationAbandoned
-        || conflict is StagedErased || conflict is StagedRestored || conflict is RetryUnverifiable)
+        || conflict is StagedErased || conflict is StagedRestored || conflict is RetryUnverifiable
+        || (conflict matches ConflictKind::PublicationMoved { cause } && cause is Lease))
 }
 
 /// The writer or its database moved on under the order.
@@ -44,6 +45,7 @@ pub fn after_release_lookup(kind: &Kind) -> WriteState {
             | ConflictKind::PublicationAbandoned { .. }
             | ConflictKind::StagedErased { .. }
             | ConflictKind::StagedRestored { .. }
+            | ConflictKind::PublicationMoved { cause: PublicationMoveCause::Lease }
             | ConflictKind::RetryUnverifiable { .. },
         ) => WriteState::NotSent,
         _ => WriteState::MaybeHeld,
@@ -87,6 +89,9 @@ mod tests {
     #[test]
     fn only_a_release_that_stands_excludes_an_earlier_send() {
         assert_eq!(after_release_lookup(&Kind::Conflict(ConflictKind::KeyConflict)), WriteState::NotSent);
+        let moved = |cause| Kind::Conflict(ConflictKind::PublicationMoved { cause });
+        assert_eq!(after_release_lookup(&moved(PublicationMoveCause::Lease)), WriteState::NotSent);
+        assert_eq!(after_release_lookup(&moved(PublicationMoveCause::Root)), WriteState::MaybeHeld);
         for open in [Kind::NotFound(NotFoundKind::KeyExpired), Kind::Unavailable(UnavailableKind::Unavailable), Kind::Conflict(ConflictKind::Fenced)] {
             assert_eq!(after_release_lookup(&open), WriteState::MaybeHeld, "{open:?}");
         }
