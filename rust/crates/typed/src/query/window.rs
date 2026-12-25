@@ -15,6 +15,9 @@
 //!   rows are `compare_values`-equal yet differ in raw decimal representation
 //!   (e.g. `12.5` vs `12.50`), selects the canonically smallest raw representation
 //!   deterministically independent of scan order.
+//!   An order term refuses a value whose type has no order (a struct, a list, a vector, a point, a geometry). A partition
+//!   key admits it, since a partition asks only for equality. So does a tie-break, which has to be fixed and says nothing
+//!   of the values.
 //! - **Competition `RANK()` & `deduplicate`:** distinct complete rows `(row_i, copies_i)`
 //!   within each partition receive 1-based `Int64` rank `1 + sum_{j < i} copies_j`.
 //!   `Rank { per_partition_limit: Some(k) }` keeps every copy of every distinct row
@@ -31,7 +34,7 @@ mod recharge;
 use super::{
     equijoin::Fold,
     resumable::SeekColumn,
-    tuple_expr::{ScalarError, ScalarExpr, compare_values},
+    tuple_expr::{NoOrder, ScalarError, ScalarExpr, compare_values, in_order},
 };
 use crate::{
     errors::{INVALID_PREDICATE, SCALAR_OVERFLOW},
@@ -584,6 +587,7 @@ impl<C> PartitionWindow<C> {
         let mut order_values = Vec::with_capacity(self.spec.order.len());
         for term in &self.spec.order {
             let value = eval_scalar(&term.expr).map_err(ScalarError::into_anomaly)?;
+            in_order(&value).map_err(NoOrder::into_anomaly)?;
             order_values.push(OrderedValue::new(value, term.descending));
         }
 
@@ -1124,6 +1128,25 @@ mod tests {
             }
         }
         op.finish(workspace)
+    }
+
+    #[test]
+    fn a_struct_makes_a_partition_and_breaks_a_tie_but_orders_no_rank() {
+        let shown = |n| Value::Struct([("n".to_string(), Value::Int64(n))].into());
+        let spec = |partition, order| WindowSpec {
+            partition: vec![col(partition)],
+            order: vec![WindowOrder { expr: col(order), descending: false }],
+            output_names: vec!["s".into(), "n".into()],
+            op: WindowOp::Rank { per_partition_limit: None },
+            max_output_rows: 8,
+        };
+        let rows = || vec![(vec![shown(2), Value::Int64(1)], 1), (vec![shown(1), Value::Int64(1)], 1), (vec![shown(1), Value::Int64(0)], 1)];
+        for partition in [0, 1] {
+            let told = fold_rows(spec(partition, 1), rows(), &mut Workspace::default());
+            assert!(matches!(told, Ok(Fold::Folded(_))));
+        }
+        let refused = fold_rows(spec(1, 0), rows(), &mut Workspace::default()).unwrap_err().to_string();
+        assert!(refused.contains("a struct has no order"), "{refused}");
     }
 
     #[test]

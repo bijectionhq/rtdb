@@ -1,10 +1,12 @@
 {
-  "summary": "Which form of a number an answer shows where rows write it in several (5, 5.0, 5.00). One order puts an integer first and then a decimal by its places. MIN shows its first value, MAX its last, and a group shows for each column of its key what MIN shows. What a query folds in any order and what stands at the end of a live view's ordered map are one value in one form, so an answer depends on the rows alone. The laws speak of the exact numbers and of every kind that an index holds, not of vectors, points, lists, structs and geometries. NOT proved: that the live view's map (`maintained.rs` `Accumulator::Extreme`) holds the rows of now, and that its first and last entry are its ends. A test of `maintained/relational.rs` compares the two paths.",
+  "summary": "Which form of a number an answer shows where rows write it in several (5, 5.0, 5.00). One order puts an integer first and then a decimal by its places. MIN shows its first value, MAX its last, and a group shows for each column of its key what MIN shows. What a query folds in any order and what stands at the end of a live view's ordered map are one value in one form, so an answer depends on the rows alone. MIN and MAX refuse a vector, a point, a list, a struct and a geometry, which have no order, so the laws speak of every value that they take. NOT proved: that the live view's map (`maintained.rs` `Accumulator::Extreme`) holds the rows of now, and that its first and last entry are its ends. A test of `maintained/relational.rs` compares the two paths.",
   "caller_sources": [
     "rust/crates/typed/src/query.rs",
     "rust/crates/typed/src/query/aggregate.rs",
     "rust/crates/typed/src/maintained/relational.rs",
-    "rust/crates/typed/src/query/tuple_expr.rs"
+    "rust/crates/typed/src/query/tuple_expr.rs",
+    "rust/crates/typed/src/query/window.rs",
+    "rust/crates/typed/src/query/group_page.rs"
   ],
   "flags": [
     "--edition",
@@ -31,7 +33,10 @@
     "proof::laws::what_is_shown_depends_on_the_rows_alone": "verification/verus/written_order/laws.rs",
     "proof::laws::a_live_view_shows_what_a_query_does": "verification/verus/written_order/laws.rs",
     "proof::laws::parts_show_what_the_whole_does": "verification/verus/written_order/laws.rs",
-    "proof::laws::a_key_is_kept_as_min_keeps_it": "verification/verus/written_order/laws.rs"
+    "proof::laws::a_key_is_kept_as_min_keeps_it": "verification/verus/written_order/laws.rs",
+    "proof::written_order::in_order": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+    "proof::laws::what_is_taken_has_its_place": "verification/verus/written_order/laws.rs",
+    "proof::laws::min_and_max_take_only_what_has_a_place": "verification/verus/written_order/laws.rs"
   },
   "controls": {
     "a_decimal_has_no_places": {
@@ -255,6 +260,79 @@
           "file": "verification/verus/written_order/laws.rs",
           "function": "a_key_is_kept_as_min_keeps_it",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_struct_is_in_order": {
+      "defect": "A struct is taken as if it had an order.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "find": "Value::Struct(_) => \"struct\",",
+          "replace": "Value::Struct(_) => return Ok(()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "function": "in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_value_is_taken_unseen": {
+      "defect": "The first value is taken whatever its type is.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "find": "match in_order(value) { Ok(()) => {}, Err(refused) => return Err(refused) }",
+          "replace": "if held.is_some() { match in_order(value) { Ok(()) => {}, Err(refused) => return Err(refused) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "function": "takes_over",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_counts_as_ordered": {
+      "defect": "The rule leaves out a list.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "find": "value is List || value is Struct",
+          "replace": "value is Struct"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "what_is_taken_has_its_place",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/written_order.rs",
+          "function": "in_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_later_value_counts_as_taken": {
+      "defect": "Behind a first value every other one counts as taken.",
+      "mutate": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "find": "let taken = takes_over(value, held, minimum).is_ok();\n    assert(admitted == taken);",
+          "replace": "let taken = takes_over(value, held, minimum).is_ok() || held.is_some();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/written_order/laws.rs",
+          "function": "min_and_max_take_only_what_has_a_place",
+          "category": "postcondition not satisfied"
         }
       ]
     }

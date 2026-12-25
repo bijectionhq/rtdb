@@ -4,7 +4,7 @@ use rtdb_value::error::{Anomaly, IncorrectKind, Kind, Result};
 
 use crate::{read::Admission, workspace};
 
-use super::{AggregateFragment, Group, GroupFragment, Measure, MeasureFragment, Shape, Value, tuple_expr::{GroupKey, takes_over}};
+use super::{AggregateFragment, Group, GroupFragment, Measure, MeasureFragment, Shape, Value, tuple_expr::{GroupKey, NoOrder, takes_over}};
 
 /// The finished value of a paged count or grouped aggregate.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,7 +170,8 @@ fn combine(measure: &Measure, left: &MeasureFragment, right: MeasureFragment) ->
         (Measure::Min(_) | Measure::Max(_), Scalar(Value::Null), Scalar(value)) => Scalar(value),
         (Measure::Min(_) | Measure::Max(_), Scalar(value), Scalar(Value::Null)) => Scalar(value.clone()),
         (Measure::Min(_) | Measure::Max(_), Scalar(left), Scalar(right)) => {
-            Scalar(if takes_over(&right, Some(left), matches!(measure, Measure::Min(_))) { right } else { left.clone() })
+            let right_shows = takes_over(&right, Some(left), matches!(measure, Measure::Min(_))).map_err(NoOrder::into_anomaly)?;
+            Scalar(if right_shows { right } else { left.clone() })
         }
         _ => return Err(invalid_fragment()),
     })

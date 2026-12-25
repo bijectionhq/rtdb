@@ -9,7 +9,7 @@ use crate::index_value::value_key;
 use crate::model::Value;
 use crate::value_laws::{a_tie_is_one_value, placed, reversed, the_order_of_values_is_mirrored, the_order_of_values_is_transitive};
 use crate::value_order::order;
-use crate::written_order::{form_of, is_written_before, over, takes_over, written};
+use crate::written_order::{form_of, in_order, is_ordered, is_written_before, over, takes_over, written};
 use vstd::prelude::*;
 
 verus! {
@@ -219,13 +219,30 @@ pub proof fn parts_show_what_the_whole_does(a: Seq<Value>, b: Seq<Value>, minimu
     a_written_tie_is_one_form(kept(rows, minimum)->Some_0, again);
 }
 
+// LAW: the laws above speak of `placed` values, and MIN and MAX take no other. Every refused value is of a type that they
+// leave out, also where it is the first one.
+pub proof fn what_is_taken_has_its_place(value: Value)
+    ensures is_ordered(value) == placed(value),
+{
+}
+
+fn min_and_max_take_only_what_has_a_place(value: &Value, held: Option<&Value>, minimum: bool) -> (out: bool)
+    ensures out == placed(*value),
+{
+    proof { what_is_taken_has_its_place(*value); }
+    let admitted = in_order(value).is_ok();
+    let taken = takes_over(value, held, minimum).is_ok();
+    assert(admitted == taken);
+    taken
+}
+
 // LAW: a group keeps of its key what MIN keeps, so the two shipped rules decide alike.
 fn a_key_is_kept_as_min_keeps_it(value: &Value, held: &Value)
     requires order(*value, *held) == Ordering::Equal,
 {
     let key = is_written_before(value, held);
     let minimum = takes_over(value, Some(held), true);
-    assert(key == minimum);
+    assert(minimum matches Ok(shows) ==> key == shows);
     assert(key == (form_of(*value) < form_of(*held)));
 }
 

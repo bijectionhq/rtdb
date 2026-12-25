@@ -78,10 +78,15 @@ impl std::fmt::Display for KeyWithoutOrder {
 }
 
 impl KeyWithoutOrder {
+    const UNKNOWN: &str = "value of a type that is not known";
+
     /// Refuses `column` where nobody names its type. What is kept up can't wait for a row to tell it.
     pub fn untyped(column: &str) -> Self {
-        Self { column: column.to_owned(), kind: "value of a type that is not known" }
+        Self { column: column.to_owned(), kind: Self::UNKNOWN }
     }
+
+    /// Whether the type is known, and has no order.
+    pub(crate) fn is_of_known_type(&self) -> bool { self.kind != Self::UNKNOWN }
 
     /// Refuses `column` as a join key where its type has no order. A kind is refused here exactly where [`has_order`] refuses
     /// its values.

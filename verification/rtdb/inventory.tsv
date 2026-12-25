@@ -14388,3 +14388,5 @@ rust/crates/tx/src/system_time/trace_tests.rs	head_choice	verus	keep	r-w1-core	S
 rust/crates/value/src/coord/cut.rs	head_choice	verus	keep	r-w1-core	Shared input of head_choice: cuts, versions and the assignment of system times [rtdb-database]	design	active
 rust/crates/value/src/coord/line.rs	head_choice	verus	keep	r-w1-core	Shared input of head_choice: cuts, versions and the assignment of system times [rtdb-database]	design	active
 rust/crates/value/src/timestamp.rs	head_choice	verus	keep	r-w1-core	Shared input of head_choice: cuts, versions and the assignment of system times [rtdb-database]	design	active
+rust/crates/typed/src/query/window.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-8: MIN, MAX and the terms of an ORDER BY and of a rank refuse a value whose type has no order (written_order)	inferred	active
+rust/crates/typed/src/query/group_page.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-8: MIN, MAX and the terms of an ORDER BY and of a rank refuse a value whose type has no order (written_order)	inferred	active

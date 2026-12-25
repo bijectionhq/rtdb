@@ -36,7 +36,7 @@ use crate::{
         equijoin::{JoinKey, JoinedRow, KeyEquality, KeyWithoutOrder, MAX_JOIN_KEYS, Mode, row_key},
         group_page::{GroupOrder, GroupPage, order_groups},
         join_chain::{MAX_RELATIONSHIPS, StageStep, TupleColumn, stages_for_steps},
-        tuple_expr::{GroupKey, Kind, ScalarError, ScalarExpr, WrittenValue},
+        tuple_expr::{GroupKey, Kind, ScalarError, ScalarExpr, WrittenValue, in_order},
         tuple_predicate::TuplePredicate,
     },
     workspace::fields_bytes,
@@ -519,6 +519,8 @@ fn measure_cell(tuple: &ComposedTuple, measure: &RelationMeasure) -> Result<Cell
         },
         RelationMeasure::Min(expr) | RelationMeasure::Max(expr) => {
             let value = expr.eval(&read).map_err(scalar_error_to_refusal)?;
+            // `check_types` refuses the view where the type is known. A fresh read of the same rows says which type it is.
+            in_order(&value).map_err(|_| Refusal::InvalidMeasure)?;
             if value.is_null() { Ok(Cell::Null) } else { Ok(Cell::Ordered(WrittenValue::canonical(value))) }
         },
     }
@@ -1087,6 +1089,8 @@ pub type SourceTypes<'a> = dyn Fn(usize, &str) -> Option<ColumnType> + 'a;
 pub enum Undefined {
     /// A join key has a type without an order. No row that is written later could be kept up.
     Key(KeyWithoutOrder),
+    /// MIN or MAX measures a type without an order.
+    Measure(KeyWithoutOrder),
     Refused(Refusal),
 }
 
@@ -1098,6 +1102,8 @@ impl std::fmt::Display for Undefined {
     fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Key(key) => key.fmt(out),
+            Self::Measure(KeyWithoutOrder { column, kind }) => write!(out, "MIN or MAX of {column} asks which value comes first, \
+                and a {kind} has no order. Name one of its fields, or a column of a type that has an order"),
             Self::Refused(refusal) => write!(out, "The maintained relation is refused: {refusal:?}"),
         }
     }
@@ -1161,13 +1167,13 @@ impl IntermediateSpec {
         }
     }
 
-    fn check_keys(&self, types: &SourceTypes<'_>, depth: usize) -> Result<(), Undefined> {
+    fn check_types(&self, types: &SourceTypes<'_>, depth: usize) -> Result<(), Undefined> {
         match self {
-            Self::Query { node, .. } => node.check_keys(types, depth),
+            Self::Query { node, .. } => node.check_types(types, depth),
             Self::UnionAll { branches, .. } => {
                 let depth = depth.saturating_add(1);
                 if depth > MAX_MAINTAINED_INTERMEDIATE_DEPTH { return Err(Refusal::InvalidPlan.into()); }
-                branches.iter().try_for_each(|branch| branch.check_keys(types, depth))
+                branches.iter().try_for_each(|branch| branch.check_types(types, depth))
             },
         }
     }
@@ -1189,12 +1195,13 @@ impl RelationNodeSpec {
         })
     }
 
-    /// Refuses a join key whose type has no order, here and in every intermediate, inner ones first.
-    fn check_keys(&self, types: &SourceTypes<'_>, depth: usize) -> Result<(), Undefined> {
+    /// Refuses a join key, and a MIN or MAX, whose type has no order, here and in every intermediate, inner ones first. A
+    /// measure of an unknown type passes, and its values are judged row by row.
+    fn check_types(&self, types: &SourceTypes<'_>, depth: usize) -> Result<(), Undefined> {
         let below = depth.saturating_add(1);
         if below > MAX_MAINTAINED_INTERMEDIATE_DEPTH.saturating_add(1) { return Err(Refusal::InvalidPlan.into()); }
         for input in &self.inputs {
-            if let RelationInputSpec::Intermediate(inter) = input { inter.check_keys(types, below)?; }
+            if let RelationInputSpec::Intermediate(inter) = input { inter.check_types(types, below)?; }
         }
         for (step, joined) in self.spec.steps.iter().zip(self.inputs.iter().skip(1)) {
             for pair in &step.keys {
@@ -1202,6 +1209,11 @@ impl RelationNodeSpec {
                 let refused = self.key_without_order(&pair.left, types).or_else(|| KeyWithoutOrder::of_expr(&pair.right, &right));
                 if let Some(key) = refused { return Err(Undefined::Key(key)); }
             }
+        }
+        for measure in &self.spec.measures {
+            let (RelationMeasure::Min(expr) | RelationMeasure::Max(expr)) = measure else { continue };
+            let refused = self.key_without_order(expr, types).filter(KeyWithoutOrder::is_of_known_type);
+            if let Some(measured) = refused { return Err(Undefined::Measure(measured)); }
         }
         Ok(())
     }
@@ -1586,7 +1598,7 @@ impl MaintainedTree {
     /// contiguous source range `0..source_count`. `types` gives the type of a source's column. A join on a column whose
     /// type has no order, or is not named, is refused here, and not at the first row that holds such a value.
     pub fn new(root_spec: RelationNodeSpec, max_bytes: u64, types: &SourceTypes<'_>) -> Result<Self, Undefined> {
-        root_spec.check_keys(types, 0)?;
+        root_spec.check_types(types, 0)?;
         let mut seen_sources = BTreeSet::new();
         let root = RelationNode::build(root_spec, 0, &mut seen_sources, types)?;
         let source_count = seen_sources.len();
@@ -2569,6 +2581,42 @@ mod tests {
         });
         let Some(Undefined::Key(key)) = define(on("renamed"), vec![grouped, leaf(1)]) else { panic!("a list is a key") };
         assert_eq!((key.column.as_str(), key.kind), ("renamed", "list"));
+    }
+
+    #[test]
+    fn a_query_and_a_view_refuse_the_extremum_of_a_struct_and_group_by_it() {
+        use crate::{query::equijoin::{Column, ComputedMeasure, JoinReduction, Side}, workspace::Workspace};
+
+        let shown = |n| Value::Struct([("n".to_string(), Value::Int64(n))].into());
+        let rows = [row(&[("s", shown(1))]), row(&[("s", shown(2))]), row(&[("s", shown(1))])];
+        let define = |group_by, measures, ty: Option<ColumnType>| {
+            let spec = RelationSpec { steps: vec![], group_by, measures, ..joined_on(col_expr(0, "s"), "m", JoinKeyMode::Standard) };
+            let node = RelationNodeSpec { spec, inputs: vec![RelationInputSpec::Leaf { source_id: 0 }] };
+            MaintainedTree::new(node, OPERATOR_STATE_BYTES, &|_, _| ty.clone())
+        };
+        let list = ColumnType::List(Box::new(ColumnType::Utf8));
+        for measure in [RelationMeasure::Min(col_expr(0, "s")), RelationMeasure::Max(col_expr(0, "s"))] {
+            let Err(Undefined::Measure(refused)) = define(vec![], vec![measure.clone()], Some(list.clone())) else {
+                panic!("a list has an extremum")
+            };
+            assert_eq!((refused.column.as_str(), refused.kind), ("s", "list"));
+            assert!(define(vec![], vec![measure.clone()], None).is_ok(), "the values say it where nobody names the type");
+            let spec = RelationSpec { steps: vec![], group_by: vec![], measures: vec![measure], ..joined_on(col_expr(0, "s"), "m", JoinKeyMode::Standard) };
+            let mut live = MaintainedRelation::new(spec).unwrap();
+            let mut batch = RelationBatch::new();
+            batch.change(0, rows[0].clone(), 1).unwrap();
+            assert!(live.apply_batch(batch).is_failed());
+        }
+        let column = || ScalarExpr::Column(Column { side: Side::Left, name: "s".into() });
+        for measure in [ComputedMeasure::Min(column()), ComputedMeasure::Max(column())] {
+            let mut fresh = JoinReduction::new_expr(Mode::Left, vec![], vec![measure], 4).unwrap();
+            let refused = fresh.fold_pair(&rows[0], None, &mut Workspace::default()).unwrap_err().to_string();
+            assert!(refused.contains("a struct has no order"), "{refused}");
+        }
+        let mut fresh = JoinReduction::new_expr(Mode::Left, vec![column()], vec![ComputedMeasure::Count], 4).unwrap();
+        for row in &rows { fresh.fold_pair(row, None, &mut Workspace::default()).unwrap(); }
+        assert_eq!(fresh.groups(), 2);
+        assert!(define(vec![col_expr(0, "s")], vec![RelationMeasure::Count], Some(list)).is_ok());
     }
 
     #[test]

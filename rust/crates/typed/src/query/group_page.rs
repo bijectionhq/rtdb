@@ -9,7 +9,7 @@
 //! identity, so a resumed page sees the same groups in the same order.
 use super::{
     Group,
-    tuple_expr::compare_key,
+    tuple_expr::{NoOrder, compare_key, in_order},
     window::window_nulls_last as nulls_last,
 };
 use crate::{errors::INVALID_PREDICATE, model::Value};
@@ -73,7 +73,8 @@ fn compare(order: &[GroupOrder], a: &Group, b: &Group) -> Ordering {
 }
 
 /// Validate and order complete groups in the total order `order`, breaking
-/// every tie by the full group key ascending with nulls last.
+/// every tie by the full group key ascending with nulls last. Refuses a term whose value has no order. A key may hold such a
+/// value, since a group asks only for equality.
 pub fn sort_complete_groups(
     mut groups: Vec<Group>, width: (usize, usize), order: &[GroupOrder],
 ) -> Result<Vec<Group>> {
@@ -86,6 +87,9 @@ pub fn sort_complete_groups(
     }
     if groups.iter().any(|group| group.key.len() != keys || group.measures.len() != measures) {
         return Err(invalid("Every group shares the declared key and measure arity"));
+    }
+    for group in &groups {
+        for order in order { in_order(term(group, order.term)).map_err(NoOrder::into_anomaly)?; }
     }
     groups.sort_unstable_by(|a, b| compare_key(&a.key, &b.key));
     if !groups.is_sorted_by(|a, b| compare_key(&a.key, &b.key).is_lt()) {
@@ -211,6 +215,16 @@ mod tests {
         assert_eq!(keys(&whole.groups)[3], Value::Utf8("south".into()));
         let ascending = order_groups(groups, (1, 1), &[GroupOrder { term: GroupTerm::Measure(0), descending: false }], None, 64).unwrap();
         assert_eq!(keys(&ascending.groups)[3], Value::Utf8("south".into()));
+    }
+
+    #[test]
+    fn a_struct_is_a_key_and_no_order_term() {
+        let shown = |n| Value::Struct([("n".to_string(), Value::Int64(n))].into());
+        let groups = [2, 1].map(|n| Group { key: vec![shown(n)], measures: vec![Value::Int64(n)] }).to_vec();
+        let by = |term| order_groups(groups.clone(), (1, 1), &[GroupOrder { term, descending: false }], None, 64);
+        assert_eq!(keys(&by(GroupTerm::Measure(0)).unwrap().groups), [shown(1), shown(2)]);
+        let refused = by(GroupTerm::Key(0)).unwrap_err().to_string();
+        assert!(refused.contains("a struct has no order"), "{refused}");
     }
 
     #[test]
