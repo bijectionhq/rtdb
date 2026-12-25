@@ -399,6 +399,7 @@
         "rtdb_value::exact_sum::state::the_limbs_hold_the_sum": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::exact_sum::state::widened": "rust/crates/value/src/exact_sum/state.rs",
         "rtdb_value::exact_sum::state::wrapped": "rust/crates/value/src/exact_sum/state.rs",
+        "rtdb_value::exact_ticks::exact_ticks": "rust/crates/value/src/exact_ticks.rs",
         "rtdb_value::extremum::by_zero": "rust/crates/value/src/extremum.rs",
         "rtdb_value::extremum::by_zeros": "rust/crates/value/src/extremum.rs",
         "rtdb_value::extremum::replaces": "rust/crates/value/src/extremum.rs",

@@ -1,4 +1,4 @@
-use crate::{error::{Anomaly, Result}, timestamp::Timestamp};
+use crate::{error::{Anomaly, Result}, exact_ticks::exact_ticks, logical::TimeUnit, timestamp::Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::{calendar::{CivilDate, clock_fraction, two_digits}, zone::FixedOffset};
@@ -16,6 +16,12 @@ impl Instant {
             return Err(Anomaly::from_code(crate::errors::INVALID_INSTANT, "Nanoseconds must be within one second"));
         }
         Ok(Self { seconds, nanos })
+    }
+    /// This instant as a literal holds it: in microseconds, or in nanoseconds where it names a part of a microsecond.
+    pub fn exact_ticks(self) -> Result<(i64, TimeUnit)> {
+        exact_ticks(i128::from(self.seconds) * 1_000_000_000 + i128::from(self.nanos)).ok_or_else(|| {
+            Anomaly::from_code(crate::errors::TIME_OVERFLOW, "Instant exceeds the range of a 64-bit timestamp of its precision")
+        })
     }
     pub fn as_micros(self) -> Result<Timestamp> { Timestamp::from_epoch_parts(self.seconds, self.nanos as i32) }
 }

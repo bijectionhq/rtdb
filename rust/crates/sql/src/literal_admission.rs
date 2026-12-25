@@ -1,5 +1,5 @@
 use rtdb_sql_syntax::{Span, ast};
-use rtdb_value::{error::{Anomaly, Result}, logical::TimeUnit, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, value::Value};
 
 use crate::bind::{error, grammar_rejected};
 use crate::planning_diagnostic::PlanningDiagnostic;
@@ -20,8 +20,8 @@ impl TemporalLiteralKind {
             Self::Date => rtdb_value::sql_time::parse_sql_date_literal(input)
                 .map(|date| Value::calendar_date(date, rtdb_value::calendar::DateUnit::Day))
                 .map_err(|error| error.message),
-            Self::Timestamp => rtdb_value::sql_time::parse_sql_timestamp_micros(input)
-                .and_then(|(value, timezone)| Value::timestamp(value, TimeUnit::Microsecond, timezone))
+            Self::Timestamp => rtdb_value::sql_time::parse_sql_timestamp_literal(input)
+                .and_then(|(value, unit, timezone)| Value::timestamp(value, unit, timezone))
                 .map_err(|error| error.message),
             Self::Time => rtdb_value::sql_time::validate_sql_time_literal(input)
                 .map(|_| Value::Utf8(input.to_owned()))

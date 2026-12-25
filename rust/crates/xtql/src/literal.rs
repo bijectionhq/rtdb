@@ -3,7 +3,7 @@ use bigdecimal::BigDecimal;
 use num_bigint::{BigInt, Sign};
 use num_rational::BigRational;
 use num_traits::{ToPrimitive, Zero};
-use rtdb_value::{decimal_text::DecimalValue, id::Keyword, error::Result, errors::OVERFLOW_ERROR, logical::TimeUnit, value::Value};
+use rtdb_value::{decimal_text::DecimalValue, exact_ticks::exact_ticks, id::Keyword, error::Result, errors::OVERFLOW_ERROR, logical::TimeUnit, value::Value};
 use std::str::FromStr;
 
 pub(crate) fn value(form: &Edn) -> Result<Value> {
@@ -120,8 +120,8 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
         }
         "xt/date-time" | "xt/local-date-time" | "xt/ldt" => {
             let timestamp = rtdb_value::sql_time::parse_sql_local_datetime(string(form)?)?;
-            let value = rtdb_value::instant_text::Instant::new(timestamp.epoch_second(), timestamp.nano())?.as_micros()?.0;
-            Value::timestamp(value, TimeUnit::Microsecond, None)
+            let (value, unit) = rtdb_value::instant_text::Instant::new(timestamp.epoch_second(), timestamp.nano())?.exact_ticks()?;
+            Value::timestamp(value, unit, None)
         }
         "xt/time" => {
             Ok(Value::Time { value: rtdb_value::calendar::parse_iso_local_time(string(form)?)? as i64, unit: TimeUnit::Nanosecond, bit_width: 64 })
@@ -135,7 +135,8 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
                 _ => None,
             };
             let instant = rtdb_value::sql_time::parse_sql_timestamp_instant(full_date.as_deref().unwrap_or(text), "UTC")?;
-            Ok(Value::instant(instant.as_micros()?.0, TimeUnit::Microsecond, "UTC"))
+            let (value, unit) = instant.exact_ticks()?;
+            Ok(Value::instant(value, unit, "UTC"))
         }
         "xt/instant" | "xt/zoned-date-time" | "xt/zdt" | "xt/offset-date-time" | "xt/odt" => {
             let text = string(form)?;
@@ -147,15 +148,17 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
             } else {
                 zone.to_string()
             };
-            Ok(Value::instant(instant.as_micros()?.0, TimeUnit::Microsecond, timezone))
+            let (value, unit) = instant.exact_ticks()?;
+            Ok(Value::instant(value, unit, timezone))
         }
         "xt/duration" => {
             let IsoParts { months, days, nanos, components } = iso_interval(string(form)?)?;
             if components == 0 { return Err(error(crate::errors::INVALID_LITERAL, "Incomplete ISO duration")); }
             if months != 0 { return Err(error(crate::errors::INVALID_LITERAL, "Duration cannot contain calendar months")); }
-            let too_long = || error(crate::errors::INVALID_LITERAL, "Duration exceeds microsecond representation");
-            let micros = days.checked_mul(86_400_000_000).and_then(|micros| micros.checked_add(nanos.div_euclid(1000))).ok_or_else(too_long)?;
-            Ok(Value::Duration { value: i64::try_from(micros).map_err(|_| too_long())?, unit: TimeUnit::Microsecond })
+            let too_long = || error(crate::errors::INVALID_LITERAL, "Duration exceeds a 64-bit count of its precision");
+            let nanos = days.checked_mul(86_400_000_000_000).and_then(|day_nanos| day_nanos.checked_add(nanos)).ok_or_else(too_long)?;
+            let (value, unit) = exact_ticks(nanos).ok_or_else(too_long)?;
+            Ok(Value::Duration { value, unit })
         }
         "xt/interval" => {
             let IsoParts { months, days, nanos, .. } = iso_interval(string(form)?)?;
@@ -182,8 +185,17 @@ fn tagged(tag: &str, form: &Edn) -> Result<Value> {
             let Some([lower, upper]) = form.vector() else { return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range requires two endpoints")); };
             let endpoint = |form: &Edn, default| -> Result<i64> {
                 if matches!(form.kind, EdnKind::Nil) { return Ok(default); }
-                if let EdnKind::String(value) = &form.kind { return rtdb_value::sql_time::parse_sql_zoned_datetime(value)?.0.as_micros().map(|value| value.0); }
-                match value(form)? { Value::Timestamp { value, .. } => Ok(value), _ => Err(error(crate::errors::INVALID_LITERAL, "Timestamp range endpoint must be temporal")) }
+                let (value, unit) = match &form.kind {
+                    EdnKind::String(value) => rtdb_value::sql_time::parse_sql_zoned_datetime(value)?.0.exact_ticks()?,
+                    _ => match value(form)? {
+                        Value::Timestamp { value, unit, .. } => (value, unit),
+                        _ => return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range endpoint must be temporal")),
+                    },
+                };
+                if unit != TimeUnit::Microsecond {
+                    return Err(error(crate::errors::INVALID_LITERAL, "Timestamp range endpoint must be a whole microsecond"));
+                }
+                Ok(value)
             };
             let lower = endpoint(lower, i64::MIN)?;
             let upper = endpoint(upper, i64::MAX)?;

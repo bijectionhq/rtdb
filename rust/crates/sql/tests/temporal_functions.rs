@@ -87,6 +87,16 @@ async fn extract_of_second_and_epoch_keeps_the_fraction() {
         [vec![V::Null, V::I32(1)]]);
 }
 
+/// A literal is held in microseconds, and in nanoseconds only where it names a part of one.
+#[tokio::test]
+async fn a_timestamp_literal_keeps_its_nanoseconds() {
+    let first = |value| [vec![V::Bool(value)]];
+    let late = "TIMESTAMP '1970-01-01T00:00:00.000001999Z'";
+    assert_eq!(query(&format!("SELECT {late} > TIMESTAMP '1970-01-01T00:00:00.000001Z'"), "UTC").await.unwrap(), first(true));
+    assert_eq!(query(&format!("SELECT EPOCH_NANOS_BE({late}) = X('00000000000007cf')"), "UTC").await.unwrap(), first(true));
+    assert!(query("SELECT TIMESTAMP '9000-01-01T00:00:00.000000001Z'", "UTC").await.is_err());
+}
+
 #[tokio::test]
 async fn epoch_nanos_be_refuses_an_instant_outside_the_nanosecond_range() {
     let bytes = |nanos: i64| [vec![V::Binary(nanos.to_be_bytes().to_vec())]];

@@ -89,6 +89,9 @@ pub mod domain_hash;
 pub mod error;
 pub mod errors;
 pub mod exact_sum;
+#[allow(clippy::manual_range_contains, reason = "Verus reads a comparison of two numbers.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod exact_ticks;
 pub mod extension;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

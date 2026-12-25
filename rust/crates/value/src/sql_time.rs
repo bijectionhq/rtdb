@@ -16,6 +16,7 @@ use crate::{
     calendar::{CivilDate, CivilDateTime, two_digits},
     error::{Anomaly, Result},
     instant_text::Instant,
+    logical::TimeUnit,
     timestamp::Timestamp,
     zone::{FixedOffset, ZoneId},
 };
@@ -663,18 +664,29 @@ pub fn parse_sql_zoned_datetime(text: &str) -> Result<(Instant, ZoneId)> {
     Ok((parsed.instant("UTC")?, zone))
 }
 
-/// Parses a SQL timestamp literal into epoch microseconds and its optional zone.
+/// Parses text of a type of microseconds, and cuts it there. A literal keeps its nanoseconds ([`parse_sql_timestamp_literal`]).
 pub fn parse_sql_timestamp_micros(text: &str) -> Result<(i64, Option<String>)> {
+    let (instant, timezone) = instant_and_zone(text)?;
+    Ok((instant.as_micros()?.0, timezone))
+}
+
+/// Parses a SQL timestamp literal into its exact ticks ([`Instant::exact_ticks`]) and its optional zone.
+pub fn parse_sql_timestamp_literal(text: &str) -> Result<(i64, TimeUnit, Option<String>)> {
+    let (instant, timezone) = instant_and_zone(text)?;
+    let (value, unit) = instant.exact_ticks()?;
+    Ok((value, unit, timezone))
+}
+
+/// The instant of a timestamp with a zone, or a local time read as if in UTC.
+fn instant_and_zone(text: &str) -> Result<(Instant, Option<String>)> {
     let parsed = parse(text)?;
     let timezone = parsed.zone.map(str::to_owned).or_else(|| parsed.offset.map(|offset| offset.to_string()));
-    let value = if timezone.is_some() {
-        parsed.instant("UTC")?.as_micros()?.0
+    let instant = if timezone.is_some() {
+        parsed.instant("UTC")?
     } else {
         Instant::new(parsed.local.epoch_second(), parsed.local.nano())?
-            .as_micros()?
-            .0
     };
-    Ok((value, timezone))
+    Ok((instant, timezone))
 }
 
 /// Parses the SQL timestamp grammar with full nanosecond precision for casts.

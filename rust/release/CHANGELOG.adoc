@@ -596,6 +596,8 @@ The refusal of a retry says nothing about its first try: an earlier build may ha
 With the zone `Asia/Tokyo`, `PERIOD(DATE '2020-01-01', DATE '2020-01-02') CONTAINS TIMESTAMP '2020-01-01 23:00:00'` is true, and was false.
 * A timestamp taken to a coarser unit was rounded up before 1970 in a cast between units, a period and `CONTAINS`.
 It is now rounded down there too, so 1969-12-31T23:59:59.999999999Z in microseconds ends in `.999999`, and was 1970-01-01T00:00Z.
+* A `TIMESTAMP` literal, and in XTQL an instant, a zoned time, a local time and a duration, lost the digits past the microsecond in silence.
+Such a literal has a type of nanoseconds now. It is refused where a 64-bit count of nanoseconds does not reach, outside the years 1678 to 2261. An endpoint of `#xt/tstz-range` inside a microsecond is refused.
 * In XTQL, an operand that is a `REAL` in one row and an integer in another could give a `DOUBLE`, a type that the plan does not have. It gives a `REAL` or an integer now, as planned.
 * `CURRENT_SETTING` and `PARSE_IDENT` ignored a `NULL` second argument, and answer `NULL` for it now, as PostgreSQL does.
 * XTQL `range-bins` cut its two bounds to microseconds, so a range that ended inside a microsecond lost that part, or was empty.

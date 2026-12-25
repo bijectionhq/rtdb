@@ -1,0 +1,17 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/value/src/logical/time_unit.rs"]
+pub mod time_unit;
+
+pub mod logical {
+    pub use crate::time_unit::TimeUnit;
+    #[cfg(verus_keep_ghost)]
+    pub use crate::time_unit::units;
+}
+
+#[path = "../../../rust/crates/value/src/division.rs"]
+pub mod division;
+#[path = "../../../rust/crates/value/src/exact_ticks.rs"]
+pub mod exact_ticks;
+
+fn main() {}

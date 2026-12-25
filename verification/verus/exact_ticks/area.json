@@ -1,0 +1,66 @@
+{
+  "summary": "The count of ticks that a literal holds. exact_ticks gives the microseconds that are exactly the number of nanoseconds, the nanoseconds only where no count of microseconds is, and refuses only what no 64-bit count of either unit is. So no literal is cut. Read, not proved: that the readers of literals (Instant::exact_ticks, the XTQL reader) ask it.",
+  "caller_sources": [
+    "rust/crates/value/src/instant_text.rs",
+    "rust/crates/xtql/src/literal.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::exact_ticks::exact_ticks": "rust/crates/value/src/exact_ticks.rs"
+  },
+  "controls": {
+    "a_literal_is_cut_to_microseconds": {
+      "defect": "The part of a microsecond that a literal names is cut off.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_ticks.rs",
+          "find": "(Ok(micros), Ok(0)) =>",
+          "replace": "(Ok(micros), Ok(_)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_ticks.rs",
+          "function": "exact_ticks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_microsecond_is_held_in_nanoseconds": {
+      "defect": "A literal of whole microseconds has the type of nanoseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_ticks.rs",
+          "find": "(Ok(micros), Ok(0)) =>",
+          "replace": "(Ok(micros), Ok(1)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_ticks.rs",
+          "function": "exact_ticks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_microsecond_is_refused": {
+      "defect": "The greatest 64-bit count is refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/exact_ticks.rs",
+          "find": "count <= 0x7fff_ffff_ffff_ffff",
+          "replace": "count < 0x7fff_ffff_ffff_ffff"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/exact_ticks.rs",
+          "function": "exact_ticks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

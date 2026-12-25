@@ -48,6 +48,32 @@ async fn xtql_range_bins_keep_the_end_of_a_range_inside_a_microsecond() {
     assert_eq!(project(&format!("(cardinality {})", bins("00.000040")), "UTC").await.1, V::I32(2));
 }
 
+#[tokio::test]
+async fn a_literal_keeps_its_nanoseconds_or_is_refused() {
+    let instant = |value, unit| V::instant(value, unit, "UTC");
+    for (source, expected) in [
+        ("#xt/instant \"1970-01-01T00:00:00.000000001Z\"", instant(1, U::Nanosecond)),
+        ("#xt/instant \"1969-12-31T23:59:59.999999999Z\"", instant(-1, U::Nanosecond)),
+        ("#inst \"1970-01-01T00:00:00.000001Z\"", instant(1, U::Microsecond)),
+        ("#xt/zoned-date-time \"1970-01-01T00:00:01.000000001Z\"", V::instant(1_000_000_001, U::Nanosecond, "Z")),
+        ("#xt/date-time \"1970-01-01T00:00:00.0000019\"", V::timestamp(1_900, U::Nanosecond, None).unwrap()),
+        ("#xt/duration \"PT-0.123456789S\"", V::Duration { value: -123_456_789, unit: U::Nanosecond }),
+        ("#xt/duration \"P1DT0.5S\"", V::Duration { value: 86_400_500_000, unit: U::Microsecond }),
+        ("(+ #xt/instant \"1970-01-01T00:00:00.000000001Z\" #xt/duration \"PT0.000000001S\")", instant(2, U::Nanosecond)),
+    ] {
+        assert_eq!(project(source, "UTC").await, (expected.logical_type(), expected), "{source}");
+    }
+    for refused in [
+        "#xt/instant \"9000-01-01T00:00:00.000000001Z\"",
+        "#xt/duration \"P200000DT0.000000001S\"",
+        "#xt/tstz-range [\"1970-01-01T00:00:00.000000001Z\" nil]",
+        "#xt/tstz-range [#xt/instant \"1970-01-01T00:00:00.000000001Z\" nil]",
+    ] {
+        let source = format!("(-> (rel [{{}}] []) (return {{:v {refused}}}))");
+        assert!(compile(&source, &Empty, &CompileOptions::default()).is_err(), "{refused}");
+    }
+}
+
 #[test]
 fn xtql_temporal_fields_keep_case_and_literal_requirements() {
     for expression in ["(extract \"year\" #xt/date \"2024-01-01\")","(current-time 1.5)","(date-trunc \"DAY\" #xt/date \"2024-01-01\" \"UTC\")"] {
