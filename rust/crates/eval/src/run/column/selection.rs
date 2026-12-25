@@ -1,5 +1,5 @@
 use arrow_buffer::{BooleanBuffer, Buffer, NullBuffer};
-use rtdb_value::truth::{self, Definite};
+use rtdb_value::{demand, truth::{self, Definite}};
 
 use super::*;
 
@@ -59,14 +59,8 @@ pub(super) fn filtered_mask<'a>(
         count,
         size_of::<usize>(),
     )?)?;
-    let mut rows = Vec::with_capacity(count);
-    rows.extend(
-        mask.iter()
-            .zip(bits.iter())
-            .filter_map(|(row, keep)| keep.then_some(row)),
-    );
     Ok(ActiveRows {
-        rows: std::borrow::Cow::Owned(RowMask::Indices(rows)),
+        rows: std::borrow::Cow::Owned(mask.at(places(bits))),
         _charge: Some(charge),
     })
 }
@@ -88,10 +82,8 @@ impl SelectedPiece {
             count,
             size_of::<usize>(),
         )?)?;
-        let mut positions = Vec::with_capacity(count);
-        positions.extend(bits.set_indices());
         Ok(Self {
-            positions,
+            positions: places(bits),
             value,
             _charge: charge,
         })
@@ -227,13 +219,12 @@ impl ProgramRun<'_> {
                     let active = filtered_mask(mask, &remaining, ctx)?;
                     let value = self.eval_vector(item, batch, &active, ctx)?;
                     let present = value.present(active.len());
-                    let taken = lift_bits(&remaining, present.iter())?;
+                    let taken = lift_bits(&remaining, &present)?;
                     remaining = &remaining & &!&taken;
                     if taken.count_set_bits() != 0 {
-                        let positions = present.set_indices().collect::<Vec<_>>();
                         pieces.push(SelectedPiece::new(
                             &taken,
-                            value.pick(&positions, ctx)?,
+                            value.pick(&places(&present), ctx)?,
                             ctx,
                         )?);
                     }
@@ -419,7 +410,7 @@ impl ProgramRun<'_> {
                 let test = self.eval_vector(test, batch, &active, ctx)?;
                 case_truth(&test, active.len(), ctx)?
             };
-            let taken = lift_bits(&remaining, tested_bits(&decisions, Definite::IsTrue).iter())?;
+            let taken = lift_bits(&remaining, &tested_bits(&decisions, Definite::IsTrue))?;
             remaining = &remaining & &!&taken;
             if taken.count_set_bits() > 0 {
                 let rows = filtered_mask(mask, &taken, ctx)?;
@@ -452,7 +443,7 @@ impl ProgramRun<'_> {
             return Ok(BooleanArray::new_null(0));
         }
         let rhs = self.eval_vector(rhs, batch, &active, ctx)?;
-        let left = lhs.pick(&demand.set_indices().collect::<Vec<_>>(), ctx)?;
+        let left = lhs.pick(&places(demand), ctx)?;
         if let Some(result) = compare_arrow(test.operator(), &left, &rhs, active.len(), ctx)? {
             return result.boolean(
                 active.len(),
@@ -490,7 +481,8 @@ impl ProgramRun<'_> {
         ctx: &EvalContext<'_>,
     ) -> Result<BooleanArray> {
         let lower = self.compare_candidate(Candidate::AtLeast(order), lhs, low, batch, mask, demand, ctx)?;
-        let upper_rows = lift_bits(demand, lower.iter().map(|value| !truth::absorbs(true, value)))?;
+        // False alone decides an AND (`truth::absorbs`).
+        let upper_rows = lift_bits(demand, &!&tested_bits(&lower, Definite::IsFalse))?;
         let upper =
             self.compare_candidate(Candidate::AtMost(order), lhs, high, batch, mask, &upper_rows, ctx)?;
         Ok(kleene(
@@ -532,7 +524,7 @@ fn truth_column(len: usize, value: Vec<u64>, known: Vec<u64>) -> BooleanArray {
 }
 
 /// The rows of a boolean column that pass `test`, decided per word by verified `truth::test_words`.
-fn tested_bits(array: &BooleanArray, test: Definite) -> BooleanBuffer {
+pub(super) fn tested_bits(array: &BooleanArray, test: Definite) -> BooleanBuffer {
     let (value, known) = truth_words(array);
     let words: Vec<u64> = value.iter().zip(&known).map(|(&value, &known)| truth::test_words(value, known, test)).collect();
     BooleanBuffer::new(Buffer::from_vec(words), 0, array.len())
@@ -545,32 +537,25 @@ pub(super) fn negation(array: &BooleanArray) -> BooleanArray {
     truth_column(array.len(), value, known)
 }
 
-pub(super) fn lift_bits(
-    active: &BooleanBuffer,
-    mut bits: impl Iterator<Item = bool>,
-) -> Result<BooleanBuffer> {
-    let mut short = false;
-    let lifted = BooleanBuffer::collect_bool(active.len(), |row| {
-        active.value(row)
-            && bits.next().unwrap_or_else(|| {
-                short = true;
-                false
-            })
-    });
-    if short { Err(row_missing()) } else { Ok(lifted) }
+/// The rows of a page as packed words, for `demand`.
+fn words(bits: &BooleanBuffer) -> Vec<u64> { bits.bit_chunks().iter_padded().collect() }
+
+/// The set rows in order: the order in which an operand is evaluated for them.
+pub(super) fn places(bits: &BooleanBuffer) -> Vec<usize> { demand::places(&words(bits), bits.len(), bits.count_set_bits()) }
+
+/// The rows of `active` whose own decision is set. `decided` has one decision for each of them, in order.
+pub(super) fn lift_bits(active: &BooleanBuffer, decided: &BooleanBuffer) -> Result<BooleanBuffer> {
+    let rows = demand::lift(&words(active), active.len(), &words(decided), decided.len()).ok_or_else(row_missing)?;
+    Ok(BooleanBuffer::new(Buffer::from_vec(rows), 0, active.len()))
 }
 
+/// The truth of each row of `active`, which `values` holds in order, and unknown for every other row.
 fn expand_boolean(active: &BooleanBuffer, values: &BooleanArray) -> Result<BooleanArray> {
-    let mut values = values.iter();
-    let mut builder = arrow_array::builder::BooleanBuilder::with_capacity(active.len());
-    for present in active.iter() {
-        builder.append_option(if present {
-            values.next().ok_or_else(row_missing)?
-        } else {
-            None
-        });
-    }
-    Ok(builder.finish())
+    let (value, known) = truth_words(values);
+    let value: Vec<u64> = value.iter().zip(&known).map(|(value, known)| value & known).collect();
+    let active_rows = words(active);
+    let lifted = |decided: &[u64]| demand::lift(&active_rows, active.len(), decided, values.len()).ok_or_else(row_missing);
+    Ok(truth_column(active.len(), lifted(&value)?, lifted(&known)?))
 }
 
 /// `AND` (`and`) or `OR` of two boolean columns of one length, row by row through verified `truth::and_words` or

@@ -117,6 +117,58 @@ pub fn picks(len: usize, pieces: &[&[usize]], spare: bool) -> Option<Vec<(usize,
     Some(picks)
 }
 
+/// For each of `len` rows the value that was computed for it, or `None`. Value number `k` is that of the row `places[k]`.
+/// Refused where a value has no row, a row no value, or a place lies past the page.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(rows) ==> rows@.len() == len && places@.len() == values@.len() && forall|row: int| 0 <= row < len ==>
+            match #[trigger] rows@[row] {
+                Some(value) => exists|k: int| 0 <= k < places@.len() && #[trigger] places@[k] == row && values@[k] == value,
+                None => forall|k: int| 0 <= k < places@.len() ==> #[trigger] places@[k] != row,
+            },
+        out is None ==> places@.len() != values@.len()
+            || exists|k: int| 0 <= k < places@.len() && #[trigger] places@[k] >= len,
+))]
+#[allow(clippy::indexing_slicing, reason = "Each index stands below a length that was read.")]
+pub fn spread<V>(len: usize, places: &[usize], values: Vec<V>) -> Option<Vec<Option<V>>> {
+    if places.len() != values.len() { return None; }
+    let mut rows: Vec<Option<V>> = Vec::with_capacity(len);
+    let mut row = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            row <= len,
+            rows@.len() == row,
+            forall|k: int| 0 <= k < row ==> #[trigger] rows@[k] is None,
+        decreases len - row,
+    ))]
+    while row < len {
+        rows.push(None);
+        row += 1;
+    }
+    let mut left = values;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            rows@.len() == len,
+            left@.len() <= values@.len(),
+            places@.len() == values@.len(),
+            forall|k: int| 0 <= k < left@.len() ==> #[trigger] left@[k] == values@[k],
+            forall|row: int| 0 <= row < len ==> match #[trigger] rows@[row] {
+                Some(value) => exists|k: int| 0 <= k < places@.len() && #[trigger] places@[k] == row && values@[k] == value,
+                None => forall|k: int| left@.len() <= k < places@.len() ==> #[trigger] places@[k] != row,
+            },
+        decreases left@.len(),
+    ))]
+    while left.len() > 0 {
+        let k = left.len() - 1;
+        let row = places[k];
+        if row >= len { return None; }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(left@[k as int] == values@[k as int]); }
+        rows[row] = left.pop();
+    }
+    Some(rows)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
@@ -135,5 +187,13 @@ mod tests {
         assert_eq!(picks(3, &[&[0], &[2]], false), None);
         assert_eq!(picks(2, &[&[0, 0]], false), None);
         assert_eq!(picks(2, &[&[2]], true), None);
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn a_value_goes_to_the_row_that_it_was_computed_for() {
+        assert_eq!(spread(4, &[1, 3], vec!['a', 'b']), Some(vec![None, Some('a'), None, Some('b')]));
+        assert_eq!(spread(2, &[0, 1], vec!['a']), None);
+        assert_eq!(spread(2, &[2], vec!['a']), None);
     }
 }

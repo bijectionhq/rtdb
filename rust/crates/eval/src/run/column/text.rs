@@ -310,7 +310,7 @@ impl ProgramRun<'_> {
                 .transpose()?;
             programs.push(program);
         }
-        let demand = selection::lift_bits(&wanted, programs.iter().map(Option::is_some))?;
+        let demand = selection::lift_bits(&wanted, &programs.iter().map(Option::is_some).collect())?;
         let active = filtered_mask(mask, &demand, ctx)?;
         let text = self.eval_vector(text, batch, &active, ctx)?;
         let mut programs = programs.into_iter().flatten().enumerate();

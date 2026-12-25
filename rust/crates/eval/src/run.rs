@@ -396,9 +396,9 @@ impl<'a> ProgramRun<'a> {
     ) -> Result<Vec<Value>> {
         let active: Vec<_> = mask.iter().enumerate().zip(selector)
             .filter_map(|(position, value)| demanded(value).then_some(position)).collect();
-        let rows = RowMask::Indices(active.iter().map(|&(_, row)| row).collect());
-        let values = self.eval_node_masked(node, batch, &rows, ctx)?;
-        spread(mask.len(), active.into_iter().map(|(position, _)| position), values)
+        let (positions, rows): (Vec<_>, Vec<_>) = active.into_iter().unzip();
+        let values = self.eval_node_masked(node, batch, &RowMask::Indices(rows), ctx)?;
+        spread(mask.len(), &positions, values)
     }
 
     fn eval_lowered(
@@ -848,16 +848,16 @@ impl<'a> ProgramRun<'a> {
         {
             let strides = self.eval_node_masked(stride, batch, mask, ctx)?;
             let origins = origin.first().map(|origin| self.eval_node_masked(origin, batch, mask, ctx)).transpose()?;
-            let mut source_rows = Vec::new();
+            let (mut positions, mut rows) = (Vec::new(), Vec::new());
             for ((position, row), stride) in mask.iter().enumerate().zip(&strides) {
                 let origin = origins.as_ref().map(|origins| origins.get(position).ok_or_else(row_missing)).transpose()?;
                 if !is_null(stride) && !origin.is_some_and(is_null) {
-                    source_rows.push((position, row));
+                    positions.push(position);
+                    rows.push(row);
                 }
             }
-            let selected = RowMask::Indices(source_rows.iter().map(|&(_, row)| row).collect());
-            let reached = self.eval_node_masked(source, batch, &selected, ctx)?;
-            let sources = spread(mask.len(), source_rows.into_iter().map(|(position, _)| position), reached)?;
+            let reached = self.eval_node_masked(source, batch, &RowMask::Indices(rows), ctx)?;
+            let sources = spread(mask.len(), &positions, reached)?;
             eval_args.extend([strides, sources]);
             eval_args.extend(origins);
         } else if policy.order == ArgumentOrder::DeferNonNullCast && let [left, right] = args {
@@ -875,7 +875,7 @@ impl<'a> ProgramRun<'a> {
                     }
                 }
                 let reached = self.eval_node_masked(second, batch, &RowMask::Indices(selected), ctx)?;
-                spread(mask.len(), positions, reached)?
+                spread(mask.len(), &positions, reached)?
             } else {
                 self.eval_node_masked(second, batch, mask, ctx)?
             };
@@ -1023,12 +1023,9 @@ impl<'a> ProgramRun<'a> {
 }
 
 /// `len` values, null but for each of `values` at its place in `positions`.
-fn spread(len: usize, positions: impl IntoIterator<Item = usize>, values: Vec<Value>) -> Result<Vec<Value>> {
-    let mut output = vec![Value::Null; len];
-    for (position, value) in positions.into_iter().zip(values) {
-        *output.get_mut(position).ok_or_else(row_missing)? = value;
-    }
-    Ok(output)
+fn spread(len: usize, positions: &[usize], values: Vec<Value>) -> Result<Vec<Value>> {
+    let rows = crate::pieces::spread(len, positions, values).ok_or_else(row_missing)?;
+    Ok(rows.into_iter().map(|value| value.unwrap_or(Value::Null)).collect())
 }
 
 fn value_at(column: &[Value], row: usize) -> Result<Value> {

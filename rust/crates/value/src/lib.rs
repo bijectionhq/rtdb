@@ -83,6 +83,7 @@ pub mod epoch_timestamp;
 pub mod domain;
 pub mod epochs;
 pub mod schema;
+pub mod demand;
 pub mod diagnostics;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod division;

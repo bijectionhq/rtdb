@@ -65,8 +65,8 @@ impl ProgramRun<'_> {
                 let compared =
                     self.compare_candidate(selection::Candidate::Equal, &left, right, batch, mask, &demand, ctx)?;
                 let keep =
-                    selection::lift_bits(&demand, compared.iter().map(|value| !truth::tested(value, Definite::IsTrue)))?;
-                let picked = left.pick(&keep.set_indices().collect::<Vec<_>>(), ctx)?;
+                    selection::lift_bits(&demand, &!&selection::tested_bits(&compared, Definite::IsTrue))?;
+                let picked = left.pick(&selection::places(&keep), ctx)?;
                 return merge_vectors(len, ty, vec![SelectedPiece::new(&keep, picked, ctx)?], ctx);
             }
             _ => {}

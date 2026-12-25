@@ -1,13 +1,15 @@
 {
-  "summary": "A row of CASE, COALESCE, NULLIF or a masked operand takes the value that its own branch gave for it. A row of no branch is null where the caller has a null for it, and is refused where it would take the value of another row. Read, not proved: that the branches are given in the order of their values, and that no row is given to two of them.",
+  "summary": "A row of CASE, COALESCE, NULLIF or a masked operand takes the value that its own branch gave for it. A value of the row path goes back to the row that it was computed for (spread). A row of no branch is null where the caller has a null for it, and is refused where it would take the value of another row. Read, not proved: that the branches are given in the order of their values, and that no row is given to two of them.",
   "caller_sources": [
-    "rust/crates/eval/src/run/column/selection.rs"
+    "rust/crates/eval/src/run/column/selection.rs",
+    "rust/crates/eval/src/run.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::pieces::picks": "rust/crates/eval/src/pieces.rs"
+    "proof::pieces::picks": "rust/crates/eval/src/pieces.rs",
+    "proof::pieces::spread": "rust/crates/eval/src/pieces.rs"
   },
   "controls": {
     "a_row_takes_the_value_of_the_row_before": {
@@ -49,8 +51,8 @@
       "mutate": [
         {
           "file": "rust/crates/eval/src/pieces.rs",
-          "find": "if row >= len {",
-          "replace": "if row > len {"
+          "find": "if row >= len {\n                #[cfg",
+          "replace": "if row > len {\n                #[cfg"
         }
       ],
       "expect": [
@@ -58,6 +60,23 @@
           "file": "rust/crates/eval/src/pieces.rs",
           "function": "picks",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_value_goes_to_the_place_of_its_number": {
+      "defect": "DATE_BIN gives a row the bin of another row where an earlier row has a null stride.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/pieces.rs",
+          "find": "rows[row] = left.pop();",
+          "replace": "rows[if k < len { k } else { row }] = left.pop();"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/pieces.rs",
+          "function": "spread",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }

@@ -13013,3 +13013,13 @@ rust/crates/effects/src/plan/contract.rs	drain_run	verus	keep	r-w1-core	No log s
 rust/crates/writer/src/pipeline/flush/drain_run.rs	drain_run	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active
 rust/crates/writer/src/pipeline/flush/root_basis.rs	drain_run	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active
 rust/crates/writer/src/pipeline/flush.rs	drain_run	verus	keep	r-w1-core	No log segment goes before a root through the whole head is published, and a park names that root (drain_run)	design	active
+rust/crates/value/src/demand.rs	demand	verus	keep	r-w4-query	A decision made for the asking rows of a page reaches the row that it was made for (demand).	design	active
+rust/crates/value/src/word_bits.rs	demand	verus	keep	r-w4-query	A decision made for the asking rows of a page reaches the row that it was made for (demand).	design	active
+rust/crates/eval/src/run/column/selection.rs	demand	verus	keep	r-w4-query	A decision made for the asking rows of a page reaches the row that it was made for (demand).	design	active
+rust/crates/eval/src/run/column/calls.rs	demand	verus	keep	r-w4-query	A decision made for the asking rows of a page reaches the row that it was made for (demand).	design	active
+rust/crates/eval/src/run/column/text.rs	demand	verus	keep	r-w4-query	A decision made for the asking rows of a page reaches the row that it was made for (demand).	design	active
+verification/verus/demand/area.json	-	verus	keep	r-w4-query	A decision made for the asking rows of a page reaches the row that it was made for (demand).	design	active
+verification/verus/demand/area.json	demand	verus	keep	r-w4-query	A decision made for the asking rows of a page reaches the row that it was made for (demand).	design	active
+verification/verus/demand/proof.rs	-	verus	keep	r-w4-query	A decision made for the asking rows of a page reaches the row that it was made for (demand).	design	active
+verification/verus/demand/proof.rs	demand	verus	keep	r-w4-query	A decision made for the asking rows of a page reaches the row that it was made for (demand).	design	active
+rust/crates/eval/src/run.rs	branch_pieces	verus	keep	r-w4-query	A row takes the value that its own branch gave for it, never another row's (branch_pieces).	design	active

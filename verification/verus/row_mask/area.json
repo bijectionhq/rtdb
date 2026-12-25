@@ -9,7 +9,8 @@
   ],
   "required_functions": {
     "proof::row_mask::RowMask::len": "rust/crates/eval/src/row_mask.rs",
-    "proof::row_mask::RowMask::is_empty": "rust/crates/eval/src/row_mask.rs"
+    "proof::row_mask::RowMask::is_empty": "rust/crates/eval/src/row_mask.rs",
+    "proof::row_mask::RowMask::at": "rust/crates/eval/src/row_mask.rs"
   },
   "controls": {
     "one_row_counts_as_its_number": {
@@ -43,6 +44,23 @@
           "file": "rust/crates/eval/src/row_mask.rs",
           "function": "is_empty",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_place_is_taken_for_a_row": {
+      "defect": "A nested CASE evaluates its branch for the first rows of the batch and not for those that reach it.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/row_mask.rs",
+          "find": "Self::Indices(active) => active[place],",
+          "replace": "Self::Indices(active) => if active.len() > 0 { place } else { active[place] },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/row_mask.rs",
+          "function": "at",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }
