@@ -4290,9 +4290,8 @@ class TransactionShellTests(ShellCase):
              ("match self.0.entry(changed_at.to_string())",)),
             (coalescing, "*observed_through = (*observed_through).max(changed_at);",
              ("*observed_through = changed_at;", "")),
-            (rearm, "if fired.armed.event_id != event_id { return Err(Refusal::StaleEvent); }",
-             ("",)),
-            (rearm, "if consumed_through >= observed_through {", ("if true {", "if false {")),
+            (rearm, "if !slot_step::wakes_again(slot.shown(), event_id.as_u128(), consumed_through, observed_through)? {",
+             ("if true {", "if false {")),
             (rearm, "let armed = Armed { at_micros: 0, event_id };",
              ("let armed = Armed { at_micros: i64::MAX, event_id };",)),
         ):

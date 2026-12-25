@@ -3581,7 +3581,14 @@
         "rtdb_history::history_pin::cursor_asks": "rust/crates/history/src/history_pin.rs",
         "rtdb_history::history_pin::enroll": "rust/crates/history/src/history_pin.rs",
         "rtdb_history::history_pin::is_feed_hold": "rust/crates/history/src/history_pin.rs",
-        "rtdb_history::history_pin::PinLimits::of": "rust/crates/history/src/history_pin.rs"
+        "rtdb_history::history_pin::PinLimits::of": "rust/crates/history/src/history_pin.rs",
+        "rtdb_history::row_deadline::slot_step::judge_edit": "rust/crates/history/src/row_deadline/slot_step.rs",
+        "rtdb_history::row_deadline::slot_step::is_new_event": "rust/crates/history/src/row_deadline/slot_step.rs",
+        "rtdb_history::row_deadline::slot_step::fires": "rust/crates/history/src/row_deadline/slot_step.rs",
+        "rtdb_history::row_deadline::slot_step::wakes_again": "rust/crates/history/src/row_deadline/slot_step.rs",
+        "rtdb_history::row_deadline::slot_step::came_from": "rust/crates/history/src/row_deadline/slot_step.rs",
+        "rtdb_history::row_deadline::slot_step::at_cut": "rust/crates/history/src/row_deadline/slot_step.rs",
+        "rtdb_history::row_deadline::slot_step::restored": "rust/crates/history/src/row_deadline/slot_step.rs"
       },
       "areas_only": [
         "rust/crates/history/src/frame_header/opening.rs",
@@ -4291,6 +4298,72 @@
           "file": "rust/crates/history/src/history_pin.rs",
           "find": "            PinClass::System => self.system,\n        }\n    }\n}\n\n/// The live occupancy",
           "replace": "            PinClass::System => self.durable,\n        }\n    }\n}\n\n/// The live occupancy"
+        },
+        "an_edit_moves_an_event_that_it_does_not_name": {
+          "function": "rtdb_history::row_deadline::slot_step::judge_edit",
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "            Some(held) if held == event => at,\n            _ => return",
+          "replace": "            Some(_) => at,\n            _ => return"
+        },
+        "a_cancel_ends_another_event": {
+          "function": "rtdb_history::row_deadline::slot_step::judge_edit",
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "            Some(held) if held != event => Err(Refusal::StaleEvent),\n",
+          "replace": "            Some(held) if held == 0 && held != event => Err(Refusal::StaleEvent),\n"
+        },
+        "a_full_row_takes_one_more_slot": {
+          "function": "rtdb_history::row_deadline::slot_step::judge_edit",
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "if current.is_none() && full {",
+          "replace": "if current.is_some() && full {"
+        },
+        "the_nil_id_names_an_event": {
+          "function": "rtdb_history::row_deadline::slot_step::is_new_event",
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "    event != 0 && match",
+          "replace": "    match"
+        },
+        "a_slot_fires_before_its_time": {
+          "function": "rtdb_history::row_deadline::slot_step::fires",
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "slot.event == event && slot.at <= now\n",
+          "replace": "slot.event == event && (slot.at <= now || now < 0)\n"
+        },
+        "a_change_after_the_firing_is_lost": {
+          "function": "rtdb_history::row_deadline::slot_step::wakes_again",
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "    Ok(through < observed)\n",
+          "replace": "    Ok(through < observed && observed - through > 1)\n"
+        },
+        "a_firing_is_consumed_twice": {
+          "function": "rtdb_history::row_deadline::slot_step::wakes_again",
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "    if slot.fired.is_none() || slot.event != event {",
+          "replace": "    if slot.event != event {"
+        },
+        "a_slot_of_a_later_restore_stands_at_the_cut": {
+          "function": "rtdb_history::row_deadline::slot_step::came_from",
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "arming == event && marker <= cap,\n        Origin::Reaction => false,\n    }\n}",
+          "replace": "{ let _ = (marker, cap); arming == event },\n        Origin::Reaction => false,\n    }\n}"
+        },
+        "a_firing_after_the_cut_stays": {
+          "function": "rtdb_history::row_deadline::slot_step::at_cut",
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "Some(at) => if at <= cap { AtCut::Current } else { AtCut::Again },",
+          "replace": "Some(_) => AtCut::Current,"
+        },
+        "a_restore_repeats_an_event_that_has_fired": {
+          "function": "rtdb_history::row_deadline::slot_step::restored",
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "    if at <= now || fired { Restored::Again }",
+          "replace": "    if at <= now { Restored::Again }"
+        },
+        "a_firing_after_the_cut_survives": {
+          "function": "rtdb_history::row_deadline::slot_step::restored",
+          "file": "rust/crates/history/src/row_deadline/slot_step.rs",
+          "find": "Some(at) => at <= cap, None => true };",
+          "replace": "Some(_) => { let _ = cap; true }, None => true };"
         }
       }
     },
