@@ -82,7 +82,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`child-floor-is-birth`](shells/child-floor-is-birth.json) | 2 | 0 | - | `fold-persisted` |
 | [`child-places`](shells/child-places.json) | 3 | 0 | - | `format` |
 | [`collector`](shells/collector.json) | 3 | 0 | - | `erasure`, `reclaim-ledger` |
-| [`column-layouts`](shells/column-layouts.json) | 13 | 0 | - | `format` |
+| [`column-layouts`](shells/column-layouts.json) | 10 | 0 | - | `format` |
 | [`complete-listing`](shells/complete-listing.json) | 7 | 3 | - | `blob`, `erasure`, `lineage`, `reclaim`, `store`, `unit-store` |
 | [`control-header-time-cross-stream`](shells/control-header-time-cross-stream.json) | 2 | 0 | - | `history`, `log` |
 | [`control-stream-sites`](shells/control-stream-sites.json) | 2 | 0 | `frame_stream_matches` | `history`, `log`, `tx` |

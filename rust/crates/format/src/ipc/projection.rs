@@ -6,113 +6,104 @@ use std::{
 use arrow_array::RecordBatch;
 use arrow_buffer::{Buffer, bit_util::round_upto_multiple_of_64};
 use arrow_ipc::{FieldNode, MetadataVersion};
-use arrow_schema::{DataType, FieldRef, Schema, SchemaRef, UnionFields};
+use arrow_schema::{DataType, FieldRef, Fields, Schema, SchemaRef, UnionFields};
 use flatbuffers::FlatBufferBuilder;
 use rtdb_value::error::{Anomaly, Result};
 
 use super::{
     BLOCK_ALIGNMENT, PageProjection, addressable, align_ipc_body, allocation_add, allocation_mul, arrow_descriptors, codec_workspace,
-    column_shape::ColumnShape,
+    column_shape::ColumnShape, projection_step::{Step, child_step, kept, root_step},
     compressed_buffer_length, decoded_buffer_span, invalid,
     ipc_body_aligned, kept_buffer_bound, nulls, validate_lz4_frame, within,
 };
+use crate::batch::{column_named, page_rules::{LegKind, leg_of}};
 use rtdb_columnar::ipc::{field_metadata_bound, schema_metadata_bound};
 
 #[derive(Clone, Copy)]
 pub(super) enum Selection<'a> {
-    Keep,
-    Skip,
-    Operations(&'a [String]),
-    PutFields(&'a [String]),
+    /// The names are the fields of a put that are read.
+    Step(Step, &'a [String]),
     Children(&'a [ConfiguredField]),
 }
 
 pub(super) enum ConfiguredField {
-    Keep,
-    Skip,
+    Whole(Step),
     Children(Vec<ConfiguredField>),
 }
 
 impl ConfiguredField {
     pub(super) fn selection(&self) -> Selection<'_> {
         match self {
-            Self::Keep => Selection::Keep,
-            Self::Skip => Selection::Skip,
+            Self::Whole(step) => Selection::Step(*step, &[]),
             Self::Children(fields) => Selection::Children(fields),
         }
+    }
+
+    pub(super) fn skips(&self) -> bool { matches!(self, Self::Whole(Step::Skip)) }
+
+    /// The steps of the columns of one level. A column that is read in part has a place as well.
+    pub(super) fn steps(fields: &[Self]) -> Vec<Step> {
+        fields.iter().map(|field| match field { Self::Whole(step) => *step, Self::Children(_) => Step::Operations }).collect()
     }
 }
 
 impl<'a> Selection<'a> {
+    pub(super) const KEEP: Self = Self::Step(Step::Keep, &[]);
+
     fn keeps(self) -> bool {
-        !matches!(self, Self::Skip)
+        !matches!(self, Self::Step(Step::Skip, _))
     }
 
     fn child(self, index: usize, field: &FieldRef) -> Result<Self> {
-        Ok(match self {
-            Self::Operations(names) if is_put_struct(field) => Self::PutFields(names),
-            Self::PutFields(names) if !names.contains(field.name()) => Self::Skip,
-            Self::Children(fields) => fields
-                .get(index)
-                .ok_or_else(|| invalid("Arrow projection exceeds its configured field inventory"))?
-                .selection(),
-            Self::Skip => Self::Skip,
-            _ => Self::Keep,
-        })
+        match self {
+            Self::Step(step, names) => Ok(Self::Step(child_step(step, is_put_struct(field), names.contains(field.name())), names)),
+            Self::Children(fields) => fields.get(index).map(ConfiguredField::selection)
+                .ok_or_else(|| invalid("Arrow projection exceeds its configured field inventory")),
+        }
     }
+}
+
+/// The fields that `steps` read, in their order.
+pub(super) fn kept_fields(fields: &Fields, steps: &[Step]) -> Vec<FieldRef> {
+    kept(steps).into_iter().filter_map(|place| fields.get(place).cloned()).collect()
 }
 
 impl<'a> PageProjection<'a> {
-    pub(super) fn field(self, field: &FieldRef) -> Selection<'a> {
-        match self {
-            Self::Iid if field.name() != "_iid" => Selection::Skip,
-            Self::PutColumns(names) if field.name() == "op" && matches!(field.data_type(), DataType::Union(..)) => {
-                Selection::Operations(names)
-            }
-            _ => Selection::Keep,
-        }
+    fn names(self) -> &'a [String] {
+        match self { Self::Iid => &[], Self::PutColumns(names) => names }
     }
 
+    fn step(self, field: &FieldRef) -> Step {
+        root_step(matches!(self, Self::Iid), column_named(field.name()), matches!(field.data_type(), DataType::Union(..)))
+    }
+
+    pub(super) fn field(self, field: &FieldRef) -> Selection<'a> { Selection::Step(self.step(field), self.names()) }
+
+    /// The schema of the page that the walk over `schema` with [`Selection::child`] gives.
     pub(super) fn output_schema(self, schema: &SchemaRef, nested: bool) -> Result<SchemaRef> {
-        let Self::PutColumns(names) = self else {
-            let fields: Vec<_> = schema.fields().iter().filter(|field| field.name() == "_iid").cloned().collect();
-            return Ok(Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone())));
-        };
-        if !nested {
-            return Ok(Arc::clone(schema));
-        }
-        let fields = schema
-            .fields()
-            .iter()
-            .map(|field| {
-                let DataType::Union(legs, mode) = field.data_type() else {
-                    return Ok(Arc::clone(field));
-                };
-                if field.name() != "op" {
-                    return Ok(Arc::clone(field));
-                }
-                let children = legs.iter().map(|(_, leg)| {
-                    if !is_put_struct(leg) {
-                        return Arc::clone(leg);
-                    }
-                    let DataType::Struct(fields) = leg.data_type() else { return Arc::clone(leg) };
-                    if fields.iter().all(|field| names.contains(field.name())) {
-                        return Arc::clone(leg);
-                    }
-                    let fields = fields.iter().filter(|field| names.contains(field.name())).cloned().collect();
-                    Arc::new(leg.as_ref().clone().with_data_type(DataType::Struct(fields)))
-                });
-                let legs = UnionFields::try_new(legs.iter().map(|(id, _)| id), children).map_err(invalid)?;
-                Ok(Arc::new(field.as_ref().clone().with_data_type(DataType::Union(legs, *mode))))
-            })
-            .collect::<Result<Vec<_>>>()?;
+        if matches!(self, Self::PutColumns(_)) && !nested { return Ok(Arc::clone(schema)); }
+        let steps: Vec<_> = schema.fields().iter().map(|field| self.step(field)).collect();
+        let fields = kept_fields(schema.fields(), &steps).into_iter().map(|field| {
+            let DataType::Union(legs, mode) = field.data_type() else { return Ok(field) };
+            if self.step(&field) != Step::Operations { return Ok(field); }
+            let children = legs.iter().map(|(_, leg)| self.output_leg(leg));
+            let legs = UnionFields::try_new(legs.iter().map(|(id, _)| id), children).map_err(invalid)?;
+            Ok(Arc::new(field.as_ref().clone().with_data_type(DataType::Union(legs, *mode))))
+        }).collect::<Result<Vec<_>>>()?;
         Ok(Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone())))
     }
+
+    fn output_leg(self, leg: &FieldRef) -> FieldRef {
+        let step = child_step(Step::Operations, is_put_struct(leg), false);
+        let DataType::Struct(fields) = leg.data_type() else { return Arc::clone(leg) };
+        let steps: Vec<_> = fields.iter()
+            .map(|field| child_step(step, is_put_struct(field), self.names().contains(field.name()))).collect();
+        if !steps.contains(&Step::Skip) { return Arc::clone(leg); }
+        Arc::new(leg.as_ref().clone().with_data_type(DataType::Struct(kept_fields(fields, &steps).into())))
+    }
 }
 
-fn is_put_struct(field: &FieldRef) -> bool {
-    field.name() == "put" && matches!(field.data_type(), DataType::Struct(_))
-}
+fn is_put_struct(field: &FieldRef) -> bool { matches!(leg_of(field), LegKind::Put) }
 
 #[derive(Clone, Copy)]
 pub(super) enum Preparation {

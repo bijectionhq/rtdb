@@ -1,0 +1,105 @@
+// What a reader of a projected page relies on: the columns that it asked for, in the order in which it asked, and nothing of
+// a field that it did not name.
+
+use crate::projection_step::*;
+use vstd::prelude::*;
+
+verus! {
+
+/// PROJECTION-STEP-1: the page holds each column that is read once, in the order of the file, and no other.
+pub proof fn a_page_holds_what_is_read(steps: Seq<Step>, count: int)
+    requires 0 <= count <= steps.len(), steps.len() <= usize::MAX,
+    ensures
+        forall|column: usize| kept_of(steps, count).contains(column) <==> column < count && !(#[trigger] steps[column as int] is Skip),
+        forall|a: int, b: int| 0 <= a < b < kept_of(steps, count).len() ==> kept_of(steps, count)[a] < kept_of(steps, count)[b],
+    decreases count,
+{
+    if count > 0 {
+        a_page_holds_what_is_read(steps, count - 1);
+        let (before, last) = (kept_of(steps, count - 1), (count - 1) as usize);
+        assert forall|at: int| 0 <= at < before.len() implies #[trigger] before[at] < last by {
+            assert(before.contains(before[at]));
+        }
+        if !(steps[count - 1] is Skip) {
+            let now = before.push(last);
+            assert(now[before.len() as int] == last);
+            assert forall|column: usize| now.contains(column) <==> column < count && !(#[trigger] steps[column as int] is Skip) by {
+                if before.contains(column) {
+                    let at = choose|at: int| 0 <= at < before.len() && before[at] == column;
+                    assert(now[at] == column);
+                }
+                if now.contains(column) && column != last {
+                    let at = choose|at: int| 0 <= at < now.len() && now[at] == column;
+                    assert(before[at] == column);
+                }
+            }
+        }
+    }
+}
+
+pub proof fn all_that_is_wanted_is_read(steps: Seq<Step>, wanted: Seq<usize>, count: int)
+    requires 0 <= count <= wanted.len(), forall|at: int| 0 <= at < wanted.len() ==> !(steps[#[trigger] wanted[at] as int] is Skip),
+    ensures read_of(steps, wanted, count) == wanted.take(count),
+    decreases count,
+{
+    if count > 0 {
+        all_that_is_wanted_is_read(steps, wanted, count - 1);
+        assert(!(steps[wanted[count - 1] as int] is Skip));
+        assert(wanted.take(count - 1).push(wanted[count - 1]) =~= wanted.take(count));
+    } else {
+        assert(wanted.take(0) =~= Seq::empty());
+    }
+}
+
+/// PROJECTION-STEP-2: a reader that takes its places from the page finds the columns that it asked for, in that order.
+fn a_reader_finds_its_columns(steps: &[Step], wanted: &[usize]) -> (out: Option<Vec<usize>>)
+    requires
+        forall|at: int| 0 <= at < wanted@.len() ==> #[trigger] wanted@[at] < steps@.len() && !(steps@[wanted@[at] as int] is Skip),
+    ensures out matches Some(found) && found@ == wanted@,
+{
+    let page = kept(steps);
+    let places = match asked(steps, wanted) { Some(places) => places, None => return None };
+    proof {
+        all_that_is_wanted_is_read(steps@, wanted@, wanted@.len() as int);
+        assert(wanted@.take(wanted@.len() as int) =~= wanted@);
+    }
+    let mut found: Vec<usize> = Vec::new();
+    let mut at = 0usize;
+    while at < places.len()
+        invariant
+            at <= places@.len(), places@.len() == wanted@.len(), found@ == wanted@.take(at as int),
+            forall|at: int| 0 <= at < places@.len() ==> #[trigger] places@[at] < page@.len() && page@[places@[at] as int] == wanted@[at],
+        decreases places@.len() - at,
+    {
+        found.push(page[places[at]]);
+        at += 1;
+        proof { assert(found@ =~= wanted@.take(at as int)); }
+    }
+    proof { assert(found@ =~= wanted@); }
+    Some(found)
+}
+
+/// How a column is read that lies at the end of `path` below one with the step `from`.
+pub open spec fn reached(from: Step, path: Seq<(bool, bool)>) -> Step
+    decreases path.len(),
+{
+    if path.len() == 0 { from } else { reached(below(from, path[0].0, path[0].1), path.skip(1)) }
+}
+
+/// PROJECTION-STEP-3: nothing below a column that is not read is read, and all below a whole one is.
+pub proof fn nothing_comes_back(from: Step, path: Seq<(bool, bool)>)
+    requires from is Skip || from is Keep,
+    ensures reached(from, path) == from,
+    decreases path.len(),
+{
+    if path.len() > 0 { nothing_comes_back(below(from, path[0].0, path[0].1), path.skip(1)); }
+}
+
+/// PROJECTION-STEP-4: a field of a put is read, with all that lies below it, exactly where it was named.
+pub proof fn a_field_of_a_put_is_read_where_it_is_named(named: bool, path: Seq<(bool, bool)>)
+    ensures reached(below(below(Step::Operations, true, false), false, named), path) == if named { Step::Keep } else { Step::Skip },
+{
+    nothing_comes_back(below(below(Step::Operations, true, false), false, named), path);
+}
+
+}

@@ -42,7 +42,7 @@ impl EventLayout {
 }
 
 /// The names of the columns.
-fn column_named(name: &str) -> EventColumn {
+pub(crate) fn column_named(name: &str) -> EventColumn {
     match name {
         "_iid" => EventColumn::Iid,
         "_system_from" => EventColumn::SystemFrom,

@@ -2,11 +2,11 @@
 
 mod columns;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod event_columns;
+pub(crate) mod event_columns;
 mod layout;
 mod legs;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
-mod page_rules;
+pub(crate) mod page_rules;
 mod selected;
 
 use std::sync::Arc;
@@ -37,6 +37,7 @@ use rtdb_value::{
 };
 
 use layout::EventLayout;
+pub(crate) use layout::column_named;
 use legs::{Leg, Legs, Unplaced};
 
 use crate::ipc::funded::sole_grant;

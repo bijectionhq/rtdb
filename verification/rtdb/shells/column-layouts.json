@@ -2,16 +2,6 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/format/src/ipc/projection.rs"
-      ],
-      "require": {
-        "a projection leaves out a field of a put that it does not name, and nothing below it comes back": "Self::Operations\\(names\\)\\s+if\\s+is_put_struct\\(field\\)\\s+=>\\s+Self::PutFields\\(names\\),\\s+Self::PutFields\\(names\\)\\s+if\\s+!names\\.contains\\(field\\.name\\(\\)\\)\\s+=>\\s+Self::Skip,\\s+Self::Children\\(fields\\)\\s+=>\\s+fields\\s+\\.get\\(index\\)\\s+\\.ok_or_else\\(\\|\\|\\s+invalid\\(\"Arrow\\s+projection\\s+exceeds\\s+its\\s+configured\\s+field\\s+inventory\"\\)\\)\\?\\s+\\.selection\\(\\),\\s+Self::Skip\\s+=>\\s+Self::Skip,\\s+_\\s+=>\\s+Self::Keep,",
-        "the schema of a projection has the fields that it takes": "let\\s+fields\\s+=\\s+fields\\.iter\\(\\)\\.filter\\(\\|field\\|\\s+names\\.contains\\(field\\.name\\(\\)\\)\\)\\.cloned\\(\\)\\.collect\\(\\);",
-        "a projection to ids takes the ids alone": "Self::Iid\\s+if\\s+field\\.name\\(\\)\\s+!=\\s+\"_iid\"\\s+=>\\s+Selection::Skip,\\s+Self::PutColumns\\(names\\)\\s+if\\s+field\\.name\\(\\)\\s+==\\s+\"op\"\\s+\\&\\&\\s+matches!\\(field\\.data_type\\(\\),\\s+DataType::Union\\(\\.\\.\\)\\)\\s+=>\\s+\\{\\s+Selection::Operations\\(names\\)\\s+\\}\\s+_\\s+=>\\s+Selection::Keep,"
-      }
-    },
-    {
-      "paths": [
         "rust/crates/format/src/batch/columns.rs"
       ],
       "require": {

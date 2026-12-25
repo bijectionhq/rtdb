@@ -22,6 +22,8 @@ mod page_cut;
 pub mod pages;
 mod patch_room;
 mod projection;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod projection_step;
 pub mod read;
 mod record_spans;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

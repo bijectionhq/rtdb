@@ -655,15 +655,6 @@ class StorageShellTests(ShellCase):
 
     def test_a_column_keeps_its_layout_its_rows_and_its_id(self):
         for law, original, mutant in (
-            ("a projection leaves out a field of a put that it does not name, and nothing below it comes back",
-             "            Self::Skip => Self::Skip,\n            _ => Self::Keep,",
-             "            _ => Self::Keep,"),
-            ("the schema of a projection has the fields that it takes",
-             "fields.iter().filter(|field| names.contains(field.name())).cloned()",
-             "fields.iter().cloned()"),
-            ("a projection to ids takes the ids alone",
-             "Self::Iid if field.name() != \"_iid\" => Selection::Skip,",
-             "Self::Iid if field.name() == \"op\" => Selection::Skip,"),
             ("a gathered cell names its own source and row, and is refused outside of it",
              "if row >= array.len() || (!logical",
              "if (!logical"),

@@ -1,0 +1,229 @@
+{
+  "summary": "A projection gives the columns that were asked for, in the order in which they were asked for, and nothing of a field that was not named. The walk over a stored page and the schema of the page that comes out take the same steps.",
+  "caller_sources": [
+    "rust/crates/format/src/ipc/projection.rs",
+    "rust/crates/format/src/ipc/event_projection.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::projection_step::a_kept_column_is_found": "rust/crates/format/src/ipc/projection_step.rs",
+    "proof::projection_step::root_step": "rust/crates/format/src/ipc/projection_step.rs",
+    "proof::projection_step::event_step": "rust/crates/format/src/ipc/projection_step.rs",
+    "proof::projection_step::child_step": "rust/crates/format/src/ipc/projection_step.rs",
+    "proof::projection_step::kept": "rust/crates/format/src/ipc/projection_step.rs",
+    "proof::projection_step::asked": "rust/crates/format/src/ipc/projection_step.rs",
+    "proof::laws::a_page_holds_what_is_read": "verification/verus/projection_step/laws.rs",
+    "proof::laws::all_that_is_wanted_is_read": "verification/verus/projection_step/laws.rs",
+    "proof::laws::a_reader_finds_its_columns": "verification/verus/projection_step/laws.rs",
+    "proof::laws::nothing_comes_back": "verification/verus/projection_step/laws.rs",
+    "proof::laws::a_field_of_a_put_is_read_where_it_is_named": "verification/verus/projection_step/laws.rs"
+  },
+  "controls": {
+    "a_projection_to_ids_takes_the_rest": {
+      "defect": "A projection to ids reads the other columns as well.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "        (true, _) => Step::Skip,",
+          "replace": "        (true, _) => Step::Keep,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "function": "root_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unknown_column_is_read": {
+      "defect": "A column that no event has is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "EventColumn::Other | EventColumn::KeyCheck | EventColumn::EventOrdinal => Step::Skip,",
+          "replace": "EventColumn::Other | EventColumn::KeyCheck | EventColumn::EventOrdinal => Step::Keep,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "function": "event_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_field_comes_back_below_a_skipped_one": {
+      "defect": "What lies below a column that is not read is read.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "pub fn child_step(parent: Step, put_struct: bool, named: bool) -> Step {\n    match parent {\n        Step::Keep => Step::Keep,\n        Step::Skip => Step::Skip,",
+          "replace": "pub fn child_step(parent: Step, put_struct: bool, named: bool) -> Step {\n    match parent {\n        Step::Keep => Step::Keep,\n        Step::Skip => Step::Keep,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "function": "child_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_skipped_column_has_a_place": {
+      "defect": "A column that is not read is listed as one that is.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "        if !matches!(steps[at], Step::Skip) { out.push(at); }",
+          "replace": "        out.push(at);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "function": "kept",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_wanted_column_that_is_not_read_has_a_place": {
+      "defect": "A wanted column that is not read takes the place of its successor.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "        if !matches!(steps[column], Step::Skip) {\n            #[cfg(verus_keep_ghost)]\n            proof! { a_kept_column_is_found(steps@, column as int, steps@.len() as int); }\n            places.push(before[column]);\n        }\n",
+          "replace": "        places.push(before[column]);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "function": "asked",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_wanted_column_that_the_file_lacks_is_passed_over": {
+      "defect": "A wanted column that the file does not have is left out in silence.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "        if column >= steps.len() { return None; }",
+          "replace": "        if column >= steps.len() { return Some(places); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_places_are_not_searched_further": {
+      "defect": "The place of a column is only known for the last one.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "find": "    if at < count - 1 { a_kept_column_is_found(steps, at, count - 1); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/ipc/projection_step.rs",
+          "function": "a_kept_column_is_found",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_columns_in_front_are_forgotten": {
+      "defect": "Only the last column is looked at.",
+      "mutate": [
+        {
+          "file": "verification/verus/projection_step/laws.rs",
+          "find": "        a_page_holds_what_is_read(steps, count - 1);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/projection_step/laws.rs",
+          "function": "a_page_holds_what_is_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_wanted_columns_in_front_are_forgotten": {
+      "defect": "Only the last wanted column is looked at.",
+      "mutate": [
+        {
+          "file": "verification/verus/projection_step/laws.rs",
+          "find": "        all_that_is_wanted_is_read(steps, wanted, count - 1);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/projection_step/laws.rs",
+          "function": "all_that_is_wanted_is_read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_reader_takes_the_columns_in_the_order_of_the_file": {
+      "defect": "A reader takes the columns of the page as they come.",
+      "mutate": [
+        {
+          "file": "verification/verus/projection_step/laws.rs",
+          "find": "        found.push(page[places[at]]);",
+          "replace": "        found.push(page[at]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/projection_step/laws.rs",
+          "function": "a_reader_finds_its_columns",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_step_of_the_path_is_left_out": {
+      "defect": "The path below a column is not followed.",
+      "mutate": [
+        {
+          "file": "verification/verus/projection_step/laws.rs",
+          "find": "    if path.len() > 0 { nothing_comes_back(below(from, path[0].0, path[0].1), path.skip(1)); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/projection_step/laws.rs",
+          "function": "nothing_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_field_that_is_not_named_is_read": {
+      "defect": "The law claims that every field of a put is read.",
+      "mutate": [
+        {
+          "file": "verification/verus/projection_step/laws.rs",
+          "find": "== if named { Step::Keep } else { Step::Skip },\n{",
+          "replace": "== Step::Keep,\n{"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/projection_step/laws.rs",
+          "function": "a_field_of_a_put_is_read_where_it_is_named",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
