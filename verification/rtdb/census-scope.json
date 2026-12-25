@@ -51,7 +51,8 @@
   "units": [
     {"prefix": "rust/crates/", "tier": "kernel"},
     {"prefix": "rust/crates/acceptance/", "tier": "out-of-scope", "reason": "black-box acceptance suite (tests)"},
-    {"prefix": "rust/crates/conformance/", "tier": "out-of-scope", "reason": "typed engine conformance vectors (tests)"},
+    {"prefix": "rust/crates/conformance/", "tier": "not-shipped", "reason": "typed engine conformance vectors (tests)", "rule": {"file": "tools/crate-graph/production_features.py", "list": "TEST_PACKAGES"}},
+    {"prefix": "rust/crates/sim/", "tier": "not-shipped", "reason": "the cluster simulation", "rule": {"file": "tools/crate-graph/production_features.py", "list": "TEST_PACKAGES"}},
     {"prefix": "rust/crates/azure/", "tier": "out-of-scope", "reason": "Azure objects: built only for CloudObjects::Azure (rust/crates/deploy/src/providers.rs:508); the cell deployment states s3 (aws/terraform/rtdb-cell/main.tf:51)"},
     {"prefix": "rust/crates/gcs/", "tier": "out-of-scope", "reason": "GCS objects: built only for CloudObjects::Gcs (rust/crates/deploy/src/providers.rs:517); the cell deployment states s3 (aws/terraform/rtdb-cell/main.tf:51)"},
     {"prefix": "rust/crates/deploy/src/providers/object_token.rs", "tier": "out-of-scope", "reason": "credential ports of the Azure and GCS providers only (rust/crates/deploy/src/providers.rs:512, :521)"},

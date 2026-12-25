@@ -663,7 +663,7 @@ def census_findings(folder: str, read) -> list[Finding]:
                 found.append(Finding(file, at, "census", f"counts {by_status} items by status and {counts['items']} in all"))
             if key == "unit" and cells[head.index(key)] == "TOTAL":
                 total = counts
-            else:
+            elif "tier" not in head or cells[head.index("tier")] != "not-shipped":  # these are counted beside the total
                 added.update(counts)
         if len(found) == before and total is not None and any(added[column] != count for column, count in total.items()):
             found.append(Finding(file, 1, "census", "the rows together are not the row `TOTAL` of census-units.tsv"))

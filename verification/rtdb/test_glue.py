@@ -1235,5 +1235,34 @@ class LawfulTypes(unittest.TestCase):
         self.assertIn("no contract there", "".join(self.unmet("src/lib.rs\tfree\tkeys::keys_stand\tKey")[1]))
 
 
+class NotShipped(unittest.TestCase):
+    """A package that a rule keeps out of every production build has a line of its own beside the total."""
+
+    def counted(self, forbidden: str):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            unit = {"prefix": "engine/", "tier": "not-shipped", "reason": "a test engine", "rule": {"file": "rule.py", "list": "KEPT_OUT"}}
+            for path, text in {"Cargo.toml": '[package]\nname = "sample"\n', "src/lib.rs": "fn shipped() {}\n",
+                               "engine/Cargo.toml": '[package]\nname = "engine"\n', "engine/src/lib.rs": "fn apart() {}\n",
+                               "rule.py": f'KEPT_OUT = frozenset({{"{forbidden}"}})\nOTHER = "engine"\n',
+                               "scope.json": json.dumps({"units": [unit], "mechanical_glue": {"methods": []}})}.items():
+                (root / path).parent.mkdir(parents=True, exist_ok=True)
+                (root / path).write_text(text)
+            subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            subprocess.run(["git", "add", "."], cwd=root, check=True)
+            rows, _ = census.census(census.Repo(root, root / "scope.json"))
+            return rows, census.scoreboard("sample", rows)
+
+    def test_its_functions_are_no_part_of_the_total_and_are_counted_beside_it(self):
+        rows, said = self.counted("engine")
+        self.assertEqual([r["name"] for r in census.shipped(rows)], ["shipped"])
+        self.assertIn("/1 in scope", said)
+        self.assertIn("every production build (engine): 1 functions", said)
+
+    def test_a_package_that_the_rule_does_not_name_stays_in_the_total(self):
+        with self.assertRaises(SystemExit):
+            self.counted("another")
+
+
 if __name__ == "__main__":
     unittest.main()

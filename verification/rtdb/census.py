@@ -70,6 +70,7 @@ ignores is no input.
 from __future__ import annotations
 
 import argparse
+import ast
 import csv
 import gc
 import io
@@ -78,6 +79,7 @@ import pickle
 import re
 import subprocess
 import sys
+import tomllib
 from bisect import bisect_left
 from collections import Counter, defaultdict
 from functools import lru_cache, partial
@@ -108,7 +110,10 @@ STATUSES = ("verified", "linked", "glue", "trusted", "open", "schedule", "shell"
 # labelled glue by hand: glue.py alone says what is glue.
 SHELL_BASIS = "reviewed shell: "
 MANUAL = {"shell", "trusted", "out-of-scope"}
-TIERS = {"kernel", "composition", "out-of-scope", "trusted"}
+# A package that a rule of the repository keeps out of every production build. Its functions keep their status, on a
+# line of their own: they are no part of the shipped total, neither covered nor open.
+UNSHIPPED = "not-shipped"
+TIERS = {"kernel", "composition", "out-of-scope", "trusted", UNSHIPPED}
 TEST_DIRS = {"tests", "benches", "examples", "fuzz", "fuzz_targets", "testdata", "test_support"}
 TEST_FILES = re.compile(r"(?:^|/)(?:tests?|[a-z0-9_]+_tests?|test_[a-z0-9_]+|build)\.rs$")
 MODIFIERS = {
@@ -646,6 +651,19 @@ class Repo:
                 raise SystemExit(f"census-scope.json: unknown tier {unit['tier']!r} for {unit['prefix']}")
             if unit["tier"] != "kernel" and not unit.get("reason"):
                 raise SystemExit(f"census-scope.json: {unit['prefix']} needs a reason")
+            if unit["tier"] == UNSHIPPED:
+                self.forbidden(unit)
+
+    def forbidden(self, unit: dict) -> None:
+        """The rule that keeps the package of `unit` out of production names that very package."""
+        rule = unit.get("rule") or {}
+        manifest, source = self.root / unit["prefix"] / "Cargo.toml", self.root / rule.get("file", "")
+        package = tomllib.loads(manifest.read_text())["package"]["name"] if manifest.is_file() else None
+        said = {word.value for node in (ast.parse(source.read_text()).body if source.is_file() else ())
+                if isinstance(node, ast.Assign) and [t.id for t in node.targets if isinstance(t, ast.Name)] == [rule.get("list")]
+                for word in ast.walk(node.value) if isinstance(word, ast.Constant)}
+        if not package or package not in said:
+            raise SystemExit(f"census-scope.json: {unit['prefix']} is {UNSHIPPED}, and no rule that it names forbids the package")
 
     def git_files(self, *patterns: str) -> list[str]:
         out = subprocess.check_output(["git", "ls-files", "-z", "--", *patterns], cwd=self.root, text=True)
@@ -1017,7 +1035,7 @@ class Repo:
         said = self.scope.get("never_shipped", {})
         never = release_gate.Never(said)
         for manifest in self.git_files("Cargo.toml", "*/Cargo.toml", "*/*/Cargo.toml"):
-            if self.unit_rule(manifest)["tier"] == "out-of-scope":
+            if self.unit_rule(manifest)["tier"] in ("out-of-scope", UNSHIPPED):
                 continue
             for how in release_gate.selected((self.root / manifest).read_text(), never):
                 raise SystemExit(f"{manifest}: {how}, which census-scope.json calls never shipped")
@@ -1211,7 +1229,7 @@ def take_census(repo: Repo):
                     status, basis, reviewed = HELD_OPEN, UNREAD_IMPL, None
             rows.append({
                 "path": path, "line": item["line"], "kind": item["kind"], "name": name,
-                "unit": repo.crate_of(path), "tier": "test" if basis == "test code" else rule["tier"],
+                "unit": repo.crate_of(path), "tier": "test" if basis == "test code" and rule["tier"] != UNSHIPPED else rule["tier"],
                 "status": status, "basis": basis, "item": item, "reviewed": reviewed,
                 **({"stepped": True, "order": item["order"]} if stepped else {}),
             })
@@ -1282,6 +1300,20 @@ def score(counts) -> tuple[int, int, float]:
     return covered, in_scope, (100.0 * covered / in_scope if in_scope else 0.0)
 
 
+def shipped(rows) -> list:
+    return [r for r in rows if r["tier"] != UNSHIPPED]
+
+
+def unshipped_board(rows) -> str:
+    """The packages that no production build may hold, counted apart."""
+    apart = [r for r in rows if r["tier"] == UNSHIPPED]
+    counts = tally(apart)
+    covered, in_scope, _ = score(counts)
+    return (f"beside the total, in packages that a rule keeps out of every production build "
+            f"({', '.join(sorted({r['unit'] for r in apart})) or 'none'}): {in_scope} functions, covered {covered}, "
+            f"open {dict(zip(STATUSES, counts))['open']}")
+
+
 def strict(rows) -> tuple[int, str]:
     """How many functions have a contract that a planted error breaks, and their part of what is in scope."""
     found, (_, in_scope, _) = sum(r.get("broken", False) for r in rows), score(tally(rows))
@@ -1307,6 +1339,7 @@ def trust_line(root: Path) -> str:
 
 
 def scoreboard(name: str, rows, issues=None, outdated: int = 0) -> str:
+    everything, rows = rows, shipped(rows)
     counts = tally(rows)
     covered, in_scope, pct = score(counts)
     by = dict(zip(STATUSES, counts))
@@ -1330,7 +1363,8 @@ def scoreboard(name: str, rows, issues=None, outdated: int = 0) -> str:
             f"in-place contracts that no run names {sum(r['basis'] == UNNAMED_IN_PLACE for r in rows)}, "
             f"named by a run of older source {outdated}"
             + f"; contracts only assumed {sum(r['basis'] == ASSUMED_BASIS for r in rows)}"
-            + (f"; stale Link registrations {len(issues[0])}, on Verus models {len(issues[1])}" if issues else ""))
+            + (f"; stale Link registrations {len(issues[0])}, on Verus models {len(issues[1])}" if issues else "")
+            + f"; {unshipped_board(everything)}")
 
 
 def order_board(rows) -> str:
@@ -1368,8 +1402,9 @@ def render(rows, name: str, issues=None, outdated: int = 0, trust: str = "") -> 
         tiers = sorted({r["tier"] for r in rs} - {"test"}) or ["test"]
         c, i, p = score(tally(rs))
         w.writerow([unit, "+".join(tiers), len(rs), *tally(rs), f"{p:.2f}" if i else "-", *strict(rs), assumed(rs)])
-    c, i, p = score(tally(rows))
-    w.writerow(["TOTAL", "-", len(rows), *tally(rows), f"{p:.2f}", *strict(rows), assumed(rows)])
+    total = shipped(rows)
+    c, i, p = score(tally(total))
+    w.writerow(["TOTAL", "-", len(total), *tally(total), f"{p:.2f}", *strict(total), assumed(total)])
     units.write(f"# {scoreboard(name, rows, issues, outdated)}\n# {trust}\n")
     return out.getvalue(), units.getvalue()
 

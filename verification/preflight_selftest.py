@@ -185,6 +185,9 @@ class Census(unittest.TestCase):
         self.assertEqual(self.found(files=self.files.replace("b/y.rs\t1\t1", "b/y.rs\t2\t1")), [("c/census.tsv", 3)])
 
     def test_a_row_that_is_missing_doubled_or_cut_short(self):
+        apart = "unit\ttier\titems\topen\tschedule\tcovered_pct\na\tkernel\t3\t2\t1\t0\nb\tkernel\t1\t1\t0\t0\nTOTAL\t-\t4\t3\t1\t0\n"
+        self.assertEqual(self.found(apart.replace("TOTAL", "c\tnot-shipped\t9\t9\t0\t0\nTOTAL")), [])
+        self.assertEqual(self.found(apart.replace("TOTAL", "c\tkernel\t9\t9\t0\t0\nTOTAL")), [("c/census-units.tsv", 1)])
         self.assertEqual(self.found(self.units.replace("b\t1\t1\t0\t0\n", "")), [("c/census-units.tsv", 1)])
         self.assertEqual(self.found(files=self.files + "b/y.rs\t1\t1\t0\t-\n"), [("c/census.tsv", 1)])
         self.assertEqual(self.found(self.units.replace("a\t3", "<<<<<<< HEAD\na\t3")), [("c/census-units.tsv", 2)])
