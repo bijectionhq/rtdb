@@ -134,16 +134,13 @@ pub(super) fn merge_vectors(
         len,
         size_of::<(usize, usize)>(),
     )?)?;
-    let mut picks = vec![(0, 0); len];
+    let positions = pieces.iter().map(|piece| piece.positions.as_slice()).collect::<Vec<_>>();
+    let picks = crate::pieces::picks(len, &positions, covered < len).ok_or_else(row_missing)?;
     let mut columns = Vec::with_capacity(pieces.len() + usize::from(covered < len));
     if covered < len {
         columns.push(BatchValue::Scalar(Value::Null).materialize(&logical, 1, ctx)?);
     }
     for piece in pieces {
-        let source = columns.len();
-        for (offset, row) in piece.positions.iter().copied().enumerate() {
-            *picks.get_mut(row).ok_or_else(row_missing)? = (source, offset);
-        }
         columns.push(
             piece
                 .value

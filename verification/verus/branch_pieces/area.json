@@ -1,0 +1,65 @@
+{
+  "summary": "A row of CASE, COALESCE, NULLIF or a masked operand takes the value that its own branch gave for it. A row of no branch is null where the caller has a null for it, and is refused where it would take the value of another row. Read, not proved: that the branches are given in the order of their values, and that no row is given to two of them.",
+  "caller_sources": [
+    "rust/crates/eval/src/run/column/selection.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::pieces::picks": "rust/crates/eval/src/pieces.rs"
+  },
+  "controls": {
+    "a_row_takes_the_value_of_the_row_before": {
+      "defect": "CASE gives a row the value that its branch computed for the row before.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/pieces.rs",
+          "find": "picks[row] = (piece + 1, offset);",
+          "replace": "picks[row] = (piece + 1, if offset > 0 { offset - 1 } else { offset });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/pieces.rs",
+          "function": "picks",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_row_of_no_branch_takes_the_first_value": {
+      "defect": "A row that no branch decided gets the first value of the first branch.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/pieces.rs",
+          "find": "            return None;\n        }\n        picks[row] = (source - 1, offset);",
+          "replace": "            return Some(picks);\n        }\n        picks[row] = (source - 1, offset);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/pieces.rs",
+          "function": "picks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_past_the_batch_is_placed": {
+      "defect": "A branch that names a row past the end of the batch stops the server.",
+      "mutate": [
+        {
+          "file": "rust/crates/eval/src/pieces.rs",
+          "find": "if row >= len {",
+          "replace": "if row > len {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/eval/src/pieces.rs",
+          "function": "picks",
+          "category": "precondition not satisfied"
+        }
+      ]
+    }
+  }
+}
