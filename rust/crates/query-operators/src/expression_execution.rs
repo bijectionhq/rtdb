@@ -95,7 +95,7 @@ pub fn constants_have_values(
         })();
         if let Err(error) = value {
             context.check_cancelled()?;
-            return if rtdb_lang::is_of_a_row(&error.kind) { Ok(false) } else { Err(error) };
+            return if rtdb_lang::is_of_a_row(&error) { Ok(false) } else { Err(error) };
         }
     }
     Ok(true)

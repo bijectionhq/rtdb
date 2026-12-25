@@ -11285,18 +11285,6 @@ verification/verus/root_basis/proof.rs	-	verus	keep	r-w1-core	What a root rests 
 verification/verus/root_basis/proof.rs	root_basis	verus	keep	r-w1-core	What a root rests on when it is published, and what holds the object of a derived job (root_basis)	design	active
 rust/crates/writer/src/pipeline/flush/root_basis.rs	root_basis	verus	keep	r-w1-core	What a root rests on when it is published, and what holds the object of a derived job (root_basis)	design	active
 rust/crates/writer/src/pipeline/flush.rs	root_basis	verus	keep	r-w1-core	What a root rests on when it is published, and what holds the object of a derived job (root_basis)	design	active
-rust/crates/value/src/outcome.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
-rust/crates/value/src/error/kind.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
-rust/crates/lang/src/row_failure.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
-rust/crates/eval/src/run.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
-rust/crates/eval/src/run/column/selection.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
-rust/crates/query-operators/src/expression_execution.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
-rust/crates/query-operators/src/join_key.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
-rust/crates/query-operators/src/batch_join.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
-verification/verus/row_failure/area.json	-	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
-verification/verus/row_failure/area.json	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
-verification/verus/row_failure/proof.rs	-	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
-verification/verus/row_failure/proof.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
 rust/crates/log/src/recovery_history/ship_step.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active
 rust/crates/log/src/recovery_history.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active
 rust/crates/log/src/recovery_history/segments.rs	shipped_copy	verus	keep	r-w1-core	What stands in the recovery history	design	active
@@ -11507,3 +11495,11 @@ rust/crates/writer/src/pipeline/writer/recovery/lasting.rs	recovery_lasting	veru
 rust/crates/writer/src/pipeline/writer/recovery.rs	recovery_lasting	verus	keep	r-w1-core	A writer that can not finish its recovery is finished by a later attempt or told to an operator for as long as it lasts (recovery_lasting)	design	active
 rust/crates/value/src/outcome.rs	recovery_lasting	verus	keep	r-w1-core	A writer that can not finish its recovery is finished by a later attempt or told to an operator for as long as it lasts (recovery_lasting)	design	active
 rust/crates/value/src/error/kind.rs	recovery_lasting	verus	keep	r-w1-core	A writer that can not finish its recovery is finished by a later attempt or told to an operator for as long as it lasts (recovery_lasting)	design	active
+rust/crates/value/src/outcome.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
+rust/crates/value/src/error/kind.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
+rust/crates/lang/src/row_failure.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
+rust/crates/lang/src/row_codes.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
+verification/verus/row_failure/area.json	-	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
+verification/verus/row_failure/area.json	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
+verification/verus/row_failure/proof.rs	-	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active
+verification/verus/row_failure/proof.rs	row_failure	verus	keep	r-w4-query	A failure that stops the query is never let go as the failure of a row (row_failure)	design	active

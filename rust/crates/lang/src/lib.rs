@@ -33,6 +33,7 @@ pub mod lift;
 pub mod like;
 pub mod pg_catalog;
 pub mod regex;
+mod row_codes;
 mod row_failure;
 pub mod series;
 pub mod text_kernel;
@@ -60,7 +61,7 @@ pub use functions::temporal::{
     TemporalArithOp, clock_unit, range_bin_element_type, temporal_arithmetic_type, truncation_zone,
 };
 pub use kernel::{ColumnFn, Kernel, Operand, RowFn, TypedFn};
-pub use row_failure::is_of_a_row;
+pub use row_codes::is_of_a_row;
 pub use pg_catalog::{CatalogNamesAdapter, PgCatalogLookup, format_relation_name};
 pub use types::{
     CastTarget, CastTimezone, DecimalRounding, DeferredInterval, DeferredPrecision, IntervalField, IntervalFieldInput, IntervalQualifier,

@@ -1,17 +1,13 @@
 {
-  "summary": "Which failures belong to a row, so that a false conjunct or another row can let them go, and which stop the query (is_of_a_row). Read, not proved: that each reader asks it, and that the code of a failure has the right kind.",
+  "summary": "What no list of codes can let go: memory that runs out, a cancelled query, a read that fails, a missing right and a broken invariant stop the query (can_be_of_a_row). Which failure is of a row, so that a false conjunct or another row can let it go, is_of_a_row in row_codes.rs says by this rule and by a list of codes. Read, not proved: the list, and that each reader asks it.",
   "caller_sources": [
-    "rust/crates/eval/src/run.rs",
-    "rust/crates/eval/src/run/column/selection.rs",
-    "rust/crates/query-operators/src/expression_execution.rs",
-    "rust/crates/query-operators/src/join_key.rs",
-    "rust/crates/query-operators/src/batch_join.rs"
+    "rust/crates/lang/src/row_codes.rs"
   ],
   "flags": [
     "--no-external-by-default"
   ],
   "required_functions": {
-    "proof::row_failure::is_of_a_row": "rust/crates/lang/src/row_failure.rs"
+    "proof::row_failure::can_be_of_a_row": "rust/crates/lang/src/row_failure.rs"
   },
   "controls": {
     "memory_that_runs_out_is_let_go": {
@@ -26,7 +22,7 @@
       "expect": [
         {
           "file": "rust/crates/lang/src/row_failure.rs",
-          "function": "is_of_a_row",
+          "function": "can_be_of_a_row",
           "category": "postcondition not satisfied"
         }
       ]
@@ -43,7 +39,7 @@
       "expect": [
         {
           "file": "rust/crates/lang/src/row_failure.rs",
-          "function": "is_of_a_row",
+          "function": "can_be_of_a_row",
           "category": "postcondition not satisfied"
         }
       ]
@@ -60,7 +56,7 @@
       "expect": [
         {
           "file": "rust/crates/lang/src/row_failure.rs",
-          "function": "is_of_a_row",
+          "function": "can_be_of_a_row",
           "category": "postcondition not satisfied"
         }
       ]

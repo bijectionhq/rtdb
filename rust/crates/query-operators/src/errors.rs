@@ -2,10 +2,7 @@
 
 use rtdb_value::error::{BusyKind, Code, FaultKind, IncorrectKind, InterruptedKind, Kind, UnsupportedKind, LimitKind};
 
-pub const INVALID_SLEEP_DURATION: Code = Code::new(
-    "rtdb.lang/invalid-sleep-duration",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub use rtdb_lang::errors::INVALID_SLEEP_DURATION;
 pub const CARDINALITY_VIOLATION: Code = Code::new(
     "rtdb.query-operators/cardinality-violation",
     Kind::Incorrect(IncorrectKind::Invalid),

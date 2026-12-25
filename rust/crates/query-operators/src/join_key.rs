@@ -158,7 +158,7 @@ impl KeyedBatches {
         batch.validate_readable(context.as_ref())?;
         match project_batch(&self.programs, 0, &self.execution, &batch) {
             Ok(keyed) => Ok(Some((keyed, None))),
-            Err(error) if !self.can_fail || !rtdb_lang::is_of_a_row(&error.kind) => Err(error),
+            Err(error) if !self.can_fail || !rtdb_lang::is_of_a_row(&error) => Err(error),
             Err(_) => self.row_by_row(&batch).await.map(Some),
         }
     }
@@ -184,7 +184,7 @@ impl KeyedBatches {
                 let input = BatchRow { batch, row, admit_dates: true };
                 let value = match self.execution.evaluate_invocation_row(&scope, key, rtdb_eval::ExpressionRow::Borrowed(&input)).await {
                     Ok(value) => value,
-                    Err(error) if !rtdb_lang::is_of_a_row(&error.kind) => return Err(error),
+                    Err(error) if !rtdb_lang::is_of_a_row(&error) => return Err(error),
                     Err(error) => {
                         context.check_cancelled()?;
                         if failure.is_none() { *failure = Some(error); }

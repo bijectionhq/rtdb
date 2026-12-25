@@ -963,7 +963,7 @@ impl Spec {
                 };
                 match passes {
                     Ok(false) => {}
-                    Err(error) if !rtdb_lang::is_of_a_row(&error.kind) => return Err(error),
+                    Err(error) if !rtdb_lang::is_of_a_row(&error) => return Err(error),
                     _ => {
                         self.work.check_cancelled()?;
                         return Err(error.clone());

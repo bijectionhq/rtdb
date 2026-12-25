@@ -237,3 +237,11 @@ pub const UNSUPPORTED_MIN_MAX_TYPE: Code = Code::new(
     "rtdb.query-operators/unsupported-min-max-type",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
+pub const INVALID_SLEEP_DURATION: Code = Code::new(
+    "rtdb.lang/invalid-sleep-duration",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
+pub const INVALID_ESCAPE_SEQUENCE: Code = Code::new(
+    "rtdb.lang/invalid-escape-sequence",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);

@@ -198,9 +198,9 @@ impl<'a> ProgramRun<'a> {
         };
         crate::nested(|| match self.passes(left, input, ctx) {
             Ok(true) => self.passes(right, input, ctx),
-            Err(error) if is_of_a_row(&error.kind) => match self.passes(right, input, ctx) {
+            Err(error) if is_of_a_row(&error) => match self.passes(right, input, ctx) {
                 Ok(false) => Ok(false),
-                Err(other) if !is_of_a_row(&other.kind) => Err(other),
+                Err(other) if !is_of_a_row(&other) => Err(other),
                 _ => Err(error),
             },
             result => result,
@@ -976,7 +976,7 @@ impl<'a> ProgramRun<'a> {
                 // The truth of an operand, or the error with which it fails for this row. An error that stops the query leaves here.
                 let mut operand = |node: &ProgramNode| -> Result<Result<Option<bool>>> {
                     match value(node).and_then(|value| boolean(&value)) {
-                        Err(error) if !is_of_a_row(&error.kind) => Err(error),
+                        Err(error) if !is_of_a_row(&error) => Err(error),
                         truth => Ok(truth),
                     }
                 };

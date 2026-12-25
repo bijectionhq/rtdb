@@ -38,11 +38,11 @@ pub const READ_OVER_MEMORY: Code = Code::new(
 );
 pub const RESERVATION_BACKING: Code = Code::new(
     "rtdb/reservation-backing",
-    Kind::Incorrect(IncorrectKind::Invalid),
+    Kind::Fault(FaultKind::Internal),
 );
 pub const RESERVATION_BUDGET: Code = Code::new(
     "rtdb/reservation-budget",
-    Kind::Incorrect(IncorrectKind::Invalid),
+    Kind::Fault(FaultKind::Internal),
 );
 pub const RESERVATION_SIZE: Code = Code::new(
     "rtdb/reservation-size",
@@ -50,5 +50,5 @@ pub const RESERVATION_SIZE: Code = Code::new(
 );
 pub const UNDERSIZED_RESERVATION: Code = Code::new(
     "rtdb/undersized-reservation",
-    Kind::Incorrect(IncorrectKind::Invalid),
+    Kind::Fault(FaultKind::Internal),
 );

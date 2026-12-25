@@ -26,10 +26,7 @@ pub const PROGRAM_SIZE: Code = Code::new(
     "rtdb.eval/program-size",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const INVALID_ESCAPE_SEQUENCE: Code = Code::new(
-    "rtdb.lang/invalid-escape-sequence",
-    Kind::Incorrect(IncorrectKind::Invalid),
-);
+pub use rtdb_lang::errors::INVALID_ESCAPE_SEQUENCE;
 pub const PARAMETER_SIZE: Code = Code::new(
     "rtdb.query/parameter-size",
     Kind::Incorrect(IncorrectKind::Invalid),
