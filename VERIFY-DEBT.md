@@ -10173,3 +10173,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Owes the new area `lane_split`, the in-place proof, and the build and tests of `rtdb-typed` (`changes::lanes`).
 - **Registry positions of a change read (typed, 2026-12-25, by reading).** `interest/scan.rs` names the next registry position that an indexed change read compares, and says when a feed has told every commit through the one that ended it. Behaviour is as before.
   Owes the new area `registry_scan`, the in-place proof, and the build and tests of `rtdb-typed` (`interest`).
+- **The order of the relationships of a join (typed, 2026-12-25, by reading).** `query/join_chain/run_order.rs` names the relationship that runs next: one that has not run, whose parents and barriers have. Behaviour is as before.
+  Owes the new area `run_order`, the in-place proof, and the build and tests of `rtdb-typed` (`query::join_chain`, `planning`). Read, not proved: `plan_join_order` chooses among the orders that keep the same needs, which it holds as bits, and any order that keeps them gives the same rows.

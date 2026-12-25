@@ -1740,6 +1740,7 @@ The table says what is registered. A run record says what passed.
 | [`quiet_values`](../verus/quiet_values/area.json) | 4 | 4 | `rust/crates/typed/src/summary_witness/quiet.rs` |
 | [`lane_split`](../verus/lane_split/area.json) | 2 | 4 | `rust/crates/typed/src/changes/lane_split.rs` |
 | [`registry_scan`](../verus/registry_scan/area.json) | 3 | 3 | `rust/crates/typed/src/interest/scan.rs` |
+| [`run_order`](../verus/run_order/area.json) | 4 | 4 | `rust/crates/typed/src/query/join_chain/run_order.rs` |
 | [`table_names`](../verus/table_names/area.json) | 2 | 3 | `rust/crates/typed/src/model/table_names.rs` |
 | [`table_walk`](../verus/table_walk/area.json) | 6 | 6 | `rust/crates/maintenance/src/walk.rs` |
 | [`tag_marks`](../verus/tag_marks/area.json) | 7 | 4 | `rust/crates/format/src/tag_marks.rs` |

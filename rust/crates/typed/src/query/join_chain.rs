@@ -10,6 +10,11 @@
 //! key from yields the same multiset of tuples, under every mode. The order therefore changes work and never a group.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stage;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod run_order;
+
+use run_order::Step;
 
 use super::{
     NULL,
@@ -109,27 +114,17 @@ pub fn order_dag_with_barriers(relationships: &[DagRelationship], barriers: &[Ve
             }
         }
     }
+    let steps: Vec<Step> = relationships.iter().enumerate()
+        .map(|(at, relationship)| Step {
+            widens: widening(relationship.mode, relationship.unique),
+            needs: relationship.parents.iter().filter_map(|from| from.checked_sub(1))
+                .chain(barriers.get(at).into_iter().flatten().copied()).collect(),
+        })
+        .collect();
     let mut order: Vec<usize> = Vec::with_capacity(relationships.len());
     while order.len() < relationships.len() {
-        let next = relationships
-            .iter()
-            .enumerate()
-            .filter(|(at, _)| !order.contains(at))
-            .filter(|&(at, relationship)| {
-                let parents_ready = relationship
-                    .parents
-                    .iter()
-                    .all(|&from| from.checked_sub(1).is_none_or(|parent| order.contains(&parent)));
-                let barriers_ready = barriers
-                    .get(at)
-                    .is_none_or(|required| required.iter().all(|earlier| order.contains(earlier)));
-                parents_ready && barriers_ready
-            })
-            .map(|(at, relationship)| (widening(relationship.mode, relationship.unique), at))
-            .min()
-            .map(|(_, at)| at)
-            .ok_or_else(|| invalid("A relationship joins from an earlier relation that emits its rows"))?;
-        order.push(next);
+        order.push(run_order::next(&steps, &order)
+            .ok_or_else(|| invalid("A relationship joins from an earlier relation that emits its rows"))?);
     }
     Ok(order)
 }
