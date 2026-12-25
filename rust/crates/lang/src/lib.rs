@@ -26,6 +26,7 @@ pub mod catalog;
 mod common_type;
 pub mod context;
 pub mod decimal_shape;
+mod declared_integers;
 pub mod env;
 pub mod functions;
 pub mod kernel;
@@ -53,6 +54,7 @@ pub use catalog::{
     Params, Resolved, ResultRule, ScalarId, Selected, TableFnDef, TableFnId, TypePattern,
     WindowDef, WindowId,
 };
+pub use declared_integers::{has_short_integer, with_declared_integers};
 pub use context::{
     Cancellation, CatalogNamePort, EmptyCatalogNames, EvalContext, NeverCancelled,
     StatementInstant, };

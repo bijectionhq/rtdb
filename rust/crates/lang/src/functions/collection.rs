@@ -82,6 +82,12 @@ fn eval_get_field(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     }
 }
 
+/// A set of `args` in the declared integer types, so that two members which the answer cannot tell apart are counted once.
+fn eval_set(args: &[Value], declared: &LogicalType, ctx: &EvalContext<'_>) -> Result<Value> {
+    if !crate::has_short_integer(declared) { return Ok(Value::set(args.to_vec())); }
+    crate::with_declared_integers(Value::Set(args.to_vec()), declared, &mut |bytes| ctx.reserve(bytes))
+}
+
 fn eval_cardinality(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     let [a] = args else { return Err(col_err("CARDINALITY expects 1 argument")); };
     if is_null(a) { return Ok(Value::Null); }
@@ -478,7 +484,7 @@ pub fn defs() -> Vec<FunctionDef> {
                     let elem = if args.is_empty() { LogicalType::Nothing } else { LogicalType::join_all(args) };
                     Ok(LogicalType::List { kind: rtdb_value::logical::ListKind::Set, element: Box::new(elem) })
                 }),
-                kernel: Kernel::Elementwise(|args, _| Ok(Value::set(args.to_vec()))),
+                kernel: Kernel::Typed(eval_set),
                 volatility: Volatility::Immutable,
             }]),
         },

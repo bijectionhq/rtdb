@@ -35,6 +35,12 @@ fn a_set_of_expressions_holds_no_member_twice() {
     for (expression, members) in [("#{(+ 1 1) 2}", 1), ("#{(+ 1 1) 2 3}", 2), ("#{(+ 1 1) 2.0}", 2), ("#{(* 0.0 -1.0) 0.0}", 2)] {
         assert_eq!(project(&format!("(cardinality {expression})")).unwrap(), Value::I32(members), "{expression}");
     }
+    // A product past INT is held as a BIGINT, and so is its difference with itself.
+    let wide = "(* (cast 2000000000 #xt/type :i32) (cast 2 #xt/type :i32))";
+    let zeros = format!("#{{(- {wide} {wide}) (cast 0 #xt/type :i32)}}");
+    assert_eq!(project(&zeros).unwrap(), Value::Set(vec![Value::I32(0)]));
+    assert_eq!(project(&format!("(cardinality {zeros})")).unwrap(), Value::I32(1));
+    assert!(project(&format!("(cardinality #{{{wide}}})")).is_err());
 }
 
 fn compile(source: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_xtql::CompileOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {

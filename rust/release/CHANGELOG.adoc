@@ -1055,6 +1055,7 @@ Other `WITH` queries are as they were.
 === A set holds no member twice
 
 An XTQL set of expressions kept two equal members, so `(cardinality #{(+ 1 1) 2})` was `2`. It is `1` now.
+Its integers take the declared type before they are compared, and one that this type does not hold is an overflow.
 A set in JSON or Transit kept every NaN that a client sent, and dropped a `-0.0` beside a `0.0`.
 Two members are one now where nothing can tell them apart: a NaN is held once, the two zeros are two members, and so are two records whose fields come in another order.
 
