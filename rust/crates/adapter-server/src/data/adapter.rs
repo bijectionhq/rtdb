@@ -2701,7 +2701,7 @@ mod tests {
             let RowChangeResponse::Page(first) = answer.split().0 else { panic!("expected a page of rows") };
             assert_eq!(first.through.as_ref().unwrap().position.unwrap(), rows.basis.position());
             assert_eq!(first.groups[0].events.len(), 1);
-            assert_eq!(first.groups[0].events[0].interest, 10);
+            assert_eq!(first.groups[0].events[0].interest, Some(10));
             assert_eq!(first.groups[0].events[0].id.as_ref(), &[1]);
             assert!(first.through_event.is_some());
             let FeedPage::Read(answer, _, _) = port.change_page(
@@ -2709,7 +2709,7 @@ mod tests {
             ).await.unwrap() else { panic!("expected the resumed witnessed event"); };
             let RowChangeResponse::Page(second) = answer.split().0 else { panic!("expected a page of rows") };
             assert_eq!(second.groups[0].events.len(), 1);
-            assert_eq!(second.groups[0].events[0].interest, 11);
+            assert_eq!(second.groups[0].events[0].interest, Some(11));
             assert_eq!(second.groups[0].events[0].id.as_ref(), &[1]);
             // SHARD-v2 R52: placed answers redeem under the same dependency-scoped premise as answers one log served.
             send(5, vec![put(3, b"outside")], Vec::new()).await.unwrap();
@@ -3558,7 +3558,7 @@ mod tests {
             }).await.unwrap();
             let FeedPage::Read(answer, _, _) = page else { panic!("expected Changes page") };
             let RowChangeResponse::Page(page) = answer.split().0 else { panic!("expected a page of rows") };
-            assert_eq!(page.groups.iter().flat_map(|group| &group.events).map(|event| event.interest).collect::<Vec<_>>(), [2]);
+            assert_eq!(page.groups.iter().flat_map(|group| &group.events).map(|event| event.interest.unwrap()).collect::<Vec<_>>(), [2]);
         }
 
         /// A pool read of a database another node writes is served from its follower at an admitted cut at or above

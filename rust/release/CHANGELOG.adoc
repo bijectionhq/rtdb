@@ -169,6 +169,7 @@ Protobuf leaves out a zero, so RTDB could not tell a zero from a field that was 
 A message without one of these fields is refused now, and nothing is applied. A build that sends them all is needed on both sides.
 
 * `rtdb.data.v1.Cut.position`, in every message that names a cut. Send 0 for the empty database. A stored pool watch cursor whose cut was at 0 is refused too, so start that feed from a fresh snapshot.
+* `rtdb.data.v1.RowEvent.interest`, in a page of changes. The client refuses an event that does not name its interest.
 * `rtdb.data.v1.Interest.id`. Id 0 has to be sent.
 * The `handle` of `RegisterAuthority` and `RenewAuthority`. Handle 0 has to be sent.
 * `rtdb.data.v1.ChangeCursor.position`, in an acknowledgement, in the edit of a reaction lane and in the answers that name a cursor. Send 0 for the empty database.

@@ -234,7 +234,7 @@ pub fn to_wire<'a, 'p, Image: Borrow<Row> + 'a>(
                 }),
                 replaced: replaced_to_wire(*replaced).into(),
                 rows_named_later: matches!(change, HostedChange::ErasedUnnamed { .. }),
-                interest: *interest, table: Some(super::table_to_wire(table)), place: Bytes::copy_from_slice(place),
+                interest: Some(*interest), table: Some(super::table_to_wire(table)), place: Bytes::copy_from_slice(place),
                 id: Bytes::copy_from_slice(id), before, event: Some(event), writer_receipt: writer_receipt.clone(),
             };
             if !transition_shape(&delivery, false) || !replaced_shape(&delivery) { return Err(invalid()); }
@@ -262,7 +262,7 @@ pub fn to_wire<'a, 'p, Image: Borrow<Row> + 'a>(
         rows.push(proto::ChangeImages { table: Some(super::table_to_wire(table)), arrow_ipc, projected });
     }
     for event in groups.iter_mut().flat_map(|group| &mut group.events) {
-        if let Some(stream) = streams.get(&event.interest) {
+        if let Some(stream) = event.interest.and_then(|id| streams.get(&id)) {
             let offset = *offsets.get(stream).ok_or_else(invalid)?;
             for index in &mut event.before { *index += offset; }
             if let Some(Event::Put(index)) = &mut event.event { *index += offset; }
@@ -424,7 +424,8 @@ fn decode_group<'p>(
             return Err(invalid());
         }
         let table = super::table(event.table.as_ref())?;
-        let demand = projection(event.interest).ok_or_else(invalid)?;
+        let interest = event.interest.ok_or_else(invalid)?;
+        let demand = projection(interest).ok_or_else(invalid)?;
         let mut image = |index: u32| {
             rows.get_mut(&table).and_then(|rows| rows.get_mut(index as usize)).ok_or_else(invalid)?
                 .take(demand, &event.place, &event.id)
@@ -449,7 +450,7 @@ fn decode_group<'p>(
                     return Err(invalid());
                 }
                 return Ok(InterestChange {
-                    transition: None, replaced: Replaced::NotStated, interest: event.interest,
+                    transition: None, replaced: Replaced::NotStated, interest,
                     change: if event.rows_named_later { HostedChange::ErasedUnnamed { table } } else { HostedChange::ErasedAddress { table } },
                     writer_receipt: event.writer_receipt.clone(),
                 });
@@ -462,7 +463,7 @@ fn decode_group<'p>(
                     return Err(invalid());
                 }
                 return Ok(InterestChange {
-                    transition: None, replaced: Replaced::NotStated, interest: event.interest,
+                    transition: None, replaced: Replaced::NotStated, interest,
                     change: HostedChange::ErasedRange {
                         table, place: place.to_vec(), id: id.to_vec(), end: range.end.as_ref().map(|end| end.to_vec()),
                     },
@@ -482,7 +483,7 @@ fn decode_group<'p>(
             })
         } else { None };
         Ok(InterestChange {
-            transition, replaced: replaced(event), interest: event.interest,
+            transition, replaced: replaced(event), interest,
             change: HostedChange::Row(row),
             writer_receipt: event.writer_receipt.clone(),
         })

@@ -328,8 +328,8 @@ message InterestEnded {
 message RowEvent {
   reserved 1;
   reserved "selection";
-  // The id of the interest the event matched.
-  uint64 interest = 10;
+  // The id of the interest the event matched. Required: 0 is an id.
+  optional uint64 interest = 10;
   Table table = 2;
   bytes place = 3;
   bytes id = 4;

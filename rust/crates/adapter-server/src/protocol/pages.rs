@@ -389,7 +389,7 @@ async fn project_change_window<A>(
             let event = group.events.last().ok_or_else(incomplete)?;
             let receipt = event.writer_receipt.as_ref().ok_or_else(incomplete)?;
             last = group.at;
-            through_event = Some(proto::ChangeEventPosition { event_key: receipt.event_key.clone(), interest: event.interest });
+            through_event = Some(proto::ChangeEventPosition { event_key: receipt.event_key.clone(), interest: event.interest.ok_or_else(incomplete)? });
         }
         if coalesced {
             // The ordinary bounds chose the resumable prefix. Compact only inside it, so a dropped image
@@ -530,8 +530,8 @@ fn oversized_row_page(page: &proto::RowChangePage) -> Reason {
     let Some(event) = page.groups.first().and_then(|group| group.events.first()) else {
         return Reason::Internal(proto::Empty {});
     };
-    let Some(receipt) = &event.writer_receipt else { return Reason::Internal(proto::Empty {}); };
-    row_item_bytes_refusal(receipt, event.interest, MAX_GRPC_MESSAGE_BYTES)
+    let (Some(receipt), Some(interest)) = (&event.writer_receipt, event.interest) else { return Reason::Internal(proto::Empty {}); };
+    row_item_bytes_refusal(receipt, interest, MAX_GRPC_MESSAGE_BYTES)
 }
 
 /// The live hold that a pinned feed reads under, or why the page is refused.
@@ -1052,7 +1052,7 @@ mod tests {
             else { panic!("expected a keyed page"); };
         assert!(page.range_completeness.is_empty());
         let event = &page.groups[0].events[0];
-        assert_eq!(event.interest, 21);
+        assert_eq!(event.interest, Some(21));
         assert_eq!(event.writer_receipt.as_ref().unwrap().event_key.as_ref(), &receipt[..]);
     }
 
@@ -1180,7 +1180,7 @@ mod tests {
         let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
             else { panic!("expected a page") };
         let events = &page.groups[0].events;
-        assert_eq!(events.iter().map(|event| event.interest).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(events.iter().map(|event| event.interest.unwrap()).collect::<Vec<_>>(), [1, 2]);
         let every_key = proto::ByteRange { start: rtdb_value::place::row_key(b"", b"").into(), end: None };
         assert!(events.iter().all(|event| event.event == Some(proto::row_event::Event::ErasedRange(every_key.clone()))));
         typed_wire::changes::from_wire(&page, &BTreeMap::new(), |_| Some(&ChangeProjection::Full)).unwrap();
@@ -1234,7 +1234,7 @@ mod tests {
         };
         assert_eq!(source.0.into_inner().unwrap(), [ReaderScope::Unrestricted, ReaderScope::scoped(red), ReaderScope::PublicOnly], "the table is read once per scope");
         assert_eq!(page.groups.len(), 1);
-        assert_eq!(page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [1], "the denied scope's interest has no event");
+        assert_eq!(page.groups[0].events.iter().map(|event| event.interest.unwrap()).collect::<Vec<_>>(), [1], "the denied scope's interest has no event");
         let receipt = page.groups[0].events[0].writer_receipt.as_ref().unwrap();
         assert_eq!(receipt.event_key.as_ref(), &[1; 32]);
         assert_eq!(receipt.commit.as_ref().unwrap().position, Some(1));
@@ -1263,7 +1263,7 @@ mod tests {
             let read = TypedChangesRead { interests: &interests, after: 0, through: None, limit_groups: 0, after_event: None, event_pages: None, holds_nothing_at: None };
             let RowChangeResponse::Page(page) = project_typed_changes(&source, DatabaseId([1; 16]), read).await.unwrap()
                 else { panic!("a row change page") };
-            let told = page.groups.iter().flat_map(|group| &group.events).map(|event| event.interest).collect::<Vec<_>>();
+            let told = page.groups.iter().flat_map(|group| &group.events).map(|event| event.interest.unwrap()).collect::<Vec<_>>();
             assert_eq!(told, expected);
         }
     }
@@ -1299,7 +1299,7 @@ mod tests {
         assert_eq!(typed_wire::rows::decode(&def.def, &page.rows[0].arrow_ipc).unwrap().len(), 1);
         assert_eq!(page.groups.len(), 2);
         for events in &page.groups {
-            assert_eq!(events.events.iter().map(|event| event.interest).collect::<Vec<_>>(), [1, 2]);
+            assert_eq!(events.events.iter().map(|event| event.interest.unwrap()).collect::<Vec<_>>(), [1, 2]);
         }
         assert!(page.groups[0].events.iter().all(|event| event.event == Some(proto::row_event::Event::Put(0))));
         assert!(page.groups[1].events.iter().all(|event| event.before == [0]));
@@ -1460,7 +1460,7 @@ mod tests {
         let RowChangeResponse::Page(first) = project_typed_changes(&source, database, read).await.unwrap()
             else { panic!("first fragment") };
         let first_event = &first.groups[0].events[0];
-        assert_eq!((first_event.id.as_ref(), first_event.interest), (&[1][..], 1));
+        assert_eq!((first_event.id.as_ref(), first_event.interest), (&[1][..], Some(1)));
         let after = first.through_event.as_ref().unwrap();
         assert_eq!(after.event_key, first_event.writer_receipt.as_ref().unwrap().event_key);
 
@@ -1472,7 +1472,7 @@ mod tests {
         assert_eq!(next.after_event.as_ref(), Some(after));
         assert_eq!(next.through.as_ref().unwrap().position, Some(1));
         assert_eq!(next.groups[0].events.len(), 1);
-        assert_eq!(next.groups[0].events[0].interest, 2);
+        assert_eq!(next.groups[0].events[0].interest, Some(2));
         assert_eq!(next.groups[0].events[0].writer_receipt, first_event.writer_receipt);
         assert_eq!(next.through_event.as_ref().unwrap().interest, 2);
     }
@@ -1614,7 +1614,7 @@ mod tests {
         let RowChangeResponse::Page(page) = project_typed_changes(&every, database, read).await.unwrap()
             else { panic!("expected the page of an erase before it names its rows") };
         let told = page.groups.iter().flat_map(|group| &group.events).collect::<Vec<_>>();
-        assert_eq!(told.iter().map(|event| event.interest).collect::<std::collections::BTreeSet<_>>(), [1, 2, 3].into(), "whatever place it follows");
+        assert_eq!(told.iter().map(|event| event.interest.unwrap()).collect::<std::collections::BTreeSet<_>>(), [1, 2, 3].into(), "whatever place it follows");
         assert!(told.len() == 3 && told.iter().all(|event| event.rows_named_later
             && event.event == Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))));
 
@@ -1639,7 +1639,7 @@ mod tests {
             else { panic!("expected resumed page") };
         let [event] = next.groups[0].events.as_slice() else { panic!("expected only the second delivery") };
         assert_eq!(event.event, Some(proto::row_event::Event::ErasedAddress(proto::Empty {})));
-        assert_eq!(event.interest, 2);
+        assert_eq!(event.interest, Some(2));
         let receipt = event.writer_receipt.as_ref().unwrap();
         assert_eq!((&receipt.commit, &receipt.event_key), (&original.commit, &original.event_key));
         assert!(receipt.write_admission.is_none());
@@ -1670,7 +1670,7 @@ mod tests {
             let read = || TypedChangesRead { interests: &interests, after: 0, through: Some(1), limit_groups: 0, after_event: None, event_pages, holds_nothing_at: None };
             let RowChangeResponse::Page(page) = project_typed_changes(&named, DatabaseId([1; 16]), read()).await.unwrap()
                 else { panic!("the change page") };
-            let mut told = page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>();
+            let mut told = page.groups[0].events.iter().map(|event| event.interest.unwrap()).collect::<Vec<_>>();
             told.sort_unstable();
             assert_eq!(told, [1, 3]);
             for event in &page.groups[0].events {
@@ -1684,7 +1684,7 @@ mod tests {
             let RowChangeResponse::Page(page) = project_typed_changes(&unnamed, DatabaseId([1; 16]), read()).await.unwrap()
                 else { panic!("the page of signed addresses") };
             let [event] = page.groups[0].events.as_slice() else { panic!("only the whole-table interest") };
-            assert_eq!((event.interest, &event.event), (3, &Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))));
+            assert_eq!((event.interest, &event.event), (Some(3), &Some(proto::row_event::Event::ErasedAddress(proto::Empty {}))));
             assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty() && !event.rows_named_later);
             assert_eq!(event.writer_receipt, receipt);
         }
@@ -1715,7 +1715,7 @@ mod tests {
             else { panic!("expected second page") };
         let [event] = second.groups[0].events.as_slice() else { panic!("expected the second interest only") };
         assert_eq!(event.event, Some(proto::row_event::Event::ErasedAddress(proto::Empty {})));
-        assert_eq!(event.interest, 2);
+        assert_eq!(event.interest, Some(2));
         assert_eq!(event.writer_receipt, first.groups[0].events[0].writer_receipt);
         assert!(event.id.is_empty() && event.place.is_empty() && event.before.is_empty());
         assert!(second.rows.is_empty());
@@ -1796,7 +1796,7 @@ mod tests {
         let database = DatabaseId([1; 16]);
         let RowChangeResponse::Page(page) = project_typed_changes(&source, database, read(0)).await.unwrap()
             else { panic!("first page") };
-        let delivered: Vec<_> = page.groups.iter().flat_map(|group| group.events.iter().map(|event| (group.at, event.interest))).collect();
+        let delivered: Vec<_> = page.groups.iter().flat_map(|group| group.events.iter().map(|event| (group.at, event.interest.unwrap()))).collect();
         assert_eq!(delivered, [(1, 1), (2, 2), (3, 1), (3, 2)]);
         assert!(page.through_event.is_none());
         let through = page.through.unwrap().position.unwrap();

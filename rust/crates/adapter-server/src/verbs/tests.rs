@@ -1399,7 +1399,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             transition: None,
             replaced: 0,
             rows_named_later: false,
-            interest,
+            interest: Some(interest),
             table: Some(items()),
             place: Bytes::from_static(b"home"),
             id: Bytes::from_static(b"a"),
@@ -1611,7 +1611,7 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
         transition: None,
         replaced: 0,
         rows_named_later: false,
-        interest: 1, table: Some(items()), place: Bytes::from_static(b"home"), id: Bytes::from_static(b"a"),
+        interest: Some(1), table: Some(items()), place: Bytes::from_static(b"home"), id: Bytes::from_static(b"a"),
         event: Some(proto::row_event::Event::Put(0)), before: vec![0],
         writer_receipt: Some(proto::ChangeWriterReceipt {
             write_admission: None,
@@ -1636,7 +1636,9 @@ fn positioned_change_reply_checks_delivery_count_and_shared_image_bytes() {
     data::change_page(&page, &open(bytes), 0, None, &interests).unwrap();
     data::change_page(&page, &open(bytes - 1), 0, None, &interests).unwrap();
 
-    page.groups[0].events[1].interest = 2;
+    page.groups[0].events[1].interest = None;
+    assert!(data::change_page(&page, &open(0), 0, None, &interests).is_err(), "an event names its interest");
+    page.groups[0].events[1].interest = Some(2);
     assert!(data::change_page(&page, &open(0), 0, None, &interests).is_err());
     let open_two = DecodedChangesOpen::try_from(&proto::ChangesOpen {
         event_pages: Some(proto::ChangePageOptions { limit_events: 2, limit_bytes: bytes - 1, after: None }),
@@ -1708,7 +1710,7 @@ async fn an_interest_registers_at_the_feed_position_and_its_page_names_it() {
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
     assert_eq!((page.after, page.through), (2, Some(cut(4))));
     assert_eq!(page.groups.len(), 1);
-    assert_eq!(page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [11]);
+    assert_eq!(page.groups[0].events.iter().map(|event| event.interest.unwrap()).collect::<Vec<_>>(), [11]);
     assert!(poll!(replies.next()).is_pending());
     assert_eq!(backend.reads(), [(2, 1)]);
 }
@@ -1876,7 +1878,7 @@ async fn a_feed_holds_far_more_than_sixty_four_interests_and_matches_each_by_pla
     backend.head.send_replace(9);
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
     assert_eq!(page.through, Some(cut(9)));
-    let matched = page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>();
+    let matched = page.groups[0].events.iter().map(|event| event.interest.unwrap()).collect::<Vec<_>>();
     assert_eq!(matched, (0..10).map(|id| id * 100).collect::<Vec<_>>(), "only the interests reading the touched place");
 }
 
@@ -1990,7 +1992,7 @@ async fn a_feed_with_no_interest_reads_nothing_and_an_unregistered_interest_leav
     assert_eq!(next_outcome(&mut replies).await, Outcome::Unregistered(2));
     backend.head.send_replace(6);
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("expected a page") };
-    assert_eq!(page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [1]);
+    assert_eq!(page.groups[0].events.iter().map(|event| event.interest.unwrap()).collect::<Vec<_>>(), [1]);
     unregister(&commands, 1);
     unregister(&commands, 1);
     assert_eq!(next_outcome(&mut replies).await, Outcome::Unregistered(1));
@@ -2093,7 +2095,7 @@ async fn next_outcome_of(replies: &mut FeedReplies, database: &[u8]) -> proto::c
 }
 
 fn interests_of(page: &proto::RowChangePage) -> Vec<u64> {
-    page.groups.iter().flat_map(|group| group.events.iter().map(|event| event.interest)).collect()
+    page.groups.iter().flat_map(|group| group.events.iter().map(|event| event.interest.unwrap())).collect()
 }
 
 fn refusal_of(refusal: Option<proto::Refusal>) -> proto::refusal::Reason {
@@ -2366,7 +2368,7 @@ fn adapter_feed_reply_rejects_mismatched_change_coverage() {
         transition: None,
         replaced: 0,
         rows_named_later: false,
-        interest,
+        interest: Some(interest),
         table: Some(proto::Table { schema: "app".into(), name: table.into() }),
         place: Bytes::from_static(b"public"),
         id: Bytes::from_static(b"a"),
@@ -4177,7 +4179,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
         groups: vec![proto::RowChangeGroup {
             at: 3,
             events: vec![proto::RowEvent {
-                interest: 9,
+                interest: Some(9),
                 table: Some(table.clone()),
                 event: Some(proto::row_event::Event::ErasedAddress(proto::Empty {})),
                 writer_receipt: Some(proto::ChangeWriterReceipt { write_admission: None, commit: Some(cut(3)), event_key: vec![6; 32].into() }),

@@ -345,7 +345,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     assert_eq!(page.after, after);
     assert_eq!(page.through.unwrap().position.unwrap(), first);
     let events: Vec<_> = page.groups.iter().flat_map(|group| &group.events)
-        .map(|event| (event.interest, event.id.as_ref())).collect();
+        .map(|event| (event.interest.unwrap(), event.id.as_ref())).collect();
     assert_eq!(events, [(2, &[1u8][..])]);
 
     send(Command::RenewAuthority(proto::RenewAuthority { handle: Some(2), credential: Some(authority(chain(protected))) }));
@@ -359,7 +359,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     assert_eq!(page.after, first);
     assert_eq!(page.through.unwrap().position.unwrap(), second);
     let mut events: Vec<_> = page.groups.iter().flat_map(|group| &group.events)
-        .map(|event| (event.interest, event.id.as_ref())).collect();
+        .map(|event| (event.interest.unwrap(), event.id.as_ref())).collect();
     events.sort_unstable();
     assert_eq!(events, [(2, &[2u8][..])]);
     drop(replies);
