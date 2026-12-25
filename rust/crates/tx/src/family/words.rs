@@ -128,7 +128,7 @@ pub(crate) fn table(named: &TableName) -> proto::TypedTable {
     proto::TypedTable { schema: Some(named.schema.clone()), name: Some(named.name.clone()) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.schema == Some(named.schema), out.named == Some(named.named)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.schema == Some(named.schema), out.table == Some(named.table)))]
 pub(crate) fn table_ref(named: &TableRef) -> proto::TableRef {
     proto::TableRef { schema: Some(named.schema.clone()), table: Some(named.table.clone()) }
 }
