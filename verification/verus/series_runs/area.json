@@ -1,5 +1,5 @@
 {
-  "summary": "When a generation of a database's series is minted and when the series is destroyed. A mint makes no gap, and succeeds only when generation 1 was live after the key was in both regions. A destruction ends generation 1 first and then every generation up to the first that is absent.",
+  "summary": "When a generation of a database's series is minted and when the series is destroyed. A mint makes no gap, and succeeds only when generation 1 was live after the key was in both regions. A destruction ends generation 1 first and then every generation up to the first that is absent. It fails only after the destruction of generation 1 was tried, so a damaged first slot does not keep it open for good.",
   "flags": [
     "--edition",
     "2024",
@@ -134,6 +134,23 @@
           "file": "verification/verus/series_runs/laws.rs",
           "function": "a_destroyed_series_leaves_no_key",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_damaged_first_slot_keeps_the_series": {
+      "defect": "The destruction of a series ends where the first slot cannot be read.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "find": "            (Ending::First, Told::Failed(_)) => return Next::Ask(Ask::End(at), SeriesEndRun { at, step: Ending::FirstEnd }),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/database_keys/series_runs.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
         }
       ]
     }

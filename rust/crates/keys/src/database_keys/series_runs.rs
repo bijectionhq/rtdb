@@ -44,9 +44,12 @@ pub uninterp spec fn made(generation: u64) -> bool;
 pub uninterp spec fn open_after() -> bool;
 /// Both regions hold the tombstone of the generation.
 pub uninterp spec fn ended(generation: u64) -> bool;
+/// The destruction of the generation was tried.
+pub uninterp spec fn tried(generation: u64) -> bool;
 
 pub open spec fn answered<E>(ask: Ask, told: Told<E>) -> bool {
     match (ask, told) {
+        (Ask::End(generation), Told::Failed(_)) => tried(generation),
         (_, Told::Failed(_)) => true,
         (Ask::Look(generation), Told::Stands(state)) =>
             stood(generation, state) && (state is Destroyed ==> ended(generation)),
@@ -223,11 +226,13 @@ impl SeriesEndRun {
     }
 }
 
-/// The series is destroyed when generation 1 is, and every other up to the first that was absent.
+/// The series is destroyed when generation 1 is, and every other up to the first that was absent. It fails only after the
+/// destruction of generation 1 was tried, so a slot that cannot be read does not keep the series open for good.
 pub open spec fn series_ended<E>(granted: bool, end: SeriesEnd<E>) -> bool {
     match end {
         Ok(first_absent) => granted && ended(1) && ended_below(first_absent) && stood(first_absent, RegionalKey::Absent),
         Err(EndRefusal::Grant) => !granted,
+        Err(EndRefusal::Failed(_)) => tried(1) || ended(1),
         Err(EndRefusal::Stray) => false,
         Err(_) => true,
     }
@@ -264,6 +269,9 @@ impl<E> Plan<Ask, Told<E>, SeriesEnd<E>> for SeriesEndRun {
     fn step(self, answer: Told<E>) -> SeriesStep<E> {
         let SeriesEndRun { at, step } = self;
         match (step, answer) {
+            // What a damaged slot held does not matter, because the tombstone replaces it. Where nobody answers, the
+            // destruction fails too.
+            (Ending::First, Told::Failed(_)) => return Next::Ask(Ask::End(at), SeriesEndRun { at, step: Ending::FirstEnd }),
             (_, Told::Failed(why)) => return Next::Done(Err(EndRefusal::Failed(why))),
             (Ending::First, Told::Stands(RegionalKey::Destroyed)) | (Ending::FirstEnd, Told::Done) =>
                 return Next::Ask(Ask::Look(at), SeriesEndRun { at, step: Ending::Walk }),

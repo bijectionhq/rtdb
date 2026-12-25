@@ -121,8 +121,8 @@ impl DatabaseKeys {
     ///
     /// - Refuses unless `retirement` belongs to this `DatabaseKeys`'s key service and
     ///   `grant.space() == self.domain`.
-    /// - Destroys generation 1 first, minted or not. A writer that lost the database but still opens can then mint
-    ///   nothing.
+    /// - Destroys generation 1 first, minted or not, and also where its slot cannot be read. A writer that lost the database
+    ///   but still opens can then mint nothing.
     /// - Walks `generation = 1, 2, ...` via point `state` reads: destroys each `Live` generation
     ///   idempotently through `retirement`'s private undecorated destroy handle, skips
     ///   `Destroyed` generations, and stops at the first `Absent` generation.
@@ -234,6 +234,13 @@ mod tests {
 
         // Idempotent second call succeeds.
         keys_a.destroy_series_in(&retirement, SpaceId::catalog(db21.into())).await.unwrap();
+    }
+
+    #[test]
+    fn a_first_slot_that_cannot_be_read_gets_its_tombstone_all_the_same() {
+        use rtdb_effects::plan::{Next, Plan as _};
+        let Next::Ask(Ask::Look(1), run) = series_runs::end_series::<()>(true, true) else { panic!("the first slot is read first") };
+        assert!(matches!(run.step(Told::Failed(())), Next::Ask(Ask::End(1), _)));
     }
 
     #[tokio::test]
