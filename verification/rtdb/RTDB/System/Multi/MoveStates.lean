@@ -7,9 +7,9 @@ Any number of control processes and clients send the steps, in any order, and ea
 here is any list of `Act`, and a crash is a list that ends early.
 
 Production correspondence (shell rules `route-journal`, by reading except for the two linked decisions):
-- `check` and `fence`: `Seats::prepare_pool_move`. The head is read, then the route is checked, then the fence is compared
-  at the version read. `pending` says that a fence checked on the current version is still on its way. Every write of the
-  head moves its version, so it clears `pending`: a fence checked before it can no longer land.
+- `check` and `fence`: `Seats::prepare_pool_move` (Verus area `leave_run`). The head is read, then the route is checked, then the
+  fence is compared at the version read. `pending` says that a fence checked on the current version is still on its way. Every
+  write of the head moves its version, so it clears `pending`: a fence checked before it can no longer land.
 - `adopt`: `DatabaseLog::adopt_move_at`, which the register judges with `ownership::adopts` (Verus area `seat_ownership`). The
   destination also checks the route, which no law here needs.
 - `record`: the desk stores `PoolMoved`, or the balancer its `Publish` work, after the destination answered. It answers only

@@ -1,0 +1,218 @@
+{
+  "summary": "How a database leaves its source for a move. The head is judged first: one that ended, is elsewhere, is quarantined, is resuming, has no versions left or names the move as refused is never fenced. The pool is held for the database's segments before the fence, and a parked head is settled before it. A retry ends with the fence that stands.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/cell/src/lifecycle/seats/movement.rs"
+  ],
+  "required_functions": {
+    "proof::leave_run::not_here": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+    "proof::leave_run::refusal": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+    "proof::leave_run::begin": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+    "proof::leave_run::LeaveRun::on": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+    "proof::leave_run::LeaveRun::step": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+    "proof::laws::a_retry_finds_its_own_fence": "verification/verus/leave_run/laws.rs",
+    "proof::laws::a_retired_move_is_never_fenced": "verification/verus/leave_run/laws.rs",
+    "proof::laws::the_pool_is_held_first": "verification/verus/leave_run/laws.rs",
+    "proof::laws::a_hold_that_failed_fences_nothing": "verification/verus/leave_run/laws.rs"
+  },
+  "controls": {
+    "another_pools_head_leaves": {
+      "defect": "A head that another pool holds counts as one that can leave this pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "        Place::Elsewhere => Some(Why::Elsewhere),\n        Place::Hot | Place::Parked => None,",
+          "replace": "        Place::Elsewhere | Place::Hot | Place::Parked => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "function": "not_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retired_move_passes": {
+      "defect": "A move that its source refused for good is fenced after all, and the route is with the source already.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "    } else if stance.retired {\n        Some(Why::Retired)\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quarantine_passes": {
+      "defect": "A quarantined database is fenced, and the mark goes under the move.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "    if stance.quarantined {\n        Some(Why::Quarantined)\n    } else if stance.retired {",
+          "replace": "    if stance.retired {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "function": "refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_run_begins_with_a_question_nobody_can_answer": {
+      "defect": "The run begins at the stage that waits for a fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "    Next::Ask(Act::Read, LeaveRun { stage: Stage::Reading })\n",
+          "replace": "    Next::Ask(Act::Read, LeaveRun { stage: Stage::Fencing })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_writer_parks_without_the_hold": {
+      "defect": "The head is fenced before the pool is held, so the pool can retire while its keepers still have the segments.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "                None => Next::Ask(Act::Hold(head), LeaveRun { stage: Stage::Holding { hot } }),\n",
+          "replace": "                None => Next::Ask(Act::Park(head), LeaveRun { stage: Stage::Parking }),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pending_reservation_is_fenced": {
+      "defect": "A parked head is fenced with a writer's reservation pending in it.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "                Next::Ask(Act::Settle(head), LeaveRun { stage: Stage::Settling }),",
+          "replace": "                Next::Ask(Act::Fence(head), LeaveRun { stage: Stage::Fencing }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_act_loses_its_reason": {
+      "defect": "A failed act ends the run without its reason, so the desk cannot tell an outage from a refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "            (_, Told::Failed(why)) => Next::Done(Err(Unfinished::Failed(why))),",
+          "replace": "            (_, Told::Failed(_)) => Next::Done(Err(Unfinished::Odd)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "function": "on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_retry_fails_over_its_own_fence": {
+      "defect": "The contract and the step end a retry with an error though its fence stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "(Stage::Reading, Told::Selected(cut)) => out == ends::<O, H, C, F>(Ok(cut)),",
+          "replace": "(Stage::Reading, Told::Selected(cut)) => stops(out),"
+        },
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "(Stage::Reading, Told::Selected(cut)) => Next::Done(Ok(cut)),",
+          "replace": "(Stage::Reading, Told::Selected(_)) => Next::Done(Err(Unfinished::Odd)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/leave_run/laws.rs",
+          "function": "a_retry_finds_its_own_fence",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_forgets_the_refusals": {
+      "defect": "The contract no longer says that a head with an objection ends the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "                } else {\n                    stops(out)\n                },\n                (Stage::Holding",
+          "replace": "                } else {\n                    true\n                },\n                (Stage::Holding"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/leave_run/laws.rs",
+          "function": "a_retired_move_is_never_fenced",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_forgets_the_hold": {
+      "defect": "The contract no longer says that the hold comes first.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "                    out == ask::<O, H, C, F>(Act::Hold(head), Stage::Holding { hot })\n",
+          "replace": "                    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/leave_run/laws.rs",
+          "function": "the_pool_is_held_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_forgets_a_failed_act": {
+      "defect": "The contract no longer says that a failed act ends the run.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/lifecycle/seats/leave_run.rs",
+          "find": "                (_, Told::Failed(why)) => out == ends::<O, H, C, F>(Err(Unfinished::Failed(why))),",
+          "replace": "                (_, Told::Failed(why)) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/leave_run/laws.rs",
+          "function": "a_hold_that_failed_fences_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

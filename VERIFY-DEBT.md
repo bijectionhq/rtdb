@@ -9676,3 +9676,6 @@ the tests of rtdb-columnar, rtdb-format, rtdb-value and rtdb-query-operators. `s
   `CoverPredicate` lost its two circle variants, which nothing built, and `box_tree` the law about them. Which predicates have no cover is asked of the proved `Predicate::apart`.
   Owes the area `cover_reach` with its 6 controls, the area `box_tree`, and the build and tests of `rtdb-geometry`, `rtdb-index` and `rtdb-typed`.
 - **The test of an undecided loss closes the mark (erasure, 2026-12-25, by reading).** Owes a run of `a_final_retirement_keeps_what_only_an_undecided_loss_can_name`.
+- **The source's half of a pool move is a proved plan (cell, 2026-12-25, by reading).** `seats/leave_run.rs` decides what follows each read: the head is judged, the pool is held for the segments, and only then is the head fenced. `prepare_pool_move` runs it, with the same refusals in the same order.
+  Owes the new area `leave_run` (9 functions, 11 controls), the shell `route-journal`, and the build and tests of `rtdb-cell`.
+  Read, not proved: that `park_for` and `fence_parked_for_move` fence at the version that was judged, and that a settled reservation leaves the standing as it was.

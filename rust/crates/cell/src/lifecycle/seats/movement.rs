@@ -3,6 +3,7 @@
 use std::convert::Infallible;
 
 use super::adopt_run::{self, Act, Told, Unfinished};
+use super::leave_run::{self, Place, Stance, Why};
 use super::retire_run;
 use super::*;
 use rtdb_effects::plan::drive;
@@ -30,6 +31,17 @@ struct ReleasedHead {
     adopted: HeadObservation,
     id: uuid::Uuid,
     standing: Bytes,
+}
+
+/// The head of a database that leaves this pool, and the standing that it carries.
+struct LeavingHead {
+    observed: HeadObservation,
+    standing: Standing,
+}
+
+/// The fenced `head` as the outcome of the source's half. The writer epoch is the one that the fence found.
+fn cut_of(head: &Versioned<Head>, writer_epoch: u64) -> SealOutcome {
+    SealOutcome::Sealed { version: head.version.0, lsn: head.value.recorded().0, writer_epoch }
 }
 
 impl Seats {
@@ -264,57 +276,98 @@ impl Seats {
     pub(in crate::lifecycle) async fn prepare_pool_move(
         &self, db: Db, to: &Pool, authority: MoveAuthority, pools: Arc<dyn crate::PoolLogs>,
     ) -> Result<SealOutcome> {
-        let log = self.log(db);
         pools.of(to).await?;
+        let id = crate::lifecycle::move_fence::move_id(db, &authority)?;
         let guard = MoveGuard::new(
             &self.records, &self.cell, db, &self.pool, to, &authority, MovePhase::Adopt,
         );
-        guard.check().await?;
-        let observed = self.observe(db).await?.ok_or_else(no_head)?;
-        if let Some((fence, _)) = MoveFence::open(&log, &observed).await? {
-            fence.require_order(&self.pool, to, &authority)?;
-            return Ok(SealOutcome::Sealed {
-                version: fence.cut.head_version, lsn: fence.cut.head_position, writer_epoch: observed.writer_epoch.0,
-            });
-        }
-        if matches!(&observed.head.value, Head::End { .. }) { return Err(Anomaly::ended()); }
-        if observed.head.pool != log.db.pool { return Err(head_moved(db, "the source does not own the keeper head")); }
-        self.require_hold_drained(db).await?;
-        let standing = Standing::read_live(&log, &observed.head).await?;
-        standing.require_unquarantined(db)?;
-        // A desk refused this move while the database was quarantined, and the route may be released already.
-        if standing.retired_move(crate::lifecycle::move_fence::move_id(db, &authority)?) {
-            return Err(Anomaly::from_code(rtdb_cell_records::errors::MOVE_CONFLICT, format!("The move of {db} was refused before it fenced its source")));
-        }
-        if matches!(standing, Standing::Live { service: Service::Resuming { .. }, .. }) {
-            return Err(log_error(Refusal::Busy));
-        }
-        rtdb_log::DatabaseLog::require_move_room(&observed.head).map_err(log_error)?;
-        // The segments written here stay on this pool's keepers, which only this pool's nodes may ask to drop them. The
-        // route still names this pool, so it cannot have retired, and it cannot retire later while the hold stands.
-        self.records.hold_pool_segments(&self.pool, db).await?;
-        let writer_epoch = observed.writer_epoch.0;
-        let cut = match &observed.head.value {
-            Head::Hot { .. } => {
-                let purpose = ParkPurpose::Move {
-                    destination: to.clone(), authority, writer_epoch: observed.writer_epoch.0, standing,
+        let log = self.log(db);
+        let (guard, log) = (&guard, &log);
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.leave_act(guard, log, id, act).await.unwrap_or_else(leave_run::Told::Failed))
+        };
+        let Ok(end) = drive(leave_run::begin(), port).await;
+        end.map_err(|unfinished| match unfinished {
+            leave_run::Unfinished::Failed(error) => error,
+            leave_run::Unfinished::Odd => log_error(Refusal::Busy),
+            leave_run::Unfinished::Refused(why) => match why {
+                Why::Ended => Anomaly::ended(),
+                Why::Elsewhere => head_moved(db, "the source does not own the keeper head"),
+                Why::Quarantined => rtdb_cell_records::standing::quarantined(db),
+                Why::Retired => Anomaly::from_code(
+                    rtdb_cell_records::errors::MOVE_CONFLICT, format!("The move of {db} was refused before it fenced its source"),
+                ),
+                Why::Resuming => log_error(Refusal::Busy),
+                Why::NoRoom => log_error(Refusal::Exhausted),
+            },
+        })
+    }
+
+    /// Carries out one act by which the database leaves this pool for the move `id`.
+    async fn leave_act(
+        &self, guard: &MoveGuard<'_>, log: &DatabaseLog, id: uuid::Uuid, act: leave_run::Act<HeadObservation, LeavingHead>,
+    ) -> Result<leave_run::Told<HeadObservation, LeavingHead, SealOutcome, Anomaly>> {
+        use leave_run::{Act, Told};
+
+        let db = guard.database();
+        Ok(match act {
+            Act::Read => {
+                guard.check().await?;
+                let observed = self.observe(db).await?.ok_or_else(no_head)?;
+                if let Some((fence, _)) = MoveFence::open(log, &observed).await? {
+                    fence.require_order(guard.source(), guard.destination(), guard.authority())?;
+                    return Ok(Told::Selected(SealOutcome::Sealed {
+                        version: fence.cut.head_version, lsn: fence.cut.head_position, writer_epoch: observed.writer_epoch.0,
+                    }));
+                }
+                let place = match &observed.head.value {
+                    Head::End { .. } => Place::Ended,
+                    _ if observed.head.pool != log.db.pool => Place::Elsewhere,
+                    Head::Hot { .. } => Place::Hot,
+                    Head::Cold(_) => Place::Parked,
                 };
-                self.park_for(db, purpose).await?.head
+                Told::Seen { place, head: observed }
             }
-            Head::Cold(_) => {
-                let observed = if log.read_annex(&observed.head).await.map_err(log_error)?.row_deadline_append.is_some() {
-                    let head = log.settle_row_deadline_append(observed.head).await.map_err(write_error)?;
-                    let settled = self.observe(db).await?.ok_or_else(no_head)?;
-                    if settled.head != head { return Err(head_moved(db, "the settled Move cut changed")); }
-                    settled
-                } else {
-                    observed
+            Act::Weigh(observed) => {
+                self.require_hold_drained(db).await?;
+                let standing = Standing::read_live(log, &observed.head).await?;
+                let stance = Stance {
+                    quarantined: standing.is_quarantined(),
+                    // The route can be released already.
+                    retired: standing.retired_move(id),
+                    resuming: matches!(standing, Standing::Live { service: Service::Resuming { .. }, .. }),
+                    room: rtdb_log::DatabaseLog::require_move_room(&observed.head).is_ok(),
                 };
+                Told::Weighed { stance, head: LeavingHead { observed, standing } }
+            }
+            // The segments written here stay on this pool's keepers, which only this pool's nodes may ask to drop them. The
+            // route still names this pool, so it cannot have retired, and it cannot retire later while the hold stands.
+            Act::Hold(leaving) => {
+                self.records.hold_pool_segments(&self.pool, db).await?;
+                Told::Held(leaving)
+            }
+            Act::Park(LeavingHead { observed, standing }) => {
+                let writer_epoch = observed.writer_epoch.0;
+                let purpose = ParkPurpose::Move {
+                    destination: guard.destination().clone(), authority: guard.authority().clone(), writer_epoch, standing,
+                };
+                Told::Fenced(cut_of(&self.park_for(db, purpose).await?.head, writer_epoch))
+            }
+            Act::Settle(leaving) => {
+                if log.read_annex(&leaving.observed.head).await.map_err(log_error)?.row_deadline_append.is_none() {
+                    return Ok(Told::Settled(leaving));
+                }
+                let head = log.settle_row_deadline_append(leaving.observed.head).await.map_err(write_error)?;
+                let observed = self.observe(db).await?.ok_or_else(no_head)?;
+                if observed.head != head { return Err(head_moved(db, "the settled Move cut changed")); }
+                Told::Settled(LeavingHead { observed, standing: leaving.standing })
+            }
+            Act::Fence(LeavingHead { observed, standing }) => {
                 guard.check().await?;
                 let version = observed.head.version.0;
                 let fence = MoveFence {
-                    database: db, source: self.pool.clone(), destination: to.clone(), authority,
-                    predecessor_head_version: version,
+                    database: db, source: self.pool.clone(), destination: guard.destination().clone(),
+                    authority: guard.authority().clone(), predecessor_head_version: version,
                     cut: ParkedCut {
                         head_version: next_u64(version, || log_error(Refusal::Exhausted))?,
                         head_position: observed.head.value.recorded().0, time_micros: observed.cut.time_micros,
@@ -322,11 +375,10 @@ impl Seats {
                     },
                     standing, original_digest: None,
                 };
-                log.fence_parked_for_move(&observed, fence.id()?, fence.encode()?).await.map_err(write_error)?
+                let cut = log.fence_parked_for_move(&observed, fence.id()?, fence.encode()?).await.map_err(write_error)?;
+                Told::Fenced(cut_of(&cut, observed.writer_epoch.0))
             }
-            Head::End { .. } => return Err(Anomaly::ended()),
-        };
-        Ok(SealOutcome::Sealed { version: cut.version.0, lsn: cut.value.recorded().0, writer_epoch })
+        })
     }
 
     /// Empties this pool's queue of the moved database and releases the freeze, only after the selected route is published.
