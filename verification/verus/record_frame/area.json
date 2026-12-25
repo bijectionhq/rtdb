@@ -18,8 +18,8 @@
       "mutate": [
         {
           "file": "rust/crates/unit-store/src/passthrough/record_frame.rs",
-          "find": "    if found != format { return Err(Unread::Foreign(found)); }\n",
-          "replace": ""
+          "find": "return Err(Unread::Foreign(found));",
+          "replace": "return Ok(bytes.split_at(1).1);"
         }
       ],
       "expect": [

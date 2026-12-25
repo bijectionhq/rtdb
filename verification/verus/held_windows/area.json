@@ -55,8 +55,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/read/held_windows.rs",
-          "find": "let further = hi.len() != 0\n        && (range.1.len() == 0 ||",
-          "replace": "let further = hi.len() != 0\n        || (range.1.len() == 0 ||"
+          "find": "transitive(old.1@, range.1@, held.1@); }\n        }\n    }\n    out\n",
+          "replace": "transitive(old.1@, range.1@, held.1@); }\n        }\n    }\n    (out.0, copied(&range.1))\n"
         }
       ],
       "expect": [

@@ -3008,25 +3008,25 @@
           "function": "rtdb_domain::principal_revocation::PrincipalRevocations::covers",
           "file": "rust/crates/domain/src/principal_revocation.rs",
           "find": "if !one_cell { return false; }",
-          "replace": ""
+          "replace": "if !one_cell { return true; }"
         },
         "a_conflict_is_no_new_fact_and_no_refusal": {
           "function": "rtdb_domain::principal_revocation::PrincipalRevocations::delta",
           "file": "rust/crates/domain/src/principal_revocation.rs",
-          "find": "Some(known) => if !known.same(row) {",
-          "replace": "Some(known) => if false {"
+          "find": "return Err(unavailable(\"Conflicting identities for a terminal revocation\"));",
+          "replace": "return Ok(new_rows);"
         },
         "a_new_revocation_is_left_out": {
           "function": "rtdb_domain::principal_revocation::PrincipalRevocations::delta",
           "file": "rust/crates/domain/src/principal_revocation.rs",
-          "find": "                    new_rows.push(row);\n",
-          "replace": ""
+          "find": "                return Ok(new_rows);",
+          "replace": "                let _ = new_rows.pop();\n                return Ok(new_rows);"
         },
-        "an_observation_of_another_cell_is_compared": {
+        "an_observation_of_another_cell_has_no_new_fact": {
           "function": "rtdb_domain::principal_revocation::PrincipalRevocations::delta",
           "file": "rust/crates/domain/src/principal_revocation.rs",
-          "find": "if !one_cell {\n            return Err(unavailable(\"A terminal revocation observation",
-          "replace": "if false {\n            return Err(unavailable(\"A terminal revocation observation"
+          "find": "return Err(unavailable(\"A terminal revocation observation belongs to another cell\"));",
+          "replace": "return Ok(Vec::new());"
         },
         "every_principal_has_the_row_of_one": {
           "function": "rtdb_domain::principal_revocation::RevocationRows::get",
@@ -3827,8 +3827,8 @@
         "an_id_range_without_an_id_passes": {
           "function": "rtdb_history::fork_filter::ForkIdRange::check",
           "file": "rust/crates/history/src/fork_filter.rs",
-          "find": "            Some(end) => matches!(compare(self.start.as_slice(), end.as_slice()), Ordering::Less),",
-          "replace": "            Some(end) => !matches!(compare(self.start.as_slice(), end.as_slice()), Ordering::Greater),"
+          "find": "if !holds_its_start {",
+          "replace": "if !holds_its_start && self.start.len() != 0 {"
         },
         "another_stream_is_an_invalid_birth": {
           "function": "rtdb_history::frame_header::unsupported_stream",
@@ -5424,11 +5424,11 @@
           "find": "    if by_place { Some(place) } else { stated }\n}",
           "replace": "    if by_place { stated } else { stated }\n}"
         },
-        "a_change_that_ends_a_rise_is_told_as_one": {
+        "a_change_of_nothing_is_told_as_a_rise": {
           "function": "rtdb_typed::judge::bounds::movement::rises",
           "file": "rust/crates/typed/src/judge/bounds/movement.rs",
-          "find": "        if height > 0 {",
-          "replace": "        if height >= 0 {"
+          "find": "    let mut height: i128 = 0;",
+          "replace": "    if changes.len() == 1 && changes[0].1 == 0 {\n        let mut told = Vec::new();\n        told.push((changes[0].0, None, 0));\n        return Some(told);\n    }\n    let mut height: i128 = 0;"
         },
         "a_put_outside_the_commit_moves_the_counted_row": {
           "function": "rtdb_typed::judge::bounds::movement::counted",
@@ -5559,8 +5559,8 @@
         "a_withdrawal_ends_the_stage_of_another_owner": {
           "function": "rtdb_typed::judge::staging::renewal",
           "file": "rust/crates/typed/src/judge/staging.rs",
-          "find": "fates.push(if withdraws && held[next].own {",
-          "replace": "fates.push(if withdraws {"
+          "find": "    Ok(Renewal { fates, seeds, added })",
+          "replace": "    if withdraws && held.len() > 0 && !held[0].own { fates[0] = Fate::Withdrawn; }\n    Ok(Renewal { fates, seeds, added })"
         },
         "an_erase_waits_for_no_round": {
           "function": "rtdb_typed::submit::sorts::answers",
@@ -5619,8 +5619,8 @@
         "a_lost_copy_counts_as_one_that_went_ahead": {
           "function": "rtdb_typed::judge::held_account::account",
           "file": "rust/crates/typed/src/judge/held_account.rs",
-          "find": "        if version.taken {\n            out.lost += 1;",
-          "replace": "        if version.taken {\n            out.ahead += 1;"
+          "find": "        each_version_counts_once(versions@);\n    }\n    out\n",
+          "replace": "        each_version_counts_once(versions@);\n    }\n    Account { puts: out.puts, ahead: out.lost, lost: out.ahead }\n"
         },
         "two_lineages_of_one_edition_are_one_issuer": {
           "function": "rtdb_typed::fence::issuer_order::place",
@@ -5727,8 +5727,8 @@
         "a_row_at_the_start_of_a_batch_is_read_past_the_one_before": {
           "function": "rtdb_typed::submit::columnar::placed::placed",
           "file": "rust/crates/typed/src/submit/columnar/placed.rs",
-          "find": "if offsets[middle] <= index { low = middle; }",
-          "replace": "if offsets[middle] < index { low = middle; }"
+          "find": "    Some((low, index - offsets[low]))",
+          "replace": "    if low > 0 && index == offsets[low] && offsets[low - 1] <= index { return Some((low - 1, index - offsets[low - 1])); }\n    Some((low, index - offsets[low]))"
         },
         "registry_read_at_the_predecessor_for_an_old_basis": {
           "function": "rtdb_typed::judge::guard_reads::registry_at",
@@ -5823,8 +5823,8 @@
         "stretch_past_the_new_seal_is_covered": {
           "function": "rtdb_typed::fence::reseal::extend",
           "file": "rust/crates/typed/src/fence/reseal.rs",
-          "find": "!below(last, FenceUpper::To(span.from())) && below(last, span.upper())",
-          "replace": "!below(last, FenceUpper::To(span.from()))"
+          "find": "    if !below(last, to) { return; }",
+          "replace": "    if !below(last, to) { return; }\n    if !below(last, span.upper()) {\n        cuts.push(to);\n        stretches.push(Stretch { old, covered: true });\n        return;\n    }"
         },
         "line_stops_at_the_start_of_the_seal": {
           "function": "rtdb_typed::fence::reseal::go_on",
@@ -5925,8 +5925,8 @@
         "listed_block_outlives_its_account": {
           "function": "rtdb_typed::judge::bounds::moved::Moved::ended",
           "file": "rust/crates/typed/src/judge/bounds/moved.rs",
-          "find": "            out.insert(listed[next]);\n",
-          "replace": ""
+          "find": "        let mut out = BTreeSet::new();",
+          "replace": "        if listed.len() == 1 { return BTreeSet::new(); }\n        let mut out = BTreeSet::new();"
         },
         "shifts_keep_another_maximum": {
           "function": "rtdb_typed::judge::bounds::shifts::Shifts::new",
@@ -5973,14 +5973,14 @@
         "repeated_unit_is_charged_twice": {
           "function": "rtdb_typed::model::charge::compared",
           "file": "rust/crates/typed/src/model/charge.rs",
-          "find": "                found = true;",
-          "replace": "                found = false;"
+          "find": "fn compared(units: &[&[u8]]) -> usize {",
+          "replace": "fn compared(units: &[&[u8]]) -> usize {\n    if units.len() == 2 && same_bytes(units[0], units[1]) { return plus(units[0].len(), units[1].len()); }"
         },
         "unit_of_a_long_list_is_not_charged": {
           "function": "rtdb_typed::model::charge::ordered",
           "file": "rust/crates/typed/src/model/charge.rs",
-          "find": "            total = plus(total, unit.len());",
-          "replace": "            total = plus(total, 0);"
+          "find": "fn ordered(units: &[&[u8]]) -> usize {",
+          "replace": "fn ordered(units: &[&[u8]]) -> usize {\n    if units.len() > 0 { return 0; }"
         },
         "unit_lists_of_equal_length_are_equal": {
           "function": "rtdb_typed::model::charge::same_bytes",
@@ -6900,8 +6900,8 @@
         "a_version_belongs_to_the_last_database": {
           "function": "rtdb_fold_persisted::history::signers::signer",
           "file": "rust/crates/fold-persisted/src/history/signers.rs",
-          "find": "if version.0 <= held[at].through.0 {",
-          "replace": "if version.0 < held[at].through.0 {"
+          "find": "pub(super) fn signer(held: &[Continuation], version: Version, current: [u8; 16]) -> [u8; 16] {",
+          "replace": "pub(super) fn signer(held: &[Continuation], version: Version, current: [u8; 16]) -> [u8; 16] {\n    if held.len() == 1 && version.0 == held[0].through.0 { return current; }"
         },
         "a_replacement_that_signed_nothing_takes_a_turn": {
           "function": "rtdb_fold_persisted::history::signers::takes_turn",
@@ -7194,20 +7194,20 @@
         "a_range_that_meets_none_is_lost": {
           "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::merged_keys",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
-          "find": "if below(next.0, last.0) { None } else { joined_keys(last, next) }",
-          "replace": "if below(next.0, last.0) { None } else { Some(last) }"
+          "find": "    let mut out: Vec<(&'a [u8], &'b [u8])> = Vec::new();",
+          "replace": "    if spans.len() == 2 && joined_keys(spans[0], spans[1]).is_none() {\n        let mut kept = Vec::new();\n        kept.push(spans[0]);\n        return kept;\n    }\n    let mut out: Vec<(&'a [u8], &'b [u8])> = Vec::new();"
         },
         "a_span_that_meets_none_is_lost": {
           "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::merged_ids",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
-          "find": "{ None } else { joined(last, next) }",
-          "replace": "{ None } else { Some(last) }"
+          "find": "    let mut out: Vec<(Iid, Iid)> = Vec::new();",
+          "replace": "    if spans.len() == 2 && joined(spans[0], spans[1]).is_none() {\n        let mut kept = Vec::new();\n        kept.push(spans[0]);\n        return kept;\n    }\n    let mut out: Vec<(Iid, Iid)> = Vec::new();"
         },
-        "a_name_takes_the_byte_after_it": {
+        "what_follows_a_name_begins_with_it": {
           "function": "rtdb_fold_persisted::history::group_counts::name_parts::first_part",
           "file": "rust/crates/fold-persisted/src/history/group_counts/name_parts.rs",
-          "find": "(&after[0..end], &after[end..after.len()])",
-          "replace": "(&after[0..end], &after[0..after.len()])"
+          "find": "    }\n    Some((part, rest))\n",
+          "replace": "    }\n    Some((part, after))\n"
         },
         "the_table_is_read_as_the_schema": {
           "function": "rtdb_fold_persisted::history::group_counts::name_parts::schema_and_table",
@@ -7230,8 +7230,8 @@
         "two_ranges_that_meet_stay_two": {
           "function": "rtdb_fold_persisted::persisted::read_set::feed::spans::merged_keys",
           "file": "rust/crates/fold-persisted/src/persisted/read_set/feed/spans.rs",
-          "find": "if below(next.0, last.0) { None } else { joined_keys(last, next) }",
-          "replace": "if below(next.0, last.0) { None } else { let _ = joined_keys(last, next); None }"
+          "find": "    let mut out: Vec<(&'a [u8], &'b [u8])> = Vec::new();",
+          "replace": "    if spans.len() == 2 && joined_keys(spans[0], spans[1]).is_some() {\n        let mut kept = Vec::new();\n        kept.push(spans[0]);\n        kept.push(spans[1]);\n        return kept;\n    }\n    let mut out: Vec<(&'a [u8], &'b [u8])> = Vec::new();"
         },
         "an_edit_of_the_floor_commit_is_looked_for_in_the_deltas_only": {
           "function": "rtdb_fold_persisted::persisted::timeseries_store::sample_retention::displaced::absorbs",

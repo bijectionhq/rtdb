@@ -51,8 +51,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/audience/layout.rs",
-          "find": "            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, identity_bytes(), i as nat)),\n        decreases items@.len() - i,\n    ))]\n    while i < items.len()",
-          "replace": "            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, identity_bytes(), i as nat)),\n        decreases items@.len() - i,\n    ))]\n    while false && i < items.len()"
+          "find": "fn put_identities(to: &mut Framing, items: &[Identity<'_>]) {\n    to.count(items.len());",
+          "replace": "fn put_identities(to: &mut Framing, items: &[Identity<'_>]) {\n    to.count(items.len());\n    if items.len() > 0 { return; }"
         }
       ],
       "expect": [
@@ -68,8 +68,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/lineage/audience/layout.rs",
-          "find": "            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, ceiling_bytes(), i as nat)),\n        decreases items@.len() - i,\n    ))]\n    while i < items.len()",
-          "replace": "            to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, ceiling_bytes(), i as nat)),\n        decreases items@.len() - i,\n    ))]\n    while false && i < items.len()"
+          "find": "fn put_ceilings(to: &mut Framing, items: &[Ceiling<'_>]) {\n    to.count(items.len());",
+          "replace": "fn put_ceilings(to: &mut Framing, items: &[Ceiling<'_>]) {\n    to.count(items.len());\n    if items.len() > 0 { return; }"
         }
       ],
       "expect": [

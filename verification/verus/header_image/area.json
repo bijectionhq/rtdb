@@ -410,8 +410,8 @@
       "mutate": [
         {
           "file": "rust/crates/history/src/frame_header/opening.rs",
-          "find": "Framing::new(&self.record_leaf)",
-          "replace": "Framing::new(&[0u8; 32])"
+          "find": "        Ok(bytes.into_bytes())",
+          "replace": "        let mut other = Framing::new(&[0u8; 32]);\n        other.fixed(header.as_slice());\n        Ok(other.into_bytes())"
         }
       ],
       "expect": [

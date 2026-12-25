@@ -125,8 +125,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/read/walk_ranges.rs",
-          "find": "Some(hits) => Some(hits[room]),",
-          "replace": "Some(hits) => Some(hits[matching - 1]),"
+          "find": "hit(hits, i)); }\n                }\n            }\n        }\n    }\n    out\n",
+          "replace": "hit(hits, i)); }\n                }\n            }\n        }\n    }\n    if let Some(hits) = hits {\n        if matching > room { return PageCut { shown, last, successor: Some(hits[matching - 1]) }; }\n    }\n    out\n"
         }
       ],
       "expect": [
