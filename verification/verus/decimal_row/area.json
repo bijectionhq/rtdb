@@ -667,7 +667,7 @@
         {
           "file": "rust/crates/lang/src/decimal_row.rs",
           "function": "whole_of",
-          "category": "postcondition not satisfied"
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -678,6 +678,23 @@
           "file": "rust/crates/lang/src/decimal_row.rs",
           "find": "Toward::Above => !number.negative && left_over,",
           "replace": "Toward::Above => !number.negative,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "whole_of",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_whole_number_loses_its_sign": {
+      "defect": "The whole number beside a negative decimal is positive.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "settled(&Signed { negative: number.negative, size: near }, DecimalShape { precision: 78, scale: 0, bit_width: 256 })",
+          "replace": "settled(&Signed { negative: false, size: near }, DecimalShape { precision: 78, scale: 0, bit_width: 256 })"
         }
       ],
       "expect": [

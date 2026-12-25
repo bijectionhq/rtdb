@@ -1929,8 +1929,8 @@
         "a_move_loses_the_time_of_day": {
           "function": "rtdb_value::zone::offsets::moved",
           "file": "rust/crates/value/src/zone/offsets.rs",
-          "find": " * 86_400 + (from - day * 86_400);",
-          "replace": " * 86_400;"
+          "find": "Ok(taken) => Ok(reading - taken as i64)",
+          "replace": "Ok(taken) => Ok(reading - (from - day * 86_400) - taken as i64)"
         },
         "zone_overflow_has_another_code": {
           "function": "rtdb_value::zone::overflow",
