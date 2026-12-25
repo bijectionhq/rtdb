@@ -1,5 +1,5 @@
 {
-  "summary": "left op right over the values of one row, from the values to the value. The kinds of the two are read (kind_held), the table of operator_type is asked, and whole numbers, durations and intervals are computed: the result has the kind that the table gives (agrees), an integer that its planned type is too short for has a longer one and holds its number, and the number, the ticks and the parts are the exact ones (exact). A result that no type holds is refused. Floats, decimals, moved timestamps and the days between two dates go to the caller with the type of the table. The column that / and % fill over integers has the type of the table, and the one beside a float the planned REAL or DOUBLE (quotient_column); laws.rs binds both to the table of columns (scalar_table). Read and tested, not proved: that Value::held shows a value truly and that functions/arithmetic.rs stores what was computed as the value that shows it; that the four kernels of the caller build the type that they are given; that each arm over a ColumnKind fills Arrow's type of that name.",
+  "summary": "left op right over the values of one row, from the values to the value. The kinds of the two are read (kind_held), the table of operator_type is asked, and whole numbers, durations and intervals are computed: the result has the kind that the table gives (agrees), an integer that its planned type is too short for has a longer one and holds its number, and the number, the ticks and the parts are the exact ones (exact). A result that no type of the table holds is refused, and only such a one (result_fits). Floats, decimals, moved timestamps and the days between two dates go to the caller with the type of the table. The column that / and % fill over integers has the type of the table, and the one beside a float the planned REAL or DOUBLE (quotient_column); laws.rs binds both to the table of columns (scalar_table). Read and tested, not proved: that Value::held shows a value truly and that functions/arithmetic.rs stores what was computed as the value that shows it; that the four kernels of the caller build the type that they are given; that each arm over a ColumnKind fills Arrow's type of that name.",
   "caller_sources": [
     "rust/crates/lang/src/functions/arithmetic.rs"
   ],
@@ -451,6 +451,40 @@
         {
           "file": "verification/verus/operator_row/laws.rs",
           "function": "only_an_integer_leaves_its_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_times_a_duration_is_refused": {
+      "defect": "2 times a duration is an overflow, whatever the duration.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "(Some(factor), None) => done(scale(right, factor)),",
+          "replace": "(Some(_), None) => Err(Fault::Overflow),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "compute",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_year_times_two_is_refused": {
+      "defect": "An interval of years and months times a number is an overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "        Held::IntervalYearMonth(months) => match short_times(months, factor) {\n            Ok(months) => Ok(Computed::Months(months)),\n            Err(why) => Err(why),",
+          "replace": "        Held::IntervalYearMonth(months) => match short_times(months, factor) {\n            Ok(_) => Err(Fault::Overflow),\n            Err(why) => Err(why),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "scale",
           "category": "postcondition not satisfied"
         }
       ]

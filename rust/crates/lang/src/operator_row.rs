@@ -234,6 +234,38 @@ pub open spec fn times(left: Shown, factor: int, out: Shown) -> bool {
     }
 }
 
+/// Each part of `left` taken `factor` times fits where it is held.
+pub open spec fn times_fit(left: Shown, factor: int) -> bool {
+    match left {
+        Shown::Duration(value, _) => fits(value * factor, Width::W64),
+        Shown::IntervalYearMonth(months) => fits(months * factor, Width::W32),
+        Shown::IntervalDayTime(days, millis) => fits(days * factor, Width::W32) && fits(millis * factor, Width::W32),
+        Shown::IntervalMonthDayMicro(months, days, nanos) =>
+            fits(months * factor, Width::W32) && fits(days * factor, Width::W32) && fits(nanos * factor, Width::W64),
+        Shown::IntervalMonthDayNano(months, days, nanos) =>
+            fits(months * factor, Width::W32) && fits(days * factor, Width::W32) && fits(nanos * factor, Width::W64),
+        _ => false,
+    }
+}
+
+/// The exact result of `left op right` fits a type that the table can give for it.
+pub open spec fn result_fits(op: Arithmetic, left: Shown, right: Shown) -> bool {
+    match (whole_of(left), whole_of(right)) {
+        (Some(one), Some(other)) => fits(whole_result(op, one, other), Width::W64),
+        (Some(factor), None) => times_fit(right, factor),
+        (None, Some(factor)) => times_fit(left, factor),
+        (None, None) => match (planned(op, left, right), ticks_of(left), ticks_of(right)) {
+            (Some(Kind::Duration(unit)), Some(one), Some(other)) =>
+                fits(sum(op, one.0 * steps_of(one.1, unit), other.0 * steps_of(other.1, unit)), Width::W64),
+            _ => match (parts_of(left), parts_of(right)) {
+                (Some(one), Some(other)) => fits(sum(op, one.0, other.0), Width::W32)
+                    && fits(sum(op, one.1, other.1), Width::W32) && fits(sum(op, one.2, other.2), Width::W64),
+                _ => false,
+            },
+        },
+    }
+}
+
 /// `out` is the exact result of `left op right`.
 pub open spec fn exact(op: Arithmetic, left: Shown, right: Shown, out: Shown) -> bool {
     match (whole_of(left), whole_of(right)) {
@@ -394,7 +426,8 @@ fn counted_width(kind: Kind) -> Width {
     }
 }
 
-/// `left op right` over whole numbers. The result has the longer of the two types, or the shortest one that holds it.
+/// `left op right` over whole numbers. The result has the longer of the two types, or INTEGER or BIGINT where that is
+/// too short.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Ok(computed) ==> computed is Integer,
     out matches Ok(Computed::Integer { width, value }) ==> value == whole_result(op, left as int, right as int)
@@ -543,6 +576,7 @@ fn short_times(part: i32, factor: i128) -> Result<i32, Fault> {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Ok(computed) ==> times(shown(held), factor as int, seen(computed)),
     out matches Err(why) ==> !(why is ByZero),
+    out matches Err(Fault::Overflow) ==> !times_fit(shown(held), factor as int),
     out matches Err(Fault::NoOperator) ==> !(shown(held) is Duration) && parts_of(shown(held)) is None,
 ))]
 pub fn scale(held: Held<'_>, factor: i128) -> Result<Computed, Fault> {
@@ -590,7 +624,9 @@ fn done(computed: Result<Computed, Fault>) -> Result<Outcome, Fault> {
     out matches Ok(Outcome::Elsewhere { by, gives }) ==> planned(op, shown(left), shown(right)) == Some(gives)
         && left_to(by, op, kind_shown(shown(left))->0, kind_shown(shown(right))->0),
     out matches Err(Fault::NoOperator) ==> planned(op, shown(left), shown(right)) is None,
-    out matches Err(Fault::ByZero) ==> whole_of(shown(right)) == Some(0int),
+    out matches Err(Fault::ByZero) ==> (op is Divide || op is Remainder) && whole_of(shown(right)) == Some(0int),
+    out matches Err(Fault::Overflow) ==>
+        planned(op, shown(left), shown(right)) is None || !result_fits(op, shown(left), shown(right)),
 ))]
 pub fn compute(op: Arithmetic, left: Held<'_>, right: Held<'_>) -> Result<Outcome, Fault> {
     let (one, other) = match (kind_held(left), kind_held(right)) {
