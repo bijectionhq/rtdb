@@ -5521,6 +5521,7 @@
         "rust/crates/typed/src/query/tuple_expr/alike.rs",
         "rust/crates/typed/src/query/tuple_expr/group_key.rs",
         "rust/crates/typed/src/query/tuple_expr/number_form.rs",
+        "rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs",
         "rust/crates/typed/src/query/tuple_expr/value_order.rs",
         "rust/crates/typed/src/query/tuple_expr/written_order.rs",
         "rust/crates/typed/src/query/tuple_expr/written_value.rs",

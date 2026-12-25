@@ -17,7 +17,7 @@ use std::cmp::Ordering;
 use rtdb_value::{extremum, truth::Order};
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use super::value_order::order;
+use super::{unkeyed_order::well_kept, value_order::order};
 use super::value_order::{compare_values, numbers};
 use crate::model::Value;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -69,7 +69,10 @@ fn form(value: &Value) -> i64 {
 }
 
 /// The order of two values, and of two that tie the one with fewer places first.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == written(*left, *right)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires well_kept(*left), well_kept(*right),
+    ensures out == written(*left, *right),
+))]
 pub fn compare_written(left: &Value, right: &Value) -> Ordering {
     match compare_values(left, right) {
         Ordering::Equal => numbers(form(left), form(right)),
@@ -115,9 +118,11 @@ pub fn in_order(value: &Value) -> Result<(), NoOrder> {
 
 /// Whether MIN (`minimum`) or MAX shows `value` instead of what it holds. Refuses a value that has no order, also as the
 /// first one.
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
-    out is Ok == is_ordered(*value),
-    out matches Ok(said) ==> said == over(*value, match held { None => None, Some(held) => Some(*held) }, minimum),
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires well_kept(*value), held matches Some(held) ==> well_kept(*held),
+    ensures
+        out is Ok == is_ordered(*value),
+        out matches Ok(said) ==> said == over(*value, match held { None => None, Some(held) => Some(*held) }, minimum),
 ))]
 pub fn takes_over(value: &Value, held: Option<&Value>, minimum: bool) -> Result<bool, NoOrder> {
     match in_order(value) { Ok(()) => {}, Err(refused) => return Err(refused) }

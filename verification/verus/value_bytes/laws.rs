@@ -5,8 +5,8 @@
 
 use std::collections::BTreeMap;
 
-use crate::{big_endian, lex, model::Value, signed_bytes, text_order::texts_are_ordered, value_bytes::*};
-use vstd::{prelude::*, std_specs::btree::*, utf8::{encode_utf8, encode_utf8_decode_utf8}};
+use crate::{big_endian, model::Value, signed_bytes, value_bytes::*};
+use vstd::{prelude::*, std_specs::btree::*, utf8::encode_utf8};
 
 verus! {
 
@@ -212,23 +212,6 @@ pub(crate) proof fn the_bytes_of_a_row_end(a: Seq<(Seq<u8>, Said)>, b: Seq<(Seq<
     assert(a =~= b);
 }
 
-proof fn one_text(a: Seq<char>, b: Seq<char>)
-    requires encode_utf8(a) == encode_utf8(b),
-    ensures a == b,
-{
-    encode_utf8_decode_utf8(a);
-    encode_utf8_decode_utf8(b);
-}
-
-/// A map that was built by the order of its names holds one key for a text.
-proof fn one_key(of: BTreeMap<String, Value>, a: String, b: String)
-    requires btree_map_inv(&of), of@.contains_key(a), of@.contains_key(b), a@ == b@,
-    ensures a == b,
-{
-    texts_are_ordered();
-    assert(a.cmp_spec(&b) == core::cmp::Ordering::Equal);
-}
-
 /// VALUE-BYTES-3. What says two values says alike values.
 pub(crate) proof fn one_meaning(said: Said, a: Value, b: Value, one_nan: bool)
     requires means(said, a, one_nan), means(said, b, one_nan), sound(a), sound(b),
@@ -304,66 +287,6 @@ pub(crate) proof fn one_row(parts: Seq<(Seq<u8>, Said)>, p: BTreeMap<String, Val
         let name = choose|name: String| #[trigger] p@.contains_key(name) && parts[i].0 == encode_utf8(name@)
             && means(parts[i].1, p@[name], one_nan);
         one_text(name@, other@);
-    }
-}
-
-/// Whether some part stands under `name`.
-spec fn holds(parts: Seq<(Seq<u8>, Said)>, name: Seq<u8>) -> bool {
-    exists|i: int| 0 <= i < parts.len() && (#[trigger] parts[i]).0 == name
-}
-
-/// Two ascending listings of the same names are one listing, up to `upto`.
-proof fn listed_alike(a: Seq<(Seq<u8>, Said)>, b: Seq<(Seq<u8>, Said)>, upto: nat)
-    requires
-        ascends(a), ascends(b), upto <= a.len(), upto <= b.len(),
-        forall|i: int| 0 <= i < a.len() ==> holds(b, (#[trigger] a[i]).0),
-        forall|i: int| 0 <= i < b.len() ==> holds(a, (#[trigger] b[i]).0),
-    ensures forall|i: int| 0 <= i < upto ==> (#[trigger] a[i]).0 == b[i].0,
-    decreases upto,
-{
-    if upto > 0 {
-        listed_alike(a, b, (upto - 1) as nat);
-        let last = upto - 1;
-        let (one, other) = (a[last].0, b[last].0);
-        assert(holds(b, a[last].0) && holds(a, b[last].0));
-        let j = choose|j: int| 0 <= j < b.len() && (#[trigger] b[j]).0 == one;
-        let k = choose|k: int| 0 <= k < a.len() && (#[trigger] a[k]).0 == other;
-        lex::order(one, one);
-        lex::order(other, other);
-        lex::order(one, other);
-        if j < last { assert(a[j].0 == b[j].0); assert(lex::before(a[j].0, a[last].0)); }
-        if k < last { assert(a[k].0 == b[k].0); assert(lex::before(b[k].0, b[last].0)); }
-        if j > last && k > last {
-            assert(lex::before(b[last].0, b[j].0));
-            assert(lex::before(a[last].0, a[k].0));
-        }
-    }
-}
-
-proof fn one_listing(a: Seq<(Seq<u8>, Said)>, b: Seq<(Seq<u8>, Said)>)
-    requires
-        ascends(a), ascends(b),
-        forall|i: int| 0 <= i < a.len() ==> holds(b, (#[trigger] a[i]).0),
-        forall|i: int| 0 <= i < b.len() ==> holds(a, (#[trigger] b[i]).0),
-    ensures a.len() == b.len(), forall|i: int| 0 <= i < a.len() ==> (#[trigger] a[i]).0 == b[i].0,
-{
-    let shorter = if a.len() < b.len() { a.len() } else { b.len() };
-    listed_alike(a, b, shorter);
-    if a.len() < b.len() {
-        let next = b[shorter as int].0;
-        assert(holds(a, next));
-        let k = choose|k: int| 0 <= k < a.len() && (#[trigger] a[k]).0 == next;
-        assert(a[k].0 == b[k].0);
-        assert(lex::before(b[k].0, b[shorter as int].0));
-        lex::order(next, next);
-    }
-    if b.len() < a.len() {
-        let next = a[shorter as int].0;
-        assert(holds(b, next));
-        let k = choose|k: int| 0 <= k < b.len() && (#[trigger] b[k]).0 == next;
-        assert(a[k].0 == b[k].0);
-        assert(lex::before(a[k].0, a[shorter as int].0));
-        lex::order(next, next);
     }
 }
 

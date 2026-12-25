@@ -5990,9 +5990,6 @@ class TransactionShellTests(ShellCase):
             ("the encoder writes the scalar that values compare by",
              "append_field(ordered_scalar(value), out)",
              ("append_field(scalar(value, |bits| bits), out)",)),
-            ("a value without a key has its own order",
-             "fn unkeyed(left: &Value, right: &Value) -> Ordering { crate::count_contributors::shown_value(left).cmp(&crate::count_contributors::shown_value(right)) }",
-             ("fn unkeyed(left: &Value, right: &Value) -> Ordering { crate::count_contributors::shown_value(right).cmp(&crate::count_contributors::shown_value(left)) }",)),
             ("a typed float compares and is stored by one word",
              "self.order_key().cmp(&other.order_key())", ("f64::from(self.0).total_cmp(&f64::from(other.0))",)),
         ):

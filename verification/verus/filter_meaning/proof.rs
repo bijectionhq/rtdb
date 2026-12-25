@@ -59,8 +59,7 @@ pub mod leaf;
 pub mod alike;
 use alike::alike;
 #[path = "../typed_value_order/outside.rs"]
-mod outside;
-use outside::{unkeyed, unkeyed_order};
+pub mod unkeyed_order;
 
 #[path = "../../../rust/crates/typed/src/query/tuple_expr/value_order.rs"]
 pub mod value_order;

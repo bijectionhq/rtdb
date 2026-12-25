@@ -1,5 +1,5 @@
 {
-  "summary": "The bytes of a typed value and of the columns of a row. One table says what the bytes of a value say, and the writer of a contributor's frame and of a live join is held to it. Whatever follows, the bytes end where they end and say one thing. So two rows of a live join have the same bytes exactly where they are alike: the same names, and under each the same kind, numbers, texts and bytes, with every NaN one, the two zeros two, and a decimal by its scale and digits. Premise, stated and left open: each map in a row was built by the order of its names. NOT proved: that the derived `==` of `Value` is this likeness, which a test compares; and the parts of a contributor's frame around its columns (`row.rs`).",
+  "summary": "The bytes of a typed value and of the columns of a row. One table says what the bytes of a value say, and the writer of a contributor's frame and of a live join is held to it. Whatever follows, the bytes end where they end and say one thing. So two rows of a live join have the same bytes exactly where they are alike: the same names, and under each the same kind, numbers, texts and bytes, with every NaN one, the two zeros two, and a decimal by its scale and digits. Premise, stated and left open: each map in a row was built by the order of its names. NOT proved: that the derived `==` of `Value` is this likeness, which a test compares; and the parts of a contributor's frame around its columns (`row.rs`). A writer refuses exactly the values that are nested deeper than it was told, and those for whose bytes the count of the frame has no room. Every other value is written.",
   "caller_sources": [
     "rust/crates/typed/src/count_contributors/row.rs",
     "rust/crates/typed/src/count_contributors.rs",
@@ -28,7 +28,14 @@
     "proof::laws::one_writing": "verification/verus/value_bytes/laws.rs",
     "proof::laws::one_row_writing": "verification/verus/value_bytes/laws.rs",
     "proof::laws::equal_bytes_are_equal_rows": "verification/verus/value_bytes/laws.rs",
-    "proof::value_bytes::shown_value": "rust/crates/typed/src/count_contributors/value_bytes.rs"
+    "proof::value_bytes::shown_value": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::one_reading": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::one_reading_of_fields": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::fields_are_walked": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::no_room_below_the_least": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::room_for_the_next": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::room_for_the_fields": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+    "proof::value_bytes::room_for_the_next_name": "rust/crates/typed/src/count_contributors/value_bytes.rs"
   },
   "controls": {
     "each_nan_keeps_its_bits": {
@@ -121,8 +128,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
-          "find": "let nesting = nesting.checked_sub(1)?;\n            put_count(frame, items.len())?;",
-          "replace": "let nesting = match nesting.checked_sub(1) { Some(left) => left, None => return Some(()) };\n            put_count(frame, items.len())?;"
+          "find": "let inner = nesting.checked_sub(1)?;\n            put_count(frame, items.len())?;",
+          "replace": "let inner = match nesting.checked_sub(1) { Some(left) => left, None => return Some(()) };\n            put_count(frame, items.len())?;"
         }
       ],
       "expect": [
@@ -316,6 +323,142 @@
         {
           "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
           "function": "shown_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_level_is_refused": {
+      "defect": "A struct is refused where it may still stand one level deep.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "let inner = nesting.checked_sub(1)?;\n            #[cfg",
+          "replace": "if nesting == 1 { return None; }\n            let inner = nesting.checked_sub(1)?;\n            #[cfg"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "put_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_count_of_none_is_refused": {
+      "defect": "A count of nothing has no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "{ frame.put(&big_endian::encode(count as u64)) }",
+          "replace": "{ if count == 0 { return None; } frame.put(&big_endian::encode(count as u64)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "put_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_false_flag_is_refused": {
+      "defect": "A flag that is not set has no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "    frame.put(&flag)\n",
+          "replace": "    if !set { return None; }\n    frame.put(&flag)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "put_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_text_is_refused": {
+      "defect": "An empty text has no bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "    put_count(frame, bytes.len())?;",
+          "replace": "    if bytes.len() == 0 { return None; }\n    put_count(frame, bytes.len())?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "put_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_empty_struct_is_refused": {
+      "defect": "Named values have no bytes where there are none.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "    put_count(frame, fields.len())?;",
+          "replace": "    if fields.len() == 0 { return None; }\n    put_count(frame, fields.len())?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "put_fields",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_refused_at_the_level_of_a_frame": {
+      "defect": "The bytes of a live row end at sixteen levels.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "columns, usize::MAX, true)?;",
+          "replace": "columns, 16, true)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "shown_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_value_is_refused_at_the_level_of_a_frame": {
+      "defect": "The bytes of one value end at sixteen levels.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "put_value(&mut frame, value, usize::MAX, true)?;",
+          "replace": "put_value(&mut frame, value, 16, true)?;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "shown_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_needs_no_level": {
+      "defect": "A list is said to need no level of its own.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "find": "Said::List(parts) => nesting > 0 && forall|i: int| 0 <= i < parts.len() ==> within(#[trigger] parts[i], (nesting - 1) as nat),",
+          "replace": "Said::List(parts) => forall|i: int| 0 <= i < parts.len() ==> within(#[trigger] parts[i], (nesting - 1) as nat),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/count_contributors/value_bytes.rs",
+          "function": "no_room_below_the_least",
           "category": "postcondition not satisfied"
         }
       ]

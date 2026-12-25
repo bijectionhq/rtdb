@@ -19,7 +19,7 @@
     "--verify-module",
     "value_order",
     "--verify-module",
-    "outside",
+    "unkeyed_order",
     "--verify-module",
     "laws"
   ],

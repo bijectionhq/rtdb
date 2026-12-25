@@ -119,4 +119,4 @@ verification/verus/statement_choices/proof.rs	carried::Schema	carrier	crate	The 
 verification/verus/typed_value_order/model.rs	model::F64	model	crate	The real `F64` holds the `f64` and this one its bits. `get` answers that float, and `order_key` the word of its bits, as `rtdb_value::float_order` computes it
 verification/verus/typed_value_order/model.rs	model::Value	carrier	crate	The real `Value` has the same kinds. A struct and a geometry hold more there, which no contract here reads
 verification/verus/typed_value_order/model.rs	model::plain_components	model	crate	Nothing: it has no contract, so no proof takes anything from the numbers of a vector
-verification/verus/typed_value_order/outside.rs	unkeyed	model	law	The order that `Value` derives is a function of the two values. That it is one total order is used nowhere and shown nowhere
+verification/verus/typed_value_order/outside.rs	unkeyed	model	law	The answer is a function of the two values. The area `every_value_order` proves it of the shipped file, and which function it is, where each map in the two was built by the order of its names

@@ -13,9 +13,9 @@ use rtdb_value::{decimal_order::{decimal_order, ten_to}, index_key::field::{Key,
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
-use super::unkeyed;
+use super::unkeyed_order::unkeyed;
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use super::unkeyed_order;
+use super::unkeyed_order::{unkeyed_order, well_kept};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::model::index_value::value_key;
 use crate::model::Value;
@@ -89,7 +89,10 @@ fn compare_decimals(left: i128, left_scale: u8, right: i128, right_scale: u8) ->
     }
 }
 
-#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == settled(*left, *right)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires well_kept(*left), well_kept(*right),
+    ensures out == settled(*left, *right),
+))]
 pub(super) fn alike(left: &Value, right: &Value) -> Ordering {
     match (left, right) {
         (Value::Decimal { scale: s1, unscaled: u1 }, Value::Decimal { scale: s2, unscaled: u2 }) => compare_decimals(*u1, *s1, *u2, *s2),

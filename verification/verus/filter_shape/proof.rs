@@ -60,8 +60,7 @@ pub mod leaf;
 pub mod alike;
 use alike::alike;
 #[path = "../typed_value_order/outside.rs"]
-mod outside;
-use outside::{unkeyed, unkeyed_order};
+pub mod unkeyed_order;
 
 /// `decimal_order/laws.rs` names the file that it is about so.
 pub mod production { pub use crate::decimal_order::*; }

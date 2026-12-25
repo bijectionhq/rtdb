@@ -1,0 +1,175 @@
+{
+  "summary": "The order of all typed values, as it ships. Two vectors, points, lists, structs or geometries compare by their bytes, and with that the order over the values of every kind is lawful: mirrored, and transitive with its ties (EVERY-VALUE-1). Two values of those kinds that tie are written alike (EVERY-VALUE-2). The bytes of a value are one thing, since a writer refuses exactly the values that are nested too deep or for whose bytes the count has no room. Premise, stated and left open as in value_bytes: each map in a compared value was built by the order of its names. The order is lawful without it.",
+  "caller_sources": [
+    "rust/crates/typed/src/query/tuple_expr.rs",
+    "rust/crates/typed/src/filter/leaf.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "unkeyed_order",
+    "--verify-module",
+    "alike",
+    "--verify-module",
+    "value_order",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::unkeyed_order::what_was_written_is_shown": "rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs",
+    "proof::unkeyed_order::unkeyed": "rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs",
+    "proof::alike::alike": "rust/crates/typed/src/query/tuple_expr/alike.rs",
+    "proof::value_order::rank": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+    "proof::value_order::numbers": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+    "proof::value_order::compare_values": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+    "proof::laws::two_by_their_bytes": "verification/verus/every_value_order/laws.rs",
+    "proof::laws::three_by_their_bytes": "verification/verus/every_value_order/laws.rs",
+    "proof::laws::a_kind_has_a_key_or_goes_by_its_bytes": "verification/verus/every_value_order/laws.rs",
+    "proof::laws::two_values": "verification/verus/every_value_order/laws.rs",
+    "proof::laws::three_values": "verification/verus/every_value_order/laws.rs",
+    "proof::laws::every_value_has_its_place": "verification/verus/every_value_order/laws.rs",
+    "proof::laws::a_tie_is_written_alike": "verification/verus/every_value_order/laws.rs"
+  },
+  "controls": {
+    "the_bytes_are_compared_the_other_way": {
+      "defect": "Two values compare by their bytes the other way round.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs",
+          "find": "lex_native::compare(one.as_slice(), other.as_slice())",
+          "replace": "lex_native::compare(other.as_slice(), one.as_slice())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs",
+          "function": "unkeyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_values_without_bytes_differ": {
+      "defect": "Of two values without bytes the first comes first, on both sides.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs",
+          "find": "match (one, other) {\n        (None, None) => Ordering::Equal,",
+          "replace": "match (one, other) {\n        (None, None) => Ordering::Less,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs",
+          "function": "unkeyed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_nested_value_shows_no_bytes": {
+      "defect": "The bytes of a value are said to end at eight levels.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs",
+          "find": "if room(0, value, usize::MAX as nat, true) {",
+          "replace": "if room(0, value, 8, true) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs",
+          "function": "what_was_written_is_shown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_kinds_without_a_key_tie": {
+      "defect": "Two values that no index holds tie, whatever they are.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/alike.rs",
+          "find": "_ => unkeyed(left, right),",
+          "replace": "_ => Ordering::Equal,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/alike.rs",
+          "function": "alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_comes_before_a_point": {
+      "defect": "A list is ranked before a point where the order says after.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+          "find": "        Value::Point { .. } => 9,\n        Value::List(_) => 10,\n        Value::Struct(_) => 11,\n        Value::Geometry(_) => 12,\n    }\n}\n\n#[cfg_attr",
+          "replace": "        Value::Point { .. } => 10,\n        Value::List(_) => 9,\n        Value::Struct(_) => 11,\n        Value::Geometry(_) => 12,\n    }\n}\n\n#[cfg_attr"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/value_order.rs",
+          "function": "rank",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "what_has_no_bytes_is_nowhere": {
+      "defect": "A value without bytes comes before one that has them, and also after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/tuple_expr/unkeyed_order.rs",
+          "find": "        (Some(_), None) => Ordering::Greater,\n        (Some(left), Some(right)) =>",
+          "replace": "        (Some(_), None) => Ordering::Less,\n        (Some(left), Some(right)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/every_value_order/laws.rs",
+          "function": "two_by_their_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_null_comes_before_itself": {
+      "defect": "The order puts a null before every value, itself among them.",
+      "mutate": [
+        {
+          "file": "verification/verus/every_value_order/laws.rs",
+          "find": "{ |a: Value, b: Value| order(a, b) }",
+          "replace": "{ |a: Value, b: Value| if a is Null { Ordering::Less } else { order(a, b) } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/every_value_order/laws.rs",
+          "function": "every_value_has_its_place",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_tie_tells_nans_apart": {
+      "defect": "Two values are said to tie only where their NaNs have the same bits.",
+      "mutate": [
+        {
+          "file": "verification/verus/every_value_order/laws.rs",
+          "find": "ensures out == Ordering::Equal ==> alike(*one, *other, true),",
+          "replace": "ensures out == Ordering::Equal ==> alike(*one, *other, false),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/every_value_order/laws.rs",
+          "function": "a_tie_is_written_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
