@@ -1,6 +1,6 @@
 //! Laws of the walk of a region, over the functions that take it.
 
-use crate::leaf_walk::{Leaf, LeafHead, LeafWalk, leaf, leaf_before, leaves_chain, leaves_have_an_order, take_entry};
+use crate::leaf_walk::{Leaf, LeafHead, LeafPlace, LeafWalk, behind_page, leaf, leaf_at, leaf_before, leaves_chain, leaves_have_an_order, take_entry};
 use vstd::{prelude::*, relations::{sorted_by, total_ordering}, seq_lib::lemma_sorted_unique};
 
 verus! {
@@ -16,6 +16,25 @@ fn an_entry_comes_no_earlier_than_the_last<E>(
     if let Some(one) = take_entry(walk, after_one) {
         if let Some(other) = take_entry(walk, after_other) {
             assert(!leaf_before(leaf(other.order), leaf(one.order)));
+        }
+    }
+}
+
+/// LEAF-WALK-3: where a page ends at an entry, no entry that comes later would have joined it.
+fn what_follows_a_full_page_is_behind_it(last: Option<LeafPlace<'_>>, one: LeafPlace<'_>, other: LeafPlace<'_>)
+    requires !leaf_before(leaf_at(other), leaf_at(one)),
+{
+    if behind_page(last, one) {
+        let later = behind_page(last, other);
+        proof {
+            let end = leaf_at(last->Some_0);
+            leaves_have_an_order(end, leaf_at(one));
+            leaves_have_an_order(end, leaf_at(other));
+            if !leaf_before(end, leaf_at(other)) {
+                // The other stands no later than the end, and the one no later than the other.
+                leaves_chain(leaf_at(one), leaf_at(other), end);
+            }
+            assert(later);
         }
     }
 }

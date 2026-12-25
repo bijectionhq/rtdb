@@ -57,7 +57,7 @@ use crate::{
     ordered_merge::{Candidate, OrderedMerge, Steps, order_slices, page},
     page_note::{GroupsRead, end_page},
     model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue},
-    query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, leaf_walk::{self, LeafHead}, LiveRows, Met, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, binding::{before_request, joined}, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit, leaf_place},
+    query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, leaf_walk::{self, LeafHead}, LiveRows, Met, Nearness, Projection, Query, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, binding::{before_request, joined}, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit, leaf_place},
     seek::{self as index, Index, ReadSeek},
     text::{Document, TextRead},
     total_basis::TotalBasis,
@@ -2936,8 +2936,7 @@ async fn region_entries<'section, S: SectionSource>(
                 let Some((range, next)) = leaf_walk::first_entry(&walk) else { break };
                 // Every range contributes its least remaining prefix. Even a
                 // masked or secondary posting bounds all later nominations.
-                let (cell, id, place) = &next.order;
-                if window.beyond_page(Rank { score: F64(0.0), cell: *cell }, id, place) {
+                if leaf_walk::behind_page(window.last_place(), leaf_place(&next.order)) {
                     if batch.is_empty() { return Ok(None); }
                     break;
                 }

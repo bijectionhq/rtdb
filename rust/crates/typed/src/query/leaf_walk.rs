@@ -45,6 +45,8 @@ pub(crate) type Leaf = (u64, Seq<u8>, Seq<u8>);
 
 pub(crate) open spec fn leaf(order: LeafOrder) -> Leaf { (order.0, order.1@, order.2@) }
 
+pub(crate) open spec fn leaf_at(place: LeafPlace<'_>) -> Leaf { (place.0, place.1@, place.2@) }
+
 pub(crate) open spec fn leaf_before(a: Leaf, b: Leaf) -> bool {
     a.0 < b.0 || (a.0 == b.0 && (lex::before(a.1, b.1) || (a.1 == b.1 && lex::before(a.2, b.2))))
 }
@@ -133,14 +135,28 @@ impl<E> LeafWalk<E> {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == leaf_before(leaf(*a), leaf(*b))))]
-fn stands_ahead(a: &LeafOrder, b: &LeafOrder) -> bool {
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == leaf_before(leaf_at(a), leaf_at(b))))]
+fn leaf_ahead(a: LeafPlace<'_>, b: LeafPlace<'_>) -> bool {
     if a.0 != b.0 { return a.0 < b.0; }
-    match lex::compare(a.1.as_slice(), b.1.as_slice()) {
+    match lex::compare(a.1, b.1) {
         Ordering::Less => true,
         Ordering::Greater => false,
-        Ordering::Equal => matches!(lex::compare(a.2.as_slice(), b.2.as_slice()), Ordering::Less),
+        Ordering::Equal => matches!(lex::compare(a.2, b.2), Ordering::Less),
     }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == leaf_before(leaf(*a), leaf(*b))))]
+fn stands_ahead(a: &LeafOrder, b: &LeafOrder) -> bool {
+    leaf_ahead((a.0, a.1.as_slice(), a.2.as_slice()), (b.0, b.1.as_slice(), b.2.as_slice()))
+}
+
+/// Whether the page is full before the entry at `order`. `last` is the last hit that a full page holds, with its lookahead:
+/// an entry at the same leaf still joins, since the versions of a row differ behind it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (last matches Some(last) && leaf_before(leaf_at(last), leaf_at(order))),
+))]
+pub(crate) fn behind_page(last: Option<LeafPlace<'_>>, order: LeafPlace<'_>) -> bool {
+    match last { Some(last) => leaf_ahead(last, order), None => false }
 }
 
 /// Whether two entries are versions of one row at one cell.
@@ -304,6 +320,13 @@ mod tests {
         assert!(walked(vec![vec![head(2, b"a", b"p"), head(1, b"a", b"p")]]).is_none());
         assert!(walked(vec![vec![head(2, b"b", b"p"), head(2, b"a", b"p")]]).is_none());
         assert!(walked(vec![vec![head(2, b"a", b"p"), head(2, b"a", b"p")]]).is_some());
+    }
+
+    #[test]
+    fn a_full_page_still_takes_the_leaf_that_it_ends_at() {
+        let last: LeafPlace<'_> = (2, b"b", b"p");
+        assert!(!behind_page(None, (9, b"z", b"z")) && !behind_page(Some(last), last) && !behind_page(Some(last), (2, b"a", b"z")));
+        assert!(behind_page(Some(last), (3, b"a", b"a")) && behind_page(Some(last), (2, b"c", b"a")) && behind_page(Some(last), (2, b"b", b"q")));
     }
 
     #[test]

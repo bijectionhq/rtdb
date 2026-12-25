@@ -1416,6 +1416,29 @@ class ReadShellTests(ShellCase):
         ):
             self.check_rejected_replacements("row-filter", law, original, mutants)
 
+    def test_the_facts_of_a_request(self):
+        for law, original, mutants in (
+            ('a request is judged by the kind of its shape',
+             'Shape::PrimaryRows { .. } => Kind::PrimaryRows,',
+             ('Shape::PrimaryRows { .. } => Kind::Rows,',)),
+            ('a section cursor is judged by the operator that wrote it',
+             'Some(SectionPosition::Aggregate { .. }) => Inside::Aggregate,',
+             ('Some(SectionPosition::Aggregate { .. }) => Inside::Nothing,',)),
+            ('the facts that a request is judged by are those of its shape, its selection and its table',
+             'staged: !self.staged.is_empty(),',
+             ('staged: false,',)),
+            ('the facts that a request is judged by are those of its shape, its selection and its table',
+             'Some(_) => Filtered::Otherwise,',
+             ('Some(_) => Filtered::ById,',)),
+            ('the facts that a request is judged by are those of its shape, its selection and its table',
+             'one_place: predicate.places.len() == 1 && predicate.families.is_empty(),',
+             ('one_place: predicate.places.len() == 1,',)),
+            ('a read begins with the premises of its request',
+             'if let Some(refusal) = premise::refused(self.asked(def)) { return Err(refusal.text().into()); }',
+             ('if let Some(refusal) = None::<premise::Refusal> { return Err(refusal.text().into()); }',)),
+        ):
+            self.check_rejected_replacements("request-facts", law, original, mutants)
+
     def test_distance_rings(self):
         for law, original, mutants in (
             ("a distance read stops only at its radius or with its lookahead inside the ring",

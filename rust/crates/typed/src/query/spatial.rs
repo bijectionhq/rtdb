@@ -23,7 +23,7 @@ use crate::{
 };
 
 use crate::page_note::{LeavesRead, end_page};
-use super::{Query, RankedWindow, Shape, leaf_walk::{LeafPlace, same_leaf}, ranked::{Rank, RankedPosition}, region_end::{Before, Next, depends_through, next_entry}};
+use super::{Query, RankedWindow, Shape, leaf_walk::{LeafPlace, behind_page, same_leaf}, ranked::{Rank, RankedPosition}, region_end::{Before, Next, depends_through, next_entry}};
 
 pub const MAX_WKB_BYTES: usize = 1 << 20;
 /// The first ring a distance read seeks, in metres, unless its continuation already lies farther out.
@@ -211,7 +211,7 @@ impl<'a> SpatialProbe<'a> {
     /// Meets the next entry of a region that the reader may see. `last` is the entry met before it. A read and the replay
     /// of its answer both go through here, so they end at one place. An entry costs one unit of work, whatever its slices.
     pub(crate) fn meet<R: Clone>(&mut self, window: &RankedWindow<'_, R>, order: LeafPlace<'_>, last: Option<LeafPlace<'_>>) -> Met {
-        let behind = window.beyond_page(Rank { score: F64(0.0), cell: order.0 }, order.1, order.2);
+        let behind = behind_page(window.last_place(), order);
         let before = match last {
             None => Before::Nothing,
             Some(last) if same_leaf(last, order) => Before::Itself,

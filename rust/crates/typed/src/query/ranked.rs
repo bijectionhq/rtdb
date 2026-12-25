@@ -13,7 +13,7 @@ mod page_hits;
 
 use page_hits::{Ended, Hit, PageHits, end, evict_last, has_no_room, is_over, may_enter, no_hits, take_in, turn_away};
 
-use super::{Projection, binding::{self, Ranking, Taken, at_cut, same_digest}};
+use super::{Projection, binding::{self, Ranking, Taken, at_cut, same_digest}, leaf_walk::LeafPlace};
 use crate::{
     errors::read_page_bytes_exceeded,
     filter::{Keyset, Predicate},
@@ -494,6 +494,11 @@ impl<'q, R: Clone> RankedWindow<'q, R> {
     }
 
     fn page_boundary(&self) -> Option<&RankedPosition> { self.page.next().map(|next| &**next) }
+
+    /// Where the page of a region ends, once it is full. Every hit of one scores zero, so its leaf order is its rank order.
+    pub(crate) fn last_place(&self) -> Option<LeafPlace<'_>> {
+        self.page_boundary().map(|last| (last.cell, last.id.as_slice(), last.place.as_slice()))
+    }
 
     /// A text posting knows the logical slice on temporal tables, but its
     /// version need not be the hydrated origin. Preserve unresolved ties.

@@ -9,14 +9,17 @@
     "--no-external-by-default"
   ],
   "required_functions": {
+    "proof::leaf_walk::leaf_ahead": "rust/crates/typed/src/query/leaf_walk.rs",
     "proof::leaf_walk::stands_ahead": "rust/crates/typed/src/query/leaf_walk.rs",
     "proof::leaf_walk::same_leaf": "rust/crates/typed/src/query/leaf_walk.rs",
+    "proof::leaf_walk::behind_page": "rust/crates/typed/src/query/leaf_walk.rs",
     "proof::leaf_walk::sooner": "rust/crates/typed/src/query/leaf_walk.rs",
     "proof::leaf_walk::begin_walk": "rust/crates/typed/src/query/leaf_walk.rs",
     "proof::leaf_walk::first_entry": "rust/crates/typed/src/query/leaf_walk.rs",
     "proof::leaf_walk::take_entry": "rust/crates/typed/src/query/leaf_walk.rs",
     "proof::laws::an_entry_comes_no_earlier_than_the_last": "verification/verus/leaf_walk/laws.rs",
-    "proof::laws::two_walks_over_the_same_leaves_agree": "verification/verus/leaf_walk/laws.rs"
+    "proof::laws::two_walks_over_the_same_leaves_agree": "verification/verus/leaf_walk/laws.rs",
+    "proof::laws::what_follows_a_full_page_is_behind_it": "verification/verus/leaf_walk/laws.rs"
   },
   "controls": {
     "the_later_cell_goes_first": {
@@ -31,7 +34,7 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/query/leaf_walk.rs",
-          "function": "stands_ahead",
+          "function": "leaf_ahead",
           "category": "postcondition not satisfied"
         }
       ]
@@ -101,6 +104,23 @@
           "file": "rust/crates/typed/src/query/leaf_walk.rs",
           "function": "begin_walk",
           "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "a_full_page_ends_before_its_last_leaf": {
+      "defect": "A version that shares the last leaf of a full page is left out, and the next page begins behind it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/leaf_walk.rs",
+          "find": "Some(last) => leaf_ahead(last, order), None => false",
+          "replace": "Some(last) => !leaf_ahead(order, last), None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/leaf_walk.rs",
+          "function": "behind_page",
+          "category": "postcondition not satisfied"
         }
       ]
     }
