@@ -75,7 +75,8 @@ fn numbers(left: i64, right: i64) -> Ordering {
 /// Total comparison order matching the relation IR: `Null` is lowest and equals `Null`; decimals and integers share one
 /// exact numeric rank and compare numerically across scales without rounding; floats follow `F64`'s binary64 total order
 /// (`-0 < +0 < +inf < NaN`); instants compare as their microseconds; any other two values of one variant compare by
-/// `Value::cmp`.
+/// `Value::cmp`. Inside a list, a vector or a record -0.0 is below 0.0 as any smaller number is, so [-0.0, 2] is below
+/// [0.0, 1]. This is meant: SQL has another profile, where the two zeros of a list tie until all else does.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == order(*left, *right)))]
 pub fn compare_values(left: &Value, right: &Value) -> Ordering {
     match numbers(rank(left), rank(right)) {

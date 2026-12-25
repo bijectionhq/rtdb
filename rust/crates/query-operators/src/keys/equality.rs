@@ -1,6 +1,6 @@
-use std::hash::{Hash, Hasher};
+use std::{borrow::Cow, hash::{Hash, Hasher}};
 
-use rtdb_value::{error::{Anomaly, Result}, order::{OrderKey, TimePlace}, scalar_order::Numeral, uri::UriParts, value::Value, zone::ZoneId};
+use rtdb_value::{error::Result, gather::{Gather, Node, gather}, order::{OrderKey, TimePlace}, scalar_order::Numeral, uri::UriParts, value::Value, zone::ZoneId};
 
 use crate::{ScalarKey, keys::{KeyPurpose, NullEquality, member_hash::{add_member, fold_member}, number_word::NumberWord}};
 #[cfg(test)]
@@ -47,7 +47,7 @@ const SKIPPED_HASH: u32 = 0x5a1f_93d7;
 /// `join`. A leaf hashes only what its equality reads: a number its [`NumberWord`] (verified area `equal_keys`, so `=`
 /// across numbers never splits a bucket), with one zero and one NaN, and a text, keyword, binary or UUID its bytes alone, whatever its type. A date or
 /// a time hashes its normal form (`Time.hash_of_same`), and so does a URI (`rtdb_value::uri::UriForm`). The members of a set, a map or a struct are summed,
-/// because equality sorts them first (`unordered_of_tied`, Verus `member_hash`).
+/// because equality sorts them first (`unordered_of_tied`, Verus `member_hash` and `rtdb_value::gather`).
 #[derive(Clone, Copy)]
 pub struct KeyHash { zone: Option<ZoneId>, purpose: KeyPurpose }
 
@@ -87,7 +87,27 @@ impl KeyHash {
         fold_member(integer(seconds as i64), nanos) ^ kind
     }
 
+    /// The one walk over the members is [`gather`]. A list folds them in their order. The members of a set, the entries of
+    /// a map and the fields of a struct compare whatever order they arrive in, so their hashes add up.
     pub fn value(self, value: &Value) -> Result<u32> {
+        gather(&Keyed::Value(Cow::Borrowed(value)), |node| self.says(node), fold_member,
+            |sum, member| add_member(sum, combine_equality_hash(0, member)))
+    }
+
+    fn says(self, node: &Keyed<'_>) -> Result<Gather> {
+        Ok(match node {
+            Keyed::Entry(..) | Keyed::Field(..) => Gather::Fold,
+            Keyed::Name(name) => Gather::Leaf(fnv(name.as_ref())),
+            Keyed::Value(value) => match value.as_ref() {
+                Value::List(_) | Value::FixedSizeList(_) => Gather::Fold,
+                Value::Set(_) | Value::Map { .. } | Value::Struct(_) => Gather::Sum,
+                leaf => Gather::Leaf(self.leaf(leaf)?),
+            },
+        })
+    }
+
+    /// The hash of a value without members.
+    fn leaf(self, value: &Value) -> Result<u32> {
         if let Some(key) = ScalarKey::from_value(value) { return Ok(self.scalar(key)); }
         Ok(match value {
             // Equality reads an unsigned number at its own value.
@@ -112,21 +132,67 @@ impl KeyHash {
                     fold_member(fold_member(integer(months.into()), integer(days.into())), integer(nanos.into())),
                 _ => 0,
             },
-            Value::List(values) | Value::FixedSizeList(values) => values.iter()
-                .try_fold(0, |hash, member| Ok::<_, Anomaly>(fold_member(hash, self.value(member.as_ref())?)))?,
-            // Members, entries and fields compare whatever order they arrive in, so their hashes add up.
-            Value::Set(values) => self.unordered(values.iter().map(|member| self.value(member)))?,
-            Value::Map { entries, .. } => self.unordered(entries.iter()
-                .map(|(key, value)| Ok::<_, Anomaly>(fold_member(self.value(key)?, self.value(value)?))))?,
-            Value::Struct(fields) => self.unordered(fields.iter()
-                .map(|(name, value)| Ok::<_, Anomaly>(fold_member(fnv(name), self.value(value)?))))?,
             Value::Uri(_) => 0,
             value => rtdb_columnar::hash_value(value, 0)? as u32,
         })
     }
+}
 
-    fn unordered(self, mut members: impl Iterator<Item = Result<u32>>) -> Result<u32> {
-        members.try_fold(0u32, |sum, member| Ok(add_member(sum, combine_equality_hash(0, member?))))
+/// A node of a key as its hash reads it: a value, an entry of a map with its key and value, or a field with its name and
+/// value.
+enum Keyed<'a> {
+    Value(Cow<'a, Value>),
+    Entry(Cow<'a, Value>, Cow<'a, Value>),
+    Field(Cow<'a, str>, Cow<'a, Value>),
+    Name(Cow<'a, str>),
+}
+
+impl<'a> Keyed<'a> {
+    fn at(value: &'a Value, at: usize) -> Option<Self> {
+        match value {
+            Value::List(values) | Value::FixedSizeList(values) => values.get(at).map(Self::Value),
+            Value::Set(values) => values.get(at).map(|member| Self::Value(Cow::Borrowed(member))),
+            Value::Map { entries, .. } => entries.get(at).map(|(key, value)| Self::Entry(Cow::Borrowed(key), Cow::Borrowed(value))),
+            Value::Struct(fields) => fields.get_index(at).map(|(name, value)| Self::Field(Cow::Borrowed(name), Cow::Borrowed(value))),
+            _ => None,
+        }
+    }
+
+    fn into_owned(self) -> Keyed<'static> {
+        let own = |value: Cow<'_, Value>| Cow::Owned(value.into_owned());
+        match self {
+            Self::Value(value) => Keyed::Value(own(value)),
+            Self::Entry(key, value) => Keyed::Entry(own(key), own(value)),
+            Self::Field(name, value) => Keyed::Field(Cow::Owned(name.into_owned()), own(value)),
+            Self::Name(name) => Keyed::Name(Cow::Owned(name.into_owned())),
+        }
+    }
+}
+
+impl Node for Keyed<'_> {
+    fn count(&self) -> usize {
+        match self {
+            Self::Entry(..) | Self::Field(..) => 2,
+            Self::Name(_) => 0,
+            Self::Value(value) => match value.as_ref() {
+                Value::List(values) | Value::FixedSizeList(values) => values.len(),
+                Value::Set(values) => values.len(),
+                Value::Map { entries, .. } => entries.len(),
+                Value::Struct(fields) => fields.len(),
+                _ => 0,
+            },
+        }
+    }
+
+    #[allow(clippy::expect_used, reason = "The walk asks only for a member that the node counts.")]
+    fn member(&self, at: usize) -> Self {
+        match self {
+            Self::Value(Cow::Borrowed(value)) => Self::at(value, at),
+            Self::Value(Cow::Owned(value)) => Keyed::at(value, at).map(Keyed::into_owned),
+            Self::Entry(key, value) => Some(Self::Value(if at == 0 { key.clone() } else { value.clone() })),
+            Self::Field(name, value) => Some(if at == 0 { Self::Name(name.clone()) } else { Self::Value(value.clone()) }),
+            Self::Name(_) => None,
+        }.expect("a member that the node counts")
     }
 }
 

@@ -82,7 +82,7 @@
         "a date-time hashes as the instant the session zone places it at": "Value::Date\\(_\\)\\ \\|\\ Value::DateDay\\(_\\)\\ \\|\\ Value::DateMilli\\(_\\)\\ \\|\\ Value::Timestamp\\ \\{\\ \\.\\.\\ \\}\\ =>\\s*self\\.placed\\(\\|zone\\|\\ OrderKey::from_value\\(value,\\ zone\\)\\),",
         "a date-time hashes the normal form that decides its equality": "match\\ place\\(zone\\)\\.ok\\(\\)\\.and_then\\(\\|key\\|\\ key\\.time_place\\(\\)\\)\\ \\{",
         "a group hashes a date-time as a join does": "pub\\ fn\\ group\\(timezone:\\ \\&str\\)\\ \\->\\ Self\\ \\{\\ Self\\ \\{\\ purpose:\\ KeyPurpose::Group,\\ \\.\\.Self::join\\(timezone\\)\\ \\}\\ \\}",
-        "a set, map or struct hashes its members in any order": "members\\.try_fold\\(0u32, \\|sum, member\\| Ok\\(add_member\\(sum, combine_equality_hash\\(0, member\\?\\)\\)\\)\\)",
+        "a set, map or struct hashes its members in any order": "\\|sum, member\\| add_member\\(sum, combine_equality_hash\\(0, member\\)\\)\\)[\\s\\S]*?Value::Set\\(_\\) \\| Value::Map \\{ \\.\\. \\} \\| Value::Struct\\(_\\) => Gather::Sum,",
         "every NaN shares a key hash": "ScalarKey::Float\\(value\\) => number\\(NumberWord::double\\(value\\.to_bits\\(\\)\\)\\),\\s*ScalarKey::Signed\\(value\\) => integer\\(value\\),[\\s\\S]*?Value::Decimal\\(value\\) => number\\(NumberWord::double\\(rtdb_columnar::decimal_double\\(value\\)\\?\\.to_bits\\(\\)\\)\\),[\\s\\S]*?let nearest = match word\\.read\\(\\) \\{\\s*Numeral::Integer\\(value\\) => value as f64,\\s*Numeral::Double\\(bits\\) => f64::from_bits\\(bits\\),\\s*\\};"
       }
     },
