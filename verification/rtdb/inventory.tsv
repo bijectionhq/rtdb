@@ -12572,6 +12572,7 @@ rust/crates/format/src/metadata.rs	told	verus	keep	r-w1-core	What was written is
 rust/crates/adapter-server/src/protocol/interests/interval_step.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/interval_tree.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/posting_step.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/protocol/interests/read_step.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/typed/src/filter/places.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/witness_step.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active
 rust/crates/adapter-server/src/protocol/interests/place.rs	interest_postings	verus	keep	r-w1-core	A touched page finds every interest that reads it [rtdb-adapter-server]	design	active

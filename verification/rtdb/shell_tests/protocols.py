@@ -1616,7 +1616,7 @@ class ProtocolsShellTests(ShellCase):
             ("a row range is never matched from a routing cell alone",
              "if !request.ranges.is_empty() || first > through", "if first > through"),
             ("a table-only marker requires a whole table interest with no row filter",
-             "selection.filter.is_none().then_some((id, &self.held_admission(registered).scope))",
+             "takes_every_row(selection.every_place(), selection.filter.is_some()).then_some((id, &self.held_admission(registered).scope))",
              "Some((id, &self.held_admission(registered).scope))"),
         ):
             self.check_rejected_replacements("change-feed", law, original, (replacement,))

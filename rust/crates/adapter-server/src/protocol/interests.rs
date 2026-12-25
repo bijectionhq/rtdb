@@ -11,6 +11,7 @@ mod interval_step;
 mod interval_tree;
 mod place;
 mod posting_step;
+mod read_step;
 mod recheck_step;
 mod witness_step;
 mod witnesses;
@@ -18,6 +19,7 @@ mod witnesses;
 use rtdb_database::read_progress::{FeedWatch, WatchChange};
 use place::{Shape, TablePostings, destinations, pinned};
 use posting_step::{Found, concerned, delist, enlist, no_table, only_places, unlisted};
+use read_step::{each_tested, takes_every_row};
 use witnesses::{Witnesses, premise};
 pub use witnesses::{Recheck, WatchedWitness};
 
@@ -586,7 +588,7 @@ impl<A> InterestIndex<A> {
             .filter_map(|id| {
                 let registered = self.interests.get(&id)?;
                 let selection = registered.target.selection()?;
-                selection.filter.is_none().then_some((id, &self.held_admission(registered).scope))
+                takes_every_row(selection.every_place(), selection.filter.is_some()).then_some((id, &self.held_admission(registered).scope))
             })
     }
 
@@ -603,9 +605,9 @@ impl<A> InterestIndex<A> {
     }
 
     /// The rows that a page needs of each explicit place whose every interest reads row ids: a write of another row
-    /// reaches none of them.
+    /// reaches none of them. Nothing is pinned while an interest follows every place or a family.
     pub fn pinned_rows(&self, table: &TableName) -> BTreeMap<Vec<u8>, PlaceRows> {
-        self.tables.get(table).into_iter().flat_map(|interests| &interests.rows.places)
+        self.tables.get(table).filter(|interests| only_places(&interests.rows)).into_iter().flat_map(|interests| &interests.rows.places)
             .filter_map(|(place, interests)| {
                 let rows = match pinned(interests) {
                     Some(ids) => PlaceRows::Named(ids.map(<[u8]>::to_vec).collect()),
@@ -619,7 +621,8 @@ impl<A> InterestIndex<A> {
     /// The filter of each of `interests`, if they are few and every one of them reads the id of a row.
     fn id_filters(&self, interests: &BTreeSet<InterestId>) -> Option<Vec<Filter>> {
         if interests.len() > MAX_ID_FILTERS { return None; }
-        interests.iter().map(|&id| self.get(id)?.filter.as_ref().filter(|filter| filter.tests_id()).cloned()).collect()
+        let filters = interests.iter().map(|&id| self.get(id).and_then(|selection| selection.filter.as_ref())).collect();
+        each_tested(&filters, Filter::tests_id).map(|held| held.into_iter().cloned().collect())
     }
 
     /// Candidates for a put, including each before image so a row leaving a selection produces a delete.
@@ -975,6 +978,8 @@ mod tests {
         index.register_scoped(5, selection("items", &[b"away"], &[]), ReaderScope::Unrestricted, None).unwrap();
         assert_eq!(index.pinned_rows(&table("items")), pinned, "another place's interest leaves these rows pinned");
         assert_eq!(index.table_read(&table("items")), TableRead::Places(vec![place_keys(b"away").unwrap(), place_keys(b"home").unwrap()]));
+        index.register_scoped(6, selection("items", &[], &[]), ReaderScope::Unrestricted, None).unwrap();
+        assert!(index.pinned_rows(&table("items")).is_empty(), "an interest in every place reads the other rows too");
     }
 
     #[test]

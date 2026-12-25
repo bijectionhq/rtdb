@@ -362,7 +362,7 @@
         "rust/crates/adapter-server/src/protocol/interests.rs"
       ],
       "require": {
-        "a table-only marker requires a whole table interest with no row filter": "(?s)pub\\s+fn\\s+reading_markers<'a>\\(\\&'a\\s+self,\\s+table:\\s+\\&TableName\\).*?self\\.tables\\.get\\(table\\)\\.into_iter\\(\\)\\.flat_map\\(\\|interests\\|\\s+interests\\.rows\\.every\\.all\\.iter\\(\\)\\.copied\\(\\)\\)\\s+\\.filter_map\\(\\|id\\|\\s+\\{\\s+let\\s+registered\\s+=\\s+self\\.interests\\.get\\(\\&id\\)\\?;\\s+let\\s+selection\\s+=\\s+registered\\.target\\.selection\\(\\)\\?;\\s+selection\\.filter\\.is_none\\(\\)\\.then_some\\(\\(id,\\s+\\&self\\.held_admission\\(registered\\)\\.scope\\)\\)"
+        "a table-only marker requires a whole table interest with no row filter": "(?s)pub\\s+fn\\s+reading_markers<'a>\\(\\&'a\\s+self,\\s+table:\\s+\\&TableName\\).*?self\\.tables\\.get\\(table\\)\\.into_iter\\(\\)\\.flat_map\\(\\|interests\\|\\s+interests\\.rows\\.every\\.all\\.iter\\(\\)\\.copied\\(\\)\\)\\s+\\.filter_map\\(\\|id\\|\\s+\\{\\s+let\\s+registered\\s+=\\s+self\\.interests\\.get\\(\\&id\\)\\?;\\s+let\\s+selection\\s+=\\s+registered\\.target\\.selection\\(\\)\\?;\\s+takes_every_row\\(selection\\.every_place\\(\\),\\s+selection\\.filter\\.is_some\\(\\)\\)\\.then_some\\(\\(id,\\s+\\&self\\.held_admission\\(registered\\)\\.scope\\)\\)"
       }
     },
     {

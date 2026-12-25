@@ -44,7 +44,9 @@
     "proof::posting_step::only_ids": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
     "proof::posting_step::only_places": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
     "proof::posting_step::unlisted": "rust/crates/adapter-server/src/protocol/interests/posting_step.rs",
-    "proof::laws::a_selection_reads_the_places_that_it_takes": "verification/verus/interest_postings/laws.rs"
+    "proof::laws::a_selection_reads_the_places_that_it_takes": "verification/verus/interest_postings/laws.rs",
+    "proof::read_step::takes_every_row": "rust/crates/adapter-server/src/protocol/interests/read_step.rs",
+    "proof::read_step::each_tested": "rust/crates/adapter-server/src/protocol/interests/read_step.rs"
   },
   "controls": {
     "a_second_id_is_not_filed": {
@@ -520,6 +522,57 @@
           "file": "verification/verus/interest_postings/laws.rs",
           "function": "a_selection_reads_the_places_that_it_takes",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_marker_tells_a_filtered_interest": {
+      "defect": "An address alone is told to an interest whose filter may refuse the row.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/read_step.rs",
+          "find": "    every && !filtered\n}",
+          "replace": "    every\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/read_step.rs",
+          "function": "takes_every_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_interest_without_a_filter_is_passed_over": {
+      "defect": "The rows of a place are read by the filters of some of its interests.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/read_step.rs",
+          "find": "let Some(filter) = filters[at] else { return None };",
+          "replace": "let Some(filter) = filters[at] else { return Some(held) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/read_step.rs",
+          "function": "each_tested",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_filter_that_reads_no_id_is_held": {
+      "defect": "A filter that says nothing about the id is taken for one that does.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/read_step.rs",
+          "find": "        if !tests(filter) { return None; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/interests/read_step.rs",
+          "function": "each_tested",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     }
