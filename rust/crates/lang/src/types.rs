@@ -10,7 +10,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 use crate::common_type::{CommonZone, Number, common_number, common_zone, finer_unit};
-use crate::operator_type::{Arithmetic, Computation, Kind, Operator, Span, operator_of};
+use crate::operator_type::{Arithmetic, Kind, Operator, Span, operator_of};
 
 /// Only reachable COALESCE arguments contribute result types.
 /// An unbound parameter cannot rule out later arguments.
@@ -869,7 +869,7 @@ pub fn promote_scalar(left: &ScalarType, right: &ScalarType) -> Option<ScalarTyp
     }
 }
 
-fn number_of(ty: &ScalarType) -> Option<Number> {
+pub(crate) fn number_of(ty: &ScalarType) -> Option<Number> {
     use ScalarType as S;
     Some(match ty {
         S::I8 => Number::Signed(Width::W8),
@@ -950,22 +950,19 @@ fn kind_of(ty: &ScalarType) -> Option<Kind> {
 
 /// The type of `left op right`, or none where nothing computes it ([`crate::operator_type`]).
 pub fn arithmetic_scalar(op: Arithmetic, left: &ScalarType, right: &ScalarType) -> Option<ScalarType> {
-    operator_over(op, left, right).map(|(_, gives)| gives)
+    let Operator { gives, .. } = operator_of(op, kind_of(left)?, kind_of(right)?)?;
+    scalar_given(gives, [left, right].into_iter().find_map(|side| match side {
+        ScalarType::Timestamp { timezone, .. } => timezone.as_deref(),
+        _ => None,
+    }))
 }
 
-/// What computes `left op right`, and its type. A moved timestamp keeps its zone.
-pub(crate) fn operator_over(op: Arithmetic, left: &ScalarType, right: &ScalarType) -> Option<(Computation, ScalarType)> {
+/// The type that the table names. `zone` is the zone of the timestamp among the operands.
+pub(crate) fn scalar_given(gives: Kind, zone: Option<&str>) -> Option<ScalarType> {
     use ScalarType as S;
-    let Operator { computation, gives } = operator_of(op, kind_of(left)?, kind_of(right)?)?;
-    Some((computation, match gives {
+    Some(match gives {
         Kind::Number(number) => scalar_of(number),
-        Kind::Timestamp { unit, .. } => S::Timestamp {
-            unit,
-            timezone: [left, right].into_iter().find_map(|side| match side {
-                S::Timestamp { timezone, .. } => timezone.clone(),
-                _ => None,
-            }),
-        },
+        Kind::Timestamp { unit, .. } => S::Timestamp { unit, timezone: zone.map(str::to_owned) },
         Kind::Duration(unit) => S::Duration(unit),
         Kind::Interval(Span::Months) => S::Interval(IntervalUnit::YearMonth),
         Kind::Interval(Span::Days) => S::Interval(IntervalUnit::DayTime),
@@ -973,7 +970,7 @@ pub(crate) fn operator_over(op: Arithmetic, left: &ScalarType, right: &ScalarTyp
         Kind::Interval(Span::Micro) => S::IntervalMonthDayMicro,
         // No operator gives one.
         Kind::Date | Kind::Time(_) => return None,
-    }))
+    })
 }
 
 /// The type of an operator over two logical types, leg by leg, as a plan gives it.

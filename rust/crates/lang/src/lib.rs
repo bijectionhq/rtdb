@@ -31,6 +31,7 @@ pub mod functions;
 pub mod kernel;
 pub mod lift;
 pub mod like;
+mod operator_row;
 mod operator_type;
 pub mod pg_catalog;
 pub mod regex;

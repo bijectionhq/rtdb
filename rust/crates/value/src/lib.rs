@@ -114,6 +114,8 @@ pub mod format_tag;
 pub mod framing;
 pub mod hash;
 pub mod hashing;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod held;
 pub mod id;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod identity;

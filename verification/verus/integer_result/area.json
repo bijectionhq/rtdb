@@ -1,7 +1,7 @@
 {
   "summary": "The type of an integer result. A row has the wider of the operands' types where that type holds the number, widens to INTEGER or BIGINT where it does not, and is refused past BIGINT, so no number is cut (result_width). The plan gives the same wider type (common_width against ScalarType::promote in rtdb_value, read and not proved). That the place where a result is written refuses a number past the planned type is read in query-operators/src/result.rs.",
   "caller_sources": [
-    "rust/crates/lang/src/functions/arithmetic.rs"
+    "rust/crates/lang/src/operator_row.rs"
   ],
   "flags": [
     "--no-external-by-default"

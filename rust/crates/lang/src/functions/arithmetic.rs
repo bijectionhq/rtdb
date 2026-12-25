@@ -2,7 +2,7 @@
 
 
 use arrow_array::{PrimitiveArray, types::{Float32Type, Float64Type, Int8Type, Int16Type, Int32Type, Int64Type}};
-use rtdb_columnar::ChargedColumn;
+use rtdb_columnar::{ChargedColumn, column_type::ColumnKind};
 
 use rtdb_value::{
     calendar::CivilDateTime,
@@ -12,9 +12,8 @@ use rtdb_value::{
     errors::OVERFLOW_ERROR,
     extremum,
     instant_text::Instant,
-    logical::{IntervalUnit, LogicalType, ScalarType, TimeUnit},
-    numeric::{floating_value, integer, integer_cell, number},
-    numeric_list::NumericCell,
+    logical::{LogicalType, ScalarType, TimeUnit},
+    numeric::{floating_value, integer, number},
     order::compare_extremum_values,
     temporal_text::{interval_parts, nanos},
     value::Value,
@@ -25,10 +24,10 @@ use crate::arrow_kernel::{NumericInput, SignedInput, check_row, primitive, primi
 use crate::catalog::{Body, ComputeOverload, FunctionDef, Nameable, Params, ResultRule, ScalarId, TypePattern};
 use crate::context::EvalContext;
 use crate::errors::overflow;
-use crate::integer_result::{common_width, result_width};
 use crate::kernel::{Kernel, Operand, RowFn};
-use crate::operator_type::{Arithmetic, Computation};
-use crate::types::{arithmetic_result, operator_over};
+use crate::operator_row::{self, Computed, Elsewhere, Fault, Outcome};
+use crate::operator_type::Arithmetic;
+use crate::types::{arithmetic_result, number_of, scalar_given};
 use crate::volatility::Volatility;
 
 fn div_zero() -> Anomaly {
@@ -41,37 +40,6 @@ fn type_mismatch(msg: &str) -> Anomaly {
 
 fn is_null(v: &Value) -> bool {
     matches!(v, Value::Null | Value::Undefined)
-}
-
-fn signed_width(value: &Value) -> Option<Width> {
-    match value {
-        Value::I8(_) => Some(Width::W8),
-        Value::I16(_) => Some(Width::W16),
-        Value::I32(_) => Some(Width::W32),
-        Value::I64(_) => Some(Width::W64),
-        _ => None,
-    }
-}
-
-/// `left op right` over whole numbers. The result has the longer type of the two, or the shortest one that holds it.
-fn integers(op: Arithmetic, a: &Value, b: &Value) -> Result<Value> {
-    let (Some(ia), Some(ib)) = (integer(a), integer(b)) else { return Err(type_mismatch("Arithmetic requires numeric operands")); };
-    let out = match op {
-        Arithmetic::Add => ia.checked_add(ib).ok_or_else(overflow),
-        Arithmetic::Subtract => ia.checked_sub(ib).ok_or_else(overflow),
-        Arithmetic::Multiply => ia.checked_mul(ib).ok_or_else(overflow),
-        Arithmetic::Divide => integer_div(ia, ib),
-        Arithmetic::Remainder => integer_mod(ia, ib),
-    }?;
-    // An unsigned operand has no signed width, and its result is a BIGINT.
-    let (left, right) = (signed_width(a).unwrap_or(Width::W64), signed_width(b).unwrap_or(Width::W64));
-    let ty = match result_width(left, right, out)? {
-        Width::W8 => ScalarType::I8,
-        Width::W16 => ScalarType::I16,
-        Width::W32 => ScalarType::I32,
-        Width::W64 => ScalarType::I64,
-    };
-    integer_cell(out, &ty).map(NumericCell::into_value)
 }
 
 /// `left op right` over two numbers of which one is a float, rounded once to `gives`.
@@ -87,78 +55,48 @@ fn floats(op: Arithmetic, a: &Value, b: &Value, gives: &ScalarType) -> Result<Va
     Ok(floating_value(out, gives))
 }
 
-/// The sum or the difference of the three parts of two intervals.
-fn intervals(op: Arithmetic, left: &Value, right: &Value, gives: &ScalarType) -> Result<Value> {
-    let (Some((lm, ld, ln)), Some((rm, rd, rn))) = (interval_parts(left), interval_parts(right)) else {
-        return Err(type_mismatch("Interval arithmetic requires interval operands"));
-    };
-    let (months, days, nanoseconds) = if op == Arithmetic::Subtract {
-        (lm.checked_sub(rm), ld.checked_sub(rd), ln.checked_sub(rn))
-    } else {
-        (lm.checked_add(rm), ld.checked_add(rd), ln.checked_add(rn))
-    };
-    let (months, days) = (months.ok_or_else(overflow)?, days.ok_or_else(overflow)?);
-    let nanoseconds = nanoseconds.ok_or_else(overflow)?;
-    match gives {
-        ScalarType::Interval(IntervalUnit::YearMonth) => Ok(Value::IntervalYearMonth(months)),
-        ScalarType::Interval(IntervalUnit::MonthDayNano) => Ok(Value::IntervalMonthDayNano { months, days, nanoseconds }),
-        ScalarType::IntervalMonthDayMicro => Ok(Value::IntervalMonthDayMicro { months, days, nanoseconds }),
-        _ => Err(type_mismatch("Interval arithmetic requires interval operands")),
+fn faulted(fault: Fault) -> Anomaly {
+    match fault {
+        Fault::NoOperator => type_mismatch("The operator does not take these types"),
+        Fault::ByZero => div_zero(),
+        Fault::Overflow => overflow(),
     }
 }
 
-/// The nanoseconds of a value that counts ticks.
-fn ticks_in_nanos(value: &Value) -> Result<i128> {
-    match value {
-        Value::Timestamp { value, unit, .. } | Value::Time { value, unit, .. } | Value::Duration { value, unit } => Ok(nanos(*value, *unit)),
-        _ => Err(type_mismatch("Time arithmetic requires a timestamp, a time or a duration")),
+/// The value that [`operator_row`] computed. Verus reads neither this nor `Value::held`; a test holds that each gives back
+/// what the other took.
+fn stored(computed: Computed) -> Value {
+    match computed {
+        Computed::Integer { width: Width::W8, value } => Value::I8(value as i8),
+        Computed::Integer { width: Width::W16, value } => Value::I16(value as i16),
+        Computed::Integer { width: Width::W32, value } => Value::I32(value as i32),
+        Computed::Integer { width: Width::W64, value } => Value::I64(value),
+        Computed::Duration { value, unit } => Value::Duration { value, unit },
+        Computed::Months(months) => Value::IntervalYearMonth(months),
+        Computed::Days { days, millis } => Value::IntervalDayTime { days, milliseconds: millis },
+        Computed::Micro { months, days, nanos } => Value::IntervalMonthDayMicro { months, days, nanoseconds: nanos },
+        Computed::Nano { months, days, nanos } => Value::IntervalMonthDayNano { months, days, nanoseconds: nanos },
     }
 }
 
-/// The sum or the difference of two values that count ticks, as the duration `gives`.
-fn duration(op: Arithmetic, left: &Value, right: &Value, gives: &ScalarType) -> Result<Value> {
-    let ScalarType::Duration(unit) = gives else { return Err(type_mismatch("Time arithmetic must give a duration")); };
-    let (left, right) = (ticks_in_nanos(left)?, ticks_in_nanos(right)?);
-    let nanoseconds = if op == Arithmetic::Subtract { left - right } else { left + right };
-    Ok(Value::Duration { value: timestamp_ticks(nanoseconds, *unit)?, unit: *unit })
-}
-
-fn scaled(left: &Value, right: &Value) -> Result<Value> {
-    let (value, factor) = match (integer(left), integer(right)) {
-        (Some(factor), None) => (right, factor),
-        (None, Some(factor)) => (left, factor),
-        _ => return Err(type_mismatch("Scaling requires one integer")),
-    };
-    match value {
-        Value::Duration { value, unit } => {
-            let ticks = i128::from(*value).checked_mul(factor).and_then(|ticks| i64::try_from(ticks).ok()).ok_or_else(overflow)?;
-            Ok(Value::Duration { value: ticks, unit: *unit })
-        }
-        _ => scale_interval(value, factor),
-    }
-}
-
-/// `left op right` for two values of any type: the computation that the table names, with the type that it gives.
+/// `left op right` for two values of any type, with the type that the table gives.
 fn operate(op: Arithmetic, args: &[Value]) -> Result<Value> {
     let [left, right] = args else { return Err(type_mismatch("Binary arithmetic expects 2 arguments")); };
     if is_null(left) || is_null(right) { return Ok(Value::Null); }
-    let refused = || type_mismatch("The operator does not take these types");
-    let (LogicalType::Scalar(left_type), LogicalType::Scalar(right_type)) = (left.logical_type(), right.logical_type()) else {
-        return Err(refused());
+    let (by, gives) = match operator_row::compute(op, left.held(), right.held()).map_err(faulted)? {
+        Outcome::Done(computed) => return Ok(stored(computed)),
+        Outcome::Elsewhere { by, gives } => (by, gives),
     };
-    let Some((computation, gives)) = operator_over(op, &left_type, &right_type) else {
-        let numbers = crate::types::is_numeric_scalar(&left_type) && crate::types::is_numeric_scalar(&right_type);
-        return Err(if numbers { overflow() } else { refused() });
-    };
-    match computation {
-        Computation::Integers => integers(op, left, right),
-        Computation::Floats => floats(op, left, right, &gives),
-        Computation::Decimals => crate::value_ops::decimal_arithmetic(op, left, right, &gives),
-        Computation::MovedTimestamp | Computation::MovedDate => shift_timestamp(op, left, right, gives),
-        Computation::BetweenTimestamps | Computation::BetweenTimes | Computation::Durations => duration(op, left, right, &gives),
-        Computation::BetweenDates => date_difference(left, right),
-        Computation::Intervals => intervals(op, left, right, &gives),
-        Computation::ScaledDuration | Computation::ScaledInterval => scaled(left, right),
+    let zone = [left, right].into_iter().find_map(|side| match side {
+        Value::Timestamp { timezone, .. } => timezone.as_deref(),
+        _ => None,
+    });
+    let gives = scalar_given(gives, zone).ok_or_else(|| faulted(Fault::NoOperator))?;
+    match by {
+        Elsewhere::Floats => floats(op, left, right, &gives),
+        Elsewhere::Decimals => crate::value_ops::decimal_arithmetic(op, left, right, &gives),
+        Elsewhere::Moved => shift_timestamp(op, left, right, gives),
+        Elsewhere::BetweenDates => date_difference(left, right),
     }
 }
 
@@ -238,29 +176,6 @@ fn date_difference(left: &Value, right: &Value) -> Result<Value> {
     i32::try_from(days).map(Value::I32).map_err(|_| overflow())
 }
 
-fn scale_interval(value: &Value, factor: i128) -> Result<Value> {
-    let scale = |part: i128| part.checked_mul(factor).ok_or_else(overflow);
-    let scale_i32 = |part: i32| i32::try_from(scale(i128::from(part))?).map_err(|_| overflow());
-    Ok(match value {
-        Value::IntervalYearMonth(months) => Value::IntervalYearMonth(scale_i32(*months)?),
-        Value::IntervalDayTime { days, milliseconds } => Value::IntervalDayTime {
-            days: scale_i32(*days)?, milliseconds: scale_i32(*milliseconds)?,
-        },
-        Value::IntervalMonthDayMicro { months, days, nanoseconds }
-        | Value::IntervalMonthDayNano { months, days, nanoseconds } => {
-            let months = scale_i32(*months)?;
-            let days = scale_i32(*days)?;
-            let nanoseconds = i64::try_from(scale(i128::from(*nanoseconds))?).map_err(|_| overflow())?;
-            if matches!(value, Value::IntervalMonthDayMicro { .. }) {
-                Value::IntervalMonthDayMicro { months, days, nanoseconds }
-            } else {
-                Value::IntervalMonthDayNano { months, days, nanoseconds }
-            }
-        }
-        _ => return Err(type_mismatch("Interval scaling requires an interval")),
-    })
-}
-
 fn refused(refusal: Refusal) -> Anomaly {
     match refusal {
         Refusal::ByZero => div_zero(),
@@ -314,6 +229,12 @@ fn division_column(
     if let [a, b] = args
         && let (Some(a), Some(b)) = (NumericInput::new(*a), NumericInput::new(*b))
     {
+        let width = |input: &NumericInput<'_>| match input {
+            NumericInput::Integer(input) => Some(input.width()),
+            NumericInput::F32(_) | NumericInput::F64(_) => None,
+        };
+        let planned = scalar_operand(result_type).as_ref().and_then(number_of);
+        let column = operator_row::quotient_column(width(&a), width(&b), planned);
         if let (NumericInput::Integer(left), NumericInput::Integer(right)) = (&a, &b) {
             let at = |row| left.get(row).zip(right.get(row));
             let evaluate = |row| at(row).map(|(a, b)| integers(i128::from(a), i128::from(b))).transpose();
@@ -332,22 +253,25 @@ fn division_column(
                     });
                 }};
             }
-            match common_width(left.width(), right.width()) {
-                Width::W8 => typed!(Int8Type, i8),
-                Width::W16 => typed!(Int16Type, i16),
-                Width::W32 => typed!(Int32Type, i32),
-                Width::W64 => return primitive_column::<Int64Type>(len, ctx, |row| {
+            match column {
+                ColumnKind::Int8 => typed!(Int8Type, i8),
+                ColumnKind::Int16 => typed!(Int16Type, i16),
+                ColumnKind::Int32 => typed!(Int32Type, i32),
+                ColumnKind::Int64 => return primitive_column::<Int64Type>(len, ctx, |row| {
                     evaluate(row)?.map(|value| i64::try_from(value).map_err(|_| overflow())).transpose()
                 }),
+                _ => {}
+            }
+        } else {
+            let evaluate = |row| a.get(row).zip(b.get(row)).map(|(a, b)| floats(a, b)).transpose();
+            match column {
+                ColumnKind::Float32 => return primitive_column::<Float32Type>(len, ctx, |row| {
+                    Ok(evaluate(row)?.map(|value| value as f32))
+                }),
+                ColumnKind::Float64 => return primitive_column::<Float64Type>(len, ctx, evaluate),
+                _ => {}
             }
         }
-        let evaluate = |row| a.get(row).zip(b.get(row)).map(|(a, b)| floats(a, b)).transpose();
-        if scalar_operand(result_type) == Some(ScalarType::F32) {
-            return primitive_column::<Float32Type>(len, ctx, |row| {
-                Ok(evaluate(row)?.map(|value| value as f32))
-            });
-        }
-        return primitive_column::<Float64Type>(len, ctx, evaluate);
     }
     crate::lift::lift_elementwise_column(fallback, args, len, &LogicalType::Nothing, ctx)
 }
@@ -372,7 +296,7 @@ fn eval_negate(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     }
     match a {
         Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. }
-        | Value::IntervalMonthDayMicro { .. } | Value::IntervalMonthDayNano { .. } => scale_interval(a, -1),
+        | Value::IntervalMonthDayMicro { .. } | Value::IntervalMonthDayNano { .. } => operator_row::scale(a.held(), -1).map(stored).map_err(faulted),
         Value::I8(v) => v.checked_neg().map(Value::I8).ok_or_else(overflow),
         Value::I16(v) => v.checked_neg().map(Value::I16).ok_or_else(overflow),
         Value::I32(v) => v.checked_neg().map(Value::I32).ok_or_else(overflow),
@@ -1052,6 +976,32 @@ fn a_row_computes_exactly_the_pairs_of_the_table() {
                 }
             }
         }
+    }
+}
+
+/// Verus reads neither side of this: what was computed is stored as the value that shows it, with the same kind. (Unrun.)
+#[cfg(test)]
+#[test]
+fn a_stored_value_shows_what_was_computed() {
+    use crate::{common_type::Number, operator_type::{Kind, Span}};
+    let integer = |width, value| Computed::Integer { width, value };
+    let whole = |width| Kind::Number(Number::Signed(width));
+    for (computed, value, kind) in [
+        (integer(Width::W8, -128), Value::I8(-128), whole(Width::W8)),
+        (integer(Width::W16, -129), Value::I16(-129), whole(Width::W16)),
+        (integer(Width::W32, 40_000), Value::I32(40_000), whole(Width::W32)),
+        (integer(Width::W64, i64::MIN), Value::I64(i64::MIN), whole(Width::W64)),
+        (Computed::Duration { value: 3, unit: TimeUnit::Second }, Value::Duration { value: 3, unit: TimeUnit::Second },
+            Kind::Duration(TimeUnit::Second)),
+        (Computed::Months(4), Value::IntervalYearMonth(4), Kind::Interval(Span::Months)),
+        (Computed::Days { days: 1, millis: 2 }, Value::IntervalDayTime { days: 1, milliseconds: 2 }, Kind::Interval(Span::Days)),
+        (Computed::Micro { months: 1, days: 2, nanos: 3_000 },
+            Value::IntervalMonthDayMicro { months: 1, days: 2, nanoseconds: 3_000 }, Kind::Interval(Span::Micro)),
+        (Computed::Nano { months: 1, days: 2, nanos: 3 },
+            Value::IntervalMonthDayNano { months: 1, days: 2, nanoseconds: 3 }, Kind::Interval(Span::Nano)),
+    ] {
+        assert_eq!(stored(computed), value);
+        assert_eq!(operator_row::kind_held(value.held()), Some(kind), "{value:?}");
     }
 }
 

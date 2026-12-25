@@ -1,0 +1,459 @@
+{
+  "summary": "left op right over the values of one row, from the values to the value. The kinds of the two are read (kind_held), the table of operator_type is asked, and whole numbers, durations and intervals are computed: the result has the kind that the table gives (agrees), an integer that its planned type is too short for has a longer one and holds its number, and the number, the ticks and the parts are the exact ones (exact). A result that no type holds is refused. Floats, decimals, moved timestamps and the days between two dates go to the caller with the type of the table. The column that / and % fill over integers has the type of the table, and the one beside a float the planned REAL or DOUBLE (quotient_column); laws.rs binds both to the table of columns (scalar_table). Read and tested, not proved: that Value::held shows a value truly and that functions/arithmetic.rs stores what was computed as the value that shows it; that the four kernels of the caller build the type that they are given; that each arm over a ColumnKind fills Arrow's type of that name.",
+  "caller_sources": [
+    "rust/crates/lang/src/functions/arithmetic.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::operator_row::the_steps_between_units": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::width": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::kind_held": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::whole_held": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::ticks_held": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::parts_held": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::long": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::short": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::counted_width": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::integers": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::steps": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::ticks": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::intervals": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::long_times": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::short_times": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::scale": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::done": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::compute": "rust/crates/lang/src/operator_row.rs",
+    "proof::operator_row::quotient_column": "rust/crates/lang/src/operator_row.rs",
+    "proof::laws::a_column_of_numbers_has_their_type": "verification/verus/operator_row/laws.rs",
+    "proof::laws::only_an_integer_leaves_its_plan": "verification/verus/operator_row/laws.rs"
+  },
+  "controls": {
+    "a_smallint_is_read_as_an_integer": {
+      "defect": "A SMALLINT counts as an INTEGER.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "        16 => Some(Width::W16),",
+          "replace": "        16 => Some(Width::W32),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_timestamp_without_a_zone_has_one": {
+      "defect": "A local timestamp is taken as an instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "zoned: zone.is_some() }",
+          "replace": "zoned: true }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "kind_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsigned_number_is_no_whole_number": {
+      "defect": "A BIGINT UNSIGNED is no number for an operator.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "        Held::Unsigned { value, .. } => Some(value as i128),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "whole_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_time_counts_in_seconds": {
+      "defect": "The ticks of a time of day are taken as seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "        Held::Time { value, unit, .. } => Some((value, unit)),",
+          "replace": "        Held::Time { value, .. } => Some((value, TimeUnit::Second)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "ticks_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_milliseconds_of_an_interval_are_microseconds": {
+      "defect": "The milliseconds of a DAY TIME interval count as microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "(millis as i64) * 1_000_000)",
+          "replace": "(millis as i64) * 1_000)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "parts_held",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_long_count_is_cut": {
+      "defect": "A count past BIGINT is cut to 64 bits.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "<= 0x7fff_ffff_ffff_ffff { Some(value as i64) } else { None }",
+          "replace": "<= 0x7fff_ffff_ffff_ffff { Some(value as i64) } else { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "long",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_short_count_is_lost": {
+      "defect": "The greatest INTEGER is refused as a count of months.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "value <= 0x7fff_ffff { Some(value as i32) }",
+          "replace": "value < 0x7fff_ffff { Some(value as i32) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "short",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unsigned_number_counts_as_an_integer": {
+      "defect": "An unsigned operand gives a row an INTEGER where the plan has a BIGINT.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "        _ => Width::W64,\n    }\n}",
+          "replace": "        _ => Width::W32,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "counted_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_difference_of_numbers_is_turned": {
+      "defect": "a - b is computed as b - a.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "Arithmetic::Subtract => left.checked_sub(right),",
+          "replace": "Arithmetic::Subtract => right.checked_sub(left),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "integers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_second_has_a_thousand_microseconds": {
+      "defect": "One second is taken for a thousand microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "(TimeUnit::Millisecond, TimeUnit::Nanosecond) => 1_000_000,",
+          "replace": "(TimeUnit::Millisecond, TimeUnit::Nanosecond) => 1_000,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "steps",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_durations_are_added_in_their_own_units": {
+      "defect": "The right side of a sum of durations is not brought to the unit of the result.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "let (left, right) = ((left.0 as i128) * each, (right.0 as i128) * other);",
+          "replace": "let (left, right) = ((left.0 as i128) * each, right.0 as i128);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "ticks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_interval_in_nanoseconds_is_stored_in_microseconds": {
+      "defect": "An interval with nanoseconds becomes one that a plan reads in microseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "        Span::Nano => Ok(Computed::Nano { months, days, nanos }),\n        Span::Days | Span::Micro",
+          "replace": "        Span::Days | Span::Nano | Span::Micro"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "intervals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_days_of_two_intervals_are_added": {
+      "defect": "The days of a difference of intervals are added.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "left.1.checked_sub(right.1)",
+          "replace": "left.1.checked_add(right.1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "intervals",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_milliseconds_of_an_interval_are_not_scaled": {
+      "defect": "An interval times a number keeps its milliseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "(short_times(days, factor), short_times(millis, factor))",
+          "replace": "(short_times(days, factor), short_times(millis, 1))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_date_is_a_difference_of_dates": {
+      "defect": "A date moved by an interval goes to the kernel that subtracts two dates.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "Computation::MovedTimestamp | Computation::MovedDate => Ok(Outcome::Elsewhere { by: Elsewhere::Moved, gives }),",
+          "replace": "Computation::MovedTimestamp | Computation::MovedDate => Ok(Outcome::Elsewhere { by: Elsewhere::BetweenDates, gives }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "compute",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_quotient_of_smallints_fills_integers": {
+      "defect": "A column of SMALLINT quotients is filled as INTEGER.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "            Width::W16 => ColumnKind::Int16,",
+          "replace": "            Width::W16 => ColumnKind::Int32,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "quotient_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_planned_real_fills_doubles": {
+      "defect": "A quotient that is planned as REAL fills a column of DOUBLE.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "            Some(Number::Real) => ColumnKind::Float32,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "quotient_column",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_operator_of_two_intervals_is_missing": {
+      "defect": "Two intervals are told that the table has no operator for them.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "        Computation::Intervals => match (parts_held(left), parts_held(right), gives) {\n",
+          "replace": "        Computation::Intervals => match (parts_held(left), None::<(i32, i32, i64)>, gives) {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "compute",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overflow_is_told_as_a_missing_operator": {
+      "defect": "An overflow is told as a missing operator.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "        Ok(value) => Ok(Outcome::Done(value)),\n        Err(why) => Err(why),",
+          "replace": "        Ok(value) => Ok(Outcome::Done(value)),\n        Err(_) => Err(Fault::NoOperator),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "done",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_interval_times_a_number_keeps_its_value": {
+      "defect": "An interval times a number keeps its value.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "(None, Some(factor)) => done(scale(left, factor)),",
+          "replace": "(None, Some(_)) => done(scale(left, 1)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "compute",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_product_past_bigint_is_zero": {
+      "defect": "A product past BIGINT is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "        None => Err(Fault::Overflow),\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n    out matches Ok(product) ==> product == part * factor,\n    out matches Err(why) ==> why is Overflow && !fits(part * factor, Width::W32)",
+          "replace": "        None => Ok(0),\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures\n    out matches Ok(product) ==> product == part * factor,\n    out matches Err(why) ==> why is Overflow && !fits(part * factor, Width::W32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "long_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_product_past_integer_is_zero": {
+      "defect": "A product of months past INTEGER is zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "        Some(product) => match short(product) {\n            Some(product) => Ok(product),\n            None => Err(Fault::Overflow),",
+          "replace": "        Some(product) => match short(product) {\n            Some(product) => Ok(product),\n            None => Ok(0),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "short_times",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_result_past_bigint_is_a_division_by_zero": {
+      "defect": "A result that BIGINT cannot hold is told as a division by zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "        None => return Err(Fault::Overflow),\n    };\n    match (result_width",
+          "replace": "        None => return Err(Fault::ByZero),\n    };\n    match (result_width"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "integers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_half_is_held_by_a_column_of_reals": {
+      "defect": "A half float is said to stand in a column of REAL.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "Number::Half => Some(ColumnKind::Float16),",
+          "replace": "Number::Half => Some(ColumnKind::Float32),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/operator_row/laws.rs",
+          "function": "a_column_of_numbers_has_their_type",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "any_kind_agrees_with_the_plan": {
+      "defect": "A result agrees with its plan whatever its kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "(Some(gives), Some(kind), _) => kind == gives,",
+          "replace": "(Some(_), Some(_), _) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/operator_row/laws.rs",
+          "function": "only_an_integer_leaves_its_plan",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -8,9 +8,9 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-use crate::{identity::{self, Held, Identity}, tree::Node};
+use crate::{held::Held, identity::{self, Identity}, tree::Node};
 #[cfg(verus_keep_ghost)]
-use crate::{identity::{Shown, code, codes, fits, heads_bind, shown}, tree::{Shape, Tree}};
+use crate::{held::{Shown, shown}, identity::{code, codes, fits, heads_bind}, tree::{Shape, Tree}};
 
 #[cfg(verus_keep_ghost)]
 verus! {

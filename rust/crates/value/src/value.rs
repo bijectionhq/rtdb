@@ -5,7 +5,7 @@ use arrow_array::Array;
 use crate::{error::{Anomaly, Result}, id::{EntityId, Keyword}, list_value::{ListValue, ListView}, logical::{IntervalUnit, ListKind, LogicalType, ScalarType, TimeUnit}};
 use crate::calendar::{CalendarDate, CivilDate, DateUnit};
 use crate::coercion::{Entering, refusal};
-use crate::{identity::{Held, Identity}, same_value::{self, HeldNode}, tree::Node};
+use crate::{held::Held, identity::Identity, same_value::{self, HeldNode}, tree::Node};
 use serde::{Deserialize, Serialize};
 use std::borrow::Cow;
 
@@ -108,7 +108,7 @@ impl<'a> Opened<'a> {
 /// Verus does not read this file, so no proof opens the tree of a node. It stands for the value that the node holds.
 #[cfg(verus_keep_ghost)]
 impl crate::tree::Shape for Opened<'_> {
-    type Head = crate::identity::Shown;
+    type Head = crate::held::Shown;
     fn tree(&self) -> crate::tree::Tree<Self::Head> { unimplemented!() }
 }
 
