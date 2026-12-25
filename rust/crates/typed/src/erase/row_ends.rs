@@ -1,10 +1,12 @@
-//! How a record moves the expiry deadlines of one row.
+//! Which ends of a row go when versions of it are written, superseded or erased.
 //!
-//! The deadline index holds an end while a version that stands has it, and names the row's key there. So a record that writes a
-//! version, supersedes one or erases one moves the index in the same step. An erased version leaves its row unchanged in
-//! every table, and its end goes all the same.
+//! Two indexes name the key of a row beside an end. The deadline index holds an end while a version that stands has it, and
+//! [`end_changes`] moves it in the same step as the row. The author derives this for its own append, and no record carries it.
+//! The `expires` table has an entry for each end that a version ever had. An erase takes the entries that only erased versions
+//! had, and its record names them ([`ends_taken`]). A rebuild of the deadline index reads the entries, and takes up those that a
+//! version still has ([`takes_up`]).
 //!
-//! The author derives this for its own append, and no record carries it. The Verus area is `expiry_step`.
+//! The Verus area is `expiry_step`.
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
@@ -13,7 +15,8 @@ use vstd::prelude::*;
 /// A version of the row, by the numbers under which an erase names it.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
-pub(crate) struct VersionName {
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+pub struct VersionName {
     pub time: i64,
     pub version: u64,
     pub ordinal: u64,
@@ -22,7 +25,8 @@ pub(crate) struct VersionName {
 /// A version that stands, and its end. A version without an end has no deadline and is not listed.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
-pub(crate) struct Ending {
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+pub struct Ending {
     pub name: VersionName,
     pub at: i64,
 }
@@ -30,37 +34,61 @@ pub(crate) struct Ending {
 /// An end that the index takes up (`armed`) or gives up.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy)]
-pub(crate) struct EndChange {
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+pub struct EndChange {
     pub at: i64,
     pub armed: bool,
+}
+
+/// The end of a version that a read shows.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+pub enum ShownEnd {
+    Never,
+    At(i64),
+    /// The version stands, and its end can not be read.
+    Unread,
 }
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
+/// Whether a version of `shown` can end at `at`.
+pub open spec fn may_end(shown: Seq<ShownEnd>, at: i64) -> bool {
+    exists|i: int| 0 <= i < shown.len() && (#[trigger] shown[i] == ShownEnd::At(at) || shown[i] is Unread)
+}
+
 /// Whether the record erases the version `name`.
-pub(crate) open spec fn named(erased: Seq<VersionName>, name: VersionName) -> bool {
+pub open spec fn named(erased: Seq<VersionName>, name: VersionName) -> bool {
     exists|i: int| 0 <= i < erased.len() && #[trigger] erased[i] == name
 }
 
 /// Whether one of the first `n` versions of `held` ends at `at`.
-pub(crate) open spec fn stood_to(held: Seq<Ending>, n: int, at: i64) -> bool {
+pub open spec fn stood_to(held: Seq<Ending>, n: int, at: i64) -> bool {
     exists|i: int| 0 <= i < n && (#[trigger] held[i]).at == at
 }
 
 /// Whether one of the first `n` versions of `held` ends at `at` and is not erased.
-pub(crate) open spec fn left_to(held: Seq<Ending>, n: int, erased: Seq<VersionName>, at: i64) -> bool {
+pub open spec fn left_to(held: Seq<Ending>, n: int, erased: Seq<VersionName>, at: i64) -> bool {
     exists|i: int| 0 <= i < n && (#[trigger] held[i]).at == at && !named(erased, held[i].name)
 }
 
-pub(crate) open spec fn stood(held: Seq<Ending>, at: i64) -> bool { stood_to(held, held.len() as int, at) }
+pub open spec fn stood(held: Seq<Ending>, at: i64) -> bool { stood_to(held, held.len() as int, at) }
 
-pub(crate) open spec fn left(held: Seq<Ending>, erased: Seq<VersionName>, at: i64) -> bool {
+pub open spec fn left(held: Seq<Ending>, erased: Seq<VersionName>, at: i64) -> bool {
     left_to(held, held.len() as int, erased, at)
 }
 
+/// Whether one of the first `n` ends is `at`.
+pub open spec fn listed_to(ends: Seq<i64>, n: int, at: i64) -> bool {
+    exists|i: int| 0 <= i < n && #[trigger] ends[i] == at
+}
+
+pub open spec fn listed(ends: Seq<i64>, at: i64) -> bool { listed_to(ends, ends.len() as int, at) }
+
 /// Whether `changes` has this one.
-pub(crate) open spec fn told(changes: Seq<EndChange>, at: i64, armed: bool) -> bool {
+pub open spec fn told(changes: Seq<EndChange>, at: i64, armed: bool) -> bool {
     exists|i: int| 0 <= i < changes.len() && #[trigger] changes[i] == (EndChange { at, armed })
 }
 
@@ -81,6 +109,23 @@ proof fn one_more_told(changes: Seq<EndChange>, change: EndChange)
             assert(next[i] == changes[i]);
         }
         assert(next[changes.len() as int] == change);
+    }
+}
+
+proof fn one_more_listed(ends: Seq<i64>, end: i64)
+    ensures forall|at: i64| #[trigger] listed(ends.push(end), at) <==> (listed(ends, at) || end == at),
+{
+    let next = ends.push(end);
+    assert forall|at: i64| #[trigger] listed(next, at) <==> (listed(ends, at) || end == at) by {
+        if listed(next, at) {
+            let i = choose|i: int| 0 <= i < next.len() && #[trigger] next[i] == at;
+            if i < ends.len() { assert(ends[i] == at); }
+        }
+        if listed(ends, at) {
+            let i = choose|i: int| 0 <= i < ends.len() && #[trigger] ends[i] == at;
+            assert(next[i] == at);
+        }
+        assert(next[ends.len() as int] == end);
     }
 }
 
@@ -186,7 +231,7 @@ fn is_left(held: &[Ending], erased: &[VersionName], at: i64) -> bool {
     forall|at: i64| #[trigger] told(out@, at, true) <==> (left(after@, erased@, at) && !stood(before@, at)),
     forall|at: i64| #[trigger] told(out@, at, false) <==> (stood(before@, at) && !left(after@, erased@, at)),
 ))]
-pub(crate) fn end_changes(before: &[Ending], after: &[Ending], erased: &[VersionName]) -> Vec<EndChange> {
+pub fn end_changes(before: &[Ending], after: &[Ending], erased: &[VersionName]) -> Vec<EndChange> {
     let mut out: Vec<EndChange> = Vec::new();
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -225,6 +270,78 @@ pub(crate) fn end_changes(before: &[Ending], after: &[Ending], erased: &[Version
             out.push(EndChange { at, armed: true });
         }
         j += 1;
+    }
+    out
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == listed(ends@, at)))]
+fn is_listed(ends: &[i64], at: i64) -> bool {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= ends@.len(), !listed_to(ends@, i as int, at),
+        decreases ends@.len() - i,
+    ))]
+    while i < ends.len() {
+        if ends[i] == at {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(ends@[i as int] == at); }
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether a rebuild of the deadline index takes up the entry at `at` of a row, by the versions that a read shows of the row
+/// under its masks. An entry alone does not say that the row still has a version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == may_end(shown@, at)))]
+pub fn takes_up(shown: &[ShownEnd], at: i64) -> bool {
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant i <= shown@.len(), forall|j: int| 0 <= j < i ==> #[trigger] shown@[j] != ShownEnd::At(at) && !(shown@[j] is Unread),
+        decreases shown@.len() - i,
+    ))]
+    while i < shown.len() {
+        let ends = match shown[i] {
+            ShownEnd::Never => false,
+            ShownEnd::At(end) => end == at,
+            ShownEnd::Unread => true,
+        };
+        if ends {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(shown@[i as int] == ShownEnd::At(at) || shown@[i as int] is Unread); }
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// The ends whose entries go when `erased` go: those of the versions `held` that no version left has. `kept` are ends of other
+/// versions of the row, which stay whatever `held` says.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|at: i64| #[trigger] listed(out@, at) <==> (stood(held@, at) && !left(held@, erased@, at) && !listed(kept@, at)),
+))]
+pub fn ends_taken(held: &[Ending], kept: &[i64], erased: &[VersionName]) -> Vec<i64> {
+    let mut out: Vec<i64> = Vec::new();
+    let mut i = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= held@.len(),
+            forall|at: i64| #[trigger] listed(out@, at)
+                <==> (stood_to(held@, i as int, at) && !left(held@, erased@, at) && !listed(kept@, at)),
+        decreases held@.len() - i,
+    ))]
+    while i < held.len() {
+        let at = held[i].at;
+        #[cfg(verus_keep_ghost)]
+        proof! { one_more_stood(held@, i as int); }
+        if !is_left(held, erased, at) && !is_listed(kept, at) {
+            #[cfg(verus_keep_ghost)]
+            proof! { one_more_listed(out@, at); }
+            out.push(at);
+        }
+        i += 1;
     }
     out
 }

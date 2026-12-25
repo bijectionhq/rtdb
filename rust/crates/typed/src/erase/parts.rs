@@ -26,6 +26,9 @@ pub fn row_bytes<'u>(key: usize, units: impl IntoIterator<Item = &'u Vec<u8>>) -
 /// About how many bytes one exact version takes there.
 pub const VERSION_BYTES: u64 = 32;
 
+/// About how many bytes one ended `expires` entry of a row takes there, whose storage key has `key` bytes.
+pub fn end_bytes(key: usize) -> u64 { (2 * key + 128) as u64 }
+
 /// The rows that an erase leaves to later records.
 #[derive(Debug, Default, Eq, PartialEq)]
 pub struct Left {
@@ -88,8 +91,9 @@ pub fn leave<'a>(
 /// About how many bytes `write` takes in a record. The copies of one value that a record holds compress to one.
 fn bytes(write: &Write) -> u64 {
     match write {
-        Write::Erase { key, units, versions, .. } =>
-            row_bytes(key.len(), units).saturating_add(VERSION_BYTES.saturating_mul(versions.len() as u64)),
+        Write::Erase { key, units, versions, expiries, .. } => row_bytes(key.len(), units)
+            .saturating_add(VERSION_BYTES.saturating_mul(versions.len() as u64))
+            .saturating_add(end_bytes(key.len()).saturating_mul(expiries.len() as u64)),
         write => bincode::serialized_size(write).unwrap_or(u64::MAX),
     }
 }
@@ -104,7 +108,7 @@ mod tests {
 
     fn erase(id: &[u8], versions: usize) -> Write {
         let versions = (0..versions).map(|at| VersionAt { system_from: Timestamp(at as i64), version: at as u64, ordinal: 0 }).collect();
-        Write::Erase { table: docs(), key: rtdb_value::place::row_key(b"p", id), permit: [7; 32], units: [b"gone".to_vec()].into(), versions, ends_visible: true }
+        Write::Erase { table: docs(), key: rtdb_value::place::row_key(b"p", id), permit: [7; 32], units: [b"gone".to_vec()].into(), versions, ends_visible: true, expiries: BTreeSet::new() }
     }
 
     fn put(id: &[u8]) -> Write {

@@ -1,7 +1,7 @@
 #![feature(proc_macro_hygiene)]
 
-#[path = "../../../rust/crates/tx/src/expiry_step.rs"]
-mod expiry_step;
+#[path = "../../../rust/crates/typed/src/erase/row_ends.rs"]
+mod row_ends;
 
 mod laws;
 

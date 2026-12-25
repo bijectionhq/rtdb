@@ -14,6 +14,7 @@
 //!   A guard or read whose filter's top-level conjunction requires `_units` to contain a unit ([`sought_unit`]) seeks
 //!   that unit's entries, at every place at once, instead of the rows at its places.
 //! * `expires`: one entry per row version with a lifetime, keyed by its place, its expiry and its id.
+//!   Erasing the last version with that expiry erases the entry.
 //! * `changes`: one entry per row a batch wrote, deleted or erased, keyed by its place, the batch's position and its
 //!   id; an `unchanged` guard reads the entries of its places after its basis.
 //!
@@ -240,17 +241,22 @@ pub fn remove_row<Edit, Note: Copy, Other>(
     batch: RowBatch<Edit, Note, Other>, table: &TableName, key: &[u8], erased: bool, units: &BTreeSet<Vec<u8>>, edit: Edit, note: Note,
 ) -> Option<RowBatch<Edit, Note, Other>> {
     let digests = units.iter().map(|unit| UnitDigest::of(unit).0);
-    remove_posted(batch, table, key, erased, digests, edit, note)
+    remove_posted(batch, table, key, erased, digests, &BTreeSet::new(), edit, note)
 }
 
-/// [`remove_row`] with the digests of the units in their place. A resolution can know a posting by its digest alone.
+/// [`remove_row`] with the digests of the units in their place. A resolution can know a posting by its digest alone. An erase
+/// also takes the `expires` entries at `expiries`: such an entry names the row's key, and only versions that go had its end.
+#[allow(clippy::too_many_arguments)]
 pub fn remove_posted<Edit, Note: Copy, Other>(
     batch: RowBatch<Edit, Note, Other>, table: &TableName, key: &[u8], erased: bool, digests: impl IntoIterator<Item = [u8; 32]>,
-    edit: Edit, note: Note,
+    expiries: &BTreeSet<i64>, edit: Edit, note: Note,
 ) -> Option<RowBatch<Edit, Note, Other>> {
-    let (place, _) = split_key(key)?;
+    let (place, id) = split_key(key)?;
     let digests = digests.into_iter().map(|digest| (Index::Units.of(table), digest)).collect();
-    let additional = row_postings::unit_postings(digests, place, key, erased);
+    let mut additional = row_postings::unit_postings(digests, place, key, erased);
+    additional.extend(expiries.iter().map(|at| Entry::Erase {
+        index: Index::Expires.of(table), key: expires_key(place, *at, id), place: place.to_vec(),
+    }));
     batch.change(table.clone(), Index::Changes.of(table), key.to_vec(), edit, note, None, additional)
 }
 

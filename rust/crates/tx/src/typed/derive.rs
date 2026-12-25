@@ -42,11 +42,11 @@ use rtdb_value::{
     value::Value as Stored,
 };
 
-use crate::expiry_step::{self, Ending, VersionName};
 use crate::text_name_step::{Correction, Said, Unheld, forgets, unheld_correction};
 use crate::text_place_step::{self, Held, PlaceStep, Written, fits};
 use super::{cells, routers::{committed_routers, router_generations_table, router_models_table}};
 use rtdb_index::router::CommittedRouter;
+use rtdb_typed::erase::row_ends::{self, Ending, VersionName};
 use rtdb_typed::model::{ColumnDef, Defined, ID, Row, TableName, Value};
 
 /// Where a write's derivation reads the versions it starts from.
@@ -746,7 +746,7 @@ pub(crate) fn derive_write(
 }
 
 /// The changes of the expiry deadlines that a decision derives, beside the versions that its own effects erase
-/// ([`crate::expiry_step`]).
+/// ([`rtdb_typed::erase::row_ends`]).
 pub(crate) struct ExpiryChanges<'a> {
     changes: &'a mut BTreeMap<ExpiryDeadline, bool>,
     /// By row, and without the rows whose changes are derived already.
@@ -773,7 +773,7 @@ impl<'a> ExpiryChanges<'a> {
     fn move_row(&mut self, table: &TableRef, iid: Iid, before: &RowEnds, after: &RowEnds) {
         let erased = self.erased.get_mut(table).and_then(|rows| rows.remove(&iid)).unwrap_or_default();
         let Some(row_key) = before.row_key.as_ref().or(after.row_key.as_ref()) else { return };
-        for change in expiry_step::end_changes(&before.ends, &after.ends, &erased) {
+        for change in row_ends::end_changes(&before.ends, &after.ends, &erased) {
             let row = RowAddress { table: table.clone(), row_key: row_key.clone() };
             self.changes.insert(ExpiryDeadline::row(row, change.at), change.armed);
         }

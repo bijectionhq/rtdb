@@ -50,7 +50,8 @@ pub(crate) fn event_units<'a>(
     }))
 }
 
-pub(super) fn event_expiry(event: &EventRef<'_>) -> Result<Option<i64>> {
+/// The end of the version in `event`.
+pub fn event_expiry(event: &EventRef<'_>) -> Result<Option<i64>> {
     match cell(event, EXPIRES) {
         Some(cell) if !cell.is_null()? => cell.timestamp_micros().map(Some)
             .ok_or_else(|| invalid("A stored expiry is not a timestamp")),

@@ -1471,13 +1471,14 @@ pub(crate) fn write(write: &Write) -> proto::Write {
                 DeleteValidTime::FromCommit => Valid::FromCommit(proto::Empty {}),
             }),
         }),
-        Write::Erase { table: written, key, permit, units, versions, ends_visible } => Kind::Erase(Erase {
+        Write::Erase { table: written, key, permit, units, versions, ends_visible, expiries } => Kind::Erase(Erase {
             table: Some(table(written)),
             key: Some(key.clone()),
             permit: Some(permit.to_vec()),
             units: set(units),
             versions: versions.iter().map(version_at).collect(),
             ends_visible: Some(*ends_visible),
+            expiries: expiries.iter().copied().collect(),
         }),
         Write::InstantSeries(edit) => Kind::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::encode_edit(edit)),
         Write::SetGlobal { key, value_digest } => Kind::SetGlobal(proto::SetGlobal {
@@ -1494,6 +1495,12 @@ pub(crate) fn write(write: &Write) -> proto::Write {
 /// The units a removal carries: none, or a canonical set.
 fn removal_units(units: Vec<Vec<u8>>) -> Result<BTreeSet<Vec<u8>>> {
     set_of(units, "a removal's units")
+}
+
+/// The ends that a write names travel ascending and distinct.
+fn ends_of(ends: Vec<i64>) -> Result<BTreeSet<i64>> {
+    if !ends.is_sorted_by(|left, right| left < right) { return Err(invalid("A write's ended expiries are ascending and distinct")); }
+    Ok(ends.into_iter().collect())
 }
 
 pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
@@ -1529,6 +1536,7 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
             units: set_of(erase.units, "an erase's units")?,
             versions: erase.versions.into_iter().map(version_at_of).collect::<Result<_>>()?,
             ends_visible: required(erase.ends_visible, "an erase's visibility flag")?,
+            expiries: ends_of(erase.expiries)?,
         },
         Kind::InstantSeries(edit) => Write::InstantSeries(rtdb_fold_persisted::persisted::timeseries_store::decode_edit(edit)?),
         Kind::SetGlobal(change) => Write::SetGlobal {
@@ -1536,14 +1544,11 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
             value_digest: array(required(change.value_digest, "a named global value digest")?, "global value digest")?,
         },
         Kind::EndExpiries(ended) => {
-            // The instants travel ascending and distinct, at least one.
-            if ended.expiries.is_empty() || !ended.expiries.is_sorted_by(|left, right| left < right) {
-                return Err(invalid("A write's ended expiries are ascending, distinct and present"));
-            }
+            if ended.expiries.is_empty() { return Err(invalid("A sweep's end of expiry entries names at least one")); }
             Write::EndExpiries {
                 table: table_name_of(ended.table)?,
                 key: required(ended.key, "an ended expiry's key")?,
-                expiries: ended.expiries.into_iter().collect(),
+                expiries: ends_of(ended.expiries)?,
             }
         }
         Kind::FoldedExpiry(fold) => {

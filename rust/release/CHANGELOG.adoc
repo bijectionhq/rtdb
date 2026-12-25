@@ -350,6 +350,14 @@ The ordered index `by_source` is gone, because it answered for one place at a ti
 A put into `sys.held` without this unit, or whose `source_id` is not the id of its image, is refused, and so is an erase that names such a unit. `rtdb_typed::erase::held_attachments` gives the units of a copy.
 The stored form of `sys.held` changed: reset a database that holds a copy.
 
+=== An erase takes the expiry entries of the rows that it erased
+
+The index table `<table>$expires` names the key of each row that has an end.
+An erase by unit now ends the entries whose end no version of the row has any more, and its record names them (`rtdb.tx.Write.Erase.expiries`).
+Before, such an entry stayed with the key of the erased row until a sweep reached its day, and an earlier cut or a restore showed it after that too.
+Reset a database in which an earlier build erased rows that had an end: a repeated erase does not find these entries, because the versions of the row are gone.
+The decided submit of the embedded engine has a new form (`rtdb.memory/decided-submit/v4`), and one in the form before is refused by its name.
+
 === The copies of a hold are listed by the place of their source
 
 The ordered index `by_hold` of `sys.held` has the key `hold`, `source_table`, `source_place`, `source_id`. The place is new in it.

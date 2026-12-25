@@ -171,6 +171,12 @@ impl Predecessor for View {
     fn arm_observations_loaded(&self, _: rtdb_typed::submit::Branch) -> bool { true }
     fn global_generation(&self, _: &rtdb_typed::submit::GlobalRef) -> Option<Version> { None }
     fn erases_in_parts(&self) -> bool { false }
+    fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<rtdb_typed::submit::RowEnds, Refusal> {
+        let held = self.unit_versions.iter().filter(|version| version.table == *table && version.key == key).filter_map(|version| {
+            Some(rtdb_typed::erase::row_ends::Ending { name: version.version.into(), at: version.row.as_ref()?.expires? })
+        }).collect();
+        Ok(rtdb_typed::submit::RowEnds { held, kept: BTreeSet::new() })
+    }
     fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
 }
 
@@ -948,7 +954,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     assert_eq!(held, 2, "each erased version is held");
     let erased = |id: &[u8], at: i64, ends_visible| Write::Erase {
         table: table(), key: row_key(b"home", id), permit: [1; 32], units: [b"unit/subject".to_vec()].into(),
-        versions: vec![VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }], ends_visible,
+        versions: vec![VersionAt { system_from: Timestamp(at), version: 0, ordinal: 0 }], ends_visible, expiries: BTreeSet::new(),
     };
     assert!(writes.contains(&erased(b"a", 50, true)), "the visible version carrying the unit is erased, and the row reads absent");
     assert!(writes.contains(&erased(b"b", 40, false)), "an older version carrying the unit is erased alone");
@@ -1920,6 +1926,7 @@ fn a_predecessor_that_cannot_answer_for_a_unit_leaves_the_evidence_unavailable()
         fn binding_adoption(&self) -> Option<&rtdb_typed::erase::binding::AdoptionEvidence> { None }
         fn declared_reaction_keys(&self, _: &TableName) -> &[rtdb_typed::changes::DeclaredReactionKey] { &[] }
         fn erases_in_parts(&self) -> bool { false }
+        fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<rtdb_typed::submit::RowEnds, Refusal> { self.0.row_ends(table, key) }
         fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
     }
     assert_eq!(decide_with(&Unread(defined()), &submit(vec![put_in(b"a", &[b"missing-unit-id"])])).unwrap_err(), Refusal::EvidenceUnavailable);

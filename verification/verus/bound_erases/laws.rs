@@ -111,4 +111,30 @@ proof fn the_record_of_the_erase_divides_its_time<S: Fn([u8; 16]) -> Option<u64>
 {
 }
 
+/// BOUND-ERASES-4: an entry of an index that this history inherited, and did not write again, is hidden once an ancestor erased
+/// it, though the history has no record of the erase yet. So a fork does not show the key of an erased row in the meantime.
+fn an_inherited_entry_does_not_outlive_its_erase<S: Fn([u8; 16]) -> Option<u64>, R: Fn([u8; 16], u64) -> Option<Version>>(
+    history: &Binding<S, R>, masks: &mut ErasedIids, rows: &BTreeMap<Iid, RowBoundaries>, iid: Iid, erase: Ghost<int>,
+    place: Ghost<EraseMark>,
+)
+    requires
+        history.well(), old(masks).well(), btree_map_inv(rows),
+        rows@.contains_key(iid), 0 <= erase@ < rows@[iid].0@.len(),
+        ({
+            let entry = rows@[iid].0@[erase@];
+            &&& entry.target is Whole
+            &&& !decided_here(history.prefix(entry.issuer), entry.version.0)
+            &&& place@.time.0 <= entry.time.0
+            &&& history.reflection(entry.issuer, entry.version.0) matches Some(at) ==> place@.version < at
+        }),
+    ensures final(masks).hides_whole(iid, place@),
+{
+    proof { iids_are_ordered(); }
+    history.bind_table(masks, rows, false);
+    proof {
+        assert(history.hides(rows@[iid].0@[erase@], false, place@));
+        assert(history.some_hides(rows@[iid].0@, rows@[iid].0@.len() as int, false, place@));
+    }
+}
+
 }

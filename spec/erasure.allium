@@ -268,6 +268,8 @@ rule EraseByUnit {
     -- From the erase cut, the ledger masks signed ordered index entries and retractions of the erased versions.
     -- A reached row whose visible version carries an erased unit reads as absent and loses its row deadlines at that cut.
     -- The expiry index gives up the end of each erased version in the erase's own append, except where another version of the row still has it, so its live pages do not name the key of a row that has no version left (area expiry_step).
+    -- The erase also ends the entries of the expires table whose end no version left has, and its record names them. A read or a restore at an earlier cut then does not show the key there either. A rebuild of the expiry index takes up an entry only where a version of the row that the read shows still has that end.
+    -- An ancestor's erase hides such an entry in its forks too, at once and before a fork resolves the erase. A fork that wrote a version of the row with the very same end keeps the end in its live index, which a rebuild judges by the row and not by the entry.
     -- The review asks the live index all the same. A row that the erase reached and that the index names holds the erase until a version of it is left or the entry is gone (area named_rows).
     -- A ledger database is its own family root and erases every carrying version of a key row, including from retained history.
     -- Its purge accounts for all keeper log replicas and backup pins.

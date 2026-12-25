@@ -1,7 +1,7 @@
 //! The stored cell of a typed value and its type, shared by the writer and by the reads that take a table's columns from its
 //! definition.
 
-use rtdb_typed::model::{ColumnType, MAX_DECIMAL_PRECISION, Value};
+use rtdb_typed::model::{ColumnType, EXPIRES, MAX_DECIMAL_PRECISION, Value};
 use rtdb_value::{
     decimal_text::DecimalValue, error::Result, list_value::ListValue,
     logical::{ListKind, LogicalType, ScalarType, TimeUnit}, ordered::StructFields, value::Value as Stored,
@@ -12,6 +12,21 @@ pub const LATITUDE: &str = "lat";
 const UTC: &str = "UTC";
 
 pub fn timestamp(micros: i64) -> Stored { Stored::instant(micros, TimeUnit::Microsecond, UTC) }
+
+/// The end that a stored version of a typed row has. `Err` holds a cell that is no instant.
+pub fn end_of(cells: &StructFields<Stored>) -> std::result::Result<Option<i64>, &Stored> {
+    match cells.get(EXPIRES) {
+        None | Some(Stored::Null | Stored::Undefined) => Ok(None),
+        Some(cell) => micros(cell).map(Some).ok_or(cell),
+    }
+}
+
+pub fn micros(stored: &Stored) -> Option<i64> {
+    match stored {
+        Stored::Timestamp { value, unit, .. } => unit.rescale_ticks(*value, TimeUnit::Microsecond).ok(),
+        _ => None,
+    }
+}
 
 /// The stored cell of a non-null value.
 pub fn stored(value: &Value) -> Result<Stored> {

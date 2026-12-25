@@ -19,7 +19,6 @@ use rtdb_value::{
     coord::Cut as Basis,
     error::Result,
     list_value::ListValue,
-    logical::TimeUnit,
     ordered::StructFields,
     time::Interval,
     timestamp::Timestamp,
@@ -31,27 +30,17 @@ use rtdb_typed::model::{ColumnType, Defined, EXPIRES, F32, F64, PLACE, Row, Tabl
 mod columnar;
 mod common;
 
-pub use columnar::{event_binary, event_visibility_label, event_written_basis};
+pub use columnar::{event_binary, event_expiry, event_visibility_label, event_written_basis};
 pub(crate) use columnar::{event_units, event_written_position};
 
 use common::{decimal_value, invalid, type_mismatch};
 
 pub use rtdb_fold_persisted::typed_cell::stored;
-use rtdb_fold_persisted::typed_cell::{LATITUDE, LONGITUDE, timestamp};
+use rtdb_fold_persisted::typed_cell::{LATITUDE, LONGITUDE, end_of, micros, timestamp};
 pub use rtdb_fold_persisted::typed_definition::{DEFINITION_CELL, decode_definition, decode_definition_bytes, definition_id, definitions, encode_definition};
 
-fn micros(stored: &Stored) -> Option<i64> {
-    match stored {
-        Stored::Timestamp { value, unit, .. } => unit.rescale_ticks(*value, TimeUnit::Microsecond).ok(),
-        _ => None,
-    }
-}
-
 pub(crate) fn expiry(cells: &StructFields<Stored>) -> Result<Option<i64>> {
-    match cells.get(EXPIRES) {
-        None | Some(Stored::Null | Stored::Undefined) => Ok(None),
-        Some(cell) => micros(cell).map(Some).ok_or_else(|| invalid("A stored expiry is not a timestamp")),
-    }
+    end_of(cells).map_err(|_| invalid("A stored expiry is not a timestamp"))
 }
 
 /// The value of a stored cell of type `ty`.

@@ -1680,6 +1680,28 @@ impl NamedErased {
     }
 }
 
+/// Says for each erase of the batch which `expires` entries of its row go: the ends that no version has once every erase of the
+/// batch is applied, and every put of it. The last erase that takes a version with an end names it, and only that one does.
+fn take_ends(view: &impl Predecessor, writes: &mut [Write]) -> Result<(), Refusal> {
+    if !writes.iter().any(|write| matches!(write, Write::Erase { .. })) { return Ok(()); }
+    let mut put = BTreeMap::<(TableName, Vec<u8>), BTreeSet<i64>>::new();
+    for write in writes.iter() {
+        if let Write::Put { table, row } = write && let Some(at) = row.expires { put.entry((table.clone(), row.key())).or_default().insert(at); }
+    }
+    let mut rows = BTreeMap::<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<i64>)>::new();
+    for write in writes {
+        let Write::Erase { table, key, versions, expiries, .. } = write else { continue };
+        let row = (table.clone(), key.clone());
+        let ends = view.row_ends(table, key)?;
+        let given = put.get(&row).into_iter().flatten().copied();
+        let (erased, taken) = rows.entry(row).or_default();
+        erased.extend(versions.iter().copied());
+        *expiries = ends.taken(erased.iter().copied(), given).difference(taken).copied().collect();
+        taken.extend(expiries.iter().copied());
+    }
+    Ok(())
+}
+
 fn materialize<'v, V: Predecessor>(
     judged: &'v AtCommit<'v, V>, submit: &Submit, branch: Branch, initial: Vec<Write>, ops: &[Mutation],
     identity: BatchIdentity<'_>, reclaims: &mut bounds::Reclaims, defer_bindings: bool, materialization: Materialization<'_>,
@@ -2074,6 +2096,7 @@ fn materialize<'v, V: Predecessor>(
                     let ends_visible = current.as_ref().is_some_and(|row| !row.units.is_disjoint(&erase.units));
                     emitted.push(Write::Erase {
                         table, key, permit: erase.permit, units, versions: versions.into_iter().collect(), ends_visible,
+                        expiries: BTreeSet::new(),
                     });
                 }
                 erasures.push(erasure_id(identity.position, ordinal));
@@ -2206,6 +2229,7 @@ fn materialize<'v, V: Predecessor>(
         };
         if !present { return Err(Refusal::RowAbsent { mutation: edit.mutation_ordinal as usize }); }
     }
+    take_ends(view, &mut writes)?;
     // Every operation was judged with the erased rows gone. Where the record cannot name them all, later ones name those that
     // nothing else here changes. They also settle what those rows were charged, so a bound still counts them here.
     let mut cancelled = cancellations.cancelled;

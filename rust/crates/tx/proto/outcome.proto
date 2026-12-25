@@ -2121,6 +2121,8 @@ message Write {
     repeated bytes units = 4;
     repeated VersionAt versions = 5;
     optional bool ends_visible = 6;
+    // The ends (ascending, distinct) that no version of the row has any more. Their `expires` entries go with the erase.
+    repeated sint64 expiries = 7;
   }
   // A sweep's end of the `expires` entries at `expiries` (ascending, distinct, at least one) naming the row at `key`.
   message EndExpiries {

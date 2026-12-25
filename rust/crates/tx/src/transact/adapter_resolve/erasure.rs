@@ -2,6 +2,7 @@
 
 use super::{*, lowering::{EngineOp, TypedBatch, erase_posted, lower_onto, lowered}, part_room::{rows_to_read, units_left, versions_that_fit}};
 use rtdb_fold_persisted::persisted::{CarrierRead, Carriers, Told};
+use rtdb_typed::{erase::row_ends::Ending, submit::RowEnds};
 use rtdb_value::unit_digest::UnitDigest;
 
 /// What the erases of one batch find: the versions that they name, and how many more a row has than `versions` holds.
@@ -9,6 +10,8 @@ use rtdb_value::unit_digest::UnitDigest;
 pub(super) struct UnitVersions {
     pub versions: Vec<UnitVersion>,
     pub beyond: BTreeMap<(TableName, Vec<u8>), usize>,
+    /// The ends of each row.
+    pub ends: BTreeMap<(TableName, Vec<u8>), RowEnds>,
 }
 
 /// Every stored version, in every typed table, that carries a unit that `submit` erases and that no erase already hides, over
@@ -47,9 +50,10 @@ pub(super) fn unit_versions(view: &View<'_>, definitions: &BTreeMap<TableName, D
         found.versions.extend(carriers.versions.iter().map(|(version, units)| UnitVersion {
             table: table.clone(), key: key.clone(), version: *version, units: units.clone(), row: None, origin: version.version,
         }));
+        found.ends.insert((table.clone(), key.clone()), carriers.ends.clone());
         if carriers.beyond != 0 { found.beyond.insert((table, key), carriers.beyond); }
     }
-    for (name, defined, rows) in imaged? { carriers(view, name, defined, rows, &units, &mut found.versions)?; }
+    for (name, defined, rows) in imaged? { carriers(view, name, defined, rows, &units, &mut found)?; }
     Ok(found)
 }
 
@@ -156,8 +160,9 @@ enum Names<'a> {
     Copies(&'a [u8; 32]),
 }
 
-/// The versions one part of a resolution names, by row, each with the digests of its postings that no later part needs.
-type Part = BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<[u8; 32]>)>;
+/// The versions one part of a resolution names, by row, each with the digests of its postings that no later part needs and the
+/// ends that no version left has.
+type Part = BTreeMap<(TableName, Vec<u8>), (BTreeSet<VersionAt>, BTreeSet<[u8; 32]>, BTreeSet<i64>)>;
 
 /// About how many bytes of versions one part goes through, in the unit column alone. The rows that it did not reach are the
 /// next part's.
@@ -218,7 +223,8 @@ fn part_versions(
             bytes = bytes.saturating_add(carriers.read);
             if carriers.versions.is_empty() { continue; }
             let Some((named, postings, whole)) = left.take(key.len(), carriers, found) else { return Ok((part, true)) };
-            part.insert((name.clone(), key.clone()), (named, postings));
+            let expiries = carriers.ends.taken(named.iter().copied(), []);
+            part.insert((name.clone(), key.clone()), (named, postings, expiries));
             if !whole { return Ok((part, true)); }
         }
     }
@@ -239,8 +245,10 @@ impl PartRoom {
     fn take(
         &mut self, key: usize, carriers: &Carriers, found: &BTreeSet<[u8; 32]>,
     ) -> Option<(BTreeSet<VersionAt>, BTreeSet<[u8; 32]>, bool)> {
-        use rtdb_typed::erase::parts::{VERSION_BYTES, row_bytes};
-        let Carriers { versions, later, beyond, later_emptied, .. } = carriers;
+        use rtdb_typed::erase::parts::{VERSION_BYTES, end_bytes, row_bytes};
+        let Carriers { versions, later, beyond, later_emptied, ends, .. } = carriers;
+        // Each version can take one entry of its end with it.
+        let version = if ends.held.is_empty() { VERSION_BYTES } else { VERSION_BYTES + end_bytes(key) };
         let mut numbers = BTreeMap::<[u8; 32], (Vec<u8>, usize)>::new();
         let mut number = |units: &BTreeSet<Vec<u8>>, emptied: bool| -> Vec<usize> {
             let told = units.iter().map(|unit| (UnitDigest::of(unit).0, unit.clone()));
@@ -254,11 +262,11 @@ impl PartRoom {
         let rest = number(later, *later_emptied);
         let row = row_bytes(key, numbers.values().map(|(unit, _)| unit));
         // A long history does not start in a part that others filled: only a row no part holds whole is split.
-        let room = versions_that_fit(self.budget, self.spent, row, VERSION_BYTES, versions.len())?;
+        let room = versions_that_fit(self.budget, self.spent, row, version, versions.len())?;
         let whole = room == versions.len() && *beyond == 0;
         let left = units_left(&carried, &rest, room, numbers.len());
         let named: BTreeSet<VersionAt> = versions.keys().take(room).copied().collect();
-        self.spent = self.spent.saturating_add(row).saturating_add(VERSION_BYTES * named.len() as u64);
+        self.spent = self.spent.saturating_add(row).saturating_add(version.saturating_mul(named.len() as u64));
         let postings = numbers.into_iter().filter(|(_, (_, number))| left.get(*number) == Some(&false)).map(|(digest, _)| digest).collect();
         Some((named, postings, whole))
     }
@@ -298,16 +306,21 @@ fn carrying_keys<'d>(
 /// evidence captured before the decision ([`retained_hold_versions`]).
 fn carriers(
     view: &View<'_>, name: &TableName, defined: Option<&Defined>, rows: Vec<(Vec<u8>, &[StoredEvent])>,
-    erased: &BTreeSet<Vec<u8>>, found: &mut Vec<UnitVersion>,
+    erased: &BTreeSet<Vec<u8>>, found: &mut UnitVersions,
 ) -> Result<()> {
     let table = name.table_ref();
     let generation = view.meta().table(&table).map_or(0, |definition| definition.generation);
     for (key, events) in rows {
         let id = &key;
+        let mut ends = RowEnds::default();
         // A version an erase already hides is dropped, and one an erase by unit named reads as its tombstone, so
         // neither is found again; nothing below an erase of the whole entity is found either, whether or not its
         // masks are loaded yet.
         for event in unerased_carriers(unmasked_generation(view, &table, 0, events)) {
+            let version = VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() };
+            if let StoredOperation::Put(stored) = &event.operation && let Ok(Some(at)) = rtdb_fold_persisted::typed_cell::end_of(stored) {
+                ends.held.push(Ending { name: version.into(), at });
+            }
             let (units, row) = match &event.operation {
                 StoredOperation::Put(stored) => {
                     let current = !rtdb_fold_persisted::census::predates_generation(generation, cells::written_position(stored));
@@ -323,14 +336,14 @@ fn carriers(
                 StoredOperation::Erase | StoredOperation::Redacted => continue,
             };
             if !units.is_disjoint(erased) {
-                let version = VersionAt { system_from: event.system_from, version: event.header().version().transaction_version().0, ordinal: event.header().ordinal() };
                 let origin = match &event.operation {
                     StoredOperation::Put(_) => rtdb_format::event::written_basis(&event).map_or(0, |basis| basis.position()),
                     _ => version.version,
                 };
-                found.push(UnitVersion { table: name.clone(), key: key.clone(), version, units, row, origin });
+                found.versions.push(UnitVersion { table: name.clone(), key: key.clone(), version, units, row, origin });
             }
         }
+        found.ends.insert((name.clone(), key), ends);
     }
     Ok(())
 }
@@ -386,9 +399,9 @@ fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result
     let at = cut.system_time;
     let definitions = definitions(view)?;
     let (rows, more) = part_versions(view, &definitions, names, budget)?;
-    let rows = all_read(rows.into_iter().map(|((table, key), (versions, carried))| {
+    let rows = all_read(rows.into_iter().map(|((table, key), (versions, carried, expiries))| {
         // A dropped table shows no row, so nothing visible ends and no bound or expiry is settled.
-        let Some(defined) = definitions.get(&table) else { return Ok((table, key, versions, carried, false, Vec::new(), Vec::new())) };
+        let Some(defined) = definitions.get(&table) else { return Ok((table, key, versions, carried, expiries, false, Vec::new(), Vec::new())) };
         let table_ref = table.table_ref();
         let iid = view.reads.entity_iid(&table_ref, &entity_id(&key))?;
         // What the erase ends for a reader stands at the cut. A timeline counts each of its slices.
@@ -419,15 +432,15 @@ fn named_ops(view: &View<'_>, names: Names<'_>, cut: Cut, budget: u64) -> Result
         }
         let ends_visible = row.is_some();
         let erased = slices.unwrap_or_else(|| row.into_iter().collect());
-        Ok((table, key, versions, carried, ends_visible, erased, expired))
+        Ok((table, key, versions, carried, expiries, ends_visible, erased, expired))
     }))?;
     let placed = |table: &TableRef| view.head.snapshot().placement(table).placed_by_key_place();
     let mut batch = TypedBatch::new(cut.basis.position());
     let mut folded = BTreeMap::<_, BTreeSet<_>>::new();
     let mut ended = Vec::new();
-    for (table, key, versions, carried, ends_visible, erased, expired) in rows {
+    for (table, key, versions, carried, expiries, ends_visible, erased, expired) in rows {
         let versions: Vec<_> = versions.into_iter().collect();
-        batch = erase_posted(batch, &table, &key, carried, &versions, None, ends_visible, placed(&table.table_ref()))?;
+        batch = erase_posted(batch, &table, &key, carried, &versions, &expiries, None, ends_visible, placed(&table.table_ref()))?;
         ended.extend(erased.into_iter().map(|row| (table.clone(), row)));
         for (projection, event) in expired {
             let (place, _) = rtdb_value::place::split_key(&key).ok_or_else(invalid_record)?;

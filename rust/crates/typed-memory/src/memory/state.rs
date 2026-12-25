@@ -113,6 +113,20 @@ impl State {
         Ok(())
     }
 
+    /// Takes the entries that name the row at `key` with an end in `expiries`.
+    fn end_expiries(&mut self, table: &TableName, key: &[u8], expiries: &BTreeSet<i64>) {
+        for &expires in expiries {
+            self.expiries.remove(&(expires, table.clone(), key.to_vec()));
+        }
+        let Some(entries) = self.expiries_by_table.get_mut(table) else { return };
+        for &expires in expiries {
+            entries.remove(&(expires, key.to_vec()));
+        }
+        if entries.is_empty() {
+            self.expiries_by_table.remove(table);
+        }
+    }
+
     pub(super) fn apply(
         &mut self, database: [u8; 16], decided: &DecidedSubmit, erased: &BTreeSet<UnitDigest>, effects: &mut Effects,
     ) -> Result<(), Refusal> {
@@ -220,7 +234,8 @@ impl State {
                     let valid = valid.at(time);
                     self.apply_row(database, table, key.clone(), EventOperation::Delete(units.clone()), valid, at, time, ordinal, erased, delta, changes, feed);
                 }
-                Write::Erase { table, key, versions, units, ends_visible, .. } => {
+                Write::Erase { table, key, versions, units, ends_visible, expiries, .. } => {
+                    self.end_expiries(table, key, expiries);
                     let stored = self.tables.get(table).and_then(|table| table.rows.get(key).map(|events| (table, events)));
                     if let Some((table_state, events)) = stored {
                         // The erase changes only this row, never its table as a whole. Every version visible now changes
@@ -271,19 +286,7 @@ impl State {
                     self.named_globals.insert(key.clone(), Version(at));
                     named_globals.insert(key.clone());
                 }
-                Write::EndExpiries { table, key, expiries } => {
-                    for &expires in expiries {
-                        self.expiries.remove(&(expires, table.clone(), key.clone()));
-                    }
-                    if let Some(entries) = self.expiries_by_table.get_mut(table) {
-                        for &expires in expiries {
-                            entries.remove(&(expires, key.clone()));
-                        }
-                        if entries.is_empty() {
-                            self.expiries_by_table.remove(table);
-                        }
-                    }
-                }
+                Write::EndExpiries { table, key, expiries } => self.end_expiries(table, key, expiries),
                 Write::FoldExpired { table, place, projection, events } => {
                     let generation = self.tables.get(table).ok_or_else(|| Refusal::UnknownTable { table: table.clone() })?.generation;
                     let key = SectionKey { table: table.table_ref(), identity: *projection, generation };

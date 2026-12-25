@@ -7844,6 +7844,7 @@
    "rtdb.tx.Write.EndExpiries.key=2",
    "rtdb.tx.Write.EndExpiries.table=1",
    "rtdb.tx.Write.Erase.ends_visible=6",
+   "rtdb.tx.Write.Erase.expiries=7",
    "rtdb.tx.Write.Erase.key=2",
    "rtdb.tx.Write.Erase.permit=3",
    "rtdb.tx.Write.Erase.table=1",

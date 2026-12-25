@@ -30,7 +30,8 @@
     "proof::laws::nothing_is_erased": "verification/verus/bound_erases/laws.rs",
     "proof::laws::no_entry_is_passed_over": "verification/verus/bound_erases/laws.rs",
     "proof::laws::nothing_live_is_hidden": "verification/verus/bound_erases/laws.rs",
-    "proof::laws::the_record_of_the_erase_divides_its_time": "verification/verus/bound_erases/laws.rs"
+    "proof::laws::the_record_of_the_erase_divides_its_time": "verification/verus/bound_erases/laws.rs",
+    "proof::laws::an_inherited_entry_does_not_outlive_its_erase": "verification/verus/bound_erases/laws.rs"
   },
   "controls": {
     "marks_of_one_time_tie": {
@@ -318,6 +319,40 @@
         {
           "file": "verification/verus/bound_erases/laws.rs",
           "function": "the_record_of_the_erase_divides_its_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_leaves_an_inherited_entry_to_the_resolution": {
+      "defect": "The table is bound as one that a resolution reads, and the inherited entry shows until the fork resolves the erase.",
+      "mutate": [
+        {
+          "file": "verification/verus/bound_erases/laws.rs",
+          "find": "    history.bind_table(masks, rows, false);",
+          "replace": "    history.bind_table(masks, rows, true);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/bound_erases/laws.rs",
+          "function": "an_inherited_entry_does_not_outlive_its_erase",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_erase_waits_for_its_record": {
+      "defect": "An erase that no record of the history reflects hides nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "find": "                    Some(mark) => note(&mut masks.erased, iid, mark, wider),",
+          "replace": "                    Some(mark) => if reflected.is_some() || lies_in(position, through) { note(&mut masks.erased, iid, mark, wider) },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/bind_step.rs",
+          "function": "bind_entry",
           "category": "postcondition not satisfied"
         }
       ]

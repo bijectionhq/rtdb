@@ -6,7 +6,7 @@
 //! the second only the keys. The masks of the parts before leave out what those named, so each part starts where the last one
 //! ended, also after a restart.
 
-use rtdb_typed::{filter::ValidSelect, submit::VersionAt};
+use rtdb_typed::{erase::row_ends::Ending, filter::ValidSelect, model::EXPIRES, submit::{RowEnds, VersionAt}};
 use rtdb_value::unit_digest::{UNITS, UnitDigest};
 
 use super::{*, carried_step::{Listed, takes}, given_up::{GivenUp, is_over}, later::{Precedence, is_later}};
@@ -44,8 +44,16 @@ pub struct Carriers {
     pub beyond: usize,
     /// One of the newer versions lists no unit.
     pub later_emptied: bool,
+    /// The ends of `versions`, and which of them another version of the row has.
+    pub ends: RowEnds,
     /// The bytes that the read went through, held or not.
     pub read: u64,
+}
+
+struct Held {
+    precedence: Precedence,
+    units: BTreeSet<Vec<u8>>,
+    end: Option<i64>,
 }
 
 /// The versions of one row as its sources give them, in any order.
@@ -53,7 +61,7 @@ struct Gathered<'r> {
     read: &'r CarrierRead,
     /// The newest erase of the row. Nothing at or below it counts.
     floor: Option<Precedence>,
-    held: BTreeMap<VersionAt, (Precedence, BTreeSet<Vec<u8>>)>,
+    held: BTreeMap<VersionAt, Held>,
     later: BTreeSet<Vec<u8>>,
     given_up: GivenUp,
     /// The bytes that `held` and `later` take.
@@ -76,7 +84,7 @@ impl<'r> Gathered<'r> {
             StoredOperation::Erase => {
                 self.floor = Some(precedence);
                 self.given_up.erased();
-                self.held.retain(|_, (held, _)| is_later(Some(precedence), *held));
+                self.held.retain(|_, held| is_later(Some(precedence), held.precedence));
                 return Ok(());
             }
             StoredOperation::Put(cells) => listed_units(&self.read.table, UNITS, cells)?.into_iter().collect(),
@@ -94,9 +102,8 @@ impl<'r> Gathered<'r> {
             Told::Every => units,
         };
         self.bytes = self.bytes.saturating_add(held_bytes(&told));
-        let at = VersionAt { system_from: header.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() };
-        self.held.insert(at, (precedence, told));
-        if is_over(self.held.len(), self.read.most) && let Some((_, (_, units))) = self.held.pop_last() {
+        self.held.insert(version_at(&header), Held { precedence, units: told, end: end_of(event) });
+        if is_over(self.held.len(), self.read.most) && let Some((_, Held { units, .. })) = self.held.pop_last() {
             self.given_up.one(units.is_empty());
             self.bytes = self.bytes.saturating_sub(held_bytes(&units));
             for unit in units {
@@ -107,9 +114,52 @@ impl<'r> Gathered<'r> {
         Ok(())
     }
 
-    fn into_carriers(self) -> Carriers {
-        let versions = self.held.into_iter().map(|(at, (_, units))| (at, units)).collect();
-        Carriers { versions, later: self.later, beyond: self.given_up.count, later_emptied: self.given_up.emptied, read: self.visited }
+    /// The ends of the versions it holds.
+    fn ends(&self) -> Vec<Ending> {
+        self.held.iter().filter_map(|(at, held)| Some(Ending { name: (*at).into(), at: held.end? })).collect()
+    }
+
+    fn into_carriers(self, kept: BTreeSet<i64>) -> Carriers {
+        let ends = RowEnds { held: self.ends(), kept };
+        let versions = self.held.into_iter().map(|(at, held)| (at, held.units)).collect();
+        Carriers {
+            versions, later: self.later, beyond: self.given_up.count, later_emptied: self.given_up.emptied, ends, read: self.visited,
+        }
+    }
+}
+
+/// The ends of `held` that another version of the row has. It holds no other end, however long the history is.
+struct KeptEnds<'g> {
+    sought: BTreeSet<i64>,
+    held: &'g BTreeMap<VersionAt, Held>,
+    floor: Option<Precedence>,
+    kept: BTreeSet<i64>,
+}
+
+impl<'g> KeptEnds<'g> {
+    fn of(gathered: &'g Gathered<'_>) -> Self {
+        let sought = gathered.held.values().filter_map(|held| held.end).collect();
+        Self { sought, held: &gathered.held, floor: gathered.floor, kept: BTreeSet::new() }
+    }
+
+    fn take(&mut self, event: &StoredEvent) {
+        let header = event.header();
+        if !is_later(self.floor, header.precedence()) { return; }
+        if let Some(end) = end_of(event) && self.sought.contains(&end) && !self.held.contains_key(&version_at(&header)) {
+            self.kept.insert(end);
+        }
+    }
+}
+
+fn version_at(header: &EventHeader) -> VersionAt {
+    VersionAt { system_from: header.system_from, version: header.version().transaction_version().0, ordinal: header.ordinal() }
+}
+
+/// The end of a put. An end that is no instant is in no entry that could be named, so it counts as none.
+fn end_of(event: &StoredEvent) -> Option<i64> {
+    match &event.operation {
+        StoredOperation::Put(cells) => crate::typed_cell::end_of(cells).ok().flatten(),
+        _ => None,
     }
 }
 
@@ -120,9 +170,9 @@ fn held_bytes(units: &BTreeSet<Vec<u8>>) -> usize {
 }
 
 impl Reader<'_> {
-    /// Answers `read` from the unit column of the row's whole history, and holds only the answer.
+    /// Answers `read` from the units and the ends of the row's whole history, and holds only the answer.
     pub(super) async fn carriers(&self, read: &CarrierRead, charge: &mut Charge<'_>) -> Result<Carriers> {
-        let columns = [UNITS.to_owned()];
+        let columns = [UNITS.to_owned(), EXPIRES.to_owned()];
         let mut charged = 0;
         let mut floor = None;
         let masks = self.snapshot.lineage_erasures();
@@ -140,8 +190,20 @@ impl Reader<'_> {
                 Ok(())
             }).await?;
             // The second time the floor is the newest erase of the row, which no later one passes.
-            if !gathered.given_up.short { return Ok(gathered.into_carriers()); }
-            floor = gathered.floor;
+            if gathered.given_up.short {
+                floor = gathered.floor;
+                continue;
+            }
+            // Which versions it holds is known only now, so the versions that share an end with one of them take a second visit.
+            let mut ends = KeptEnds::of(&gathered);
+            if !ends.sought.is_empty() {
+                self.visit_selected(&read.table, EventSelection::Span(read.iid, read.iid), Some(&columns), &mut |event| {
+                    ends.take(&event);
+                    Ok(())
+                }).await?;
+            }
+            let kept = ends.kept;
+            return Ok(gathered.into_carriers(kept));
         }
     }
 
@@ -199,7 +261,12 @@ mod tests {
         for _ in 0..2 {
             let mut gathered = Gathered::above(read, floor);
             for event in events { gathered.take(event, |header| header.system_from == NAMED).unwrap(); }
-            if !gathered.given_up.short { return gathered.into_carriers(); }
+            if !gathered.given_up.short {
+                let mut ends = KeptEnds::of(&gathered);
+                for event in events { ends.take(event); }
+                let kept = ends.kept;
+                return gathered.into_carriers(kept);
+            }
             floor = gathered.floor;
         }
         panic!("the newest erase of the row is known after the first pass")
@@ -224,6 +291,28 @@ mod tests {
         assert!(most < 2_000, "{most} bytes held of a hundred thousand versions");
         assert!(gather(&read(&[b"gone"], Told::Sought, 100_000), &events).later.is_empty(), "nothing follows the last one");
         assert!(gather(&read(&[b"none"], Told::Every, 3), &events).versions.is_empty());
+    }
+
+    /// The read tells the ends of the versions that it lists, and which of them a version has that it does not list.
+    #[test]
+    fn a_read_tells_which_ends_another_version_has() {
+        let ending = |at, units: &[&[u8]], end: i64| {
+            let mut event = put(at, units);
+            let StoredOperation::Put(cells) = &mut event.operation else { unreachable!() };
+            cells.insert(EXPIRES.into(), crate::typed_cell::timestamp(end));
+            event
+        };
+        let events = [ending(1, &[b"gone"], 50), ending(2, &[], 50), ending(3, &[b"gone"], 60), ending(4, &[b"gone"], 70), ending(5, &[], 80)];
+        let at = |version: u64| VersionAt { system_from: Timestamp(version as i64), version, ordinal: 0 };
+        let whole = gather(&read(&[b"gone"], Told::Sought, 9), &events).ends;
+        assert_eq!((whole.held.len(), &whole.kept), (3, &BTreeSet::from([50])), "no erase names the version that has 80");
+        assert_eq!(whole.taken([1, 3, 4].map(at), []), BTreeSet::from([60, 70]), "a version that stays has 50");
+        assert_eq!(whole.taken([1, 3].map(at), []), BTreeSet::from([60]), "a later part takes 70");
+        assert_eq!(whole.taken([1, 3, 4].map(at), [60]), BTreeSet::from([70]), "the batch puts a version that ends at 60");
+        let part = gather(&read(&[b"gone"], Told::Sought, 2), &events).ends;
+        assert_eq!((part.held.len(), &part.kept), (2, &BTreeSet::from([50])));
+        let above = [ending(1, &[b"gone"], 50), version(2, StoredOperation::Erase), ending(3, &[b"gone"], 50)];
+        assert_eq!(gather(&read(&[b"gone"], Told::Sought, 9), &above).ends.kept, BTreeSet::new(), "an erased version keeps nothing");
     }
 
     #[test]

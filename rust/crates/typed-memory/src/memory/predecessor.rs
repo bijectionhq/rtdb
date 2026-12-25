@@ -775,6 +775,14 @@ impl Predecessor for PredecessorView<'_> {
         if !nothing_left && !self.db.state.deadline_row_ended(&row, self.erased, self.commit_time) { return Ok(Vec::new()); }
         self.row_deadlines(table, Some(key))
     }
+    fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<rtdb_typed::submit::RowEnds, Refusal> {
+        let events = self.db.state.tables.get(table).and_then(|data| data.rows.get(key)).ok_or(Refusal::EvidenceUnavailable)?;
+        // Every stored version is listed, so none is left out that could keep an end.
+        let held = events.iter().filter(|event| !event.erased(self.erased)).filter_map(|event| {
+            Some(rtdb_typed::erase::row_ends::Ending { name: version_at(event.version).into(), at: event.row()?.expires? })
+        }).collect();
+        Ok(rtdb_typed::submit::RowEnds { held, kept: BTreeSet::new() })
+    }
     fn erases_in_parts(&self) -> bool { false }
     fn require_hold_destinations(&self, _: BTreeSet<Vec<u8>>) -> Result<(), Refusal> { Ok(()) }
 }

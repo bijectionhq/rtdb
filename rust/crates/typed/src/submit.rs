@@ -62,6 +62,7 @@ use rtdb_value::{counter::count, id::TableRef, retry_identity::RetryIdentity, ti
 use rtdb_index::lifecycle::{SectionCoverage, StageLease};
 use crate::{bound::BoundKey, filter::{MembershipOperand, Predicate, WitnessSelection}, model::{Defined, Row, TableDef, TableName, Value as TypedValue}, summary_witness::SummaryWitness};
 use rtdb_value::place::row_key;
+use crate::erase::row_ends::{Ending, VersionName, ends_taken};
 
 /// The published speculative generation and position of a new typed decision.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -1865,6 +1866,31 @@ pub struct VersionAt {
     pub ordinal: u64,
 }
 
+impl From<VersionAt> for VersionName {
+    fn from(at: VersionAt) -> Self { Self { time: at.system_from.0, version: at.version, ordinal: at.ordinal } }
+}
+
+/// The ends that the stored versions of one row have, for an erase of some of them. The `expires` table has one entry for each
+/// end, whichever versions had it, and the entry names the row's key.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct RowEnds {
+    /// Of the versions that the erase can name. One without an end is not listed.
+    pub held: Vec<Ending>,
+    /// Those of `held` that a version has which the erase can not name, a superseded one too.
+    pub kept: BTreeSet<i64>,
+}
+
+impl RowEnds {
+    /// The ends whose entries go when `erased` go, where `put` are the ends that the same batch gives the row
+    /// ([`ends_taken`]).
+    pub fn taken(&self, erased: impl IntoIterator<Item = VersionAt>, put: impl IntoIterator<Item = i64>) -> BTreeSet<i64> {
+        if self.held.is_empty() { return BTreeSet::new(); }
+        let erased: Vec<VersionName> = erased.into_iter().map(VersionName::from).collect();
+        let kept: Vec<i64> = self.kept.iter().copied().chain(put).collect();
+        ends_taken(&self.held, &kept, &erased).into_iter().collect()
+    }
+}
+
 /// One stored version of a typed row that carries an erased unit.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct UnitVersion {
@@ -2007,6 +2033,8 @@ pub trait Predecessor: crate::erase::ErasedUnits {
     /// How many versions of a row that carry an erased unit [`Self::unit_versions`] leaves out. Only a store that
     /// [erases in parts](Self::erases_in_parts) leaves any out, and only of a row with more than one record names.
     fn unnamed_versions(&self, _table: &TableName, _key: &[u8]) -> usize { 0 }
+    /// The ends of the versions of a row that [`Self::unit_versions`] names, and which of them another stored version has.
+    fn row_ends(&self, table: &TableName, key: &[u8]) -> Result<RowEnds, Refusal>;
     /// Whether an erase of more versions than one record names may close its units and leave versions to later records
     /// ([`crate::erase::parts`]). Only a store that writes those records by itself answers true.
     fn erases_in_parts(&self) -> bool;
@@ -2179,7 +2207,12 @@ pub enum Write {
     /// reads as a tombstone over its own valid-time slice from then on, and every other version of the row stays as it
     /// was. `units` are the erased units the row carried, whose unit index entries the erase ends. `ends_visible` is
     /// whether one of `versions` is the row's version visible at the batch's time, so that the row reads as absent then.
-    Erase { table: TableName, key: Vec<u8>, permit: [u8; 32], units: BTreeSet<Vec<u8>>, versions: Vec<VersionAt>, ends_visible: bool },
+    /// `expiries` are the ends that no version left has ([`RowEnds::taken`]). Their `expires` entries name the row's key, so
+    /// the erase takes them like those of its units.
+    Erase {
+        table: TableName, key: Vec<u8>, permit: [u8; 32], units: BTreeSet<Vec<u8>>, versions: Vec<VersionAt>, ends_visible: bool,
+        expiries: BTreeSet<i64>,
+    },
     SetGlobal { key: Vec<u8>, value_digest: Digest },
 }
 

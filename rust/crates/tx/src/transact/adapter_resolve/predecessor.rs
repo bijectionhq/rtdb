@@ -203,6 +203,8 @@ pub(super) struct ViewPredecessor<'view, 'reads> {
     unit_versions: Vec<UnitVersion>,
     /// How many more versions than `unit_versions` holds a row has that carry an erased unit.
     unnamed_versions: BTreeMap<(TableName, Vec<u8>), usize>,
+    /// The ends of the rows of `unit_versions`.
+    row_ends: BTreeMap<(TableName, Vec<u8>), rtdb_typed::submit::RowEnds>,
     hold_family: Option<std::sync::Arc<[adapter::FamilyHoldVersion]>>,
     /// The versions of `hold_family` and of `unit_versions` that one erase reads. A batch can hold many erases.
     family_lookup: std::sync::OnceLock<FamilyLookup>,
@@ -312,6 +314,7 @@ impl<'view, 'reads> ViewPredecessor<'view, 'reads> {
             let found = erasure::unit_versions(view, &predecessor.definitions, submit)?;
             predecessor.unit_versions = found.versions;
             predecessor.unnamed_versions = found.beyond;
+            predecessor.row_ends = found.ends;
             let erased = predecessor.unit_versions.iter().map(|version| (version.table.clone(), version.key.clone())).collect();
             predecessor.read_rows(erased, assigned)?;
         }
@@ -844,6 +847,10 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
     fn unnamed_versions(&self, table: &TableName, key: &[u8]) -> usize {
         self.unnamed_versions.get(&(table.clone(), key.to_vec())).copied().unwrap_or(0)
+    }
+
+    fn row_ends(&self, table: &TableName, key: &[u8]) -> std::result::Result<rtdb_typed::submit::RowEnds, Refusal> {
+        self.row_ends.get(&(table.clone(), key.to_vec())).cloned().ok_or(Refusal::EvidenceUnavailable)
     }
 
     fn erases_in_parts(&self) -> bool { true }

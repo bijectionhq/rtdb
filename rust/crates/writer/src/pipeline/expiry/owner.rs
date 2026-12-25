@@ -6,11 +6,11 @@ use rtdb_row_deadlines::{ExpiryDeadline, RowDeadlineIndex, RowRemovals};
 use rtdb_history::row_deadline::RowAddress;
 use rtdb_log::{deadline::{HeadRoots, RowDeadlineHead, RowDeadlineRoots}, segment_log::SeatedLog};
 use rtdb_store::register::Db;
-use rtdb_typed::{model::TableName, seek, submit::{Evidence, ExpiryEntry, Refusal, SWEEP_PAGE_SIZE, WindowSide}};
+use rtdb_typed::{erase::row_ends::takes_up, model::TableName, seek, submit::{Evidence, ExpiryEntry, Refusal, SWEEP_PAGE_SIZE, WindowSide}};
 use rtdb_tx::request::RequestKind;
-use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}};
+use rtdb_value::{coord::TimedCut, error::{Anomaly, Result}, id::TableRef};
 
-use super::{CLOCK_RETRY, WriterCore, expiry_indexes, expiry_keys, sweep_error};
+use super::{CLOCK_RETRY, WriterCore, expiry_indexes, expiry_keys, shown_ends, sweep_error};
 use crate::pipeline::{Role, writer::fewer_rows};
 
 #[allow(clippy::unwrap_used, reason = "The compiler evaluates it, so a zero page does not build.")]
@@ -121,32 +121,62 @@ impl WriterCore {
         Ok(())
     }
 
-    /// Projects the folded expiry entries at a birth, first admission, or restore.
+    /// The entries of `held` whose end no version of their row has at `cut`.
+    async fn ended_entries(&self, head: &HeadState, cut: TimedCut, held: Vec<ExpiryDeadline>) -> Result<Vec<ExpiryDeadline>> {
+        let mut tables = BTreeMap::<TableRef, Vec<ExpiryDeadline>>::new();
+        for entry in held { tables.entry(entry.row.table.clone()).or_default().push(entry); }
+        let mut ended = Vec::new();
+        for (table, entries) in tables {
+            if !head.meta.tables(cut.basis).any(|(known, _)| *known == table) {
+                ended.extend(entries);
+                continue;
+            }
+            let resident = head.make_resident(std::slice::from_ref(&table)).await?;
+            let keys = entries.iter().map(|entry| entry.row.row_key.clone()).collect();
+            let shown = shown_ends(&resident, &self.buffers, &self.options.memory, &table, cut, keys).await?;
+            ended.extend(entries.into_iter().filter(|entry| {
+                !shown.get(&entry.row.row_key).is_some_and(|ends| takes_up(ends, entry.at_micros))
+            }));
+        }
+        Ok(ended)
+    }
+
+    /// Projects the folded expiry entries at a birth, first admission, or restore. An entry whose end no version of its row
+    /// has at `cut` is left out ([`takes_up`]): a rewritten row keeps its earlier entry until a sweep ends it, and an erased row
+    /// must not be named again. By the same rule an entry that the index holds already stays. In a fork that is more than the
+    /// folded entries say: an ancestor's erase hides its entry here also where the fork wrote a version with the same end.
     /// The seat publishes the coverage marker with the complete root.
     pub(in crate::pipeline) async fn seed_automatic_expiry(
         &self, head: &HeadState, index: &RowDeadlineIndex<'_>, mut roots: RowDeadlineRoots, cut: TimedCut, restore: u64,
     ) -> Result<RowDeadlineRoots> {
+        let mut passed = None;
         loop {
-            let old = index.fired_automatic_expiries(roots, i64::MAX, PAGE).await?;
-            if old.is_empty() { break; }
-            roots = index.stage_automatic_expiry(roots, &RowRemovals::default(), retire(old)).await?;
+            let old = index.automatic_expiry_page(roots, i64::MAX, PAGE, passed.as_ref()).await?;
+            let Some(last) = old.last() else { break; };
+            passed = Some(last.clone());
+            let ended = self.ended_entries(head, cut, old).await?;
+            roots = index.stage_automatic_expiry(roots, &RowRemovals::default(), retire(ended)).await?;
         }
         for (table, typed) in head.meta.tables(cut.basis).filter_map(|(table, _)| Some((table, seek::expiry_table(table)?))) {
-            let resident = head.make_resident(std::slice::from_ref(table)).await?;
+            let rows = typed.table_ref();
+            let resident = head.make_resident(&[table.clone(), rows.clone()]).await?;
             let mut from = Vec::new();
             loop {
                 let keys = expiry_keys(&resident, &self.buffers, &self.options.memory, table, cut, &from, &[], PAGE.get()).await?;
                 let Some((last, _)) = keys.last() else { break; };
                 from = last.clone();
                 from.push(0);
-                let mut entries = BTreeMap::new();
+                let mut named = Vec::new();
                 for (key, live) in keys {
                     if !live { continue; }
                     let (place, at_micros, id) = seek::split_expires_key(&key)
                         .ok_or_else(|| sweep_error("Malformed folded automatic expiry key"))?;
-                    let row = RowAddress { table: typed.table_ref(), row_key: rtdb_value::place::row_key(&place, id) };
-                    entries.insert(ExpiryDeadline::row(row, at_micros), true);
+                    named.push((rtdb_value::place::row_key(&place, id), at_micros));
                 }
+                let nominated = named.iter().map(|(key, _)| key.clone()).collect();
+                let shown = shown_ends(&resident, &self.buffers, &self.options.memory, &rows, cut, nominated).await?;
+                let entries = named.into_iter().filter(|(key, at)| shown.get(key).is_some_and(|ends| takes_up(ends, *at)))
+                    .map(|(row_key, at)| (ExpiryDeadline::row(RowAddress { table: rows.clone(), row_key }, at), true)).collect();
                 roots = index.stage_automatic_expiry(roots, &RowRemovals::default(), entries).await?;
             }
         }

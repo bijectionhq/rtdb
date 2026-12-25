@@ -46,7 +46,7 @@ class TransactionShellTests(ShellCase):
         for law, original, mutant in (
             (posting, "index::put_row(batch, table, row, edit(valid, stored), note)", "Some(batch)"),
             (posting, "index::remove_row(batch, table, key, false, units, edit, note)", "Some(batch)"),
-            (posting, "batch = erase_row(batch, table, key, units, versions, Some(*permit), *ends_visible, is_placed)?;", ""),
+            (posting, "batch = erase_row(batch, table, key, units, versions, expiries, Some(*permit), *ends_visible, is_placed)?;", ""),
             (edges, "changes.images.push((Version(image.at),", "changes.images.push((since,"),
             (edges, "else { return Ok(false); };\n    for image in images", "else { return Ok(true); };\n    for image in images"),
             (told, "Masks::read(left(erasures.slot(&table, event.iid, source.time, source.version, source.ordinal)))", "Masks::read(Left::Whole)"),
@@ -1638,7 +1638,8 @@ class TransactionShellTests(ShellCase):
     def test_a_resolution_finds_the_members_own_postings(self):
         for law, original, mutants in (
             ("a resolution lets an ancestor's erase of a posting hide no posting",
-             "or_default(), rows, self.found_postings.contains(table));", ("or_default(), rows, false);",)),
+             "or_default(), rows, self.found_postings.contains(table));", ("or_default(), rows, false);",
+              "or_default(), rows, self.found_postings.contains(table) || rtdb_typed::seek::expiry_table(table).is_some());")),
             ("a resolution lets an ancestor's erase of a posting hide no posting",
              "filter(|table| posts_units(table))", ("filter(|_| false)",)),
             ("a resolution reads the unit postings under its own masks",
@@ -5764,7 +5765,7 @@ class TransactionShellTests(ShellCase):
                 self.assertEqual(failures(path, original, replacement), [])
         for item, path, original, replacement in (
             ("Write", submit, "    Drop(TableName),\n    /// A whole row version", "    /// A whole row version"),
-            ("Write", submit, "ends_visible: bool },\n    SetGlobal", "ends_visible: bool, at: u64 },\n    SetGlobal"),
+            ("Write", submit, "expiries: BTreeSet<i64>,\n    },\n    SetGlobal", "expiries: BTreeSet<i64>,\n        at: u64,\n    },\n    SetGlobal"),
             ("Row", model, "    pub place: Vec<u8>,\n    pub units: BTreeSet<Vec<u8>>,", "    pub units: BTreeSet<Vec<u8>>,\n    pub place: Vec<u8>,"),
             ("encode", writer, "self.predecessor.0, self.principal,", "self.principal, self.predecessor.0,"),
             ("DeleteValidTime", submit, "pub enum DeleteValidTime {\n    FromCommit,", "pub enum DeleteValidTime {\n    FromCommit(u64),"),

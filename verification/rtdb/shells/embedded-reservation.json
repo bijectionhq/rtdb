@@ -77,7 +77,7 @@
         "rust/crates/value/src/unit_digest/stored.rs"
       ],
       "positional_form": {
-        "name": "rtdb.memory/decided-submit/v3",
+        "name": "rtdb.memory/decided-submit/v4",
         "writer": "rust/crates/typed-memory/src/memory/decided.rs",
         "items": {
           "rust/crates/history/src/row_deadline.rs": {
@@ -117,7 +117,7 @@
             "ValidTime": "Deserialize Serialize struct ValidTime { from : i64 , to : Option < i64 > }"
           },
           "rust/crates/typed/src/submit.rs": {
-            "Write": "Deserialize Serialize enum Write { InstantSeries ( crate : : instant : : Edit ) , Define { serde ( with = \" crate : : checkpoint : : self_describing \" ) def : TableDef , serde ( with = \" crate : : checkpoint : : self_describing \" ) lineage : Lineage , visibility : Option < rtdb_value : : labels : : Visibility > , uncovered_fields : BTreeSet < String > } , Drop ( TableName ) , Put { table : TableName , row : Row } , Delete { table : TableName , key : Vec < u8 > , valid : DeleteValidTime , units : BTreeSet < Vec < u8 > > } , EndExpiries { table : TableName , key : Vec < u8 > , expiries : BTreeSet < i64 > } , FoldExpired { table : TableName , place : Vec < u8 > , projection : Digest , events : BTreeSet < ExpiredEvent > } , Erase { table : TableName , key : Vec < u8 > , permit : [ u8 ; 32 ] , units : BTreeSet < Vec < u8 > > , versions : Vec < VersionAt > , ends_visible : bool } , SetGlobal { key : Vec < u8 > , value_digest : Digest } }",
+            "Write": "Deserialize Serialize enum Write { InstantSeries ( crate : : instant : : Edit ) , Define { serde ( with = \" crate : : checkpoint : : self_describing \" ) def : TableDef , serde ( with = \" crate : : checkpoint : : self_describing \" ) lineage : Lineage , visibility : Option < rtdb_value : : labels : : Visibility > , uncovered_fields : BTreeSet < String > } , Drop ( TableName ) , Put { table : TableName , row : Row } , Delete { table : TableName , key : Vec < u8 > , valid : DeleteValidTime , units : BTreeSet < Vec < u8 > > } , EndExpiries { table : TableName , key : Vec < u8 > , expiries : BTreeSet < i64 > } , FoldExpired { table : TableName , place : Vec < u8 > , projection : Digest , events : BTreeSet < ExpiredEvent > } , Erase { table : TableName , key : Vec < u8 > , permit : [ u8 ; 32 ] , units : BTreeSet < Vec < u8 > > , versions : Vec < VersionAt > , ends_visible : bool , expiries : BTreeSet < i64 > } , SetGlobal { key : Vec < u8 > , value_digest : Digest } }",
             "DeleteValidTime": "Deserialize Serialize enum DeleteValidTime { FromCommit , All , Interval ( crate : : model : : ValidTime ) }",
             "ExpiredEvent": "Deserialize Serialize struct ExpiredEvent { key : Vec < u8 > , version : rtdb_index : : projection : : VersionId , deadline : i64 , group : Option < rtdb_index : : kept_total : : KeptGroup > }",
             "VersionAt": "Deserialize Serialize struct VersionAt { system_from : Timestamp , version : u64 , ordinal : u64 }",

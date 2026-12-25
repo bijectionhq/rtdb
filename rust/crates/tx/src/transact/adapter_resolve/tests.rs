@@ -412,6 +412,7 @@ fn a_delete_records_its_change_and_an_erase_ends_the_erased_units_entries_only()
     let version = adapter::VersionAt { system_from: Timestamp(5), version: 0, ordinal: 2 };
     let erase = adapter::Write::Erase {
         table: table(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
+        expiries: [900].into(),
     };
     let lowered = lower(&[erase], &BTreeSet::new(), 9, Timestamp(20), &|_| false).unwrap();
     assert!(lowered.iter().any(|op| matches!(op, LoweredOp::EraseVersions { versions, .. }
@@ -422,6 +423,7 @@ fn a_delete_records_its_change_and_an_erase_ends_the_erased_units_entries_only()
         (table().table_ref(), key.clone(), 2),
         (Index::Changes.of(&table()), index::changes_key(&place, 9, b"a"), 0),
         (Index::Units.of(&table()), index::units_key(b"u1", &key), 2),
+        (Index::Expires.of(&table()), index::expires_key(&place, 900, b"a"), 2),
     ]));
 }
 
@@ -508,11 +510,14 @@ fn a_placed_table_keys_its_rows_and_entries_at_the_place_its_key_carries() {
     let version = adapter::VersionAt { system_from: Timestamp(5), version: 0, ordinal: 2 };
     let erase = adapter::Write::Erase {
         table: table.clone(), key: key.clone(), permit: [1; 32], units: [b"u1".to_vec()].into(), versions: vec![version], ends_visible: true,
+        expiries: [900].into(),
     };
     let erased = lower(&[erase], &BTreeSet::new(), 9, Timestamp(20), &placed).unwrap();
     assert!(erased.iter().any(|op| matches!(op, LoweredOp::Row(RowEffect::ErasePlaced { table: units, rows, .. })
         if *units == Index::Units.of(&table) && rows[0].locality == locality(b"tenant"))),
         "an erased unit's entry is erased at its row's place");
+    assert!(erased.iter().any(|op| matches!(op, LoweredOp::Row(RowEffect::ErasePlaced { table: ends, .. }) if *ends == Index::Expires.of(&table))),
+        "an entry of an end that no version has is erased, so no earlier cut shows the row's key");
     let swept = lower(&[adapter::Write::EndExpiries { table: table.clone(), key, expiries: [900].into() }], &BTreeSet::new(), 8, Timestamp(20), &placed).unwrap();
     assert!(swept.iter().any(|op| matches!(op, LoweredOp::Row(RowEffect::DeletePlaced { table: ended, .. }) if *ended == Index::Expires.of(&table))),
         "an expiry entry is ended at its row's place");
