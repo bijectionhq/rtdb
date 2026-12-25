@@ -143,9 +143,23 @@ impl UploadTag {
     /// Collection treats the claim as lapsed once a keeper witness proves `lower >= expires`, resolving
     /// interrupted or ambiguous attempts without manual intervention.
     pub fn erase_job_leased(store: Arc<UnitStore>, issuer: Uuid, position: u64, expires: u64) -> Self {
-        let mut tag = Self::erase_job(store, issuer, position);
-        tag.expires = expires;
-        tag
+        Self::erase_job(store, issuer, position).with_lease(expires).under(&UploadLease::until(expires))
+    }
+
+    /// Gives every upload of this tag a claim that ends at `to`, and every later one the same end ([`UploadLease::renew`]). The
+    /// pass knows each claim before it is written, so it releases it with the others, whatever became of the write.
+    /// Only before anything is released: it would claim a released upload again.
+    pub async fn renew(&self, to: u64) -> Result<()> {
+        let Some(lease) = &self.lease else {
+            return Err(rtdb_value::error::Anomaly::from_code(crate::errors::LEASE_NOT_LATER, "These uploads have no lease to renew").into());
+        };
+        let owed = lease.later(to)?;
+        if self.track {
+            for claim in owed.claims() {
+                self.claimed.lock().insert(claim.key()?, claim.object.clone());
+            }
+        }
+        owed.publish().await
     }
 
     pub fn lease_expires(&self) -> u64 {

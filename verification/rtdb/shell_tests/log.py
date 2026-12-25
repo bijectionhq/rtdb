@@ -462,6 +462,15 @@ class LogShellTests(ShellCase):
             "            match landed.commit(self.storage.units(), *ring, generation.saturating_add(1), &swap.edits, &swap.dependencies)",
         ))
 
+    def test_an_erase_attempt_revives_no_end_and_counts_on_no_claim_that_is_not_written(self):
+        law = "a rewrite counts on a later end only after every claim has it and the former end was still ahead"
+        for original, changed in (
+            ("attempt.uploads.renew(lease_until).await?;", "let _ = attempt.uploads.renew(lease_until).await;"),
+            ("let former_ahead = rtdb_value::lapse::before(attempt.held.until().as_timestamp(), claimed.witnessed_upper());", "let former_ahead = true;"),
+            ("Ok(attempt.held.move_to(send_deadline, former_ahead))", "attempt.held.move_to(send_deadline, former_ahead);\n        Ok(true)"),
+        ):
+            self.check_rejected_replacements("terminal-disposal", law, original, (changed,))
+
     def test_loss_witness_refuses_every_head_but_a_checked_loss_as_a_caller_error(self):
         law = "the loss witness requires a checked loss naming a successor"
         refusal = "_ => Err(Anomaly::from_code(crate::errors::MULTI_NOT_LOST,"

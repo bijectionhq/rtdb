@@ -2545,12 +2545,18 @@ impl Reclamation<'_> {
     ) -> Result<DiscardedRings> {
         let store = self.storage.store().as_ref();
         let records = CollectionRecords::new(store);
+        let mut seen = BTreeSet::new();
         for claim in claims {
             let key = &claim.object;
+            // A renewed upload has a claim for each end. All of them go, or none.
+            if !seen.insert(key) { continue; }
             let probe = RetirementProbe::begin(store, key).await?;
             let owners = records.claims_listing(issuer).await?;
-            let exclusive = owners.get(key).is_some_and(|owners| matches!(owners.as_slice(), [owner]
-                if owner.db == claim.database && owner.claimant == claim.claimant && owner.ring == claim.ring));
+            let exclusive = owners.get(key).is_some_and(|owners| !owners.is_empty() && owners.iter().all(|owner| {
+                owner.ring == claim.ring && claims.iter().any(|own| {
+                    own.object == *key && owner.db == own.database && owner.claimant == own.claimant && owner.ring == own.ring
+                })
+            }));
             if !exclusive || self.seal_of(key).await?.is_some_and(|seal| Some(seal.ring()) != claim.ring) {
                 return Err(StorageError::ConflictingObject(key.to_string()).into());
             }

@@ -146,6 +146,9 @@ impl ClaimName {
         CollectionKind::Claim.of(database)?.object(format!("{}/{}/{object}", claimant.encode_segment(), encode_ring(ring)))
     }
 
+    /// The name of this claim's record.
+    pub(super) fn key(&self) -> Result<ObjectKey> { Self::encode(self.database, self.claimant, self.ring, &self.object) }
+
     pub fn parse(key: &ObjectKey) -> Result<Self> {
         let invalid = || Error::InvalidKey(key.to_string());
         let Some((CollectionKind::Claim, database, Some(name))) = CollectionKind::read(key) else { return Err(invalid()) };
@@ -164,7 +167,7 @@ impl ClaimName {
     ///
     /// A refused claim stays: a former claim of the same name can protect an object that is stored.
     pub async fn publish(self, store: &UnitStore) -> Result<Claimed> {
-        let claim_key = Self::encode(self.database, self.claimant, self.ring, &self.object)?;
+        let claim_key = self.key()?;
         store.require_open_name(&self.object).await?;
         store.put(&claim_key, Bytes::from_static(&[1])).await?;
         ending::require_open(store, self.database, self.claimant.kind()).await?;

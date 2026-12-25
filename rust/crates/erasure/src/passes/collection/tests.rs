@@ -1069,7 +1069,10 @@ async fn swap_discard_cannot_close_a_competing_upload_or_another_sealing_ring() 
     let pass = cell.reclamation(CHILD);
     assert!(pass.reserve_swap_discard(CHILD, &tag.claimed().unwrap()).await.is_err());
     tag.release_all().await.unwrap();
+    let tag = UploadTag::erase_job_leased(Arc::clone(&store), CHILD, 9, 100);
     tag.tag(&key, store.seal_of(&key).await.unwrap().ring()).await.unwrap();
+    tag.renew(200).await.unwrap();
+    assert_eq!((tag.lease_expires(), tag.claimed().unwrap().len()), (200, 2));
     let records = CollectionRecords::new(&store);
     let other = records.claim(CHILD, Claimant::Rewrite(DATABASE), None, key.clone()).await.unwrap();
     assert!(pass.reserve_swap_discard(CHILD, &tag.claimed().unwrap()).await.is_err());
@@ -1077,7 +1080,8 @@ async fn swap_discard_cannot_close_a_competing_upload_or_another_sealing_ring() 
     store.admit_object(&key).await.unwrap();
     records.release_claim_key(other.claim_key()).await.unwrap();
     let claims = records.claims(CHILD).await.unwrap();
-    let claim = &claims[&key][0];
+    assert_eq!(claims[&key].len(), 2, "both ends are claimed and neither hides the other");
+    let claim = claims[&key].iter().find(|claim| matches!(claim.claimant, Claimant::EraseJob { expires: 100, .. })).unwrap();
     assert!(!super::swap_claim_closed(claim, &Default::default()));
     assert!(!super::swap_claim_closed(claim, &[((CHILD, 9), 99)].into()));
     assert!(!super::swap_claim_closed(claim, &[((DATABASE, 9), 100)].into()));

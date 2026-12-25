@@ -14239,3 +14239,11 @@ verification/verus/cursor_binding/area.json	cursor_binding	verus	keep	r-w4-query
 verification/verus/cursor_binding/proof.rs	-	verus	keep	r-w4-query	CURSOR-BINDING-1: a cursor goes on only with the read that made it, at the cut, for the reader and for the request	design	active
 verification/verus/cursor_binding/proof.rs	cursor_binding	verus	keep	r-w4-query	CURSOR-BINDING-1: a cursor goes on only with the read that made it, at the cut, for the reader and for the request	design	active
 rust/crates/value/src/timestamp.rs	cursor_binding	verus	keep	r-w4-query	CURSOR-BINDING-1: a cursor goes on only with the read that made it, at the cut, for the reader and for the request	design	active
+rust/crates/erasure/src/passes/erasure/swap.rs	swap_hold	verus	keep	r-w1-core	until when an erase attempt may send, and when it may move that end	design	active
+rust/crates/erasure/src/passes/erasure/swap/hold.rs	swap_hold	verus	keep	r-w1-core	until when an erase attempt may send, and when it may move that end	design	active
+verification/verus/swap_hold/area.json	-	verus	keep	r-w1-core	until when an erase attempt may send, and when it may move that end	design	active
+verification/verus/swap_hold/area.json	swap_hold	verus	keep	r-w1-core	until when an erase attempt may send, and when it may move that end	design	active
+verification/verus/swap_hold/laws.rs	-	verus	keep	r-w1-core	until when an erase attempt may send, and when it may move that end	design	active
+verification/verus/swap_hold/laws.rs	swap_hold	verus	keep	r-w1-core	until when an erase attempt may send, and when it may move that end	design	active
+verification/verus/swap_hold/proof.rs	-	verus	keep	r-w1-core	until when an erase attempt may send, and when it may move that end	design	active
+verification/verus/swap_hold/proof.rs	swap_hold	verus	keep	r-w1-core	until when an erase attempt may send, and when it may move that end	design	active

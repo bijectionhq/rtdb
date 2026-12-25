@@ -40,24 +40,36 @@ impl UploadLease {
     /// Gives every upload of this lease a claim that ends at `to`, and every later one the same end. The former claims stay
     /// and end by themselves. The projection and the keyring of a claim stay as they were, because the content does.
     /// After an error the claims that were written stand, and the caller counts on the former end.
-    pub async fn renew(&self, to: u64) -> Result<()> {
-        let begun = {
-            let mut lease = self.0.lock();
-            if !lease.renew(to) {
-                return Err(Anomaly::from_code(crate::errors::LEASE_NOT_LATER, "A renewal needs an end later than the former one").into());
-            }
-            lease.begun().to_vec()
-        };
-        futures::stream::iter(begun.into_iter().map(|Claimed { store, claim }| async move {
-            claim.ending(to).publish(store.as_ref()).await.map(drop)
+    pub async fn renew(&self, to: u64) -> Result<()> { self.later(to)?.publish().await }
+
+    /// Moves the end of every later claim to `to`, and gives the claims that the uploads so far need for it.
+    pub(super) fn later(&self, to: u64) -> Result<Owed> {
+        let mut lease = self.0.lock();
+        if !lease.renew(to) {
+            return Err(Anomaly::from_code(crate::errors::LEASE_NOT_LATER, "A renewal needs an end later than the former one").into());
+        }
+        Ok(Owed(lease.begun().iter().map(|Claimed { store, claim }| Claimed { store: Arc::clone(store), claim: claim.clone().ending(to) }).collect()))
+    }
+}
+
+/// The claims that a renewal still has to write.
+#[must_use]
+pub(super) struct Owed(Vec<Claimed>);
+
+impl Owed {
+    pub(super) fn claims(&self) -> impl Iterator<Item = &ClaimName> { self.0.iter().map(|owed| &owed.claim) }
+
+    pub(super) async fn publish(self) -> Result<()> {
+        futures::stream::iter(self.0.into_iter().map(|Claimed { store, claim }| async move {
+            claim.publish(store.as_ref()).await.map(drop)
         })).buffer_unordered(RENEWALS).try_collect::<()>().await
     }
 }
 
 impl ClaimName {
-    /// This claim with another end, where its claimant is a writer.
+    /// This claim with another end, where its claimant is a writer or an erase job.
     pub(super) fn ending(mut self, to: u64) -> Self {
-        if let Claimant::WriterEpoch { expires, .. } = &mut self.claimant { *expires = to; }
+        if let Claimant::WriterEpoch { expires, .. } | Claimant::EraseJob { expires, .. } = &mut self.claimant { *expires = to; }
         self
     }
 }

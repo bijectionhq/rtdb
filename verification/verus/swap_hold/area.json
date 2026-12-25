@@ -1,0 +1,122 @@
+{
+  "summary": "Until when an erase attempt may send its swaps. The end moves only when the attempt came to a piece of work since the last move and the former end was still ahead after every claim to the new one was written. So a finite rewrite moves it finitely often, and an end that passed is never revived. That the attempt comes to each piece once, and that a collector lists the claims after the keeper reading by which it finds an end passed, are premises.",
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/swap.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::hold::Hold::taken": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+    "proof::hold::Hold::until": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+    "proof::hold::Hold::reach": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+    "proof::hold::Hold::move_to": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+    "proof::laws::counted": "verification/verus/swap_hold/laws.rs",
+    "proof::laws::the_end_moves_no_more_often_than_work_is_reached": "verification/verus/swap_hold/laws.rs",
+    "proof::laws::a_passed_end_is_never_revived": "verification/verus/swap_hold/laws.rs"
+  },
+  "controls": {
+    "a_rewrite_that_hangs_moves_its_end": {
+      "defect": "The end moves although no work was reached since the last time.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "if !former_ahead || self.moved_at >= self.reached { return false; }",
+          "replace": "if !former_ahead { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "function": "move_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_passed_end_is_revived": {
+      "defect": "The end moves although the former one passed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "if !former_ahead || self.moved_at >= self.reached { return false; }",
+          "replace": "if self.moved_at >= self.reached { return false; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "function": "move_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_piece_of_work_moves_the_end_for_ever": {
+      "defect": "A move does not use up the work that allowed it.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "        self.moved_at = self.reached;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "function": "move_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_new_end_is_not_taken": {
+      "defect": "A move is reported and the old end stays.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "        self.until = to;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "function": "move_to",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "work_counts_twice": {
+      "defect": "One piece of work counts as two.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "if self.reached < u64::MAX { self.reached += 1; }",
+          "replace": "if self.reached < u64::MAX - 1 { self.reached += 2; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "function": "reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_attempt_starts_with_work_done": {
+      "defect": "An attempt may move its end before it reached anything.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "find": "Self { until, reached: 0, moved_at: 0 }",
+          "replace": "Self { until, reached: 1, moved_at: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/swap/hold.rs",
+          "function": "taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
