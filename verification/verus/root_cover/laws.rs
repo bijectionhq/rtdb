@@ -947,6 +947,57 @@ pub proof fn every_version_counts_once(run: Seq<Moment>, k: int)
     }
 }
 
+/// A read keeps one view. It holds one head, whose live rows and files are one value (`IndexRows` in `head.rs`), and a record
+/// that is folded meanwhile makes another. A read that goes on at a later head, as a page after a page does, has the same
+/// rows of its cut: the ones that it had at `k` and that no record let go since, each once, wherever the group of a flush
+/// stood at either head. A replica and a rebuild from a root are such runs too (`a_root_opens_with_each_version_once`).
+pub proof fn a_later_head_shows_the_same_rows(run: Seq<Moment>, k: int, j: int)
+    requires
+        0 <= k <= j < run.len(), sound(run[0].head, run[0].wrote, run[0].at), single(run[0].head, run[0].at),
+        forall|i: int| 0 < i < run.len() ==> stepped(run[i - 1], #[trigger] run[i]),
+    ensures
+        run[k].at <= run[j].at,
+        run[k].head.tables.len() == run[j].head.tables.len(),
+        forall|i: int, p: nat| 0 <= i < run[j].head.tables.len() && p <= run[k].at
+            && #[trigger] run[j].wrote.tables[i].contains(p) ==> {
+                &&& run[k].wrote.tables[i].contains(p)
+                &&& run[k].head.tables[i].live.contains(p) != run[k].head.tables[i].held.contains(p)
+                &&& run[j].head.tables[i].live.contains(p) != run[j].head.tables[i].held.contains(p)
+            },
+    decreases j - k,
+{
+    every_version_counts_once(run, k);
+    every_version_counts_once(run, j);
+    if k < j {
+        a_later_head_shows_the_same_rows(run, k, j - 1);
+        every_row_stays_live_or_stored(run, j - 1);
+        let (a, b) = (run[j - 1], run[j]);
+        assert(stepped(a, b));
+        assert forall|i: int, p: nat| 0 <= i < b.head.tables.len() && p <= run[k].at && #[trigger] b.wrote.tables[i].contains(p)
+            implies a.wrote.tables[i].contains(p) by {
+            if applied_at(a.head, b.head, a.wrote, b.wrote, b.at) {
+                assert(grows(a.head.tables[i], b.head.tables[i], a.wrote.tables[i], b.wrote.tables[i], b.at));
+            } else if let_go(a.head, b.head, a.wrote, b.wrote) {
+                assert(lets_go(a.head.tables[i], b.head.tables[i], b.wrote.tables[i], a.wrote.tables[i]));
+            }
+        }
+    }
+}
+
+/// A node that opens from a root at `cut` starts a run with each version once: the files of the root hold nothing above the
+/// cut, and only rows above it are read from the log.
+pub proof fn a_root_opens_with_each_version_once(h: Head, next: Head, w: Wrote, cut: u64, at: nat)
+    requires
+        single(h, cut as nat), cut <= at, next.tables.len() == h.tables.len(),
+        forall|i: int| 0 <= i < h.tables.len() ==> opened(h.tables[i], #[trigger] next.tables[i], w.tables[i], cut),
+    ensures single(next, at),
+{
+    assert forall|i: int| 0 <= i < next.tables.len() implies once(#[trigger] next.tables[i], at) by {
+        assert(once(h.tables[i], cut as nat));
+        assert(opened(h.tables[i], next.tables[i], w.tables[i], cut));
+    }
+}
+
 /// Separating case. A file record that leaves its rows live has them twice, and each sum over live rows and files counts them
 /// twice.
 pub proof fn rows_that_stay_beside_their_file_count_twice(t: Table, next: Table, cut: u64, p: nat, at: nat)

@@ -100,7 +100,9 @@
     "proof::laws::a_step_keeps_each_version_once": "verification/verus/root_cover/laws.rs",
     "proof::laws::every_version_counts_once": "verification/verus/root_cover/laws.rs",
     "proof::laws::rows_that_stay_beside_their_file_count_twice": "verification/verus/root_cover/laws.rs",
-    "proof::laws::a_time_is_written_once": "verification/verus/root_cover/laws.rs"
+    "proof::laws::a_time_is_written_once": "verification/verus/root_cover/laws.rs",
+    "proof::laws::a_later_head_shows_the_same_rows": "verification/verus/root_cover/laws.rs",
+    "proof::laws::a_root_opens_with_each_version_once": "verification/verus/root_cover/laws.rs"
   },
   "controls": {
     "no_piece_outlasts_its_window": {
@@ -1075,6 +1077,40 @@
           "file": "verification/verus/root_cover/laws.rs",
           "function": "a_published_table_moves",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_record_writes_below_its_own_position": {
+      "defect": "A record may write a row at an earlier position, so a later head shows a row that the read did not have.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "find": "    &&& forall|p: nat| #[trigger] then.contains(p) ==> wrote.contains(p) || p == at\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "a_later_head_shows_the_same_rows",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_opening_reads_the_log_at_its_cut": {
+      "defect": "A cold start reads the rows at its cut from the log beside the files of the root.",
+      "mutate": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "find": "(wrote.contains(p) && cut < p)\n}",
+          "replace": "(wrote.contains(p) && cut <= p)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_cover/laws.rs",
+          "function": "a_root_opens_with_each_version_once",
+          "category": "assertion failed"
         }
       ]
     }
