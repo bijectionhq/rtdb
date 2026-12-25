@@ -1997,7 +1997,7 @@ class ControlPlaneShellTests(ShellCase):
             )
         self.check_rejected_replacements(
             "deadline-copies", "a parked restore arms its dues after its receipt and before its private park",
-            "self.expose_restore(log, epoch, &sealed, &recorded, admission).await?;", ("",),
+            "forks.expose_restore(log, epoch, sealed, recorded, admission).await?;", ("",),
         )
         self.check_rejected_replacements(
             "deadline-copies", "a parked restore arms its deadlines before the head names them",
@@ -5107,7 +5107,7 @@ class ControlPlaneShellTests(ShellCase):
             ("restore replay checks cut proof and lineage before applying the fold",
              "crate::restore_proof::authenticates_restore(proof, scope.database, position, scope.cut_time_micros, self.frame_facts)", ""),
             ("the saved proof and exact marker are checked before exposure",
-             "if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {", "if false {"),
+             "Told::Same(read.as_ref() == Some(recorded))", "Told::Same(true)"),
             ("the saved proof and exact marker are checked before exposure",
              "            erased,\n        };", "            erased: Default::default(),\n        };"),
         ):

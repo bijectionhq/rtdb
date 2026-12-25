@@ -23,6 +23,8 @@ use rtdb_log::writer_seal::WriterSeal;
 use serde::{Deserialize, Serialize};
 use rtdb_value::{error::{Anomaly, Result}, timestamp::Timestamp};
 use sha2::{Digest as _, Sha256};
+use rtdb_effects::plan::{drive, lent};
+use std::convert::Infallible;
 use uuid::Uuid;
 
 /// How long an answer lasts after the commit that replaced its cut. A receipt answers a repeat for as long.
@@ -71,6 +73,7 @@ pub struct Restored {
 
 mod attempt_run;
 mod order_step;
+mod show_run;
 use order_step::RestoreOrder;
 
 pub(in crate::pipeline) use attempt::{RestoreAttempt, RestoreStep, Unsent, committed_record};
@@ -99,11 +102,10 @@ pub(in crate::pipeline) use attempt::{RestoreAttempt, RestoreStep, Unsent, commi
 mod attempt {
     use super::*;
     use rtdb_lineage::lineage::hold_fence::{GateTicket, HoldGate};
-    use rtdb_effects::plan::{drive, lent};
     use rtdb_log::RestoreFence;
     use rtdb_log::scoped_head::{RestoreClaim, RestoreEnd};
     use rtdb_log::segment_log::SealedRecord;
-    use std::{convert::Infallible, sync::OnceLock};
+    use std::sync::OnceLock;
     use super::attempt_run::{self, Ask, Ended, Known, Told, Work};
 
     /// A private segment that a fence closed over the restore's record.
@@ -1286,45 +1288,20 @@ impl Forks<'_> {
         let lane = self.require_restorable_lane_history(log, base, Version(recorded.restore.position), history_floor).await?;
         let root = self.database.flush_writer().cut_root(epoch, at, chain, at, history_floor, lane, parked.owed.clone()).await?;
         let publication = self.database.flush_read().publications_under(epoch)?.publication();
-        let options = &self.database.options;
-        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(self.database.store.as_ref(), &options.domain, options.database, log.verifier.now().replication());
-        let range = archive_range(&segment, at);
-        let pack = if !archive.contains(range).await? {
-            let pack = rtdb_log::seal_pack::encode(&segment.genesis, &[seal], &[sealed_restore.frame.opening.clone()], log.verifier.now().replication())?;
-            Some(archive.keep(publication.store.as_ref(), range, pack).await?)
-        } else {
-            None
+        let port = ShowPort {
+            forks: &*self, ordinary_log, log, base, working, epoch, at, publication, root: &root, segment: &segment, end: &end,
+            retry, recorded: &recorded, sealed_restore: &sealed_restore, standing, admission: Some(admission),
+            pack: None, deadlines: None, sealed: None,
         };
-        receipt_seals::record_restore(publication.store.as_ref(), &options.domain, options.database, &retry, recorded.encode()?).await?;
-        receipt_seals::record_restore_opening(
-            publication.store.as_ref(), &options.domain, options.database, &sealed_restore, log.facts(),
-        ).await?;
-        publication.keys.publish().await?;
-        if let Some(pack) = pack {
-            archive.publish(pack).await?;
-        }
-        if self.database.fork_history().recorded_restore(retry).await?.as_ref() != Some(&recorded) {
-            return Err(invalid_restore());
-        }
-        self.arm_restored_index_stages(Version(recorded.restore.position), recorded.restore.cap).await?;
-        let restored_deadlines = self.stage_restored_row_deadlines(
-            log, base, recorded.restore.position, recorded.restore.cap, recorded.restore.at,
-        ).await?;
-        let cut = parked_restore_cut(at, &sealed_restore.opening, recorded.marker.frame_digest)?;
-        let step = restored_deadlines.map(|(from, next)| rtdb_log::deadline::RootsStep::new(from, next));
-        let sealed = log.seal_parked_rewind(working, root.park(end.end())?, cut, step, standing, &end)
-            .await.map_err(write_anomaly)?;
-        self.expose_restore(log, epoch, &sealed, &recorded, admission).await?;
-        // Without scoped heads no pool holds this database's deadlines, so nothing waits for these roots.
-        let sealed = if log.scoped_heads.is_none()
-            && let Some((from, roots)) = restored_deadlines
-        {
-            // They were staged from the roots of `base`. A head that names others by now refuses them.
-            let over = rtdb_log::deadline::HeadRoots::of(sealed).map_err(log_anomaly)?;
-            ordinary_log.publish_head_roots(over.step(from, roots)).await.map_err(write_anomaly)?
-        } else {
-            sealed
-        };
+        let Ok((shown, port)) = drive(lent(show_run::begin(log.scoped_heads.is_some()), port), |(ask, mut port)| async move {
+            let told = port.answer(ask).await.unwrap_or_else(show_run::Told::Failed);
+            Ok::<_, Infallible>((told, port))
+        }).await;
+        shown.map_err(|refusal| match refusal {
+            show_run::Refusal::Failed(error) => error,
+            show_run::Refusal::Differs | show_run::Refusal::Stray => invalid_restore(),
+        })?;
+        let sealed = port.sealed.ok_or_else(invalid_restore)?;
         Ok((sealed, Some(recorded)))
     }
 
@@ -1994,6 +1971,98 @@ impl Forks<'_> {
         self.database.hold_birth_erases(cold.root())?;
         self.database.install_committed(state, observed).await?;
         Ok(())
+    }
+}
+
+/// Acts for [`show_run`], which decides their order, on a rewind that is folded into this writer's head.
+struct ShowPort<'r, 'a> {
+    forks: &'r Forks<'a>,
+    ordinary_log: &'r DatabaseLog,
+    log: &'r DatabaseLog,
+    base: &'r Versioned<Head>,
+    working: HeadVersion,
+    epoch: AppendAuthority,
+    at: Lsn,
+    publication: super::flush::Publication,
+    root: &'r super::flush::CutRoot,
+    segment: &'r SegmentRef,
+    end: &'r rtdb_log::KeptEnd,
+    /// The key of the order.
+    retry: [u8; 32],
+    recorded: &'r RecordedRestore,
+    sealed_restore: &'r SealedRestore,
+    standing: Option<bytes::Bytes>,
+    admission: Option<ParkAdmission>,
+    /// The pack that this writer stored and the archive does not name yet.
+    pack: Option<rtdb_reclaim_ledger::seal_archive::Pack>,
+    /// The roots of row deadlines before the restore and after it.
+    deadlines: Option<(rtdb_log::deadline::RowDeadlineRoots, rtdb_log::deadline::RowDeadlineRoots)>,
+    /// The private head on the restored root.
+    sealed: Option<Versioned<Head>>,
+}
+
+impl ShowPort<'_, '_> {
+    async fn answer(&mut self, ask: show_run::Ask) -> Result<show_run::Told<Anomaly>> {
+        use show_run::{Ask, Told};
+
+        let Self { forks, ordinary_log, log, base, working, epoch, at, root, segment, end, retry, recorded, sealed_restore, .. } = *self;
+        let options = &forks.database.options;
+        let archive = rtdb_reclaim_ledger::seal_archive::Archive::new(
+            forks.database.store.as_ref(), &options.domain, options.database, log.verifier.now().replication(),
+        );
+        let range = archive_range(segment, at);
+        let restore = &recorded.restore;
+        match ask {
+            Ask::Archived => return Ok(Told::Named(archive.contains(range).await?)),
+            Ask::Keep => {
+                let pack = rtdb_log::seal_pack::encode(
+                    &segment.genesis, &[end.seal()], &[sealed_restore.frame.opening.clone()], log.verifier.now().replication(),
+                )?;
+                self.pack = Some(archive.keep(self.publication.store.as_ref(), range, pack).await?);
+            }
+            Ask::Receipt => {
+                receipt_seals::record_restore(
+                    self.publication.store.as_ref(), &options.domain, options.database, &retry, recorded.encode()?,
+                ).await?;
+            }
+            Ask::Opening => {
+                receipt_seals::record_restore_opening(
+                    self.publication.store.as_ref(), &options.domain, options.database, sealed_restore, log.facts(),
+                ).await?;
+            }
+            Ask::Keys => { self.publication.keys.publish().await?; }
+            Ask::Publish => archive.publish(self.pack.take().ok_or_else(invalid_restore)?).await?,
+            Ask::Reread => {
+                let read = forks.database.fork_history().recorded_restore(retry).await?;
+                return Ok(Told::Same(read.as_ref() == Some(recorded)));
+            }
+            Ask::Stages => forks.arm_restored_index_stages(Version(restore.position), restore.cap).await?,
+            Ask::Deadlines => {
+                self.deadlines = forks.stage_restored_row_deadlines(log, base, restore.position, restore.cap, restore.at).await?;
+                return Ok(Told::Staged(self.deadlines.is_some()));
+            }
+            Ask::Park => {
+                let (restored_deadlines, standing) = (self.deadlines, self.standing.take());
+                let cut = parked_restore_cut(at, &sealed_restore.opening, recorded.marker.frame_digest)?;
+                let step = restored_deadlines.map(|(from, next)| rtdb_log::deadline::RootsStep::new(from, next));
+                let sealed = log.seal_parked_rewind(working, root.park(end.end())?, cut, step, standing, end)
+                    .await.map_err(write_anomaly)?;
+                self.sealed = Some(sealed);
+            }
+            Ask::Show => {
+                let sealed = self.sealed.as_ref().ok_or_else(invalid_restore)?;
+                let admission = self.admission.take().ok_or_else(invalid_restore)?;
+                forks.expose_restore(log, epoch, sealed, recorded, admission).await?;
+            }
+            // Without scoped heads no pool holds this database's deadlines, so nothing waits for these roots.
+            Ask::Roots => {
+                let (from, roots) = self.deadlines.ok_or_else(invalid_restore)?;
+                // They were staged from the roots of `base`. A head that names others by now refuses them.
+                let over = rtdb_log::deadline::HeadRoots::of(self.sealed.take().ok_or_else(invalid_restore)?).map_err(log_anomaly)?;
+                self.sealed = Some(ordinary_log.publish_head_roots(over.step(from, roots)).await.map_err(write_anomaly)?);
+            }
+        }
+        Ok(Told::Done)
     }
 }
 

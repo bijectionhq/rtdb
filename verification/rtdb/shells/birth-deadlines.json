@@ -127,7 +127,7 @@
       ],
       "require": {
         "a restore arms the ends of the index stages it brings back, before its record": "self\\.arm_restored_index_stages\\(Version\\(restore\\.position\\), restore\\.cap\\)\\.await\\?;\\s*let rewind = [\\s\\S]*?append_restore\\(",
-        "a parked restore arms the ends of the index stages it brings back, before the head names them": "self\\.arm_restored_index_stages\\(Version\\(recorded\\.restore\\.position\\), recorded\\.restore\\.cap\\)\\.await\\?;\\s*let restored_deadlines = [\\s\\S]*?log\\.seal_parked_rewind\\("
+        "a parked restore arms the ends of the index stages it brings back, before the head names them": "Ask::Stages\\s+=>\\s+forks\\.arm_restored_index_stages\\(Version\\(restore\\.position\\),\\s+restore\\.cap\\)\\.await\\?,[\\s\\S]*?log\\.seal_parked_rewind\\("
       }
     }
   ]

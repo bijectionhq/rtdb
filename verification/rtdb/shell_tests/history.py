@@ -2318,7 +2318,7 @@ class HistoryShellTests(ShellCase):
             ("a restore arms the ends of the index stages it brings back, before its record",
              "self.arm_restored_index_stages(Version(restore.position), restore.cap).await?;", ""),
             ("a parked restore arms the ends of the index stages it brings back, before the head names them",
-             "self.arm_restored_index_stages(Version(recorded.restore.position), recorded.restore.cap).await?;", ""),
+             "forks.arm_restored_index_stages(Version(restore.position), restore.cap).await?,", "{}"),
             ("a child that continues its parent takes no filter",
              "fork.purpose == ForkPurpose::Continue, fork.filter.is_some()", "false, fork.filter.is_some()"),
             ("a fork request that names no known purpose is refused",

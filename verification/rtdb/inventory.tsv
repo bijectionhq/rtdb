@@ -11712,3 +11712,12 @@ verification/verus/older_keys/proof.rs	-	verus	keep	r-w1-core	Keys older than th
 verification/verus/older_keys/proof.rs	older_keys	verus	keep	r-w1-core	Keys older than the chain of a live database	design	active
 rust/crates/log/src/database_scope/key_step.rs	older_keys	verus	keep	r-w1-core	Keys older than the chain of a live database	design	active
 rust/crates/writer/src/pipeline/writer.rs	recovery_lasting	verus	keep	r-w1-core	A writer that can not finish its recovery is finished by a later attempt or told to an operator for as long as it lasts (recovery_lasting)	design	active
+verification/verus/show_run/area.json	-	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
+verification/verus/show_run/area.json	show_run	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
+verification/verus/show_run/laws.rs	-	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
+verification/verus/show_run/laws.rs	show_run	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
+verification/verus/show_run/proof.rs	-	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
+verification/verus/show_run/proof.rs	show_run	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
+rust/crates/effects/src/plan/contract.rs	show_run	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
+rust/crates/writer/src/pipeline/restore/show_run.rs	show_run	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active
+rust/crates/writer/src/pipeline/restore.rs	show_run	verus	keep	r-w1-core	In which order a decided rewind becomes the head that everybody reads: the head is shown over a whole restore only (show_run)	design	active

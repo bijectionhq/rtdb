@@ -1,0 +1,259 @@
+{
+  "summary": "In which order a decided rewind becomes the head that everybody reads. The head is shown last: its receipt, its opening and the pack of its segment are stored under durable keys and the receipt was read back, and what comes back has its timers. So no reader opens a restored head that names what is not there.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "required_functions": {
+    "proof::show_run::begin": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+    "proof::show_run::ShowRun::step": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+    "proof::laws::a_shown_restore_rests_on_nothing_missing": "verification/verus/show_run/laws.rs",
+    "proof::laws::no_deadline_waits_unnamed": "verification/verus/show_run/laws.rs"
+  },
+  "controls": {
+    "the_archive_is_not_asked": {
+      "defect": "The run takes it that the archive names the pack.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "find": "Next::Ask(Ask::Archived, ShowRun { scoped, stage: Stage::Archived }) }",
+          "replace": "Next::Ask(Ask::Receipt, ShowRun { scoped, stage: Stage::Receipt { kept: false } }) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "function": "begin",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_pack_is_not_stored": {
+      "defect": "The archive names no pack, and none is stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "find": "(Stage::Archived, Told::Named(false)) => Next::Ask(Ask::Keep, ShowRun { scoped, stage: Stage::Keep }),",
+          "replace": "(Stage::Archived, Told::Named(false)) => Next::Ask(Ask::Receipt, ShowRun { scoped, stage: Stage::Receipt { kept: false } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stored_pack_is_not_named": {
+      "defect": "The run stored a pack and goes on as if the archive named it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "find": "(Stage::Keep, Told::Done) => Next::Ask(Ask::Receipt, ShowRun { scoped, stage: Stage::Receipt { kept: true } }),",
+          "replace": "(Stage::Keep, Told::Done) => Next::Ask(Ask::Receipt, ShowRun { scoped, stage: Stage::Receipt { kept: false } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_opening_is_left_out": {
+      "defect": "The keys become durable before the opening is stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "find": "(Stage::Receipt { kept }, Told::Done) => Next::Ask(Ask::Opening, ShowRun { scoped, stage: Stage::Opening { kept } }),",
+          "replace": "(Stage::Receipt { kept }, Told::Done) => Next::Ask(Ask::Keys, ShowRun { scoped, stage: Stage::Keys { kept } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_pack_is_named_before_its_keys": {
+      "defect": "The archive names the pack before anybody can open it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "find": "(Stage::Opening { kept }, Told::Done) => Next::Ask(Ask::Keys, ShowRun { scoped, stage: Stage::Keys { kept } }),",
+          "replace": "(Stage::Opening { kept }, Told::Done) => Next::Ask(Ask::Publish, ShowRun { scoped, stage: Stage::Publish }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_pack_stays_unnamed": {
+      "defect": "The keys are durable, and the pack that this run stored is never named.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "find": "(Stage::Keys { kept: true }, Told::Done) => Next::Ask(Ask::Publish, ShowRun { scoped, stage: Stage::Publish }),",
+          "replace": "(Stage::Keys { kept: true }, Told::Done) => Next::Ask(Ask::Reread, ShowRun { scoped, stage: Stage::Reread }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_receipt_is_taken": {
+      "defect": "Another receipt stands under the order's key, and the rewind is shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "find": "(Stage::Reread, Told::Same(true)) =>",
+          "replace": "(Stage::Reread, Told::Same(_)) =>"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_index_stages_have_no_timer": {
+      "defect": "The index stages come back without their ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "find": "(Stage::Reread, Told::Same(true)) => Next::Ask(Ask::Stages, ShowRun { scoped, stage: Stage::Stages }),",
+          "replace": "(Stage::Reread, Told::Same(true)) => Next::Ask(Ask::Deadlines, ShowRun { scoped, stage: Stage::Deadlines }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_head_is_shown_before_it_is_parked": {
+      "defect": "The head is shown although the restored root is not sealed.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "find": "(Stage::Deadlines, Told::Staged(staged)) => Next::Ask(Ask::Park, ShowRun { scoped, stage: Stage::Park { staged } }),",
+          "replace": "(Stage::Deadlines, Told::Staged(staged)) => Next::Ask(Ask::Show, ShowRun { scoped, stage: Stage::Show { staged } }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_parked_restore_is_told_as_shown": {
+      "defect": "The restored root is sealed, and the caller hears that every reader sees it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "find": "(Stage::Park { staged }, Told::Done) => Next::Ask(Ask::Show, ShowRun { scoped, stage: Stage::Show { staged } }),",
+          "replace": "(Stage::Park { staged }, Told::Done) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unscoped_deadlines_stay_unnamed": {
+      "defect": "A log whose heads have no scope never names the deadlines that come back.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "find": "if staged && !scoped {",
+          "replace": "if staged && scoped {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_failed_act_is_done": {
+      "defect": "An act that failed ends the run as if the head were shown.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "find": "(_, Told::Failed(why)) => Next::Done(Err(Refusal::Failed(why))),",
+          "replace": "(_, Told::Failed(_)) => Next::Done(Ok(())),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "done_says_nothing_of_the_receipt": {
+      "defect": "The word that a restore is done no longer says that what it rests on is stored.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "find": "Ok(_) => shown() && parked() && whole() && timed() && (scoped || deadlines_named()),",
+          "replace": "Ok(_) => shown() && parked() && timed() && (scoped || deadlines_named()),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/show_run/laws.rs",
+          "function": "a_shown_restore_rests_on_nothing_missing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "done_says_nothing_of_unscoped_deadlines": {
+      "defect": "The word that a restore is done no longer says that its deadlines are named.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/restore/show_run.rs",
+          "find": "whole() && timed() && (scoped || deadlines_named()),",
+          "replace": "whole() && timed(),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/show_run/laws.rs",
+          "function": "no_deadline_waits_unnamed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
