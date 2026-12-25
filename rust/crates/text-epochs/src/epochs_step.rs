@@ -116,9 +116,9 @@ pub(crate) fn rare_term_admits(mode: RareMode, in_frequent: bool) -> bool {
 /// Adds a signed delta to a counter, refusing both `i128` overflow and negative totals.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(sum) ==> (sum as int == count as int + delta as int && sum >= 0),
-    out is None <==> (count as int + delta as int < 0
-        || count as int + delta as int > i128::MAX as int
-        || count as int + delta as int < i128::MIN as int),
+    out is None <==> ((count as int + delta as int) < 0
+        || (count as int + delta as int) > (i128::MAX as int)
+        || (count as int + delta as int) < (i128::MIN as int)),
 ))]
 pub(crate) fn checked_nonneg_sum(count: i128, delta: i128) -> Option<i128> {
     if delta > 0 && count > i128::MAX - delta {

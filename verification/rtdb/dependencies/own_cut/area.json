@@ -176,8 +176,23 @@
       "expect": [
         {
           "file": "verification/rtdb/dependencies/own_cut/proof.rs",
+          "function": "boundary_wire",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/rtdb/dependencies/own_cut/proof.rs",
+          "function": "optional_zero",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/rtdb/dependencies/own_cut/proof.rs",
           "function": "reopened",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/rtdb/dependencies/own_cut/proof.rs",
+          "function": "roundtrip",
+          "category": "assertion failed"
         }
       ]
     },

@@ -206,6 +206,11 @@
         {
           "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
           "function": "take",
+          "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "take",
           "category": "precondition not satisfied"
         }
       ]
@@ -305,6 +310,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
+          "function": "take",
+          "category": "assertion failed"
+        },
         {
           "file": "rust/crates/adapter-server/src/protocol/seal_evidence/chain_page.rs",
           "function": "take",

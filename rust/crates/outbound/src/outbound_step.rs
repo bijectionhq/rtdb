@@ -44,6 +44,19 @@ pub fn upload_answer_secs(upload_bytes: u64, base_secs: u64, bytes_per_sec: u64)
     }
     let q = upload_bytes / bytes_per_sec;
     let r = upload_bytes % bytes_per_sec;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if r != 0 {
+            assert(bytes_per_sec >= 2) by (nonlinear_arith)
+                requires bytes_per_sec > 0u64, r == upload_bytes % bytes_per_sec, r != 0u64;
+            assert(q < u64::MAX) by (nonlinear_arith)
+                requires bytes_per_sec >= 2u64, q == upload_bytes / bytes_per_sec, upload_bytes <= u64::MAX;
+        }
+        if upload_bytes == 0 {
+            assert(q == 0 && r == 0) by (nonlinear_arith)
+                requires bytes_per_sec > 0u64, q == upload_bytes / bytes_per_sec, r == upload_bytes % bytes_per_sec, upload_bytes == 0u64;
+        }
+    }
     let extra = if r == 0 { q } else { q + 1 };
     if extra <= u64::MAX - base_secs {
         base_secs + extra

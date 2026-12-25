@@ -10,7 +10,7 @@ use vstd::prelude::*;
 
 /// Remaining budget capacity before saturating at zero.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == if used <= limit { limit - used } else { 0usize },
+    ensures out == if used <= limit { (limit - used) as usize } else { 0usize },
 ))]
 pub(crate) fn work_remaining(limit: usize, used: usize) -> usize {
     if used <= limit { limit - used } else { 0 }
@@ -19,7 +19,8 @@ pub(crate) fn work_remaining(limit: usize, used: usize) -> usize {
 /// Checked budget debit: advances `used` by `amount` only while the sum stays within `limit`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out matches Some(next) <==> (used <= limit && amount <= limit - used && next == used + amount),
+        out is Some <==> (used <= limit && amount <= limit - used),
+        out matches Some(next) ==> next == used + amount,
 ))]
 pub(crate) fn work_take(used: usize, amount: usize, limit: usize) -> Option<usize> {
     if used > limit || amount > limit - used {
@@ -225,9 +226,9 @@ pub(crate) fn line_min_positions(is_ring: bool) -> usize {
 /// Returns `Err(0)` for component bound, `Err(1)` for position bound, `Err(2)` for ring bound.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures ({
-        let nc = if components > usize::MAX - add_components { usize::MAX } else { components + add_components };
-        let np = if positions > usize::MAX - add_positions { usize::MAX } else { positions + add_positions };
-        let nr = if rings > usize::MAX - add_rings { usize::MAX } else { rings + add_rings };
+        let nc = if components > usize::MAX - add_components { usize::MAX as int } else { components + add_components };
+        let np = if positions > usize::MAX - add_positions { usize::MAX as int } else { positions + add_positions };
+        let nr = if rings > usize::MAX - add_rings { usize::MAX as int } else { rings + add_rings };
         match out {
             Ok((c, p, r)) => c == nc && p == np && r == nr
                 && c <= max_components && p <= max_positions && r <= max_rings,
@@ -291,7 +292,7 @@ pub(crate) fn json_char_escaped_len(code: u32, utf8_len: usize) -> usize {
     requires 1 <= count <= 17, -400 <= point <= 400, 1 <= exp_digits <= 4,
     ensures
         out >= count,
-        (1 <= point && point <= 21) ==> out == (if point as usize >= count + if count > point as usize { 1usize } else { 0usize } { point as usize } else { count + if count > point as usize { 1usize } else { 0usize } }),
+        (1 <= point && point <= 21) ==> out == (if point as int >= count + if count > point as int { 1int } else { 0int } { point as int } else { count + if count > point as int { 1int } else { 0int } }),
         (-5 <= point && point <= 0) ==> out == 2 + (-point) as usize + count,
         (point < -5 || point > 21) ==> out == count + (if count > 1 { 1usize } else { 0usize }) + 2 + exp_digits,
 ))]

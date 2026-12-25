@@ -200,6 +200,17 @@ pub fn page_metadata_array_bytes(
     bloom_k_bytes: usize,
 ) -> Option<usize> {
     let per_row = if is_byte_backed { 32 + bloom_k_bytes } else { 32 };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(usize::MAX as int, per_row as int);
+        let q = (usize::MAX as int) / (per_row as int);
+        let r = (usize::MAX as int) % (per_row as int);
+        assert(((array_len as int) <= q) <==> ((array_len as int) * (per_row as int) <= (usize::MAX as int))) by (nonlinear_arith)
+            requires
+                per_row > 0usize,
+                usize::MAX as int == (per_row as int) * q + r,
+                0 <= r < per_row as int;
+    }
     if array_len > usize::MAX / per_row {
         return None;
     }

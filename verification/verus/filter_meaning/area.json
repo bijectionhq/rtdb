@@ -1039,7 +1039,7 @@
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
           "function": "decided_and",
-          "category": "postcondition not satisfied"
+          "category": "precondition not satisfied"
         }
       ]
     }

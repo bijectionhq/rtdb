@@ -71,8 +71,8 @@ proof fn dispatch_group_codes_partition(code: u8)
 /// Route generation increment is monotone and saturates cleanly at `u64::MAX`.
 proof fn route_generation_is_monotone(current: u64)
     ensures
-        (if current < u64::MAX { current + 1 } else { u64::MAX }) >= current,
-        current < u64::MAX ==> (if current < u64::MAX { current + 1 } else { u64::MAX }) > current,
+        (if current < u64::MAX { current + 1 } else { u64::MAX as int }) >= current,
+        current < u64::MAX ==> (if current < u64::MAX { current + 1 } else { u64::MAX as int }) > current,
 {
 }
 

@@ -219,7 +219,8 @@ mod tests {
         det.block_on(async move {
             let memory = MemoryBudget::new(1 << 24);
             let network: Arc<dyn Network> = Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone()));
-            assert!(telemetry(&configuration(), Process::fixture(Role::Worker, "worker-1"), &memory, None, &effects, &network).unwrap().is_none());
+            let accepts = Arc::new(AcceptMetrics::default());
+            assert!(telemetry(&configuration(), Process::fixture(Role::Worker, "worker-1"), &memory, None, &effects, &network, &accepts).unwrap().is_none());
             assert_eq!(memory.used_bytes(), 0);
         });
     }
@@ -232,7 +233,8 @@ mod tests {
         let network: Arc<dyn Network> = Arc::new(rtdb_net::TcpNetwork::new(effects.monotonic().clone()));
         let settings = format!("modules: [!Otlp {{endpoint: 'http://{}/v1/metrics'}}]", listener.local_addr().unwrap());
         let config = NodeConfiguration::from_engine(crate::config::yaml::parse_yaml(&settings).unwrap(), std::time::UNIX_EPOCH).unwrap();
-        let Telemetry { exporter, .. } = telemetry(&config, Process::fixture(Role::Worker, "worker-1"), &memory, None, &effects, &network).unwrap().unwrap();
+        let accepts = Arc::new(AcceptMetrics::default());
+        let Telemetry { exporter, .. } = telemetry(&config, Process::fixture(Role::Worker, "worker-1"), &memory, None, &effects, &network, &accepts).unwrap().unwrap();
         tokio::time::timeout(Duration::from_secs(3), async {
             let cancellation = tokio_util::sync::CancellationToken::new();
             let task = tokio::spawn(exporter.run_until(cancellation.clone()));
@@ -252,7 +254,8 @@ mod tests {
             let network: Arc<dyn Network> = Arc::new(rtdb_net::MemoryNetwork::new(effects.monotonic().clone()));
             let mut configuration = configuration();
             configuration.modules = vec![crate::config::ModuleSettings::CloudWatch { namespace: "rtdb.metrics".into() }];
-            let result = telemetry(&configuration, Process::fixture(Role::Worker, "worker-1"), &memory, None, &effects, &network);
+            let accepts = Arc::new(AcceptMetrics::default());
+            let result = telemetry(&configuration, Process::fixture(Role::Worker, "worker-1"), &memory, None, &effects, &network, &accepts);
             assert!(matches!(result, Err(error) if error.code.name == "rtdb.metrics/cloudwatch-not-compiled"));
             assert_eq!(memory.used_bytes(), 0);
         });

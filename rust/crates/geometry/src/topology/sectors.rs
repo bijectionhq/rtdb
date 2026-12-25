@@ -41,7 +41,7 @@ pub(crate) struct ExactOps<Plus, Minus, Times, Over, Opposite, Copied, Sign> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn exact_ops_callable<
+pub(crate) open spec fn exact_ops_callable<
     N,
     Plus: Fn(&N, &N) -> N,
     Minus: Fn(&N, &N) -> N,
@@ -59,7 +59,7 @@ pub open spec fn exact_ops_callable<
     &&& forall|a: &N| #[trigger] by.sign.requires((a,))
 }
 
-pub open spec fn exact_ops_over_ready<
+pub(crate) open spec fn exact_ops_over_ready<
     N,
     Plus: Fn(&N, &N) -> N,
     Minus: Fn(&N, &N) -> N,
@@ -74,7 +74,7 @@ pub open spec fn exact_ops_over_ready<
         && exists|i: int| 0 <= i < 3 && #[trigger] part(ray, i, value) != 0real
 }
 
-pub open spec fn exact_ops<
+pub(crate) open spec fn exact_ops<
     N,
     Plus: Fn(&N, &N) -> N,
     Minus: Fn(&N, &N) -> N,

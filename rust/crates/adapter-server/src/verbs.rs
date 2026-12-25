@@ -158,8 +158,8 @@ impl SubmitSession {
 
 type ReadBasis = (
     proto::Cut,
-    Option<proto::ReadEvidence>,
-    Option<u64>,
+    Option<proto::ReadCutEvidence>,
+    u32,
     Bytes,
     Option<typed_wire::SpeculativeReadHeader>,
     Option<proto::EdepEvidence>,
@@ -167,7 +167,7 @@ type ReadBasis = (
 
 fn check_read_page_seal(
     cut: &proto::Cut,
-    evidence: Option<&proto::ReadEvidence>,
+    evidence: Option<&proto::ReadCutEvidence>,
     require_cut_evidence: bool,
     strict_scan: bool,
 ) -> Result<(), Status> {

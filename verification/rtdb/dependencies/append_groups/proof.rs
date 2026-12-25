@@ -17,7 +17,6 @@ mod positions;
 mod positioned;
 mod record;
 mod segment;
-mod equality;
 mod settlement;
 pub use acceptance::{digest_eq, masking_bound};
 pub use append_claim::{AppendCommitment, AppendExpectation, Digest32, EMPTY_PLAIN_ROOT, MAX_APPEND_RECORDS};

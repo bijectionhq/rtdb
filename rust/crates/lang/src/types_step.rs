@@ -312,17 +312,19 @@ pub(crate) fn interval_family_matches(target_year_month: bool, source_year_month
 /// Validates and resolves `CastTarget::decimal(precision, scale)`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out is Default <==> precision is None,
-    (precision matches Some(p) && p > MAX_DECIMAL_PRECISION) ==> out is UnsupportedPrecision,
-    (precision matches Some(p) && p <= MAX_DECIMAL_PRECISION && (
-        p < i32::MIN as i64
-        || match scale { Some(s) => s < i32::MIN as i64 || s > i32::MAX as i64, None => false }
-    )) ==> out is Overflow,
-    (precision matches Some(p) && p <= MAX_DECIMAL_PRECISION && p >= i32::MIN as i64 && match scale { Some(s) => i32::MIN as i64 <= s && s <= i32::MAX as i64, None => true }) ==> (
-        out matches DecimalCastVerdict::Explicit { precision: ep, scale: es, bit_width }
-        && ep as i64 == p
-        && es as i64 == match scale { Some(s) => s, None => 0i64 }
-        && bit_width == if p <= 32 { 128u16 } else { 256u16 }
-    ),
+    precision matches Some(p) ==> {
+        &&& (p > MAX_DECIMAL_PRECISION ==> out is UnsupportedPrecision)
+        &&& (p <= MAX_DECIMAL_PRECISION && (
+            p < i32::MIN as i64
+            || match scale { Some(s) => s < i32::MIN as i64 || s > i32::MAX as i64, None => false }
+        ) ==> out is Overflow)
+        &&& (p <= MAX_DECIMAL_PRECISION && p >= i32::MIN as i64 && match scale { Some(s) => i32::MIN as i64 <= s && s <= i32::MAX as i64, None => true } ==> (
+            out matches DecimalCastVerdict::Explicit { precision: ep, scale: es, bit_width }
+            && ep as i64 == p
+            && es as i64 == match scale { Some(s) => s, None => 0i64 }
+            && bit_width == if p <= 32 { 128u16 } else { 256u16 }
+        ))
+    },
 ))]
 pub(crate) fn decimal_cast_spec(
     precision: Option<i64>,

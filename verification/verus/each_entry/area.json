@@ -103,6 +103,11 @@
           "file": "verification/verus/each_entry/laws.rs",
           "function": "a_rule_for_one_entry_holds_for_every_one",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/each_entry/laws.rs",
+          "function": "a_rule_for_one_entry_holds_for_every_one",
+          "category": "precondition not satisfied"
         }
       ]
     }

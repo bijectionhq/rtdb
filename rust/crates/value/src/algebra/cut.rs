@@ -118,32 +118,41 @@ pub proof fn the_last_is_seen<T>(items: Seq<T>, narrow: Test<T>, wide: Test<T>, 
     cuts_rise(items, narrow, wide, 0, a, b, items.len() as int);
 }
 
-/// A page that stops at a cut and the page that starts there hold every item once.
-pub proof fn pages_join<T>(items: Seq<T>, passes: Test<T>, at: int)
+#[verifier::spinoff_prover]
+proof fn pages_filter<T>(items: Seq<T>, passes: Test<T>, at: int)
     requires cut(items, passes, 0, at, items.len() as int),
-    ensures
-        items.take(at) + items.skip(at) == items,
-        items.filter(passes) == items.take(at),
+    ensures items.filter(passes) == items.take(at),
     decreases items.len(),
 {
-    assert(items.take(at) + items.skip(at) =~= items);
-    reveal(Seq::filter);
+    reveal_with_fuel(Seq::filter, 1);
     if items.len() > 0 {
         let rest = items.drop_last();
         let last = items.len() - 1;
         if at == items.len() {
             assert(passes(items[last]));
-            pages_join(rest, passes, last);
+            pages_filter(rest, passes, last);
             assert(rest.take(last) =~= rest);
             assert(items.take(at) =~= rest.push(items[last]));
         } else {
             assert(!passes(items[last]));
-            pages_join(rest, passes, at);
+            pages_filter(rest, passes, at);
             assert(rest.take(at) =~= items.take(at));
         }
     } else {
         assert(items.filter(passes) =~= items.take(at));
     }
+}
+
+/// A page that stops at a cut and the page that starts there hold every item once.
+#[verifier::spinoff_prover]
+pub proof fn pages_join<T>(items: Seq<T>, passes: Test<T>, at: int)
+    requires cut(items, passes, 0, at, items.len() as int),
+    ensures
+        items.take(at) + items.skip(at) == items,
+        items.filter(passes) == items.take(at),
+{
+    pages_filter(items, passes, at);
+    assert(items.take(at) + items.skip(at) =~= items);
 }
 
 }

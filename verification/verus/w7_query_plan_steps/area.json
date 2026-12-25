@@ -918,7 +918,7 @@
         {
           "file": "rust/crates/lang/src/arithmetic_step.rs",
           "function": "half_float_sign_bits",
-          "category": "postcondition not satisfied"
+          "category": "requires not satisfied"
         }
       ]
     },

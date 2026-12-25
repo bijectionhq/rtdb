@@ -42,14 +42,14 @@ pub struct BatchStore<Len, WeighAt, GetAt, Push, Pop> {
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
-    pub(super) open spec fn store_callable<
+    pub open spec fn store_callable<
         B, T, Len: Fn(&T) -> usize, WeighAt: Fn(&T, usize) -> (usize, u8),
         GetAt: Fn(&T, usize) -> (u32, B), Push: Fn(T, (u32, B)) -> T, Pop: Fn(T) -> T,
     >(store: BatchStore<Len, WeighAt, GetAt, Push, Pop>) -> bool {
         exists|contents: spec_fn(T) -> Seq<(u32, B)>| store_ready(store, contents)
     }
 
-    pub(super) open spec fn store_ready<
+    pub open spec fn store_ready<
         B, T, Len: Fn(&T) -> usize, WeighAt: Fn(&T, usize) -> (usize, u8),
         GetAt: Fn(&T, usize) -> (u32, B), Push: Fn(T, (u32, B)) -> T, Pop: Fn(T) -> T,
     >(store: BatchStore<Len, WeighAt, GetAt, Push, Pop>, contents: spec_fn(T) -> Seq<(u32, B)>) -> bool {
@@ -415,14 +415,15 @@ pub fn joined_level(parts: &[Part]) -> Option<u8> {
         forall|t: &T| #[trigger] len.requires((t,)),
         forall|t: &T, n: usize, i: usize|
             #[trigger] len.ensures((t,), n) && i < n ==> #[trigger] weigh_at.requires((t, i)),
-        forall|t: &T, i: usize, a: (usize, u8), b: (usize, u8)|
-            #[trigger] weigh_at.ensures((t, i), a)
+        forall|t: &T, n: usize, i: usize, a: (usize, u8), b: (usize, u8)|
+            #[trigger] len.ensures((t,), n) && i < n
+            && #[trigger] weigh_at.ensures((t, i), a)
             && #[trigger] weigh_at.ensures((t, i), b) ==> a.0 == b.0,
     ensures
         out matches Some(taken) ==> 2 <= taken
             && forall|contents: spec_fn(T) -> Seq<(u32, B)>|
                 (forall|t: &T, n: usize| #[trigger] len.ensures((t,), n) ==> n == contents(*t).len())
-                ==> taken <= contents(*batches).len(),
+                ==> taken <= (#[trigger] contents(*batches)).len(),
 ))]
 fn joinable<B, T, Len: Copy + Fn(&T) -> usize, WeighAt: Copy + Fn(&T, usize) -> (usize, u8)>(
     batches: &T, len: Len, weigh_at: WeighAt,
@@ -439,8 +440,9 @@ fn joinable<B, T, Len: Copy + Fn(&T) -> usize, WeighAt: Copy + Fn(&T, usize) -> 
             len.ensures((batches,), count), 0 < count,
             forall|t: &T, n: usize, i: usize|
                 #[trigger] len.ensures((t,), n) && i < n ==> #[trigger] weigh_at.requires((t, i)),
-            forall|t: &T, i: usize, a: (usize, u8), b: (usize, u8)|
-                #[trigger] weigh_at.ensures((t, i), a)
+            forall|t: &T, n: usize, i: usize, a: (usize, u8), b: (usize, u8)|
+                #[trigger] len.ensures((t,), n) && i < n
+                && #[trigger] weigh_at.ensures((t, i), a)
                 && #[trigger] weigh_at.ensures((t, i), b) ==> a.0 == b.0,
             0 < last,
             forall|out: (usize, u8)| #[trigger] weigh_at.ensures((batches, (count - 1) as usize), out) ==> out.0 == last,
@@ -515,6 +517,11 @@ fn pack_tail<
     proof_decl! {
         let ghost before_store = batches;
         let ghost addresses = starts@;
+    }
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! {
+        assert((first + 0int) as usize == first);
+        assert(store.get_at.ensures((&before_store, (first + 0int) as usize), tail@[0]));
     }
     let mut left = count;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(

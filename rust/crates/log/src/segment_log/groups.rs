@@ -173,17 +173,17 @@ pub(crate) fn claim_rows<T, F: Fn(&T) -> T>(group: &[(Lsn, T)], copy: F) -> Opti
             &&& groups@.len() > 0
             &&& forall|i: int| 0 <= i < groups@.len() ==> (#[trigger] groups@[i]).start < groups@[i].end <= records@.len()
         },
-        out matches Err(e) && records@.len() == 0 ==> e == malformed && final(inspected)@ == 0,
+        out matches Err(e) ==> (records@.len() == 0 ==> e == malformed && final(inspected)@ == 0),
         forall|width: Width<T>| #[trigger] readable(size, width) ==> {
             &&& (out is Ok) == (records@.len() > 0 && admitted(records@, width, records@.len() as int))
             &&& out matches Ok(groups) ==> greedy(records@, width, groups@, records@.len() as int)
-            &&& out matches Err(e) && records@.len() > 0 ==> {
+            &&& out matches Err(e) ==> (records@.len() > 0 ==> {
                 let i = final(inspected)@ - 1;
                 &&& 0 <= i < records@.len()
                 &&& admitted(records@, width, i)
                 &&& if !positioned(records@, i) { e == malformed }
                     else { e == large && width(records@[i].1) > APPEND_BYTES }
-            }
+            })
         },
 ))]
 pub(super) fn split<T, E, F: Fn(&T) -> usize>(
@@ -197,7 +197,7 @@ pub(super) fn split<T, E, F: Fn(&T) -> usize>(
     }
     if records.is_empty() { return Err(malformed); }
     let first = records[0].0.0;
-    let mut groups = Vec::new();
+    let mut groups: Vec<Range<usize>> = Vec::new();
     let mut start = 0;
     let mut bytes = 0;
     let mut index = 0;

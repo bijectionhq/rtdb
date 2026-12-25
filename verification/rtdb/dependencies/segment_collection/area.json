@@ -10,7 +10,6 @@
   "logkeeper_sources": [
     "law/src/equality.rs",
     "law/src/segment.rs",
-    "law/src/equality.rs",
     "law/src/settlement.rs",
     "law/src/mutation.rs",
     "law/src/acceptance.rs",

@@ -8531,9 +8531,11 @@ async fn a_fork_names_a_version_that_a_restore_undid_and_a_pass_emptied_before_i
         let origin = root.forks().fork_root(CHILD, ForkFrom::Head).await.unwrap();
         let statement = BirthStatement::new([0x5a; 32]).unwrap().over(Audience::Closed, AudienceSalt::new([0x5c; 32]));
         let birth = root.forks().shared_birth(CHILD, &origin, DEFAULT_HISTORY_WINDOW, None, statement).await.unwrap();
+        let cell_ref = &cell;
+        let birth_ref = &birth;
         let be_born = || async {
-            put_birth_root(cell.store.as_ref(), CHILD, &birth, None).await.unwrap();
-            cell.logs.observer(CHILD).adopt_fork(birth.root, birth.basis).await.unwrap();
+            put_birth_root(cell_ref.store.as_ref(), CHILD, birth_ref, None).await.unwrap();
+            cell_ref.logs.observer(CHILD).adopt_fork(birth_ref.root.clone(), birth_ref.basis.clone()).await.unwrap();
         };
         if !under_way { be_born().await; }
 

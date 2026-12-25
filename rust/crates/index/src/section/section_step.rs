@@ -162,6 +162,17 @@ pub fn restart_table_end(
         return None;
     }
     let count = restarts as usize;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        vstd::arithmetic::div_mod::lemma_fundamental_div_mod(body_len as int, record_size as int);
+        let q = (body_len as int) / (record_size as int);
+        let r = (body_len as int) % (record_size as int);
+        assert(((count as int) <= q) <==> ((count as int) * (record_size as int) <= (body_len as int))) by (nonlinear_arith)
+            requires
+                record_size > 0usize,
+                body_len as int == (record_size as int) * q + r,
+                0 <= r < record_size as int;
+    }
     if count > body_len / record_size {
         return None;
     }
@@ -264,9 +275,9 @@ pub fn delta_size_fits(payload_len: usize, base_len: usize, changed: usize) -> O
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
         !continuing ==> out is Literal,
-        (continuing && anchor_size matches Some(a) && prev_size matches Some(p) && p < a) ==> out is Previous,
-        (continuing && anchor_size matches Some(a)
-            && !(prev_size matches Some(p) && p < a)) ==> out is Anchor,
+        (continuing && (anchor_size matches Some(a) && (prev_size matches Some(p) && p < a))) ==> out is Previous,
+        (continuing && (anchor_size matches Some(a)
+            && !(prev_size matches Some(p) && p < a))) ==> out is Anchor,
         (continuing && anchor_size is None && prev_size is Some) ==> out is Previous,
         (continuing && anchor_size is None && prev_size is None) ==> out is Literal,
 ))]
@@ -315,7 +326,7 @@ pub fn classify_payload_tag(tag: u8, continuing: bool) -> PayloadTag {
 /// Validates that a delta's base width is at most 64 bytes and matches the encoded bitmap byte count.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out == (width <= 64 && bitmap_bytes == if width == 0 { 0usize } else { (width + 7) / 8 }),
+        out == (width <= 64 && bitmap_bytes == if width == 0 { 0int } else { (width + 7) / 8 }),
 ))]
 pub fn delta_header_valid(width: usize, bitmap_bytes: usize) -> bool {
     if width > 64 {

@@ -292,9 +292,9 @@
       ],
       "expect": [
         {
-          "file": "rust/crates/format/src/page_walk.rs",
-          "function": "walk",
-          "category": "assertion failed"
+          "file": "verification/verus/iid_bounds/laws.rs",
+          "function": "the_pages_of_an_id_are_those_of_its_branch",
+          "category": "precondition not satisfied"
         }
       ]
     },

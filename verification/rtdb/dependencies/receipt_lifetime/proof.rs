@@ -66,7 +66,6 @@ mod storage;
 // run_area.py --logkeeper-objects. No local model of the lease is used.
 mod equality;
 mod segment;
-mod equality;
 mod settlement;
 mod acceptance;
 mod head;
@@ -343,8 +342,8 @@ impl<'a> Restores<'a> {
         };
         let ok = chain::valid(self.older, self.kept, id, id);
         proof {
-            chain::named_seq_matches(self.older@, id, self.older@);
-            chain::named_seq_matches(self.kept@, id, self.kept@);
+            assert(chain::projects(self.older@, id, self.older@));
+            assert(chain::projects(self.kept@, id, self.kept@));
         }
         ok
     }
@@ -405,8 +404,8 @@ fn retry_after_reopen<'a, U>(
     {
         let out = lookup::done(restores.older, restores.kept, named, named, restores.inherited, lookup::Asked::Undone(p));
         proof {
-            chain::named_seq_matches(restores.older@, named, restores.older@);
-            chain::named_seq_matches(restores.kept@, named, restores.kept@);
+            assert(chain::projects(restores.older@, named, restores.older@));
+            assert(chain::projects(restores.kept@, named, restores.kept@));
         }
         out
     };

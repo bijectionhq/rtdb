@@ -25,7 +25,7 @@ proof fn adapter_changes_scan_bounds_positive(events: usize, requested: usize, m
     ensures
         ({
             let base = if events < 1 { 1usize } else { events };
-            let wanted = if base <= usize::MAX - 2 { base + 2 } else { usize::MAX };
+            let wanted = if base <= usize::MAX - 2 { base + 2 } else { usize::MAX as int };
             wanted >= 3
         }),
         (if requested <= maximum { requested } else { maximum }) <= maximum,

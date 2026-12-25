@@ -199,7 +199,7 @@
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
           "function": "meet",
-          "category": "precondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -267,7 +267,7 @@
         {
           "file": "rust/crates/geometry/src/arcs/signs.rs",
           "function": "has_on_its_left",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

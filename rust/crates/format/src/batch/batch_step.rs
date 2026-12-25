@@ -214,10 +214,23 @@ pub fn put_batch_header_bound(
 ) -> Option<usize> {
     let header_bytes = if row_bytes == 0 {
         0usize
-    } else if rows > usize::MAX / row_bytes {
-        return None;
     } else {
-        rows * row_bytes
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            vstd::arithmetic::div_mod::lemma_fundamental_div_mod(usize::MAX as int, row_bytes as int);
+            let q = (usize::MAX as int) / (row_bytes as int);
+            let r = (usize::MAX as int) % (row_bytes as int);
+            assert(((rows as int) <= q) <==> ((rows as int) * (row_bytes as int) <= (usize::MAX as int))) by (nonlinear_arith)
+                requires
+                    row_bytes > 0usize,
+                    usize::MAX as int == (row_bytes as int) * q + r,
+                    0 <= r < row_bytes as int;
+        }
+        if rows > usize::MAX / row_bytes {
+            return None;
+        } else {
+            rows * row_bytes
+        }
     };
     if header_bytes > usize::MAX - document_bytes {
         return None;
@@ -396,10 +409,23 @@ pub fn put_admission_allowed(rows: usize, has_existing_column: bool) -> bool {
 pub fn linear_column_bytes(rows: usize, per_row: usize, overhead: usize) -> Option<usize> {
     let scaled = if per_row == 0 {
         0usize
-    } else if rows > usize::MAX / per_row {
-        return None;
     } else {
-        rows * per_row
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            vstd::arithmetic::div_mod::lemma_fundamental_div_mod(usize::MAX as int, per_row as int);
+            let q = (usize::MAX as int) / (per_row as int);
+            let r = (usize::MAX as int) % (per_row as int);
+            assert(((rows as int) <= q) <==> ((rows as int) * (per_row as int) <= (usize::MAX as int))) by (nonlinear_arith)
+                requires
+                    per_row > 0usize,
+                    usize::MAX as int == (per_row as int) * q + r,
+                    0 <= r < per_row as int;
+        }
+        if rows > usize::MAX / per_row {
+            return None;
+        } else {
+            rows * per_row
+        }
     };
     if scaled > usize::MAX - overhead {
         return None;

@@ -406,6 +406,11 @@
           "file": "rust/crates/history/src/lineage/birth_image.rs",
           "function": "decode",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/history/src/lineage/birth_image.rs",
+          "function": "decode",
+          "category": "precondition not satisfied"
         }
       ]
     }

@@ -7,9 +7,8 @@ extern crate self as rtdb_value;
 // The law is read from the immutable, common Logkeeper revision in
 // Cargo and Lake. The RTDB deadline and journal modules are production.
 mod equality;
-pub use equality::told_by_eq;
+pub use equality::{ties, told_by_eq};
 mod segment;
-mod equality;
 mod settlement;
 mod mutation;
 mod acceptance;
@@ -33,8 +32,7 @@ mod fence_check;
 mod checkpoint_record;
 use clock_bounds as clock;
 use identity_fields as identity;
-pub use acceptance::{FenceEnd, FenceReply, certificate_admits, digest_eq, fence_end, store_answer_counts};
-pub use equality::told_by_eq;
+pub use acceptance::{FenceEnd, FenceReply, bytes_eq, certificate_admits, digest_eq, fence_end, store_answer_counts};
 pub use head::held_fence_reply;
 pub use segment::{
     ResealAdmission, SealSpan, cutoff_valid, reseal_admission, seal_holds, seal_link,
@@ -556,6 +554,7 @@ fn rival_takeovers(
 
 /// A lost writer reply followed by reopening the checkpoint and applying
 /// the just-published seals must preserve the reply and all register fields.
+#[verifier::spinoff_prover]
 fn writer_retry(
     prior: &register::RootRegister, checkpoint: &coverage::RootCheckpoint, through: u64, epoch: u64,
     newest: Option<RegisteredRoot>, staging: Option<RegisteredRoot>,
@@ -580,25 +579,28 @@ fn writer_retry(
                     || newest == Some(r) || staging == Some(r)) && book.lookup(r).is_none())
         },
 {
+    hide(boundary::positioned);
+    hide(coverage::ordered);
     if !prior.valid_entries() || !prior.permits(epoch) { return None; }
     let history = checkpoint.open(through)?;
     let (book, reply) = prior.for_writer(epoch, &history, newest, staging, required);
     let recovered = registered_recovery(&book, checkpoint, through).unwrap();
     let (retry, answer) = book.for_writer(epoch, &recovered, newest, staging, required);
     proof {
-        assert forall|p: u64| coverage::lookup(book.covered@, p).is_none() implies
-            #[trigger] register::observed(coverage::lookup(recovered.covered@, p)) ==
-            #[trigger] register::observed(coverage::lookup(history.covered@, p)) by {
-            book.winner_record(p);
-            assert(coverage::lookup(recovered.covered@, p) == book.recovered(history.covered@, p));
+        assert(retry.epoch == book.epoch && retry.covered@ == book.covered@ && retry.pending@ == book.pending@
+            && answer == reply
+            && answer == winners::reply(prior.covered@, prior.epoch == epoch, checkpoint.covered@, newest)
+            && answer == match newest { Some(root) => retry.occupant(root.0), None => None }) by {
+            assert forall|p: u64| coverage::lookup(book.covered@, p).is_none() implies
+                #[trigger] register::observed(coverage::lookup(recovered.covered@, p)) ==
+                #[trigger] register::observed(coverage::lookup(history.covered@, p)) by {
+                book.winner_record(p);
+                assert(coverage::lookup(recovered.covered@, p) == book.recovered(history.covered@, p));
+            }
+            winners::repeat(prior.covered@, prior.epoch == epoch, history.covered@,
+                winners::demands(required@, newest, staging), &book, recovered.covered@, retry.covered@);
+            if let Some(root) = newest { book.same_winner(&retry, root.0); }
         }
-        winners::repeat(prior.covered@, prior.epoch == epoch, history.covered@,
-            winners::demands(required@, newest, staging), &book, recovered.covered@, retry.covered@);
-        assert(retry.epoch == book.epoch);
-        assert(retry.covered@ == book.covered@);
-        assert(retry.pending@ == book.pending@);
-        if let Some(root) = newest { book.same_winner(&retry, root.0); }
-        assert(answer == reply);
         let wanted = winners::demands(required@, newest, staging);
         assert forall|other: Seq<u64>| #[trigger] winners::same_positions(winners::positions(book.covered@),
             wanted, other) implies book.covered@.len() <= other.len() && (book.covered@.len() == other.len() ==>
@@ -1569,11 +1571,13 @@ fn opens_for_writer<'a>(bytes: &'a [u8], turn: Option<&[u8]>, same_database: boo
     ensures
         restore::wrapped(bytes@) && turn is None ==> out is None,
         !restore::wrapped(bytes@) && turn is Some ==> out is None,
-        out matches Some(head) && !restore::wrapped(bytes@) ==> head@ == bytes@,
-        out matches Some(head) && restore::wrapped(bytes@) ==> {
-            &&& restore::fits(bytes@) && same_database
-            &&& head@ == restore::current(bytes@)
-            &&& turn matches Some(input) && input@ == restore::ticket(bytes@.subrange(37, 69), restore::original(bytes@))
+        out matches Some(selected) ==> {
+            &&& (!restore::wrapped(bytes@) ==> selected@ == bytes@)
+            &&& (restore::wrapped(bytes@) ==> {
+                &&& restore::fits(bytes@) && same_database
+                &&& selected@ == restore::current(bytes@)
+                &&& turn matches Some(input) && input@ == restore::ticket(bytes@.subrange(37, 69), restore::original(bytes@))
+            })
         },
 {
     let (selected, held) = restore::select(bytes, false)?;
@@ -2292,13 +2296,119 @@ fn witnessed_candidate(
     let accepted = collection_receipt_matches_journal(
         entries, key, expired, candidate, previous, archive_bound, 0,
     );
+    let mut j: usize = 0;
+    while j < entries.len()
+        invariant
+            j <= entries@.len(),
+            frontier::total(key), frontier::total(expired),
+            frontier::projects(key, |id: u128| id),
+            frontier::projects(expired, |d: WitnessedDeadline| d.instant().0 <= lower.0),
+            forall|k: int| 0 <= k < j ==> #[trigger] call_ensures(key, (entries@[k].0,), entries@[k].0),
+            forall|k: int| 0 <= k < j ==> match (#[trigger] entries@[k]).1.state {
+                Settled(d) => call_ensures(expired, (d,), d.instant().0 <= lower.0),
+                _ => true,
+            },
+        decreases entries@.len() - j,
+    {
+        let _ = key(entries[j].0);
+        if let Settled(d) = entries[j].1.state {
+            let _ = expired(d);
+        }
+        j += 1;
+    }
     proof {
         let id_fn = |id: u128| id;
         let past = |d: WitnessedDeadline| d.instant().0 <= lower.0;
-        result_matches(key, id_fn);
-        result_matches(expired, past);
+        frontier::total_projects(key);
+        frontier::total_projects(expired);
+        assert forall|k: int| 0 <= k < entries@.len() implies {
+            &&& result_of(key)(entries@[k].0) == id_fn(entries@[k].0)
+            &&& match (#[trigger] entries@[k]).1.state {
+                Settled(d) => result_of(expired)(d) == past(d),
+                _ => true,
+            }
+        } by {
+            assert(call_ensures(key, (entries@[k].0,), entries@[k].0));
+            if let Settled(d) = entries@[k].1.state {
+                assert(call_ensures(expired, (d,), d.instant().0 <= lower.0));
+            }
+        }
         assert(row_links(entries@, result_of(key)) =~= row_links(entries@, id_fn));
         assert(frontier::row_holds(entries@, result_of(expired)) =~= frontier::row_holds(entries@, past));
+        assert forall|b: u64| #[trigger] released_range(entries@, result_of(expired), b, archive_bound)
+            == released_range(entries@, past, b, archive_bound) by {
+            assert forall|i: int| 0 <= i < entries@.len() implies
+                laws::released((#[trigger] entries@[i]).1, result_of(expired))
+                    == laws::released(entries@[i].1, past) by {
+                if let Settled(d) = entries@[i].1.state {
+                    assert(result_of(expired)(d) == past(d));
+                }
+            }
+            assert forall|p: u64| b <= p < archive_bound implies
+                #[trigger] laws::released_position(entries@, result_of(expired), p)
+                    == laws::released_position(entries@, past, p) by {
+                if laws::released_position(entries@, result_of(expired), p) {
+                    let i = choose|i: int| 0 <= i < entries@.len()
+                        && (#[trigger] entries@[i]).1.extent.base <= p <= entries@[i].1.extent.end
+                        && laws::released(entries@[i].1, result_of(expired));
+                    assert(laws::released(entries@[i].1, past));
+                }
+                if laws::released_position(entries@, past, p) {
+                    let i = choose|i: int| 0 <= i < entries@.len()
+                        && (#[trigger] entries@[i]).1.extent.base <= p <= entries@[i].1.extent.end
+                        && laws::released(entries@[i].1, past);
+                    assert(laws::released(entries@[i].1, result_of(expired)));
+                }
+            }
+            if released_range(entries@, result_of(expired), b, archive_bound) {
+                assert forall|j: int| 0 <= j < entries@.len() && #[trigger] entries@[j].1.extent.base < archive_bound
+                    && (b <= entries@[j].1.extent.end || b <= entries@[j].1.extent.base)
+                    implies laws::released(entries@[j].1, past) by {
+                    assert(laws::released(entries@[j].1, result_of(expired)));
+                }
+                assert forall|p: u64| b <= p < archive_bound implies
+                    #[trigger] laws::released_position(entries@, past, p) by {
+                    assert(laws::released_position(entries@, result_of(expired), p));
+                }
+            }
+            if released_range(entries@, past, b, archive_bound) {
+                assert forall|j: int| 0 <= j < entries@.len() && #[trigger] entries@[j].1.extent.base < archive_bound
+                    && (b <= entries@[j].1.extent.end || b <= entries@[j].1.extent.base)
+                    implies laws::released(entries@[j].1, result_of(expired)) by {
+                    assert(laws::released(entries@[j].1, past));
+                }
+                assert forall|p: u64| b <= p < archive_bound implies
+                    #[trigger] laws::released_position(entries@, result_of(expired), p) by {
+                    assert(laws::released_position(entries@, past, p));
+                }
+            }
+        }
+        if admissible_cut(entries@, result_of(key), result_of(expired), archive_bound) {
+            let links = row_links(entries@, id_fn);
+            if !first_in(links, links.len() as int, None) || archive_bound > 1 {
+                let (b, o) = choose|b: u64, o: Seq<usize>| {
+                    &&& first_in(links, links.len() as int, Some(b))
+                    &&& #[trigger] follows(links, Some(b), o)
+                    &&& frontier::walked(links, b, o)
+                    &&& archive_bound <= frontier::after_chain(b, frontier::last_end(links, o))
+                    &&& released_range(entries@, result_of(expired), b, archive_bound)
+                };
+                assert(released_range(entries@, past, b, archive_bound));
+            }
+        }
+        if admissible_cut(entries@, id_fn, past, archive_bound) {
+            let links = row_links(entries@, id_fn);
+            if !first_in(links, links.len() as int, None) || archive_bound > 1 {
+                let (b, o) = choose|b: u64, o: Seq<usize>| {
+                    &&& first_in(links, links.len() as int, Some(b))
+                    &&& #[trigger] follows(links, Some(b), o)
+                    &&& frontier::walked(links, b, o)
+                    &&& archive_bound <= frontier::after_chain(b, frontier::last_end(links, o))
+                    &&& released_range(entries@, past, b, archive_bound)
+                };
+                assert(released_range(entries@, result_of(expired), b, archive_bound));
+            }
+        }
         assert(admissible_cut(entries@, result_of(key), result_of(expired), archive_bound)
             == admissible_cut(entries@, id_fn, past, archive_bound));
         if accepted is Some && archive_bound > 1 {
@@ -2686,11 +2796,43 @@ fn witnessed_terminal(
         return None;
     };
     let (until, past) = read_terminal(maximum, lower, upper);
+    let mut j: usize = 0;
+    while j < entries.len()
+        invariant
+            j <= entries@.len(),
+            frontier::total(key), frontier::total(micros),
+            frontier::projects(key, |id: u128| id),
+            frontier::projects(micros, |d: WitnessedDeadline| d.instant().0),
+            forall|k: int| 0 <= k < j ==> #[trigger] call_ensures(key, (entries@[k].0,), entries@[k].0),
+            forall|k: int| 0 <= k < j ==> match (#[trigger] entries@[k]).1.state {
+                Settled(d) => call_ensures(micros, (d,), d.instant().0),
+                _ => true,
+            },
+        decreases entries@.len() - j,
+    {
+        let _ = key(entries[j].0);
+        if let Settled(d) = entries[j].1.state {
+            let _ = micros(d);
+        }
+        j += 1;
+    }
     proof {
         let id_fn = |id: u128| id;
         let view_fn = |d: WitnessedDeadline| d.instant().0;
-        result_matches(key, id_fn);
-        result_matches(micros, view_fn);
+        frontier::total_projects(key);
+        frontier::total_projects(micros);
+        assert forall|k: int| 0 <= k < entries@.len() implies {
+            &&& result_of(key)(entries@[k].0) == id_fn(entries@[k].0)
+            &&& match (#[trigger] entries@[k]).1.state {
+                Settled(d) => result_of(micros)(d) == view_fn(d),
+                _ => true,
+            }
+        } by {
+            assert(call_ensures(key, (entries@[k].0,), entries@[k].0));
+            if let Settled(d) = entries@[k].1.state {
+                assert(call_ensures(micros, (d,), d.instant().0));
+            }
+        }
         let links = row_links(entries@, id_fn);
         let deadlines = row_deadlines(entries@, view_fn);
         assert(row_links(entries@, result_of(key)) =~= links);

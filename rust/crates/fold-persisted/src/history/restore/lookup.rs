@@ -509,6 +509,12 @@ pub(super) fn last_undo<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent:
         out == (!unpicked(spans(named_seq(compact@, older) + named_seq(full@, recent)), asked, 0) || !unpicked(inherited@, asked, 0)),
         asked matches Asked::Undone(version) ==>
             out == (!clear(spans(named_seq(compact@, older) + named_seq(full@, recent)), version, 0) || !clear(inherited@, version, 0)),
+        forall|first: Seq<Named>, last: Seq<Named>|
+            #[trigger] projects(compact@, older, first) && #[trigger] projects(full@, recent, last) ==> {
+            &&& out == (!unpicked(spans(first + last), asked, 0) || !unpicked(inherited@, asked, 0))
+            &&& asked matches Asked::Undone(version) ==>
+                out == (!clear(spans(first + last), version, 0) || !clear(inherited@, version, 0))
+        },
 ))]
 pub(super) fn done<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(&'b B) -> Named>(
     compact: &'a [A], full: &'b [B], older: Older, recent: Recent, inherited: &[UndoneSpan], asked: Asked,

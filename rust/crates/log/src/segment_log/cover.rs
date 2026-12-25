@@ -291,7 +291,7 @@ pub(super) open spec fn reads_stream<'a, T: 'a, L: Fn(&'a T) -> &'a [BatchSeal]>
         covering > earlier@.len() ==> out is None && final(scanned)@ == 0,
         forall|model: Stream<T>, incoming: T|
             #[trigger] reads_stream(read, model)
-            && edge == (model.edge)(*last, incoming)
+            && edge == #[trigger] (model.edge)(*last, incoming)
             && links@ == (model.links)(incoming)
             && covering <= earlier@.len()
             && #[trigger] represents(model, earlier@.push(*last), covering as int) ==> {
@@ -325,14 +325,14 @@ pub(super) fn extend<'a, T: 'a, L: Fn(&'a T) -> &'a [BatchSeal]>(
     );
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
-        let held = source@.skip(earlier@.len() - covering);
-        if held.len() > 0 {
+        if earlier@.len() - covering < source@.len() {
+            let held = source@.skip(earlier@.len() - covering);
             assert(held.skip(1) =~= source@.skip(earlier@.len() + 1 - covering));
         }
         assert(links@.skip(0) =~= links@);
         assert forall|model: Stream<T>, incoming: T|
             #[trigger] reads_stream(read, model)
-            && edge == (model.edge)(*last, incoming)
+            && edge == #[trigger] (model.edge)(*last, incoming)
             && links@ == (model.links)(incoming)
             && #[trigger] represents(model, earlier@.push(*last), covering as int) implies {
             let old = earlier@.push(*last);

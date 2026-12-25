@@ -113,6 +113,11 @@
           "file": "verification/verus/cold_line/laws.rs",
           "function": "a_told_file_was_read",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/cold_line/laws.rs",
+          "function": "a_told_file_was_read",
+          "category": "postcondition not satisfied"
         }
       ]
     },

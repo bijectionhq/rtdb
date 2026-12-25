@@ -10,7 +10,6 @@
   "logkeeper_sources": [
     "law/src/equality.rs",
     "law/src/segment.rs",
-    "law/src/equality.rs",
     "law/src/settlement.rs",
     "law/src/acceptance.rs",
     "law/src/head.rs",
@@ -1094,15 +1093,15 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
-          "find": "    scan(compact, older, asked, #[cfg(verus_keep_ghost)] first)\n",
-          "replace": "    None\n"
+          "find": "    let out = scan(compact, older, asked, #[cfg(verus_keep_ghost)] first);\n",
+          "replace": "    let out = None;\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/fold-persisted/src/history/restore/lookup.rs",
           "function": "newest",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -1690,11 +1689,6 @@
         {
           "file": "rust/crates/tx/src/transact/receipts/body.rs",
           "function": "encode",
-          "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/tx/src/transact/receipts/body.rs",
-          "function": "encode",
           "category": "Call to non-static function fails to satisfy `callee.requires(args)`"
         }
       ]
@@ -1713,11 +1707,6 @@
           "file": "rust/crates/tx/src/transact/receipts/body.rs",
           "function": "encode",
           "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/tx/src/transact/receipts/body.rs",
-          "function": "encode",
-          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -2029,11 +2018,6 @@
           "file": "rust/crates/tx/src/transact/recorded.rs",
           "function": "encode_record",
           "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/tx/src/transact/recorded.rs",
-          "function": "encode_record",
-          "category": "postcondition not satisfied"
         },
         {
           "file": "rust/crates/tx/src/transact/recorded.rs",

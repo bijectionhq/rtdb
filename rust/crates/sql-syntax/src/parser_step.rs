@@ -283,13 +283,13 @@ pub fn quantified_comparison_admitted(is_comparison_op: bool, has_quantifier: bo
         paren_depth < usize::MAX,
         case_depth < usize::MAX,
     ensures
-        (token is LParen) ==> (action == PositionScanAction::Continue { paren_depth: paren_depth + 1, case_depth }),
+        (token is LParen) ==> (action == PositionScanAction::Continue { paren_depth: (paren_depth + 1) as usize, case_depth }),
         (token is RParen && paren_depth == 0) ==> (action is Stop),
         (token is RParen && paren_depth > 0) ==> (action == PositionScanAction::Continue { paren_depth: (paren_depth - 1) as usize, case_depth }),
-        (token is Case && paren_depth == 0) ==> (action == PositionScanAction::Continue { paren_depth, case_depth: case_depth + 1 }),
+        (token is Case && paren_depth == 0) ==> (action == PositionScanAction::Continue { paren_depth, case_depth: (case_depth + 1) as usize }),
         (token is End && paren_depth == 0 && case_depth > 0) ==> (action == PositionScanAction::Continue { paren_depth, case_depth: (case_depth - 1) as usize }),
         (token is End && paren_depth == 0 && case_depth == 0) ==> (action == PositionScanAction::Continue { paren_depth, case_depth: 0 }),
-        (token is In && paren_depth == 0 && case_depth == 0) ==> (action is RecordIn),
+        (token is In && paren_depth == 0 && case_depth == 0) <==> (action is RecordIn),
         (token is Eof) ==> (action is Stop),
 ))]
 pub fn position_scan_step(

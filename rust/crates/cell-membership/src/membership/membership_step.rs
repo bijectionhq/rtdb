@@ -142,7 +142,7 @@ pub fn neighbor_window_start(mine: usize, len: usize, k: usize) -> usize {
     ensures
         out <= len,
         out <= 2 * k,
-        out == if 2 * k < len { 2 * k } else { len },
+        out == if 2 * k < len { 2 * k } else { len as int },
 ))]
 pub fn neighbor_window_count(len: usize, k: usize) -> usize {
     let two_k = 2 * k;
@@ -347,12 +347,18 @@ pub fn next_refresh_deadline(now: i64, heartbeat_ms: i64, prior_refresh_by: Opti
         fanout > 0,
     ensures
         out is None <==> slot < refreshers,
-        out matches Some(parent) ==> slot >= refreshers && parent == (slot - refreshers) / fanout && parent < slot,
+        out matches Some(parent) ==> slot >= refreshers && parent == ((slot - refreshers) as int) / (fanout as int) && parent < slot,
 ))]
 pub fn gossip_parent_slot(slot: usize, refreshers: usize, fanout: usize) -> Option<usize> {
     if slot < refreshers {
         None
     } else {
-        Some((slot - refreshers) / fanout)
+        let diff = slot - refreshers;
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert((diff as int) / (fanout as int) < slot) by (nonlinear_arith)
+                requires refreshers > 0, fanout > 0, slot >= refreshers, diff == slot - refreshers;
+        }
+        Some(diff / fanout)
     }
 }

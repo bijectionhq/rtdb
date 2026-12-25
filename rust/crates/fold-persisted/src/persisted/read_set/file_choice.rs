@@ -94,10 +94,11 @@ pub fn current_may_need<F: Copy, SP: Fn(F, i64) -> bool, HR: Fn(F, &Iid) -> bool
             && #[trigger] selects(may_want, wants)
             && (points matches Some(few) ==> forall|id: Seq<u8>| #[trigger] wants(id)
                 ==> exists|j: int| 0 <= j < few@.len() && (#[trigger] few@[j]).0@ == id)
-            ==> !wanted_needs(after, wants, has, holds, file),
+            ==> !#[trigger] wanted_needs(after, wants, has, holds, file),
 ))]
+#[allow(unused_variables)]
 pub fn wanted_may_need<F, M: Fn(&Iid) -> bool, W: Fn(&Iid, &Iid) -> bool>(
-    _file: F, after: Option<u64>, last_commit: Option<u64>,
+    file: F, after: Option<u64>, last_commit: Option<u64>,
     partition: Option<(Iid, Iid)>, recorded: Option<(Iid, Iid)>,
     may_hold: M, may_want: W, points: Option<&[Iid]>,
 ) -> bool {

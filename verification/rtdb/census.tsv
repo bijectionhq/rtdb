@@ -334,7 +334,7 @@ rust/crates/catalog/src/publish_record_step.rs	rust/crates/catalog	kernel	28	20	
 rust/crates/catalog/src/rebuild_account.rs	rust/crates/catalog	kernel+test	12	7	0	0	0	0	0	0	4	1	7	0	compaction_step
 rust/crates/catalog/src/registry.rs	rust/crates/catalog	kernel+test	93	0	0	8	0	0	0	66	17	2	0	0	-
 rust/crates/catalog/src/registry/id_rule.rs	rust/crates/catalog	kernel+test	4	2	0	0	0	0	0	0	1	1	2	0	registry_ids
-rust/crates/catalog/src/registry/registry_step.rs	rust/crates/catalog	kernel	19	14	0	0	0	0	0	0	0	5	14	0	coord_engine_steps
+rust/crates/catalog/src/registry/registry_step.rs	rust/crates/catalog	kernel	19	14	0	0	0	0	0	0	0	5	13	0	coord_engine_steps
 rust/crates/catalog/src/registry/sketch_drop.rs	rust/crates/catalog	kernel	3	1	2	0	0	0	0	0	0	0	3	0	sketch_drop
 rust/crates/catalog/src/successors.rs	rust/crates/catalog	kernel	4	0	0	2	0	2	0	0	0	0	0	0	-
 rust/crates/catalog/src/taint.rs	rust/crates/catalog	kernel+test	38	0	0	30	0	5	0	0	3	0	0	0	-
@@ -393,7 +393,7 @@ rust/crates/cell-membership/src/membership/absence_step.rs	rust/crates/cell-memb
 rust/crates/cell-membership/src/membership/agent.rs	rust/crates/cell-membership	kernel+test	48	0	0	6	0	10	4	2	25	1	0	0	-
 rust/crates/cell-membership/src/membership/control.rs	rust/crates/cell-membership	kernel+test	10	0	0	3	0	4	0	0	1	2	0	0	-
 rust/crates/cell-membership/src/membership/gossip.rs	rust/crates/cell-membership	kernel+test	15	0	0	0	0	6	2	0	5	2	0	0	-
-rust/crates/cell-membership/src/membership/membership_step.rs	rust/crates/cell-membership	kernel	21	19	0	0	0	0	0	0	0	2	19	0	coord_engine_steps
+rust/crates/cell-membership/src/membership/membership_step.rs	rust/crates/cell-membership	kernel	21	19	0	0	0	0	0	0	0	2	18	0	coord_engine_steps
 rust/crates/cell-membership/src/membership/peer_step.rs	rust/crates/cell-membership	kernel	7	3	0	0	0	0	0	0	0	4	3	0	peer_admission
 rust/crates/cell-membership/src/membership/population.rs	rust/crates/cell-membership	kernel+test	12	0	0	0	0	3	0	1	6	2	0	0	-
 rust/crates/cell-membership/src/membership/renew_step.rs	rust/crates/cell-membership	kernel+test	10	2	2	0	0	0	0	0	2	4	4	0	membership_step
@@ -1864,7 +1864,7 @@ rust/crates/geometry/src/topology/poles.rs	rust/crates/geometry	kernel+test	5	3	
 rust/crates/geometry/src/topology/regions.rs	rust/crates/geometry	kernel	17	12	0	0	0	0	0	0	0	5	12	0	exposed_pieces;polygon_regions;topology_matrix
 rust/crates/geometry/src/topology/relation.rs	rust/crates/geometry	kernel	40	0	0	2	0	38	0	0	0	0	0	0	-
 rust/crates/geometry/src/topology/relation_tests.rs	rust/crates/geometry	test	16	0	0	0	0	0	0	0	16	0	0	0	-
-rust/crates/geometry/src/topology/sectors.rs	rust/crates/geometry	kernel	12	12	0	0	0	0	0	0	0	0	12	0	angular_sectors
+rust/crates/geometry/src/topology/sectors.rs	rust/crates/geometry	kernel	12	12	0	0	0	0	0	0	0	0	11	0	angular_sectors
 rust/crates/geometry/src/trajectory.rs	rust/crates/geometry	kernel+test	18	0	0	0	0	8	0	0	9	1	0	0	-
 rust/crates/geometry/src/trajectory/simplify.rs	rust/crates/geometry	kernel+test	4	0	0	0	0	3	0	0	1	0	0	0	-
 rust/crates/geometry/src/union.rs	rust/crates/geometry	kernel+test	12	0	0	1	0	9	0	0	2	0	0	0	-
@@ -2807,7 +2807,7 @@ rust/crates/query-operators/src/group_table.rs	rust/crates/query-operators	kerne
 rust/crates/query-operators/src/group_table_step.rs	rust/crates/query-operators	kernel	15	12	0	0	0	0	0	0	0	3	12	0	w10_qqt_steps
 rust/crates/query-operators/src/grouped.rs	rust/crates/query-operators	kernel	20	0	0	2	0	16	0	0	0	2	0	0	-
 rust/crates/query-operators/src/hash_spill.rs	rust/crates/query-operators	kernel+test	24	0	0	3	0	19	0	0	1	1	0	0	-
-rust/crates/query-operators/src/hash_split.rs	rust/crates/query-operators	kernel+test	23	16	0	1	0	0	0	0	5	1	16	0	hash_split
+rust/crates/query-operators/src/hash_split.rs	rust/crates/query-operators	kernel+test	23	16	0	1	0	0	0	0	5	1	15	0	hash_split
 rust/crates/query-operators/src/join_filters.rs	rust/crates/query-operators	kernel+test	58	0	0	1	0	32	0	0	22	3	0	0	-
 rust/crates/query-operators/src/join_key.rs	rust/crates/query-operators	kernel+test	24	0	0	4	0	16	0	0	4	0	0	0	-
 rust/crates/query-operators/src/join_key/hash_tests.rs	rust/crates/query-operators	test	6	0	0	0	0	0	0	0	6	0	0	0	-
@@ -3678,7 +3678,7 @@ rust/crates/typed/src/filter/kernels.rs	rust/crates/typed	kernel	10	10	0	0	0	0	0
 rust/crates/typed/src/filter/kind.rs	rust/crates/typed	kernel	10	8	0	0	0	0	0	0	0	2	8	0	filter_meaning;query_names
 rust/crates/typed/src/filter/leaf.rs	rust/crates/typed	kernel	5	0	0	2	0	3	0	0	0	0	0	0	-
 rust/crates/typed/src/filter/mask.rs	rust/crates/typed	kernel	3	0	3	0	0	0	0	0	0	0	3	0	-
-rust/crates/typed/src/filter/meaning.rs	rust/crates/typed	kernel	20	10	9	0	0	0	0	0	0	1	19	0	filter_meaning
+rust/crates/typed/src/filter/meaning.rs	rust/crates/typed	kernel	20	10	9	0	0	0	0	0	0	1	18	0	filter_meaning
 rust/crates/typed/src/filter/named.rs	rust/crates/typed	kernel+test	4	0	0	1	0	1	0	0	1	1	0	0	-
 rust/crates/typed/src/filter/needs.rs	rust/crates/typed	kernel	7	5	0	0	0	0	0	0	0	2	5	0	filter_needs
 rust/crates/typed/src/filter/operand.rs	rust/crates/typed	kernel+test	28	0	0	0	0	15	0	0	12	1	0	0	-

@@ -135,7 +135,7 @@ pub(crate) fn pg_timestamp_to_arrow_micros(pg_micros: i64) -> Option<i64> {
 /// Shifts Arrow Unix epoch microseconds to PostgreSQL microsecond timestamp (2000-01-01 epoch) without overflow.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(pg) ==> pg as int == arrow_micros as int - PG_EPOCH_MICROS_VAL as int,
-    out is None <==> (arrow_micros as int - PG_EPOCH_MICROS_VAL as int < i64::MIN as int),
+    out is None <==> ((arrow_micros as int - PG_EPOCH_MICROS_VAL as int) < (i64::MIN as int)),
 ))]
 pub(crate) fn arrow_micros_to_pg_timestamp(arrow_micros: i64) -> Option<i64> {
     if arrow_micros < i64::MIN + PG_EPOCH_MICROS_VAL {
@@ -159,8 +159,8 @@ pub(crate) fn pg_date_to_arrow_days(pg_days: i32) -> Option<i32> {
 /// Shifts Arrow Unix epoch days to PostgreSQL 32-bit date days (2000-01-01 epoch) without overflow.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Some(pg) ==> pg as int == arrow_days as int - PG_EPOCH_DAYS_VAL as int,
-    out is None <==> (arrow_days as int - PG_EPOCH_DAYS_VAL as int < i32::MIN as int
-        || arrow_days as int - PG_EPOCH_DAYS_VAL as int > i32::MAX as int),
+    out is None <==> ((arrow_days as int - PG_EPOCH_DAYS_VAL as int) < (i32::MIN as int)
+        || (arrow_days as int - PG_EPOCH_DAYS_VAL as int) > (i32::MAX as int)),
 ))]
 pub(crate) fn arrow_days_to_pg_date(arrow_days: i64) -> Option<i32> {
     let min_arrow: i64 = (i32::MIN as i64) + (PG_EPOCH_DAYS_VAL as i64);

@@ -76,10 +76,23 @@ pub fn filter_arrow_column_sliceable(
 pub fn column_batch_capacity_bytes(width: usize, entry_bytes: usize) -> Option<usize> {
     let scaled = if entry_bytes == 0 {
         0usize
-    } else if width > usize::MAX / entry_bytes {
-        return None;
     } else {
-        width * entry_bytes
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            vstd::arithmetic::div_mod::lemma_fundamental_div_mod(usize::MAX as int, entry_bytes as int);
+            let q = (usize::MAX as int) / (entry_bytes as int);
+            let r = (usize::MAX as int) % (entry_bytes as int);
+            assert(((width as int) <= q) <==> ((width as int) * (entry_bytes as int) <= (usize::MAX as int))) by (nonlinear_arith)
+                requires
+                    entry_bytes > 0usize,
+                    usize::MAX as int == (entry_bytes as int) * q + r,
+                    0 <= r < entry_bytes as int;
+        }
+        if width > usize::MAX / entry_bytes {
+            return None;
+        } else {
+            width * entry_bytes
+        }
     };
     if scaled > usize::MAX - 256 {
         return None;

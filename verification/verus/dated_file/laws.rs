@@ -37,6 +37,8 @@ fn an_added_value_is_found<F: Fn(u32) -> bool, const K: usize>(
         invariant
             first.done() <= K,
             forall|j: int| 0 <= j < first.done() ==> seen@.contains(#[trigger] added@[j]),
+        ensures
+            forall|j: int| 0 <= j < K ==> seen@.contains(#[trigger] added@[j]),
         decreases K - first.done(),
     {
         let Some(place) = first.next_place(added) else { break };
@@ -48,6 +50,8 @@ fn an_added_value_is_found<F: Fn(u32) -> bool, const K: usize>(
             second.done() <= K,
             forall|j: int| 0 <= j < K ==> seen@.contains(#[trigger] added@[j]),
             forall|j: int| 0 <= j < second.done() ==> seen@.contains(#[trigger] later@[j]),
+        ensures
+            forall|j: int| 0 <= j < K ==> seen@.contains(#[trigger] added@[j]),
         decreases K - second.done(),
     {
         let Some(place) = second.next_place(later) else { break };

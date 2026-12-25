@@ -442,8 +442,9 @@ pub fn raw_signature(der: &[u8]) -> Option<[u8; 64]> {
 
 /// What follows the version, which stands in front only where it is stated.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out matches Some(rest) ==> exists|version: Option<Seq<u8>>| (version matches Some(w) ==> fits(w))
-        && input@ == #[trigger] versioned(version, rest@),
+    out matches Some(rest) ==> (input@.len() > 0 && input@[0] == VERSION ==> rest@.len() < input@.len())
+        && exists|version: Option<Seq<u8>>| (version matches Some(w) ==> fits(w))
+            && input@ == #[trigger] versioned(version, rest@),
 ))]
 fn behind_version(input: &[u8]) -> Option<&[u8]> {
     if input.is_empty() || input[0] != VERSION {

@@ -1,6 +1,6 @@
-use crate::cell_cover::refine;
+use crate::cell_cover::{CellRelation, CoverOps, cover_ops, refine};
 use crate::float::ieee;
-use crate::cells::{CellId, Relates, all_cells, covered, is_leaf, over};
+use crate::cells::{CellId, all_cells, covered, is_leaf, over};
 use crate::spatial_key::{KeyRange, place, sought};
 use crate::spatial_sought::{class_of, class_sought, cover_for, sought_ranges};
 use vstd::prelude::*;
@@ -53,8 +53,13 @@ fn an_accepted_position_is_sought(
 /// A shape that the exact test accepts is among the candidates, by one of the cells under which it is stored. The shape is
 /// stored and the query is covered by one rule, and `leaf` holds a position of the shape that the exact test found within
 /// reach.
-fn an_accepted_shape_is_sought<E, T: Relates<E>>(
-    shape: &mut T, exact: &[CellId], reaches: &[f64], exact_reach: f64, wider: &[Option<Vec<CellId>>], leaf: Ghost<u64>,
+fn an_accepted_shape_is_sought<
+    E, T,
+    Relate: Copy + Fn(T, CellId) -> Result<(T, CellRelation), E>,
+    Chosen: Copy + Fn(T, usize) -> Result<T, E>,
+>(
+    state: T, ops: CoverOps<Relate, Chosen>, wants: Ghost<spec_fn(u64) -> bool>,
+    exact: &[CellId], reaches: &[f64], exact_reach: f64, wider: &[Option<Vec<CellId>>], leaf: Ghost<u64>,
 ) -> (out: Result<(Vec<CellId>, Vec<KeyRange>), E>)
     requires
         ieee(), all_cells(exact@), reaches@.len() == wider@.len(), reaches@.len() < 9,
@@ -62,10 +67,10 @@ fn an_accepted_shape_is_sought<E, T: Relates<E>>(
             Some(cover) => all_cells(cover@),
             None => reaches@[c].ieee_le(exact_reach),
         },
-        is_leaf(leaf@), old(shape).wants(leaf@), covered(exact@, leaf@),
+        cover_ops(ops, wants@), is_leaf(leaf@), wants@(leaf@), covered(exact@, leaf@),
     ensures out matches Ok((stored, ranges)) ==> exists|i: int| 0 <= i < stored@.len() && sought(ranges@, place(9, (#[trigger] stored@[i]).id())),
 {
-    let stored = match refine(shape, 32) { Ok(stored) => stored, Err(error) => return Err(error) };
+    let stored = match refine(state, 32, ops) { Ok(stored) => stored, Err(error) => return Err(error) };
     let ranges = sought_ranges(exact, reaches, exact_reach, wider, false, 9, 0);
     let out = Ok((stored, ranges));
     proof {

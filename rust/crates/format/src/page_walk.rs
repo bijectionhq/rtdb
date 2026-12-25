@@ -54,8 +54,9 @@ pub open spec fn index_callable<K: Fn(usize) -> Kind, F: Fn(usize) -> usize, C: 
     &&& forall|node: usize| #[trigger] (index.fan).requires((node,))
     &&& forall|node: usize, n: usize, slot: usize|
         #[trigger] (index.fan).ensures((node,), n) && slot < n ==> #[trigger] (index.child).requires((node, slot))
-    &&& forall|node: usize, slot: usize, child: usize|
-        #[trigger] (index.child).ensures((node, slot), Some(child)) ==> child < node
+    &&& forall|node: usize, n: usize, slot: usize, child: usize|
+        #[trigger] (index.fan).ensures((node,), n) && slot < n
+        && #[trigger] (index.child).ensures((node, slot), Some(child)) ==> child < node
 }
 
 pub open spec fn tree_shape_of<K: Fn(usize) -> Kind, F: Fn(usize) -> usize, C: Fn(usize, usize) -> Option<usize>>(
@@ -64,7 +65,7 @@ pub open spec fn tree_shape_of<K: Fn(usize) -> Kind, F: Fn(usize) -> usize, C: F
     TreeShape {
         kind_of: |node: usize| choose|k: Kind| (index.kind).ensures((node,), k),
         fan_of: |node: usize| (choose|n: usize| (index.fan).ensures((node,), n)) as int,
-        child_of: |node: usize, slot: int| choose|c: Option<usize>| (index.child).ensures((node, slot as usize), c),
+        child_of: |node: usize, slot: int| choose|c: Option<usize>| #[trigger] (index.child).ensures((node, slot as usize), c),
     }
 }
 
@@ -477,6 +478,21 @@ pub fn leaves_out<M: Fn(&Iid) -> bool, W: Fn(&Iid, &Iid) -> bool>(
     while at < few.len() {
         if may_hold(&few[at]) { return false; }
         at += 1;
+    }
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! {
+        assert forall|holds: spec_fn(Seq<u8>) -> bool, wants: spec_fn(Seq<u8>) -> bool|
+            #[trigger] holds_bounds(partition, recorded, may_hold, holds)
+            && #[trigger] selects(may_want, wants)
+            && (forall|id: Seq<u8>| #[trigger] wants(id)
+                ==> exists|j: int| 0 <= j < few@.len() && (#[trigger] few@[j]).0@ == id)
+            implies forall|id: Seq<u8>| #[trigger] wants(id) ==> !holds(id) by {
+            assert forall|id: Seq<u8>| #[trigger] wants(id) implies !holds(id) by {
+                let j = choose|j: int| 0 <= j < few@.len() && (#[trigger] few@[j]).0@ == id;
+                assert(may_hold.ensures((&few@[j],), false));
+                assert(few@[j].0@ == id);
+            }
+        }
     }
     true
 }

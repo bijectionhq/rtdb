@@ -101,12 +101,14 @@ pub(crate) fn cacheable_read_bytes_step(
         && index == next_anonymous
         && next == next_anonymous + 1
     ),
-    (slot matches Some(one_based) && one_based == 0) ==> out is InvalidZeroIndex,
-    (slot matches Some(one_based) && one_based > 0) ==> (
-        out matches ParamAllocStep::Assigned { index, next_anonymous: next }
-        && index == one_based - 1
-        && next == next_anonymous
-    ),
+    slot matches Some(one_based) ==> {
+        &&& (one_based == 0 ==> out is InvalidZeroIndex)
+        &&& (one_based > 0 ==> (
+            out matches ParamAllocStep::Assigned { index, next_anonymous: next }
+            && index == one_based - 1
+            && next == next_anonymous
+        ))
+    },
 ))]
 pub(crate) fn allocate_param_step(next_anonymous: usize, slot: Option<usize>) -> ParamAllocStep {
     match slot {

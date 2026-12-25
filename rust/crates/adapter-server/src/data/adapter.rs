@@ -1482,14 +1482,14 @@ impl WriteCall {
     async fn erase_pending_to_wire(
         &self,
         database: DatabaseId,
-        erasure: [u8; 32],
+        erasure: [u8; 16],
         read_at: rtdb_value::coord::TimedCut,
         erased: proto::Cut,
         requested_at: Option<Timestamp>,
         target: Timestamp,
         erase_by: Timestamp,
         family_masked: bool,
-        replica_unavailable_regions: Vec<(String, Timestamp)>,
+        replica_unavailable_regions: std::collections::BTreeMap<String, Timestamp>,
     ) -> Outcome<EraseStatus> {
         let replica_unavailable = (!replica_unavailable_regions.is_empty()).then(|| proto::erase_pending::ReplicaUnavailable {
             regions: replica_unavailable_regions.into_iter().map(|(region, since)| proto::erase_pending::UnavailableRegion {
@@ -1511,15 +1511,15 @@ impl WriteCall {
     async fn erase_unproven_to_wire(
         &self,
         database: DatabaseId,
-        erasure: [u8; 32],
+        erasure: [u8; 16],
         read_at: rtdb_value::coord::TimedCut,
         erased: proto::Cut,
         requested_at: Option<Timestamp>,
         target: Timestamp,
         erase_by: Timestamp,
         held: u64,
-        missing: Vec<rtdb_typed::purge::MissingLine>,
-        may_remain: Vec<(DatabaseId, Timestamp)>,
+        missing: std::collections::BTreeSet<rtdb_typed::purge::MissingLine>,
+        may_remain: std::collections::BTreeMap<DatabaseId, Timestamp>,
     ) -> Outcome<EraseStatus> {
         let mut unproven = proto::EraseUnproven {
             erased: Some(erased), target_micros: target.0, erase_by_micros: erase_by.0,

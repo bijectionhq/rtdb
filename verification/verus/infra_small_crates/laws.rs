@@ -17,7 +17,7 @@ proof fn layout_fixed_progress_and_count(length: u64)
     requires
         length > 0,
     ensures
-        ((length - 1) / FIXED_PAGE_BYTES + 1) >= 1,
+        ((length - 1) / (FIXED_PAGE_BYTES as int) + 1) >= 1,
         (if length >= FIXED_PAGE_BYTES { FIXED_PAGE_BYTES } else { length }) > 0,
         (if length >= FIXED_PAGE_BYTES { FIXED_PAGE_BYTES } else { length }) <= length,
 {
@@ -75,8 +75,8 @@ proof fn aws_member_namespace_isolated(home: bool, has_member_prefix: bool, owne
 /// Observation sequence identifiers wrap safely around `u64::MAX` without ever yielding zero.
 proof fn observe_sequence_never_zero(prev: u64)
     ensures
-        (if prev == u64::MAX { 1u64 } else { prev + 1 }) >= 1,
-        prev < u64::MAX ==> (if prev == u64::MAX { 1u64 } else { prev + 1 }) > prev,
+        (if prev == u64::MAX { 1int } else { prev + 1 }) >= 1,
+        prev < u64::MAX ==> (if prev == u64::MAX { 1int } else { prev + 1 }) > prev,
 {
 }
 

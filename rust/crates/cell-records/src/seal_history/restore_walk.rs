@@ -149,6 +149,16 @@ impl RestoreWalk {
                                 assert(b.unresolved().contains(q) <==> (0 < q < b.bounds().0 && all.contains(q)));
                                 assert(b.unresolved().contains(q) <==> (0 < q < b.bounds().0 && other_all.contains(q)));
                             }
+                            if fields.marker_version.0 == b.bounds().0 {
+                                assert forall|q: u64| #[trigger] other_all.contains(q) && fields.cap_position.0 < q < fields.marker_version.0
+                                    implies all.contains(q) by {
+                                    assert(0 < q < b.bounds().0);
+                                }
+                                assert forall|q: u64| #[trigger] all.contains(q) && fields.cap_position.0 < q < fields.marker_version.0
+                                    implies other_all.contains(q) by {
+                                    assert(0 < q < b.bounds().0);
+                                }
+                            }
                         } else {
                             assert(other_all =~= all);
                         }
@@ -182,9 +192,32 @@ impl RestoreWalk {
                         assert(next.bounds().0 < b.bounds().0);
                         assert forall|q: u64| #[trigger] next.unresolved().contains(q)
                             <==> (0 < q < next.bounds().0 && other_all.push(fields.cap_position.0).contains(q)) by {
+                            let x = fields.cap_position.0;
                             assert(next.unresolved().contains(q)
-                                <==> (0 < q < next.bounds().0 && all.push(fields.cap_position.0).contains(q)));
-                            if 0 < q < next.bounds().0 && q != fields.cap_position.0 {
+                                <==> (0 < q < next.bounds().0 && all.push(x).contains(q)));
+                            assert(all.push(x).contains(q) <==> (all.contains(q) || q == x)) by {
+                                if all.push(x).contains(q) && q != x {
+                                    let k = choose|k: int| 0 <= k < all.push(x).len() && all.push(x)[k] == q;
+                                    assert(k < all.len() && all[k] == q);
+                                }
+                                if all.contains(q) {
+                                    let k = choose|k: int| 0 <= k < all.len() && all[k] == q;
+                                    assert(all.push(x)[k] == q);
+                                }
+                                if q == x { assert(all.push(x)[all.len() as int] == q); }
+                            }
+                            assert(other_all.push(x).contains(q) <==> (other_all.contains(q) || q == x)) by {
+                                if other_all.push(x).contains(q) && q != x {
+                                    let k = choose|k: int| 0 <= k < other_all.push(x).len() && other_all.push(x)[k] == q;
+                                    assert(k < other_all.len() && other_all[k] == q);
+                                }
+                                if other_all.contains(q) {
+                                    let k = choose|k: int| 0 <= k < other_all.len() && other_all[k] == q;
+                                    assert(other_all.push(x)[k] == q);
+                                }
+                                if q == x { assert(other_all.push(x)[other_all.len() as int] == q); }
+                            }
+                            if 0 < q < next.bounds().0 && q != x {
                                 assert(other_all.contains(q) <==> all.contains(q));
                             }
                         }

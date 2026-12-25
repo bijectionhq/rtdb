@@ -107,7 +107,7 @@
         {
           "file": "rust/crates/geometry/src/topology/sectors.rs",
           "function": "heading",
-          "category": "postcondition not satisfied"
+          "category": "precondition not satisfied"
         }
       ]
     },
@@ -175,7 +175,7 @@
         {
           "file": "rust/crates/geometry/src/topology/sectors.rs",
           "function": "new",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

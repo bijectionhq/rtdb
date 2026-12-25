@@ -115,6 +115,8 @@ proof fn selectivity_bps_floors_at_one(ndv: u64)
         10_000u64 / ndv == 0,
         (if 10_000u64 / ndv < 1 { 1u16 } else { (10_000u64 / ndv) as u16 }) == 1u16,
 {
+    assert(10_000u64 / ndv == 0) by (nonlinear_arith)
+        requires ndv > 10_000u64;
 }
 
 }

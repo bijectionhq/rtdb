@@ -61,7 +61,7 @@ impl DueRunner {
 
     /// [`Self::promotion_after_join`], or `None` after one escalation ceiling. The one standby of a shard can hang until the
     /// hard limit of its act ([`limits::STOPPED_AFTER`]), and so can those of the other shards that hold every promotion.
-    async fn promotion_within(&self, standby: &mut Option<Standby>) -> Option<Arc<tokio::sync::OwnedSemaphorePermit>> {
+    pub(super) async fn promotion_within(&self, standby: &mut Option<Standby>) -> Option<Arc<tokio::sync::OwnedSemaphorePermit>> {
         tokio::select! {
             biased;
             charge = self.promotion_after_join(standby) => Some(charge),

@@ -715,7 +715,7 @@ verus! {
         forall|i: int| 0 <= i < turns@.len() ==> (#[trigger] turns@[i]).1.lease_micros is None,
     ensures
         forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>|
-            #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(book, turns_of, receipts_of) ==> {
+            #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(empty, turns_of, receipts_of) ==> {
             &&& (out matches Some(made) ==> sound(grants_of(turns_of(made), receipts_of(made), through, fence)))
             &&& forall|saved: Grants<K, P, F>|
                 #[trigger] lists(turns@, receipts@, saved) && sound(saved) && saved.through == through && saved.fence == fence
@@ -733,13 +733,11 @@ pub(crate) fn reopened<
     Charge: Fn(B, u64, u64) -> B,
     Forget: Fn(B, u64) -> B,
 >(
-    book: B, through: u64, fence: Option<u64>, turns: Vec<(u64, LiveReservation<P, F>)>,
+    empty: B, through: u64, fence: Option<u64>, turns: Vec<(u64, LiveReservation<P, F>)>,
     receipts: Vec<(K, ReservationRedemption<P>)>, same: Same,
     ops: BookOps<Turn, Receipt, Redeemed, Hold, End, Record, Charge, Forget>,
 ) -> Option<B> {
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof_decl! { let ghost init_book = book; }
-    let mut book = book;
+    let mut book = empty;
     let mut cur_turns = turns;
     let mut cur_receipts = receipts;
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -758,7 +756,7 @@ pub(crate) fn reopened<
             forall|i: int| cur_turns@.len() <= i < all.len()
                 ==> 0 < (#[trigger] all[i]).0 <= through && !fenced(fence, all[i].0),
             forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>|
-                #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(init_book, turns_of, receipts_of) ==> {
+                #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(empty, turns_of, receipts_of) ==> {
                 &&& (forall|k: K| (#[trigger] receipts_of(book)(k)) is None)
                 &&& holds_from(turns_of(book), all, cur_turns@.len() as int)
             },
@@ -790,14 +788,19 @@ pub(crate) fn reopened<
         if (ops.turn)(&book, sequence).is_some() {
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
-                assert forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>, saved: Grants<K, P, F>|
-                    #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(init_book, turns_of, receipts_of)
-                    && #[trigger] lists(all, given, saved) && sound(saved) && saved.through == through && saved.fence == fence
-                    implies false by {
-                    reveal(lists);
-                    assert(turns_of(book)(sequence) is Some);
-                    let j = choose|j: int| at < j < all.len() && (#[trigger] all[j]).0 == sequence;
-                    assert(all[at].0 == all[j].0);
+                assert forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>|
+                    #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(empty, turns_of, receipts_of) implies
+                    forall|saved: Grants<K, P, F>|
+                        #[trigger] lists(all, given, saved) && sound(saved) && saved.through == through && saved.fence == fence
+                        ==> false by {
+                    assert forall|saved: Grants<K, P, F>|
+                        #[trigger] lists(all, given, saved) && sound(saved) && saved.through == through && saved.fence == fence
+                        implies false by {
+                        reveal(lists);
+                        assert(turns_of(book)(sequence) is Some);
+                        let j = choose|j: int| at < j < all.len() && (#[trigger] all[j]).0 == sequence;
+                        assert(all[at].0 == all[j].0);
+                    }
                 }
             }
             return None;
@@ -808,7 +811,7 @@ pub(crate) fn reopened<
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>|
-                #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(init_book, turns_of, receipts_of) implies {
+                #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(empty, turns_of, receipts_of) implies {
                 &&& (forall|k: K| (#[trigger] receipts_of(book)(k)) is None)
                 &&& holds_from(turns_of(book), all, at)
             } by {
@@ -836,7 +839,7 @@ pub(crate) fn reopened<
         assert(given.take(given.len() as int) =~= given);
         checked_from_empty(given, through);
         assert forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>|
-            #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(init_book, turns_of, receipts_of) implies {
+            #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(empty, turns_of, receipts_of) implies {
             let base = turns_of(listed);
             &&& base_ok(base, all, through, fence)
             &&& records_from(receipts_of(book), given, given.len() as int)
@@ -870,7 +873,7 @@ pub(crate) fn reopened<
             all == turns@, given == receipts@,
             cur_receipts@.len() <= given.len(), cur_receipts@ == given.take(cur_receipts@.len() as int),
             forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>|
-                #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(init_book, turns_of, receipts_of) ==> {
+                #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(empty, turns_of, receipts_of) ==> {
                 &&& base_ok(turns_of(listed), all, through, fence)
                 &&& records_from(receipts_of(book), given, cur_receipts@.len() as int)
                 &&& checked_from(given, cur_receipts@.len() as int, through)
@@ -908,14 +911,19 @@ pub(crate) fn reopened<
         if (ops.receipt)(&book, &conflict).is_some() {
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
-                assert forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>, saved: Grants<K, P, F>|
-                    #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(init_book, turns_of, receipts_of)
-                    && #[trigger] lists(all, given, saved) && sound(saved) && saved.through == through && saved.fence == fence
-                    implies false by {
-                    reveal(lists);
-                    assert(receipts_of(book)(conflict) is Some);
-                    let j = choose|j: int| at < j < given.len() && (#[trigger] given[j]).0 == conflict;
-                    assert(given[at].0 == given[j].0);
+                assert forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>|
+                    #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(empty, turns_of, receipts_of) implies
+                    forall|saved: Grants<K, P, F>|
+                        #[trigger] lists(all, given, saved) && sound(saved) && saved.through == through && saved.fence == fence
+                        ==> false by {
+                    assert forall|saved: Grants<K, P, F>|
+                        #[trigger] lists(all, given, saved) && sound(saved) && saved.through == through && saved.fence == fence
+                        implies false by {
+                        reveal(lists);
+                        assert(receipts_of(book)(conflict) is Some);
+                        let j = choose|j: int| at < j < given.len() && (#[trigger] given[j]).0 == conflict;
+                        assert(given[at].0 == given[j].0);
+                    }
                 }
             }
             return None;
@@ -923,20 +931,25 @@ pub(crate) fn reopened<
         if (ops.redeemed)(&book, sequence) {
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! {
-                assert forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>, saved: Grants<K, P, F>|
-                    #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(init_book, turns_of, receipts_of)
-                    && #[trigger] lists(all, given, saved) && sound(saved) && saved.through == through && saved.fence == fence
-                    implies false by {
-                    let held = receipts_of(book);
-                    let k = choose|k: K| (#[trigger] held(k)) matches Some(other) && other.sequence == sequence;
-                    assert(receipts_of(book)(k) is Some && k != conflict);
-                    let j = choose|j: int| at < j < given.len() && (#[trigger] given[j]).0 == k;
-                    assert(receipts_of(book)(given[j].0) == Some(given[j].1));
-                    reveal(sound);
-                    reveal(lists);
-                    assert((saved.receipts)(given[at].0) == Some(receipt));
-                    assert((saved.receipts)(given[j].0) == Some(given[j].1));
-                    assert((saved.receipts)(k) is Some && (saved.receipts)(conflict) is Some);
+                assert forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>|
+                    #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(empty, turns_of, receipts_of) implies
+                    forall|saved: Grants<K, P, F>|
+                        #[trigger] lists(all, given, saved) && sound(saved) && saved.through == through && saved.fence == fence
+                        ==> false by {
+                    assert forall|saved: Grants<K, P, F>|
+                        #[trigger] lists(all, given, saved) && sound(saved) && saved.through == through && saved.fence == fence
+                        implies false by {
+                        let held = receipts_of(book);
+                        let k = choose|k: K| (#[trigger] held(k)) matches Some(other) && other.sequence == sequence;
+                        assert(receipts_of(book)(k) is Some && k != conflict);
+                        let j = choose|j: int| at < j < given.len() && (#[trigger] given[j]).0 == k;
+                        assert(receipts_of(book)(given[j].0) == Some(given[j].1));
+                        reveal(sound);
+                        reveal(lists);
+                        assert((saved.receipts)(given[at].0) == Some(receipt));
+                        assert((saved.receipts)(given[j].0) == Some(given[j].1));
+                        assert((saved.receipts)(k) is Some && (saved.receipts)(conflict) is Some);
+                    }
                 }
             }
             return None;
@@ -950,21 +963,26 @@ pub(crate) fn reopened<
                 if !kept {
                     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
                     proof! {
-                        assert forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>, saved: Grants<K, P, F>|
-                            #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(init_book, turns_of, receipts_of)
-                            && #[trigger] lists(all, given, saved) && sound(saved) && saved.through == through && saved.fence == fence
-                            implies false by {
-                            reveal(sound);
-                            reveal(lists);
-                            reveal(base_ok);
-                            let base = turns_of(listed);
-                            assert((saved.receipts)(given[at].0) == Some(receipt));
-                            let i = choose|i: int| 0 <= i < all.len() && (#[trigger] all[i]).0 == sequence;
-                            assert(base(all[i].0) == Some(all[i].1));
-                            assert((saved.turns)(all[i].0) is Some);
-                            let turn = turns_of(book)(sequence)->Some_0;
-                            assert(tied((saved.turns)(sequence)->Some_0, receipt));
-                            assert(bare(turn) == bare((saved.turns)(sequence)->Some_0));
+                        assert forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>|
+                            #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(empty, turns_of, receipts_of) implies
+                            forall|saved: Grants<K, P, F>|
+                                #[trigger] lists(all, given, saved) && sound(saved) && saved.through == through && saved.fence == fence
+                                ==> false by {
+                            assert forall|saved: Grants<K, P, F>|
+                                #[trigger] lists(all, given, saved) && sound(saved) && saved.through == through && saved.fence == fence
+                                implies false by {
+                                reveal(sound);
+                                reveal(lists);
+                                reveal(base_ok);
+                                let base = turns_of(listed);
+                                assert((saved.receipts)(given[at].0) == Some(receipt));
+                                let i = choose|i: int| 0 <= i < all.len() && (#[trigger] all[i]).0 == sequence;
+                                assert(base(all[i].0) == Some(all[i].1));
+                                assert((saved.turns)(all[i].0) is Some);
+                                let turn = turns_of(book)(sequence)->Some_0;
+                                assert(tied((saved.turns)(sequence)->Some_0, receipt));
+                                assert(bare(turn) == bare((saved.turns)(sequence)->Some_0));
+                            }
                         }
                     }
                     return None;
@@ -980,7 +998,7 @@ pub(crate) fn reopened<
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>|
-                #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(init_book, turns_of, receipts_of) implies {
+                #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(empty, turns_of, receipts_of) implies {
                 &&& base_ok(turns_of(listed), all, through, fence)
                 &&& records_from(receipts_of(book), given, at)
                 &&& checked_from(given, at, through)
@@ -998,6 +1016,7 @@ pub(crate) fn reopened<
                 }
                 assert(forall|s: u64| #[trigger] turns_of(book)(s) == turns_of(after_charge)(s));
                 assert(forall|k: K| #[trigger] receipts_of(after_charge)(k) == receipts_of(earlier)(k));
+                assert(receipts_of(book)(conflict) == Some(receipt)) by {};
                 assert forall|i: int| at <= i < given.len() implies receipts_of(book)((#[trigger] given[i]).0) == Some(given[i].1) by {
                     if i > at { assert(receipts_of(earlier)(given[i].0) == Some(given[i].1)); }
                 }
@@ -1040,7 +1059,7 @@ pub(crate) fn reopened<
     proof! {
         reveal(base_ok);
         assert forall|turns_of: TurnsMap<B, P, F>, receipts_of: ReceiptsMap<B, K, P>|
-            #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(init_book, turns_of, receipts_of) implies {
+            #[trigger] ops_ready(ops, turns_of, receipts_of) && empty_book(empty, turns_of, receipts_of) implies {
             &&& sound(grants_of(turns_of(book), receipts_of(book), through, fence))
             &&& forall|saved: Grants<K, P, F>|
                 #[trigger] lists(all, given, saved) && sound(saved) && saved.through == through && saved.fence == fence

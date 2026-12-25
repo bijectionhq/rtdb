@@ -52,7 +52,7 @@ impl DueRunner {
 
     /// The wait before attempt `attempts + 1` of a failing item ([`crate::backoff`]): exponential from the initial backoff, and the required
     /// non-zero escalation ceiling once the item has escalated (T34).
-    fn retry_delay(&self, attempts: u32) -> Duration {
+    pub(super) fn retry_delay(&self, attempts: u32) -> Duration {
         match crate::backoff::backoff_factor(attempts, self.config.max_attempts) {
             None => self.config.escalation_ceiling,
             Some(factor) => self.config.initial_backoff.saturating_mul(factor).min(self.config.escalation_ceiling),

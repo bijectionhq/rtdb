@@ -15,7 +15,6 @@
     "law/src/head.rs",
     "law/src/lease.rs",
     "law/src/segment.rs",
-    "law/src/equality.rs",
     "law/src/settlement.rs",
     "law/src/witnessed_time.rs",
     "contract/src/acknowledged.rs",
@@ -724,7 +723,7 @@
         {
           "file": "rust/crates/log/src/segment_log/cover.rs",
           "function": "extend",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -831,7 +830,7 @@
         {
           "file": "rust/crates/log/src/segment_log/cover.rs",
           "function": "remaining",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },
@@ -865,7 +864,7 @@
         {
           "file": "rust/crates/log/src/segment_log/cover.rs",
           "function": "remaining",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },

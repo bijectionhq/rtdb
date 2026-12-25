@@ -31,8 +31,7 @@ pub enum OwnerTimeOutcome {
 #[cfg_attr(verus_keep_ghost, verus_spec(limit =>
     ensures
         limit <= maximum,
-        (requested matches Some(n) && n <= maximum) ==> limit == n,
-        (requested matches Some(n) && n > maximum) ==> limit == maximum,
+        requested matches Some(n) ==> (n <= maximum ==> limit == n) && (n > maximum ==> limit == maximum),
         (requested is None) ==> limit == maximum,
 ))]
 pub fn keyed_scan_limit(requested: Option<usize>, maximum: usize) -> usize {

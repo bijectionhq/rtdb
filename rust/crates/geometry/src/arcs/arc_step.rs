@@ -46,7 +46,7 @@ pub(crate) fn ortho_axis_slot(largest: usize) -> usize {
 /// Cyclic successor of vertex `i` in a simple ring of `n >= 3` vertices.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires n >= 3, i < n,
-    ensures out < n && out != i && out == if i + 1 == n { 0usize } else { i + 1 },
+    ensures out < n && out != i && out == if i + 1 == n { 0int } else { i + 1 },
 ))]
 pub(crate) fn ring_next_vertex(i: usize, n: usize) -> usize {
     if i + 1 == n { 0 } else { i + 1 }
@@ -113,8 +113,8 @@ pub(crate) fn arc_index_is_aliased(owners_len: usize, boxes_len: usize) -> bool 
 /// Saturating upper bound on the number of boxes collected for `positions` vertices and `rings` rings.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures ({
-        let sum = if positions > usize::MAX - rings { usize::MAX } else { positions + rings };
-        out == if sum > usize::MAX / 2 { usize::MAX } else { sum * 2 }
+        let sum = if positions > usize::MAX - rings { usize::MAX as int } else { positions + rings };
+        out == if sum > (usize::MAX / 2) as int { usize::MAX as int } else { sum * 2 }
     }),
 ))]
 pub(crate) fn geometries_box_capacity(positions: usize, rings: usize) -> usize {
@@ -125,7 +125,7 @@ pub(crate) fn geometries_box_capacity(positions: usize, rings: usize) -> usize {
 /// Next run index when scanning cyclic longitude gaps across `n > 0` merged spans.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires n > 0, k < n,
-    ensures out < n && out == if k + 1 < n { k + 1 } else { 0usize },
+    ensures out < n && out == if k + 1 < n { k + 1 } else { 0int },
 ))]
 pub(crate) fn covering_gap_next(k: usize, n: usize) -> usize {
     if k + 1 < n { k + 1 } else { 0 }

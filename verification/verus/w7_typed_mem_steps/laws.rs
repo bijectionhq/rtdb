@@ -58,7 +58,8 @@ fn bound_mode_and_ledger_key_invariants_hold(kind: bound_step::LedgerTableKind, 
     assert(!exact_overlap);
     assert(key_len >= bound_step::GENERATION_PREFIX_LEN);
     if raw_whole > 1u64 {
-        assert(bound_step::seed_whole_from_u64(raw_whole) is None);
+        let seed = bound_step::seed_whole_from_u64(raw_whole);
+        assert(seed is None);
     }
 }
 
@@ -67,10 +68,14 @@ fn bound_mode_and_ledger_key_invariants_hold(kind: bound_step::LedgerTableKind, 
 fn fence_and_workspace_accounting_invariants_hold(
     actual: u64, held: u64, a: u64, b: u64,
 ) {
-    assert(!fence_step::enrollment_update_needed(true, true, true));
-    assert(!fence_step::seal_receipt_advances(a, a));
-    assert(!workspace_step::is_over_limit(0));
-    assert(workspace_step::try_absorb_checked(false, a, b) is None);
+    let eu = fence_step::enrollment_update_needed(true, true, true);
+    assert(!eu);
+    let sr = fence_step::seal_receipt_advances(a, a);
+    assert(!sr);
+    let ol = workspace_step::is_over_limit(0);
+    assert(!ol);
+    let ta = workspace_step::try_absorb_checked(false, a, b);
+    assert(ta is None);
     match workspace_step::hold_set_action(actual, held) {
         workspace_step::HoldSetAction::Shrink(delta) => {
             assert(actual <= held && held - delta == actual);
@@ -89,13 +94,18 @@ fn fence_and_workspace_accounting_invariants_hold(
 fn lane_and_reaction_gating_invariants_hold(
     after: u64, through: u64, consumes: usize, at: u64,
 ) {
-    assert(!lanes_step::retire_header_valid(true, 0, at));
-    assert(!lanes_step::member_sealed_valid(after, after));
+    let rh = lanes_step::retire_header_valid(true, 0, at);
+    assert(!rh);
+    let ms = lanes_step::member_sealed_valid(after, after);
+    assert(!ms);
     let next_after = lanes_step::member_consume_after(after, through);
     assert(next_after >= after && next_after >= through);
-    assert(!reaction_step::arm_is_gated(false, consumes));
-    assert(!reaction_step::arm_is_gated(true, 0));
-    assert(reaction_step::interest_check_verdict(false, true, true, true, true, true) is RangeAndKeyed);
+    let ag0 = reaction_step::arm_is_gated(false, consumes);
+    assert(!ag0);
+    let ag1 = reaction_step::arm_is_gated(true, 0);
+    assert(!ag1);
+    let ic = reaction_step::interest_check_verdict(false, true, true, true, true, true);
+    assert(ic is RangeAndKeyed);
 }
 
 /// Retention floor collection never regresses `old`, sealed partial truncation stays
@@ -110,8 +120,10 @@ fn memory_retention_source_and_decided_invariants_hold(
     assert(floor >= old);
     let headroom = source_step::budget_headroom(room, ceiling, charged);
     assert(headroom <= room);
-    assert(!decided_step::decided_coherent(true, 0, true, true, false, false, true));
-    assert(decided_step::pin_fence_verdict(true, true, true) is KeyConflict);
+    let dc = decided_step::decided_coherent(true, 0, true, true, false, false, true);
+    assert(!dc);
+    let pf = decided_step::pin_fence_verdict(true, true, true);
+    assert(pf is KeyConflict);
     if let Some(next) = submissions_step::next_cut_position(head, last_time, time) {
         assert(next == head + 1u64);
     }

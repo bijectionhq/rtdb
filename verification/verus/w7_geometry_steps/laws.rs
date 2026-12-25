@@ -23,7 +23,9 @@ fn multipart_depth_exceeds_member_by_one(code: i64)
     let member = kind_member_code(code);
     assert(member is Some);
     let m = member.unwrap();
-    assert(kind_depth(code) == kind_depth(m) + 1);
+    let d_code = kind_depth(code);
+    let d_m = kind_depth(m);
+    assert(d_code == d_m + 1);
 }
 
 /// 3D WKB bounds are strictly greater than 2D WKB bounds whenever at least one ring or position exists.
@@ -37,9 +39,11 @@ fn wkb_3d_exceeds_2d(coordinates: usize, rings: usize, ring_coordinates: usize)
 
 /// Declaration subsumption is reflexive and transitive.
 fn declaration_within_preorder(a_large: bool, b_large: bool, c_large: bool) {
-    assert(declaration_within(true, a_large, a_large));
+    let r_aa = declaration_within(true, a_large, a_large);
+    assert(r_aa);
     if declaration_within(true, a_large, b_large) && declaration_within(true, b_large, c_large) {
-        assert(declaration_within(true, a_large, c_large));
+        let r_ac = declaration_within(true, a_large, c_large);
+        assert(r_ac);
     }
 }
 
@@ -50,7 +54,8 @@ fn ortho_and_clamp_laws(largest: usize, diff: i64)
     let slot = ortho_axis_slot(largest);
     assert(slot < 3 && slot != largest);
     let clamped = shift_clamp(diff);
-    assert(shift_clamp(clamped) == clamped);
+    let clamped2 = shift_clamp(clamped);
+    assert(clamped2 == clamped);
 }
 
 /// In any simple ring of `n >= 3` vertices, edge `i` is always adjacent to its successor edge.
@@ -59,9 +64,11 @@ fn consecutive_ring_edges_are_adjacent(i: usize, n: usize)
 {
     let next = ring_next_vertex(i, n);
     if i < next {
-        assert(ring_edges_adjacent(i, next, n));
+        let adj = ring_edges_adjacent(i, next, n);
+        assert(adj);
     } else {
-        assert(ring_edges_adjacent(next, i, n));
+        let adj = ring_edges_adjacent(next, i, n);
+        assert(adj);
     }
 }
 

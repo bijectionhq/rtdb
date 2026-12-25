@@ -141,7 +141,6 @@ fn the_pages_of_an_id_are_those_of_its_branch<
         && (between(ends.0@, other@, ends.1@) ==> forall|leaf: usize| #[trigger] reaches(shape@, root, other@, leaf)
             ==> listed(reached.leaves@, leaf)),
 {
-    #[verus_spec]
     let walked = walk(index, root, may_want, check, no_path);
     match walked {
         Err(error) => Err(error),

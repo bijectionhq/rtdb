@@ -270,6 +270,11 @@
           "file": "verification/verus/admission_queue/laws.rs",
           "function": "each_turn_brings_the_others_nearer",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/admission_queue/laws.rs",
+          "function": "each_turn_brings_the_others_nearer",
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -321,6 +326,11 @@
           "file": "verification/verus/admission_queue/laws.rs",
           "function": "no_more_slots_than_there_are",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/admission_queue/laws.rs",
+          "function": "no_more_slots_than_there_are",
+          "category": "precondition not satisfied"
         }
       ]
     },

@@ -76,8 +76,10 @@ proof fn gossip_parent_strictly_descends(slot: usize, refreshers: usize, fanout:
         fanout > 0,
         slot >= refreshers,
     ensures
-        (slot - refreshers) / fanout < slot,
+        ((slot - refreshers) as int) / (fanout as int) < slot,
 {
+    assert(((slot - refreshers) as int) / (fanout as int) < slot) by (nonlinear_arith)
+        requires refreshers > 0, fanout > 0, slot >= refreshers;
 }
 
 /// When retained history lags the raised floor, floor collection is pending iff root moved or floor was raised.

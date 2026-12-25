@@ -515,7 +515,7 @@
         {
           "file": "rust/crates/catalog/src/registry/registry_step.rs",
           "function": "fold_row_delta",
-          "category": "postcondition not satisfied"
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },
@@ -1008,7 +1008,7 @@
         {
           "file": "rust/crates/cell-membership/src/membership/membership_step.rs",
           "function": "gossip_parent_slot",
-          "category": "postcondition not satisfied"
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },

@@ -8,6 +8,7 @@
 use vstd::prelude::*;
 
 /// The page length of an object that is not a columnar file.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const FIXED_PAGE_BYTES: u64 = 64 * 1024;
 
 /// Length of the next fixed-size page given `remaining` plaintext bytes.
@@ -40,7 +41,7 @@ pub fn fixed_needs_empty_page(page_count: usize) -> bool {
     ensures
         out >= 1,
         length == 0 ==> out == 1,
-        length > 0 ==> out == (length - 1) / FIXED_PAGE_BYTES + 1,
+        length > 0 ==> out == (length - 1) / (FIXED_PAGE_BYTES as int) + 1,
 ))]
 pub fn fixed_page_count(length: u64) -> u64 {
     if length == 0 {

@@ -88,6 +88,11 @@
         {
           "file": "rust/crates/geometry/src/admission_step.rs",
           "function": "work_take",
+          "category": "possible arithmetic underflow/overflow"
+        },
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "work_take",
           "category": "postcondition not satisfied"
         }
       ]
@@ -170,6 +175,11 @@
         }
       ],
       "expect": [
+        {
+          "file": "rust/crates/geometry/src/admission_step.rs",
+          "function": "wkb_max_bytes",
+          "category": "possible arithmetic underflow/overflow"
+        },
         {
           "file": "rust/crates/geometry/src/admission_step.rs",
           "function": "wkb_max_bytes",

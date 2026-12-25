@@ -352,8 +352,8 @@ pub(crate) fn prepare_child_is_nested(current_layer: usize, total_layers: usize)
 
 /// Resolves the fractional second precision of a qualified SQL `INTERVAL` literal, defaulting to `6`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    (start_is_second && !has_trailing && leading_prec matches Some(p) && frac_prec is None) ==> out == Some(p),
-    (leading_prec is None && frac_prec matches Some(p)) ==> out == Some(p),
+    (start_is_second && !has_trailing && leading_prec is Some && frac_prec is None) ==> out == leading_prec,
+    (leading_prec is None && frac_prec is Some) ==> out == frac_prec,
     (leading_prec is None && frac_prec is None) ==> out == Some(6u64),
     (leading_prec is Some && !(start_is_second && !has_trailing && frac_prec is None)) ==> out is None,
 ))]

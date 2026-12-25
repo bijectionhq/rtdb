@@ -156,8 +156,10 @@ fn decorrelate_bounds_and_lift_safety_hold(
     assert(!non_pos_fetch);
     assert(widen_exact is Keep && widen_reject is Reject);
     if prod_ok {
-        let eff: int = if inner_count >= 1 { inner_count as int } else { 1int };
-        assert((outer_count as int) * eff <= decorrelate_step::MAX_SINGLETON_PRODUCT as int);
+        proof {
+            let eff: int = if inner_count >= 1 { inner_count as int } else { 1int };
+            assert((outer_count as int) * eff <= decorrelate_step::MAX_SINGLETON_PRODUCT as int);
+        }
     }
 }
 

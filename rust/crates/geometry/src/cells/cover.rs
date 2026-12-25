@@ -38,7 +38,7 @@ pub(super) struct CoverOps<Relate, Chosen> {
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub open spec fn cover_callable<
+pub(super) open spec fn cover_callable<
     E, T,
     Relate: Fn(T, CellId) -> Result<(T, CellRelation), E>,
     Chosen: Fn(T, usize) -> Result<T, E>,
@@ -47,7 +47,7 @@ pub open spec fn cover_callable<
     &&& forall|t: T, waiting: usize| #[trigger] ops.chosen.requires((t, waiting))
 }
 
-pub open spec fn cover_ops<
+pub(super) open spec fn cover_ops<
     E, T,
     Relate: Fn(T, CellId) -> Result<(T, CellRelation), E>,
     Chosen: Fn(T, usize) -> Result<T, E>,

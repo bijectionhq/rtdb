@@ -199,6 +199,7 @@ fn same_verdict<'a>(
 fn foreign(next: RestoreContinuation, other: DatabaseId, Ghost(origin): Ghost<Origin>, Ghost(before): Ghost<Seq<Fields>>)
     requires next.issued(origin, before), next.owner() != other,
 {
+    assert(RestoreChainStart::Continue(next).after(origin, before));
     let page = ChainPage::open(other, RestoreChainStart::Continue(next));
     assert(page is None);
 }
@@ -237,6 +238,7 @@ fn pending(
     }
     let one = [entry];
     assert(one@ =~= seq![entry]);
+    assert(RestoreChainStart::Continue(next).after(origin, before));
     let Some(page) = ChainPage::open(database, RestoreChainStart::Continue(next)) else {
         return false;
     };

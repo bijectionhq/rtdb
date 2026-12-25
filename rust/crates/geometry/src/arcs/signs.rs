@@ -29,6 +29,7 @@ verus! {
 
 /// What a point is, as a number. Two points are the same one where their places are equal, and they name one direction
 /// where the rays of their places are.
+#[verifier::reject_recursive_types(P)]
 pub ghost struct Space<P> {
     pub place: spec_fn(P) -> int,
     pub ray: spec_fn(int) -> int,
@@ -54,7 +55,9 @@ pub open spec fn space_axioms<P>(s: Space<P>) -> bool {
         -1 <= (#[trigger] (s.flat)(x, y, z)) <= 1
         && ((s.flat)(x, y, z) != 0 ==> (s.turn)(x, y, z) == (s.flat)(x, y, z))
     &&& forall|x: int, y: int|
-        #[trigger] (s.holds)(x, x, y) && #[trigger] (s.holds)(y, x, y)
+        #[trigger] (s.holds)(x, x, y)
+    &&& forall|x: int, y: int|
+        #[trigger] (s.holds)(y, x, y)
     &&& forall|z: int, x: int, y: int|
         (#[trigger] (s.holds)(z, x, y)) ==> (s.flat)(x, y, z) == 0
             && ((s.ray)(x) == (s.ray)(y) ==> (s.ray)(z) == (s.ray)(x))
@@ -67,7 +70,7 @@ pub open spec fn space_axioms<P>(s: Space<P>) -> bool {
         ==> (s.ray)(x) == (s.ray)(y)
 }
 
-pub open spec fn orient_ops_callable<
+pub(crate) open spec fn orient_ops_callable<
     P, E, T,
     Same: Fn(T, &P, &P) -> Result<(T, bool), E>,
     Coincide: Fn(T, &P, &P) -> Result<(T, bool), E>,
@@ -88,7 +91,7 @@ pub open spec fn orient_ops_callable<
     &&& exists|s: Space<P>| orient_ops(ops, s)
 }
 
-pub open spec fn orient_ops<
+pub(crate) open spec fn orient_ops<
     P, E, T,
     Same: Fn(T, &P, &P) -> Result<(T, bool), E>,
     Coincide: Fn(T, &P, &P) -> Result<(T, bool), E>,
@@ -842,7 +845,10 @@ pub(crate) fn located<
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert forall|s: Space<P>| #[trigger] orient_ops(*by, s) implies
-                    (s.holds)((s.place)(*p), places(s, chain.chain())[i as int], places(s, chain.chain())[after(i as int, n as int)]) by {}
+                    on_chain(s, (s.place)(*p), places(s, chain.chain())) by {
+                    let ch = places(s, chain.chain());
+                    assert((s.holds)((s.place)(*p), ch[i as int], ch[after(i as int, ch.len() as int)]));
+                }
             }
             return Ok((state, None));
         }

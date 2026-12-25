@@ -13,12 +13,16 @@
 use vstd::prelude::*;
 
 /// Wire phase byte identifying writer change receipts.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const WRITER_CHANGE_PHASE: u8 = 1;
 /// Wire phase byte identifying exact-image erase repair receipts.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const EXACT_IMAGE_CHANGE_PHASE: u8 = 4;
 /// Fixed byte length of a `DecisionBinding` commitment.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const DECISION_BINDING_LEN: usize = 64;
 /// Total byte length of a change-event receipt key.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const CHANGE_KEY_LEN: usize = 32;
 
 /// Whether the leading byte of a 32-byte change key marks a writer change receipt.

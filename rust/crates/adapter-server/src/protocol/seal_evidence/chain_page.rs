@@ -264,14 +264,7 @@ impl<'a> ChainPage<'a> {
         let page = Self { database, expected, entries: Vec::new() };
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
-            assert forall|origin: Origin, before: Seq<Fields>| #[trigger] start.after(origin, before) implies {
-                &&& starts(origin, before) && start.for_database(database)
-                &&& page.holds(origin, before)
-                &&& page.owner() == database
-                &&& page.read_so_far().len() == 0
-            } by {
-                assert(before + page.entries@ =~= before);
-            }
+            assert forall|before: Seq<Fields>| #[trigger] (before + page.entries@) =~= before by {}
         }
         Some(page)
     }
@@ -314,6 +307,12 @@ impl<'a> ChainPage<'a> {
             extend_chain(w_origin, w_rows, fields);
             assert(w_before + entries@.push(fields) =~= w_rows.push(fields));
             assert(w_rows.len() == 0 ==> caps(w_rows) =~= Seq::empty());
+            if expected is Birth {
+                assert forall|origin: Origin, before: Seq<Fields>| #[trigger] self.holds(origin, before) implies
+                    !chain(origin, (before + entries@).push(fields)) by {
+                    extend_chain(origin, before + entries@, fields);
+                }
+            }
         }
         let newer = match expected {
             ExpectedLink::UnanchoredFirst => None,
@@ -340,9 +339,10 @@ impl<'a> ChainPage<'a> {
                 let other_all = caps(rows);
                 &&& before + entries@.push(fields) =~= rows.push(fields)
                 &&& (rows.len() == 0 ==> other_all =~= Seq::empty())
-                &&& (!(step is Discontinuous) <==> chain(origin, rows.push(fields)))
-                &&& (step is Birth <==> (fields.previous_marker is None && chain(origin, rows.push(fields))))
+                &&& (!(step is Discontinuous) <==> edge(rows.push(fields), rows.len() as int))
+                &&& (step is Birth <==> (fields.previous_marker is None && edge(rows.push(fields), rows.len() as int)))
                 &&& (step matches RestoreStep::Earlier(next) ==> remains(next, rows.push(fields)))
+                &&& (chain(origin, rows.push(fields)) == (starts(origin, rows.push(fields)) && edge(rows.push(fields), rows.len() as int)))
             } by {
                 let rows = before + entries@;
                 let other_all = caps(rows);
@@ -356,18 +356,51 @@ impl<'a> ChainPage<'a> {
                         assert(b.unresolved().contains(q) <==> (0 < q < b.bounds().0 && all.contains(q)));
                         assert(b.unresolved().contains(q) <==> (0 < q < b.bounds().0 && other_all.contains(q)));
                     }
+                    if fields.marker_version.0 == b.bounds().0 {
+                        assert forall|q: u64| #[trigger] other_all.contains(q) && fields.cap_position.0 < q < fields.marker_version.0
+                            implies all.contains(q) by {
+                            assert(0 < q < b.bounds().0);
+                        }
+                        assert forall|q: u64| #[trigger] all.contains(q) && fields.cap_position.0 < q < fields.marker_version.0
+                            implies other_all.contains(q) by {
+                            assert(0 < q < b.bounds().0);
+                        }
+                    }
                     if let RestoreStep::Earlier(next) = step {
                         assert(next.bounds().0 < b.bounds().0);
                         assert forall|q: u64| #[trigger] next.unresolved().contains(q)
                             <==> (0 < q < next.bounds().0 && other_all.push(fields.cap_position.0).contains(q)) by {
+                            let x = fields.cap_position.0;
                             assert(next.unresolved().contains(q)
-                                <==> (0 < q < next.bounds().0 && all.push(fields.cap_position.0).contains(q)));
-                            if 0 < q < next.bounds().0 && q != fields.cap_position.0 {
+                                <==> (0 < q < next.bounds().0 && all.push(x).contains(q)));
+                            assert(all.push(x).contains(q) <==> (all.contains(q) || q == x)) by {
+                                if all.push(x).contains(q) && q != x {
+                                    let k = choose|k: int| 0 <= k < all.push(x).len() && all.push(x)[k] == q;
+                                    assert(k < all.len() && all[k] == q);
+                                }
+                                if all.contains(q) {
+                                    let k = choose|k: int| 0 <= k < all.len() && all[k] == q;
+                                    assert(all.push(x)[k] == q);
+                                }
+                                if q == x { assert(all.push(x)[all.len() as int] == q); }
+                            }
+                            assert(other_all.push(x).contains(q) <==> (other_all.contains(q) || q == x)) by {
+                                if other_all.push(x).contains(q) && q != x {
+                                    let k = choose|k: int| 0 <= k < other_all.push(x).len() && other_all.push(x)[k] == q;
+                                    assert(k < other_all.len() && other_all[k] == q);
+                                }
+                                if other_all.contains(q) {
+                                    let k = choose|k: int| 0 <= k < other_all.len() && other_all[k] == q;
+                                    assert(other_all.push(x)[k] == q);
+                                }
+                                if q == x { assert(other_all.push(x)[other_all.len() as int] == q); }
+                            }
+                            if 0 < q < next.bounds().0 && q != x {
                                 assert(other_all.contains(q) <==> all.contains(q));
                             }
                         }
                     }
-                } else {
+                } else if !(expected is Earlier) {
                     assert(other_all =~= all);
                 }
             }
@@ -415,6 +448,7 @@ impl<'a> ChainPage<'a> {
                 forall|j: int| 0 <= j < records@.len() ==> #[trigger] call_requires(open, (&records@[j],)),
                 first == self.read_so_far(),
                 taken.len() == i,
+                exists|origin: Origin, before: Seq<Fields>| self.holds(origin, before),
                 exists|origin: Origin, before: Seq<Fields>| page.holds(origin, before),
                 page.owner() == self.owner(),
                 page.read_so_far() == first + taken,
@@ -487,6 +521,7 @@ impl<'a> ChainPage<'a> {
                 assert(whole(rows));
                 assert(opened(rows) =~= taken);
                 assert(page.holds(origin, before));
+                assert((before + first) + opened(rows) =~= before + page.read_so_far());
             }
         }
         Ok(page)

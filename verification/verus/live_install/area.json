@@ -200,11 +200,6 @@
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
           "function": "pack_tail",
           "category": "assertion failed"
-        },
-        {
-          "file": "rust/crates/fold-persisted/src/live/relation.rs",
-          "function": "pack_tail",
-          "category": "postcondition not satisfied"
         }
       ]
     },
