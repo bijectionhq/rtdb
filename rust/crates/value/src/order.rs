@@ -27,12 +27,15 @@ mod compared;
 mod interval;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod local_time;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod node;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settled;
 pub use interval::Refused;
 pub use key::{DecimalCoeff, OrderKey, TotalF64};
 pub use local_time::{LocalTime, TimePlace};
-use settled::settled;
+use node::KeyNode;
 
 use std::borrow::Cow;
 use std::cmp::Ordering;
@@ -49,7 +52,7 @@ use crate::id::Iid;
 use crate::instant_text::Instant;
 use crate::key_order;
 use crate::scalar_order;
-use crate::truth::{self, Relation};
+use crate::{tree, truth};
 use crate::logical::TimeUnit;
 use crate::zone::ZoneId;
 
@@ -272,40 +275,12 @@ impl<'a> OrderKey<'a> {
 
     /// The one walk behind [`Self::place`] and [`Self::compared`], so a comparison that is not refused gives the place.
     /// `first` is asked about each pair before the pair is read: it refuses the pair, or orders it, or leaves it to the walk.
-    #[allow(clippy::unreachable, reason = "`settled` answers every pair that has no arm here.")]
     fn walk<E>(
         &self, other: &OrderKey<'a>, first: &impl Fn(&OrderKey<'a>, &OrderKey<'a>) -> std::result::Result<Option<Ordering>, E>,
     ) -> std::result::Result<Ordering, E> {
-        if let Some(order) = first(self, other)? {
-            return Ok(order);
-        }
-        if let Some(order) = settled(self, other) {
-            return Ok(order.into());
-        }
-        Ok(match (self, other) {
-            (Self::Float(a), Self::Float(b)) => a.cmp(b),
-            (Self::Decimal { unscaled: a, scale: sa }, Self::Decimal { unscaled: b, scale: sb }) =>
-                compare_decimals(a, *sa, b, *sb),
-            (Self::Int(a), Self::Decimal { unscaled, scale }) => compare_int_decimal(*a, unscaled, *scale),
-            (Self::Decimal { unscaled, scale }, Self::Int(b)) => compare_int_decimal(*b, unscaled, *scale).reverse(),
-            // Exact at every magnitude: an integer is never rounded through binary64 (verified `int_float`).
-            (Self::Int(a), Self::Float(b)) => scalar_order::int_float(*a, b.get().to_bits()).into(),
-            (Self::Float(a), Self::Int(b)) => Ordering::from(scalar_order::int_float(*b, a.get().to_bits())).reverse(),
-            (Self::Decimal { unscaled, scale }, Self::Float(b)) => compare_decimal_float(unscaled, *scale, *b),
-            (Self::Float(a), Self::Decimal { unscaled, scale }) => compare_decimal_float(unscaled, *scale, *a).reverse(),
-            (Self::Uri(a), Self::Uri(b)) => uri_form(a).cmp(&uri_form(b)),
-            (Self::List(a), Self::List(b)) | (Self::Set(a), Self::Set(b)) =>
-                first_difference(a, b, |a, b| a.walk(b, first))?,
-            (Self::Map(a), Self::Map(b)) => first_difference(a, b, |(key, value), (other_key, other)| {
-                let order = key.walk(other_key, first)?;
-                if order.is_eq() { value.walk(other, first) } else { Ok(order) }
-            })?,
-            (Self::Struct(a), Self::Struct(b)) => first_difference(a, b, |(name, value), (other_name, other)| {
-                let order = name.cmp(other_name);
-                if order.is_eq() { value.walk(other, first) } else { Ok(order) }
-            })?,
-            _ => unreachable!("`settled` answers every other pair"),
-        })
+        tree::walk(&KeyNode::Key(self), &KeyNode::Key(other), |left, right| {
+            node::decide(left, right, |left, right| Ok(first(left, right)?.map(truth::Order::from)), unsettled)
+        }).map(Ordering::from)
     }
 
     /// SQL three-valued equality over two order keys: the equality of the order a predicate compares by
@@ -322,44 +297,9 @@ impl<'a> OrderKey<'a> {
     /// SQL equality with `nulls` deciding for an absent key, in the elements of a list and the fields of a struct as for
     /// the key itself (Lean `Operators.together`).
     fn equality(&self, other: &OrderKey<'a>, nulls: truth::NullEquality) -> Option<bool> {
-        if let Some(decided) = truth::absent_equality(nulls, self.is_null(), other.is_null()) {
-            return decided;
-        }
-        if let (Some(left), Some(right)) = (self.byte_buffer(), other.byte_buffer()) {
-            return Some(left == right);
-        }
-        match (self, other) {
-            (Self::List(a), Self::List(b)) => {
-                if a.len() != b.len() {
-                    return Some(false);
-                }
-                let mut equal = Some(true);
-                for (x, y) in a.iter().zip(b.iter()) {
-                    equal = truth::and(equal, x.equality(y, nulls));
-                    if equal == Some(false) {
-                        return equal;
-                    }
-                }
-                equal
-            }
-            (Self::Struct(a), Self::Struct(b)) => {
-                if a.len() != b.len() {
-                    return Some(false);
-                }
-                let mut equal = Some(true);
-                for ((ka, va), (kb, vb)) in a.iter().zip(b.iter()) {
-                    if ka != kb {
-                        return Some(false);
-                    }
-                    equal = truth::and(equal, va.equality(vb, nulls));
-                    if equal == Some(false) {
-                        return equal;
-                    }
-                }
-                equal
-            }
-            _ => truth::compared(Relation::Eq, Some(self.place(other).into())),
-        }
+        tree::agree(&KeyNode::Key(self), &KeyNode::Key(other), |left, right| {
+            node::equal(left, right, nulls, |left, right| left.place(right).into())
+        })
     }
 
     /// Whether SQL's GROUP BY, DISTINCT and set operations put two keys together. Both zeros are one group.
@@ -390,14 +330,13 @@ impl<'a> OrderKey<'a> {
             })
         }
         let same = |left: &OrderKey<'a>, right: &OrderKey<'a>| left == right && left.same_kind(right);
-        match (self, other) {
-            (Self::Day(_) | Self::Local(_), Self::Instant(_)) | (Self::Instant(_), Self::Day(_) | Self::Local(_)) => false,
-            (Self::List(a), Self::List(b)) => a.iter().zip(b).all(|(a, b)| a.same_kind(b)),
-            (Self::Struct(a), Self::Struct(b)) => a.iter().zip(b).all(|((_, a), (_, b))| a.same_kind(b)),
-            (Self::Set(a), Self::Set(b)) => pairs(a, b, same),
-            (Self::Map(a), Self::Map(b)) => pairs(a, b, |a, b| same(&a.0, &b.0) && same(&a.1, &b.1)),
-            _ => true,
-        }
+        tree::agree(&KeyNode::Key(self), &KeyNode::Key(other), |left, right| {
+            node::one_kind(left, right, |left, right| match (left, right) {
+                (Self::Set(a), Self::Set(b)) => pairs(a, b, same),
+                (Self::Map(a), Self::Map(b)) => pairs(a, b, |a, b| same(&a.0, &b.0) && same(&a.1, &b.1)),
+                _ => true,
+            })
+        }) == Some(true)
     }
 }
 
@@ -409,15 +348,23 @@ impl PartialEq for OrderKey<'_> {
 
 impl Eq for OrderKey<'_> {}
 
-/// The order of the first two members that differ, and of the lengths where one side ends first.
-fn first_difference<T, E>(
-    left: &[T], right: &[T], mut compare: impl FnMut(&T, &T) -> std::result::Result<Ordering, E>,
-) -> std::result::Result<Ordering, E> {
-    for (left, right) in left.iter().zip(right) {
-        let order = compare(left, right)?;
-        if order.is_ne() { return Ok(order); }
-    }
-    Ok(left.len().cmp(&right.len()))
+/// The order of two numbers that are not both integers, or of two URIs: what `settled` leaves to a caller.
+#[allow(clippy::unreachable, reason = "`settled` and the members answer every other pair.")]
+fn unsettled(left: &OrderKey<'_>, right: &OrderKey<'_>) -> truth::Order {
+    use OrderKey::{Decimal, Float, Int, Uri};
+    match (left, right) {
+        (Float(a), Float(b)) => a.cmp(b),
+        (Decimal { unscaled: a, scale: sa }, Decimal { unscaled: b, scale: sb }) => compare_decimals(a, *sa, b, *sb),
+        (Int(a), Decimal { unscaled, scale }) => compare_int_decimal(*a, unscaled, *scale),
+        (Decimal { unscaled, scale }, Int(b)) => compare_int_decimal(*b, unscaled, *scale).reverse(),
+        // Exact at every magnitude: an integer is never rounded through binary64 (verified `int_float`).
+        (Int(a), Float(b)) => scalar_order::int_float(*a, b.get().to_bits()).into(),
+        (Float(a), Int(b)) => Ordering::from(scalar_order::int_float(*b, a.get().to_bits())).reverse(),
+        (Decimal { unscaled, scale }, Float(b)) => compare_decimal_float(unscaled, *scale, *b),
+        (Float(a), Decimal { unscaled, scale }) => compare_decimal_float(unscaled, *scale, *a).reverse(),
+        (Uri(a), Uri(b)) => uri_form(a).cmp(&uri_form(b)),
+        _ => unreachable!("`settled` answers every other pair"),
+    }.into()
 }
 
 /// Ordering direction for one key column (ascending/descending and null placement).

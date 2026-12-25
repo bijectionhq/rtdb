@@ -97,7 +97,7 @@ pub open spec fn is_number(key: OrderKey<'_>) -> bool { key is Int || key is Dec
 
 pub open spec fn is_date(key: OrderKey<'_>) -> bool { key is Day || key is Local || key is Instant }
 
-/// The pairs that `OrderKey::walk` compares within their family.
+/// The pairs that the walk of two keys compares within their family.
 pub open spec fn one_family(left: OrderKey<'_>, right: OrderKey<'_>) -> bool {
     ||| is_number(left) && is_number(right)
     ||| is_date(left) && is_date(right)

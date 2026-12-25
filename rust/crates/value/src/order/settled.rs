@@ -1,6 +1,6 @@
 //! The order of two keys wherever it needs no arithmetic on decimals or floats, no URI and no walk of a collection.
 //!
-//! `OrderKey::walk` asks this first. `verification/verus/settled_keys` mounts this file.
+//! `node::decide` asks this first. `verification/verus/settled_keys` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -81,9 +81,9 @@ pub open spec fn settled_order(left: OrderKey<'_>, right: OrderKey<'_>) -> Optio
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bytes_order(left@, right@)))]
-fn bytes(left: &[u8], right: &[u8]) -> Order { native_order::read(lex_native::compare(left, right)) }
+pub(super) fn bytes(left: &[u8], right: &[u8]) -> Order { native_order::read(lex_native::compare(left, right)) }
 
-/// The order of two keys by their families, then within a family. `None` leaves the pair to `OrderKey::walk`: numbers
+/// The order of two keys by their families, then within a family. `None` leaves the pair to `node::decide`: numbers
 /// that are not both integers, URIs and collections.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == settled_order(*left, *right)))]
 pub(super) fn settled(left: &OrderKey<'_>, right: &OrderKey<'_>) -> Option<Order> {

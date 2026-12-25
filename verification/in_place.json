@@ -1009,7 +1009,14 @@
         "rtdb_value::zone::invalid": "rust/crates/value/src/zone.rs",
         "rtdb_value::zone::offsets::chosen": "rust/crates/value/src/zone/offsets.rs",
         "rtdb_value::zone::offsets::in_force": "rust/crates/value/src/zone/offsets.rs",
-        "rtdb_value::zone::offsets::skips": "rust/crates/value/src/zone/offsets.rs"
+        "rtdb_value::zone::offsets::skips": "rust/crates/value/src/zone/offsets.rs",
+        "rtdb_value::order::node::decide": "rust/crates/value/src/order/node.rs",
+        "rtdb_value::order::node::equal": "rust/crates/value/src/order/node.rs",
+        "rtdb_value::order::node::one_kind": "rust/crates/value/src/order/node.rs",
+        "rtdb_value::order::node::same_bytes": "rust/crates/value/src/order/node.rs",
+        "rtdb_value::order::node::heads_stand_in_one_order": "rust/crates/value/src/order/node.rs",
+        "rtdb_value::order::node::KeyNode::count": "rust/crates/value/src/order/node.rs",
+        "rtdb_value::order::node::KeyNode::member": "rust/crates/value/src/order/node.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1887,6 +1894,48 @@
           "file": "rust/crates/value/src/same_value.rs",
           "find": "        heads_name_a_tree(a, b, Seq::empty(), Seq::empty());\n",
           "replace": ""
+        },
+        "the_keys_left_over_are_exchanged": {
+          "function": "rtdb_value::order::node::decide",
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "_ => Some(rest(a, b)),",
+          "replace": "_ => Some(rest(b, a)),"
+        },
+        "equal_asks_the_places_the_other_way": {
+          "function": "rtdb_value::order::node::equal",
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "_ => Some(truth::compared(Relation::Eq, Some(place(a, b)))),",
+          "replace": "_ => Some(truth::compared(Relation::Eq, Some(place(b, a)))),"
+        },
+        "an_instant_is_of_the_kind_of_a_date": {
+          "function": "rtdb_value::order::node::one_kind",
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "(OrderKey::Instant(_), OrderKey::Day(_) | OrderKey::Local(_)) => Some(Some(false)),",
+          "replace": "(OrderKey::Instant(_), OrderKey::Day(_) | OrderKey::Local(_)) => Some(Some(true)),"
+        },
+        "all_names_are_the_same": {
+          "function": "rtdb_value::order::node::same_bytes",
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "matches!(bytes(left, right), Order::Equal)",
+          "replace": "{ let _ = right; matches!(bytes(left, left), Order::Equal) }"
+        },
+        "any_two_heads_stand_in_one_order": {
+          "function": "rtdb_value::order::node::heads_stand_in_one_order",
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "ensures lawful(place_rule(rest), among),",
+          "replace": "ensures lawful(place_rule(rest), |_a: KeyHead<'a>| true),"
+        },
+        "a_pair_counts_one": {
+          "function": "rtdb_value::order::node::KeyNode::count",
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "Self::Entry(_) | Self::Field(_) => 2,",
+          "replace": "Self::Entry(_) | Self::Field(_) => 1,"
+        },
+        "an_entry_shows_its_key_twice": {
+          "function": "rtdb_value::order::node::KeyNode::member",
+          "file": "rust/crates/value/src/order/node.rs",
+          "find": "Self::Key(if at == 0 { &entry.0 } else { &entry.1 })",
+          "replace": "Self::Key(&entry.0)"
         }
       }
     },
