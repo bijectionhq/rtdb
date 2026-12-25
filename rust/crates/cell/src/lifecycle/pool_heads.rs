@@ -751,12 +751,17 @@ impl PoolHeads {
         Ok(only_ends(&committed.head) || ledgers.lost_entry(db, &committed.head.value).await?.is_some())
     }
 
-    /// Whether every park of `db`'s head at `version` fails, also by a writer that is open: no writer opens it, or a ledger that
-    /// a park reads lists an entry that is damaged for good. What can only not be read now says nothing of the next park.
-    pub(super) async fn never_parks(&self, db: Db, version: u64, ledgers: LedgerReads<'_>) -> Result<bool> {
+    /// Whether a Drop waits for no park of `db`'s head at `version`, also not of a writer that is open: no writer opens it, or a
+    /// ledger that a park reads lists an entry that is damaged for good. An entry that can only not be read now says nothing of
+    /// the next park, unless the order in `evidence` gives up what only a writer could tell, as in [`unparkable`].
+    pub(super) async fn never_parks(
+        &self, db: Db, version: u64, ledgers: LedgerReads<'_>, evidence: &DropEvidence,
+    ) -> Result<bool> {
         if self.never_opens(db, version, ledgers).await? { return Ok(true); }
         let Some(committed) = self.read(db).await?.filter(|committed| committed.version() == version) else { return Ok(false) };
-        Ok(ledgers.unread_entry(db, &committed.head.value).await?.is_some_and(|unread| FailedRead::of(&unread).is_final()))
+        Ok(ledgers.unread_entry(db, &committed.head.value).await?.is_some_and(|unread| {
+            FailedRead::of(&unread).is_final() || !waits_for_counters(evidence)
+        }))
     }
 
     /// Judges a Drop of `db` over the head at `version`, and marks the suspension it was judged over as relied on. From then
@@ -906,8 +911,10 @@ impl PoolHeads {
     /// caller could read that epoch before the base was parked, and a parked head takes no commit of a writer, so the order
     /// follows every commit that placed or lifted a hold. The restore's own record was never on a head that anybody could read.
     ///
-    /// Premise: the private segment holds at most one record, of a rewind or a stamp, and neither places nor lifts a legal
-    /// hold. So a receipt that cannot be read hides no hold, and the hold decision in the order is judged as in any Drop.
+    /// Premise: the private segment holds at most one record, of a rewind or a stamp, and that record places or lifts no legal
+    /// hold itself. A rewind undoes the commits above its cut, though, and a hold and its lift are commits: a hold that was
+    /// lifted above the cut stands again after it. Nobody can read that head, and the hold decision in the order is judged over
+    /// the base alone. So the order does not say that its custodian knew of the restore.
     pub(super) async fn drop_under_restore(
         &self, db: Db, version: u64, evidence: DropEvidence, ledgers: LedgerReads<'_>, lost: Option<&crate::decide::LossEvidence>,
         damaged: Option<&str>,
@@ -2122,7 +2129,7 @@ mod tests {
     /// The writer that this node holds keeps a Drop from the end only while a later park can still work. A damaged entry has the
     /// code of its damage, and an outage has the same kind of place and ends nothing.
     #[tokio::test(start_paused = true)]
-    async fn a_held_writer_is_given_up_over_a_damaged_first_entry_and_never_over_an_outage() {
+    async fn a_held_writer_is_given_up_over_a_damaged_first_entry_and_over_an_unread_one_only_with_the_statement() {
         use rtdb_blob::error::Error;
 
         let (store, db, log, cold, _) = delayed_end().await;
@@ -2143,8 +2150,15 @@ mod tests {
             (Error::Remote { key: key.clone(), message: "no answer".into() }, false),
             (Error::KeyHomeDamaged { key: key.clone(), reason: "test".into() }, false),
         ] {
-            probe.fail_next_read(&key, error);
-            assert_eq!(heads.never_parks(db, cold.version.0, ledgers).await.unwrap(), ends);
+            for abandoned in [false, true] {
+                let mut record = Disputed::drop_record(77);
+                record.counters = rtdb_cell_records::records::DropCounters::ordered(abandoned);
+                let order = DropEvidence::Named {
+                    name: rtdb_cell_records::name::DatabaseName::parse("orders").unwrap(), record, scope: DropScope::Ordinary,
+                };
+                probe.fail_next_read(&key, error.clone());
+                assert_eq!(heads.never_parks(db, cold.version.0, ledgers, &order).await.unwrap(), ends || abandoned, "{error:?}");
+            }
         }
     }
 
