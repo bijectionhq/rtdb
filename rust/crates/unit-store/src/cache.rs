@@ -373,6 +373,7 @@ impl BufferPool {
         self.fetch(key, range, |length| self.reserve(length)).await
     }
 
+    /// The length to look for an object's trailer at. See [`UnitStore::head`] for what a wrong one does.
     pub async fn scan_length(&self, key: &ObjectKey) -> Result<u64> {
         Ok(self.store.head(key).await?.size)
     }
@@ -486,7 +487,7 @@ impl BufferPool {
     pub async fn get_or(&self, key: &ObjectKey, fallback: &Arc<MemoryBudget>) -> Result<CacheLease> {
         match self.get(key).await {
             Err(Error::MemoryLimit { .. }) => {
-                let size = self.store.head(key).await?.size;
+                let size = self.store.head_fresh(key).await?.size;
                 let size = usize::try_from(size).map_err(|_| self.budget.limit_error(usize::MAX))?;
                 let allocation = self.fetch_whole(key, size, |bytes| reserve_from(fallback, bytes)).await?;
                 Ok(CacheLease::new(allocation))
@@ -496,11 +497,14 @@ impl BufferPool {
     }
 
     /// The whole object, read and charged to the pool's budget for as long as the lease lives, but not kept.
+    ///
+    /// Its length is the provider's. The bytes end where the length says, and nothing that opens could tell that a copy's
+    /// damaged header had named an earlier end.
     pub async fn get(&self, key: &ObjectKey) -> Result<CacheLease> {
         if rtdb_effects::buggify!("unit_store.pool.yield_before_get", 80_000) {
             rtdb_effects::yield_now().await;
         }
-        let size = self.store.head(key).await?.size;
+        let size = self.store.head_fresh(key).await?.size;
         let size = usize::try_from(size).map_err(|_| self.budget.limit_error(usize::MAX))?;
         let allocation = self.fetch_whole(key, size, |bytes| self.reserve(bytes)).await?;
         Ok(CacheLease::new(allocation))

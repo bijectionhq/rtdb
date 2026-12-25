@@ -343,6 +343,17 @@ class StorageShellTests(ShellCase):
         ):
             self.check_rejected_replacements("plaintext-egress", law, original, (mutant,))
 
+    def test_a_whole_read_ends_where_the_provider_says(self):
+        for law, original, mutant in (
+            ("a whole read ends where the provider says that the object ends",
+             "let size = self.store.head_fresh(key).await?.size;\n        let size = usize::try_from(size).map_err(|_| self.budget.limit_error(usize::MAX))?;\n        let allocation = self.fetch_whole(key, size, |bytes| self.reserve(bytes)).await?;",
+             "let size = self.store.head(key).await?.size;\n        let size = usize::try_from(size).map_err(|_| self.budget.limit_error(usize::MAX))?;\n        let allocation = self.fetch_whole(key, size, |bytes| self.reserve(bytes)).await?;"),
+            ("a whole read under another budget ends where the provider says",
+             "let size = self.store.head_fresh(key).await?.size;\n                let size = usize::try_from(size).map_err(|_| self.budget.limit_error(usize::MAX))?;\n                let allocation = self.fetch_whole(key, size, |bytes| reserve_from(fallback, bytes)).await?;",
+             "let size = self.store.head(key).await?.size;\n                let size = usize::try_from(size).map_err(|_| self.budget.limit_error(usize::MAX))?;\n                let allocation = self.fetch_whole(key, size, |bytes| reserve_from(fallback, bytes)).await?;"),
+        ):
+            self.check_rejected_replacements("keyring-lease", law, original, (mutant,))
+
     def test_a_token_opens_only_at_its_place(self):
         for law, original, mutant in (
             ("a token is read only as one of the reader's database and purpose",

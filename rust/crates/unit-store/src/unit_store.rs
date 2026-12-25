@@ -905,6 +905,7 @@ impl UnitStore {
         Ok((Bytes::from_owner(bytes), (!base_opened).then_some(base.header)))
     }
 
+    /// The length of a view's base unit, with the limit that [`Self::head`] names.
     pub async fn view_length(&self, view: &PageView) -> Result<u64> {
         Ok(self.prepare_unit(view.base(), false).await?.header.plaintext_length())
     }
@@ -1240,6 +1241,10 @@ impl UnitStore {
 /// plaintext families' create-only and tag-CAS writes, and the reserved reads a scan admits before it reads (Pass L
 /// §3.3: the sealed store is `UnitStore`, the one owner of every unit and plaintext object it reads and writes).
 impl UnitStore {
+    /// Logical size, which a copy on this node may tell. Nothing has opened under the header of that copy, so a damaged one
+    /// can tell a wrong length. A caller has to read a trailer or a digest at that length: then a wrong length fails the
+    /// read and never shortens an answer. A caller that takes the length as the end of what it reads asks
+    /// [`Self::head_fresh`].
     pub async fn head(&self, key: &ObjectKey) -> Result<StoredObject> {
         if !sealed_family(key)? {
             let ctx = self.read_ctx.current();

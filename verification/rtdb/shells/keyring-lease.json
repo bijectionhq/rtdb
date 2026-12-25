@@ -220,6 +220,15 @@
       "require": {
         "a remembered row is given only under the tag that it was read with": "\\.filter\\(\\|\\(held, _\\)\\| held == tag\\)"
       }
+    },
+    {
+      "paths": [
+        "rust/crates/unit-store/src/cache.rs"
+      ],
+      "require": {
+        "a whole read ends where the provider says that the object ends": "let size = self\\.store\\.head_fresh\\(key\\)\\.await\\?\\.size;\\s*let size = usize::try_from\\(size\\)\\.map_err\\(\\|_\\| self\\.budget\\.limit_error\\(usize::MAX\\)\\)\\?;\\s*let allocation = self\\.fetch_whole\\(key, size, \\|bytes\\| self\\.reserve\\(bytes\\)\\)\\.await\\?;",
+        "a whole read under another budget ends where the provider says": "let size = self\\.store\\.head_fresh\\(key\\)\\.await\\?\\.size;\\s*let size = usize::try_from\\(size\\)\\.map_err\\(\\|_\\| self\\.budget\\.limit_error\\(usize::MAX\\)\\)\\?;\\s*let allocation = self\\.fetch_whole\\(key, size, \\|bytes\\| reserve_from\\(fallback, bytes\\)\\)\\.await\\?;"
+      }
     }
   ]
 }
