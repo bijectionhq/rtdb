@@ -5,6 +5,9 @@
 
 #![allow(unexpected_cfgs)]
 
+use crate::float::is_above;
+#[cfg(verus_keep_ghost)]
+use crate::float::{above, ieee};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -180,6 +183,62 @@ pub(crate) fn region_relation(side: Rel, left: bool) -> Rel {
         Rel::Inside => if left { Rel::Inside } else { Rel::Outside },
         Rel::Outside => if left { Rel::Outside } else { Rel::Inside },
     }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Span `i` rises from its start to its end, and starts above the end of the one before it.
+pub open spec fn rises(fractions: Seq<f64>, spans: Seq<(usize, usize)>, i: int) -> bool {
+    &&& spans[i].0 < spans[i].1 ==> above(fractions[spans[i].1 as int], fractions[spans[i].0 as int])
+    &&& i > 0 ==> above(fractions[spans[i].0 as int], fractions[spans[i - 1].1 as int])
+}
+
+/// The places of each span are among the first `count`, the start not after the end.
+pub open spec fn spans_of(spans: Seq<(usize, usize)>, count: int) -> bool {
+    forall|i: int| 0 <= i < spans.len() ==> (#[trigger] spans[i]).0 <= spans[i].1 < count
+}
+
+}
+
+/// Whether the fractions at which spans start and end tell them apart: each span rises, and each starts above the end of the one
+/// before it. Rounding can put two places at one fraction, and a fraction of two directions that rounding does not tell apart is NaN.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(), spans_of(spans@, fractions@.len() as int),
+    ensures out == (forall|i: int| 0 <= i < spans@.len() ==> #[trigger] rises(fractions@, spans@, i)),
+))]
+pub(crate) fn rising(fractions: &[f64], spans: &[(usize, usize)]) -> bool {
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            ieee(), i <= spans@.len(), spans_of(spans@, fractions@.len() as int),
+            forall|p: int| 0 <= p < i ==> #[trigger] rises(fractions@, spans@, p),
+        decreases spans@.len() - i,
+    ))]
+    while i < spans.len() {
+        let (from, to) = spans[i];
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(spans@[i as int] == (from, to)); }
+        if from < to && !is_above(fractions[to], fractions[from]) {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(!rises(fractions@, spans@, i as int)); }
+            return false;
+        }
+        if i > 0 {
+            let before = spans[i - 1].1;
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(spans@[i - 1].1 == before && before < fractions@.len()); }
+            if !is_above(fractions[from], fractions[before]) {
+                #[cfg(verus_keep_ghost)]
+                proof! { assert(!rises(fractions@, spans@, i as int)); }
+                return false;
+            }
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(rises(fractions@, spans@, i as int)); }
+        i += 1;
+    }
+    true
 }
 
 /// Merges ranges that come in the order of their starts: two that have a common number become one.

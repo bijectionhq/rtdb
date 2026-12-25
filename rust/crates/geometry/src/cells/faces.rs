@@ -4,17 +4,15 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::float::{at_most, lowered};
+use crate::float::{is_above, lowered};
 
 #[cfg(verus_keep_ghost)]
-use crate::float::{ieee, in_order, less, number, one_is_at_most};
+use crate::float::{above, ieee, in_order, less, number, one_is_at_most};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
 #[cfg(verus_keep_ghost)]
 verus! {
-
-pub open spec fn above(x: f64, y: f64) -> bool { y.ieee_le(x) && !x.ieee_le(y) }
 
 /// `m` is `x` without its sign.
 pub open spec fn magnitude(x: f64, m: f64) -> bool { if above(0.0f64, x) { less(0.0f64, x, m) } else { m == x } }
@@ -27,9 +25,6 @@ pub open spec fn magnitudes(v: Seq<f64>, m: Seq<f64>) -> bool {
 pub open spec fn longest(m: Seq<f64>, axis: int) -> bool { m[0].ieee_le(m[axis]) && m[1].ieee_le(m[axis]) && m[2].ieee_le(m[axis]) }
 
 }
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == above(x, y)))]
-fn is_above(x: f64, y: f64) -> bool { at_most(y, x) && !at_most(x, y) }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures magnitude(x, out)))]
 fn without_sign(x: f64) -> f64 { if is_above(0.0, x) { lowered(0.0, x) } else { x } }

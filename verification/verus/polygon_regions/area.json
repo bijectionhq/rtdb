@@ -20,8 +20,10 @@
     "proof::regions::inside_other": "rust/crates/geometry/src/topology/regions.rs",
     "proof::regions::region_relation": "rust/crates/geometry/src/topology/regions.rs",
     "proof::regions::merged": "rust/crates/geometry/src/topology/regions.rs",
+    "proof::regions::rising": "rust/crates/geometry/src/topology/regions.rs",
     "proof::regions::defect": "rust/crates/geometry/src/topology/regions.rs",
     "proof::regions::lying": "rust/crates/geometry/src/topology/regions.rs",
+    "proof::laws::spans_that_rise_share_no_fraction": "verification/verus/polygon_regions/laws.rs",
     "proof::laws::a_union_has_no_order": "verification/verus/polygon_regions/laws.rs",
     "proof::laws::a_part_takes_nothing_away": "verification/verus/polygon_regions/laws.rs",
     "proof::laws::a_ring_parts_the_points": "verification/verus/polygon_regions/laws.rs",
@@ -167,6 +169,57 @@
           "file": "rust/crates/geometry/src/topology/regions.rs",
           "function": "merged",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_span_without_a_length_is_taken": {
+      "defect": "A span whose two ends round to one fraction is taken for one that rises.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "        if from < to && !is_above(fractions[to], fractions[from]) {",
+          "replace": "        if from < to && is_above(fractions[from], fractions[to]) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "rising",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "spans_that_do_not_rise_are_taken": {
+      "defect": "Spans are taken whatever their fractions are.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "pub(crate) fn rising(fractions: &[f64], spans: &[(usize, usize)]) -> bool {\n",
+          "replace": "pub(crate) fn rising(fractions: &[f64], spans: &[(usize, usize)]) -> bool {\n    return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "rising",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spans_with_one_fraction_are_taken": {
+      "defect": "Two spans of which one ends where the other starts have no fraction in common.",
+      "mutate": [
+        {
+          "file": "verification/verus/polygon_regions/laws.rs",
+          "find": "    let told = rising(fractions, spans);\n",
+          "replace": "    let told = true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/polygon_regions/laws.rs",
+          "function": "spans_that_rise_share_no_fraction",
+          "category": "precondition not satisfied"
         }
       ]
     },

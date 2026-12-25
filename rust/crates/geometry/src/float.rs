@@ -17,6 +17,9 @@ verus! {
 /// `x` is a number and not NaN.
 pub open spec fn number(x: f64) -> bool { x.ieee_le(x) }
 
+/// `x` is the higher one of two numbers. NaN is above nothing, and nothing is above it.
+pub open spec fn above(x: f64, y: f64) -> bool { y.ieee_le(x) && !x.ieee_le(y) }
+
 /// What a margin can be: neither negative, nor infinite, nor NaN.
 pub open spec fn margin(x: f64) -> bool { 0.0f64.ieee_le(x) && x.ieee_le(1e308f64) }
 
@@ -111,6 +114,9 @@ pub(crate) fn may_be_nearer(lower: f64, best: f64) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == number(x)))]
 pub(crate) fn is_number(x: f64) -> bool { at_most(x, x) }
 
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == above(x, y)))]
+pub(crate) fn is_above(x: f64, y: f64) -> bool { at_most(y, x) && !at_most(x, y) }
+
 /// The lower of two values, and the number where the other is NaN. `x` where they are equal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires ieee(),
@@ -169,6 +175,7 @@ mod tests {
                 assert_eq!((least(x, y), greatest(x, y)), if i <= j { (x, y) } else { (y, x) }, "{x} {y}");
             }
             assert!(!at_most(x, f64::NAN) && !at_most(f64::NAN, x));
+            assert!(!is_above(x, f64::NAN) && !is_above(f64::NAN, x) && !is_above(x, x));
             assert_eq!((least(x, f64::NAN), least(f64::NAN, x)), (x, x));
             assert_eq!((greatest(x, f64::NAN), greatest(f64::NAN, x)), (x, x));
         }

@@ -11,23 +11,23 @@
     "silent"
   ],
   "required_functions": {
-    "proof::faces::is_above": "rust/crates/geometry/src/cells/faces.rs",
     "proof::faces::without_sign": "rust/crates/geometry/src/cells/faces.rs",
-    "proof::faces::face_of": "rust/crates/geometry/src/cells/faces.rs"
+    "proof::faces::face_of": "rust/crates/geometry/src/cells/faces.rs",
+    "proof::float::is_above": "rust/crates/geometry/src/float.rs"
   },
   "controls": {
     "an_equal_number_is_above": {
       "defect": "A number is above one that it equals.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/cells/faces.rs",
+          "file": "rust/crates/geometry/src/float.rs",
           "find": "{ at_most(y, x) && !at_most(x, y) }",
           "replace": "{ at_most(y, x) }"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/cells/faces.rs",
+          "file": "rust/crates/geometry/src/float.rs",
           "function": "is_above",
           "category": "postcondition not satisfied"
         }

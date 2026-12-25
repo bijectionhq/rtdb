@@ -6,7 +6,7 @@ use num_traits::{
 };
 
 pub use super::matrix::Predicate;
-use super::{matrix::{apart_cells, evaluate_matrix, line_place, note, point_cells, symbol, turned_matrix, walked}, regions::merged, sectors::{Basis, Flat, Keeps, compared, headings}, *};
+use super::{matrix::{apart_cells, evaluate_matrix, line_place, note, point_cells, symbol, turned_matrix, walked}, regions::{merged, rising}, sectors::{Basis, Flat, Keeps, compared, headings}, *};
 use crate::{
     arcs::Exact,
     spatial_tree::PackedEdges,
@@ -501,13 +501,6 @@ impl PreparedTopology {
         for (point, _) in &cuts {
             fractions.push(arcs::fraction(self.geographic(), &from, &to, point, work)?);
         }
-        let refused = || crate::GeometryRefusal {
-            code: crate::GeometryRefusalCode::SpatialPrecisionLoss,
-            message: "Trajectory intervals cannot preserve their distinct boundaries in binary64 \
-                      fractions; shorten the supporting observation interval"
-                .to_owned(),
-            bound: None,
-        };
         let mut ranges = Vec::new();
         for index in 0..cuts.len() {
             if self.locate(&cuts[index].0, work)? != 2 {
@@ -522,6 +515,15 @@ impl PreparedTopology {
         }
         ranges.sort();
         let merged = merged(&ranges);
+        if !rising(&fractions, &merged) {
+            return Err(crate::GeometryRefusal {
+                code: crate::GeometryRefusalCode::SpatialPrecisionLoss,
+                message: "Trajectory intervals cannot preserve their distinct boundaries in binary64 \
+                          fractions; shorten the supporting observation interval"
+                    .to_owned(),
+                bound: None,
+            });
+        }
         work.allocate(
             merged
                 .len()
@@ -529,11 +531,6 @@ impl PreparedTopology {
         )?;
         let mut result: Vec<crate::trajectory::Interval> = Vec::with_capacity(merged.len());
         for (from, to) in merged {
-            if from < to && fractions[from] >= fractions[to]
-                || result.last().is_some_and(|last| last.to >= fractions[from])
-            {
-                return Err(refused());
-            }
             let mut endpoint = |index: usize| -> Result<Pos, GeometryRefusal> {
                 if index == 0 {
                     return Ok(a);

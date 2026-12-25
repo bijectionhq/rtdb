@@ -1,4 +1,5 @@
-use crate::regions::{ComparesRings, Lie, Rel, RingInfo, apart, bounds, defect, fills, holes_apart, lying, merged, polygon_relation, region_relation, some, union_relation};
+use crate::regions::{ComparesRings, Lie, Rel, RingInfo, apart, bounds, defect, fills, holes_apart, lying, merged, polygon_relation, region_relation, rises, rising, some, spans_of, union_relation};
+use crate::float::{above, ieee, in_order, ordered_are_numbers};
 use vstd::prelude::*;
 
 verus! {
@@ -178,6 +179,43 @@ fn a_place_is_in_one_span(ranges: &[(usize, usize)], Ghost(place): Ghost<int>, G
     let out = merged(ranges);
     assert(apart(out@));
     out
+}
+
+/// In spans that rise, whatever ends earlier has the lower fraction.
+proof fn a_later_span_is_above(fractions: Seq<f64>, spans: Seq<(usize, usize)>, i: int, k: int)
+    requires
+        0 <= i < k < spans.len(), spans_of(spans, fractions.len() as int),
+        forall|p: int| 0 <= p < spans.len() ==> #[trigger] rises(fractions, spans, p),
+    ensures above(fractions[spans[k].0 as int], fractions[spans[i].1 as int]),
+    decreases k - i,
+{
+    assert(rises(fractions, spans, k));
+    if i < k - 1 {
+        a_later_span_is_above(fractions, spans, i, k - 1);
+        assert(rises(fractions, spans, k - 1));
+        let (low, start) = (fractions[spans[i].1 as int], fractions[spans[k - 1].0 as int]);
+        let (end, high) = (fractions[spans[k - 1].1 as int], fractions[spans[k].0 as int]);
+        assert(start.ieee_le(end)) by { if spans[k - 1].0 == spans[k - 1].1 { ordered_are_numbers(low, start); } }
+        in_order(low, start, end);
+        in_order(low, end, high);
+        if high.ieee_le(low) { in_order(high, low, end); }
+    }
+}
+
+/// Of spans that are told as rising, no fraction is in two.
+fn spans_that_rise_share_no_fraction(fractions: &[f64], spans: &[(usize, usize)], Ghost(i): Ghost<int>, Ghost(k): Ghost<int>, Ghost(x): Ghost<f64>)
+    requires
+        ieee(), spans_of(spans@, fractions@.len() as int), 0 <= i < k < spans@.len(),
+        x.ieee_le(fractions@[spans@[i].1 as int]), fractions@[spans@[k].0 as int].ieee_le(x),
+{
+    let told = rising(fractions, spans);
+    if told {
+        proof {
+            a_later_span_is_above(fractions@, spans@, i, k);
+            in_order(fractions@[spans@[k].0 as int], x, fractions@[spans@[i].1 as int]);
+            assert(false);
+        }
+    }
 }
 
 }

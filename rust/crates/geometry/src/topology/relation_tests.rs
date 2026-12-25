@@ -417,3 +417,21 @@ fn a_line_that_folds_back_ends_at_the_folds() {
         assert_eq!(matrix(&folded, &geometry(other.clone()), work).unwrap(), expected, "{other}");
     }
 }
+
+/// A step of two neighbouring longitudes passes the side of an area at the longitude between them. Rounding can give both ends of
+/// the step one direction, so no fraction tells the side from them. Then the step is refused, and no fraction is NaN.
+#[test]
+fn a_step_too_short_for_fractions_is_refused() {
+    let work = &mut GeometryWork::with_limits(100_000_000, 64 << 20);
+    for k in 1..200 {
+        let from = 0.0137 * f64::from(k);
+        let side = from.next_up();
+        let to = side.next_up();
+        let area = geometry(json!({"type":"Polygon","coordinates":[[[side,5],[9,5],[9,15],[side,15],[side,5]]]}));
+        let topology = PreparedTopology::new(&area, work).unwrap();
+        match topology.trajectory_intervals([from, 10.0], [to, 10.0], work) {
+            Ok(found) => assert!(found.iter().all(|span| span.from < span.to), "{from}: {found:?}"),
+            Err(refused) => assert_eq!(refused.code, crate::GeometryRefusalCode::SpatialPrecisionLoss, "{from}"),
+        }
+    }
+}
