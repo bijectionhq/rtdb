@@ -9258,3 +9258,16 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Owes a run of area `operator_type` with its fourteen planted errors, the build of the workspace, and the tests of `rtdb-lang`, `rtdb-plan`, `rtdb-eval`, `rtdb-query`, `rtdb-sql` and `rtdb-xtql`, of them new `a_row_computes_exactly_the_pairs_of_the_table`, `dates_times_durations_and_intervals_compute_exactly`, `an_operator_or_a_cast_that_nothing_computes_is_refused_where_it_is_written` and `dates_times_and_durations_have_the_sums_and_differences_of_the_table`.
 - **What starts work before a deadline, and which lane a call names, has a contract (adapter-server, 2026-12-25, by reading).** `time_left`, `opening` and `lane_named` in `data/service/call_step.rs`.
   Owes the Verus area `data_call_step` with its three new controls, and the build and tests of `rtdb-adapter-server`.
+- **What stays without a contract in columnar, and why (2026-12-25, by reading).** `ordinal_column` now refuses a number past `i64` by itself. The functions below decide something and have no contract of their own.
+  With a named reason:
+  - The estimates of `kernel.rs`, `read_allocation.rs` and `conform/physical.rs::additional_bytes`, and `filter_slice_fits` and `flat_copy_bytes` of `batch.rs`: they decide how much memory is asked for or whether rows are copied, never which rows. After a kernel of `kernel.rs` the real size is compared with the estimate and a larger one is refused (`freeze_new_allocations`). The other estimates have no such check after the fact; one that is too small lets the budget be passed, and gives no wrong row.
+  - `take`, `concat`, `interleave` and `filter` of Arrow, `MutableArrayData`, and `get_physical_index` of a run array: relied on and not proved, one sentence each in the list for the owner.
+  - `RowExpansion::get` for a page that is repeated: one division or one remainder, each the meaning itself.
+  - `retain_list_spans`, `lend_column_span(s)`: they lend a column only where field, type and length are equal, and the runs are those of `RowRuns`. `gather_scalar_result` and `relayout` answer `None` for a layout that they do not know, and the caller then takes the checked path.
+  - The text of an offset column is not checked for UTF-8 by `page.rs`: Arrow's constructors check it once, and the door judges offsets only.
+  Open, with no reason but the work: these decide values or types by a match over Arrow's types, and an error there is found by tests alone.
+  - The two type maps and their readers: `schema.rs`, `layout.rs`, `execution.rs`, `decimal.rs`, `conform.rs`, the matching of legs in `conform/physical.rs`, the type tests at the end of `batch.rs` (`readable`, `stable_*`, `copyable`, `conform_array`).
+  - One cell to one value and back: `cell.rs`, `values.rs`, `values_funded.rs`, `cells.rs`, `text.rs`, `iid.rs`, `entity_id.rs`, `read_check.rs`, `client_input.rs`, `arguments.rs`.
+  - The hashes of `hash.rs`, the documents (`documents/`), the vectors of floats (`float_vector.rs`) and the attribution of buffers to their owners in `funded.rs`, `kernel.rs` and `ipc.rs`.
+  To look at: `conform.rs::adapt_batch` takes the last column of a name where a page has two of that name and neither stands at the declared place, and says nothing of the other one.
+  Owes the build and tests of `rtdb-columnar`.

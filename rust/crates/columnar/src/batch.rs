@@ -1045,6 +1045,9 @@ pub fn expanded_column(column: &Column, owner: &Arc<MemoryReservation>, expansio
 
 pub fn ordinal_column(len: usize, start: i64, name: &str, context: &dyn BatchWork)
     -> Result<(Column, Arc<MemoryReservation>)> {
+    if let Some(last) = len.checked_sub(1) {
+        i64::try_from(last).ok().and_then(|last| start.checked_add(last)).ok_or_else(size_error)?;
+    }
     ordinal_column_by(len, name, context, |index| start + index as i64)
 }
 
