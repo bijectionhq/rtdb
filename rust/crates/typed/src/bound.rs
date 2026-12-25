@@ -33,6 +33,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod account;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bound_key;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod exposure;
 pub mod ledger;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -48,6 +50,8 @@ use ledger::{BlockRow, BoundRow, Mode, decode_blocks, encode_blocks};
 use rtdb_value::labels::BoundAuthority;
 use rtdb_value::place::row_key;
 use sha2::{Digest as _, Sha256};
+
+pub use bound_key::BoundKey;
 
 use crate::{
     client_write::gate::Owner,
@@ -273,14 +277,6 @@ pub fn scope_values(bound: &TotalBound, row: &Row) -> Vec<Value> {
         PLACE => Value::Binary(row.place.clone()),
         name => row.columns.get(name).cloned().unwrap_or(Value::Null),
     }).collect()
-}
-
-/// One bound: the bounded total `index` of `table` at one scope group, `scope` the encoded values of its scope columns.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub struct BoundKey {
-    pub table: TableName,
-    pub index: String,
-    pub scope: Vec<u8>,
 }
 
 impl BoundKey {

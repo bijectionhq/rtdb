@@ -12844,3 +12844,35 @@ verification/verus/cosine_range/area.json	-	verus	keep	r-w4-query	A cosine dista
 verification/verus/cosine_range/area.json	cosine_range	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
 verification/verus/cosine_range/proof.rs	-	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
 verification/verus/cosine_range/proof.rs	cosine_range	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
+rust/crates/plan/src/output_sources.rs	output_sources	verus	keep	r-w4-query	SOURCES-1, SOURCES-2: a test beneath a projection reads the sources of its columns, and a fused projection draws each volatile output once (output_sources)	design	active
+rust/crates/plan/src/rules.rs	output_sources	verus	keep	r-w4-query	SOURCES-1, SOURCES-2: a test beneath a projection reads the sources of its columns, and a fused projection draws each volatile output once (output_sources)	design	active
+verification/verus/output_sources/area.json	-	verus	keep	r-w4-query	SOURCES-1, SOURCES-2: a test beneath a projection reads the sources of its columns, and a fused projection draws each volatile output once (output_sources)	design	active
+verification/verus/output_sources/area.json	output_sources	verus	keep	r-w4-query	SOURCES-1, SOURCES-2: a test beneath a projection reads the sources of its columns, and a fused projection draws each volatile output once (output_sources)	design	active
+verification/verus/output_sources/laws.rs	-	verus	keep	r-w4-query	SOURCES-1, SOURCES-2: a test beneath a projection reads the sources of its columns, and a fused projection draws each volatile output once (output_sources)	design	active
+verification/verus/output_sources/laws.rs	output_sources	verus	keep	r-w4-query	SOURCES-1, SOURCES-2: a test beneath a projection reads the sources of its columns, and a fused projection draws each volatile output once (output_sources)	design	active
+verification/verus/output_sources/proof.rs	-	verus	keep	r-w4-query	SOURCES-1, SOURCES-2: a test beneath a projection reads the sources of its columns, and a fused projection draws each volatile output once (output_sources)	design	active
+verification/verus/output_sources/proof.rs	output_sources	verus	keep	r-w4-query	SOURCES-1, SOURCES-2: a test beneath a projection reads the sources of its columns, and a fused projection draws each volatile output once (output_sources)	design	active
+rust/crates/value/src/lex.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/value/src/byte_order_keys.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/value/src/text_order.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/value/src/timestamp.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/value/src/coord/line.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/value/src/coord/cut.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/value/src/id/table.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/value/src/unit_digest/stored.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/value/src/lawful_keys.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/value/src/comparison.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/value/src/lookup.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/typed/src/model/table_name.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/typed/src/bound/bound_key.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/typed/src/judge.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	inferred	active
+rust/crates/typed/src/judge/bounds.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	inferred	active
+verification/verus/named_keys/area.json	-	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+verification/verus/named_keys/area.json	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+verification/verus/named_keys/laws.rs	-	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+verification/verus/named_keys/laws.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+verification/verus/named_keys/proof.rs	-	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+verification/verus/named_keys/proof.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/typed/src/bound/timeline/span.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/typed/src/bound/timeline/scan.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active
+rust/crates/typed/src/bound/timeline/at_order.rs	named_keys	verus	keep	r-w1-core	The orders of the tables, the bounds and the instants by which the commit judge asks (named_keys)	design	active

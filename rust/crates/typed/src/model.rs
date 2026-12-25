@@ -22,10 +22,13 @@ pub(crate) mod charge;
 mod declared_name;
 mod index_value;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod table_name;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod table_names;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod valid_time;
 
+pub use table_name::TableName;
 pub use table_names::{typed_table, MAX_NAME_BYTES};
 pub use valid_time::ValidTime;
 
@@ -632,15 +635,6 @@ impl StagedIndex {
             table: table.clone(), name: self.index.name.clone(), expires_at_micros: self.expires_at_micros, stamp,
         })
     }
-}
-
-/// A typed table, `schema.name` with `schema` one of [`SCHEMAS`].
-/// It serializes as the one string `schema.name`.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct TableName {
-    pub schema: String,
-    pub name: String,
 }
 
 impl TryFrom<String> for TableName {

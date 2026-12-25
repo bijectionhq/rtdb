@@ -15,6 +15,8 @@
 
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod at_order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod node_bytes;
 #[allow(clippy::indexing_slicing, clippy::arithmetic_side_effects, reason = "Verus proves every index in bounds and every sum in range.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

@@ -67,6 +67,7 @@
         "rust/crates/typed/src/generation_floor/floor.rs",
         "rust/crates/typed/src/instant.rs",
         "rust/crates/typed/src/model.rs",
+        "rust/crates/typed/src/model/table_name.rs",
         "rust/crates/typed/src/model/valid_time.rs",
         "rust/crates/typed/src/submit.rs",
         "rust/crates/typed/src/submit/recorded.rs",
@@ -107,8 +108,10 @@
           "rust/crates/typed/src/model.rs": {
             "Row": "Deserialize Serialize struct Row { id : Vec < u8 > , place : Vec < u8 > , units : BTreeSet < Vec < u8 > > , valid : ValidTime , expires : Option < i64 > , columns : BTreeMap < String , Value > }",
             "Value": "Deserialize Serialize enum Value { Null , Bool ( bool ) , Int64 ( i64 ) , Float64 ( F64 ) , Utf8 ( String ) , Binary ( Vec < u8 > ) , Timestamp ( i64 ) , Id ( Vec < u8 > ) , Vector ( Vec < F32 > ) , Point { lon : F64 , lat : F64 } , List ( Vec < Value > ) , Struct ( BTreeMap < String , Value > ) , Decimal { scale : u8 , unscaled : i128 } , Geometry ( Vec < u8 > ) }",
-            "TableName": "Deserialize Serialize serde ( try_from = \" String \" , into = \" String \" ) struct TableName { schema : String , name : String }",
             "total_float": "macro_rules ! total_float { ( $ ( ) * $ name : ident , $ float : ty ) = > { $ ( ) * struct $ name ( $ float ) ; impl $ name { fn order_key ( self ) - > u64 { rtdb_value : : float_order : : f64_key ( f64 : : from ( self . 0 ) ) } } impl Serialize for $ name { fn serialize < S : serde : : Serializer > ( & self , serializer : S ) - > Result < S : : Ok , S : : Error > { if serializer . is_human_readable ( ) { serializer . serialize_str ( & format ! ( \" { : 016x } \" , self . order_key ( ) ) ) } else { self . 0 . serialize ( serializer ) } } } impl < ' de > Deserialize < ' de > for $ name { fn deserialize < D : serde : : Deserializer < ' de > > ( decoder : D ) - > Result < Self , D : : Error > { if ! decoder . is_human_readable ( ) { return < $ float > : : deserialize ( decoder ) . map ( Self ) ; } let text = String : : deserialize ( decoder ) ? ; if text . len ( ) ! = 16 | | ! text . bytes ( ) . all ( | c | c . is_ascii_digit ( ) | | ( b ' a ' . . = b ' f ' ) . contains ( & c ) ) { return Err ( serde : : de : : Error : : custom ( \" expected a 16 - digit lowercase float key \" ) ) ; } let key = u64 : : from_str_radix ( & text , 16 ) . map_err ( serde : : de : : Error : : custom ) ? ; let value = Self ( rtdb_value : : float_order : : f64_from_key ( key ) as $ float ) ; if value . order_key ( ) ! = key { return Err ( serde : : de : : Error : : custom ( \" invalid typed float order key \" ) ) ; } Ok ( value ) } } impl PartialEq for $ name { fn eq ( & self , other : & Self ) - > bool { self . cmp ( other ) . is_eq ( ) } } impl Eq for $ name { } impl std : : hash : : Hash for $ name { fn hash < H : std : : hash : : Hasher > ( & self , state : & mut H ) { std : : hash : : Hash : : hash ( & self . order_key ( ) , state ) ; } } impl Ord for $ name { fn cmp ( & self , other : & Self ) - > Ordering { self . order_key ( ) . cmp ( & other . order_key ( ) ) } } impl PartialOrd for $ name { fn partial_cmp ( & self , other : & Self ) - > Option < Ordering > { Some ( self . cmp ( other ) ) } } } ; }"
+          },
+          "rust/crates/typed/src/model/table_name.rs": {
+            "TableName": "Deserialize Serialize serde ( try_from = \" String \" , into = \" String \" ) struct TableName { schema : String , name : String }"
           },
           "rust/crates/typed/src/model/valid_time.rs": {
             "ValidTime": "Deserialize Serialize struct ValidTime { from : i64 , to : Option < i64 > }"

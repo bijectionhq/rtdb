@@ -10,9 +10,9 @@ use super::span::Span;
 #[cfg(verus_keep_ghost)]
 use super::span::{high, highest, joined, net};
 
-/// An instant in the unsigned order of the tree.
+/// An instant in the unsigned order of the tree (`at_order`).
 #[derive(Clone, Copy)]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct At(pub(super) u64);
 

@@ -4400,7 +4400,21 @@
         "rtdb_typed::judge::bounds::charges::Charges::open": "rust/crates/typed/src/judge/bounds/charges.rs",
         "rtdb_typed::judge::bounds::charges::signed_rows": "rust/crates/typed/src/judge/bounds/charges.rs",
         "rtdb_typed::submit::columnar::live_items::all_live": "rust/crates/typed/src/submit/columnar/live_items.rs",
-        "rtdb_typed::submit::columnar::live_items::every_item": "rust/crates/typed/src/submit/columnar/live_items.rs"
+        "rtdb_typed::submit::columnar::live_items::every_item": "rust/crates/typed/src/submit/columnar/live_items.rs",
+        "rtdb_typed::bound::bound_key::BoundKey::cmp": "rust/crates/typed/src/bound/bound_key.rs",
+        "rtdb_typed::bound::bound_key::BoundKey::eq": "rust/crates/typed/src/bound/bound_key.rs",
+        "rtdb_typed::bound::bound_key::BoundKey::partial_cmp": "rust/crates/typed/src/bound/bound_key.rs",
+        "rtdb_typed::bound::bound_key::bounds_are_ordered": "rust/crates/typed/src/bound/bound_key.rs",
+        "rtdb_typed::bound::bound_key::two_bounds": "rust/crates/typed/src/bound/bound_key.rs",
+        "rtdb_typed::bound::timeline::at_order::instants_are_ordered": "rust/crates/typed/src/bound/timeline/at_order.rs",
+        "rtdb_typed::bound::timeline::scan::At::cmp": "rust/crates/typed/src/bound/timeline/at_order.rs",
+        "rtdb_typed::bound::timeline::scan::At::eq": "rust/crates/typed/src/bound/timeline/at_order.rs",
+        "rtdb_typed::bound::timeline::scan::At::partial_cmp": "rust/crates/typed/src/bound/timeline/at_order.rs",
+        "rtdb_typed::model::table_name::TableName::cmp": "rust/crates/typed/src/model/table_name.rs",
+        "rtdb_typed::model::table_name::TableName::eq": "rust/crates/typed/src/model/table_name.rs",
+        "rtdb_typed::model::table_name::TableName::partial_cmp": "rust/crates/typed/src/model/table_name.rs",
+        "rtdb_typed::model::table_name::names_are_ordered": "rust/crates/typed/src/model/table_name.rs",
+        "rtdb_typed::model::table_name::two_names": "rust/crates/typed/src/model/table_name.rs"
       },
       "areas_only": [
         "rust/crates/typed/src/changes/prior_slices.rs",
