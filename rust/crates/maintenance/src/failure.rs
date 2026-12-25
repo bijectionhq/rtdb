@@ -48,11 +48,20 @@ impl CompactionFailure {
     }
 }
 
-/// A stored row whose units cannot be read, by its page in the file and its internal id.
+/// A stored row with a cell that cannot be read, by its page in the file and its internal id.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UnjudgedRow {
     pub page: u64,
     pub iid: String,
+    /// The column of the cell, of which the file's index entries are made. Without one the cell is that of the row's units.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub column: Option<String>,
+}
+
+impl UnjudgedRow {
+    fn unread(column: Option<&str>) -> String {
+        column.map_or_else(|| "whose units".to_owned(), |column| format!("whose column {column}"))
+    }
 }
 
 /// One input a rewrite could not account for, as the refusal carries it from the worker to the writer. None of it is
@@ -86,11 +95,14 @@ impl UnaccountedFile {
         Ok(Self { file: published_object_key(name)?, trie: trie.to_string(), recorded, read, unjudged: None })
     }
 
-    /// The refusal of a rewrite of the file `name`, whose `page` holds the row `iid` with units that cannot be read.
-    pub(crate) fn unjudged(name: ObjectName, trie: &TrieKey, recorded: Option<u64>, page: usize, iid: rtdb_value::id::Iid) -> Anomaly {
+    /// The refusal of a rewrite of the file `name`, whose `page` holds the row `iid` with units that cannot be read, or with a
+    /// cell of the indexed `column` that cannot.
+    pub(crate) fn unjudged(
+        name: ObjectName, trie: &TrieKey, recorded: Option<u64>, page: usize, iid: rtdb_value::id::Iid, column: Option<&str>,
+    ) -> Anomaly {
         match Self::new(name, trie, recorded, None) {
-            Ok(file) => Self::refuse(format!("Page {page} of {trie} holds the row {iid}, whose units cannot be read"),
-                &[Self { unjudged: Some(UnjudgedRow { page: page as u64, iid: iid.to_string() }), ..file }]),
+            Ok(file) => Self::refuse(format!("Page {page} of {trie} holds the row {iid}, {} cannot be read", UnjudgedRow::unread(column)),
+                &[Self { unjudged: Some(UnjudgedRow { page: page as u64, iid: iid.to_string(), column: column.map(str::to_owned) }), ..file }]),
             Err(error) => error,
         }
     }
@@ -146,12 +158,13 @@ impl std::fmt::Display for RefusedFile {
         let count = |rows: Option<u64>| rows.map_or_else(|| "an unknown number of".to_owned(), |rows| rows.to_string());
         let UnaccountedFile { file, trie, recorded, read, unjudged } = &self.file;
         let table = self.table.schema_and_table();
-        if let Some(UnjudgedRow { page, iid }) = unjudged {
-            return write!(formatter, "Page {page} of {file} ({trie}) of table {table} holds the row {iid}, whose units cannot be read, so \
-                no rewrite can tell whether an erase covers it. The file stays live and is left out of merges, and the other files \
+        if let Some(UnjudgedRow { page, iid, column }) = unjudged {
+            let why = if column.is_none() { "no rewrite can tell whether an erase covers it" } else { "no rewrite can make its index entries" };
+            return write!(formatter, "Page {page} of {file} ({trie}) of table {table} holds the row {iid}, {} cannot be read, so \
+                {why}. The file stays live and is left out of merges, and the other files \
                 of the table go on. A pruning or an erasure that needs the file rewritten stays owed, \
                 and the database goes on taking writes. Erase the row by its id. The \
-                erase replaces the page, and the file is merged again within an hour");
+                erase replaces the page, and the file is merged again within an hour", UnjudgedRow::unread(column.as_deref()));
         }
         match read {
             Some(read) => write!(formatter, "A rewrite does not account for the rows of {file} ({trie}) of table {table}: the file \
@@ -585,11 +598,16 @@ mod tests {
         let shown = RefusedFile { database: uuid::Uuid::from_u128(1), table: TableRef::new("public", "docs"), file: files[0].clone() }.to_string();
         assert!(shown.contains(&files[0].file) && shown.contains("records 5 rows") && shown.contains("read 4"), "{shown}");
 
-        let refused = UnaccountedFile::unjudged(name, &"l00-rc-b07".parse().unwrap(), Some(5), 3, rtdb_value::id::Iid([7; 16]));
+        let refused = UnaccountedFile::unjudged(name, &"l00-rc-b07".parse().unwrap(), Some(5), 3, rtdb_value::id::Iid([7; 16]), None);
         let received: Anomaly = serde_json::from_slice(&serde_json::to_vec(&refused).unwrap()).unwrap();
         let [unjudged] = &UnaccountedFile::refused_by(&received)[..] else { panic!("one file is refused") };
         let shown = RefusedFile { database: uuid::Uuid::from_u128(1), table: TableRef::new("public", "docs"), file: unjudged.clone() }.to_string();
-        for part in [unjudged.file.as_str(), "Page 3", "public/docs", &"07".repeat(16)] { assert!(shown.contains(part), "{part}: {shown}"); }
+        for part in [unjudged.file.as_str(), "Page 3", "public/docs", &"07".repeat(16), "whose units"] { assert!(shown.contains(part), "{part}: {shown}"); }
+        let refused = UnaccountedFile::unjudged(name, &"l00-rc-b07".parse().unwrap(), Some(5), 3, rtdb_value::id::Iid([7; 16]), Some("during"));
+        let [unread] = &UnaccountedFile::refused_by(&refused)[..] else { panic!("one file is refused") };
+        assert_eq!(unread.evidence(), Evidence::Aside);
+        let shown = RefusedFile { database: uuid::Uuid::from_u128(1), table: TableRef::new("public", "docs"), file: unread.clone() }.to_string();
+        assert!(shown.contains("whose column during cannot be read"), "{shown}");
 
         let shown = RefusedTable { database: uuid::Uuid::from_u128(1), table: TableRef::new("public", "docs"), files: files.clone() }.to_string();
         assert!(shown.contains(&files[0].file) && shown.contains("repeats until a build can merge them") && shown.contains("pruning waits"), "{shown}");

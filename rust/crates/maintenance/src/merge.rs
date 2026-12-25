@@ -423,9 +423,10 @@ impl SegmentCompactor {
         }
     }
 
+    #[expect(clippy::too_many_arguments, reason = "one page of one input, and what the merge asks of its rows")]
     fn masked_page(
         &self, job: &CompactionJob, input: &mut InputSegment, place: planner::Page, path: &[u8],
-        positions: EventPositionLayout, charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
+        positions: EventPositionLayout, indexed: bool, charges: &mut Vec<Arc<MemoryReservation>>, tally: &mut Tally,
     ) -> Result<Vec<PageEvent>> {
         let page = place.page;
         let damaged = |error| data_told(&self.store, &input.data_key, error);
@@ -448,7 +449,7 @@ impl SegmentCompactor {
         for event in &events {
             let Some(units) = rtdb_catalog::readable(rtdb_catalog::erasure_units_of(&job.table, event, &self.memory))? else {
                 // No mask can judge the row. The file is refused by name, so that the table's other files are merged without it.
-                return Err(UnaccountedFile::unjudged(input.name, &input.key, input.rows, page, event.iid));
+                return Err(UnaccountedFile::unjudged(input.name, &input.key, input.rows, page, event.iid, None));
             };
             input.units.hold_to(units, |unit| job.mask.as_deref().is_some_and(|mask| mask.closes_in_memory(&unit.0)));
         }
@@ -503,6 +504,15 @@ impl SegmentCompactor {
             }
             events.truncate(retained);
         }
+        if indexed {
+            // The entries of the output are derived from its rows, and a row without its cell would have no entry there: a search
+            // would pass over it in silence. A row that the mask took is gone by now, so its erase makes the file whole again.
+            for event in &events {
+                if let Some(column) = event.unread_column(&self.memory)? {
+                    return Err(UnaccountedFile::unjudged(input.name, &input.key, input.rows, page, event.iid, Some(column)));
+                }
+            }
+        }
         if positions == EventPositionLayout::Mixed {
             for event in &mut events {
                 event.identify_legacy(input.data_digest, page);
@@ -520,6 +530,7 @@ impl SegmentCompactor {
         let mut outputs = vec![initial];
         let mut tallies = vec![Tally::default(); inputs.len()];
         let mut marker = false;
+        let indexed = rebuild.is_some();
         let read_job = Arc::new(job.clone());
         for input in inputs.iter_mut() { input.units.restart(); }
         for task in &plan.tasks {
@@ -541,7 +552,7 @@ impl SegmentCompactor {
                     if token.is_cancelled() { return Err(crate::closed()); }
                     let input = readers.get_mut(page.segment).ok_or_else(unplaced)?;
                     let tally = tallies.get_mut(page.segment).ok_or_else(unplaced)?;
-                    let events = executor.masked_page(&read_job, input, page, &path, positions, &mut charges, tally)?;
+                    let events = executor.masked_page(&read_job, input, page, &path, positions, indexed, &mut charges, tally)?;
                     Ok((page.segment, events))
                 }).collect::<Result<Vec<_>>>();
                 (readers, pages.map(|pages| (pages, charges, tallies)))

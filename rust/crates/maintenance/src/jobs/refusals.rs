@@ -316,7 +316,7 @@ mod tests {
         let refusals = Refusals::default();
         let now = rtdb_effects::system::monotonic().now();
         let mut damaged = refused(1, 0, None);
-        damaged.1.file.unjudged = Some(crate::failure::UnjudgedRow { page: 0, iid: "01".into() });
+        damaged.1.file.unjudged = Some(crate::failure::UnjudgedRow { page: 0, iid: "01".into(), column: None });
         refusals.note(DATABASE, 1, vec![damaged], now);
         refusals.note(DATABASE, 1, vec![refused(2, 0, Some(4))], now);
         assert_eq!(refusals.aside(DATABASE), names([1]));

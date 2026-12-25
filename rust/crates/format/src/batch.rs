@@ -680,6 +680,11 @@ fn validating_a_borrowed_document_keeps_errors_in_unread_fields() {
     assert_eq!(event.validate_document(&memory).unwrap_err().code, batch.read_event(0).unwrap_err().code);
     let (read, aside) = batch.read_event_set_aside(0).unwrap();
     assert_eq!(aside, ["uri"], "the cell that no reader decodes is named");
+    let page = batch.page_events().unwrap();
+    assert_eq!(page[0].unread_column(&memory).unwrap(), Some("uri"));
+    let mut erased = page[0].clone();
+    erased.mask_as(EventOp::Erase);
+    assert_eq!(erased.unread_column(&memory).unwrap(), None, "an erased row has no cell");
     assert_eq!(read.operation, StoredOperation::Put(StructFields::from([("body".into(), Value::Utf8("indexed text".into()))])));
     assert_eq!(memory.used_bytes(), 0);
 }

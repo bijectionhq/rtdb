@@ -676,6 +676,22 @@ impl PageEvent {
         let beside: usize = [self.entity_key(), self.admission_bytes(), self.delete_units()].into_iter().flatten().map(<[u8]>::len).sum();
         document.checked_add(crate::page_limit::HEADER_BYTES).and_then(|bytes| bytes.checked_add(beside)).ok_or_else(event_size)
     }
+    /// The first column of the event's document that no reader decodes. A check that could not be made is an error, and says
+    /// nothing of the column.
+    pub fn unread_column(&self, memory: &Arc<MemoryBudget>) -> Result<Option<&str>> {
+        let Some(put) = self.put_ref() else { return Ok(None) };
+        for (index, field) in put.array.fields().iter().enumerate() {
+            let logical = put.field_type(index)?;
+            if *logical == LogicalType::Nothing { continue; }
+            let array = put.array.column(index).as_ref();
+            let Err(refused) = rtdb_columnar::validate_readable_cell(field, array, logical, put.offset, memory) else { continue };
+            // The check can lack memory. The read takes none from the budget, so it tells damage apart.
+            if rtdb_columnar::read_value_as(logical, field, array, put.offset).is_ok() { return Err(refused); }
+            return Ok(Some(field.name()));
+        }
+        Ok(None)
+    }
+
     fn put_ref(&self) -> Option<PutRef<'_>> {
         let (Some((array, types)), EventOp::Put) = (&self.page.put, self.op) else { return None; };
         Some(PutRef { array, types: PutFieldTypes::Ordered(types), offset: self.offset })

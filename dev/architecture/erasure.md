@@ -1632,6 +1632,8 @@ A cell of units that lists no units is damaged for good. `rtdb_value::unit_evide
 
 An erase of the row by its id ends all of this. The rewrite that follows records evidence of its own rows, so the file can rule out units again. A process that plans anew has not met the damage yet, so near a deadline it can refuse writes until the first refusal of that file.
 
+A cell that no reader decodes, such as a period without an instant from an earlier build, is treated alike. The mask of the live rows asks only the header and the units of a row, so the cell stops no erase of another row. An erase of the row itself reads it without that cell. Every other write that needs the row's stored image is refused, and only that write. A merge without an index copies the cell as it lies. A merge that makes index entries refuses the file by name, with page, id and column, because a row without its entry would be missed by a search in silence.
+
 ## Failure during physical erasure
 
 The hosted pass samples the masking mark before listing entry keys between equal retirement frontiers.
