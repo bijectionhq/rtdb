@@ -31,7 +31,6 @@ use rtdb_value::coord::TimedCut as Cut;
 pub struct IndexDefinition {
     pub name: String,
     pub column: String,
-    #[serde(default)]
     pub additional_columns: Vec<String>,
 }
 
@@ -129,28 +128,21 @@ impl GroupedCount {
 pub struct BranchTable {
     pub schema: TableSchema,
     pub indexes: BTreeMap<String, IndexDefinition>,
-    #[serde(default)]
     pub side_indexes: BTreeMap<String, rtdb_format::derived::IndexDeclaration>,
-    #[serde(default)]
     pub staged_side_indexes: BTreeMap<String, SideIndexStage>,
     pub ttl_micros: Option<u64>,
     pub constraints: BTreeMap<String, CountRange>,
-    #[serde(default)]
     pub grouped_constraints: BTreeMap<String, GroupedCount>,
     pub generation: u64,
     pub dropped: bool,
-    #[serde(default)]
     pub visibility: Option<Visibility>,
-    #[serde(default)]
     pub single_label_per_tx: bool,
     /// Declared erasable: the adapter's erase action may name the table.
     pub erasable: bool,
     /// Declared history readability of the table; defaults to [`HistoryAccess::Current`].
-    #[serde(default)]
     pub history: HistoryAccess,
     /// The dependency domain each committed write of the table's rows advances (spec/writer.allium `StructuralEpochs`),
     /// fixed by the typed definition that declared the table and kept across a drop; `None` advances no domain.
-    #[serde(default)]
     pub domain: Option<rtdb_value::domain::DomainDecl>,
 }
 

@@ -60,11 +60,9 @@ pub struct PoolReceiptSweepPass {
     /// Watermark frozen when this pass started from `None`.
     pub pass_watermark_millis: i64,
     /// True if any candidate was deferred due to contention, ambiguous delete settlement, or decode error.
-    #[serde(default)]
     pub incomplete: bool,
     /// True if any row below the watermark was preserved due to live references (unfinished, active move,
     /// active fork, or future `fork_expires_at`).
-    #[serde(default)]
     pub had_live_retained: bool,
 }
 
@@ -162,7 +160,6 @@ impl PoolBacklogPhase {
 pub struct PoolBacklogCursor {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub authority: Option<Uuid>,
-    #[serde(default)]
     pub phase: PoolBacklogPhase,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cursor: Option<String>,

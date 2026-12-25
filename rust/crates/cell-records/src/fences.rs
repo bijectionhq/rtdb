@@ -329,7 +329,6 @@ pub enum FenceLineageSwap {
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct HeldFenceLineage {
-    #[serde(default)]
     store_epoch: u64,
     generation: NonZeroU64,
     lineage: FenceLineage,

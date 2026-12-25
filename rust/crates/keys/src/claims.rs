@@ -32,7 +32,6 @@ pub enum ClaimBinding {
 pub struct ClaimEvidence {
     pub basis: Basis,
     pub footprint: ClaimFootprint,
-    #[serde(default)]
     pub binding: ClaimBinding,
     /// The instant the statements judged each row's lifetime at; absent where the claim's cut judged it. A write judges it at
     /// its transaction's time, and a read at its cut.

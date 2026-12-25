@@ -177,7 +177,6 @@ pub struct ReceiptBirthSweepTenure {
 pub struct ReceiptBirthSweepPass {
     pub cursor: String,
     pub pass_floor_micros: i64,
-    #[serde(default)]
     pub incomplete: bool,
 }
 

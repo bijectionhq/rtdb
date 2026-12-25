@@ -485,12 +485,10 @@ pub struct ColdManifestSummary {
     /// Set iff every run in this manifest is aligned to one erasure compartment unit.
     pub compartment: Option<UnitDigest>,
     /// Highest `TrieKey::through()` among runs in this manifest, binding inherited [`ForkCap`]s.
-    #[serde(default)]
     pub max_through: Version,
     /// The index section keys `(projection identity, generation)` that every run of this manifest either advertises on
     /// its descriptor or predates, ascending: a read or coverage count of such a key reads this manifest's runs' own
     /// sections, and one of any other key it reaches counts the manifest's runs as missing.
-    #[serde(default)]
     pub sections: Vec<([u8; 32], u64)>,
 }
 

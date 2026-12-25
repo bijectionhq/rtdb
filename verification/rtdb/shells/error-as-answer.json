@@ -2,33 +2,23 @@
   "checks": [
     {
       "paths": [
-        "rust/crates/adapter-server/src/**/*.rs",
-        "rust/crates/cell/src/**/*.rs",
-        "rust/crates/cell-due/src/**/*.rs",
-        "rust/crates/cell-membership/src/**/*.rs",
-        "rust/crates/cell-records/src/**/*.rs",
-        "rust/crates/erase-ledger/src/**/*.rs",
-        "rust/crates/erasure/src/**/*.rs",
-        "rust/crates/host/src/**/*.rs",
-        "rust/crates/keys/src/**/*.rs",
-        "rust/crates/lineage/src/**/*.rs",
-        "rust/crates/log/src/**/*.rs",
-        "rust/crates/maintenance/src/**/*.rs",
-        "rust/crates/pool-feed/src/**/*.rs",
-        "rust/crates/reclaim/src/**/*.rs",
-        "rust/crates/reclaim-ledger/src/**/*.rs",
-        "rust/crates/session/src/**/*.rs",
-        "rust/crates/unit-store/src/**/*.rs",
-        "rust/crates/writer/src/**/*.rs"
+        "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
-        "rust/crates/unit-store/src/unit_store.rs",
-        "rust/crates/writer/src/pipeline/replay.rs",
+        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs",
+        "rust/crates/cell/src/head_access/footprint.rs",
+        "rust/crates/cell/src/lifecycle/pool_heads.rs",
+        "rust/crates/columnar/src/values.rs",
+        "rust/crates/database/src/ordered_reads.rs",
+        "rust/crates/fold-persisted/src/persisted/read_set/feed.rs",
         "rust/crates/log/src/held_votes.rs",
         "rust/crates/log/src/scoped_head.rs",
-        "rust/crates/adapter-server/src/cell/heads/route/pool_watch/pool_feed.rs",
-        "rust/crates/cell/src/lifecycle/pool_heads.rs",
-        "rust/crates/cell/src/head_access/footprint.rs"
+        "rust/crates/query-scan/src/scan_tasks.rs",
+        "rust/crates/read-tiers/src/disk_cache.rs",
+        "rust/crates/sql-indexes/src/spatial.rs",
+        "rust/crates/typed/src/erase/binding.rs",
+        "rust/crates/unit-store/src/unit_store.rs",
+        "rust/crates/value/src/list_value.rs"
       ],
       "forbid": {
         "an unread thing is not told as absent": "\\.ok\\(\\)\\s*\\.flatten\\(\\)(?!\\s*\\.ok_or)"
@@ -36,33 +26,90 @@
     },
     {
       "paths": [
-        "rust/crates/adapter-server/src/**/*.rs",
-        "rust/crates/cell/src/**/*.rs",
-        "rust/crates/cell-due/src/**/*.rs",
-        "rust/crates/cell-membership/src/**/*.rs",
-        "rust/crates/cell-records/src/**/*.rs",
-        "rust/crates/erase-ledger/src/**/*.rs",
-        "rust/crates/erasure/src/**/*.rs",
-        "rust/crates/host/src/**/*.rs",
-        "rust/crates/keys/src/**/*.rs",
-        "rust/crates/lineage/src/**/*.rs",
-        "rust/crates/log/src/**/*.rs",
-        "rust/crates/maintenance/src/**/*.rs",
-        "rust/crates/pool-feed/src/**/*.rs",
-        "rust/crates/reclaim/src/**/*.rs",
-        "rust/crates/reclaim-ledger/src/**/*.rs",
-        "rust/crates/session/src/**/*.rs",
-        "rust/crates/unit-store/src/**/*.rs",
-        "rust/crates/writer/src/**/*.rs"
+        "rust/crates/*/src/**/*.rs"
       ],
       "exclude": [
         "rust/crates/cell/src/head_access.rs",
         "rust/crates/cell/src/lifecycle/region_recovery/barrier.rs",
-        "rust/crates/cell/src/lifecycle/seats/restore.rs",
-        "rust/crates/cell/src/node_dues.rs"
+        "rust/crates/cell/src/lifecycle/seats/restore.rs"
       ],
       "forbid": {
         "a refusal that finds nothing is not a yes or a no": "(?<!Refusal::RetiredUnborn \\{ \\.\\. \\}\\) => Ok\\(true\\),\\n            Ok\\(_\\) \\| )Err\\([^)]*\\bRefusal::NotFound\\b[^)]*\\)\\s*=>\\s*(?:\\{\\s*)?(?:return\\s+)?(?:Ok\\(\\s*)?(?:true|false)\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/*/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/adapter-server/src/data/adapter.rs",
+        "rust/crates/budget/src/memory.rs",
+        "rust/crates/cell-membership/src/membership.rs",
+        "rust/crates/cell-records/src/records.rs",
+        "rust/crates/cell/src/agent/residency.rs",
+        "rust/crates/cell/src/edge/ingress.rs",
+        "rust/crates/cell/src/head_access/footprint.rs",
+        "rust/crates/cell/src/lifecycle/node_heads.rs",
+        "rust/crates/cell/src/lifecycle/pool_heads.rs",
+        "rust/crates/cell/src/lifecycle/seats/fork.rs",
+        "rust/crates/cell/src/lifecycle/seats/movement.rs",
+        "rust/crates/cell/src/lifecycle/seats/wake.rs",
+        "rust/crates/cell/src/lifecycle/started.rs",
+        "rust/crates/cell/src/peer/image_holders.rs",
+        "rust/crates/cell/src/pool_reads.rs",
+        "rust/crates/cell/src/row_deadline_tests.rs",
+        "rust/crates/erasure/src/passes/collection/disposal_evidence.rs",
+        "rust/crates/erasure/src/passes/collector.rs",
+        "rust/crates/erasure/src/passes/erasure.rs",
+        "rust/crates/erasure/src/storage.rs",
+        "rust/crates/fold-persisted/src/index.rs",
+        "rust/crates/grpc/src/admission.rs",
+        "rust/crates/host/src/logkeeper_logs/served_watch.rs",
+        "rust/crates/identity/src/network_caps/members.rs",
+        "rust/crates/log/src/database_scope.rs",
+        "rust/crates/log/src/held_votes.rs",
+        "rust/crates/log/src/unread.rs",
+        "rust/crates/pgwire/src/connection.rs",
+        "rust/crates/read-tiers/src/disk_cache.rs",
+        "rust/crates/s3/src/blob_store.rs",
+        "rust/crates/unit-store/src/unit_store.rs",
+        "rust/crates/writer/src/pipeline/replay.rs",
+        "rust/crates/writer/src/pipeline/test_support/cell.rs",
+        "rust/crates/writer/src/pipeline/writer.rs",
+        "rust/crates/writer/src/pipeline/writer/decisions.rs",
+        "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
+        "rust/crates/writer/src/pipeline/writer/submission.rs",
+        "rust/crates/writer/src/pipeline/writer/tests.rs",
+        "rust/crates/writer/src/speculation.rs"
+      ],
+      "forbid": {
+        "a read that did not end is not dropped without a word": "\\.await\\s*\\.(?:ok\\(\\)(?!\\s*\\.ok_or|\\?)|unwrap_or(?:_default)?\\()|if let Ok\\([^;{]*?\\.await\\b"
+      }
+    },
+    {
+      "paths": [
+        "rust/crates/catalog/src/**/*.rs",
+        "rust/crates/cell/src/**/*.rs",
+        "rust/crates/cell-due/src/**/*.rs",
+        "rust/crates/cell-records/src/**/*.rs",
+        "rust/crates/erase-ledger/src/**/*.rs",
+        "rust/crates/erasure/src/**/*.rs",
+        "rust/crates/fold-persisted/src/**/*.rs",
+        "rust/crates/history/src/**/*.rs",
+        "rust/crates/keys/src/**/*.rs",
+        "rust/crates/lineage/src/**/*.rs",
+        "rust/crates/log/src/**/*.rs",
+        "rust/crates/reclaim/src/**/*.rs",
+        "rust/crates/reclaim-ledger/src/**/*.rs",
+        "rust/crates/store/src/**/*.rs",
+        "rust/crates/unit-store/src/**/*.rs"
+      ],
+      "exclude": [
+        "rust/crates/cell-records/src/records/members.rs",
+        "rust/crates/erase-ledger/src/retirement.rs"
+      ],
+      "forbid": {
+        "a stored field that is missing is not read as a value": "serde\\(default(?:\\s*=\\s*\"[^\"]*\")?\\)"
       }
     },
     {

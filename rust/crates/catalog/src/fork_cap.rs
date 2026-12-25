@@ -30,7 +30,6 @@ pub struct ForkCap {
     pub system_time: Timestamp,
     /// Optional valid-time upper bound (inclusive) for bitemporal forks: inherited parent events whose valid interval
     /// lies strictly after `valid_time` are hidden, and straddling intervals are clipped to `[MIN, valid_time]`.
-    #[cfg_attr(not(verus_keep_ghost), serde(default))]
     pub valid_time: Option<Timestamp>,
 }
 

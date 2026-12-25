@@ -719,6 +719,19 @@ class LogShellTests(ShellCase):
             "Err(Refusal::NotFound) => return Ok(LossRead::NoHead),",
             ("Err(Refusal::NotFound) => return Ok(false),", "Err(Refusal::NotFound | Refusal::Lapsed) => true,"),
         )
+        # A read that failed or timed out, of a register whose absence settles a birth.
+        self.check_forbidden_replacements(
+            "error-as-answer", "a read that did not end is not dropped without a word",
+            "    match store.head_fresh(&record_key(database)?).await {",
+            ("    let _ = store.head_fresh(&record_key(database)?).await.ok();\n    match store.head_fresh(&record_key(database)?).await {",
+             "    if let Ok(_) = store.head_fresh(&record_key(database)?).await { return Ok(true); }\n    match store.head_fresh(&record_key(database)?).await {"),
+        )
+        self.check_forbidden_replacements(
+            "error-as-answer", "a stored field that is missing is not read as a value",
+            "    store_epoch: u64,\n    generation: NonZeroU64,",
+            ("    #[serde(default)]\n    store_epoch: u64,\n    generation: NonZeroU64,",
+             "    #[serde(default = \"first_epoch\")]\n    store_epoch: u64,\n    generation: NonZeroU64,"),
+        )
 
     def test_a_failed_read_proves_nothing_unless_the_error_is_listed(self):
         for original, mutants in (

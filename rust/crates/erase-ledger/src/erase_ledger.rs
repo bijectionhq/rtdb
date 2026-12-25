@@ -147,7 +147,6 @@ pub struct Entry {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub part_of: Option<([u8; 16], u64)>,
     /// Identities of payload-free carries applied with this erase by its owner.
-    #[serde(default)]
     pub kept_totals: BTreeSet<rtdb_index::kept_total::KeptTotalIdentity>,
     /// What each of its erases took from the holds, by its operation, as the committed record says. It stays for as long
     /// as the entry does, and the stored receipt repeats it. A member's resolution has none.

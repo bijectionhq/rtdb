@@ -3,7 +3,7 @@
 A question about durable state has the answers yes and no, and sometimes nobody could tell.
 This page lists each place on the deletion, puncture, close and reply paths where an error becomes an answer, and says why that is right.
 It was made on 2026-12-22 by reading the source, and covers the source up to 7e971090af.
-No tool keeps the table complete.
+The rule below keeps the table complete for four forms. No tool does it for the others.
 
 ## The rule
 
@@ -13,7 +13,15 @@ No tool keeps the table complete.
   `DatabaseLog::head` and `observe_head` give it for one reason, a register that was read and is empty, and `rtdb_log::no_head` carries that answer on.
 - An error may stand for an answer only where that answer does less: it keeps the data, waits, refuses, or leaves something out of a reply.
 
-[error-as-answer](../../verification/rtdb/shells/error-as-answer.json) forbids two forms in the sources of these crates, outside the files judged below: `.ok().flatten()`, which tells an unread thing as absent, and an arm that turns `NotFound` into `true` or `false`.
+[error-as-answer](../../verification/rtdb/shells/error-as-answer.json) forbids four forms, outside the files judged below:
+
+- `.ok().flatten()`, which tells an unread thing as absent, in every crate.
+- An arm that turns `NotFound` into `true` or `false`, in every crate.
+- `.await` followed by `.ok()`, `unwrap_or` or `unwrap_or_default`, and `if let Ok(..)` over an awaited read, in every crate. They drop an error, or a wait that did not end, without a word.
+- `serde(default)` in the crates that store records. A field that is missing then reads as a value that nobody wrote. An `Option` needs no default, and a field that is left out when it is empty says so with `skip_serializing_if`.
+
+`erase_ledger::failed_read::FailedRead` is the one place that says of an error whether the thing is absent, lost for good, or not known.
+A new error is not known until somebody lists it there.
 The other forms are too common for a text rule.
 A new one gets a row here.
 
@@ -73,6 +81,8 @@ A row can name several functions that ask one question.
 | `maintenance/src/jobs/domain.rs` | `root_registered` | `Err(NotFound) => None` | Does the register still name this root? | fixed | "No" only when the register was read and names another root (d045a03f5f). |
 | `erase-ledger/src/erase_ledger.rs` | `had_a_mark` | `Ok(_) \| Err(_) => {}` | Had this ledger a masking mark once? | fixed | Only an entry that is gone shows nothing. Any other failed read refuses, also a damaged entry, because its number is not known. |
 | `cell/src/lifecycle/seats/terminal.rs` | `can_pass` | kind of the error alone | Can anybody still tell which counters a dropped database owes? | fixed | A damaged key home has the kind of a damaged object, and an operator can repair it. `FailedRead` tells the two apart, and the refusal names the statement that ends the database without a count. A fault of the erase ledger is not known either, since it can be an object of a newer build. |
+| `gcs/src/blob_store.rs`, `azure/src/blob_store.rs` | `refusal_text` | `text().await.unwrap_or_default()` | Is the object missing, or its bucket? | fixed | Only the text of a `404` tells the two apart. One that was not read had counted as a missing object. It is an unavailable provider now. |
+| `cell-records`, `catalog`, `keys`, `erase-ledger`, `fold-persisted`, `history` | stored records | `serde(default)` | What does a missing field say? | fixed | Refused. A route name without its generation had read as generation one, a sweep without `incomplete` as a whole one, a cold manifest without `max_through` as older than every fork, and a claim without its binding as unbound. |
 
 ### Head, loss and birth reads: `log`
 
@@ -332,3 +342,26 @@ A row can name several functions that ask one question.
 | `lineage/src/lineage_secrets.rs` | `decode` | `.ok()?` | What does the birth record say? | safe | Its one caller refuses a malformed record. |
 | `lineage/src/lineage.rs` | `forks_of_closed` | `let Ok else UnderWay` | Is every fork of a closed database named? | safe | An unreadable name counts as a fork under way, so nothing is deleted. |
 | `reclaim/src/removal.rs` | `decide_swap_discard`, `decide_retired_erase`, `decide_late_birth`, `Superseded::unneeded` | `.ok()` | Is this object needed? | safe | `None` keeps the object. |
+
+### Shared code and the edges
+
+These are the files that the rule leaves out and that have no row above.
+
+| File | Where | Form | Question | Verdict | Why |
+| --- | --- | --- | --- | --- | --- |
+| `columnar/src/values.rs`, `value/src/list_value.rs`, `sql-indexes/src/spatial.rs`, `typed/src/erase/binding.rs` | decoders of a value in memory | `.ok().flatten()` | Does the value have this form? | cannot fail | Nothing is read. A value of another form takes the general path, and both callers of `SubjectHit::from_row` refuse it. |
+| `database/src/ordered_reads.rs`, `fold-persisted/src/persisted/read_set/feed.rs` | `boundaries`, `erased` | `named_rows().ok().flatten()` | Which rows do the held ledgers name? | cannot fail | The ledgers were loaded before, and the reader is refused without them. |
+| `query-scan/src/scan_tasks.rs` | the task queue | `advance().ok().flatten()` | Is another task ready? | safe | The next call meets the same error and returns it. |
+| `read-tiers/src/disk_cache.rs`, `unit-store/src/unit_store.rs` | cached and joined reads | `.ok().flatten()` | Does the cache hold it? | safe | The store is read. |
+| `fold-persisted/src/index.rs` | the probe of a file | `if let Ok` | Is there a decoded copy? | safe | The file is read as usual. |
+| `budget/src/memory.rs` | `replay_overdraft_in_turn` | `.ok()` | Is it this replay's turn? | cannot fail | The semaphore is never closed. |
+| `cell-membership/src/membership.rs` | the zone probe | `unwrap_or(Incomplete)` | Did the probe see every member? | safe | `Incomplete` is its own answer. |
+| `cell-records/src/records.rs` | the settle of a deleted row | `unwrap_or(Told::Pending)` | Did the delete land? | safe | `Pending` is its own answer, and the row is asked for again. |
+| `cell/src/edge/ingress.rs` | `offer_to` | a timeout as no answer | Does this node take the client? | safe | The next node is asked. No node at all is refused as unavailable. |
+| `cell/src/lifecycle/started.rs` | `run` | `if let Ok` | Did the act tell its end? | safe | Its task is asked, and otherwise the outcome is unknown. |
+| `s3/src/blob_store.rs` | `erase` | `if let Ok` | Does a retention hold refuse this delete? | safe | Without an answer the refusal of the delete is returned. |
+| `s3/src/blob_store.rs` | `missing_response` | a bare `404` | Is the object missing, or its bucket? | open | A `HEAD` has no body, so S3 cannot say which. A bucket that is deleted under a running cell reads as empty to `HEAD`, and every read and write with a body names it. |
+| `pgwire/src/connection.rs` | the reader task | `unwrap_or(Ok(()))` | Did the reader stop by itself? | cannot fail | Only its own cancellation ends it early. |
+| `cell-records/src/records/members.rs` | `schemas` | `serde(default)` | Which schemas does a member serve? | safe | None, so it is given no work that needs one. |
+| `erase-ledger/src/retirement.rs` | `windows` | `serde(default)` | When were the retired erases due? | safe | `unknown_history` is its own answer. |
+| `grpc/src/admission.rs`, `identity/src/network_caps/members.rs`, `cell/src/row_deadline_tests.rs`, `writer/src/speculation.rs`, `writer/src/pipeline/writer/tests.rs`, `writer/src/pipeline/test_support/cell.rs` | tests | several | | cannot fail | Test code. |

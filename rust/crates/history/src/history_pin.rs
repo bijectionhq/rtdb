@@ -306,18 +306,13 @@ impl PinRegister {
 pub struct HistoryPinState {
     pub time: Timestamp,
     pub expires: Timestamp,
-    #[serde(default)]
     pub at: Option<u64>,
-    #[serde(default)]
     pub after: Option<u64>,
-    #[serde(default)]
     pub cursor_started: Option<Timestamp>,
     pub class: PinClass,
     /// The request whose receipt settles the pin, when its holder armed one ([`settle_pin`]).
-    #[serde(default)]
     pub settling: Option<PinSettling>,
     /// The quota account the pin is charged to, when its holder names one ([`PinAccount`]).
-    #[serde(default)]
     pub account: Option<PinAccount>,
 }
 

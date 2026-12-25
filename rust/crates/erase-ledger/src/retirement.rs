@@ -48,7 +48,6 @@ struct Head {
     generations: PurgedGenerations,
     #[serde(default = "RetirementWindows::unknown_history")]
     windows: RetirementWindows,
-    #[serde(default)]
     retired_through: Option<Timestamp>,
 }
 

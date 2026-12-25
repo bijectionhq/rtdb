@@ -16,10 +16,8 @@ pub struct TableMeta {
     pub row_count: i64,
     pub hlls: BTreeMap<String, Vec<u8>>,
     /// The latest `SketchesDropped` folded for the table, which no block's statistics carry.
-    #[serde(default)]
     pub sketches_dropped: Option<SketchDrop>,
     /// How often the table's column sketches changed, which names its sketch page; no block's statistics carry it.
-    #[serde(default)]
     pub sketched: SketchGeneration,
 }
 

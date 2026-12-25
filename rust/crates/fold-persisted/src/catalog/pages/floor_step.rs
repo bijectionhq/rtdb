@@ -18,7 +18,6 @@ use vstd::prelude::*;
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize))]
 pub(super) struct CatalogFloor {
     /// The floor that the last image records; `None` before any.
-    #[cfg_attr(not(verus_keep_ghost), serde(default))]
     recorded: Option<i64>,
     /// The floor raised since that image. The bytes of the image do not hold it.
     #[cfg_attr(not(verus_keep_ghost), serde(skip))]

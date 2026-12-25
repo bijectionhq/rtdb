@@ -72,19 +72,15 @@ enum RouteNameBinding {
     Vacant { generation: NonZeroU64 },
     Claiming {
         database: Db, pool: Pool,
-        #[serde(default = "first_name_generation")]
         generation: NonZeroU64,
     },
     Bound {
         database: Db,
-        #[serde(default = "first_name_generation")]
         generation: NonZeroU64,
     },
     Replacing {
         previous: Db, successor: Db, pool: Pool, predecessor: Predecessor,
-        #[serde(default = "first_name_generation")]
         previous_generation: NonZeroU64,
-        #[serde(default = "first_replacement_generation")]
         generation: NonZeroU64,
     },
 }
@@ -102,8 +98,6 @@ impl RouteNameBinding {
 }
 
 fn first_name_generation() -> NonZeroU64 { NonZeroU64::MIN }
-
-fn first_replacement_generation() -> NonZeroU64 { NonZeroU64::MIN.saturating_add(1) }
 
 fn next_name_generation(prior: NonZeroU64) -> Result<NonZeroU64> {
     prior.checked_add(1).ok_or_else(|| Anomaly::from_code(crate::errors::NAME_TRANSITION, "The name's generation line is exhausted"))
@@ -947,6 +941,16 @@ mod tests {
         let other = Db(Uuid::from_u128(2));
         let taken = records.bind_name(&cell, &pool, "orders", other, RouteClaim::Claim).await.unwrap_err();
         assert_eq!(taken.code.name, "rtdb/name-taken");
+    }
+
+    /// Unrun. A generation that is missing would read as the first one, which another life of the name had.
+    #[test]
+    fn a_binding_without_its_generation_is_refused() {
+        let bound = RouteNameBinding::Bound { database: Db(Uuid::from_u128(1)), generation: NonZeroU64::new(7).unwrap() };
+        let mut stored = serde_json::to_value(&bound).unwrap();
+        assert_eq!(serde_json::from_value::<RouteNameBinding>(stored.clone()).unwrap(), bound);
+        stored["bound"].as_object_mut().unwrap().remove("generation").unwrap();
+        assert!(serde_json::from_value::<RouteNameBinding>(stored).is_err());
     }
 
     #[tokio::test]
