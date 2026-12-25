@@ -15347,3 +15347,11 @@ verification/verus/zone_way_out/laws.rs	-	verus	keep	r-w4-query	ZONE-WAY-OUT	des
 verification/verus/zone_way_out/laws.rs	zone_way_out	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
 verification/verus/zone_way_out/proof.rs	-	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
 verification/verus/zone_way_out/proof.rs	zone_way_out	verus	keep	r-w4-query	ZONE-WAY-OUT	design	active
+verification/verus/witness_fence/area.json	-	verus	keep	r-w3-reclaim	The fence of the held answers never goes back, so an answer that it refused may be deleted	design	active
+verification/verus/witness_fence/area.json	witness_fence	verus	keep	r-w3-reclaim	The fence of the held answers never goes back, so an answer that it refused may be deleted	design	active
+verification/verus/witness_fence/laws.rs	-	verus	keep	r-w3-reclaim	The fence of the held answers never goes back, so an answer that it refused may be deleted	design	active
+verification/verus/witness_fence/laws.rs	witness_fence	verus	keep	r-w3-reclaim	The fence of the held answers never goes back, so an answer that it refused may be deleted	design	active
+verification/verus/witness_fence/proof.rs	-	verus	keep	r-w3-reclaim	The fence of the held answers never goes back, so an answer that it refused may be deleted	design	active
+verification/verus/witness_fence/proof.rs	witness_fence	verus	keep	r-w3-reclaim	The fence of the held answers never goes back, so an answer that it refused may be deleted	design	active
+rust/crates/unit-store/src/ephemeral/fence_step.rs	witness_fence	verus	keep	r-w3-reclaim	The fence of the held answers never goes back, so an answer that it refused may be deleted	design	active
+rust/crates/unit-store/src/ephemeral.rs	witness_fence	verus	keep	r-w3-reclaim	The fence of the held answers never goes back, so an answer that it refused may be deleted	design	active

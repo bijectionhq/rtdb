@@ -1220,8 +1220,8 @@ class ReadShellTests(ShellCase):
         )
         for law, original, mutants in (
             ("reservation precedes fence validation and the only fill uses its tag",
-             "fence.generation != admission.fence.generation || minimum < fence.floor",
-             ("minimum < fence.floor", "fence.generation != admission.fence.generation")),
+             "if !fence.admits(admission.fence, minimum) {",
+             ("if !fence.admits(fence, minimum) {", "if false && !fence.admits(admission.fence, minimum) {")),
             ("reservation precedes fence validation and the only fill uses its tag",
              "let fence = self.check_fence(&admission, minimum).await?;", ("let fence = admission.fence;",)),
             ("confirmation checks the entire batch on the issuing mount",

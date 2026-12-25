@@ -1,0 +1,173 @@
+{
+  "summary": "The fence of the held answers only advances. A purge ends every reading of before, a raised floor admits nothing below it, and an answer that was refused stays refused, so a pass may delete it.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/unit-store/src/ephemeral.rs"
+  ],
+  "required_functions": {
+    "proof::fence_step::WitnessFence::changed": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+    "proof::fence_step::WitnessFence::admits": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+    "proof::laws::a_purge_ends_every_reading_of_before": "verification/verus/witness_fence/laws.rs",
+    "proof::laws::a_raised_floor_admits_nothing_below_it": "verification/verus/witness_fence/laws.rs",
+    "proof::laws::a_refused_answer_stays_refused": "verification/verus/witness_fence/laws.rs"
+  },
+  "controls": {
+    "a_lower_floor_is_written": {
+      "defect": "A late raise takes the floor back.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "                if floor <= self.floor { return Changed::Stands; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "function": "changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_purge_starts_again_at_zero": {
+      "defect": "A purge takes the floor back to the first position.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "Changed::Write(Self { floor: self.floor, generation })",
+          "replace": "Changed::Write(Self { floor: 0, generation })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "function": "changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_purge_that_has_no_generation_left_passes": {
+      "defect": "A purge changes nothing and says that the fence stands.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "None => Changed::Exhausted,",
+          "replace": "None => Changed::Stands,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "function": "changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_generation_is_admitted": {
+      "defect": "A read that began before a purge records its answer after it.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "        self.generation == admitted.generation && minimum >= self.floor\n",
+          "replace": "        minimum >= self.floor\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_floor_is_not_asked": {
+      "defect": "An answer below the floor is recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "        self.generation == admitted.generation && minimum >= self.floor\n",
+          "replace": "        self.generation == admitted.generation\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_purge_may_keep_the_generation": {
+      "defect": "Code and contract purge without a new generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "Changed::Write(Self { floor: self.floor, generation })",
+          "replace": "{ let _ = generation; Changed::Write(self) }"
+        },
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "next.floor == self.floor && next.generation == self.generation + 1",
+          "replace": "next.floor == self.floor && next.generation == self.generation"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_fence/laws.rs",
+          "function": "a_purge_ends_every_reading_of_before",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_floor_may_admit_the_position_below": {
+      "defect": "Code and contract let an answer one position below the floor in.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "ensures out == (self.generation == admitted.generation && minimum >= self.floor)",
+          "replace": "ensures out == (self.generation == admitted.generation && (minimum >= self.floor || self.floor - minimum == 1))"
+        },
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "        self.generation == admitted.generation && minimum >= self.floor\n",
+          "replace": "        self.generation == admitted.generation && (minimum >= self.floor || self.floor - minimum == 1)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_fence/laws.rs",
+          "function": "a_raised_floor_admits_nothing_below_it",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_floor_may_go_back": {
+      "defect": "Code and contract write any floor that they are given.",
+      "mutate": [
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "if floor <= self.floor { return Changed::Stands; }",
+          "replace": "if floor == self.floor { return Changed::Stands; }"
+        },
+        {
+          "file": "rust/crates/unit-store/src/ephemeral/fence_step.rs",
+          "find": "change matches WitnessChange::Raise(floor) && floor <= self.floor",
+          "replace": "change matches WitnessChange::Raise(floor) && floor == self.floor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/witness_fence/laws.rs",
+          "function": "a_refused_answer_stays_refused",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

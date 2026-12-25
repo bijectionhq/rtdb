@@ -43,7 +43,11 @@ use crate::unit_name::{Custody, KeyFamily};
 use crate::unit_store::ProviderBackend;
 use rtdb_value::codec::{image, read_image};
 
+mod fence_step;
 mod stored;
+
+use fence_step::Changed;
+pub use fence_step::{WitnessChange, WitnessFence};
 
 /// The holder of records in ephemeral custody (read witnesses) on one provider, and a reader of what they are judged by.
 ///
@@ -57,13 +61,6 @@ pub struct EphemeralCustody {
 }
 
 const WITNESS_FENCE: &[u8] = rtdb_value::format_tag::named(b"rtdb/witness-fence/v1\0");
-
-/// The one durable register controlling publication and lapse. Neither coordinate may roll back.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct WitnessFence {
-    pub floor: u64,
-    pub generation: u64,
-}
 
 impl WitnessFence {
     pub fn key(database: Uuid) -> Result<ObjectKey> {
@@ -83,12 +80,6 @@ impl WitnessFence {
     }
 }
 
-/// Only the durable store can advance the fence. No transition can reset either coordinate.
-pub enum WitnessChange {
-    Raise(u64),
-    Purge,
-}
-
 impl crate::unit_store::UnitStore {
     pub async fn change_witness_fence(&self, database: Uuid, change: WitnessChange) -> Result<()> {
         let key = WitnessFence::key(database)?;
@@ -96,13 +87,12 @@ impl crate::unit_store::UnitStore {
         loop {
             backoff.wait().await;
             let observed = self.get_tagged(&key).await?;
-            let mut next = WitnessFence::decode(&key, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
-            match change {
-                WitnessChange::Raise(floor) if floor <= next.floor => return Ok(()),
-                WitnessChange::Raise(floor) => next.floor = floor,
-                WitnessChange::Purge => next.generation = next.generation.checked_add(1)
-                    .ok_or_else(|| Error::ConflictingObject(key.to_string()))?,
-            }
+            let fence = WitnessFence::decode(&key, observed.as_ref().map(|(bytes, _)| bytes.as_ref()))?;
+            let next = match fence.changed(change) {
+                Changed::Stands => return Ok(()),
+                Changed::Write(next) => next,
+                Changed::Exhausted => return Err(Error::ConflictingObject(key.to_string())),
+            };
             let applied = match &observed {
                 None => matches!(self.admission_mount().create(&key, next.encode()).await?, CreateOutcome::Created(_)),
                 Some((_, tag)) => matches!(self.admission_mount().replace(&key, tag, next.encode()).await?, ReplaceOutcome::Replaced(_)),
@@ -239,9 +229,7 @@ impl EphemeralCustody {
         &self, admission: &WitnessAdmission, minimum: u64,
     ) -> rtdb_value::error::Result<WitnessFence> {
         let fence = self.fence(admission.database).await?;
-        if fence.generation != admission.fence.generation || minimum < fence.floor {
-            return Err(AnswerReadToken::invalid());
-        }
+        if !fence.admits(admission.fence, minimum) { return Err(AnswerReadToken::invalid()); }
         Ok(fence)
     }
 
