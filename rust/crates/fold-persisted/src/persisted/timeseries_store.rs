@@ -42,7 +42,7 @@ mod admitted_cut;
 pub use admitted_cut::AdmittedCut;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod block_dates;
-use block_dates::{Repeat, Shape, MaskRefusal, mask_refusal, origin_fits, repeat, succeeds};
+use block_dates::{MaskRefusal, mask_refusal, origin_fits, succeeds};
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod block_entry;
 mod root_bytes;
@@ -84,10 +84,6 @@ pub struct PersistedTimeSeriesBlock {
 }
 
 impl PersistedTimeSeriesBlock {
-    fn shape(&self) -> Shape {
-        Shape { encoded_bytes: self.encoded_bytes, row_count: self.row_count, created_at: self.created_at }
-    }
-
     fn stated(&self) -> Stated {
         let map = &self.zone_map;
         Stated { rows: self.row_count, empty: map.is_empty(), first: map.min_valid_from, end: map.max_valid_to }
@@ -196,7 +192,6 @@ pub struct PersistedTimeSeriesStore {
     // Inherited from the manifest, so a detached store refuses the same cuts.
     retained_floor: u64,
     blocks: Vec<PersistedTimeSeriesBlock>,
-    by_id: BTreeMap<[u8; 32], usize>,
     /// Derived only from admitted inline blocks. Each chain is in creation order.
     slots: BTreeMap<i64, Vec<(usize, u32)>>,
     /// Indexed by inline block number, derived in the same admission as slots.
@@ -237,7 +232,7 @@ impl PersistedTimeSeriesStore {
     /// `cut` for a read of the masks, or the refusal of a cut below the floor of this series.
     pub fn admit(&self, cut: Version) -> Result<AdmittedCut> { admit_cut(self.retained_floor, cut) }
 
-    /// A block numbered by `by_id` or `slots`.
+    /// A block numbered by `slots`.
     #[allow(clippy::indexing_slicing, reason = "`append_registered` numbers a block as it adds it, and `rewind` drops the numbers of the blocks it drops.")]
     fn block(&self, index: usize) -> &PersistedTimeSeriesBlock { &self.blocks[index] }
 
@@ -258,53 +253,15 @@ impl PersistedTimeSeriesStore {
         self.evidence = Some(evidence);
     }
 
-    /// Called only after record_delta accepted a nonempty change. The supplied
-    /// bitmap may include earlier masks, but never an unmasked slot at since.
-    fn refresh_masks(&mut self, block: usize, mask: &RoaringBitmap) {
-        let Some(evidence) = &mut self.evidence else { return };
-        // Without the index a read searches the blocks. An index that missed a mask would show a retracted row.
-        let (Some(masked), Some(extent)) = (self.blocks.get(block), self.inline.get(block)) else {
-            self.evidence = None;
-            return;
-        };
-        evidence.since = evidence.since.max(masked.last_change());
-        for slot in mask.iter() {
-            let Some(&at) = extent.starts.get(slot as usize) else {
-                self.evidence = None;
-                return;
-            };
-            if self.slots.get(&at).and_then(|chain| chain.last()) == Some(&(block, slot)) {
-                evidence.index.remove(at, at);
-            }
-        }
-    }
-
-    /// Appends a validated [`PersistedTimeSeriesBlock`] (idempotent if an identical `block_id` already exists).
+    /// Appends a validated [`PersistedTimeSeriesBlock`]. Each is newer than the one before it, so none comes twice.
     pub fn append_entry(&mut self, entry: PersistedTimeSeriesBlock) -> Result<()> {
         self.append_registered(entry, Version(0))
     }
 
     fn append_registered(&mut self, entry: PersistedTimeSeriesBlock, registered_at: Version) -> Result<()> {
         entry.validate()?;
-        if let Some(&index) = self.by_id.get(&entry.block_id) {
-            let existing = self.block(index);
-            // The base of a repeat is part of the content that names the block, and the held base only grows. Another base
-            // would hide samples at every cut, and the merge below takes only what is dated.
-            match repeat(existing.shape(), entry.shape(), existing.bytes == entry.bytes,
-                entry.retractions.base().is_subset(existing.retractions.base())) {
-                Repeat::Conflicts => return Err(invalid("Conflicting PersistedTimeSeriesBlock entry for same block_id")),
-                Repeat::HidesUndated => return Err(invalid("A repeated block hides samples that the held one shows")),
-                Repeat::Merges => (),
-            }
-            for (ver, bm) in entry.retractions.deltas() {
-                if self.block_mut(index)?.retractions.record_delta(*ver, bm.clone()) != 0 {
-                    self.refresh_masks(index, bm);
-                }
-            }
-            return Ok(());
-        }
         if self.blocks.last().is_some_and(|prior| prior.created_at >= entry.created_at) {
-            return Err(invalid("Invalid transaction block order"));
+            return Err(invalid("A series block repeats the one before it, or is older"));
         }
         // The declared shape is judged first, so a block of any other shape is refused before a column is decompressed.
         let extents = TimeSeriesExtents::read(&entry.bytes)?;
@@ -359,7 +316,6 @@ impl PersistedTimeSeriesStore {
         for (slot, sample) in samples.iter().enumerate() {
             self.slots.entry(sample.at_micros).or_default().push((self.blocks.len(), slot as u32));
         }
-        self.by_id.insert(entry.block_id, self.blocks.len());
         self.blocks.push(entry);
         Ok(())
     }
@@ -367,7 +323,6 @@ impl PersistedTimeSeriesStore {
     /// The manifest admits the cut before changing any series.
     fn rewind(&mut self, cut: Version) {
         self.blocks.retain(|entry| entry.created_at <= cut);
-        self.by_id = self.blocks.iter().enumerate().map(|(i, b)| (b.block_id, i)).collect();
         self.inline.truncate(self.blocks.len());
         // Inline blocks are strictly ordered, so rewind only removes a suffix.
         self.slots.retain(|_, chain| {
@@ -591,8 +546,7 @@ impl PersistedTimeSeriesBlock {
         }).collect()
     }
 
-    // Detached stores may receive older deltas late. Once a bit is set,
-    // a later occurrence cannot change any cut, even after rewind.
+    // Once a bit is set, a later occurrence cannot change any cut, even after rewind.
     fn slot_ends(&self) -> SlotEnds {
         let mut ends = SlotEnds::live(self.row_count);
         for slot in self.retractions.base().iter() { ends.seal(slot); }
@@ -955,11 +909,6 @@ fn decode_manifest_proto(msg: proto::InstantSeriesManifest) -> Result<InstantSer
             .ok_or_else(|| invalid("Unregistered series in checkpoint"))?;
         for entry in entry.blocks {
             let block = decode_block_entry(entry)?;
-            // A snapshot enumerates each physical descriptor once. Replay's
-            // idempotent append would silently union deltas and ignore a second base.
-            if store.by_id.contains_key(&block.block_id) {
-                return Err(invalid("Repeated instant series block identity"));
-            }
             store.append_registered(block, *registered_at)?;
         }
         if series.insert(key, store).is_some() {
@@ -1372,29 +1321,6 @@ fn checkpoint_rejects_overlapping_incarnations_and_changed_block_identity() -> R
 }
 
 #[test]
-fn a_repeated_block_never_drops_an_undated_mask() -> Result<()> {
-    let sample = |at_micros| Sample {
-        at_micros, accepted_micros: Some(10), value: vec![1], label: vec![2],
-        units: BTreeSet::new(), expires_micros: None, expires_after_micros: None,
-    };
-    let block = PersistedTimeSeriesBlock::from_samples(Version(1), &[sample(0), sample(8)])?;
-    let hiding = |slot: u32| {
-        let mut entry = block.clone();
-        entry.retractions = VersionedRetractions::new([slot].into_iter().collect()).into();
-        entry
-    };
-    let mut store = PersistedTimeSeriesStore { retained_floor: 1, ..Default::default() };
-    store.append_entry(hiding(0))?;
-    let before = store.clone();
-    assert!(store.append_entry(hiding(1)).is_err());
-    assert_eq!(store, before);
-    store.append_entry(block.clone())?;
-    store.append_entry(hiding(0))?;
-    assert_eq!(store, before);
-    Ok(())
-}
-
-#[test]
 fn incremental_masks_follow_physical_slots_across_replacement_and_rewind() -> Result<()> {
     let sample = |at_micros| Sample {
         at_micros, accepted_micros: Some(10), value: vec![1], label: vec![2],
@@ -1404,27 +1330,16 @@ fn incremental_masks_follow_physical_slots_across_replacement_and_rewind() -> Re
     let mut first = PersistedTimeSeriesBlock::from_samples(Version(1), &[sample(-4), sample(0), sample(8)])?;
     first.retract_at(Version(3), [0].into_iter().collect())?;
     store.append_entry(first.clone())?;
+    let before = store.clone();
+    assert!(store.append_entry(first).is_err(), "a block comes once");
+    assert_eq!(store, before);
     store.append_entry(PersistedTimeSeriesBlock::from_samples(Version(4), &[sample(-4)])?)?;
-    let late = {
-        let mut late = PersistedTimeSeriesBlock { retractions: SeriesMasks::default(), ..first.clone() };
-        assert_eq!(late.retract_at(Version(2), [0, 2].into_iter().collect())?, 2);
-        late
-    };
-    store.append_entry(late.clone())?;
-    let merged = store.clone();
-    store.append_entry(late.clone())?;
-    assert_eq!(store, merged);
     let compare = |store: &PersistedTimeSeriesStore| {
         let mut rebuilt = store.clone();
         rebuilt.rebuild_evidence();
         assert_eq!(store.evidence, rebuilt.evidence);
     };
     compare(&store);
-    first.retract_at(Version(6), [1].into_iter().collect())?;
-    store.append_entry(first)?;
-    assert_eq!(store.evidence.as_ref().unwrap().since, Version(6));
-    compare(&store);
-    assert!(late.clone().retract_at(Version(2), [3].into_iter().collect()).is_err());
     store.rewind(Version(2));
     assert_eq!(store.inline.len(), 1);
     compare(&store);
