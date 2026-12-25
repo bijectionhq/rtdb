@@ -10,11 +10,15 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod log_census;
 mod receipt_step;
 
-use receipt_step::{Published, Stays, beside_debts, giving_up, owed, owing, proposing, withdrawing};
+use log_census::Unopened;
+use receipt_step::{Publication, Published, Stays, beside_debts, giving_up, owed, owing, proposing, publishing, withdrawing};
 
 type Receipt = receipt_step::Receipt<ArchivedPurge>;
 /// Each database that owed a root after the receipt was given up, with the time of its first such root.
@@ -85,15 +89,20 @@ impl ArchivedPurge {
     }
 }
 
-impl Receipt {
-    // Called only after check_live on the installed proposal, never on a losing candidate.
-    fn compact(mut receipt: ArchivedPurge) -> Result<Self> {
-        let evidence = &mut receipt.evidence;
-        let settlement = evidence.durable_settlement.as_ref().ok_or_else(missing_settlement)?;
-        evidence.databases.retain(|db| !settlement.members.contains_key(db));
-        Ok(Self::PublishedDelta(receipt))
-    }
+/// What the archive stores of a receipt that was checked whole: its databases without the members of its settlement.
+fn compact(mut receipt: ArchivedPurge) -> Result<ArchivedPurge> {
+    let evidence = &mut receipt.evidence;
+    let settlement = evidence.durable_settlement.as_ref().ok_or_else(missing_settlement)?;
+    let members: BTreeSet<u128> = settlement.members.keys().map(number).collect();
+    let databases: Vec<u128> = evidence.databases.iter().map(number).collect();
+    evidence.databases = log_census::stored(&databases, &members).into_iter().map(numbered).collect();
+    Ok(receipt)
 }
+
+/// A database as a number of the same order.
+fn number(database: &DatabaseId) -> u128 { u128::from_be_bytes(database.0) }
+
+fn numbered(number: u128) -> DatabaseId { DatabaseId(number.to_be_bytes()) }
 
 fn missing_settlement() -> Anomaly {
     Anomaly::from_code(PURGE_ARCHIVE, "A published purge requires its member discharges")
@@ -146,36 +155,18 @@ impl<'a> PurgeArchive<'a> {
         Ok(format!("erase-receipt/{}/{}/{position:016x}", self.domain, issuer.simple()))
     }
 
-    // ErasureRecords::state emits issuer first, then the remaining log keys in database order.
-    // Keep the original Log line as an independent commitment to the expanded sequence.
-    #[allow(clippy::indexing_slicing, reason = "`end` stays above `extras` by the issuer's slot and one for each member left.")]
+    /// The whole receipt of what the archive stores. The Log line binds the databases that stood there before, so a stored list
+    /// that is damaged is refused here.
     fn reopen(&self, mut receipt: ArchivedPurge, issuer: Uuid, position: u64) -> Result<ArchivedPurge> {
         let evidence = &mut receipt.evidence;
         let settlement = evidence.durable_settlement.as_ref().ok_or_else(missing_settlement)?;
-        let database = DatabaseId::from_uuid(issuer);
-        if !evidence.databases.is_sorted() {
-            return Err(Anomaly::from_code(PURGE_ARCHIVE, "Unordered additional log reviews"));
-        }
-        // Merge backwards into the expanded delta. Leave one slot for the issuer
-        // and never overwrite an unread extra, even on equal keys.
-        if !settlement.members.contains_key(&database) { return Err(missing_settlement()); }
-        let reviews = &mut evidence.databases;
-        let mut extras = reviews.len();
-        reviews.resize(extras + settlement.members.len(), database);
-        let mut end = reviews.len();
-        for &member in settlement.members.keys().rev() {
-            if member == database { continue; }
-            while extras > 0 && reviews[extras - 1] > member {
-                extras -= 1;
-                end -= 1;
-                reviews[end] = reviews[extras];
-            }
-            end -= 1;
-            reviews[end] = member;
-        }
-        reviews.copy_within(..extras, 1);
-        reviews[0] = database;
-        // Overlap and duplicate extras remain duplicates and fail the whole receipt check.
+        let extras: Vec<u128> = evidence.databases.iter().map(number).collect();
+        let members: Vec<u128> = settlement.members.keys().map(number).collect();
+        let databases = log_census::opened(issuer.as_u128(), &extras, &members).map_err(|refused| match refused {
+            Unopened::Unordered => Anomaly::from_code(PURGE_ARCHIVE, "Unordered additional log reviews"),
+            Unopened::NoIssuer => missing_settlement(),
+        })?;
+        evidence.databases = databases.into_iter().map(numbered).collect();
         self.check(&receipt, issuer, position)?;
         Ok(receipt)
     }
@@ -278,19 +269,19 @@ impl<'a> PurgeArchive<'a> {
         let key = self.key(issuer, position)?;
         let missing = || Anomaly::from_code(PURGE_ARCHIVE, "A prepared purge receipt disappeared");
         let record = read::<Standing>(self.registers, &key).await?.ok_or_else(missing)?;
-        let owed = record.value.owed;
-        match record.value.receipt {
-            Receipt::PublishedDelta(delta) => {
-                let receipt = self.reopen(delta, issuer, position)?;
+        match publishing(&record.value, |proposed: &ArchivedPurge| {
+            self.check_live(proposed, issuer, position, entry)?;
+            compact(proposed.clone())
+        })? {
+            Publication::Stands(delta) => {
+                let receipt = self.reopen(delta.clone(), issuer, position)?;
                 Self::check_entry(&receipt, entry)?;
                 Ok(Some(receipt))
             }
-            Receipt::Withdrawn | Receipt::GivenUp => Ok(None),
-            Receipt::Prepared(receipt) => {
-                self.check_live(&receipt, issuer, position, entry)?;
-                let published = Standing { owed, receipt: Receipt::compact(receipt.clone())?, late: None };
+            Publication::Nothing => Ok(None),
+            Publication::Write(published, proposed) => {
                 if cas(self.registers, &key, Some(&record.tag), &published).await?.applied().is_some() {
-                    return Ok(Some(receipt));
+                    return Ok(Some(proposed.clone()));
                 }
                 // Another publisher won, or the proposal was withdrawn.
                 self.published(issuer, position, entry).await
@@ -537,7 +528,7 @@ pub(crate) mod tests {
         }
         let line = evidence.surfaces.iter_mut().find(|line| line.surface == StoreSurface::Log).unwrap();
         *line = destroyed_log_line(original.erased, evidence.audit, evidence.key_posture, &evidence.databases, Timestamp(80));
-        let Receipt::PublishedDelta(mut delta) = Receipt::compact(original.clone()).unwrap() else { unreachable!() };
+        let mut delta = compact(original.clone()).unwrap();
         assert_eq!(archive.reopen(delta.clone(), issuer, 8).unwrap(), original);
         delta.evidence.durable_settlement.as_mut().unwrap().members.remove(&DatabaseId::from_uuid(issuer));
         assert!(archive.reopen(delta, issuer, 8).is_err());

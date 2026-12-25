@@ -12,6 +12,7 @@
 //! ([`CarriedErases`]). The receipt rests on the statement that the lost region is destroyed. Without that statement the
 //! erase stays pending. The record outlives the image, so it holds no digest of a unit.
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod answer;
 
 use std::collections::{BTreeMap, BTreeSet};

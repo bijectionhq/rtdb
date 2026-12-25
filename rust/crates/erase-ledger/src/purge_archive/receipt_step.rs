@@ -1,8 +1,8 @@
 //! What the proposer of a purge receipt writes over the record that it was shown. `P` is the receipt itself.
 //!
-//! A published receipt is final: no step here writes over one. [`PurgeArchive::publish`](super::PurgeArchive::publish) makes it.
+//! A published receipt is final: no step here writes over one. [`publishing`] alone makes it.
 //! A receipt that was given up is final too, so only one of the two answers is ever told.
-//! Verus areas `purge_proposal` and `erase_last_word`.
+//! Verus areas `purge_proposal`, `erase_last_word` and `receipt_published`.
 
 #![allow(unexpected_cfgs)]
 
@@ -170,5 +170,43 @@ pub(super) fn giving_up<P, L>(held: Option<&Standing<P, L>>, judged: u64) -> Rul
             if owed(held) != judged { return Ruling::Refuse(Stays::OwedSince); }
             Ruling::Write(Standing { owed: judged, receipt: Receipt::GivenUp, late: None })
         }
+    }
+}
+
+/// What a publisher does with the record that it read.
+pub(super) enum Publication<'a, P, L> {
+    /// It is published already, and this is what every reader is told.
+    Stands(&'a P),
+    /// No proposal stands: it was taken back, or the receipt was given up.
+    Nothing,
+    /// The record to store over the one that was read, and the proposal that it publishes.
+    Write(Standing<P, L>, &'a P),
+}
+
+/// Publishes the proposal that stands. `checked` checks it whole and gives what is stored of it. The count of the debts goes
+/// over as it was read, so a root that is owed since then stops the write.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|receipt: &P| #[trigger] call_requires(checked, (receipt,)),
+    ensures match out {
+        Ok(Publication::Stands(receipt)) => held.receipt == Receipt::PublishedDelta(*receipt),
+        Ok(Publication::Nothing) => held.receipt is Withdrawn || held.receipt is GivenUp,
+        Ok(Publication::Write(next, proposed)) => {
+            &&& held.receipt == Receipt::Prepared(*proposed)
+            &&& next.owed == held.owed && next.late is None
+            &&& next.receipt matches Receipt::PublishedDelta(kept) && call_ensures(checked, (proposed,), Ok::<P, E>(kept))
+        },
+        Err(refused) => held.receipt matches Receipt::Prepared(proposed) && call_ensures(checked, (&proposed,), Err::<P, E>(refused)),
+    },
+))]
+pub(super) fn publishing<'a, P, L, E, Check: FnOnce(&P) -> Result<P, E>>(
+    held: &'a Standing<P, L>, checked: Check,
+) -> Result<Publication<'a, P, L>, E> {
+    match &held.receipt {
+        Receipt::PublishedDelta(receipt) => Ok(Publication::Stands(receipt)),
+        Receipt::Withdrawn | Receipt::GivenUp => Ok(Publication::Nothing),
+        Receipt::Prepared(proposed) => match checked(proposed) {
+            Ok(kept) => Ok(Publication::Write(Standing { owed: held.owed, receipt: Receipt::PublishedDelta(kept), late: None }, proposed)),
+            Err(refused) => Err(refused),
+        },
     }
 }

@@ -1,0 +1,265 @@
+{
+  "summary": "How the receipt of an erase is published, and which databases a reader of it sees. Only a proposal that stands and passes the whole check is published, over the record that was read, and a published one is only told again. The archive leaves the members of the settlement out of the list of logs, and a reader puts each of them back in its order. Premises: the register writes only over the record that was read, and the keys of a map ascend.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/erase-ledger/src/purge_archive.rs"
+  ],
+  "required_functions": {
+    "proof::step::publishing": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+    "proof::log_census::is_ascending": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+    "proof::log_census::names": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+    "proof::log_census::stored": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+    "proof::log_census::opened": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+    "proof::laws::a_published_receipt_is_told_as_it_stands": "verification/verus/receipt_published/laws.rs",
+    "proof::laws::what_is_published_knew_every_root": "verification/verus/receipt_published/laws.rs",
+    "proof::laws::a_root_owed_before_the_write_stops_it": "verification/verus/receipt_published/laws.rs",
+    "proof::laws::nothing_is_published_after_it_was_taken_back": "verification/verus/receipt_published/laws.rs",
+    "proof::laws::a_reader_gets_every_database_back": "verification/verus/receipt_published/laws.rs"
+  },
+  "controls": {
+    "a_checked_receipt_stays_a_proposal": {
+      "defect": "The checked proposal is written back as a proposal.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "receipt: Receipt::PublishedDelta(kept), late: None }, proposed)",
+          "replace": "receipt: Receipt::Prepared(kept), late: None }, proposed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "function": "publishing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_proposal_is_told_without_a_check": {
+      "defect": "A proposal is told as published and never stored so.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "            Ok(kept) => Ok(Publication::Write(Standing { owed: held.owed, receipt: Receipt::PublishedDelta(kept), late: None }, proposed)),",
+          "replace": "            Ok(_) => Ok(Publication::Stands(proposed)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "function": "publishing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_member_is_stored_too": {
+      "defect": "The archive stores the members too.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "if !members.holds(&database) { out.push(database); }",
+          "replace": "out.push(database);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "function": "stored",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_issuer_comes_twice": {
+      "defect": "The issuer is put among the others too.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "if next != issuer { all.push(next); }",
+          "replace": "all.push(next);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "function": "opened",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_member_is_left_out": {
+      "defect": "A member that stands before the first stored database is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "if next != issuer { all.push(next); }",
+          "replace": "if next != issuer && extra > 0 { all.push(next); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "function": "opened",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_lists_are_put_one_after_the_other": {
+      "defect": "All stored databases come before all members.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "(extra < extras.len() && extras[extra] <= members[member])",
+          "replace": "extra < extras.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "function": "opened",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_unordered_list_passes": {
+      "defect": "A stored list out of order is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "if all[at - 1] > all[at] {",
+          "replace": "if all[at - 1] > all[at] && at > 1 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "function": "is_ascending",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "any_member_is_the_issuer": {
+      "defect": "The settlement is taken without a line for the issuer.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "        if all[at] == item {",
+          "replace": "        if all[at] >= item {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "function": "names",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_count_of_the_debts_is_lost": {
+      "defect": "The receipt is published over the count zero of the debts.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "            Ok(kept) => Ok(Publication::Write(Standing { owed: held.owed, receipt: Receipt::PublishedDelta(kept), late: None }, proposed)),",
+          "replace": "            Ok(kept) => Ok(Publication::Write(Standing { owed: 0, receipt: Receipt::PublishedDelta(kept), late: None }, proposed)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "function": "publishing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_contract_lets_another_receipt_be_told": {
+      "defect": "The contract does not say which receipt is told.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "Ok(Publication::Stands(receipt)) => held.receipt == Receipt::PublishedDelta(*receipt),",
+          "replace": "Ok(Publication::Stands(_)) => held.receipt is PublishedDelta,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_published/laws.rs",
+          "function": "a_published_receipt_is_told_as_it_stands",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_forgets_the_count_of_the_debts": {
+      "defect": "The contract does not say that the count of the debts goes over.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "&&& next.owed == held.owed && next.late is None\n",
+          "replace": "&&& next.late is None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_published/laws.rs",
+          "function": "what_is_published_knew_every_root",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_lets_a_proposal_pass_over_a_debt": {
+      "defect": "The contract of a new debt does not say that the proposal goes.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "==> next.receipt is Withdrawn && next.late is None",
+          "replace": "==> next.late is None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_published/laws.rs",
+          "function": "a_root_owed_before_the_write_stops_it",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_lets_a_proposal_pass_over_the_last_word": {
+      "defect": "The contract of the last word does not say that the proposal goes.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/receipt_step.rs",
+          "find": "&&& next.receipt is GivenUp && next.late is None && next.owed == judged",
+          "replace": "&&& next.late is None && next.owed == judged"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_published/laws.rs",
+          "function": "nothing_is_published_after_it_was_taken_back",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_contract_leaves_the_order_open": {
+      "defect": "The contract does not say in which order the databases stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/purge_archive/log_census.rs",
+          "find": "        &&& ascending(members@) ==> ascending(others(all@))\n    },\n",
+          "replace": "    },\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/receipt_published/laws.rs",
+          "function": "a_reader_gets_every_database_back",
+          "category": "precondition not satisfied"
+        }
+      ]
+    }
+  }
+}
