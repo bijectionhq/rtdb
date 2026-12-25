@@ -247,7 +247,10 @@ pub(crate) fn derive_write<'a>(
                 let mut unbounded = DueRoom::unbounded();
                 let room = match &mut *publication { TextPublication::Author { due, .. } => &mut **due, _ => &mut unbounded };
                 due_rows_with_room(due_iids, &held, room,
-                    |iid| histories.believed(table, iid, Timestamp(time)).map(<[_]>::to_vec),
+                    |iid| {
+                        let history = histories.standing(table, iid, Timestamp(time))?;
+                        Ok(histories.aside_of(table, history).is_empty().then(|| history.to_vec()))
+                    },
                     |history| rebuild_partitions(target, class, [history], snapshot, visibility.as_ref(), at, time, &written_places),
                 )?
             };
@@ -306,10 +309,11 @@ pub(crate) fn derive_write<'a>(
 }
 
 /// The rows of `due` for which `room` has room, in order, and the histories of those that have one. `held` are the counts that
-/// the new counts of a row, from `count`, replace.
+/// the new counts of a row, from `count`, replace. A row that `read` gives no history of lacks a cell that no reader decodes. It
+/// is left, so it holds up no write of another row, and waits until it is erased.
 fn due_rows_with_room(
     due: BTreeSet<Iid>, held: &BTreeMap<&[u8], &PlaceEpochs>, room: &mut DueRoom,
-    read: impl Fn(Iid) -> Result<Vec<StoredEvent>>, count: impl Fn(&Vec<StoredEvent>) -> Result<PlaceSourceDeltas>,
+    read: impl Fn(Iid) -> Result<Option<Vec<StoredEvent>>>, count: impl Fn(&Vec<StoredEvent>) -> Result<PlaceSourceDeltas>,
 ) -> Result<(BTreeSet<Iid>, Vec<Vec<StoredEvent>>)> {
     let (mut taken, mut histories) = (BTreeSet::new(), Vec::new());
     let mut due = due.into_iter();
@@ -320,6 +324,7 @@ fn due_rows_with_room(
         // Each one is asked for before the first refusal, so that one more round of reads brings the whole page.
         let read: Vec<_> = page.iter().map(|&iid| read(iid)).collect();
         for (iid, history) in page.into_iter().zip(read.into_iter().collect::<Result<Vec<_>>>()?) {
+            let Some(history) = history else { continue };
             let mut counted = count(&history)?;
             let mut bytes = 0_usize;
             for (place, previous) in held {
@@ -625,6 +630,17 @@ mod tests {
         assert!(updated.due_partitions(200).is_empty());
         assert_eq!(updated.statistics(Version(10), &[]).unwrap().1.documents, 1);
         assert_eq!(updated.statistics(Version(20), &[]).unwrap().1.documents, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn a_waiting_row_with_a_cell_that_no_reader_decodes_is_left_and_the_others_are_counted() -> Result<()> {
+        let (damaged, sound) = (Iid([1; 16]), Iid([2; 16]));
+        let (taken, histories) = due_rows_with_room(
+            BTreeSet::from([damaged, sound]), &BTreeMap::new(), &mut DueRoom::unbounded(),
+            |iid| Ok((iid != damaged).then(Vec::new)), |_| Ok(PlaceSourceDeltas::new()),
+        )?;
+        assert_eq!((taken, histories.len()), (BTreeSet::from([sound]), 0));
         Ok(())
     }
 
