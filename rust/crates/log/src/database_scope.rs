@@ -2198,7 +2198,7 @@ impl DatabaseLog {
     ) -> WriteResult<Sealed> {
         // A scoped End, Move or Park selects a control in the same CAS and has its own sender (`seal_terminal_at`,
         // `adopt_move_at`, `seal_park`). Nothing was sent, so this is definite, never an unknown outcome.
-        if self.scoped_heads.is_some() && matches!(&next, Next::End(_) | Next::Move { .. } | Next::Park { .. }) {
+        if end_step::needs_its_control(self.scoped_heads.is_some(), head_acts::after(&next)) {
             return Err(Refusal::InvalidBasis.into());
         }
         let mut observed = self.observe_head().await?;
@@ -2825,20 +2825,27 @@ impl DatabaseLog {
 
     /// What holds `at` below the checked `head`. A position before the log's own first segment is judged by that segment.
     pub async fn held_segment(&self, head: &Head, at: Lsn) -> ReadResult<HeldSegment> {
-        let (mut segment, mut held) = match head {
-            Head::Hot { genesis, .. } => (SegmentRef::new(genesis.clone()), HeldSegment::Open),
-            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => (SegmentRef::new((**last).clone()), HeldSegment::Sealed),
+        let mut segment = match head {
+            Head::Hot { genesis, .. } => SegmentRef::new(genesis.clone()),
+            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => SegmentRef::new((**last).clone()),
             parked => {
                 let Some(checkpoint) = parked.checkpoint() else { return Ok(HeldSegment::Undescribed) };
                 let header = checkpoint.genesis();
                 match self.segments.genesis(&header.db, header.id(), &header.members).await {
-                    Ok(segment) => (segment, HeldSegment::Sealed),
+                    Ok(segment) => segment,
                     Err(refusal) if terminal_segments::undescribed(&refusal) => return Ok(HeldSegment::Undescribed),
                     Err(refusal) => return Err(refusal),
                 }
             }
         };
-        while at < segment.genesis.base {
+        let mut went_down = false;
+        loop {
+            let named = match &segment.genesis.predecessor {
+                logkeeper_contract::Predecessor::Segment { .. } => true,
+                logkeeper_contract::Predecessor::Checkpoint(checkpoint) => checkpoint.db.same_database(&self.db),
+                _ => false,
+            };
+            if !matches!(walk_step::turn(at.0, segment.genesis.base.0, named), walk_step::Turn::Below) { break; }
             segment = match &segment.genesis.predecessor {
                 logkeeper_contract::Predecessor::Segment { .. } => match self.segments.predecessor(&segment).await {
                     Ok(Some(older)) => older,
@@ -2846,7 +2853,7 @@ impl DatabaseLog {
                     Err(refusal) if terminal_segments::undescribed(&refusal) => return Ok(HeldSegment::Undescribed),
                     Err(refusal) => return Err(refusal),
                 },
-                logkeeper_contract::Predecessor::Checkpoint(checkpoint) if checkpoint.db.same_database(&self.db) => {
+                logkeeper_contract::Predecessor::Checkpoint(checkpoint) => {
                     let header = checkpoint.genesis();
                     match self.segments.genesis(&header.db, header.id(), &header.members).await {
                         Ok(older) => older,
@@ -2854,11 +2861,14 @@ impl DatabaseLog {
                         Err(refusal) => return Err(refusal),
                     }
                 }
-                _ => return Ok(held),
+                _ => break,
             };
-            held = HeldSegment::Sealed;
+            went_down = true;
         }
-        Ok(held)
+        Ok(match walk_step::standing(matches!(head, Head::Hot { .. }), went_down) {
+            walk_step::Standing::Open => HeldSegment::Open,
+            walk_step::Standing::Sealed => HeldSegment::Sealed,
+        })
     }
 
     /// Reopens one exact segment, including empty predecessors that share their successor's base.
@@ -2868,11 +2878,10 @@ impl DatabaseLog {
             HistoryHolding::Released(_) | HistoryHolding::Lost(_) => None,
         };
         while let Some(segment) = current {
-            if segment.genesis.base != base {
-                break;
-            }
-            if segment.id == id {
-                return Ok(Some(segment));
+            match walk_step::look(base.0, segment.genesis.base.0, segment.id == id) {
+                walk_step::Look::Found => return Ok(Some(segment)),
+                walk_step::Look::Past => break,
+                walk_step::Look::Below => {}
             }
             current = match self.segments.predecessor(&segment).await {
                 Ok(older) => older,

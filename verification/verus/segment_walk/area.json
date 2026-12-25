@@ -12,7 +12,9 @@
   ],
   "required_functions": {
     "proof::walk_step::turn": "rust/crates/log/src/database_scope/walk_step.rs",
-    "proof::laws::a_walk_stops_where_the_position_lies": "verification/verus/segment_walk/laws.rs"
+    "proof::laws::a_walk_stops_where_the_position_lies": "verification/verus/segment_walk/laws.rs",
+    "proof::walk_step::standing": "rust/crates/log/src/database_scope/walk_step.rs",
+    "proof::walk_step::look": "rust/crates/log/src/database_scope/walk_step.rs"
   },
   "controls": {
     "the_first_segment_holds_everything": {
@@ -45,6 +47,40 @@
         {
           "file": "verification/verus/segment_walk/laws.rs",
           "function": "a_walk_stops_where_the_position_lies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_below_the_head_is_open": {
+      "defect": "A segment that has a successor is told as open.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/walk_step.rs",
+          "find": "if hot && !went_down { Standing::Open }",
+          "replace": "if hot { Standing::Open }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/walk_step.rs",
+          "function": "standing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_segment_at_the_base_is_found": {
+      "defect": "Any segment with the base is taken for the one asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/walk_step.rs",
+          "find": "else if same_id { Look::Found } else { Look::Below }",
+          "replace": "else { Look::Found }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/walk_step.rs",
+          "function": "look",
           "category": "postcondition not satisfied"
         }
       ]

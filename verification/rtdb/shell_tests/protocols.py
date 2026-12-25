@@ -689,6 +689,8 @@ class ProtocolsShellTests(ShellCase):
              ".selected_control(crate::head_annex::ControlKind::Terminal)\n                    .ok_or(RegisterError::Ambiguous)?;",
              ".control_digest.unwrap();"),
             ("a successor or split End never rebases the exact evidence predecessor",
+             "if end_step::needs_its_control(self.scoped_heads.is_some(), head_acts::after(&next)) {", "if false {"),
+            ("a successor or split End never rebases the exact evidence predecessor",
              "self.seal_envelope(version, next).with_annex(prepared)",
              "self.seal_envelope(observed.head.version, next).with_annex(prepared)"),
             ("Resume explicitly seals the exact selected Cold predecessor and annex",

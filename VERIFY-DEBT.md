@@ -9048,3 +9048,6 @@ It may name a row as stale because `glue.py` certifies the function; delete such
   Changed answer: a list or map builder whose children became fewer refuses the row; before, Arrow panicked at the end. No caller does that.
   Owes the new Verus area `built_rows` with seven controls, and the build and tests of `rtdb-columnar` (`kernel_boundary`, `funded_currency`), `rtdb-flight-sql` and `rtdb-query-operators`.
   Trusted: Arrow's take, concat, interleave and filter themselves, and the size bounds in `kernel.rs`, which are checked against the real size after each call.
+- **Which seals need their control, and which segment stands at a position, are proved steps (log, 2026-12-25, by reading).** `end_step::needs_its_control` drives `seal_over_annex_changes`, `walk_step::standing` and `look` drive `held_segment` and `segment_at_base`.
+  A position before the chain is told with the state of the oldest segment, as before. It is only a reason to wait.
+  Owes three more controls in the areas `segment_walk` and `head_gives_way`, and the build and tests of `rtdb-log`.

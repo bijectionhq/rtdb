@@ -106,3 +106,13 @@ pub(super) fn standing(unstarted: bool, working: Working) -> Standing {
         Working::Open { decided: true } | Working::Parked => Standing::Committed,
     }
 }
+
+/// Whether a head may only be written by the sender that puts its control into the same write. `scoped` says that heads carry
+/// controls. A wake over a Hot head selects none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (scoped && !(after is Hot))))]
+pub(super) fn needs_its_control(scoped: bool, after: After) -> bool {
+    match after {
+        After::Hot => false,
+        After::Moved | After::Parked | After::Ended => scoped,
+    }
+}

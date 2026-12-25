@@ -17,7 +17,8 @@
     "proof::end_step::is_this_wake": "rust/crates/log/src/database_scope/end_step.rs",
     "proof::end_step::standing": "rust/crates/log/src/database_scope/end_step.rs",
     "proof::laws::a_restore_with_a_writer_is_asked": "verification/verus/head_gives_way/laws.rs",
-    "proof::laws::a_decision_stays_with_its_head": "verification/verus/head_gives_way/laws.rs"
+    "proof::laws::a_decision_stays_with_its_head": "verification/verus/head_gives_way/laws.rs",
+    "proof::end_step::needs_its_control": "rust/crates/log/src/database_scope/end_step.rs"
   },
   "controls": {
     "a_wake_may_end_a_head": {
@@ -118,6 +119,23 @@
         {
           "file": "verification/verus/head_gives_way/laws.rs",
           "function": "a_decision_stays_with_its_head",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_goes_out_without_its_control": {
+      "defect": "A scoped head is ended by a seal that carries no control.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "find": "After::Hot => false,\n        After::Moved | After::Parked | After::Ended => scoped,",
+          "replace": "After::Hot | After::Ended => false,\n        After::Moved | After::Parked => scoped,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/database_scope/end_step.rs",
+          "function": "needs_its_control",
           "category": "postcondition not satisfied"
         }
       ]

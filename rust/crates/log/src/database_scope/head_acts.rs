@@ -43,12 +43,16 @@ impl Route {
             Self::Park => Act::Park,
             Self::End | Self::EndHeld(_) => Act::End,
         };
-        admits(act, match next {
-            Next::Hot { .. } => After::Hot,
-            Next::Move { .. } => After::Moved,
-            Next::Park { .. } => After::Parked,
-            Next::End(_) => After::Ended,
-        })
+        admits(act, after(next))
+    }
+}
+
+pub(super) fn after(next: &Next) -> After {
+    match next {
+        Next::Hot { .. } => After::Hot,
+        Next::Move { .. } => After::Moved,
+        Next::Park { .. } => After::Parked,
+        Next::End(_) => After::Ended,
     }
 }
 
