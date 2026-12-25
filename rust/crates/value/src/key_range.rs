@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use vstd::prelude::*;
 
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
-use crate::error::{Anomaly, Result};
+use crate::{error::{Anomaly, Result}, key_bounds::KeyBounds};
 #[cfg(verus_keep_ghost)]
 use crate::lex;
 use crate::lex_native;
@@ -117,8 +117,9 @@ struct KeyRangeFields {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl KeyRange {
     pub fn new(start: Vec<u8>, end: Option<Vec<u8>>) -> Result<Self> {
-        if start.len() > MAX_KEY_RANGE_BYTES
-            || end.as_ref().is_some_and(|upper| upper.len() > MAX_KEY_RANGE_BYTES || *upper <= start)
+        let bounds = KeyBounds { low: &start, high: end.as_deref() };
+        if start.len() > MAX_KEY_RANGE_BYTES || end.as_ref().is_some_and(|upper| upper.len() > MAX_KEY_RANGE_BYTES)
+            || !bounds.is_proper()
         {
             return Err(Anomaly::from_code(crate::errors::INVALID_KEY_RANGE,
                 "A key range requires bounds of at most 64 bytes with start < end",
@@ -139,19 +140,15 @@ impl KeyRange {
         self.end.as_deref()
     }
 
-    pub fn intersects(&self, other: &Self) -> bool {
-        self.end.as_ref().is_none_or(|end| other.start < *end)
-            && other.end.as_ref().is_none_or(|end| self.start < *end)
+    /// The range as the verified [`KeyBounds`] read it.
+    fn bounds(&self) -> KeyBounds<'_> {
+        KeyBounds { low: &self.start, high: self.end.as_deref() }
     }
 
+    /// The range of the keys that both hold, or `None` where they share none ([`KeyBounds::shared`]).
     pub fn intersect(&self, other: &Self) -> Option<Self> {
-        let start = std::cmp::max(&self.start, &other.start).clone();
-        let end = match (&self.end, &other.end) {
-            (Some(left), Some(right)) => Some(std::cmp::min(left, right).clone()),
-            (Some(bound), None) | (None, Some(bound)) => Some(bound.clone()),
-            (None, None) => None,
-        };
-        end.as_ref().is_none_or(|end| start < *end).then_some(Self { start, end })
+        let shared = self.bounds().shared(other.bounds())?;
+        Some(Self { start: shared.low.to_vec(), end: shared.high.map(<[u8]>::to_vec) })
     }
 }
 
@@ -159,12 +156,7 @@ impl KeyRange {
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl Ord for KeyRange {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.start.cmp(&other.start).then_with(|| match (&self.end, &other.end) {
-            (Some(left), Some(right)) => left.cmp(right),
-            (Some(_), None) => Ordering::Less,
-            (None, Some(_)) => Ordering::Greater,
-            (None, None) => Ordering::Equal,
-        })
+        self.bounds().order(other.bounds())
     }
 }
 

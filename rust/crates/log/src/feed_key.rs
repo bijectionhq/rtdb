@@ -1,5 +1,6 @@
 use std::cmp::Ordering;
 
+use rtdb_value::key_bounds::KeyBounds;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -19,12 +20,7 @@ pub struct FeedInterval {
 
 impl Ord for FeedInterval {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.start.cmp(&other.start).then_with(|| match (&self.end, &other.end) {
-            (Some(left), Some(right)) => left.cmp(right),
-            (Some(_), None) => Ordering::Less,
-            (None, Some(_)) => Ordering::Greater,
-            (None, None) => Ordering::Equal,
-        })
+        self.bounds().order(other.bounds())
     }
 }
 
@@ -41,36 +37,29 @@ impl FeedInterval {
         }
     }
 
+    /// The interval as the verified [`KeyBounds`] read it.
+    fn bounds(&self) -> KeyBounds<'_> { KeyBounds { low: &self.start, high: self.end.as_deref() } }
+
     pub fn valid(&self) -> bool {
         self.start.len() <= MAX_FEED_KEY
-            && self.end.as_ref().is_none_or(|end| end.len() <= MAX_FEED_KEY && *end > self.start)
+            && self.end.as_ref().is_none_or(|end| end.len() <= MAX_FEED_KEY) && self.bounds().is_proper()
     }
 
     pub fn contains(&self, key: &[u8]) -> bool {
-        key >= self.start.as_slice() && self.end.as_ref().is_none_or(|end| key < end.as_slice())
+        self.bounds().contains(key)
     }
 
     pub fn covers(&self, requested: &Self) -> bool {
-        self.start <= requested.start && match (&self.end, &requested.end) {
-            (None, _) => true,
-            (Some(end), Some(requested_end)) => end >= requested_end,
-            (Some(_), None) => false,
-        }
+        self.bounds().covers(requested.bounds())
     }
 
     pub fn intersects(&self, other: &Self) -> bool {
-        self.end.as_ref().is_none_or(|end| other.start < *end)
-            && other.end.as_ref().is_none_or(|end| self.start < *end)
+        self.bounds().meets(other.bounds())
     }
 
     pub fn intersect(&self, other: &Self) -> Option<Self> {
-        let start = std::cmp::max(&self.start, &other.start).clone();
-        let end = match (&self.end, &other.end) {
-            (Some(left), Some(right)) => Some(std::cmp::min(left, right).clone()),
-            (Some(bound), None) | (None, Some(bound)) => Some(bound.clone()),
-            (None, None) => None,
-        };
-        end.as_ref().is_none_or(|end| start < *end).then_some(Self { start, end })
+        let shared = self.bounds().shared(other.bounds())?;
+        Some(Self { start: shared.low.to_vec(), end: shared.high.map(<[u8]>::to_vec) })
     }
 
     pub fn split(&self, mid: &[u8]) -> Option<[Self; 2]> {

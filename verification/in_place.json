@@ -945,7 +945,17 @@
         "rtdb_value::float_as_decimal::parts": "rust/crates/value/src/float_as_decimal.rs",
         "rtdb_value::float_as_decimal::halves_are_decimals": "rust/crates/value/src/float_as_decimal.rs",
         "rtdb_value::float_as_decimal::float_sign": "rust/crates/value/src/float_as_decimal.rs",
-        "rtdb_value::float_as_decimal::signs_decide": "rust/crates/value/src/float_as_decimal.rs"
+        "rtdb_value::float_as_decimal::signs_decide": "rust/crates/value/src/float_as_decimal.rs",
+        "rtdb_value::key_bounds::KeyBounds::is_proper": "rust/crates/value/src/key_bounds.rs",
+        "rtdb_value::key_bounds::KeyBounds::contains": "rust/crates/value/src/key_bounds.rs",
+        "rtdb_value::key_bounds::KeyBounds::meets": "rust/crates/value/src/key_bounds.rs",
+        "rtdb_value::key_bounds::KeyBounds::covers": "rust/crates/value/src/key_bounds.rs",
+        "rtdb_value::key_bounds::KeyBounds::shared": "rust/crates/value/src/key_bounds.rs",
+        "rtdb_value::key_bounds::KeyBounds::order": "rust/crates/value/src/key_bounds.rs",
+        "rtdb_value::key_bounds::is_below": "rust/crates/value/src/key_bounds.rs",
+        "rtdb_value::key_bounds::from_the_later": "rust/crates/value/src/key_bounds.rs",
+        "rtdb_value::key_bounds::to_the_earlier": "rust/crates/value/src/key_bounds.rs",
+        "rtdb_value::key_bounds::a_range_with_a_key_is_proper": "rust/crates/value/src/key_bounds.rs"
       },
       "controls": {
         "a_wide_number_ends_at_seven_bits": {
@@ -1625,6 +1635,48 @@
           "file": "rust/crates/value/src/float_as_decimal.rs",
           "find": "if exponent == 0 { 1 } else { 5 * five_to(",
           "replace": "if exponent == 0 { 1 } else { 3 * five_to("
+        },
+        "a_key_lies_below_itself": {
+          "function": "rtdb_value::key_bounds::is_below",
+          "file": "rust/crates/value/src/key_bounds.rs",
+          "find": "Some(high) => matches!(compare(key, high), Ordering::Less),",
+          "replace": "Some(high) => !matches!(compare(key, high), Ordering::Greater),"
+        },
+        "a_range_is_proper_by_its_end_alone": {
+          "function": "rtdb_value::key_bounds::KeyBounds::is_proper",
+          "file": "rust/crates/value/src/key_bounds.rs",
+          "find": "let proper = is_below(self.low, self.high);",
+          "replace": "let proper = true;"
+        },
+        "bounds_hold_the_keys_before_them": {
+          "function": "rtdb_value::key_bounds::KeyBounds::contains",
+          "file": "rust/crates/value/src/key_bounds.rs",
+          "find": "!matches!(compare(key, self.low), Ordering::Less) && is_below(key, self.high)",
+          "replace": "is_below(key, self.high)"
+        },
+        "a_range_meets_every_later_one": {
+          "function": "rtdb_value::key_bounds::KeyBounds::meets",
+          "file": "rust/crates/value/src/key_bounds.rs",
+          "find": "let met = is_below(other.low, self.high) && is_below(self.low, other.high);",
+          "replace": "let met = is_below(self.low, other.high);"
+        },
+        "a_range_with_an_end_covers_one_without": {
+          "function": "rtdb_value::key_bounds::KeyBounds::covers",
+          "file": "rust/crates/value/src/key_bounds.rs",
+          "find": "(Some(_), None) => false,\n        };\n        #[cfg(verus_keep_ghost)]",
+          "replace": "(Some(_), None) => true,\n        };\n        #[cfg(verus_keep_ghost)]"
+        },
+        "two_ranges_share_the_keys_of_the_earlier_start": {
+          "function": "rtdb_value::key_bounds::KeyBounds::shared",
+          "file": "rust/crates/value/src/key_bounds.rs",
+          "find": "{ other.low } else { self.low }",
+          "replace": "{ self.low } else { other.low }"
+        },
+        "a_range_without_an_end_comes_first": {
+          "function": "rtdb_value::key_bounds::KeyBounds::order",
+          "file": "rust/crates/value/src/key_bounds.rs",
+          "find": "(Some(_), None) => Ordering::Less,",
+          "replace": "(Some(_), None) => Ordering::Greater,"
         }
       }
     },
