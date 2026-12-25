@@ -474,6 +474,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_width_of_32_holds_half": {
+      "defect": "A type of 32 bits holds what 31 bits hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "32 => return Some(of(0x8000_0000)),",
+          "replace": "32 => return Some(of(0x4000_0000)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "half_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_turn_is_zero": {
+      "defect": "A negative coefficient is taken off zero and not off two to the 256th.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "find": "    out\n}\n\n/// None for a width",
+          "replace": "    of(0)\n}\n\n/// None for a width"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/decimal_row.rs",
+          "function": "turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
