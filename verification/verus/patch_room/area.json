@@ -1,5 +1,5 @@
 {
-  "summary": "An erase rewrites a page in its place, so the page must not get longer. A page stores the bitmap of a column that an erase may add nulls to even where it has none yet. With that, no set of erased rows makes any buffer of any column longer (PATCH-ROOM-1). Read, not proved: that each column of an event page, at every depth, meets one of the three fates of the model, and that an event page is written uncompressed.",
+  "summary": "An erase rewrites a page in its place, so the page must not get longer. A page stores the bitmap of a column that an erase may add nulls to even where it has none yet. With that, no set of erased rows makes any buffer of any column longer (PATCH-ROOM-1). Read, not proved: that each column of an event page, at every depth, meets one of the three fates of the model, and that an event page is written uncompressed. No two rows of a nested union share a cell of a leg: the writer copies such a column first (UNDER-NULL-4).",
   "caller_sources": [
     "rust/crates/format/src/ipc/canonical.rs"
   ],

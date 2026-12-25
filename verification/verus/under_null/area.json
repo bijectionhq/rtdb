@@ -195,40 +195,6 @@
         }
       ]
     },
-    "only_one_of_two_columns_is_clear": {
-      "defect": "The second column is not checked.",
-      "mutate": [
-        {
-          "file": "verification/verus/under_null/laws.rs",
-          "find": "    if !cells_are_clear(b, width, rows, shown) { return false; }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/under_null/laws.rs",
-          "function": "equal_rows_have_equal_cells",
-          "category": "precondition not satisfied"
-        }
-      ]
-    },
-    "only_one_of_two_bitmaps_is_clear": {
-      "defect": "The second bitmap is not checked.",
-      "mutate": [
-        {
-          "file": "verification/verus/under_null/laws.rs",
-          "find": "    if !marks_are_clear(b, rows, shown) { return false; }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/under_null/laws.rs",
-          "function": "equal_rows_have_equal_marks",
-          "category": "precondition not satisfied"
-        }
-      ]
-    },
     "only_one_of_two_offsets_is_clear": {
       "defect": "The second list of offsets passes without the check.",
       "mutate": [
@@ -246,37 +212,20 @@
         }
       ]
     },
-    "only_one_of_two_unions_is_packed": {
-      "defect": "The places of the second union are not checked.",
-      "mutate": [
-        {
-          "file": "verification/verus/under_null/laws.rs",
-          "find": "    if leg_rows(tags, b, leg, shown, takes_hidden).is_none() { return None; }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "verification/verus/under_null/laws.rs",
-          "function": "equal_tags_have_equal_places",
-          "category": "precondition not satisfied"
-        }
-      ]
-    },
     "the_cells_of_one_column_are_not_judged": {
       "defect": "Two columns count as equal where only the first is clear under its nulls.",
       "mutate": [
         {
           "file": "verification/verus/under_null/laws.rs",
-          "find": "    if !cells_are_clear(b, width, rows, shown) { return false; }\n",
-          "replace": ""
+          "find": "if !cells_are_clear(b, width, rows, shown) { return false; }",
+          "replace": "if !cells_are_clear(b, width, rows, shown) { return true; }"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/under_null/laws.rs",
           "function": "equal_rows_have_equal_cells",
-          "category": "precondition not satisfied"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -285,15 +234,15 @@
       "mutate": [
         {
           "file": "verification/verus/under_null/laws.rs",
-          "find": "    if !marks_are_clear(b, rows, shown) { return false; }\n",
-          "replace": ""
+          "find": "if !marks_are_clear(b, rows, shown) { return false; }",
+          "replace": "if !marks_are_clear(b, rows, shown) { return true; }"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/under_null/laws.rs",
           "function": "equal_rows_have_equal_marks",
-          "category": "precondition not satisfied"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -302,15 +251,15 @@
       "mutate": [
         {
           "file": "verification/verus/under_null/laws.rs",
-          "find": "    if leg_rows(tags, b, leg, shown, takes_hidden).is_none() { return None; }\n",
-          "replace": ""
+          "find": "if leg_rows(tags, b, leg, shown, takes_hidden).is_none() { return None; }",
+          "replace": "if leg_rows(tags, b, leg, shown, takes_hidden).is_none() { return Some(rows.len()); }"
         }
       ],
       "expect": [
         {
           "file": "verification/verus/under_null/laws.rs",
           "function": "equal_tags_have_equal_places",
-          "category": "precondition not satisfied"
+          "category": "postcondition not satisfied"
         }
       ]
     }
