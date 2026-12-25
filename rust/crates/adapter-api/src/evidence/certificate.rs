@@ -11,7 +11,7 @@ use rtdb_history::{
 use rtdb_value::{coord::Lsn, error::{Anomaly, Code, Kind, Result, UnsupportedKind}};
 use rtdb_domain::{cell::CellRange};
 
-use crate::data::v1::{self as proto, cut_certificate::Opening};
+use crate::{data::v1::{self as proto, cut_certificate::Opening}, told::cut::Named};
 
 pub use rtdb_history::errors::CERTIFICATE_INVALID;
 
@@ -87,9 +87,10 @@ pub(super) fn exact_frame_at(
     use rtdb_history::writer_evidence::{TimedVersion, open_at_cut};
 
     let invalid = || Invalid::Ack.anomaly();
+    let cut = cut.told().map_err(|_| invalid())?;
     let time = cut.time_micros.ok_or_else(invalid)?;
     let stated = TimedVersion {
-        database: cut.database_id.as_ref().try_into().map_err(|_| invalid())?, version: cut.position, time: Some(time),
+        database: cut.database, version: cut.position, time: Some(time),
     };
     let ((frame, opening), decision) = open_at_cut(
         &database, &stated,
@@ -166,6 +167,11 @@ pub fn required<T>(field: &Option<T>) -> Result<&T> {
     field.as_ref().ok_or_else(|| Invalid::Malformed.anomaly())
 }
 
+/// The cut that `cut` names. One without its position names none, and is never the empty database.
+pub(super) fn told_cut(cut: &proto::Cut) -> Result<Named> {
+    cut.told().map_err(|_| Invalid::Malformed.anomaly())
+}
+
 pub fn page_digest(wire: &proto::CutCertificate) -> [u8; 32] {
     let mut digest = Sha256::new();
     digest.update(b"rtdb/r105/page-certificate/v1\0");
@@ -231,7 +237,8 @@ pub fn verify_read_page(
 ) -> Result<Option<Verdict>> {
     let invalid = || Invalid::Malformed.anomaly();
     let cut = required(&page.cut)?;
-    if cut.database_id.as_ref() != database { return Err(invalid()); }
+    let at = told_cut(cut)?;
+    if at.database != database { return Err(invalid()); }
     let evidence = required(&page.evidence)?;
     let opening = evidence.certificate.as_ref().map(super::edep::Opening::of).transpose()?
         .unwrap_or(super::edep::Opening::SingleLog);
@@ -253,10 +260,10 @@ pub fn verify_read_page(
         if let (ReadKind::ScanPage { .. }, Some(Opening::SingleLog(frame))) = (kind, &wire.opening) {
             let frame = decode_single_log_frame(frame)?.open().map_err(Invalid::anomaly)?;
             stands_at_signed_time(&frame.header, cut)?;
-            verify_wire(wire, database, cut.position, selection, kind, state)?;
+            verify_wire(wire, database, at.position, selection, kind, state)?;
             return Ok(Some(Verdict::SingleLog { at: frame.at }));
         }
-        return verify_wire(wire, database, cut.position, selection, kind, state).map(Verdict::Certified).map(Some);
+        return verify_wire(wire, database, at.position, selection, kind, state).map(Verdict::Certified).map(Some);
     }
     if matches!(kind, ReadKind::ScanPage { .. }) {
         return Err(Invalid::ScanWindow.anomaly());
@@ -265,13 +272,13 @@ pub fn verify_read_page(
         return Err(Invalid::Downgrade.anomaly());
     }
     match &evidence.anchor {
-        Some(proto::read_cut_evidence::Anchor::Genesis(_)) if cut.position == 0
+        Some(proto::read_cut_evidence::Anchor::Genesis(_)) if at.position == 0
             && evidence.frame.is_none() && evidence.sealed.is_none() => Ok(None),
         Some(proto::read_cut_evidence::Anchor::Record(_)) => {
             let frame = read_cut_frame(evidence)?;
             stands_at_signed_time(&frame.opening.header, cut)?;
             let evidence = CutEvidence::SingleLog { frame: Box::new(frame) };
-            judge(&evidence, database, cut.position, selection, kind, &mut state.history).map(Some)
+            judge(&evidence, database, at.position, selection, kind, &mut state.history).map(Some)
         }
         _ => Err(invalid()),
     }
@@ -320,7 +327,8 @@ pub fn verify_birth_cut(
 pub(super) fn birth_cut_frame(
     evidence: &proto::ReadCutEvidence, cut: &proto::Cut, database: [u8; 16],
 ) -> Result<(SealedFrame, BirthCut)> {
-    if cut.database_id.as_ref() != database { return Err(Invalid::Identity.anomaly()); }
+    let cut = told_cut(cut)?;
+    if cut.database != database { return Err(Invalid::Identity.anomaly()); }
     let (frame, birth) = birth_frame(evidence, database)?;
     let point = birth.birth.point().ok_or_else(|| Invalid::Malformed.anomaly())?.cut;
     if cut.position == 0 || cut.position != point.basis.position() || cut.time_micros != Some(point.system_time.0) {
@@ -346,13 +354,14 @@ pub(super) fn inherited_page_frame(
 ) -> Result<(SealedFrame, BirthCut)> {
     let invalid = || Invalid::Malformed.anomaly();
     let cut = required(&page.through)?;
-    if cut.database_id.as_ref() != database { return Err(Invalid::Identity.anomaly()); }
-    if page.after != after || cut.position < after || cut.position == 0
+    let at = told_cut(cut)?;
+    if at.database != database { return Err(Invalid::Identity.anomaly()); }
+    if page.after != after || at.position < after || at.position == 0
         || page.sealed.is_some() || page.frame.is_some() || page.certificate.is_some() || page.owner_complete_through.is_some()
     {
         return Err(invalid());
     }
-    super::edep::admit(page.edep_evidence.as_ref(), Some(super::edep::Opening::SingleLog), cut.position)?;
+    super::edep::admit(page.edep_evidence.as_ref(), Some(super::edep::Opening::SingleLog), at.position)?;
     inherited_cut_frame(required(&page.inherited)?, cut, database)
 }
 
@@ -365,7 +374,8 @@ pub fn verify_inherited_cut(evidence: &proto::ReadCutEvidence, cut: &proto::Cut,
 pub(super) fn inherited_cut_frame(
     evidence: &proto::ReadCutEvidence, cut: &proto::Cut, database: [u8; 16],
 ) -> Result<(SealedFrame, BirthCut)> {
-    if cut.database_id.as_ref() != database { return Err(Invalid::Identity.anomaly()); }
+    let cut = told_cut(cut)?;
+    if cut.database != database { return Err(Invalid::Identity.anomaly()); }
     if cut.position == 0 { return Err(Invalid::Malformed.anomaly()); }
     let (frame, birth) = birth_frame(evidence, database)?;
     let point = birth.birth.point().ok_or_else(|| Invalid::Malformed.anomaly())?.cut;
@@ -423,15 +433,16 @@ pub fn verify_owner_pass_cut(
     let kind = if selection.tables.is_empty() { ReadKind::Coverage } else { ReadKind::Pinned };
     let evidence = required(&page.evidence)?;
     let cut = required(&page.cut)?;
-    if cut.database_id.as_ref() != database {
+    let at = told_cut(cut)?;
+    if at.database != database {
         return Err(Invalid::Malformed.anomaly());
     }
     if let Some(certificate) = &evidence.certificate {
-        return verify_wire(certificate, database, cut.position, selection, &kind, state);
+        return verify_wire(certificate, database, at.position, selection, &kind, state);
     }
     let frame = read_cut_frame(evidence)?;
     stands_at_signed_time(&frame.opening.header, cut)?;
-    core::verify_single_log_owner_cut(&frame, database, cut.position, selection, &kind, &mut state.history, state.keepers.as_deref()).map_err(Invalid::anomaly)
+    core::verify_single_log_owner_cut(&frame, database, at.position, selection, &kind, &mut state.history, state.keepers.as_deref()).map_err(Invalid::anomaly)
 }
 
 /// Verifies a requested change page and its exact resume position.
@@ -444,7 +455,8 @@ pub fn verify_change_page(
 ) -> Result<Option<Verdict>> {
     let invalid = || Invalid::Malformed.anomaly();
     let cut = required(&page.through)?;
-    if cut.database_id.as_ref() != database || page.after != after || cut.position < after || page.owner_complete_through.is_some()
+    let at = told_cut(cut)?;
+    if at.database != database || page.after != after || at.position < after || page.owner_complete_through.is_some()
         || page.inherited.is_some()
     {
         return Err(invalid());
@@ -452,18 +464,18 @@ pub fn verify_change_page(
     let kind = ReadKind::Feed { after };
     let opening = page.certificate.as_ref().map(super::edep::Opening::of).transpose()?
         .unwrap_or(super::edep::Opening::SingleLog);
-    super::edep::admit(page.edep_evidence.as_ref(), Some(opening), cut.position)?;
+    super::edep::admit(page.edep_evidence.as_ref(), Some(opening), at.position)?;
     if let Some(certificate) = &page.certificate {
-        return verify_wire(certificate, database, cut.position, selection, &kind, state).map(Verdict::Certified).map(Some);
+        return verify_wire(certificate, database, at.position, selection, &kind, state).map(Verdict::Certified).map(Some);
     }
-    if cut.position == 0 && page.frame.is_none() && page.sealed.is_none() {
+    if at.position == 0 && page.frame.is_none() && page.sealed.is_none() {
         return Ok(None);
     }
     let sealed = page.sealed.as_ref().ok_or_else(invalid)?;
     let frame = sealed_frame(sealed, required(&page.frame)?)?;
     stands_at_signed_time(&frame.opening.header, cut)?;
     let evidence = CutEvidence::SingleLog { frame: Box::new(frame) };
-    judge(&evidence, database, cut.position, selection, &kind, &mut state.history).map(Some)
+    judge(&evidence, database, at.position, selection, &kind, &mut state.history).map(Some)
 }
 
 
@@ -486,9 +498,9 @@ pub fn verify_owner_change_page(
     page: &proto::RowChangePage, database: [u8; 16], after: u64, selection: &Selection, owner: u32, state: &mut ClientState,
 ) -> Result<Verified> {
     let invalid = || Invalid::Malformed.anomaly();
-    let cut = required(&page.through)?;
+    let cut = told_cut(required(&page.through)?)?;
     let complete = required(&page.owner_complete_through)?;
-    if cut.database_id.as_ref() != database || page.after != after || cut.position < after || cut.position > complete.version
+    if cut.database != database || page.after != after || cut.position < after || cut.position > complete.version
         || (cut.position == after && page.after_event.as_ref().is_none_or(|start| {
             start.event_key.len() != 32 || page.through_event.as_ref().is_some_and(|end| {
                 end.event_key.len() != 32 || (&end.event_key, end.interest) <= (&start.event_key, start.interest)
@@ -674,7 +686,7 @@ mod tests {
         assert_eq!(proto::OwnerCompleteThrough::decode(t(Some(0)).encode_to_vec().as_slice()).unwrap().time_micros, Some(0));
         let page = proto::RowChangePage {
             after: 10,
-            through: Some(proto::Cut { database_id: Bytes::from_static(&[1; 16]), position: 11, time_micros: None }),
+            through: Some(proto::Cut { database_id: Bytes::from_static(&[1; 16]), position: Some(11), time_micros: None }),
             owner_complete_through: Some(t(None)),
             ..Default::default()
         };

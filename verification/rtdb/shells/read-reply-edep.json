@@ -30,7 +30,7 @@
         "rust/crates/adapter-server/src/protocol/pages.rs"
       ],
       "require": {
-        "R103 every typed page and its witnesses carry the observed maximum": "(?s)let\\s+edep_evidence\\s+=\\s+edep::encode\\(read\\.custody_edep,\\s+opening,\\s+cut\\.position\\).*?set_witness_edep\\(\\&mut\\s+wire,\\s+edep_evidence\\.as_ref\\(\\)\\);.*?Ok\\(proto::ReadPage\\s+\\{.*?edep_evidence,"
+        "R103 every typed page and its witnesses carry the observed maximum": "(?s)let\\s+edep_evidence\\s+=\\s+edep::encode\\(read\\.custody_edep,\\s+opening,\\s+read\\.cut\\.basis\\.position\\(\\)\\).*?set_witness_edep\\(\\&mut\\s+wire,\\s+edep_evidence\\.as_ref\\(\\)\\);.*?Ok\\(proto::ReadPage\\s+\\{.*?edep_evidence,"
       }
     },
     {

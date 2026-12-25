@@ -130,26 +130,22 @@ pub fn cut_to_wire(cut: TimedCut) -> proto::Cut {
     let position = cut.basis.position();
     proto::Cut {
         database_id: Bytes::copy_from_slice(&cut.basis.database_id()),
-        position,
+        position: Some(position),
         time_micros: (position > 0).then_some(cut.system_time.0),
     }
 }
 
 /// Decodes a wire [`proto::Cut`] into a [`TimedCut`].
 pub fn cut_from_wire(wire: &proto::Cut) -> Result<TimedCut, Status> {
-    let database_id: [u8; 16] = wire
-        .database_id
-        .as_ref()
-        .try_into()
-        .map_err(|_| invalid_request_status("a cut database id holds 16 bytes"))?;
-    if wire.position == 0 && wire.time_micros.is_some() {
+    let cut = wire.told().map_err(field_refused)?;
+    if cut.position == 0 && cut.time_micros.is_some() {
         return Err(invalid_request_status("a genesis cut carries no timestamp"));
     }
-    let system_time = match wire.position {
+    let system_time = match cut.position {
         0 => Timestamp(0),
-        _ => Timestamp(present("cut.time_micros", wire.time_micros).map_err(field_refused)?),
+        _ => Timestamp(present("cut.time_micros", cut.time_micros).map_err(field_refused)?),
     };
-    Ok(TimedCut { basis: Cut::new(database_id, wire.position), system_time })
+    Ok(TimedCut { basis: Cut::new(cut.database, cut.position), system_time })
 }
 
 /// Decodes a wire [`proto::refusal::EpochMismatch`] refusal.
@@ -306,7 +302,7 @@ mod tests {
         let mut bad_cut = wire;
         bad_cut.cut = Some(proto::Cut {
             database_id: Bytes::from_static(&[1; 8]),
-            position: 1,
+            position: Some(1),
             time_micros: Some(10),
         });
         assert_eq!(

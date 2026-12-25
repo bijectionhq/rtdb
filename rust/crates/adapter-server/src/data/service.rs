@@ -1003,7 +1003,7 @@ impl DataService {
                 (continuation.map(|token| place_census_reply::Next::Continuation(token.into())), Some(witness.into()))
             }
         };
-        let cut = proto::Cut { database_id: to_wire(database), position: page.cut.basis.position(), time_micros: Some(page.cut.system_time.0) };
+        let cut = proto::Cut { database_id: to_wire(database), position: Some(page.cut.basis.position()), time_micros: Some(page.cut.system_time.0) };
         let clock_bounds = call.clock_bounds_evidence(&cut).map_err(refused)?;
         let mut reply = Response::new(proto::PlaceCensusReply {
             cut: Some(cut),
@@ -1387,7 +1387,7 @@ impl DataService {
                     },
                 };
                 tracing::debug!(node = ?service.ingress().and_then(|ingress| ingress.serving_node()),
-                    route, position = cut.position, "RTDB read page handed to transport");
+                    route, position = ?cut.position, "RTDB read page handed to transport");
             }
         };
         let reading = Arc::new(reading);
@@ -1582,7 +1582,7 @@ impl DataService {
         let position = planned.cut.basis.position();
         let cut = proto::Cut {
             database_id: to_wire(bound),
-            position,
+            position: Some(position),
             time_micros: (position > 0).then_some(planned.cut.system_time.0),
         };
         let edep_evidence = edep::encode(planned.custody_edep, edep::Opening::SingleLog, position).map_err(pre)?;
@@ -1647,7 +1647,8 @@ impl DataService {
         match &reply.get_ref().outcome {
             Some(proto::plan_join_order_reply::Outcome::Plan(answer)) => {
                 observe_wire_edep(report, answer.admitted_edep())?;
-                let position = answer.cut.as_ref().ok_or_else(|| internal_status("The peer planned without a cut", RefusalEffect::NotApplied))?.position;
+                let position = answer.cut.as_ref().and_then(|cut| cut.told().ok())
+                    .ok_or_else(|| internal_status("The peer planned without a cut", RefusalEffect::NotApplied))?.position;
                 check_relayed_page(asked, certified.as_ref(), answer.cut.as_ref(), PageCut { position, speculative: None, proven: false })?;
             }
             Some(proto::plan_join_order_reply::Outcome::Refusal(refusal)) => {
@@ -2405,7 +2406,7 @@ mod tests {
     #[test]
     fn a_relay_refuses_a_page_below_its_certificate_or_of_another_database() {
         let page = |position| PageCut { position, speculative: None, proven: false };
-        let cut = |database: u8, position| proto::Cut { database_id: to_wire(DatabaseId([database; 16])), position, time_micros: None };
+        let cut = |database: u8, position| proto::Cut { database_id: to_wire(DatabaseId([database; 16])), position: Some(position), time_micros: None };
         let certified = Cut::new([4; 16], 7);
         for (asked, database, position, passes) in [
             (ReadCut::Head, 4, 7, true), (ReadCut::Head, 4, 8, true), (ReadCut::Head, 4, 6, false), (ReadCut::Head, 5, 7, false),
@@ -3295,7 +3296,7 @@ mod tests {
         }
         let declared = first_page(client.read(read(None, expect(Some(base.catalog + 1), &[(alice, None), (bob, None)]))).await.unwrap()).await;
         assert_eq!(declared.epochs.as_ref().unwrap().domains.iter().map(|domain| domain.epoch).collect::<Vec<_>>(), vec![Some(1), Some(1)]);
-        let before = declared.cut.unwrap().position;
+        let before = declared.cut.unwrap().position.unwrap();
         let current = expect(None, &[(alice, Some(1))]);
 
         // A put advances the bucket of its row and of its holder alice.
@@ -3348,8 +3349,8 @@ mod tests {
 
         // The refreshed expectation hits at the applied cut.
         let refreshed = first_page(client.read(read(None, expect(None, &[(alice, Some(2))]))).await.unwrap()).await;
-        let answered = refreshed.cut.unwrap().position;
-        assert_eq!(answered, applied.cut.unwrap().position);
+        let answered = refreshed.cut.unwrap().position.unwrap();
+        assert_eq!(answered, applied.cut.unwrap().position.unwrap());
 
         // A head read that 129 later advances overtake before its epochs are checked: the head that answered it still
         // knows them, while a new read at that now historical cut finds them retired.
@@ -3373,10 +3374,10 @@ mod tests {
         let refusal = crate::protocol::status::decode_status_refusal(&retired).unwrap();
         assert!(matches!(refusal.reason, Some(proto::refusal::Reason::CutRetired(_))), "{refusal:?}");
         let observing = first_page(client.read(read(Some(answered), expect(None, &[(alice, None)]))).await.unwrap()).await;
-        assert_eq!((observing.cut.unwrap().position, observing.epochs), (answered, None));
+        assert_eq!((observing.cut.unwrap().position.unwrap(), observing.epochs), (answered, None));
         let truncated_mismatch = refused(client.read(read(None, expect(None, &[(alice, Some(2))]))).await.err().unwrap());
         assert!(truncated_mismatch.history_truncated);
-        assert!(truncated_mismatch.cut.as_ref().is_some_and(|cut| cut.position > answered));
+        assert!(truncated_mismatch.cut.as_ref().is_some_and(|cut| cut.position > Some(answered)));
         drop(seat);
     }
 
@@ -3630,7 +3631,7 @@ mod tests {
         ).await.unwrap();
         match outcome {
             CommittedReadOutcome::EpochMismatch { cut, mismatch, history_truncated, .. } => {
-                assert_eq!(cut.basis.position(), expected_cut.position);
+                assert_eq!(Some(cut.basis.position()), expected_cut.position);
                 assert!(mismatch.changed.catalog);
                 assert_eq!(mismatch.changed.domains, vec![0]);
                 assert!(!history_truncated);
@@ -3899,7 +3900,7 @@ mod tests {
         let named = proto::ReadRequest {
             database: "itemsdb".into(),
             identity: Some(proto::read_request::Identity::DatabaseId(to_wire(db_id))),
-            selector: Some(proto::read_request::Selector::At(default_page.cut.as_ref().unwrap().position)),
+            selector: Some(proto::read_request::Selector::At(default_page.cut.as_ref().unwrap().position.unwrap())),
             queries: vec![wire_query.clone()],
             ..Default::default()
         };
@@ -4245,7 +4246,7 @@ mod tests {
             let mut applied_cut = None;
             while let Some(reply) = stream.message().await.unwrap() {
                 if let Some(proto::submit_reply::Outcome::Applied(applied)) = reply.outcome {
-                    applied_cut = Some(applied.cut.unwrap().position);
+                    applied_cut = Some(applied.cut.unwrap().position.unwrap());
                 }
             }
             applied_cut.expect("submit should apply")
@@ -4309,7 +4310,7 @@ mod tests {
             panic!("expected plan answer");
         };
         let decoded = plan_join_order_answer_from_wire(&req, &answer).unwrap();
-        assert_eq!(decoded.cut.position, cut1);
+        assert_eq!(decoded.cut.position, Some(cut1));
         assert_eq!(decoded.choice.plan, vec![1, 0]);
         assert_eq!(decoded.choice.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
         assert_eq!(decoded.choice.receipt.basis, SelectionBasis::CostEstimated);
@@ -4330,7 +4331,7 @@ mod tests {
             panic!("expected plan answer for AtLeast");
         };
         let decoded = plan_join_order_answer_from_wire(&flipped_req, &answer).unwrap();
-        assert!(decoded.cut.position >= cut1);
+        assert!(decoded.cut.position >= Some(cut1));
         assert_eq!(decoded.choice.plan, vec![0, 1]);
         assert_eq!(decoded.choice.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
 
@@ -4383,7 +4384,7 @@ mod tests {
             panic!("expected historical plan answer");
         };
         let hist = plan_join_order_answer_from_wire(&req, &hist_answer).unwrap();
-        assert_eq!(hist.cut.position, cut1);
+        assert_eq!(hist.cut.position, Some(cut1));
         assert_eq!(hist.choice.plan, vec![0, 1]);
         assert_eq!(hist.choice.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert!(hist.choice.receipt.rejected.contains(&RejectedCandidate {
@@ -4425,7 +4426,7 @@ mod tests {
             panic!("expected erased head plan answer");
         };
         let erased = plan_join_order_answer_from_wire(&req, &erased_answer).unwrap();
-        assert_eq!(erased.cut.position, cut2);
+        assert_eq!(erased.cut.position, Some(cut2));
         assert_eq!(erased.choice.plan, vec![0, 1]);
         assert_eq!(erased.choice.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
 

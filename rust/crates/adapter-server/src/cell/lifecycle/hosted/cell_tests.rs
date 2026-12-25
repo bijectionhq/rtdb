@@ -1256,7 +1256,7 @@ async fn a_hosted_caller_forks_attaches_and_splits_only_a_database_that_it_reach
         capture_digest: Bytes::from(vec![3; 32]), retain_for: Some(3_600), mode: mode.into(),
         cause: Some(proto::seal_terminal_request::Cause::Split(proto::TerminalSplit {
             source: source.map(|source| proto::Cut {
-                database_id: Bytes::copy_from_slice(source.0.as_bytes()), position: 3, time_micros: Some(300),
+                database_id: Bytes::copy_from_slice(source.0.as_bytes()), position: Some(3), time_micros: Some(300),
             }),
             children: [11, 12].map(|child| proto::SplitChild {
                 database_id: Bytes::copy_from_slice(Uuid::from_u128(child).as_bytes()), filter_digest: Bytes::from(vec![1; 32]),

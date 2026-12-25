@@ -124,7 +124,7 @@ impl Adapter {
 
         // 1. Opposite skews at Head flip the chosen permutation.
         let head = self.call_plan_join_order(PlanSelector::Head, 0, &req).await?;
-        assert!(head.cut.position >= cut1);
+        assert!(head.cut.position >= Some(cut1));
         assert_eq!(head.choice.plan, vec![1, 0]);
         assert_eq!(head.choice.receipt.chosen, PhysicalStrategy::JoinOrderCosted);
         assert_eq!(head.choice.receipt.basis, SelectionBasis::CostEstimated);
@@ -166,7 +166,7 @@ impl Adapter {
         assert!(cut2 > cut1);
 
         let hist = self.call_plan_join_order(PlanSelector::Exact(cut1), 0, &req).await?;
-        assert_eq!(hist.cut.position, cut1);
+        assert_eq!(hist.cut.position, Some(cut1));
         assert_eq!(hist.choice.plan, vec![0, 1]);
         assert_eq!(hist.choice.receipt.chosen, PhysicalStrategy::JoinOrderStatic);
         assert!(hist.choice.receipt.rejected.contains(&RejectedCandidate {
@@ -186,7 +186,7 @@ impl Adapter {
         }));
 
         let at_least = self.call_plan_join_order(PlanSelector::AtLeast(cut2), 5_000, &req).await?;
-        assert!(at_least.cut.position >= cut2);
+        assert!(at_least.cut.position >= Some(cut2));
         assert_eq!(at_least.choice.plan, vec![1, 0]);
 
         // 4. Unknown enum is rejected with InvalidArgument.

@@ -168,6 +168,7 @@ An error (`rtdb.error.v1.Error`) that does not say its effect, or says one that 
 Protobuf leaves out a zero, so RTDB could not tell a zero from a field that was lost.
 A message without one of these fields is refused now, and nothing is applied. A build that sends them all is needed on both sides.
 
+* `rtdb.data.v1.Cut.position`, in every message that names a cut. Send 0 for the empty database. A stored pool watch cursor whose cut was at 0 is refused too, so start that feed from a fresh snapshot.
 * In `rtdb.v1`: `Put.if_absent`. Send `false` for a put that may replace a row.
 * In `rtdb.v1`: `QueryRequest.require_clear_rank_input` and `QueryRequest.verify_ranked_artefacts`. Send `false` for a query that asks for neither proof.
 * In a typed read: the corners, points and radii of a spatial read, the weight of a fused component, the operator of a comparison, the side of a keyset bound, `OrderKey.descending`, `SealedReadRequest.at`, the starts of the ranges, the clocks of a total, and each part of a cursor.

@@ -86,7 +86,8 @@ message Cut {
   bytes database_id = 1;
   // The cut on the database's version line. In a recorded outcome this is
   // the original commit version, including on an idempotent retry.
-  uint64 position = 2;
+  // Zero is the empty database, so it is sent too: a cut without its position is refused.
+  optional uint64 position = 2;
   // The time of the data at position. An in-place restore takes it back to the time of the cut it restored.
   // Judge expiry at the order_time_micros of the answer instead, where it has one.
   // Absent if no Batch has assigned history time at or below position.

@@ -50,7 +50,7 @@ pub fn encode_certified_head(opened: &CertificateReadReport) -> proto::RecoveryC
     proto::RecoveryCertifiedHead {
         cut: Some(proto::Cut {
             database_id: Bytes::copy_from_slice(&cut.basis.database_id()),
-            position: cut.basis.position(),
+            position: Some(cut.basis.position()),
             time_micros: Some(cut.system_time.0),
         }),
         writer_epoch: opened.writer_epoch.get(),
@@ -195,8 +195,8 @@ struct RegionalKey {
 
 impl Certified {
     fn from_head(head: &proto::RecoveryCertifiedHead) -> Option<Self> {
-        let cut = head.cut.as_ref()?;
-        let database = DatabaseId::from_slice(&cut.database_id)?;
+        let cut = head.cut.as_ref()?.told().ok()?;
+        let database = DatabaseId(cut.database);
         let founder = DatabaseId::from_slice(&head.founder_id)?;
         let cut_time = cut.time_micros?;
         let [first, second] = head.regional_keys.as_slice() else { return None; };

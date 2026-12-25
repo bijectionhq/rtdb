@@ -60,7 +60,7 @@ pub(crate) fn created(
 fn names_cut(asked: Option<&proto::NamedCut>, told: Option<&proto::Cut>) -> bool {
     match (asked, told) {
         (Some(asked), Some(told)) =>
-            asked.database_id == told.database_id && asked.position == Some(told.position) && asked.time_micros == told.time_micros,
+            asked.database_id == told.database_id && asked.position.is_some() && asked.position == told.position && asked.time_micros == told.time_micros,
         _ => false,
     }
 }
@@ -171,7 +171,7 @@ pub(crate) fn resumption_receipt(
     let successor = serving_scope_reply(receipt.successor.as_ref(), &scope.database_id)?;
     let expected = asked.expected_head.as_ref().ok_or_else(|| internal("adapter resume names no expected head"))?;
     if receipt.retry_key != asked.retry_key || successor.writer_epoch <= scope.writer_epoch
-        || receipt.resumed_cut.as_ref().is_none_or(|cut| Version(cut.position) < fence) || !names_cut(Some(expected), receipt.resumed_cut.as_ref())
+        || receipt.resumed_cut.as_ref().and_then(|cut| cut.position).is_none_or(|at| Version(at) < fence) || !names_cut(Some(expected), receipt.resumed_cut.as_ref())
     {
         return Err(internal("adapter resume answered another scope, key or cut"));
     }
@@ -193,7 +193,8 @@ fn sealed_version(
     facts: &dyn FrameFacts,
 ) -> Result<SealedVersion, Status> {
     let unproved = || internal("adapter receipt has no exact seal and frame of its cut");
-    let version = cut.filter(|cut| cut.database_id.as_ref() == database).map(|cut| Version(cut.position)).ok_or_else(unproved)?;
+    let version = cut.and_then(|cut| cut.told().ok()).filter(|cut| cut.database.as_slice() == database)
+        .map(|cut| Version(cut.position)).ok_or_else(unproved)?;
     let opened = match (sealed, frame) {
         (None, None) if version == Version(0) => None,
         (Some(sealed), Some(frame)) if version > Version(0) => {
@@ -225,7 +226,7 @@ pub(crate) fn restore_done(
         return Err(invalid());
     }
     let matches_target = |cut: &proto::Cut| cut.database_id.as_ref() == database.as_slice()
-        && Version(cut.position) == Version(to.position)
+        && cut.position == Some(to.position)
         && to.time_micros.is_none_or(|time| cut.time_micros == Some(time));
     match (&done.restored, &done.cut_evidence, &done.marker_evidence) {
         (None, None, None) if predecessor == successor => Ok(()),
@@ -250,7 +251,7 @@ fn cold_restore_marker(
     use proto::{read_cut_evidence::Anchor, restore_cut_evidence::Proof};
 
     let invalid = || internal("adapter restore's marker or surviving cut evidence is invalid");
-    let version = Version(cut.position);
+    let version = Version(cut.told().map_err(|_| invalid())?.position);
     let source_through = Lsn(evidence.source_through);
     match (evidence.proof.as_ref(), evidence.exact_frame.as_ref()) {
         (Some(Proof::Exact(exact)), Some(frame)) if version > Version(0) => {
@@ -299,7 +300,7 @@ fn cold_restore_marker(
         || record.frame_digest.as_ref() != opened.opening().header.digest().as_slice() || evidence.source_root.len() != 32
         || signed.cap_position != version || signed.cap_time_micros != cut.time_micros
         || Version(restored.cap) != signed.cap_position || restored.cap_time != signed.cap_time_micros
-        || Version(marker_cut.position) != signed.marker_version || Version(restored.at) != signed.marker_version
+        || marker_cut.position != Some(signed.marker_version.0) || Version(restored.at) != signed.marker_version
         || marker_cut.time_micros != signed.cap_time_micros
     {
         return Err(invalid());
@@ -366,7 +367,7 @@ mod restore_tests {
     fn a_rewind_advances_the_epoch_and_proves_the_requested_cut() {
         let database_id: bytes::Bytes = vec![1; 16].into();
         let reference = proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 7 };
-        let to = proto::Cut { database_id, position: 0, time_micros: None };
+        let to = proto::Cut { database_id, position: Some(0), time_micros: None };
         let asked = DecodedRestore::try_from(proto::RestoreRequest {
             custody_edep: None,
             scope: Some(reference.clone()),
@@ -408,7 +409,7 @@ mod restore_tests {
         }, [1; 32]);
         done.restored.as_mut().unwrap().at = Some(52);
         done.marker_evidence = Some(proto::RestoreMarkerEvidence {
-            cut: Some(proto::Cut { position: 52, ..to.clone() }),
+            cut: Some(proto::Cut { position: Some(52), ..to.clone() }),
             exact: Some(proto::ReadCutEvidence {
                 frame: signed.frame,
                 anchor: Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record { frame_digest: vec![3; 32].into() })),
@@ -438,7 +439,7 @@ mod restore_tests {
         let scope = |writer_epoch| proto::ServingScope::placed(
             proto::ScopeRef { database_id: db.0.as_bytes().to_vec().into(), writer_epoch }, "p", "c",
         );
-        let cut = |position| proto::Cut { database_id: db.0.as_bytes().to_vec().into(), position, time_micros: None };
+        let cut = |position| proto::Cut { database_id: db.0.as_bytes().to_vec().into(), position: Some(position), time_micros: None };
         let signer = Signer::generate().unwrap();
         let segment = restore_genesis(&signer, *db.0.as_bytes());
         let sealed = sealed_aligned_restore_entry(&signer, &segment, RestoredControlFields {
@@ -508,7 +509,7 @@ mod seal_terminal_tests {
     }
 
     fn told(asked: &proto::NamedCut) -> proto::Cut {
-        proto::Cut { database_id: asked.database_id.clone(), position: asked.position.unwrap(), time_micros: asked.time_micros }
+        proto::Cut { database_id: asked.database_id.clone(), position: asked.position, time_micros: asked.time_micros }
     }
 
     fn answered(asked: &proto::SealTerminalRequest, proof: Option<(proto::SealEvidence, proto::FrameEvidence)>) -> proto::TerminalSealed {
@@ -553,7 +554,7 @@ mod seal_terminal_tests {
                     proto::SplitChild { database_id: vec![4; 16].into(), filter_digest: vec![9; 32].into() },
                     proto::SplitChild { database_id: vec![2; 16].into(), filter_digest: vec![8; 32].into() },
                 ],
-                source: Some(proto::Cut { database_id: vec![3; 16].into(), position: 3, time_micros: Some(31) }),
+                source: Some(proto::Cut { database_id: vec![3; 16].into(), position: Some(3), time_micros: Some(31) }),
             })),
             retain_for: Some(8),
             ..request()
@@ -580,11 +581,11 @@ mod seal_terminal_tests {
             })),
             ..request()
         };
-        let source = proto::Cut { database_id: vec![3; 16].into(), position: 2, time_micros: Some(20) };
+        let source = proto::Cut { database_id: vec![3; 16].into(), position: Some(2), time_micros: Some(20) };
         assert!(DecodedSealTerminal::try_from(&ask(Some(source.clone()))).is_ok());
         assert!(DecodedSealTerminal::try_from(&ask(None)).is_err());
         for invalid in [
-            proto::Cut { position: 0, ..source.clone() },
+            proto::Cut { position: Some(0), ..source.clone() },
             proto::Cut { time_micros: None, ..source.clone() },
             proto::Cut { database_id: vec![0; 16].into(), ..source },
         ] {
@@ -609,7 +610,7 @@ mod seal_terminal_tests {
         assert!(terminal_sealed(&proto::TerminalSealed { retain_for: None, ..sealed.clone() }, &asked).is_err());
         assert!(terminal_sealed(&proto::TerminalSealed { retain_for: Some(1), ..sealed.clone() }, &asked).is_err());
         assert!(terminal_sealed(&proto::TerminalSealed { cause: Some(proto::terminal_sealed::Cause::SuccessorDatabaseId(vec![3; 16].into())), ..sealed.clone() }, &asked).is_err());
-        let moved = Some(proto::Cut { position: 5, ..told(&asked.expected_head.clone().unwrap()) });
+        let moved = Some(proto::Cut { position: Some(5), ..told(&asked.expected_head.clone().unwrap()) });
         assert!(terminal_sealed(&proto::TerminalSealed { r#final: moved, ..sealed }, &asked).is_err());
     }
 
@@ -678,7 +679,7 @@ mod seal_terminal_tests {
         let fork = |position, parent_seal| proto::ForkRequest {
             purpose: proto::ForkPurpose::Branch.into(),
             child_database_id: vec![3; 16].into(),
-            parent_cut: Some(proto::Cut { database_id: segment.db.db.0.to_be_bytes().to_vec().into(), position, time_micros: Some(10) }),
+            parent_cut: Some(proto::Cut { database_id: segment.db.db.0.to_be_bytes().to_vec().into(), position: Some(position), time_micros: Some(10) }),
             parent_seal: Some(parent_seal),
             retry_key: vec![9; 32].into(),
             bound_to: Some(proto::fork_request::BoundTo::ParentsAudience(proto::Empty {})),
@@ -694,7 +695,7 @@ mod seal_terminal_tests {
             scope: proto::ServingScope::placed(proto::ScopeRef { database_id: fork.child_database_id.clone(), writer_epoch: 1 }, "p", "c"),
             birth: seal_evidence::tests::birth_evidence(
                 [3; 16], fork.parent_cut.as_ref().unwrap().database_id.as_ref().try_into().unwrap(),
-                fork.parent_cut.as_ref().unwrap().position, Some(10),
+                fork.parent_cut.as_ref().unwrap().position.unwrap(), Some(10),
                 Some(rtdb_history::fork_filter::ForkFilter::family(rtdb_value::id::TableRef::new("app", "rows"), &[0xff]).unwrap()),
             ),
             audience_salt: None,
@@ -729,12 +730,12 @@ mod suspension_tests {
     }
 
     fn cut(position: u64) -> proto::Cut {
-        proto::Cut { database_id: DATABASE.to_vec().into(), position, time_micros: (position > 0).then_some(position as i64 * 100) }
+        proto::Cut { database_id: DATABASE.to_vec().into(), position: Some(position), time_micros: (position > 0).then_some(position as i64 * 100) }
     }
 
     fn named(position: u64) -> proto::NamedCut {
         let proto::Cut { database_id, position, time_micros } = cut(position);
-        proto::NamedCut { database_id, position: Some(position), time_micros }
+        proto::NamedCut { database_id, position, time_micros }
     }
 
     /// The versions of the database lie this far above its log positions, as after an import.
@@ -913,7 +914,7 @@ mod suspension_tests {
             mode: proto::LifecycleMode::Order.into(),
             parent_cut: Some(proto::Cut {
                 database_id: 7_u128.to_be_bytes().to_vec().into(),
-                position: 3,
+                position: Some(3),
                 time_micros: Some(10),
             }),
             parent_seal: Some(parent_seal.clone()),

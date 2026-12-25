@@ -1,4 +1,4 @@
-//! A cut that an order names for a step that nobody can undo: `rtdb.data.v1.NamedCut`.
+//! What a message says of a cut: `rtdb.data.v1.Cut`, and `rtdb.data.v1.NamedCut` in an order for a step that nobody can undo.
 
 #![allow(unexpected_cfgs)]
 
@@ -7,7 +7,7 @@ use vstd::prelude::*;
 
 use rtdb_value::needed::{exact, present, Lack, Refused};
 
-/// The fields of `rtdb.data.v1.NamedCut` as they came or as they go.
+/// The fields of `rtdb.data.v1.Cut` or `rtdb.data.v1.NamedCut` as they came or as they go.
 #[derive(Clone, Copy)]
 pub struct NamedForm<'a> {
     pub database: &'a [u8],
@@ -51,6 +51,17 @@ pub fn named_form(cut: &Named) -> NamedForm<'_> {
     NamedForm { database: cut.database.as_slice(), position: Some(cut.position), time_micros: cut.time_micros }
 }
 
+/// The cut that a message names. A position that was lost is never the empty database at zero.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Ok(cut) ==> form.says(cut),
+    out is Err ==> forall|cut: Named| !#[trigger] form.says(cut),
+))]
+pub fn said(form: NamedForm<'_>) -> Result<Named, Refused> {
+    let database = exact::<16>("database_id", form.database)?;
+    let position = present("position", form.position)?;
+    Ok(Named { database, position, time_micros: form.time_micros })
+}
+
 /// The cut that an order over `database` names. Without its position it is no cut, and never the empty database at zero.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
     out matches Ok(cut) ==> form.says(cut) && cut.database@ == database@,
@@ -58,13 +69,13 @@ pub fn named_form(cut: &Named) -> NamedForm<'_> {
     form.position is None ==> out is Err,
 ))]
 pub fn named_of(form: NamedForm<'_>, database: [u8; 16]) -> Result<Named, Refused> {
-    let told = exact::<16>("database_id", form.database)?;
+    let cut = said(form)?;
+    let told = cut.database;
     let same = told == database;
     #[cfg(verus_keep_ghost)]
     proof! { if same { assert(told@ =~= database@); } }
     if !same {
         return Err(Refused { field: "database_id", lack: Lack::Another });
     }
-    let position = present("position", form.position)?;
-    Ok(Named { database, position, time_micros: form.time_micros })
+    Ok(cut)
 }

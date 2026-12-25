@@ -116,7 +116,7 @@ fn submit_tag(request: &proto::SubmitRequest) -> i64 {
 fn cut(position: u64) -> proto::Cut {
     proto::Cut {
         database_id: Bytes::from_static(&DATABASE),
-        position,
+        position: Some(position),
         time_micros: Some(51),
     }
 }
@@ -407,7 +407,7 @@ impl SealedSubmits {
         };
         Ok(SubmitResult::Applied(proto::Applied {
             fences: Vec::new(),
-            cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: last, time_micros: Some(time) }),
+            cut: Some(proto::Cut { database_id: Bytes::from_static(&DATABASE), position: Some(last), time_micros: Some(time) }),
             took_alternative: false,
             batch_digest: Bytes::from_static(&[9; 32]),
             sealed: Some(sealed),
@@ -1407,7 +1407,7 @@ impl change_feed::ChangeFeedPort for FeedBackend {
             before: Vec::new(),
             writer_receipt: Some(proto::ChangeWriterReceipt {
                 write_admission: None,
-                commit: Some(proto::Cut { database_id: to_wire(read.open.database), position: head, time_micros: None }),
+                commit: Some(proto::Cut { database_id: to_wire(read.open.database), position: Some(head), time_micros: None }),
                 event_key: Bytes::from_static(&[7; 32]),
             }),
         }).collect::<Vec<_>>();
@@ -1660,7 +1660,7 @@ async fn pinned_changes_warn_while_idle_and_move_only_on_a_delivered_acknowledge
     let Outcome::Page(page) = next_outcome(&mut replies).await else { panic!("a delivered page"); };
     assert_eq!(*backend.pin_commands.lock().unwrap(), [(23, CursorPinCommand::Enroll { after: Version(1), account: Some(rtdb_history::history_pin::PinAccount::of(b"reader", 2)) })]);
 
-    let cursor = proto::ChangeCursor { position: page.through.unwrap().position, event: page.through_event };
+    let cursor = proto::ChangeCursor { position: page.through.unwrap().position.unwrap(), event: page.through_event };
     let ack = |cursor| Ok(proto::ChangesCommand { command: Some(Command::AcknowledgeCursor(cursor)) });
     commands.unbounded_send(ack(cursor.clone())).unwrap();
     assert_eq!(next_outcome(&mut replies).await, Outcome::CursorAcknowledged(cursor.clone()));
@@ -3091,7 +3091,7 @@ fn parked(byte: u8) -> proto::HeadEvidence {
     let database_id = Bytes::from(vec![byte; 16]);
     proto::HeadEvidence {
         scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 1 }, "p", "c")),
-        cut: Some(proto::Cut { database_id: database_id.clone(), position: 0, time_micros: None }),
+        cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(0), time_micros: None }),
         database_id: database_id.clone(),
         version: 1,
         head: Some(proto::head_evidence::Head::Parked(proto::ParkedHead {
@@ -3102,7 +3102,7 @@ fn parked(byte: u8) -> proto::HeadEvidence {
         })),
         frame_digest: None,
         restorable_floor: Some(proto::RestorableFloor {
-            cut: Some(proto::Cut { database_id, position: 0, time_micros: None }),
+            cut: Some(proto::Cut { database_id, position: Some(0), time_micros: None }),
             evidence: Some(proto::restorable_floor::Evidence::Genesis(proto::GenesisStart::default())),
             exact_frame: None,
         }),
@@ -3166,17 +3166,17 @@ fn heads_refuses_a_missing_or_mismatched_fork_floor() {
 
     let request = proto::HeadsRequest { databases: vec![head_query(1)], writer_epoch: None, challenge: None };
     let mut evidence = parked(1);
-    evidence.cut.as_mut().unwrap().position = 8;
+    evidence.cut.as_mut().unwrap().position = Some(8);
     let Some(proto::head_evidence::Head::Parked(head)) = &mut evidence.head else { panic!("expected a parked head") };
     head.through = 8;
     evidence.restorable_floor = Some(proto::RestorableFloor {
-        cut: Some(proto::Cut { database_id: evidence.database_id.clone(), position: 7, time_micros: Some(70) }),
+        cut: Some(proto::Cut { database_id: evidence.database_id.clone(), position: Some(7), time_micros: Some(70) }),
         evidence: Some(Evidence::ForkBirth(crate::protocol::seal_evidence::tests::birth_evidence([1; 16], [2; 16], 7, Some(70), None))),
         exact_frame: None,
     });
     assert!(directory::head_evidence(&request, std::slice::from_ref(&evidence), &rtdb_history::frame_facts::AlignedFacts).is_ok());
     let mut changed = evidence.clone();
-    changed.restorable_floor.as_mut().unwrap().cut.as_mut().unwrap().position = 6;
+    changed.restorable_floor.as_mut().unwrap().cut.as_mut().unwrap().position = Some(6);
     assert!(directory::head_evidence(&request, &[changed], &rtdb_history::frame_facts::AlignedFacts).is_err());
     evidence.restorable_floor = None;
     let legacy = proto::HeadEvidence::decode(evidence.encode_to_vec().as_slice()).unwrap();
@@ -3298,7 +3298,7 @@ fn seals_after_requires_a_start_and_the_same_database() {
             segment_id: Bytes::from_static(&[0; 16]), genesis: Bytes::from_static(b"genesis"),
             seal: Bytes::from_static(&[0; logkeeper_contract::BATCH_SEAL_BYTES]), kind: 0,
         })),
-        through: Some(proto::Cut { database_id, position: 5, time_micros: None }),
+        through: Some(proto::Cut { database_id, position: Some(5), time_micros: None }),
         writer_epoch: None,
     };
     let decoded = DecodedSealsAfter::try_from(request.clone()).unwrap();
@@ -3397,7 +3397,7 @@ fn a_logical_census_head_change_carries_its_current_cut_and_a_valid_suspension_i
     use proto::{SuspensionIdentity, logical_census_entry::{HeadChanged, Outcome}};
     let database_id = head_query(1).database_id;
     let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: Some(2), final_at_micros: None };
-    let valid_cut = proto::Cut { database_id: database_id.clone(), position: 4, time_micros: Some(40) };
+    let valid_cut = proto::Cut { database_id: database_id.clone(), position: Some(4), time_micros: Some(40) };
     let valid_held = SuspensionIdentity {
         retry_key: Bytes::from_static(&[5; 16]),
         scope: Some(proto::ServingScope::placed(proto::ScopeRef { database_id: database_id.clone(), writer_epoch: 2 }, "p", "c")),
@@ -3413,7 +3413,7 @@ fn a_logical_census_head_change_carries_its_current_cut_and_a_valid_suspension_i
     })).is_err());
     assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
         current_head_version: 3, register_version: 1, register_digest: vec![4; 32].into(),
-        current_cut: Some(proto::Cut { database_id: database_id.clone(), position: 0, time_micros: Some(1) }),
+        current_cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(0), time_micros: Some(1) }),
         current_log_cut: None, held: None,
     })).is_err());
     assert!(directory::logical_census_reply(&request, &Outcome::HeadChanged(HeadChanged {
@@ -3439,7 +3439,7 @@ fn logical_census_reply_validates_moment_bytes_and_as_of_micros() {
 
     let database_id = head_query(1).database_id;
     let request = proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: Some(2), final_at_micros: None };
-    let valid_cut = proto::Cut { database_id: database_id.clone(), position: 4, time_micros: Some(40) };
+    let valid_cut = proto::Cut { database_id: database_id.clone(), position: Some(4), time_micros: Some(40) };
     let moment = |v: u128| Bytes::from(v.to_be_bytes().to_vec());
     let valid_totals = || CensusTotals {
         live_keys: Some(2),
@@ -3494,7 +3494,7 @@ fn a_logical_census_without_a_named_head_is_total_or_not_final() {
     use proto::{LogicalCensus, logical_census::{Contents, Groups}, logical_census_entry::{HeadChanged, NotFinal, Outcome}};
 
     let database_id = head_query(1).database_id;
-    let cut = Some(proto::Cut { database_id: database_id.clone(), position: 4, time_micros: Some(40) });
+    let cut = Some(proto::Cut { database_id: database_id.clone(), position: Some(4), time_micros: Some(40) });
     let ask = |final_at_micros| proto::LogicalCensusQuery { database_id: database_id.clone(), expected_head_version: None, final_at_micros };
     let not_final = Outcome::NotFinal(NotFinal { head_version: 7, cut: cut.clone(), as_of_micros: 500 });
     assert!(directory::logical_census_reply(&ask(Some(501)), &not_final).is_ok());
@@ -3594,8 +3594,8 @@ async fn adapter_read_returns_cut_retired_with_the_requested_position() {
 async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last_restore() {
     let id = Bytes::from_static(&DATABASE);
     let undone = proto::refusal::Reason::Undone(proto::refusal::Undone {
-        restored_marker: Some(proto::Cut { database_id: id.clone(), position: 9, time_micros: Some(50) }),
-        cap: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: Some(50) }),
+        restored_marker: Some(proto::Cut { database_id: id.clone(), position: Some(9), time_micros: Some(50) }),
+        cap: Some(proto::Cut { database_id: id.clone(), position: Some(4), time_micros: Some(50) }),
     });
     let expected = undone.clone();
     let request = proto::ReadRequest { identity: Some(proto::read_request::Identity::DatabaseId(id.clone())), selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(6)), ..Default::default() };
@@ -3614,16 +3614,16 @@ async fn undone_read_refusal_sets_not_applied_and_validates_bounds_and_head_last
         proto::refusal::Undone { restored_marker: None, cap: Some(cut(4)) },
         proto::refusal::Undone { restored_marker: Some(cut(9)), cap: None },
         proto::refusal::Undone {
-            restored_marker: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: Some(50) }),
-            cap: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: Some(50) }),
+            restored_marker: Some(proto::Cut { database_id: id.clone(), position: Some(4), time_micros: Some(50) }),
+            cap: Some(proto::Cut { database_id: id.clone(), position: Some(4), time_micros: Some(50) }),
         },
         proto::refusal::Undone {
-            restored_marker: Some(proto::Cut { database_id: id.clone(), position: 9, time_micros: Some(60) }),
-            cap: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: Some(50) }),
+            restored_marker: Some(proto::Cut { database_id: id.clone(), position: Some(9), time_micros: Some(60) }),
+            cap: Some(proto::Cut { database_id: id.clone(), position: Some(4), time_micros: Some(50) }),
         },
         proto::refusal::Undone {
-            restored_marker: Some(proto::Cut { database_id: id.clone(), position: 9, time_micros: Some(1) }),
-            cap: Some(proto::Cut { database_id: id, position: 0, time_micros: Some(1) }),
+            restored_marker: Some(proto::Cut { database_id: id.clone(), position: Some(9), time_micros: Some(1) }),
+            cap: Some(proto::Cut { database_id: id, position: Some(0), time_micros: Some(1) }),
         },
     ] {
         assert!(data::read_refusal(&proto::refusal::Reason::Undone(bad), Some(&DATABASE)).is_err());
@@ -3673,7 +3673,7 @@ fn subscribe_command(id: u64, byte: u8) -> proto::WatchSessionRequest {
         subscription_id: id,
         command: Some(proto::watch_session_request::Command::Subscribe(proto::SubscribeRequest {
             database_id: database_id.clone(),
-            from: Some(proto::Cut { database_id, position: 11, time_micros: None }),
+            from: Some(proto::Cut { database_id, position: Some(11), time_micros: None }),
             ..Default::default()
         })),
     }
@@ -3690,7 +3690,7 @@ async fn watch_session_admits_the_largest_emitted_database_resume_cursor_with_cr
     request.resume_cursor = Bytes::from(vec![1; bound]);
     request.capability_chain = Bytes::from_static(&[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES]);
     let from = request.from.as_mut().unwrap();
-    from.position = u64::MAX;
+    from.position = Some(u64::MAX);
     from.time_micros = Some(i64::MIN);
     let mut replies = watch(
         stream::iter([Ok(command)]).chain(stream::pending()),
@@ -3722,7 +3722,7 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
                     let event = proto::SubscriptionEvent {
                         database_id: request.database_id.clone(), resume_cursor: Bytes::from_static(b"next"),
                         event: Some(proto::subscription_event::Event::Changed(proto::SubscriptionChanged {
-                            through: Some(proto::Cut { position: from.position + 1, ..from }), sealed: None,
+                            through: Some(proto::Cut { position: from.position.map(|at| at + 1), ..from }), sealed: None,
                         })),
                     };
                     WatchSubscription::Database {
@@ -3750,7 +3750,7 @@ async fn one_watch_session_routes_database_and_pool_feed_subscriptions() {
         assert_eq!(&event.database_id[..], &[byte; 16]);
         assert_eq!(event.resume_cursor, Bytes::from_static(b"next"));
         let Some(proto::subscription_event::Event::Changed(changed)) = event.event else { panic!("expected a changed cut") };
-        assert_eq!(changed.through.unwrap().position, 12);
+        assert_eq!(changed.through.unwrap().position.unwrap(), 12);
     }
     input.unbounded_send(Ok(proto::WatchSessionRequest {
         subscription_id: 1, command: Some(Command::Unsubscribe(proto::Empty {})),
@@ -3855,7 +3855,7 @@ fn changed_event(byte: u8, position: u64) -> proto::SubscriptionEvent {
         database_id: database_id.clone(),
         resume_cursor: Bytes::from(position.to_be_bytes().to_vec()),
         event: Some(proto::subscription_event::Event::Changed(proto::SubscriptionChanged {
-            through: Some(proto::Cut { database_id, position, time_micros: None }),
+            through: Some(proto::Cut { database_id, position: Some(position), time_micros: None }),
             sealed: None,
         })),
     }
@@ -4215,7 +4215,7 @@ fn a_sealed_changes_reply_carries_an_exact_seal_of_its_cut_and_relays_a_refusal(
     let zero_page = proto::RowChangePage {
         edep_evidence: None,
         certificate: None, frame: None, owner_complete_through: None,
-        after: 0, through: Some(proto::Cut { database_id: to_wire(BOUND), position: 0, time_micros: None }),
+        after: 0, through: Some(proto::Cut { database_id: to_wire(BOUND), position: Some(0), time_micros: None }),
         groups: Vec::new(), rows: Vec::new(), sealed: None,
         after_event: None, through_event: None,
         range_completeness: Vec::new(), inherited: None, left_out: None,
@@ -4471,7 +4471,7 @@ fn raised(requested: u64, raised_to: u64, clamp: Option<proto::FloorClamp>) -> p
     proto::RaisedFloor {
         requested,
         raised_to,
-        floor: Some(proto::Cut { database_id: Bytes::copy_from_slice(&DATABASE), position: raised_to, time_micros: Some(1) }),
+        floor: Some(proto::Cut { database_id: Bytes::copy_from_slice(&DATABASE), position: Some(raised_to), time_micros: Some(1) }),
         clamp,
         seal: Bytes::new(),
     }
@@ -4530,7 +4530,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
         rtdb_tx::transact::reservation_restored(database.0, 12, 8, Some(40)),
     );
     let undone = reason_for_anomaly(&stale);
-    assert!(matches!(&undone, Reason::Undone(details) if details.cap.as_ref().is_some_and(|cut| cut.position == 8)));
+    assert!(matches!(&undone, Reason::Undone(details) if details.cap.as_ref().is_some_and(|cut| cut.position == Some(8))));
     let answers = [
         (Ok(indeterminate_submit(undone.clone())), undone.clone(), Effect::MayHaveApplied),
         (Ok(indeterminate_submit(Reason::Unsupported(refusal::Unsupported { feature: "cut".into() }))),
@@ -4549,7 +4549,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
         let Some(proto::submit_reply::Outcome::Refusal(refusal)) = answer.reply.outcome else { panic!("expected a refusal") };
         assert_eq!(refusal.effect(), effect);
         assert_eq!(refusal.recorded_cut.as_ref().map(|cut| (cut.database_id.clone(), cut.position, cut.time_micros)),
-            (effect == Effect::NotApplied).then(|| (request.database_id.clone(), 8, Some(40))));
+            (effect == Effect::NotApplied).then(|| (request.database_id.clone(), Some(8), Some(40))));
         assert_eq!(refusal.reason, Some(reason));
     }
 
@@ -4557,7 +4557,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
         database_id: request.database_id.clone(), outcome: Some(proto::submit_reply::Outcome::AnswerErased(answer)), ..Default::default()
     };
     let bare = proto::AnswerErased {
-        cut: Some(proto::Cut { database_id: request.database_id.clone(), position: 6, time_micros: None }), ..Default::default()
+        cut: Some(proto::Cut { database_id: request.database_id.clone(), position: Some(6), time_micros: None }), ..Default::default()
     };
     let outcome = receipt_submit(database, &receipt(Evidence::Unrecorded(TypedRefusal::RetryUnverifiable {
         position: rtdb_value::coord::Version(6),
@@ -4566,7 +4566,7 @@ async fn stale_keyed_order_is_indeterminate_in_hosted_submit_and_status() {
     let answer = SubmitSession::new(writer).submit(decoded, |_, _| std::future::ready(SubmitAnswer { outcome, work: None })).await.unwrap();
     assert_eq!(answer.reply, erased(bare.clone()), "a decided key is its own outcome, at its own position and not at the head's");
     let timed = proto::AnswerErased { cut: bare.cut.clone().map(|cut| proto::Cut { time_micros: Some(40), ..cut }), ..bare.clone() };
-    let unplaced = proto::AnswerErased { cut: bare.cut.clone().map(|cut| proto::Cut { position: 0, ..cut }), ..bare.clone() };
+    let unplaced = proto::AnswerErased { cut: bare.cut.clone().map(|cut| proto::Cut { position: Some(0), ..cut }), ..bare.clone() };
     let elsewhere = proto::AnswerErased { cut: bare.cut.clone().map(|cut| proto::Cut { database_id: Bytes::from_static(&[3; 16]), ..cut }), ..bare };
     for wrong in [timed, unplaced, elsewhere] {
         let decoded = DecodedSubmit::decode(&request, 128).unwrap();
@@ -4640,7 +4640,7 @@ fn tenure_fence_submit_carries_claims_and_returns_committed_noop_values() {
         adapter: Some(tx::Evidence::Validated { head, branch: tx::Branch::Primary, fences: Some(vec![fence]) }),
     };
     let Ok(SubmitResult::FenceNoop(answer)) = receipt_submit(database, &receipt) else { panic!("fence no-op") };
-    assert_eq!(answer.cut.as_ref().unwrap().position, 12);
+    assert_eq!(answer.cut.as_ref().unwrap().position.unwrap(), 12);
     assert_eq!(typed_wire::fences::state(&answer.fences[0]).unwrap(), fence);
     assert!(super::data::applied(&answer, &database.0).is_err());
     assert!(super::data::fence_noop(&answer, &database.0).is_ok());

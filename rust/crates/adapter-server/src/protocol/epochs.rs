@@ -72,7 +72,7 @@ mod tests {
             catalog: Some(0), erasure: Some(0), domains: vec![entry("grants", Some(9), Some(0)), entry("grants", Some(8), Some(0))],
         })).unwrap().unwrap();
         let Err(EpochRefusal::Mismatch(mismatch)) = observed.check(&expected, true) else { panic!("an epoch mismatch") };
-        let cut = proto::Cut { database_id: bytes::Bytes::from_static(&[1; 16]), position: 5, time_micros: Some(100) };
+        let cut = proto::Cut { database_id: bytes::Bytes::from_static(&[1; 16]), position: Some(5), time_micros: Some(100) };
         let Reason::EpochMismatch(refusal) = mismatch_reason(&expected, &mismatch, Some(cut.clone()), false) else { panic!("an epoch mismatch") };
         assert_eq!(refusal.expected, Some(expectation_to_wire(&expected)));
         assert_eq!(refusal.observed.as_ref().unwrap().domains.iter().map(|domain| domain.epoch).collect::<Vec<_>>(), vec![Some(1), Some(0)]);

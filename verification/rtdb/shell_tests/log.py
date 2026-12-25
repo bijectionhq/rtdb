@@ -987,8 +987,8 @@ class LogShellTests(ShellCase):
             ("an ordinary read check refuses the evidence of a birth",
              "        _ => Err(invalid()),\n    }\n}\n\n/// The signed birth", ("        _ => Ok(None),\n    }\n}\n\n/// The signed birth",)),
             ("a stated version is compared with the version its frame states, never with a log position",
-             "seal_evidence::exact_version_frame(&cut.database_id, rtdb_value::coord::Version(cut.position), evidence, frame, facts)",
-             ("sealed(Some(evidence), cut.position)",)),
+             "seal_evidence::exact_version_frame(&cut.database_id, rtdb_value::coord::Version(at), evidence, frame, facts)",
+             ("sealed(Some(evidence), at)",)),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, mutants)
 

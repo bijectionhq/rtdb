@@ -13,7 +13,7 @@ pub mod data {
         pub struct Empty {}
         pub struct Lineage { pub generation: Option<u64>, pub lineage: Vec<u8>, pub store_epoch: Option<u64> }
         pub struct NamedCut { pub database_id: Vec<u8>, pub position: Option<u64>, pub time_micros: Option<i64> }
-        pub struct Cut { pub database_id: Vec<u8>, pub position: u64, pub time_micros: Option<i64> }
+        pub struct Cut { pub database_id: Vec<u8>, pub position: Option<u64>, pub time_micros: Option<i64> }
         pub struct HistoryWindow { pub start: Option<history_window::Start>, pub end: Option<history_window::End> }
         pub mod history_window {
             use super::Empty;

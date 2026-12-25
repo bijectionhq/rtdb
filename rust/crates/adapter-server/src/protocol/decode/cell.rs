@@ -290,8 +290,8 @@ impl TryFrom<proto::SealsAfterRequest> for DecodedSealsAfter {
         use proto::seals_after_request::Start;
 
         let database = decode_database_id(&request.database_id)?;
-        let through = request.through.ok_or_else(|| invalid_request_status("missing seal history cut"))?;
-        require(through.database_id.as_ref() == database.0.as_slice(), "seal history cut names another database")?;
+        let through = present("through", request.through).map_err(field_refused)?.told().map_err(field_refused)?;
+        require(through.database == database.0, "seal history cut names another database")?;
         let start = match request.start.ok_or_else(|| invalid_request_status("missing seal history anchor"))? {
             Start::After(after) => {
                 require(is_inline_seal(seal_bytes(&after), logkeeper_contract::BATCH_SEAL_BYTES),
@@ -419,6 +419,9 @@ impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
         for cursor in &request.databases {
             let database_id = decode_database_id(&cursor.database_id)?;
             require(ids.insert(database_id), "adapter pool watch repeats a database cursor")?;
+            for cut in cursor.committed.iter().chain(cursor.head.as_ref().and_then(|head| head.cut.as_ref())) {
+                cut.told().map_err(field_refused)?;
+            }
             let last = cursor.last.as_ref().map(seal_bytes);
             if let Some(fault) = cursor_fault(cursor.head.is_some(), last, logkeeper_contract::BATCH_SEAL_BYTES) {
                 return Err(invalid_request_status(match fault {
@@ -844,7 +847,8 @@ impl DecodedFork {
         require_at_most(request.feed_key.len(), bound, proto::refusal::LimitKind::FeedKeyBytes, "adapter feed key is too long")?;
         let retry_key = ForkRetryKey::from_wire(&request.retry_key)
             .map_err(|error| invalid_request_status(error.message.unwrap_or_default()))?;
-        let cut = request.parent_cut.as_ref().ok_or_else(|| invalid_request_status("adapter fork requires a parent cut"))?;
+        let cut = request.parent_cut.as_ref().ok_or_else(|| invalid_request_status("adapter fork requires a parent cut"))?
+            .told().map_err(field_refused)?;
         let parent = Db(uuid::Uuid::from_bytes(decode_database_id(parent.unwrap_or_default())?.0));
         require(parent != child, "adapter fork requires a distinct child")?;
         require(ends_a_parent(cut.position, cut.time_micros.is_some()), "adapter fork requires an exact timed parent cut")?;
@@ -1120,6 +1124,7 @@ impl TryFrom<&proto::SealTerminalRequest> for DecodedSealTerminal {
                     .map_err(Malformed)?;
                 let split_source = split.source.as_ref().map(|source| {
                     let database = reserved_uuid(&source.database_id)?;
+                    let source = source.told().map_err(field_refused)?;
                     require(ends_a_parent(source.position, source.time_micros.is_some()), "adapter split source requires a positive cut and its recorded time")?;
                     Ok(TerminalSource { database, cut: TerminalCut { position: source.position, time_micros: source.time_micros } })
                 }).transpose().map_err(Malformed)?;
@@ -1413,7 +1418,7 @@ mod tests {
             child_database_id: Bytes::copy_from_slice(&12_u128.to_be_bytes()),
             parent_cut: Some(proto::Cut {
                 database_id: Bytes::copy_from_slice(&7_u128.to_be_bytes()),
-                position: 2,
+                position: Some(2),
                 time_micros: Some(23),
             }),
             parent_seal: Some(seal_evidence(&genesis, Some(&batch), proto::SealKind::Exact)),

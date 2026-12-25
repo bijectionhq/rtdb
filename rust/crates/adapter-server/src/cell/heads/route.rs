@@ -238,7 +238,10 @@ impl NodeHeads {
         &self, reply: &proto::HeadEvidence, name: &str, birth: std::num::NonZeroU64, published: Option<&str>, pool: &str, db: uuid::Uuid,
     ) -> Reply<Bytes> {
         if self.name_birth(name, published, pool, db).await? != birth { return Err(self.unnamed(name, published, pool, db).await); }
-        let marker = reply.last_restore.as_ref().and_then(|restore| restore.marker.as_ref()).map_or(0, |marker| marker.position);
+        let marker = match reply.last_restore.as_ref().and_then(|restore| restore.marker.as_ref()) {
+            Some(marker) => marker.told().map_err(|_| Reason::Internal(Empty {}))?.position,
+            None => 0,
+        };
         let generation = (u128::from(birth.get()) << 64) | u128::from(marker);
         Ok(Bytes::copy_from_slice(&generation.to_be_bytes()))
     }

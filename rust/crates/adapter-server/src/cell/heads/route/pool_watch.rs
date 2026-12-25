@@ -639,9 +639,9 @@ impl PoolWatch {
                     && state
                         .committed
                         .as_ref()
-                        .is_none_or(|cut| cut.position < committed.0)
+                        .is_none_or(|cut| cut.position < Some(committed.0))
                 {
-                    let before = state.committed.as_ref();
+                    let before = state.committed.as_ref().map(proto::Cut::told).transpose().map_err(|_| incomplete())?;
                     let time_micros = match verifier
                         .time_at(genesis, Lsn(before.map_or(0, |cut| cut.position)), committed)
                         .await
@@ -653,7 +653,7 @@ impl PoolWatch {
                     };
                     state.committed = Some(proto::Cut {
                         database_id: id.clone(),
-                        position: committed.0,
+                        position: Some(committed.0),
                         time_micros,
                     });
                 }
@@ -684,7 +684,8 @@ impl PoolWatch {
 
         let event = wire_event(&change.kind, head, detail);
         let scope = state.head.as_ref().and_then(|h| h.scope.clone());
-        let committed_version = line.zip(state.committed.as_ref())
+        let committed = state.committed.as_ref().map(proto::Cut::told).transpose().map_err(|_| incomplete())?;
+        let committed_version = line.zip(committed)
             .map(|(line, cut)| line.version(Lsn(cut.position)).map(|version| version.0))
             .transpose()
             .map_err(|_| incomplete())?;
@@ -866,7 +867,7 @@ pub(super) fn wire_head(
             db.pool.name.as_str(),
             db.cell.as_str(),
         )),
-        cut: Some(proto::Cut { database_id: id.clone(), position: at, time_micros: observed.cut.time_micros }),
+        cut: Some(proto::Cut { database_id: id.clone(), position: Some(at), time_micros: observed.cut.time_micros }),
         frame_digest: observed.cut.frame_digest.map(|digest| Bytes::copy_from_slice(&digest)),
     })
 }
@@ -916,12 +917,12 @@ pub(super) fn cursor_head(
     let Some(last) = &state.head else { return Ok(None) };
     let scope = last.scope.as_ref().ok_or_else(incomplete)?;
     let coordinates = scope.r#ref.as_ref().ok_or_else(incomplete)?;
-    let cut = last.cut.as_ref().ok_or_else(incomplete)?;
+    let cut = last.cut.as_ref().ok_or_else(incomplete)?.told().map_err(|_| incomplete())?;
     let id = db.db.0.to_be_bytes();
     if scope.cell != db.cell.as_str()
         || scope.pool != db.pool.name.as_str()
         || coordinates.database_id.as_ref() != id
-        || cut.database_id.as_ref() != id
+        || cut.database != id
         || coordinates.writer_epoch == 0
         || coordinates.writer_epoch > last.version
     {

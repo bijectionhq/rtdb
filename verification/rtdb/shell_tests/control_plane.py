@@ -4236,7 +4236,7 @@ class ControlPlaneShellTests(ShellCase):
              "cold_restore_marker(marker, evidence, marker_evidence, cut, successor, &database, facts)",
              "Ok(())"),
             ("the ordinary cold marker binds the signed cap, sequence and scope independently of its source proof",
-             "|| Version(marker_cut.position) != signed.marker_version", ""),
+             "|| marker_cut.position != Some(signed.marker_version.0)", ""),
             ("the aligned cold receipt uses only the existing stored wire fields and verifies without an extension",
              "assert_eq!(wire, expected);", ""),
         ):
@@ -4712,7 +4712,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a subscription reports an end by its version, never by its log position",
              "let through = self.cut(committed)?;", "let through = committed;"),
             ("a subscription reports an end by its version, never by its log position",
-             "held.filter(|_| through.position == at.0)", "held"),
+             "held.filter(|_| version == at.0)", "held"),
         ):
             self.check_rejected_replacements("seal-evidence", law, original, (replacement,))
 

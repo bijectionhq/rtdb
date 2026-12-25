@@ -217,7 +217,7 @@ impl FeedPort {
                             Ok((cause, edep_evidence)) => advances.invalidated.push(proto::WitnessInvalidated {
                                 id, observed: Some(proto::Cut {
                                     database_id: to_wire(self.opened.database_id()),
-                                    position: cause.basis.position(),
+                                    position: Some(cause.basis.position()),
                                     time_micros: (cause.basis.position() > 0).then_some(cause.system_time.0),
                                 }),
                                 edep_evidence,
@@ -582,9 +582,10 @@ impl TypedChangeSource for AttachedChanges<'_> {
     async fn seal_positioned_page(&self, page: &mut proto::RowChangePage) -> Outcome<()> {
         if !self.cut_evidence { return Ok(()); }
         let through = page.through.clone().ok_or(Reason::IncompleteHistory(proto::Empty {}))?;
-        if through.position > 0 {
-            let opening = self.attachment.adapter_cut_opening(through.position).await
-                .map_err(|error| read_cut_refusal(self.database, Some(through.position), &error))?;
+        let at = through.told().map_err(|_| Reason::Internal(proto::Empty {}))?.position;
+        if at > 0 {
+            let opening = self.attachment.adapter_cut_opening(at).await
+                .map_err(|error| read_cut_refusal(self.database, Some(at), &error))?;
             crate::protocol::pages::OpenedEnd::of(opening, &through)?.attach(page);
         }
         Ok(())

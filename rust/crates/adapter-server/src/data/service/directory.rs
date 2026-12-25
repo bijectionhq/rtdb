@@ -129,7 +129,7 @@ mod tests {
 
         let marker = proto::ChangesRestored { cap: Some(3), at: Some(7), cap_time_micros: Some(10_000) };
         let page = proto::PendingRowDuesPage {
-            through: Some(proto::Cut { database_id: request.database_id.clone(), position: 7, time_micros: Some(10_000) }),
+            through: Some(proto::Cut { database_id: request.database_id.clone(), position: Some(7), time_micros: Some(10_000) }),
             sealed: None,
             terminal: false,
             dues: Vec::new(),

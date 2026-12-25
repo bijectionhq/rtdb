@@ -453,7 +453,7 @@ class ProtocolsShellTests(ShellCase):
             ("a named feed pin dispatches only for the decoded database and records after its cursor",
              "at_bound(bound, Some(hold.database), ||", ("at_bound(bound, Some(bound), ||",)),
             ("a named feed pin dispatches only for the decoded database and records after its cursor",
-             "if !pin_fits(after.0, cut.position) {", ("if false {",)),
+             "if !cut.position.is_some_and(|at| pin_fits(after.0, at)) {", ("if false {",)),
             ("a named feed pin release dispatches only for the decoded database",
              "at_bound(bound, request.database, ||", ("at_bound(bound, Some(bound), ||",)),
             ("a named feed pin release dispatches only for the decoded database",
@@ -1302,8 +1302,8 @@ class ProtocolsShellTests(ShellCase):
             ("custody checks the signed birth before opening its filter digest",
              "if !opening.verifies(digest).map_err(|_| SealRefused::Malformed)? {", "if false {"),
             ("the split receipt copies the ordered child digests and explicit source",
-             "database_id: wire(source.database),\n            position: source.cut.position,\n            time_micros: source.cut.time_micros,",
-             "database_id: wire(source.database),\n            position: 0,\n            time_micros: source.cut.time_micros,"),
+             "database_id: wire(source.database),\n            position: Some(source.cut.position),\n            time_micros: source.cut.time_micros,",
+             "database_id: wire(source.database),\n            position: Some(0),\n            time_micros: source.cut.time_micros,"),
             ("the pool feed roundtrips the ordered split digests",
              "filter_digest: Bytes::copy_from_slice(digest),", "filter_digest: Bytes::new(),"),
             ("fork filter enforces sorted disjoint non-adjacent entries and canonical bytes",
@@ -1502,8 +1502,8 @@ class ProtocolsShellTests(ShellCase):
     def test_change_receipts_name_the_page_database_and_event_commit(self):
         self.check_rejected_replacements(
             "change-feed", "a hosted change receipt agrees with its page database and event commit",
-            "cut.database_id != *database || cut.position != group.at",
-            ("cut.position != group.at", "cut.database_id != *database"),
+            "cut.database_id != *database || cut.position != Some(group.at)",
+            ("cut.position != Some(group.at)", "cut.database_id != *database"),
         )
 
     def test_ordered_cursor_acknowledgement_is_bounded_and_can_settle_without_a_write(self):
@@ -2548,8 +2548,8 @@ class ProtocolsShellTests(ShellCase):
             ("SHARD-v2 §9 the single-log frame witnesses its own signed time",
              "(Some(time), Some(SingleLogTimeWitness::Judge)) => Ok(Some(time)),", "(Some(_), Some(SingleLogTimeWitness::Judge)) => Ok(Some(Timestamp(0))),"),
             ("SHARD-v2 §9 a pass with a single-log opening verifies the existing read frame",
-             "core::verify_single_log_owner_cut(&frame, database, cut.position, selection, &kind, &mut state.history, state.keepers.as_deref())",
-             "trust_owner_tiling(&frame, database, cut.position, selection, &kind, state)"),
+             "core::verify_single_log_owner_cut(&frame, database, at.position, selection, &kind, &mut state.history, state.keepers.as_deref())",
+             "trust_owner_tiling(&frame, database, at.position, selection, &kind, state)"),
         ):
             self.check_rejected_replacements("owner-single-log", law, original, (mutant,))
 

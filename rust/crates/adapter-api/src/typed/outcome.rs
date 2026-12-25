@@ -9,11 +9,11 @@ use rtdb_value::{coord::{DatabaseId, LogCut, LogId, Version}, id::TableRef, time
 use tonic::Status;
 
 use super::{bound_group, fences, invalid};
-use crate::data::v1 as proto;
+use crate::{data::v1 as proto, status::field_refused};
 
 /// Reads the outcome back. A part that the evidence cannot express is refused, so nothing in the reply escapes the commitment.
 pub fn applied(database: DatabaseId, wire: &proto::Applied) -> Result<Evidence, Status> {
-    let cut = wire.cut.as_ref().ok_or_else(|| invalid("an applied reply names its cut"))?;
+    let cut = wire.cut.as_ref().ok_or_else(|| invalid("an applied reply names its cut"))?.told().map_err(field_refused)?;
     let add = |add: &proto::AddResult| AddResult { mutation_ordinal: add.mutation_ordinal, effective_delta: add.effective_delta };
     Ok(Evidence::Applied {
         head: Head {

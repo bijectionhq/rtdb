@@ -149,7 +149,7 @@ fn section_resume_budget() -> usize {
     // At least one maximum-sized token fits alongside a full-budget read. Multiple cursors share this allowance.
     static MAX: LazyLock<usize> = LazyLock::new(|| {
         let cut = proto::Cut {
-            database_id: Bytes::from_static(&[0; 16]), position: u64::MAX, time_micros: Some(i64::MIN),
+            database_id: Bytes::from_static(&[0; 16]), position: Some(u64::MAX), time_micros: Some(i64::MIN),
         };
         let token_bytes = SectionCursorToken::MAX_SEALED_BYTES;
         // SectionCursor.cut = 1 and token = 2.
@@ -1698,7 +1698,7 @@ mod tests {
             }),
             shape: Some(proto::query::Shape::Count(proto::Empty {})),
             section_after: Some(proto::SectionCursor {
-                cut: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database), position: 17, time_micros: None }),
+                cut: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database), position: Some(17), time_micros: None }),
                 token: token.into(),
             }),
             ..Default::default()
@@ -1760,7 +1760,7 @@ mod tests {
                 }),
                 shape: Some(proto::query::Shape::Count(proto::Empty {})),
                 section_after: Some(proto::SectionCursor {
-                    cut: Some(proto::Cut { database_id: Bytes::from_static(&[2; 16]), position: 17, time_micros: None }),
+                    cut: Some(proto::Cut { database_id: Bytes::from_static(&[2; 16]), position: Some(17), time_micros: None }),
                     token: Bytes::from_static(b"section"),
                 }),
                 ..Default::default()

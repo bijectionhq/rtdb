@@ -89,7 +89,7 @@ fn seal_refusal(db: Db, asked: TerminalCut, refused: &OrderRefused) -> Refused {
     let inherited = refused.context.get(rtdb_database::serving::INHERITED_THROUGH).and_then(|through| through.as_u64());
     match inherited {
         Some(through) if refused.is(&Kind::NotFound(NotFoundKind::CutUnsealable)) => {
-            let cut = proto::Cut { database_id: wire(db), position: asked.position, time_micros: asked.time_micros };
+            let cut = proto::Cut { database_id: wire(db), position: Some(asked.position), time_micros: asked.time_micros };
             Refused::of(Reason::CutUnsealable(proto::refusal::CutUnsealable { cut: Some(cut), inherited_through: Some(through) }), refused)
         }
         _ => desk_refusal(refused),
@@ -814,7 +814,7 @@ impl LifecycleApi {
                             Some(proto::RestoreCutEvidence {
                                 surviving_cut: Some(proto::Cut {
                                     database_id: wire(*database),
-                                    position: cut.mark.cap.0,
+                                    position: Some(cut.mark.cap.0),
                                     time_micros: cut.mark.cap_time_micros,
                                 }),
                                 source_through: cut.source_through.0,
@@ -831,7 +831,7 @@ impl LifecycleApi {
                             Some(proto::RestoreMarkerEvidence {
                                 cut: Some(proto::Cut {
                                     database_id: wire(*database),
-                                    position: cut.mark.at.0,
+                                    position: Some(cut.mark.at.0),
                                     time_micros: cut.mark.cap_time_micros,
                                 }),
                                 exact: Some(exact),
@@ -1062,7 +1062,7 @@ pub(super) fn render_fork(fork: &ForkEntry, attached: bool) -> proto::ForkListin
 /// The cut of a suspension as it is told: its version, and never its log position.
 fn told_cut(db: Db, cut: &SuspensionCut) -> proto::Cut {
     let told = cut.told();
-    proto::Cut { database_id: wire(db), position: told.position, time_micros: told.time_micros }
+    proto::Cut { database_id: wire(db), position: Some(told.position), time_micros: told.time_micros }
 }
 
 /// The exact seal that a standing keeps for a cut, and the frame at the cut that it opens.
@@ -1112,7 +1112,7 @@ fn render_terminal_replay(db: Db, replay: &TerminalReplay) -> Result<Ordered<Don
 }
 
 fn render_terminal_sealed(db: Db, evidence: &TerminalSealEvidenceRecord) -> Result<proto::TerminalSealed> {
-    let final_cut = proto::Cut { database_id: wire(db), position: evidence.cut_version.0, time_micros: evidence.cut_time_micros };
+    let final_cut = proto::Cut { database_id: wire(db), position: Some(evidence.cut_version.0), time_micros: evidence.cut_time_micros };
     let cause = if evidence.is_split() {
         proto::terminal_sealed::Cause::Split(terminal_split(&evidence.split_children, evidence.split_source))
     } else {
@@ -1161,7 +1161,7 @@ fn terminal_split(children: &[(Db, [u8; 32])], source: Option<TerminalSource>) -
             .collect(),
         source: source.map(|source| proto::Cut {
             database_id: wire(source.database),
-            position: source.cut.position,
+            position: Some(source.cut.position),
             time_micros: source.cut.time_micros,
         }),
     }
@@ -1279,7 +1279,7 @@ mod tests {
         let asked = TerminalCut { position: 12, time_micros: Some(120) };
         let refused = OrderRefused::from(rtdb_writer::cut_evidence::inherited_cut(12, Version(15)));
         assert_eq!(seal_refusal(db, asked, &refused).reason(), &Reason::CutUnsealable(proto::refusal::CutUnsealable {
-            cut: Some(proto::Cut { database_id: wire(db), position: 12, time_micros: Some(120) }), inherited_through: Some(15),
+            cut: Some(proto::Cut { database_id: wire(db), position: Some(12), time_micros: Some(120) }), inherited_through: Some(15),
         }));
     }
 
@@ -1303,7 +1303,7 @@ mod tests {
         let SuspensionRead::Suspended(receipt) = read else {
             panic!("expected suspended read");
         };
-        assert_eq!(receipt.fence_cut.as_ref().map(|c| c.position), Some(107), "the version, and not the log position");
+        assert_eq!(receipt.fence_cut.as_ref().and_then(|c| c.position), Some(107), "the version, and not the log position");
         assert_eq!(receipt.sealed, custody_seal(frame.witness.bytes().as_deref()).unwrap(), "the read answers the seal kept with the fence");
         let told = receipt.cut_evidence.unwrap();
         assert_eq!(told.anchor, Some(proto::read_cut_evidence::Anchor::Record(proto::read_cut_evidence::Record {

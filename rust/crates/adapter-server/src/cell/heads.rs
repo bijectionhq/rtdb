@@ -13,7 +13,7 @@ use crate::protocol::seal_evidence::{birth_evidence, exact_evidence, fence_backe
 pub fn confirmed(
     database_id: Bytes, pool: &str, cell: &str, head: ConfirmedHead,
 ) -> Outcome<proto::HeadEvidence> {
-    let cut = proto::Cut { database_id: database_id.clone(), position: head.position, time_micros: head.time_micros };
+    let cut = proto::Cut { database_id: database_id.clone(), position: Some(head.position), time_micros: head.time_micros };
     let (kind, floor) = match head.kind {
         ConfirmedKind::Awake { genesis, restorable_floor } => (Kind::Awake(proto::AwakeHead {
             sealed: Some(seal_evidence(&genesis, None, proto::SealKind::Covering)),
@@ -83,7 +83,7 @@ pub(crate) fn floor_evidence(
             (position, time_micros, Evidence::ForkBirth(fork_birth(&birth)?), None)
         }
     };
-    Ok(proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position, time_micros }), evidence: Some(evidence), exact_frame })
+    Ok(proto::RestorableFloor { cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros }), evidence: Some(evidence), exact_frame })
 }
 
 pub fn basis_bytes(basis: &logkeeper_contract::RootBasis) -> Bytes {
@@ -108,7 +108,7 @@ pub fn name_gone(state: NameGone) -> Reason {
         NameGone::Rebound(db) => (GoneCause::Rebound, Some(Bytes::copy_from_slice(&db)), None),
         NameGone::Lost { predecessor, successor, surviving } =>
             (GoneCause::Lost, Some(Bytes::copy_from_slice(&successor)), surviving.map(|cut| proto::Cut {
-                database_id: Bytes::copy_from_slice(&predecessor), position: cut.position, time_micros: cut.time_micros,
+                database_id: Bytes::copy_from_slice(&predecessor), position: Some(cut.position), time_micros: cut.time_micros,
             })),
     };
     Reason::Gone(Gone {
@@ -159,7 +159,7 @@ mod tests {
         let rescope = gone.rescope.unwrap();
         assert_eq!(rescope.database_id, Some(Bytes::from_static(&[2; 16])));
         assert_eq!(rescope.surviving_prefix, Some(proto::Cut {
-            database_id: Bytes::from_static(&[1; 16]), position: 7, time_micros: Some(70),
+            database_id: Bytes::from_static(&[1; 16]), position: Some(7), time_micros: Some(70),
         }));
     }
 }

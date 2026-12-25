@@ -212,7 +212,7 @@ where
             {
                 Err(internal_status("strict scan is missing its window certificate", RefusalEffect::NotApplied))?;
             }
-            if require_cut_evidence && cut.position > 0 && !strict_scan {
+            if require_cut_evidence && cut.position != Some(0) && !strict_scan {
                 fields::seal_kind(evidence.and_then(|evidence| evidence.sealed.as_ref()), proto::SealKind::Exact)?;
             }
             let admitted = basis.get_or_insert_with(|| {
@@ -241,7 +241,7 @@ where
 /// Whether `next` raised any floor of `previous`: the database's own, or that of a writer incarnation both list.
 /// A new incarnation is never a raise (it opens at the floor in force), nor is a floor a new fork lowered.
 pub(crate) fn floors_rose(previous: &proto::RestorableFloors, next: &proto::RestorableFloors) -> bool {
-    let position = |cut: Option<&proto::Cut>| cut.map_or(0, |cut| cut.position);
+    let position = |cut: Option<&proto::Cut>| cut.and_then(|cut| cut.position).unwrap_or(0);
     rose(Some(position(previous.database_floor.as_ref())), position(next.database_floor.as_ref()))
         || next.incarnations.iter().any(|entry| {
             let before = previous.incarnations.iter().find(|before| before.incarnation == entry.incarnation);
@@ -438,7 +438,7 @@ pub fn change_feed<P: ChangeFeedPort>(
             directory::retained_floor_reply(&open.database.0, baseline)?;
         }
         let mut collection_update = port.retained_floor_advanced(retained.as_ref().map_or(0, |floor| floor.collected_before));
-        let mut floor_seen = floors.as_ref().and_then(|floors| floors.database_floor.as_ref()).map_or(0, |cut| cut.position);
+        let mut floor_seen = floors.as_ref().and_then(|floors| floors.database_floor.as_ref()).and_then(|cut| cut.position).unwrap_or(0);
         // A read is owed after a registration or an advance, until one moves the position no further.
         let mut turn = Next::Wait;
         let mut witness_position = position;
@@ -644,7 +644,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                             }
                         };
                         data::change_page(&page, &open, position, after_event.as_ref(), &interests)?;
-                        let through = page.through.as_ref().map_or(position, |cut| cut.position);
+                        let through = page.through.as_ref().and_then(|cut| cut.position).unwrap_or(position);
                         let ends = proto::ChangeCursor { position: through, event: page.through_event.clone() };
                         let cursor = proto::ChangeCursor { position, event: after_event.clone() };
                         let progress = progress(position, through, reach(&ends, &cursor), ends.event == cursor.event);
@@ -670,7 +670,7 @@ pub fn change_feed<P: ChangeFeedPort>(
                         for invalidated in advances.invalidated {
                             fields::outcome_cut(invalidated.observed.as_ref(), &bound.0)?;
                             let id = invalidated.id;
-                            let observed = invalidated.observed.as_ref()
+                            let observed = invalidated.observed.as_ref().and_then(|cut| cut.told().ok())
                                 .ok_or_else(|| internal_status("a witness advance names no cut", RefusalEffect::NotApplied))?.position;
                             let drained = match interests.target(id) {
                                 Some(Target::Witnessed(witness)) => Ok(witness.interest.drained(position, after_event.is_some(), observed)),
@@ -942,7 +942,7 @@ where
     let outcome = match recorded {
         Ok((after, cut)) => {
             fields::outcome_cut(Some(&cut), &bound.0).map_err(post)?;
-            if !pin_fits(after.0, cut.position) {
+            if !cut.position.is_some_and(|at| pin_fits(after.0, at)) {
                 return Err(internal_status(
                     "adapter feed pin did not follow its cursor",
                     RefusalEffect::MayHaveApplied,

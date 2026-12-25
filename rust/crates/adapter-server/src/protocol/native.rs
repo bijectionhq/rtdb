@@ -210,7 +210,7 @@ pub fn receipt_submit(
         // A key whose receipt was erased or undone is decided. It is no refusal of this request, so it has its own outcome.
         Some(tx::Evidence::Unrecorded(tx::Refusal::RetryUnverifiable { position })) => {
             Ok(SubmitResult::AnswerErased(proto::AnswerErased {
-                cut: Some(proto::Cut { database_id: to_wire(database), position: position.0, time_micros: None }),
+                cut: Some(proto::Cut { database_id: to_wire(database), position: Some(position.0), time_micros: None }),
                 ..Default::default()
             }))
         }

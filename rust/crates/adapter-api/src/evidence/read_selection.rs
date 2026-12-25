@@ -63,7 +63,7 @@ fn digest(
     certificate: &proto::CutCertificate,
     queries: [u8; 32],
 ) -> Result<[u8; 32]> {
-    if certificate.version != cut.position || cut.database_id.len() != 16 {
+    if Some(certificate.version) != cut.position || cut.database_id.len() != 16 {
         return Err(Invalid::Malformed.anomaly());
     }
     let mut certificate = certificate.clone();
@@ -263,7 +263,7 @@ mod tests {
         let request = [query];
         let cut = proto::Cut {
             database_id: Bytes::from_static(&[5; 16]),
-            position: 7,
+            position: Some(7),
             time_micros: Some(42),
         };
         let mut certificate = proto::CutCertificate {

@@ -35,7 +35,7 @@ impl DataService {
                 Ok(UnaryAnswer::cleared(Cleared::unerasable(proto::LookupReactionLayoutReply {
                     cut: Some(proto::Cut {
                         database_id: read.cut.basis.database_id().to_vec().into(),
-                        position: read.cut.basis.position(),
+                        position: Some(read.cut.basis.position()),
                         time_micros: (read.cut.basis.position() > 0).then_some(read.cut.system_time.0),
                     }),
                     layout_generation: Some(read.layout.generation.0),

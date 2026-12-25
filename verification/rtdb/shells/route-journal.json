@@ -173,7 +173,7 @@
         "rust/crates/adapter-server/src/cell/heads/route.rs"
       ],
       "require": {
-        "the named incarnation orders the same observed restore marker below the durable birth generation": "let marker = reply\\.last_restore\\.as_ref\\(\\)\\.and_then\\(\\|restore\\| restore\\.marker\\.as_ref\\(\\)\\)\\.map_or\\(0, \\|marker\\| marker\\.position\\);\\s*let generation = \\(u128::from\\(birth\\.get\\(\\)\\) << 64\\) \\| u128::from\\(marker\\);"
+        "the named incarnation orders the same observed restore marker below the durable birth generation": "let marker = match reply\\.last_restore\\.as_ref\\(\\)\\.and_then\\(\\|restore\\| restore\\.marker\\.as_ref\\(\\)\\) \\{\\s*Some\\(marker\\) => marker\\.told\\(\\)\\.map_err\\(\\|_\\| Reason::Internal\\(Empty \\{\\}\\)\\)\\?\\.position,\\s*None => 0,\\s*\\};\\s*let generation = \\(u128::from\\(birth\\.get\\(\\)\\) << 64\\) \\| u128::from\\(marker\\);"
       }
     },
     {

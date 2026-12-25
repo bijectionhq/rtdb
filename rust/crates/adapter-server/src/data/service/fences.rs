@@ -152,7 +152,7 @@ fn page(
     let database = DatabaseId(cut.basis.database_id());
     proto::FencePage {
         head: Some(proto::Cut {
-            database_id: to_wire(database), position: cut.basis.position(), time_micros: Some(cut.system_time.0),
+            database_id: to_wire(database), position: Some(cut.basis.position()), time_micros: Some(cut.system_time.0),
         }),
         incarnation: Bytes::copy_from_slice(&incarnation.bytes()),
         confirmed: register.confirmations().filter(|confirmation| {
@@ -221,7 +221,7 @@ mod tests {
         }
         let one = page(cut, incarnation, &register, namespace, None, 1);
         let two = page(cut, incarnation, &register, namespace, Some(first), 1);
-        assert_eq!(one.head.as_ref().unwrap().position, 6);
+        assert_eq!(one.head.as_ref().unwrap().position.unwrap(), 6);
         assert_eq!(one.incarnation.as_ref(), incarnation.bytes());
         assert_eq!(one.confirmed.len(), 1);
         assert_eq!(one.confirmed[0].incarnation.as_deref(), Some(incarnation.bytes().as_slice()));

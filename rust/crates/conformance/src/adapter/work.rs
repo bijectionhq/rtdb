@@ -86,7 +86,7 @@ impl Adapter {
             writer_epoch: self.target.writer_epoch, queries: vec![query], wait_millis: 10_000, ..Default::default()
         };
         let witnessed = self.read_page(head.clone()).await?;
-        let position = witnessed.cut.as_ref().ok_or("the read page lacks its cut")?.position;
+        let position = witnessed.cut.as_ref().ok_or("the read page lacks its cut")?.told().map_err(|refused| refused.to_string())?.position;
         let named = wire::ReadRequest { selector: Some(wire::read_request::Selector::At(position)), ..head };
         for (request, sealed) in [
             (named.clone(), true),

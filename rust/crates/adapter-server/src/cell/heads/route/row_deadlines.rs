@@ -72,7 +72,7 @@ impl BoundHeads {
         let release = self.sealed_read_release(database).await?;
         Ok((closure.over(proto::ReactionDebtObservation {
             through: Some(proto::Cut {
-                database_id: Bytes::copy_from_slice(read.holder.0.as_bytes()), position: cut.basis.position(),
+                database_id: Bytes::copy_from_slice(read.holder.0.as_bytes()), position: Some(cut.basis.position()),
                 time_micros: (cut.basis.position() > 0).then_some(cut.system_time.0),
             }),
             slots_root: read.slots_root.map(|root| Bytes::copy_from_slice(&root)),
@@ -136,8 +136,8 @@ impl BoundHeads {
             }
             Err(error) => return Err(capture_error(error)),
         };
-        let through = raw_progress.then_some(proto::Cut { database_id, position: page.cut, time_micros: page.time_micros });
-        let (sealed, frame, inherited) = match through.as_ref().filter(|cut| cut.position > 0) {
+        let through = raw_progress.then_some(proto::Cut { database_id, position: Some(page.cut), time_micros: page.time_micros });
+        let (sealed, frame, inherited) = match through.as_ref().filter(|cut| cut.position > Some(0)) {
             None => (None, None, None),
             Some(cut) => match OpenedEnd::of(page.opening, cut)? {
                 OpenedEnd::Frame { sealed, frame } => (Some(sealed), Some(frame), None),

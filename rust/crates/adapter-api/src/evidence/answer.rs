@@ -244,7 +244,7 @@ mod tests {
     fn a_statement_opens_only_its_own_answer_question_scope_and_signer() {
         let signer = PoolSigner::new(1, &[7; 32]);
         let slot = signer.slot();
-        let cut = proto::Cut { database_id: Bytes::from_static(&[6; 16]), position: 5, time_micros: Some(100) };
+        let cut = proto::Cut { database_id: Bytes::from_static(&[6; 16]), position: Some(5), time_micros: Some(100) };
         let mut answer = proto::ErasePending {
             erased: Some(cut.clone()), erase_by_micros: 9, target_micros: 8, family_masked: true,
             evidence: Some(proto::AnswerEvidence { cut: Some(cut), ..Default::default() }), ..Default::default()
@@ -263,7 +263,7 @@ mod tests {
         let changed = proto::ErasePending { requested_micros: Some(3), ..answer.clone() };
         assert!(verify_pending(&changed, &[6; 16], &[1; 16], ORIGIN, &slot).is_err(), "nobody adds when the erasure was asked for");
         let mut moved = answer.clone();
-        moved.evidence.as_mut().unwrap().cut.as_mut().unwrap().position = 6;
+        moved.evidence.as_mut().unwrap().cut.as_mut().unwrap().position = Some(6);
         assert!(verify_pending(&moved, &[6; 16], &[1; 16], ORIGIN, &slot).is_err(), "the statement binds its cut");
     }
 
@@ -272,7 +272,7 @@ mod tests {
         use proto::erase_unproven::{Line, line::Kind as Missing};
         let signer = PoolSigner::new(1, &[7; 32]);
         let slot = signer.slot();
-        let cut = proto::Cut { database_id: Bytes::from_static(&[6; 16]), position: 5, time_micros: Some(50) };
+        let cut = proto::Cut { database_id: Bytes::from_static(&[6; 16]), position: Some(5), time_micros: Some(50) };
         let line = |kind: Missing| Line { kind: kind as i32, ..Default::default() };
         let mut answer = proto::EraseUnproven {
             erased: Some(cut.clone()), erase_by_micros: 9, target_micros: 8, missing: vec![line(Missing::Audit), line(Missing::Routers)],

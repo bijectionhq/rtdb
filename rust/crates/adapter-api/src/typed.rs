@@ -1056,16 +1056,16 @@ pub struct SealedSectionCursor {
 impl SealedSectionCursor {
     pub fn from_wire(cursor: &proto::SectionCursor) -> Result<Self, Status> {
         let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a section cursor must name its cut"))?;
-        let database = cut.database_id.as_ref().try_into().map_err(|_| invalid("a section cursor database id must hold 16 bytes"))?;
+        let cut = cut.told().map_err(|refused| invalid_request_status(format!("the cut of a section cursor: {refused}")))?;
         if cursor.token.is_empty() { return Err(invalid("a section cursor must carry an authenticated position")); }
-        Ok(Self { cut: Cut::new(database, cut.position), time_micros: cut.time_micros, token: cursor.token.clone() })
+        Ok(Self { cut: Cut::new(cut.database, cut.position), time_micros: cut.time_micros, token: cursor.token.clone() })
     }
 
     pub fn to_wire(&self) -> proto::SectionCursor {
         proto::SectionCursor {
             cut: Some(proto::Cut {
                 database_id: Bytes::copy_from_slice(&self.cut.database_id()),
-                position: self.cut.position(),
+                position: Some(self.cut.position()),
                 time_micros: self.time_micros,
             }),
             token: self.token.clone(),
@@ -1089,7 +1089,7 @@ fn nearness(near: Option<&proto::query::vector::Nearness>) -> Result<Option<Near
 
 pub fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Status> {
     let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a ranked cursor must name its cut"))?;
-    let database = cut.database_id.as_ref().try_into().map_err(|_| invalid("a ranked cursor database id must hold 16 bytes"))?;
+    let cut = cut.told().map_err(|refused| invalid_request_status(format!("the cut of a ranked cursor: {refused}")))?;
     let (Some(score), Some(cell), Some(ordinal), Some(valid_from)) = (cursor.score, cursor.cell, cursor.ordinal, cursor.valid_from_micros) else {
         return Err(invalid("a ranked cursor must name each part of its position"));
     };
@@ -1099,7 +1099,7 @@ pub fn ranked_cursor(cursor: &proto::RankedCursor) -> Result<RankedCursor, Statu
         return Err(invalid("a ranked cursor must name a finite score, id and place"));
     }
     Ok(RankedCursor {
-        cut: Cut::new(database, cut.position),
+        cut: Cut::new(cut.database, cut.position),
         generation: cursor.generation.as_ref().try_into().map_err(|_| invalid("a ranked cursor generation must hold 32 bytes"))?,
         ranking: cursor.ranking.as_ref().try_into().map_err(|_| invalid("a ranked cursor ranking must hold 32 bytes"))?,
         position: RankedPosition {
@@ -1193,9 +1193,9 @@ fn join_right(right: &proto::query::spatial_join::Right) -> Result<JoinRight, St
 
 pub fn join_cursor(cursor: &proto::query::JoinCursor) -> Result<rtdb_typed::query::JoinCursor, Status> {
     let cut = cursor.cut.as_ref().ok_or_else(|| invalid("a join cursor must name its cut"))?;
-    let database = cut.database_id.as_ref().try_into().map_err(|_| invalid("a join cursor database id must hold 16 bytes"))?;
+    let cut = cut.told().map_err(|refused| invalid_request_status(format!("the cut of a join cursor: {refused}")))?;
     Ok(rtdb_typed::query::JoinCursor {
-        cut: Cut::new(database, cut.position),
+        cut: Cut::new(cut.database, cut.position),
         generation: cursor.generation.as_ref().try_into().map_err(|_| invalid("a join cursor generation must hold 32 bytes"))?,
         left: cursor.left.as_ref().map(ranked_cursor).transpose()?,
         skip: cursor.skip.ok_or_else(|| invalid("a join cursor must say how many partners it passed"))?,
@@ -1207,7 +1207,7 @@ pub fn ranked_cursor_to_wire(cursor: &RankedCursor) -> proto::RankedCursor {
     proto::RankedCursor {
         cut: Some(proto::Cut {
             database_id: Bytes::copy_from_slice(&cursor.cut.database_id()),
-            position: cursor.cut.position(),
+            position: Some(cursor.cut.position()),
             time_micros: None,
         }),
         generation: Bytes::copy_from_slice(&cursor.generation),
@@ -1483,7 +1483,7 @@ mod tests {
             queries: vec![proto::Query {
                 shape: Some(proto::query::Shape::Count(proto::Empty {})),
                 section_after: Some(proto::SectionCursor {
-                    cut: Some(proto::Cut { database_id: Bytes::from_static(&[2; 16]), position: 17, time_micros: None }),
+                    cut: Some(proto::Cut { database_id: Bytes::from_static(&[2; 16]), position: Some(17), time_micros: None }),
                     token: vec![1].into(),
                 }),
                 ..Default::default()

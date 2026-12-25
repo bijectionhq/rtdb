@@ -12,6 +12,15 @@ pub mod data {
 
         use rtdb_wire::told::{field::Refused, reach::{Reach, limit_of, reach}};
 
+        impl Cut {
+            /// The cut that this message names, for every reader. A cut that lost its position names nothing.
+            pub fn told(&self) -> Result<rtdb_wire::told::cut::Named, Refused> {
+                rtdb_wire::told::cut::said(rtdb_wire::told::cut::NamedForm {
+                    database: &self.database_id, position: self.position, time_micros: self.time_micros,
+                })
+            }
+        }
+
         impl HistoryWindow {
             /// The window from `not_before` on and until `before`. An end without a limit is said to have none.
             pub fn between(not_before: Option<i64>, before: Option<i64>) -> Self { crate::carried::window_message(not_before, before) }

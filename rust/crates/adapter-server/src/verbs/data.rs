@@ -26,7 +26,7 @@ pub(crate) fn applied(
     for fence in &applied.fences {
         rtdb_adapter_api::typed::fences::state(fence).map_err(|_| internal("adapter applied fence state is invalid"))?;
     }
-    if !cut.is_some_and(|cut| applied.batch_digest.len() == 32 && cut.position > 0 && cut.time_micros.is_some()) {
+    if !cut.is_some_and(|cut| applied.batch_digest.len() == 32 && cut.position > Some(0) && cut.time_micros.is_some()) {
         return Err(internal(
             "adapter commit has invalid frame identity or time",
         ));
@@ -58,7 +58,7 @@ pub(crate) fn fence_noop(applied: &proto::Applied, database: &[u8]) -> Result<()
 /// An erased answer names its position, and carries its frame, that frame's seal and the time they sign, or none of them.
 pub(crate) fn answer_erased(answer: &proto::AnswerErased, database: &[u8]) -> Result<(), Status> {
     outcome_cut(answer.cut.as_ref(), database)?;
-    let timed = answer.cut.as_ref().filter(|cut| cut.position > 0).map(|cut| cut.time_micros.is_some());
+    let timed = answer.cut.as_ref().filter(|cut| cut.position > Some(0)).map(|cut| cut.time_micros.is_some());
     let proved = answer.frame.is_some();
     if timed != Some(proved) || answer.sealed.is_some() != proved || (answer.commit.is_some() && !proved) {
         return Err(internal("an erased answer carries its position and all or none of its frame's proof"));
@@ -74,7 +74,7 @@ pub(crate) fn erased_late(late: &proto::ErasedLate, database: &[u8]) -> Result<(
 
 pub(crate) fn recorded_refusal(cut: &proto::Cut, database: &[u8]) -> Result<(), Status> {
     outcome_cut(Some(cut), database)?;
-    if cut.position == 0 || cut.time_micros.is_none() {
+    if cut.position <= Some(0) || cut.time_micros.is_none() {
         return Err(internal(
             "adapter refusal is missing its recorded position or time",
         ));
@@ -115,7 +115,7 @@ pub(crate) fn read_page(page: &proto::ReadPage, query_count: usize, report_work:
 
 /// What a page says of its cut.
 pub(crate) fn page_cut(page: &proto::ReadPage) -> Result<PageCut, Status> {
-    let cut = page.cut.as_ref().ok_or_else(|| internal("adapter read is missing its cut"))?;
+    let cut = page.cut.as_ref().and_then(|cut| cut.told().ok()).ok_or_else(|| internal("adapter read is missing its cut"))?;
     let speculative = page.speculative.as_ref().map(rtdb_adapter_api::typed::SpeculativeReadHeader::try_from).transpose()
         .map_err(|_| internal("invalid speculative read header"))?;
     Ok(PageCut { position: cut.position, speculative: speculative.map(|header| header.position), proven: page.evidence.is_some() })
@@ -134,7 +134,7 @@ pub(crate) fn read_refusal(
         Reason::CutRetired(retired) => retired.cut.as_ref().ok_or_else(invalid)?,
         Reason::CutUnsealable(unsealable) => {
             let cut = unsealable.cut.as_ref().ok_or_else(invalid)?;
-            if unsealable.inherited_through.is_some_and(|through| cut.position > through) { return Err(invalid()); }
+            if unsealable.inherited_through.is_some_and(|through| cut.position > Some(through)) { return Err(invalid()); }
             cut
         }
         Reason::CertificateRequired(required) => required.cut.as_ref().ok_or_else(invalid)?,
@@ -146,7 +146,7 @@ pub(crate) fn read_refusal(
             let marker = undone.restored_marker.as_ref().ok_or_else(invalid)?;
             let cap = undone.cap.as_ref().ok_or_else(invalid)?;
             if !valid_read_cut(marker) || !valid_read_cut(cap)
-                || marker.position == 0 || cap.position >= marker.position
+                || marker.position == Some(0) || cap.position >= marker.position
                 || cap.database_id != marker.database_id
                 || marker.time_micros != cap.time_micros
                 || database.is_some_and(|expected| expected != marker.database_id.as_ref())
@@ -173,7 +173,7 @@ pub(crate) fn change_page<A>(
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
-    let through = cut.position;
+    let through = cut.told().map_err(|_| invalid())?.position;
     if page.after != after
         || page.after_event.as_ref() != after_event
         || cut.database_id.as_ref() != open.database.0

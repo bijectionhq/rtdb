@@ -220,7 +220,7 @@ fn sealed_request(db: Db, after: u64, through: Option<u64>, limit_groups: u32) -
 
 fn assert_exact_seal(page: &proto::RowChangePage, expected_cut: u64) {
     let through = page.through.as_ref().expect("page carries through cut");
-    assert_eq!(through.position, expected_cut);
+    assert_eq!(through.position, Some(expected_cut));
     let sealed = page.sealed.as_ref().expect("positive-position page carries Exact seal");
     assert_eq!(sealed.kind, i32::from(proto::SealKind::Exact));
     assert!(!sealed.genesis.is_empty(), "Exact seal inlines segment genesis");
@@ -446,7 +446,7 @@ impl ParkedOwner {
         let mut listed = Vec::new();
         while after < through {
             let page = self.page(table, after, 2).await.unwrap();
-            let end = page.through.as_ref().unwrap().position;
+            let end = page.through.as_ref().unwrap().position.unwrap();
             assert!(after < end && end <= through, "{after} {end} {through}");
             listed.extend(events(&page));
             after = end;
@@ -493,7 +493,7 @@ async fn a_suspended_database_lists_every_tables_commits_through_its_fence_and_w
     let below = owner.page("rows", cut - 1, 2).await.unwrap_err();
     let Reason::CursorExpired(expired) = below else { panic!("expected a cursor below the floor: {below:?}") };
     let Some(End::Retired(floor)) = expired.end else { panic!("the history below the floor is gone: {expired:?}") };
-    assert_eq!(floor.position, cut);
+    assert_eq!(floor.position, Some(cut));
     assert_eq!(sealed_changes(&owner.heads, sealed_request(owner.db, cut, None, 2)).await.err(), Some(Reason::NoDecision(Empty {})),
         "without an owner scope only an ended database is read");
     assert_eq!(log.head().await.unwrap(), suspended, "no read seats a writer or moves the head");
@@ -517,7 +517,7 @@ async fn a_suspended_database_lists_every_tables_commits_through_its_fence_and_w
     let later = owner.commit(&writer, 8, vec![put(b"later", b"l0", b"unit-later")]).await;
     owner.park(writer).await;
     let page = owner.page("rows", erased, 2).await.unwrap();
-    assert_eq!(page.through.as_ref().unwrap().position, later);
+    assert_eq!(page.through.as_ref().unwrap().position.unwrap(), later);
     assert_eq!(events(&page), [(later, b"later".to_vec(), "put")]);
 }
 
@@ -681,7 +681,7 @@ async fn sealed_changes_pages_exact_writes_within_hold_including_after_drop_and_
             panic!("expected CursorExpired for after={below}, got {err:?}");
         };
         let Some(End::Retired(floor)) = expired.end else { panic!("the history below the floor is gone: {expired:?}") };
-        assert_eq!(floor.position, floor_pos);
+        assert_eq!(floor.position, Some(floor_pos));
     }
     assert!(matches!(
         sealed_changes(&authorized, sealed_request(db, terminal + 1, None, 1)).await.err(),
@@ -1350,8 +1350,8 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
 
     let authorized = route.bind(reader(&["orders"]).await, None);
     let expected = Reason::Undone(proto::refusal::Undone {
-        restored_marker: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: marker, time_micros: Some(cap_time.0) }),
-        cap: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: cap_pos, time_micros: Some(cap_time.0) }),
+        restored_marker: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: Some(marker), time_micros: Some(cap_time.0) }),
+        cap: Some(proto::Cut { database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: Some(cap_pos), time_micros: Some(cap_time.0) }),
     });
     assert_eq!(sealed_changes(&authorized, sealed_request(db, undone_pos, None, 10)).await.err(), Some(expected.clone()));
     assert_eq!(sealed_changes(&authorized, sealed_request(db, 0, Some(undone_pos), 10)).await.err(), Some(expected));
@@ -1359,7 +1359,7 @@ async fn sealed_changes_refuses_undone_after_and_through_positions() {
     let below_floor = sealed_changes(&authorized, sealed_request(db, 0, Some(cap_pos), 10)).await.unwrap_err();
     let Reason::CursorExpired(expired) = below_floor else { panic!("expected a retired cursor: {below_floor:?}") };
     assert_eq!(expired.end, Some(End::Retired(proto::Cut {
-        database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: floor_pos, time_micros: Some(definition.system_time.0),
+        database_id: Bytes::copy_from_slice(db.0.as_bytes()), position: Some(floor_pos), time_micros: Some(definition.system_time.0),
     })));
     let at_cap = sealed_changes(&authorized, sealed_request(db, floor_pos, Some(cap_pos), 10)).await.unwrap();
     assert_exact_seal(&at_cap, cap_pos);
@@ -1615,7 +1615,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
     let outcome = reply(request.clone()).await.unwrap().reply().outcome.clone().unwrap();
     let Outcome::IndexedPage(page) = outcome else { panic!("expected a bounded prefix, got {outcome:?}") };
     let page_cut = page.page.as_ref().unwrap().through.as_ref().unwrap();
-    assert_eq!(page_cut.position, first);
+    assert_eq!(page_cut.position, Some(first));
     let frontier = page.registry_frontier.unwrap();
     assert_eq!(frontier.cut.as_ref(), Some(page_cut));
     assert_eq!(frontier.digest.len(), 32);
@@ -1629,7 +1629,7 @@ async fn indexed_sealed_changes_stop_before_the_registry_commit_and_reopen_at_it
         .map(|event| event.id.clone()).collect::<Vec<_>>();
     assert_eq!(ids(&prefix), [Bytes::from_static(b"second")]);
     let pin = change.registry_pin.unwrap();
-    assert_eq!(pin.cut.as_ref().unwrap().position, changed);
+    assert_eq!(pin.cut.as_ref().unwrap().position.unwrap(), changed);
     assert_ne!(pin.digest, frontier.digest);
     assert_eq!(change.sealed.unwrap().kind(), proto::SealKind::Exact);
 

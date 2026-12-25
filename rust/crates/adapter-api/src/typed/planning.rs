@@ -424,7 +424,7 @@ pub fn plan_join_order_answer_from_wire(
         .cut
         .as_ref()
         .ok_or_else(|| invalid("join plan answer omitted cut"))?;
-    if cut.database_id.len() != 16 || cut.database_id.as_ref() == [0u8; 16] {
+    if cut.told().map_or(true, |cut| cut.database == [0; 16]) {
         return Err(invalid("join plan answer cut carries invalid database id"));
     }
     if wire.order.len() != request.steps.len() {
@@ -544,7 +544,7 @@ mod tests {
                 )],
             ),
         };
-        let cut = proto::Cut { database_id: db_id, position: 42, time_micros: Some(1234) };
+        let cut = proto::Cut { database_id: db_id, position: Some(42), time_micros: Some(1234) };
         let wire_ans =
             plan_join_order_answer_to_wire(&req, cut.clone(), &choice, Some(false), None).unwrap();
         let ans_bytes = wire_ans.encode_to_vec();
@@ -609,7 +609,7 @@ mod tests {
                 )],
             ),
         };
-        let cut = proto::Cut { database_id: db_id, position: 7, time_micros: Some(10) };
+        let cut = proto::Cut { database_id: db_id, position: Some(7), time_micros: Some(10) };
         let valid_ans =
             plan_join_order_answer_to_wire(&req, cut, &valid_choice, Some(false), None).unwrap();
 

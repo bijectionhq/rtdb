@@ -207,7 +207,7 @@ async fn strict_scan_on_one_log_verifies_home_and_its_window() {
     assert!(matches!(fixture.verify(&page, &query, 0, &mut ClientState::default()), Verdict::SingleLog { .. }));
     let cut = page.cut.as_ref().unwrap();
     let selection = read_selection::verify(cut, proof, &[query], "cell", "pool", &fixture.signer).unwrap();
-    let verified = certificate::verify_wire(proof, TENANT.0, cut.position, selection.selection(),
+    let verified = certificate::verify_wire(proof, TENANT.0, cut.position.unwrap(), selection.selection(),
         &ReadKind::ScanPage { covered_from: 0 }, &mut ClientState::default()).unwrap();
     assert!(verified.owner_page.is_none());
     fixture.stop().await;

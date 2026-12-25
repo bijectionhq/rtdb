@@ -143,13 +143,13 @@ impl Adapter {
                         .sealed
                         .ok_or("applied receipt lacks its exact seal")?;
                     if applied.frame.is_none()
-                        || decided.is_some_and(|position| position != cut.position)
+                        || decided.is_some_and(|position| Some(position) != cut.position)
                         || cut.database_id.as_ref() != self.target.id
                     {
                         return Err("invalid applied receipt".into());
                     }
                     for fence in &applied.fences { typed::fences::state(fence)?; }
-                    let position = cut.position;
+                    let position = cut.told().map_err(|refused| refused.to_string())?.position;
                     let time = cut.time_micros.map(Timestamp);
                     // The writer signs one batch again as its commit advances. The span, chain and root never change.
                     let original = |seal: &wire::SealEvidence| wire::SealEvidence {
@@ -191,7 +191,7 @@ impl Adapter {
                 }
                 // The reference model names this answer by its cause: the key is decided there and its answer is gone.
                 Outcome::AnswerErased(answer) => Decision::Refused(Refusal::RetryUnverifiable {
-                    position: Version(answer.cut.ok_or("an erased answer lacks its position")?.position),
+                    position: Version(answer.cut.and_then(|cut| cut.position).ok_or("an erased answer lacks its position")?),
                 }),
                 Outcome::ErasedLate(_) => return Err("the erase was not acknowledged by its in-flight deadline".into()),
                 Outcome::Decided(_) => return Err("Decided is not a terminal reply".into()),

@@ -5,7 +5,7 @@ use crate::carried::{
     RestoredForm,
 };
 use crate::cold_summary_fields;
-use crate::cut::{named_form, named_of, one_cut, Named, NamedForm};
+use crate::cut::{named_form, named_of, one_cut, said, Named, NamedForm};
 use crate::holds::{
     one_region_ruling, one_statement, placed, region_form, region_of, statement_form, statement_of, Placement, RegionForm, RegionRuling,
     Ruling, RulingForm, Statement, StatementForm,
@@ -94,6 +94,25 @@ fn a_named_cut_crosses(cut: &Named) {
     assert(read is Ok);
     proof { one_cut(form, read->Ok_0, *cut); }
     assert(read->Ok_0 == *cut);
+}
+
+/// The cut that was written is the cut that is read by a reader that asks for no database.
+fn a_cut_crosses(cut: &Named) {
+    let form = named_form(cut);
+    let read = said(form);
+    assert(form.says(*cut));
+    assert(read is Ok);
+    proof { one_cut(form, read->Ok_0, *cut); }
+    assert(read->Ok_0 == *cut);
+}
+
+/// A cut that lost its position says no cut, also not the empty database.
+fn a_lost_position_says_no_cut(form: NamedForm<'_>)
+    requires form.position is None,
+{
+    let read = said(form);
+    assert(read matches Ok(cut) ==> form.says(cut));
+    assert(read is Err);
 }
 
 /// An order over one database never takes the cut of another one.

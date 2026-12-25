@@ -240,7 +240,7 @@ pub(crate) fn join_cursor_to_wire(cursor: &rtdb_typed::query::JoinCursor) -> pro
     proto::query::JoinCursor {
         cut: Some(proto::Cut {
             database_id: Bytes::copy_from_slice(&cursor.cut.database_id()),
-            position: cursor.cut.position(),
+            position: Some(cursor.cut.position()),
             time_micros: None,
         }),
         generation: Bytes::copy_from_slice(&cursor.generation),

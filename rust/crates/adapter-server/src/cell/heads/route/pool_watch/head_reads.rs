@@ -25,7 +25,7 @@ pub(super) struct HeadRead<'a> {
 pub(super) fn held_point(state: Option<&proto::PoolWatchDatabaseCursor>, from: u64, unheld: u64) -> FeedPoint {
     FeedPoint {
         version: state.and_then(|state| state.head.as_ref()).map_or(unheld, |head| head.version),
-        committed: state.and_then(|state| state.committed.as_ref()).map_or(from, |cut| cut.position.max(from)),
+        committed: state.and_then(|state| state.committed.as_ref()).and_then(|cut| cut.position).map_or(from, |at| at.max(from)),
     }
 }
 

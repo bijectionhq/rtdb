@@ -8,7 +8,7 @@ use crate::typed::{self as typed_wire, append};
 pub fn submit_cut_to_wire(database: DatabaseId, head: tx::Head) -> proto::Cut {
     proto::Cut {
         database_id: Bytes::copy_from_slice(&database.0),
-        position: head.cut.through.0,
+        position: Some(head.cut.through.0),
         time_micros: head.time.map(|time| time.0),
     }
 }

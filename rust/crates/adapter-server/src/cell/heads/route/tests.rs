@@ -661,7 +661,7 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
     let id = query(db).database_id;
     let request = proto::SealsAfterRequest {
         database_id: id.clone(), start: Some(Start::After(seal_evidence(&anchor.genesis, anchor.seal.as_ref(), proto::SealKind::Exact))),
-        through: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: None }),
+        through: Some(proto::Cut { database_id: id.clone(), position: Some(4), time_micros: None }),
         writer_epoch: None,
     };
     let denied = fixture.heads.clone().bind(reader(&["other"]).await, None);
@@ -710,10 +710,10 @@ async fn seals_after_pages_from_the_archive_into_the_live_segment_and_refuses_a_
 
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 2, time_micros: Some(2) }, logkeeper_contract::Lsn(2)).await.unwrap();
     assert_eq!(reader.seals_after(from_genesis(&anchor.genesis).try_into().unwrap()).await.map(|(page, _)| page), Err(Reason::CutRetired(proto::refusal::CutRetired {
-        cut: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: None }),
+        cut: Some(proto::Cut { database_id: id.clone(), position: Some(2), time_micros: None }),
     })));
     assert_eq!(reader.seals_after(request.try_into().unwrap()).await.map(|(page, _)| page), Err(Reason::CutRetired(proto::refusal::CutRetired {
-        cut: Some(proto::Cut { database_id: id, position: 2, time_micros: None }),
+        cut: Some(proto::Cut { database_id: id, position: Some(2), time_micros: None }),
     })));
 }
 
@@ -765,7 +765,7 @@ fn start_again() -> Reason {
 fn subscribe_after(db: Db, position: u64, resume_cursor: Bytes) -> proto::SubscribeRequest {
     let database_id = Bytes::copy_from_slice(db.0.as_bytes());
     proto::SubscribeRequest {
-        database_id: database_id.clone(), from: Some(proto::Cut { database_id, position, time_micros: None }),
+        database_id: database_id.clone(), from: Some(proto::Cut { database_id, position: Some(position), time_micros: None }),
         resume_cursor, ..Default::default()
     }
 }
@@ -784,7 +784,7 @@ async fn a_subscription_reports_a_commit_made_between_its_starting_cut_and_its_f
     let mut subscription = backend.subscribe(subscribe_after(db, 0, Bytes::new()), MemoryBudget::new(32 << 20)).await.unwrap();
     let (event, _) = subscription.next().await.unwrap().unwrap();
     let Some(proto::subscription_event::Event::Changed(changed)) = event.event else { panic!("expected a change") };
-    assert_eq!(changed.through.unwrap().position, 1);
+    assert_eq!(changed.through.unwrap().position.unwrap(), 1);
     assert!(!event.resume_cursor.is_empty());
 
     for (cut, cursor) in [(0, event.resume_cursor.clone()), (1, Bytes::from_static(&[0xff]))] {
@@ -1137,7 +1137,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     let db_cursor = proto::PoolWatchDatabaseCursor {
         database_id: database_id.clone(),
         head: Some(super::pool_watch::wire_head(&observed, &db_address, &database_id).unwrap()),
-        committed: Some(proto::Cut { database_id: database_id.clone(), position: 1, time_micros: Some(1) }),
+        committed: Some(proto::Cut { database_id: database_id.clone(), position: Some(1), time_micros: Some(1) }),
         last: Some(seal_evidence(&segment.genesis, Some(&held_seal), proto::SealKind::Covering)),
     };
 
@@ -1196,7 +1196,7 @@ async fn pool_feed_repairs_expired_keeper_range_inline_and_reports_refused_gap_a
     assert_eq!(repaired.from_feed_position, initial.feed_position, "a repaired page still starts where the reader stood");
     let [change] = repaired.changes.as_slice() else { panic!("expected inline repaired advance") };
     assert_eq!(change.database_id, database_id);
-    assert_eq!(change.committed.as_ref().unwrap().position, 4);
+    assert_eq!(change.committed.as_ref().unwrap().position.unwrap(), 4);
     let [horizon] = repaired.shard_horizons.as_slice() else { panic!("expected one feed shard") };
     assert_eq!(horizon.complete_through_us, None, "a poll reads no head, so it passes no owner's completeness on");
     let live = change.cursor.as_ref().unwrap().last.as_ref().unwrap();
@@ -1381,7 +1381,7 @@ async fn history_refusals(bound: &BoundHeads, database: DatabaseId) -> [Reason; 
     let Some(Kind::Refusal(refusal)) = bound.heads(DecodedHeadsRequest::unchallenged(vec![database.into()])).await.into_parts().0.remove(0).head else { panic!("a refused head") };
     let id = Bytes::copy_from_slice(&database.0);
     let seals = proto::SealsAfterRequest {
-        database_id: id.clone(), through: Some(proto::Cut { database_id: id.clone(), position: 0, time_micros: None }), writer_epoch: None,
+        database_id: id.clone(), through: Some(proto::Cut { database_id: id.clone(), position: Some(0), time_micros: None }), writer_epoch: None,
         start: Some(Start::Genesis(proto::GenesisStart {
             segment_id: Bytes::from_static(&[7; 16]), chain_base: Bytes::from_static(&[0; 32]), position: 0,
         })),
@@ -2086,10 +2086,10 @@ async fn heads_refuses_a_retired_head_without_refusing_other_databases() {
     assert_eq!(genesis.id(), writer.segment().id);
     assert!(seal.is_none());
     assert_eq!(genesis.predecessor_end(), Lsn(0));
-    assert_eq!(heads[0].cut.as_ref().unwrap().position, 0);
+    assert_eq!(heads[0].cut.as_ref().unwrap().position.unwrap(), 0);
     assert!(matches!(&heads[1].head, Some(Kind::Parked(head)) if head.through == 0 && head.chain.as_ref() == EMPTY_CHAIN));
     assert_eq!(heads[2].head, Some(refused(Reason::CutRetired(proto::refusal::CutRetired {
-        cut: Some(proto::Cut { database_id: queries[2].database_id.clone(), position: 0, time_micros: None }),
+        cut: Some(proto::Cut { database_id: queries[2].database_id.clone(), position: Some(0), time_micros: None }),
     }))));
     assert!(matches!(&heads[3].head, Some(Kind::Refusal(refusal)) if refusal.reason == Some(gone(GoneCause::Unspecified))), "one database the principal may not read");
     assert!(matches!(&heads[4].head, Some(Kind::Refusal(refusal)) if matches!(refusal.reason, Some(Reason::Gone(_)))), "an id no name binds");
@@ -2124,7 +2124,7 @@ async fn heads_uses_one_observation_across_concurrent_head_replacement() {
     let answer = &heads[0];
     assert_eq!(answer.version, first_roll.version.0);
     assert_eq!(answer.scope.as_ref().unwrap().r#ref.as_ref().unwrap().writer_epoch, hot.version.0);
-    assert_eq!(answer.cut, Some(proto::Cut { database_id: query.database_id, position: 1, time_micros: Some(9) }));
+    assert_eq!(answer.cut, Some(proto::Cut { database_id: query.database_id, position: Some(1), time_micros: Some(9) }));
     assert_eq!(answer.frame_digest, Some(Bytes::copy_from_slice(&rtdb_log::segment_log::commitment::frame_digest(&evidence_record(writer.segment().id, &first).bytes).unwrap())));
     let Some(Kind::Awake(awake)) = &answer.head else { panic!("expected an awake answer: {answer:?}") };
     assert_eq!(decode(awake.sealed.as_ref().unwrap(), None).unwrap().0.id(), first_roll.value.segment().unwrap().id);
@@ -2168,9 +2168,9 @@ async fn heads_reads_the_awake_restorable_floor_from_one_register_version() {
     assert_eq!(after.version, raised.version.0);
     assert_eq!(after.scope, before.scope);
     assert_eq!(after.cut, before.cut);
-    assert_eq!(after.cut.unwrap().position, 0);
+    assert_eq!(after.cut.unwrap().position.unwrap(), 0);
     let floor = after.restorable_floor.unwrap();
-    assert_eq!(floor.cut.unwrap().position, 1);
+    assert_eq!(floor.cut.unwrap().position.unwrap(), 1);
     let Evidence::Exact(exact) = floor.evidence.unwrap() else { panic!("expected Exact") };
     assert_eq!(decode(&exact, None).unwrap(), (writer.segment().genesis.clone(), Some(seal)));
     assert_eq!(fixture.take().1, BTreeMap::from([("get", 1)]));
@@ -2225,7 +2225,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     assert!(matches!(awake.head, Some(Kind::Awake(_))));
     assert_eq!(capable_head(&fixture, store, child).await, awake, "a grant hears the head of an ordinary fork unsealed");
     let floor = awake.restorable_floor.unwrap();
-    assert_eq!(floor.cut, Some(proto::Cut { database_id: query(child).database_id, position: 1, time_micros: Some(5) }));
+    assert_eq!(floor.cut, Some(proto::Cut { database_id: query(child).database_id, position: Some(1), time_micros: Some(5) }));
     let Some(Evidence::ForkBirth(proof)) = floor.evidence else { panic!("expected the child's sealed birth") };
     assert_eq!(verify_fork_birth(&proof).unwrap(), fork);
     assert_eq!(awake.birth, Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(proof.clone())) }));
@@ -2237,7 +2237,7 @@ async fn heads_reports_the_fork_cut_until_the_first_own_raise() {
     let own = fixture.read(principal, &[query(child)]).await.pop().unwrap();
     assert!(matches!(own.head, Some(Kind::Awake(_))));
     assert_eq!(own.version, raised.version.0);
-    assert_eq!(own.restorable_floor.unwrap().cut.unwrap().position, at.0);
+    assert_eq!(own.restorable_floor.unwrap().cut.unwrap().position.unwrap(), at.0);
     assert_eq!(own.birth, Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Forked(proof)) }));
 }
 
@@ -2493,7 +2493,7 @@ async fn heads_reports_created_birth_before_and_after_restorable_floor_advances(
         RestorableFloor { position: 2, time_micros: Some(15) }, logkeeper_contract::Lsn(2)).await.unwrap();
     let after = fixture.read(principal, &[query(db)]).await.pop().unwrap();
     let floor = after.restorable_floor.unwrap();
-    assert_eq!(floor.cut.unwrap().position, 2);
+    assert_eq!(floor.cut.unwrap().position.unwrap(), 2);
     assert!(matches!(floor.evidence, Some(Evidence::Exact(_))));
     assert_eq!(after.birth, Some(proto::BirthEvidence { birth: Some(proto::birth_evidence::Birth::Created(proof)) }));
 }
@@ -2565,7 +2565,7 @@ fn heads_reports_the_declared_loss_successors_surviving_basis() {
     let answered = fixture.read(reader(&["orders"]).await, &[query(successor)]).await.pop().unwrap();
     assert!(matches!(answered.head, Some(Kind::Awake(_))), "{:?}", answered.head);
     let floor = answered.restorable_floor.unwrap();
-    assert_eq!(floor.cut, Some(proto::Cut { database_id: query(successor).database_id, position: 1, time_micros: Some(5) }));
+    assert_eq!(floor.cut, Some(proto::Cut { database_id: query(successor).database_id, position: Some(1), time_micros: Some(5) }));
     let Some(Evidence::ForkBirth(evidence)) = floor.evidence else { panic!("expected signed loss birth evidence") };
     assert_eq!(verify_fork_birth(&evidence).unwrap(), loss_birth);
     });
@@ -2635,7 +2635,7 @@ async fn heads_reads_the_retained_exact_parked_seal_after_segment_drop() {
     assert_eq!(exact.kind, i32::from(proto::SealKind::Exact));
     assert_eq!(decode(exact, None).unwrap(), (kept.genesis.clone(), kept.seal));
     let floor = heads[0].restorable_floor.as_ref().unwrap();
-    assert_eq!(floor.cut.as_ref().unwrap().position, 0);
+    assert_eq!(floor.cut.as_ref().unwrap().position.unwrap(), 0);
     let Some(proto::restorable_floor::Evidence::Genesis(genesis)) = &floor.evidence else { panic!("expected Genesis evidence") };
     assert_eq!(genesis.segment_id.as_ref(), segment.id.0.to_be_bytes().as_slice());
     assert_eq!(fixture.take(), (BTreeMap::new(), BTreeMap::from([("get", 1)])));
@@ -2689,8 +2689,8 @@ async fn heads_returns_fence_backed_evidence_that_cannot_anchor_a_batch() {
     let answer = route.bind(footprint_reader(&["parked"]).await, None).retained_footprint(vec![footprint_query(db)]).await.into_parts().0;
     let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
     assert_eq!(footprint.head_version, parked.version.0);
-    assert_eq!(footprint.cut.as_ref().unwrap().position, at.0);
-    assert_eq!(footprint.restorable_floor.as_ref().unwrap().position, 0);
+    assert_eq!(footprint.cut.as_ref().unwrap().position.unwrap(), at.0);
+    assert_eq!(footprint.restorable_floor.as_ref().unwrap().position.unwrap(), 0);
     assert_eq!(footprint.bound_reason, BoundReason::InventoryUnavailable as i32);
     assert_eq!(footprint.retained_bytes.as_ref().unwrap().bound, Some(Bound::Unknown(Empty {})));
     assert!(fixture.take().0.is_empty());
@@ -2727,8 +2727,8 @@ async fn footprint_counts_the_birth_root_and_preserves_a_quarantined_entry() {
     assert_eq!(incident.retained_bytes.as_ref().unwrap().bound, Some(Bound::Unknown(Empty {})));
     assert!(matches!(private.outcome.as_ref(), Some(Outcome::Refusal(proto::Refusal { reason: Some(Reason::Unauthorized(_)), .. }))));
     let Some(Outcome::Footprint(blank)) = &blank.outcome else { panic!("{blank:?}") };
-    assert_eq!(blank.cut.as_ref().unwrap().position, 0);
-    assert_eq!(blank.restorable_floor.as_ref().unwrap().position, 0);
+    assert_eq!(blank.cut.as_ref().unwrap().position.unwrap(), 0);
+    assert_eq!(blank.restorable_floor.as_ref().unwrap().position.unwrap(), 0);
     assert_eq!(blank.retained_bytes.as_ref().unwrap().bound, Some(Bound::Exact(birth.stored_bytes(blank_db.0).unwrap().len() as u64)));
     assert!(fixture.take().0.is_empty());
 }
@@ -2780,7 +2780,7 @@ async fn footprint_counts_only_confirmed_catalog_storage_at_a_parked_cut() {
     let answer = backend.retained_footprint(vec![footprint_query(db)]).await.into_parts().0;
     let Some(Outcome::Footprint(footprint)) = &answer[0].outcome else { panic!("{answer:?}") };
     assert_eq!(footprint.head_version, parked.version.0);
-    assert_eq!(footprint.cut.as_ref().unwrap().position, 1);
+    assert_eq!(footprint.cut.as_ref().unwrap().position.unwrap(), 1);
     assert_eq!((footprint.cut.as_ref().unwrap().time_micros, footprint.order_time_micros), (Some(9), Some(9)));
     assert_eq!(footprint.retained_bytes.as_ref().unwrap().bound, Some(Bound::LowerBound(stored.len() as u64)));
     assert!(fixture.take().0.is_empty());
@@ -3202,13 +3202,13 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
     log.scoped_heads.as_ref().unwrap().publish_last_restore(&log.db, &restore).await.unwrap();
 
     let expected_undone = Reason::Undone(proto::refusal::Undone {
-        restored_marker: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: Some(2) }),
-        cap: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: Some(2) }),
+        restored_marker: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: Some(2) }),
+        cap: Some(proto::Cut { database_id: id.clone(), position: Some(2), time_micros: Some(2) }),
     });
     let undone_after = proto::SealsAfterRequest {
         database_id: id.clone(),
         start: Some(Start::After(seal_evidence(&segment.genesis, Some(&seals[2]), proto::SealKind::Exact))),
-        through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+        through: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: None }),
         writer_epoch: None,
     };
     assert_eq!(route.seals_after(undone_after.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_undone.clone()));
@@ -3219,19 +3219,19 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
             chain_base: Bytes::copy_from_slice(&chain_base(successor.id)),
             position: 3,
         })),
-        through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+        through: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: None }),
         writer_epoch: None,
     };
     assert_eq!(route.seals_after(undone_genesis.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_undone));
 
     log.raise_restorable_floor(log.observe_head().await.unwrap(), RestorableFloor { position: 5, time_micros: Some(2) }, logkeeper_contract::Lsn(5)).await.unwrap();
     let expected_retired = Reason::CutRetired(proto::refusal::CutRetired {
-        cut: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+        cut: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: None }),
     });
     let retired_after = proto::SealsAfterRequest {
         database_id: id.clone(),
         start: Some(Start::After(seal_evidence(&segment.genesis, Some(&seals[1]), proto::SealKind::Exact))),
-        through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+        through: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: None }),
         writer_epoch: None,
     };
     assert_eq!(route.seals_after(retired_after.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_retired.clone()));
@@ -3242,7 +3242,7 @@ async fn seals_after_refuses_starts_inside_undone_or_retired_history() {
             chain_base: Bytes::copy_from_slice(&chain_base(segment.genesis.id())),
             position: 0,
         })),
-        through: Some(proto::Cut { database_id: id, position: 5, time_micros: None }),
+        through: Some(proto::Cut { database_id: id, position: Some(5), time_micros: None }),
         writer_epoch: None,
     };
     assert_eq!(route.seals_after(retired_genesis.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_retired));
@@ -3440,19 +3440,19 @@ async fn an_owner_that_never_reports_an_advance_cannot_hide_it() {
     let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);
     let id = query(db).database_id;
     let mut subscription = backend.subscribe(proto::SubscribeRequest {
-        database_id: id.clone(), from: Some(proto::Cut { database_id: id, position: 0, time_micros: None }),
+        database_id: id.clone(), from: Some(proto::Cut { database_id: id, position: Some(0), time_micros: None }),
         ..Default::default()
     }, MemoryBudget::new(32 << 20)).await.unwrap();
 
     let (opened, _release) = subscription.next().await.unwrap().unwrap();
     let Some(Event::Changed(changed)) = opened.event else { panic!("expected what the opening read found") };
-    assert_eq!(changed.through.unwrap().position, 4);
+    assert_eq!(changed.through.unwrap().position.unwrap(), 4);
     writer.send(Lsn(5), vec![evidence_record(writer.segment().id, &5_u64.to_be_bytes())]).unwrap().await.unwrap();
 
     let started = tokio::time::Instant::now();
     let (event, _release) = subscription.next().await.unwrap().unwrap();
     let Some(Event::Changed(changed)) = event.event else { panic!("expected the advance") };
-    assert_eq!(changed.through.unwrap().position, 5);
+    assert_eq!(changed.through.unwrap().position.unwrap(), 5);
     assert!(started.elapsed() < 2 * rtdb_pool_feed::HEAD_READ_PERIOD);
     assert!(source.reads.load(Ordering::Relaxed) >= 2, "every page the owner answered was empty");
 }
@@ -3524,7 +3524,7 @@ async fn an_owner_that_hides_an_advance_cannot_have_the_feed_claim_to_be_complet
     let held = proto::PoolWatchDatabaseCursor {
         database_id: database_id.clone(),
         head: Some(super::pool_watch::wire_head(&observed, &db_address, &database_id).unwrap()),
-        committed: Some(proto::Cut { database_id: database_id.clone(), position: 1, time_micros: Some(1) }),
+        committed: Some(proto::Cut { database_id: database_id.clone(), position: Some(1), time_micros: Some(1) }),
         last: Some(seal_evidence(&segment.genesis, Some(&held_seal), proto::SealKind::Covering)),
     };
     let backend = Arc::clone(&fixture.heads).bind(feed_range_reader(&fixture, store).await, None);
@@ -3540,7 +3540,7 @@ async fn an_owner_that_hides_an_advance_cannot_have_the_feed_claim_to_be_complet
     let (mut told, mut pages) = (false, 0);
     let (claimed, named_in) = loop {
         let page = subscription.next().await.unwrap().unwrap().0.split().0;
-        told |= page.changes.iter().any(|change| change.committed.as_ref().is_some_and(|cut| cut.position == 4));
+        told |= page.changes.iter().any(|change| change.committed.as_ref().is_some_and(|cut| cut.position == Some(4)));
         if let Some(claimed) = page.shard_horizons.iter().find_map(|shard| shard.complete_through_us.zip(shard.named_in_pages)) {
             break claimed;
         }
@@ -3709,7 +3709,7 @@ async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes
     let held = proto::PoolWatchDatabaseCursor {
         database_id: database_id.clone(),
         head: Some(super::pool_watch::wire_head(&observed, &db_address, &database_id).unwrap()),
-        committed: Some(proto::Cut { database_id: database_id.clone(), position: 1, time_micros: Some(1) }),
+        committed: Some(proto::Cut { database_id: database_id.clone(), position: Some(1), time_micros: Some(1) }),
         last: Some(seal_evidence(&segment.genesis, Some(&held_seal), proto::SealKind::Covering)),
     };
     let genesis = Arc::new(segment.genesis.clone());
@@ -3761,7 +3761,7 @@ async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes
     assert_eq!(*source.replays.lock().unwrap(), vec![ScriptedRanges::at(&source.expiring, 1)]);
     let [change] = page.changes.as_slice() else { panic!("expected the repaired advance: {:?}", page.changes) };
     assert_eq!(change.database_id, database_id);
-    assert_eq!(change.committed.as_ref().unwrap().position, 4);
+    assert_eq!(change.committed.as_ref().unwrap().position.unwrap(), 4);
     let replayed_cursor = change.cursor.clone().unwrap();
     assert!(decode(replayed_cursor.last.as_ref().unwrap(), None).unwrap().1.unwrap().reseals(&repaired_seal));
 
@@ -3783,7 +3783,7 @@ async fn pool_head_replay_repairs_only_through_the_sample_then_the_watch_resumes
     assert_eq!(resumed.from_feed_position, position.feed_position);
     assert_eq!(source.replays.lock().unwrap().len(), 1, "the repaired position needs no second repair");
     let [change] = resumed.changes.as_slice() else { panic!("expected the next live advance: {:?}", resumed.changes) };
-    assert_eq!(change.committed.as_ref().unwrap().position, 5);
+    assert_eq!(change.committed.as_ref().unwrap().position.unwrap(), 5);
     let live = change.cursor.as_ref().unwrap().last.as_ref().unwrap();
     assert!(decode(live, None).unwrap().1.unwrap().reseals(&next_seal));
     assert_eq!(
@@ -3826,7 +3826,7 @@ async fn pool_head_replay_delivers_the_changes_before_a_gap_as_more_then_refuses
 
     let page = backend.pool_head_replay(request.clone().try_into().unwrap()).await.unwrap().0;
     let [change] = page.changes.as_slice() else { panic!("expected the change before the gap: {:?}", page.changes) };
-    assert_eq!(change.committed.as_ref().unwrap().position, 1);
+    assert_eq!(change.committed.as_ref().unwrap().position.unwrap(), 1);
     assert!(decode(change.cursor.as_ref().unwrap().last.as_ref().unwrap(), None).unwrap().1.unwrap().reseals(&first_seal));
     let Some(Remainder::Continuation(continuation)) = page.remainder.clone() else {
         panic!("a page stopped by a gap is never complete: {:?}", page.remainder)

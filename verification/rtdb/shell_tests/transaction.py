@@ -994,7 +994,7 @@ class TransactionShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "a hosted invalidation is stamped with the cut of its causing commit, not the judged head",
-            "position: cause.basis.position(),", ("position: head.cut().basis.position(),",),
+            "position: Some(cause.basis.position()),", ("position: Some(head.cut().basis.position()),",),
         )
         self.check_rejected_replacements(
             shell, "a witness minted above the pinned cut is invalid there",
@@ -5933,7 +5933,7 @@ class TransactionShellTests(ShellCase):
             ("the pool seal authenticates the complete answer, its position and the records asked (R94)",
              "[database, at.as_slice()].into_iter()", ("[database].into_iter()",)),
             ("a global answer is for the position and records asked before its seal is checked (R94)",
-             "request.at.is_some_and(|at| at != cut.position)",
+             "request.at.is_some_and(|at| at != at_cut.position)",
              ("false",)),
             ("the projection is sealed and delivered under the bound scope (R94)",
              "self.bound_scope_after_snapshot(self.monotonic.now()).await?;\n        Ok((cleared, self.answer_release().await?))",

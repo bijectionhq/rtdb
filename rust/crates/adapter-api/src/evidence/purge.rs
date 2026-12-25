@@ -87,7 +87,10 @@ pub fn receipt_digest(receipt: &proto::PurgeReceipt) -> [u8; 32] {
         Some(cut) => {
             hash.update([1]);
             put_bytes(&mut hash, &cut.database_id);
-            hash.update(cut.position.to_be_bytes());
+            match cut.position {
+                Some(position) => hash.update(position.to_be_bytes()),
+                None => hash.update(b"a cut without its position"),
+            }
             put_optional(&mut hash, cut.time_micros);
         }
     }
@@ -244,7 +247,7 @@ mod tests {
     fn receipt() -> proto::PurgeReceipt {
         proto::PurgeReceipt {
             erasure: Bytes::from_static(&[1; 16]),
-            erased: Some(proto::Cut { database_id: Bytes::from_static(&[2; 16]), position: 10, time_micros: Some(51) }),
+            erased: Some(proto::Cut { database_id: Bytes::from_static(&[2; 16]), position: Some(10), time_micros: Some(51) }),
             requested_micros: Some(40),
             purged_micros: 900,
             target_micros: 700,

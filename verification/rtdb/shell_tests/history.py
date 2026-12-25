@@ -2552,7 +2552,7 @@ class HistoryShellTests(ShellCase):
         )
         self.check_forbidden_replacements(
             "frame-facts", "an adapter turns a wire cut into a log position only where the wire names one",
-            "    let version = Version(cut.position);", ("    let version = Version(Lsn(cut.position).0);",),
+            "    let version = Version(cut.told().map_err(|_| invalid())?.position);", ("    let version = Version(Lsn(cut.position).0);",),
         )
         self.check_forbidden_replacements(
             "frame-facts", "L2 the takeover CAS never decodes a header to classify fence time",

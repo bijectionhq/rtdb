@@ -57,11 +57,19 @@ fn put_present(hash: &mut Sha256, present: bool) {
     hash.update([u8::from(present)]);
 }
 
+/// A cut without its position never has the digest of one that names a position: it gives a mark, and no eight bytes.
+fn put_position(hash: &mut Sha256, position: Option<u64>) {
+    match position {
+        Some(position) => hash.update(position.to_be_bytes()),
+        None => hash.update(b"a cut without its position"),
+    }
+}
+
 fn put_cut(hash: &mut Sha256, cut: Option<&proto::Cut>) {
     put_present(hash, cut.is_some());
     if let Some(cut) = cut {
         put_bytes(hash, &cut.database_id);
-        hash.update(cut.position.to_be_bytes());
+        put_position(hash, cut.position);
         put_present(hash, cut.time_micros.is_some());
         if let Some(micros) = cut.time_micros {
             hash.update(micros.to_be_bytes());
@@ -266,7 +274,7 @@ mod tests {
     use super::*;
 
     fn cut(position: u64) -> Option<proto::Cut> {
-        Some(proto::Cut { database_id: Bytes::from_static(&[7; 16]), position, time_micros: Some(position as i64) })
+        Some(proto::Cut { database_id: Bytes::from_static(&[7; 16]), position: Some(position), time_micros: Some(position as i64) })
     }
 
     #[test]

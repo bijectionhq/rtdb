@@ -133,16 +133,12 @@ pub fn seal(
     if !bounds.is_valid() {
         return Err(invalid("Cannot seal invalid X-7 clock bounds"));
     }
-    let database_id: [u8; 16] = cut
-        .database_id
-        .as_ref()
-        .try_into()
-        .map_err(|_| invalid("Clock bounds cut has malformed database id"))?;
+    let cut = cut.told().map_err(|refused| invalid(&format!("Clock bounds cut: {refused}")))?;
     let statement = ClockBoundsSeal {
         activation: signer.version(),
         cell: cell.to_owned(),
         pool: pool.to_owned(),
-        database_id,
+        database_id: cut.database,
         cut_position: cut.position,
         cut_time_micros: cut.time_micros,
         max_behind_us: bounds.max_behind_us,
@@ -168,16 +164,12 @@ pub fn verify(
     pool: &str,
 ) -> Result<(ClockBounds, ClockBoundsSeal)> {
     let bounds = decode_bounds(evidence)?;
-    let database_id: [u8; 16] = cut
-        .database_id
-        .as_ref()
-        .try_into()
-        .map_err(|_| invalid("Clock bounds cut has malformed database id"))?;
+    let cut = cut.told().map_err(|refused| invalid(&format!("Clock bounds cut: {refused}")))?;
     let statement = Signed::<ClockBoundsSeal>::from_bytes(&evidence.seal)?.verify(slot.key())?;
     if statement.cell != cell
         || statement.pool != pool
         || statement.activation != slot.version()
-        || statement.database_id != database_id
+        || statement.database_id != cut.database
         || statement.cut_position != cut.position
         || statement.cut_time_micros != cut.time_micros
         || statement.max_behind_us != bounds.max_behind_us
@@ -205,7 +197,7 @@ mod tests {
     fn cut(position: u64, time_micros: Option<i64>) -> proto::Cut {
         proto::Cut {
             database_id: Bytes::from_static(&[7; 16]),
-            position,
+            position: Some(position),
             time_micros,
         }
     }
@@ -223,7 +215,7 @@ mod tests {
             assert_eq!(statement.cell, "cell-a");
             assert_eq!(statement.pool, "pool-a");
             assert_eq!(statement.database_id, [7; 16]);
-            assert_eq!(statement.cut_position, sample_cut.position);
+            assert_eq!(Some(statement.cut_position), sample_cut.position);
             assert_eq!(statement.cut_time_micros, sample_cut.time_micros);
             assert_eq!(ClockBoundsSeal::decode_cbor(&statement.encode_cbor()), Some(statement));
         }

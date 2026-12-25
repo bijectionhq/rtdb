@@ -609,9 +609,10 @@ impl ReadCall {
             .await.map_err(|error| read_cut_refusal(database, at, &error))?;
         let answer = reading.render(|read| -> Outcome<_> {
             let cut = read_cut(database, &read)?;
-            let sealed = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
+            let answered = read.cut.basis.position();
+            let sealed = if answered == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
             let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
-                .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
+                .map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
             let evidence = proto::ReadCutEvidence { frame, ..crate::protocol::pages::cut_evidence(read.frame_digest, sealed) };
             let held = read.global_generations.ok_or_else(|| Reason::Unavailable(proto::Empty {}))?;
             let entries = held.entries.iter().map(|(record, generation)| {
@@ -802,21 +803,22 @@ impl ReadCall {
         let mut read = read;
         let page = async {
             let cut = read_cut(database, &read)?;
+            let answered = read.cut.basis.position();
             let (mut evidence, scan_opening) = if let Some(scan) = &read.scan {
                 let (evidence, opening) = crate::protocol::pages::strict_scan_evidence(&read, scan)
-                    .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
+                    .map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
                 (Some(evidence), opening)
             } else {
                 let evidence = match read_evidence {
                     AdapterReadEvidence::None => None,
                     AdapterReadEvidence::Exact if read.birth.is_some() => {
                         read.birth.as_deref().map(crate::protocol::pages::birth_cut_evidence).transpose()
-                            .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?
+                            .map_err(|error| read_cut_refusal(database, Some(answered), &error))?
                     }
                     AdapterReadEvidence::Exact => {
-                        let exact = if cut.position == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
+                        let exact = if answered == 0 { None } else { Some(sealed_exactly(read.exact_seal.clone(), &cut)?) };
                         let frame = read.frame.as_ref().map(crate::protocol::seal_evidence::frame_evidence).transpose()
-                            .map_err(|error| read_cut_refusal(database, Some(cut.position), &error))?;
+                            .map_err(|error| read_cut_refusal(database, Some(answered), &error))?;
                         Some(proto::ReadCutEvidence { frame, ..crate::protocol::pages::cut_evidence(read.frame_digest, exact) })
                     }
                 };
@@ -953,7 +955,8 @@ impl ReadCall {
             if let Some(cut) = page.cut.as_ref() {
                 page.clock_bounds = self.clock_bounds_evidence(cut)?;
                 if let Some(held) = request.signed_cut {
-                    page.signed_cut = self.signed_cut(cut.position).await.map(|signed| held.without_held(signed));
+                    let at = cut.told().map_err(|_| Reason::Internal(proto::Empty {}))?.position;
+                    page.signed_cut = self.signed_cut(at).await.map(|signed| held.without_held(signed));
                 }
             }
             page.epochs = expect_epochs
@@ -1123,7 +1126,7 @@ impl ReadCall {
                     certificate: None, frame: None, owner_complete_through: None, inherited: None,
                     after: request.after,
                     through: Some(proto::Cut {
-                        database_id: to_wire(database), position: through,
+                        database_id: to_wire(database), position: Some(through),
                         time_micros: times.get(&through).filter(|_| through > 0).map(|time| time.0),
                     }),
                     groups: Vec::new(), rows: Vec::new(), sealed: None,
@@ -1370,7 +1373,7 @@ impl WriteCall {
                 // The erase withheld its own answer, which would tell of the rows it erased. Every retry hears the same.
                 Kind::Conflict(rtdb_value::error::ConflictKind::RetryUnverifiable { position }) =>
                     Ok(SubmitResult::AnswerErased(proto::AnswerErased {
-                        cut: Some(proto::Cut { database_id: to_wire(database), position, time_micros: None }), ..Default::default()
+                        cut: Some(proto::Cut { database_id: to_wire(database), position: Some(position), time_micros: None }), ..Default::default()
                     })),
                 _ => Err(unsettled_write_reason(database, &error)),
             },
@@ -1500,7 +1503,7 @@ impl WriteCall {
         // The database that issued the erase, which is an ancestor where births lead to it.
         let cut = |erased: rtdb_value::coord::TimedCut| proto::Cut {
             database_id: to_wire(rtdb_value::coord::DatabaseId(erased.basis.database_id())),
-            position: erased.basis.position(),
+            position: Some(erased.basis.position()),
             time_micros: Some(erased.system_time.0),
         };
         let held_losses = held_losses.map(held_losses_to_wire);
@@ -1561,8 +1564,9 @@ impl WriteCall {
     /// The evidence of an answer read at `cut`, before its pool statement. The writer signed a tip at or past the cut after
     /// the answer was read, so its absence means only that this node could not obtain that signature.
     async fn answer_evidence(&self, cut: rtdb_value::coord::TimedCut) -> Outcome<proto::AnswerEvidence> {
+        let at = cut.basis.position();
         let cut = crate::protocol::pages::timed_cut_to_wire(self.database_id(), cut)?;
-        let signed_cut = signed_cut(self.attachment(), cut.position, &self.cancellation).await;
+        let signed_cut = signed_cut(self.attachment(), at, &self.cancellation).await;
         Ok(proto::AnswerEvidence { cut: Some(cut), signed_cut, seal: bytes::Bytes::new() })
     }
 
@@ -1586,7 +1590,7 @@ impl WriteCall {
             raised_to: raise.raised_to,
             floor: Some(proto::Cut {
                 database_id: database.clone(),
-                position: raise.floor.position,
+                position: Some(raise.floor.position),
                 time_micros: raise.floor.time_micros,
             }),
             clamp: raise.clamp.map(|clamp| proto::FloorClamp { holder: holder(clamp.holder) as i32, at: clamp.at }),
@@ -1627,7 +1631,7 @@ impl WriteCall {
         Ok((WriterEpoch(handed.epoch), proto::Handoff {
             cut: Some(proto::Cut {
                 database_id: to_wire(self.database_id()),
-                position: handed.cut.basis.position(),
+                position: Some(handed.cut.basis.position()),
                 time_micros: (handed.cut.basis.position() > 0).then_some(handed.cut.system_time.0),
             }),
             epoch: next,
@@ -1787,7 +1791,7 @@ impl WriteCall {
             .map_err(|error| write_refused(&error))?;
         Ok(proto::Cut {
             database_id: to_wire(request.database),
-            position: recorded.basis.position(),
+            position: Some(recorded.basis.position()),
             time_micros: Some(recorded.system_time.0),
         })
     }
@@ -1969,7 +1973,7 @@ fn erased_evidence(
 ) -> Option<proto::AnswerErased> {
     use rtdb_history::frame_facts::{AlignedFacts, FrameClock, FrameFacts};
 
-    let position = answer.cut.as_ref()?.position;
+    let position = answer.cut.as_ref()?.told().ok()?.position;
     let opening = exact.require_home_cut(rtdb_value::coord::Cut::new(database.0, position), exact.position().ok()?, &AlignedFacts).ok()?;
     let FrameClock::Batch(time) = AlignedFacts.clock(&opening).ok()? else { return None };
     let cut = proto::Cut { time_micros: Some(time.0), ..answer.cut.clone()? };
@@ -1987,14 +1991,14 @@ fn unsettled_write_reason(database: DatabaseId, error: &Anomaly) -> Reason {
     {
         let time_micros = error.context.get("system-time").and_then(|value| value.as_i64());
         return Reason::CutRetired(proto::refusal::CutRetired {
-            cut: Some(proto::Cut { database_id: to_wire(database), position, time_micros }),
+            cut: Some(proto::Cut { database_id: to_wire(database), position: Some(position), time_micros }),
         });
     }
     crate::protocol::status::reason_for_anomaly(error)
 }
 
 fn read_cut_refusal(database: DatabaseId, at: Option<u64>, error: &Anomaly) -> Reason {
-    let cut = |position| proto::Cut { database_id: to_wire(database), position, time_micros: None };
+    let cut = |position| proto::Cut { database_id: to_wire(database), position: Some(position), time_micros: None };
     if rtdb_database::errors::needs_cut_certificate(error) {
         let position = error.context.get("cut").and_then(|value| value.as_u64()).or(at);
         return Reason::CertificateRequired(proto::refusal::CertificateRequired { cut: position.map(cut) });
@@ -2072,7 +2076,7 @@ mod tests {
         let refused = Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The requested cut is retired")
             .with_context("position", 7u64.into());
         assert_eq!(read_cut_refusal(database, None, &refused), Reason::CutRetired(proto::refusal::CutRetired {
-            cut: Some(proto::Cut { database_id: to_wire(database), position: 7, time_micros: None }),
+            cut: Some(proto::Cut { database_id: to_wire(database), position: Some(7), time_micros: None }),
         }));
     }
 
@@ -2082,7 +2086,7 @@ mod tests {
         let retired = Anomaly::from_code(rtdb_fold_persisted::errors::CUT_RETIRED, "The cut is below the history floor")
             .with_context("position", 7u64.into()).with_context("system-time", 9i64.into()).with_prior_use_unknown();
         assert_eq!(unsettled_write_reason(database, &retired), Reason::CutRetired(proto::refusal::CutRetired {
-            cut: Some(proto::Cut { database_id: to_wire(database), position: 7, time_micros: Some(9) }),
+            cut: Some(proto::Cut { database_id: to_wire(database), position: Some(7), time_micros: Some(9) }),
         }));
         for reason in [rtdb_typed::changes::LossReason::BelowFloor, rtdb_typed::changes::LossReason::Inherited] {
             let lost = rtdb_typed::changes::LostHistory { through: rtdb_value::coord::Version(6), reason };
@@ -2434,7 +2438,7 @@ mod tests {
             let scope = bound.principal.reader_scope(bound.database.name());
             let mut chunks = bound.checked_read(DecodedRead::try_from(&request).unwrap()).await.unwrap().chunks;
             let page = chunks.next().await.unwrap().unwrap();
-            let position = page.cut.as_ref().unwrap().position;
+            let position = page.cut.as_ref().unwrap().position.unwrap();
             let shared = &page.answers[0];
             let independent = &page.answers[1];
             assert!(independent.recorded_answer.is_empty());
@@ -2593,7 +2597,7 @@ mod tests {
             let sealed = seal(1);
             let held_answer = page.answers[1].recorded_answer.clone();
             let recipe = &page.answers[1].answer_recipe;
-            let before = page.cut.unwrap().position;
+            let before = page.cut.unwrap().position.unwrap();
             let port = feed(&writer).await;
             let admission = port.admit_authority(&proto::InterestAuthority::default()).await.unwrap();
             let mut interests = InterestIndex::default();
@@ -2664,7 +2668,7 @@ mod tests {
             assert_eq!(progress.after_event, open.starting.event);
             assert!(progress.through_event.is_none());
             assert_eq!(advances.invalidated.iter().map(|event| event.id).collect::<Vec<_>>(), vec![10, 11, 12]);
-            assert!(advances.invalidated.iter().all(|event| event.observed.as_ref().unwrap().position >= grant.basis.position()));
+            assert!(advances.invalidated.iter().all(|event| event.observed.as_ref().unwrap().position.unwrap() >= grant.basis.position()));
             let (guarded, _) = send(3, Vec::new(), vec![typed::Guard::Witnessed { sealed: sealed.to_vec() }]).await.unwrap();
             assert!(matches!(guarded.adapter, Some(typed::Evidence::Unrecorded(typed::Refusal::AssertFailed { guard: 0, competitor: Some(_) }))));
             let unit_id = |id| {
@@ -2687,7 +2691,7 @@ mod tests {
                 FeedRead { interests: &interests, after, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None },
             ).await.unwrap() else { panic!("expected the first witnessed event"); };
             let RowChangeResponse::Page(first) = answer.split().0 else { panic!("expected a page of rows") };
-            assert_eq!(first.through.as_ref().unwrap().position, rows.basis.position());
+            assert_eq!(first.through.as_ref().unwrap().position.unwrap(), rows.basis.position());
             assert_eq!(first.groups[0].events.len(), 1);
             assert_eq!(first.groups[0].events[0].interest, 10);
             assert_eq!(first.groups[0].events[0].id.as_ref(), &[1]);
@@ -2805,7 +2809,7 @@ mod tests {
             let witness = port.admit_witness(interests.admission(1).unwrap(), &sealed, false, &Default::default()).await.unwrap();
             interests.register_target(10, Target::Witnessed(witness), 1, None).unwrap();
             let open = typed_changes();
-            let read_feed = FeedRead { interests: &interests, after: page.cut.as_ref().unwrap().position, after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None };
+            let read_feed = FeedRead { interests: &interests, after: page.cut.as_ref().unwrap().position.unwrap(), after_event: None, open: &open, witness_after: None, holds_nothing_at: None, drain_through: None };
 
             let put = |name: &str| typed::Mutation::Put {
                 table: table.clone(),
@@ -2831,7 +2835,7 @@ mod tests {
             let RowChangeResponse::Page(progress) = answer.split().0 else { panic!("expected a page of rows") };
             assert!(progress.groups.is_empty());
             assert_eq!(advances.invalidated, [proto::WitnessInvalidated {
-                edep_evidence: edep::encode(None, edep::Opening::SingleLog, progress.through.as_ref().unwrap().position).unwrap(),
+                edep_evidence: edep::encode(None, edep::Opening::SingleLog, progress.through.as_ref().unwrap().position.unwrap()).unwrap(),
                 id: 10, observed: progress.through,
             }]);
             let stale = decide(5, None, guard()).await;
@@ -2909,7 +2913,7 @@ mod tests {
                 let Some(proto::read_footprint::Dependency::Derived(sealed)) =
                     page.answers[0].summary_footprint.as_ref().and_then(|footprint| footprint.dependency.clone())
                 else { panic!("expected an authenticated total footprint"); };
-                (sealed, page.cut.as_ref().unwrap().position)
+                (sealed, page.cut.as_ref().unwrap().position.unwrap())
             };
             let (sealed, after) = witnessed().await;
             let port = feed(&writer).await;
@@ -2939,8 +2943,8 @@ mod tests {
                 let FeedPage::Read(answer, advances, _) = port.change_page(read_feed).await.unwrap()
                     else { panic!("expected a live witness invalidation"); };
                 let RowChangeResponse::Page(progress) = answer.split().0 else { panic!("expected a page of rows") };
-                assert_eq!(progress.through.as_ref().unwrap().position, through.unwrap_or(head));
-                advances.invalidated.iter().map(|invalidated| (invalidated.id, invalidated.observed.as_ref().unwrap().position)).collect::<Vec<_>>()
+                assert_eq!(progress.through.as_ref().unwrap().position.unwrap(), through.unwrap_or(head));
+                advances.invalidated.iter().map(|invalidated| (invalidated.id, invalidated.observed.as_ref().unwrap().position.unwrap())).collect::<Vec<_>>()
             };
             for through in [None, Some(cause)] {
                 assert_eq!(invalidated(&interests, after, through, head).await, [(10, cause)], "the invalidation names its causing commit, not the head");
@@ -3032,7 +3036,7 @@ mod tests {
             }));
             let request = ReadRequest {
                 queries: vec![query],
-                selector: Some(proto::read_request::Selector::At(initial.cut.unwrap().position)),
+                selector: Some(proto::read_request::Selector::At(initial.cut.unwrap().position.unwrap())),
                 ..original
             };
             let bound = call(Some(epoch)).await.bind_read(replica(Arc::clone(&writer), &request)).unwrap();
@@ -3312,7 +3316,7 @@ mod tests {
             assert!(tokio::time::timeout(Duration::from_secs(5), port.advanced(read, None)).await.unwrap().is_ok());
             let FeedPage::Read(answer, _, _) = port.page(read).await.unwrap() else { panic!("a watched page") };
             let RowChangeResponse::Page(page) = answer.split().0 else { panic!("expected a page of rows") };
-            assert_eq!(page.through.unwrap().position, through);
+            assert_eq!(page.through.unwrap().position.unwrap(), through);
             assert_eq!(page.groups.iter().flat_map(|group| &group.events).count(), 1);
         }
 
@@ -3569,7 +3573,7 @@ mod tests {
             let at_least = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(defined)), wait_millis: 10_000, ..typed_read() };
             let mut chunks = read_on(&at_least).await.unwrap().chunks;
             let page = chunks.next().await.expect("the follower answers").unwrap();
-            let answered = page.cut.unwrap().position;
+            let answered = page.cut.unwrap().position.unwrap();
             assert!(answered >= defined, "answered at {answered}, below the min cut {defined}");
 
             let ahead = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::MinCut(answered + 1)), wait_millis: 0, ..typed_read() };
@@ -3597,7 +3601,7 @@ mod tests {
             let exact = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(defined)), wait_millis: 10_000, ..typed_read() };
             let mut chunks = read_on(&exact).await.unwrap().chunks;
             let page = chunks.next().await.expect("the replica answers once it applied the position").unwrap();
-            assert_eq!(page.cut.unwrap().position, defined);
+            assert_eq!(page.cut.unwrap().position.unwrap(), defined);
 
             let applied = follower.handle().follower_progress().await.unwrap().position;
             let ahead = ReadRequest { selector: Some(rtdb_adapter_api::data::v1::read_request::Selector::At(applied + 1)), wait_millis: 0, ..typed_read() };
@@ -3651,7 +3655,7 @@ mod tests {
             let historical = read_on(basis).await.unwrap();
             let mut chunks = historical.chunks;
             let page = chunks.next().await.unwrap().unwrap();
-            assert_eq!(page.cut.unwrap().position, basis.position());
+            assert_eq!(page.cut.unwrap().position.unwrap(), basis.position());
             assert_eq!(page.work[0].served_by_replica, Some(true));
             let replica_plan = rtdb_adapter_api::typed::work::plan_receipt_from_wire(
                 page.work[0].plan.as_ref().expect("replica read carries plan receipt"),

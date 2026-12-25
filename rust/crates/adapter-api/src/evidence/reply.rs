@@ -13,7 +13,7 @@ use rtdb_history::writer_evidence::{admit_segment, attests, check};
 use rtdb_typed::submit::decision::{Binding, Outcome, RefusalClass, commitment};
 use rtdb_value::{coord::DatabaseId, error::Result, hash::Digest, retry_identity::RetryIdentity};
 
-use super::certificate::{AppliedOpening, exact_frame_at, required};
+use super::certificate::{AppliedOpening, exact_frame_at, required, told_cut};
 use crate::cell::v1 as cell;
 use crate::data::v1 as proto;
 
@@ -203,12 +203,13 @@ impl<'a> ReplyVerifier<'a> {
         let malformed = || Invalid::Malformed.anomaly();
         let Some(proto::submit_reply::Outcome::AnswerErased(answer)) = &reply.outcome else { return Err(malformed()) };
         let cut = required(&answer.cut)?;
-        if reply.database_id.as_ref() != self.database || cut.database_id.as_ref() != self.database {
+        let decided = told_cut(cut)?;
+        if reply.database_id.as_ref() != self.database || decided.database != self.database {
             return Err(Invalid::Identity.anomaly());
         }
-        if cut.position == 0 { return Err(malformed()); }
+        if decided.position == 0 { return Err(malformed()); }
         let signed = match (&answer.sealed, &answer.frame) {
-            (None, None) if answer.commit.is_none() && cut.time_micros.is_none() => None,
+            (None, None) if answer.commit.is_none() && decided.time_micros.is_none() => None,
             (Some(sealed), Some(frame)) => {
                 let (frame, at) = exact_frame_at(sealed, frame, cut, self.database)?;
                 self.admit_writer(&frame)?;
@@ -219,7 +220,7 @@ impl<'a> ReplyVerifier<'a> {
             }
             _ => return Err(malformed()),
         };
-        Ok(ErasedAnswer { rtdb_says_decided_at: cut.position, signed })
+        Ok(ErasedAnswer { rtdb_says_decided_at: decided.position, signed })
     }
 
     /// Names what RTDB says in a reply that claims no record, and proves none of it.
@@ -232,8 +233,8 @@ impl<'a> ReplyVerifier<'a> {
         if reply.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
         if reply.refusal_evidence.is_some() { return Err(malformed()); }
         let position = |cut: &Option<proto::Cut>| {
-            let cut = required(cut)?;
-            if cut.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
+            let cut = told_cut(required(cut)?)?;
+            if cut.database != self.database { return Err(Invalid::Identity.anomaly()); }
             Ok(cut.position)
         };
         match reply.outcome.as_ref().ok_or_else(malformed)? {

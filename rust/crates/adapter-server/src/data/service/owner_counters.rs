@@ -125,7 +125,7 @@ impl DataService {
                 Ok(UnaryAnswer::cleared(Cleared::unerasable(proto::OwnerCounterPage {
                     through: Some(proto::Cut {
                         database_id: body.database_id,
-                        position: held.cut.basis.position(),
+                        position: Some(held.cut.basis.position()),
                         time_micros: Some(held.cut.system_time.0),
                     }),
                     owner_epoch: held.tenure.epoch,

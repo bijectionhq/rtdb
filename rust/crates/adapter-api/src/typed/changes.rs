@@ -13,7 +13,7 @@ use rtdb_typed::{
 use rtdb_value::coord::{Cut, Version};
 use tonic::Status;
 
-use crate::{data::v1 as proto, status::invalid_request_status};
+use crate::{data::v1 as proto, status::{field_refused, invalid_request_status}};
 
 /// Register a credential on a feed before registering interests under its handle.
 pub fn register_authority(handle: u64, credential: proto::InterestAuthority) -> proto::ChangesCommand {
@@ -40,9 +40,9 @@ impl InterestChange {
     pub fn check_transition(&self, selection: &Selection, commit: Cut) -> Result<Option<ChangeTransition>, Status> {
         let Some(transition) = self.transition else { return Ok(None); };
         let receipt = self.writer_receipt.as_ref().ok_or_else(invalid)?;
-        let cut = receipt.commit.as_ref().ok_or_else(invalid)?;
+        let cut = receipt.commit.as_ref().ok_or_else(invalid)?.told().map_err(field_refused)?;
         let HostedChange::Row(row) = &self.change else { return Err(invalid()); };
-        if cut.database_id.as_ref() != commit.database_id() || cut.position != commit.position()
+        if cut.database != commit.database_id() || cut.position != commit.position()
             || row.transition(selection, rtdb_typed::filter::ValidSelect::All, commit, self.interest, &receipt.event_key)
                 != Some(transition)
         {
@@ -361,7 +361,7 @@ pub fn left_out(page: &proto::RowChangePage) -> Result<LeftOut, Status> {
         Wire::LossUnrecorded(_) => LeftOut::Unrecorded,
         Wire::Lost(lost) => {
             let lost = keyed::lost_history(lost)?;
-            let through = page.through.as_ref().ok_or_else(invalid)?.position;
+            let through = page.through.as_ref().ok_or_else(invalid)?.told().map_err(field_refused)?.position;
             if lost.through.0 < page.after || lost.through.0 > through { return Err(invalid()); }
             LeftOut::Lost(lost)
         }
@@ -386,7 +386,7 @@ pub fn from_wire<'p>(
     left_out(page)?;
     for group in &page.groups {
         let partial = page.after_event.is_some() && group.at == page.after
-            || page.through_event.is_some() && page.through.as_ref().is_none_or(|cut| cut.position == group.at);
+            || page.through_event.is_some() && page.through.as_ref().and_then(|cut| cut.position).is_none_or(|through| through == group.at);
         if group.events.iter().any(|event| !transition_shape(event, partial) || !replaced_shape(event) || !named_later_shape(event)) {
             return Err(invalid());
         }
@@ -418,7 +418,7 @@ fn decode_group<'p>(
     let events = group.events.iter().map(|event| {
         if event.writer_receipt.as_ref().is_some_and(|receipt| {
             receipt.event_key.len() != 32 || receipt.commit.as_ref().is_none_or(|cut| {
-                cut.database_id.len() != 16 || cut.position != group.at
+                cut.told().map_or(true, |cut| cut.position != group.at)
             })
         }) {
             return Err(invalid());
@@ -523,7 +523,7 @@ mod tests {
             label: vec![1], op: Op::Span { from: -10, to: Some(11) } };
         let event: InterestChange = InterestChange {
             interest: 7, transition: None, replaced: Replaced::NotStated, writer_receipt: Some(proto::ChangeWriterReceipt {
-                commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: 9, time_micros: Some(12) }),
+                commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: Some(9), time_micros: Some(12) }),
                 event_key: Bytes::from(vec![1; 32]), write_admission: None,
             }),
             change: HostedChange::Row(RowChange {
@@ -545,7 +545,7 @@ mod tests {
         use rtdb_typed::changes::{LossReason, LostHistory};
         let read = |page: &proto::RowChangePage| (left_out(page).ok(), from_wire(page, &BTreeMap::new(), |_| None).is_ok());
         let page = |stated| proto::RowChangePage {
-            after: 3, through: Some(proto::Cut { position: 9, ..Default::default() }), left_out: stated, ..Default::default()
+            after: 3, through: Some(proto::Cut { position: Some(9), ..Default::default() }), left_out: stated, ..Default::default()
         };
         assert_eq!(read(&page(None)), (None, false));
         let lost = |through| LeftOut::Lost(LostHistory { through: Version(through), reason: LossReason::Inherited });
@@ -575,7 +575,7 @@ mod tests {
             transition: None, replaced: Replaced::NotStated, interest: 7,
             writer_receipt: Some(proto::ChangeWriterReceipt {
                 write_admission: None,
-                commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: 9, time_micros: Some(12) }),
+                commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: Some(9), time_micros: Some(12) }),
                 event_key: Bytes::from(vec![after.id[0]; 32]),
             }),
             change: HostedChange::Row(RowChange {
@@ -613,9 +613,9 @@ mod tests {
         orphan.groups[0].events.pop();
         assert!(from_wire(&orphan, &tables, |_| Some(&ChangeProjection::Full)).is_err());
 
-        wire.groups[0].events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = 8;
+        wire.groups[0].events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = Some(8);
         assert!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Full)).is_err());
-        wire.groups[0].events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = 9;
+        wire.groups[0].events[0].writer_receipt.as_mut().unwrap().commit.as_mut().unwrap().position = Some(9);
         wire.groups[0].events[0].before = vec![2];
         wire.groups[0].events[1].before = vec![0];
         assert!(from_wire(&wire, &tables, |_| Some(&ChangeProjection::Full)).is_err());
@@ -633,7 +633,7 @@ mod tests {
             transition: None, replaced: Replaced::NotStated, interest: 7, change,
             writer_receipt: Some(proto::ChangeWriterReceipt {
                 write_admission: None,
-                commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: 9, time_micros: Some(12) }),
+                commit: Some(proto::Cut { database_id: Bytes::from_static(&[9; 16]), position: Some(9), time_micros: Some(12) }),
                 event_key: Bytes::from_static(&[2; 32]),
             }),
         };

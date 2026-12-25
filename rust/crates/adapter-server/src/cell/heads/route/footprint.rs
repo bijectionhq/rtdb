@@ -164,7 +164,7 @@ impl BoundHeads {
                 FootprintUnknown::HeadChanged => BoundReason::HeadChanged,
             }),
         };
-        let cut = |position, time_micros| Some(proto::Cut { database_id: database_id.clone(), position, time_micros });
+        let cut = |position, time_micros| Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros });
         Ok((proto::RetainedFootprint {
             head_version: footprint.head_version,
             cut: cut(footprint.position, footprint.time_micros),
@@ -243,7 +243,7 @@ impl BoundHeads {
         let result = node.access.logical_census(pool, *database, ask, node.footprint_inventory.as_ref()).await;
         let release = grant.release(self.renewed().await?, &binding)?;
         let cut_message = |cut: CensusCut| proto::Cut {
-            database_id: database_id.clone(), position: cut.version.0, time_micros: cut.time_micros,
+            database_id: database_id.clone(), position: Some(cut.version.0), time_micros: cut.time_micros,
         };
         let log_cut = |cut: CensusCut| cut.log_position.map(|position| proto::LogCut {
             database_id: database_id.clone(), log_position: position.0, time_micros: cut.time_micros,
@@ -337,7 +337,7 @@ impl NodeHeads {
         Ok(proto::RetainedFloor {
             floor: Some(proto::Cut {
                 database_id: database_id.clone(),
-                position: history.in_force.position,
+                position: Some(history.in_force.position),
                 time_micros: history.in_force.time_micros,
             }),
             collected_before: history.collected_before,
@@ -395,7 +395,7 @@ impl FloorsSealer {
 /// The wire form of `read`, the floors of the database `database_id`, unsealed.
 pub(crate) fn restorable_floors(database_id: &Bytes, read: &IncarnationFloors) -> proto::RestorableFloors {
     use proto::incarnation::Opened;
-    let cut = |position, time_micros| Some(proto::Cut { database_id: database_id.clone(), position, time_micros });
+    let cut = |position, time_micros| Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros });
     let floor = |floor: rtdb_log::restorable_floor::RestorableFloor| cut(floor.position, floor.time_micros);
     proto::RestorableFloors {
         head_version: read.head_version,

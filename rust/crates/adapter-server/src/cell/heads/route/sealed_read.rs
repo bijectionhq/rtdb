@@ -26,7 +26,7 @@ impl BoundHeads {
         let tokens = sealed.read_tokens();
         let queries = crate::protocol::read_cursors::open_section_cursors(queries, &tokens).await?;
         let at = request.at;
-        let named = proto::Cut { database_id: Bytes::copy_from_slice(&request.database.0), position: at, time_micros: None };
+        let named = proto::Cut { database_id: Bytes::copy_from_slice(&request.database.0), position: Some(at), time_micros: None };
         match sealed_cut(at, sealed.pinned_floor().position, sealed.terminal()) {
             SealedCut::Answers => {}
             SealedCut::Unsealable => {
@@ -46,11 +46,12 @@ impl BoundHeads {
                 }
             })?;
             let cut = crate::protocol::pages::read_cut(request.database, &read)?;
-            let evidence = if cut.position == 0 {
+            let answered = cut.told().map_err(|_| Reason::Internal(Empty {}))?.position;
+            let evidence = if answered == 0 {
                 cut_evidence(None, None)
             } else {
                 use rtdb_database::serving::CutOpening;
-                let opening = sealed.cut_opening(cut.position).await.map_err(|error| cut_refusal(&error, &cut))?;
+                let opening = sealed.cut_opening(answered).await.map_err(|error| cut_refusal(&error, &cut))?;
                 match opening {
                     // The birth record opens the cut its database was born at. It signs no earlier one.
                     Some(CutOpening::Birth(birth)) => birth_cut_evidence(&birth).map_err(|error| refusal(&error))?,

@@ -158,7 +158,7 @@ async fn footprint_grant_admits_only_retained_footprint_within_its_database() {
     assert!(matches!(entries[0].outcome.as_ref(), Some(CensusOutcome::HeadChanged(changed))
         if changed.current_head_version == current && changed.held.is_none()
             && changed.register_version == 1 && changed.register_digest.len() == 32
-            && changed.current_cut == Some(proto::Cut { database_id: query(allowed).database_id, position: 0, time_micros: None })));
+            && changed.current_cut == Some(proto::Cut { database_id: query(allowed).database_id, position: Some(0), time_micros: None })));
     let read_only = Leaf { rights: RightSet::only(Right::Read), ..leaf };
     let signed = Signed::sign(&read_only, key.signer().as_ref()).unwrap();
     let raw = Chain::single_leaf(read_only.cell.clone(), read_only.root.clone(), 1, signed).unwrap().encode_cbor();
@@ -447,8 +447,8 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     crate::verbs::directory::head_evidence(&request, &after_first_heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     assert_eq!(generation(&after_first_heads[0]), (1 << 64) | 5);
     let observed_restore = after_first_heads[0].last_restore.as_ref().expect("last_restore present after restore");
-    assert_eq!(observed_restore.marker, Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: Some(2) }));
-    assert_eq!(observed_restore.cap, Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: Some(2) }));
+    assert_eq!(observed_restore.marker, Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: Some(2) }));
+    assert_eq!(observed_restore.cap, Some(proto::Cut { database_id: id.clone(), position: Some(2), time_micros: Some(2) }));
     assert!(observed_restore.sealed.is_some());
     assert!(observed_restore.frame.is_some());
     assert!(observed_restore.opening.is_some());
@@ -460,18 +460,18 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
             chain_base: Bytes::copy_from_slice(&chain_base(segment.genesis.id())),
             position: 0,
         })),
-        through: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: Some(2) }),
+        through: Some(proto::Cut { database_id: id.clone(), position: Some(2), time_micros: Some(2) }),
         writer_epoch: None,
     };
     assert_eq!(route.seals_after(from_genesis.clone().try_into().unwrap()).await.unwrap().0.entries.len(), 2, "positions at or below cap stay readable");
 
     let expected_first_undone = Reason::Undone(proto::refusal::Undone {
-        restored_marker: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: Some(2) }),
-        cap: Some(proto::Cut { database_id: id.clone(), position: 2, time_micros: Some(2) }),
+        restored_marker: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: Some(2) }),
+        cap: Some(proto::Cut { database_id: id.clone(), position: Some(2), time_micros: Some(2) }),
     });
     // `through` inside (2, 5) refuses Undone.
     let through_undone = proto::SealsAfterRequest {
-        through: Some(proto::Cut { database_id: id.clone(), position: 4, time_micros: None }),
+        through: Some(proto::Cut { database_id: id.clone(), position: Some(4), time_micros: None }),
         ..from_genesis.clone()
     };
     assert_eq!(route.seals_after(through_undone.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_first_undone.clone()));
@@ -479,7 +479,7 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     let start_undone = proto::SealsAfterRequest {
         database_id: id.clone(),
         start: Some(Start::After(seal_evidence(&segment.genesis, Some(&seals[2]), proto::SealKind::Exact))),
-        through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+        through: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: None }),
         writer_epoch: None,
     };
     assert_eq!(route.seals_after(start_undone.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_first_undone));
@@ -508,23 +508,23 @@ async fn head_evidence_exposes_last_restore_and_seals_after_refuses_undone_inter
     crate::verbs::directory::head_evidence(&request, &after_second_heads, &rtdb_history::frame_facts::AlignedFacts).unwrap();
     assert_eq!(generation(&after_second_heads[0]), (1 << 64) | 7);
     let observed_second = after_second_heads[0].last_restore.as_ref().expect("last_restore updated");
-    assert_eq!(observed_second.marker, Some(proto::Cut { database_id: id.clone(), position: 7, time_micros: Some(1) }));
-    assert_eq!(observed_second.cap, Some(proto::Cut { database_id: id.clone(), position: 1, time_micros: Some(1) }));
+    assert_eq!(observed_second.marker, Some(proto::Cut { database_id: id.clone(), position: Some(7), time_micros: Some(1) }));
+    assert_eq!(observed_second.cap, Some(proto::Cut { database_id: id.clone(), position: Some(1), time_micros: Some(1) }));
 
     let expected_second_undone = Reason::Undone(proto::refusal::Undone {
-        restored_marker: Some(proto::Cut { database_id: id.clone(), position: 7, time_micros: Some(1) }),
-        cap: Some(proto::Cut { database_id: id.clone(), position: 1, time_micros: Some(1) }),
+        restored_marker: Some(proto::Cut { database_id: id.clone(), position: Some(7), time_micros: Some(1) }),
+        cap: Some(proto::Cut { database_id: id.clone(), position: Some(1), time_micros: Some(1) }),
     });
     // Previously readable cap position 2 and old marker 5 now both refuse Undone under (1, 7).
     assert_eq!(route.seals_after(from_genesis.clone().try_into().unwrap()).await.map(|(page, _)| page), Err(expected_second_undone.clone()));
     let at_old_marker = proto::SealsAfterRequest {
-        through: Some(proto::Cut { database_id: id.clone(), position: 5, time_micros: None }),
+        through: Some(proto::Cut { database_id: id.clone(), position: Some(5), time_micros: None }),
         ..from_genesis.clone()
     };
     assert_eq!(route.seals_after(at_old_marker.try_into().unwrap()).await.map(|(page, _)| page), Err(expected_second_undone));
     // Position 1 (at new cap) stays readable.
     let at_new_cap = proto::SealsAfterRequest {
-        through: Some(proto::Cut { database_id: id, position: 1, time_micros: Some(1) }),
+        through: Some(proto::Cut { database_id: id, position: Some(1), time_micros: Some(1) }),
         ..from_genesis
     };
     assert_eq!(route.seals_after(at_new_cap.try_into().unwrap()).await.unwrap().0.entries.len(), 1);
@@ -726,7 +726,7 @@ async fn two_restore_chain_verifies_back_to_birth_or_floor_and_rejects_tampering
     let Some(End::Floor(floor)) = &floored_page.end else {
         panic!("expected typed End::Floor, got {:?}", floored_page.end);
     };
-    assert_eq!(floor.cut.as_ref().map(|cut| cut.position), Some(6));
+    assert_eq!(floor.cut.as_ref().and_then(|cut| cut.position), Some(6));
     assert!(floor.evidence.is_some());
 
     // An evidence-less End::Floor is refused.
@@ -761,7 +761,7 @@ async fn retained_floor_answers_the_live_floor_and_pending_collection() {
     assert!(release.unwrap().windows().is_empty());
     assert_eq!(reply.database_id, id);
     let Some(proto::retained_floor_reply::Outcome::Retained(retained)) = reply.outcome else { panic!("expected retained floor") };
-    assert_eq!(retained.floor, Some(proto::Cut { database_id: id, position: 1, time_micros: Some(5) }));
+    assert_eq!(retained.floor, Some(proto::Cut { database_id: id, position: Some(1), time_micros: Some(5) }));
     assert_eq!(retained.collected_before, 0);
     assert!(retained.seal.is_empty());
 }
@@ -840,7 +840,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     let generation = u128::from_be_bytes(head.incarnation_generation.as_ref().unwrap().as_ref().try_into().unwrap());
     assert_eq!(generation as u64, 7);
     let marker = head.last_restore.as_ref().unwrap();
-    assert_eq!(marker.marker.as_ref().unwrap().position, 7);
+    assert_eq!(marker.marker.as_ref().unwrap().position.unwrap(), 7);
     let footprints = route.retained_footprint(vec![footprint_query(db)]).await.into_parts().0;
     let Some(proto::retained_footprint_entry::Outcome::Footprint(footprint)) = &footprints[0].outcome else { panic!("{footprints:?}") };
     assert!(footprint.cut.as_ref().unwrap().time_micros < footprint.order_time_micros);
@@ -864,22 +864,22 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
             chain_base: Bytes::copy_from_slice(&logkeeper_contract::chain_base(segment.id)),
             position: 0,
         })),
-        through: Some(proto::Cut { database_id: id.clone(), position: through, time_micros: None }),
+        through: Some(proto::Cut { database_id: id.clone(), position: Some(through), time_micros: None }),
         writer_epoch: None,
     };
     assert_eq!(route.seals_after(seals_request(7).try_into().unwrap()).await.unwrap().0.entries.len(), 7);
     let Err(Reason::Undone(undone)) = route.seals_after(seals_request(6).try_into().unwrap()).await else {
         panic!("LSN 6 has version 7 inside the undone interval");
     };
-    assert_eq!(undone.restored_marker.unwrap().position, 8);
-    assert_eq!(undone.cap.unwrap().position, 1);
+    assert_eq!(undone.restored_marker.unwrap().position.unwrap(), 8);
+    assert_eq!(undone.cap.unwrap().position.unwrap(), 1);
 
-    let cut = |position: u64| Some(proto::Cut { database_id: id.clone(), position, time_micros: Some(position as i64) });
+    let cut = |position: u64| Some(proto::Cut { database_id: id.clone(), position: Some(position), time_micros: Some(position as i64) });
     let restored_at = |marker| Some(proto::Incarnation { opened: Some(Opened::RestoredAt(marker)) });
     let birth = Some(proto::Incarnation { opened: Some(Opened::Birth(Empty {})) });
     let retired = |marker, marker_version, cap: u64| Some(proto::Retirement { marker, marker_version: Some(marker_version), cap: cut(cap) });
     let keyed = |floors: &proto::RestorableFloors| floors.incarnations.iter()
-        .map(|entry| (entry.incarnation.clone(), entry.retired.clone(), entry.floor.as_ref().map(|floor| floor.position)))
+        .map(|entry| (entry.incarnation.clone(), entry.retired.clone(), entry.floor.as_ref().and_then(|floor| floor.position)))
         .collect::<Vec<_>>();
 
     // The floor 0 lies at or below both caps: every incarnation, live and retired, takes it.
@@ -911,7 +911,7 @@ async fn restorable_floors_key_every_incarnation_of_the_restore_chain_and_are_lo
     ).unwrap();
     assert_eq!(floor_address, Lsn(5));
     let mut against_wrong_version = floor.clone();
-    against_wrong_version.cut.as_mut().unwrap().position = 5;
+    against_wrong_version.cut.as_mut().unwrap().position = Some(5);
     assert!(crate::protocol::seal_evidence::verify_restorable_floor(&id, &against_wrong_version, &rtdb_history::frame_facts::AlignedFacts).is_err());
     assert!(floors.targets.is_empty());
 

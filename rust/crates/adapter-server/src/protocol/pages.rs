@@ -230,7 +230,7 @@ async fn project_change_window<A>(
     let writer_receipt = |at, event_key: [u8; 32], admission: Option<&rtdb_format::event::EventAdmission>| -> Outcome<proto::ChangeWriterReceipt> {
         let time = times.get(&at).ok_or_else(incomplete)?;
         Ok(proto::ChangeWriterReceipt {
-            commit: Some(proto::Cut { database_id: to_wire(database), position: at, time_micros: Some(time.0) }),
+            commit: Some(proto::Cut { database_id: to_wire(database), position: Some(at), time_micros: Some(time.0) }),
             event_key: event_key.to_vec().into(),
             write_admission: admission.map(|held| rtdb_wire::admission::decode_write_admission(held.encoded()))
                 .transpose().map_err(|_| incomplete())?,
@@ -421,7 +421,7 @@ async fn project_change_window<A>(
             ).map_err(|error| crate::protocol::lifecycle::refusal(&error))?,
             certificate: None, frame: None, owner_complete_through: None, inherited: None,
             after: read.after,
-            through: Some(proto::Cut { database_id: to_wire(database), position: last, time_micros: (last > 0).then_some(time.0) }),
+            through: Some(proto::Cut { database_id: to_wire(database), position: Some(last), time_micros: (last > 0).then_some(time.0) }),
             groups: encoded.groups,
             rows: encoded.rows,
             sealed: None,
@@ -561,7 +561,7 @@ pub(crate) fn restore_marker(restore: rtdb_database::feeds::ExpiredRestore) -> p
 /// missed only where the history was read.
 pub fn cursor_expired(database_id: bytes::Bytes, end: FeedEnd, time: Option<rtdb_value::timestamp::Timestamp>, restores: MissedRestores) -> Reason {
     use proto::refusal::cursor_expired::{End, Restores};
-    let cut = proto::Cut { database_id, position: end.at(), time_micros: time.map(|time| time.0) };
+    let cut = proto::Cut { database_id, position: Some(end.at()), time_micros: time.map(|time| time.0) };
     let end = match end {
         FeedEnd::Retired { .. } => End::Retired(cut),
         FeedEnd::Cut { .. } => End::Cut(cut),
@@ -634,7 +634,7 @@ pub fn timed_cut_to_wire(database: DatabaseId, cut: rtdb_value::coord::TimedCut)
         return Err(Reason::IncompleteHistory(proto::Empty {}));
     }
     let position = cut.basis.position();
-    Ok(proto::Cut { database_id: to_wire(cut.basis.database), position, time_micros: (position > 0).then_some(cut.system_time.0) })
+    Ok(proto::Cut { database_id: to_wire(cut.basis.database), position: Some(position), time_micros: (position > 0).then_some(cut.system_time.0) })
 }
 
 pub fn read_cut(database: DatabaseId, read: &AdapterRows) -> Outcome<proto::Cut> {
@@ -689,7 +689,7 @@ pub async fn typed_read_page(
         Some(certificate) => edep::Opening::of(certificate).map_err(|error| crate::protocol::lifecycle::refusal(&error))?,
         None => edep::Opening::SingleLog,
     };
-    let edep_evidence = edep::encode(read.custody_edep, opening, cut.position)
+    let edep_evidence = edep::encode(read.custody_edep, opening, read.cut.basis.position())
         .map_err(|error| crate::protocol::lifecycle::refusal(&error))?;
     let mut answers = Vec::with_capacity(read.answers.len());
     for (index, answer) in read.answers.iter().enumerate() {
@@ -942,7 +942,7 @@ mod tests {
         let cut = TimedCut { basis: Cut::new([1; 16], 35), system_time: Timestamp(100) };
         let wire = timed_cut_to_wire(DatabaseId([1; 16]), cut).unwrap();
         assert_eq!(DatabaseId::from_slice(&wire.database_id), Some(cut.basis.database));
-        assert_eq!(wire.position, 35);
+        assert_eq!(wire.position, Some(35));
         assert!(matches!(timed_cut_to_wire(DatabaseId([2; 16]), cut), Err(Reason::IncompleteHistory(_))));
     }
 
@@ -1237,7 +1237,7 @@ mod tests {
         assert_eq!(page.groups[0].events.iter().map(|event| event.interest).collect::<Vec<_>>(), [1], "the denied scope's interest has no event");
         let receipt = page.groups[0].events[0].writer_receipt.as_ref().unwrap();
         assert_eq!(receipt.event_key.as_ref(), &[1; 32]);
-        assert_eq!(receipt.commit.as_ref().unwrap().position, 1);
+        assert_eq!(receipt.commit.as_ref().unwrap().position, Some(1));
     }
 
     /// A delete that shows a label reader the image it ended, and is not visible itself, is what an erased put leaves. It says
@@ -1470,7 +1470,7 @@ mod tests {
         let RowChangeResponse::Page(next) = project_typed_changes(&source, database, resume).await.unwrap()
             else { panic!("resumed fragment") };
         assert_eq!(next.after_event.as_ref(), Some(after));
-        assert_eq!(next.through.as_ref().unwrap().position, 1);
+        assert_eq!(next.through.as_ref().unwrap().position, Some(1));
         assert_eq!(next.groups[0].events.len(), 1);
         assert_eq!(next.groups[0].events[0].interest, 2);
         assert_eq!(next.groups[0].events[0].writer_receipt, first_event.writer_receipt);
@@ -1502,7 +1502,7 @@ mod tests {
                 interest,
                 writer_receipt: Some(proto::ChangeWriterReceipt {
                     write_admission: None,
-                    commit: Some(proto::Cut { database_id: to_wire(DatabaseId([1; 16])), position: 1, time_micros: Some(5) }),
+                    commit: Some(proto::Cut { database_id: to_wire(DatabaseId([1; 16])), position: Some(1), time_micros: Some(5) }),
                     event_key: vec![2; 32].into(),
                 }),
                 change: HostedChange::Row(RowChange {
@@ -1799,7 +1799,7 @@ mod tests {
         let delivered: Vec<_> = page.groups.iter().flat_map(|group| group.events.iter().map(|event| (group.at, event.interest))).collect();
         assert_eq!(delivered, [(1, 1), (2, 2), (3, 1), (3, 2)]);
         assert!(page.through_event.is_none());
-        let through = page.through.unwrap().position;
+        let through = page.through.unwrap().position.unwrap();
         assert_eq!(through, 4);
         let RowChangeResponse::Page(resumed) = project_typed_changes(&source, database, read(through)).await.unwrap()
             else { panic!("resumed page") };

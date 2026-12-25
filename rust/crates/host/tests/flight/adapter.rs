@@ -343,7 +343,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let first = submit(2, vec![put(1)]).await;
     let Outcome::Page(page) = next(&mut replies).await else { panic!("the first write produces a page") };
     assert_eq!(page.after, after);
-    assert_eq!(page.through.unwrap().position, first);
+    assert_eq!(page.through.unwrap().position.unwrap(), first);
     let events: Vec<_> = page.groups.iter().flat_map(|group| &group.events)
         .map(|event| (event.interest, event.id.as_ref())).collect();
     assert_eq!(events, [(2, &[1u8][..])]);
@@ -357,7 +357,7 @@ async fn changes_admits_signed_interests_over_tls_and_uses_their_own_read_rights
     let second = submit(3, vec![put(2)]).await;
     let Outcome::Page(page) = next(&mut replies).await else { panic!("the write after renewal produces a page") };
     assert_eq!(page.after, first);
-    assert_eq!(page.through.unwrap().position, second);
+    assert_eq!(page.through.unwrap().position.unwrap(), second);
     let mut events: Vec<_> = page.groups.iter().flat_map(|group| &group.events)
         .map(|event| (event.interest, event.id.as_ref())).collect();
     events.sort_unstable();
@@ -872,7 +872,7 @@ async fn pool_data_calls_route_many_databases_locally_and_relay_the_write() {
             let Some(proto::read_reply::Outcome::Page(page)) = reply.outcome.clone() else { panic!("expected local read") };
             let cut = page.cut.unwrap();
             assert_eq!(cut.database_id.as_ref(), &[id; 16]);
-            assert_eq!(cut.position, 0);
+            assert_eq!(cut.position, Some(0));
             assert!(page.complete);
             assert!(matches!(page.evidence.unwrap().anchor, Some(proto::read_cut_evidence::Anchor::Genesis(_))));
         }
@@ -1013,7 +1013,7 @@ async fn a_pool_read_is_relayed_to_its_follower_which_refuses_a_min_cut_it_has_n
     let proto::read_reply::Outcome::Page(page) = client.read_outcome(read(Some(0))).await else {
         panic!("the follower answers a read at its admitted cut")
     };
-    let answered = page.cut.unwrap().position;
+    let answered = page.cut.unwrap().position.unwrap();
     assert_eq!(answered, 0);
 
     let proto::read_reply::Outcome::Refusal(refused) = client.read_outcome(read(Some(answered + 1))).await else {
@@ -1129,7 +1129,7 @@ async fn a_pool_head_read_obtains_a_remote_read_index_and_the_follower_answers_t
         wait_millis: 1000, require_cut_evidence: true, signed_cut: Some(proto::SignedCutRequest::default()), ..tenant_read()
     };
     let proto::read_reply::Outcome::Page(page) = client.read_outcome(request).await else { panic!("the follower answers the certified cut") };
-    assert_eq!(page.cut.unwrap().position, committed);
+    assert_eq!(page.cut.unwrap().position.unwrap(), committed);
     assert_eq!(page.evidence.unwrap().sealed.unwrap().kind(), proto::SealKind::Exact);
     let signed = page.signed_cut.expect("the follower relays the writer's signature with its read index");
     assert!(logkeeper_contract::BatchSeal::decode(&signed.seal).unwrap().commit.0 >= committed);
@@ -1210,7 +1210,7 @@ async fn a_head_read_without_an_epoch_is_served_from_the_parked_head_of_a_suspen
 
     let head = proto::ReadRequest { wait_millis: 1000, require_cut_evidence: true, ..tenant_read() };
     let proto::read_reply::Outcome::Page(page) = client.read_outcome(head).await else { panic!("the parked head answers") };
-    assert_eq!(page.cut.unwrap().position, committed);
+    assert_eq!(page.cut.unwrap().position.unwrap(), committed);
     assert_eq!(page.evidence.unwrap().sealed.unwrap().kind(), proto::SealKind::Exact);
 
     let refused = async |client: &mut Data, request: proto::ReadRequest| match client.read(request).await {
@@ -1291,7 +1291,7 @@ async fn a_head_read_on_a_node_that_does_not_write_its_database_answers_the_writ
     let proto::read_reply::Outcome::Page(page) = client.read_outcome(signed_head).await else {
         panic!("the writer answers a head read")
     };
-    assert_eq!(page.cut.unwrap().position, committed, "a head read sees the writer's latest commit");
+    assert_eq!(page.cut.unwrap().position.unwrap(), committed, "a head read sees the writer's latest commit");
     let signed = page.signed_cut.expect("the writer signs its tip");
     let seal = logkeeper_contract::BatchSeal::decode(&signed.seal).unwrap();
     assert!(seal.last.0 >= committed && seal.commit.0 >= committed, "the signature reaches the answer's cut");
@@ -1306,14 +1306,14 @@ async fn a_head_read_on_a_node_that_does_not_write_its_database_answers_the_writ
         require_cut_evidence: true, ..tenant_read()
     };
     if let proto::read_reply::Outcome::Page(page) = client.read_outcome(sealed_head).await {
-        assert_eq!(page.cut.unwrap().position, committed, "a sealed head read sees the writer's latest commit");
+        assert_eq!(page.cut.unwrap().position.unwrap(), committed, "a sealed head read sees the writer's latest commit");
     }
     sql.update("INSERT INTO docs (_id) VALUES (2)", None).await;
     let next = writer.seat("tenant").maintenance().applied_head().await.unwrap().cut().basis.position();
     let proto::read_reply::Outcome::Page(page) = client.read_outcome(tenant_read()).await else {
         panic!("the writer answers a head read")
     };
-    assert_eq!(page.cut.unwrap().position, next, "the next head read sees the next commit");
+    assert_eq!(page.cut.unwrap().position.unwrap(), next, "the next head read sees the next commit");
     assert_eq!(ingress.replica_reads.load(std::sync::atomic::Ordering::SeqCst), 0, "no head read reaches a replica");
     assert!(ingress.writer_calls.load(std::sync::atomic::Ordering::SeqCst) >= 4);
     drop(client);
@@ -1426,12 +1426,12 @@ async fn adapter_unhold_releases_only_the_callers_pin_and_a_second_release_succe
     assert_eq!(release_feed_pin(&mut other, database, 3).await, Released(proto::Empty {}));
     let held = maintenance.applied_head().await.unwrap();
     assert_eq!(held.meta.pins().count(), 1);
-    assert!(held.applied_version().0 > recorded.position, "the other principal closed its own absent name");
+    assert!(held.applied_version().0 > recorded.position.unwrap(), "the other principal closed its own absent name");
 
     assert_eq!(release_feed_pin(&mut owner, database, 3).await, Released(proto::Empty {}));
     let released = maintenance.applied_head().await.unwrap();
     assert_eq!(released.meta.pins().count(), 0);
-    assert!(released.applied_version().0 > recorded.position);
+    assert!(released.applied_version().0 > recorded.position.unwrap());
     assert_eq!(release_feed_pin(&mut owner, database, 3).await, Released(proto::Empty {}));
     let closed = maintenance.applied_head().await.unwrap().applied_version();
     assert!(closed > released.applied_version(), "the absent close fences late acquisition");
@@ -2431,7 +2431,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         };
         let read_reply::Outcome::Page(page) = client.read_outcome(read()).await else { panic!("the seat publishes a snapshot") };
         let basis = page.speculative.unwrap();
-        assert_eq!(basis.position, page.cut.unwrap().position);
+        assert_eq!(basis.position, page.cut.unwrap().position.unwrap());
         assert!(page.evidence.is_none());
         let write = proto::SubmitRequest {
             database: "tenant".into(), basis_generation: basis.generation.clone(),
@@ -2451,7 +2451,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             panic!("the terminal frame reports durability")
         };
         assert!(decided.position > basis.position);
-        assert_eq!(decided.position, applied.cut.unwrap().position);
+        assert_eq!(decided.position, applied.cut.unwrap().position.unwrap());
         assert!(replies.message().await.unwrap().is_none());
         let write = proto::SubmitRequest { database: "tenant".into(), ..erase(2, &[ERASED_UNIT]) };
         cell.pass_writes();
@@ -2466,13 +2466,13 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_ne!(speculative.generation, basis.generation);
         assert!(speculative.position >= decided.position);
         let Some(submit_reply::Outcome::Applied(erased)) = replies.message().await.unwrap().unwrap().outcome else { panic!("the erase applied") };
-        assert_eq!(decided.position, erased.cut.as_ref().unwrap().position);
+        assert_eq!(decided.position, erased.cut.as_ref().unwrap().position.unwrap());
         assert!(replies.message().await.unwrap().is_none());
         let stale = proto::SubmitRequest { basis_generation: basis.generation, ..define_and_put(3, &[]) };
         assert!(matches!(send(&mut client, stale).await, submit_reply::Outcome::Refusal(refused)
             if refused.effect() == proto::refusal::Effect::MayHaveApplied && matches!(refused.reason, Some(Reason::GenerationEnded(_)))));
         let read_reply::Outcome::Page(page) = client.read_outcome(read()).await else { panic!("the refused submit leaves the head available") };
-        assert_eq!(page.cut.unwrap().position, erased.cut.unwrap().position);
+        assert_eq!(page.cut.unwrap().position.unwrap(), erased.cut.unwrap().position.unwrap());
         running.stop().await;
     }
 
@@ -2706,7 +2706,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let first = place_census(held_census(None, 1)).await.unwrap();
         assert_eq!(first.places, [Bytes::from_static(b"a")]);
         let Some(Next::Continuation(cursor)) = first.next else { panic!("expected a held continuation") };
-        let first_cut = first.cut.unwrap().position;
+        let first_cut = first.cut.unwrap().position.unwrap();
         let prefix = proto::Guard {
             guard: Some(proto::guard::Guard::Witnessed(first.range_witness.unwrap())), answer_recipe: Bytes::new(),
         };
@@ -2717,7 +2717,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert!(matches!(send(&mut client, delete).await, submit_reply::Outcome::Applied(_)));
         seat.maintenance().retained_root(None).await.unwrap();
         let tail = place_census(held_census(Some(Start::Continuation(cursor.clone())), 8)).await.unwrap();
-        assert!(tail.cut.unwrap().position > first_cut);
+        assert!(tail.cut.unwrap().position.unwrap() > first_cut);
         assert_eq!(tail.places, [Bytes::from_static(b"b"), Bytes::from_static(b"c"), Bytes::from_static(b"d")]);
         assert!(tail.next.is_none());
         let guarded = |retry| proto::SubmitRequest {
@@ -2823,17 +2823,17 @@ use rtdb_adapter_server::data::service::DataRoutes;
             database: "tenant".into(), database_id: DATABASE.as_bytes().to_vec().into(), writer_epoch: Some(epoch),
             at, records: vec![record(key), record(b"absent")],
         };
-        let exact = client.request(request(Some(first.position)));
+        let exact = client.request(request(first.position));
         let old = client.client.read_global_generations(exact).await.unwrap().into_inner();
         assert_eq!(old.cut, Some(first.clone()));
-        assert_eq!(old.entries[0].generation, Some(first.position));
+        assert_eq!(old.entries[0].generation, first.position);
         assert_eq!(old.entries[1].generation, None);
         assert!(old.evidence.as_ref().is_some_and(|evidence| evidence.frame.is_some()));
 
         let head = client.request(request(None));
         let current = client.client.read_global_generations(head).await.unwrap().into_inner();
         assert_eq!(current.cut, Some(second.clone()));
-        assert_eq!(current.entries[0].generation, Some(second.position));
+        assert_eq!(current.entries[0].generation, second.position);
         assert_eq!(old.incarnation, current.incarnation);
         running.stop().await;
     }
@@ -2890,7 +2890,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let request = client.request(lookup());
         let initial = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
         assert_eq!(initial.lane_count, Some(1));
-        assert_eq!(initial.layout_generation, initial.cut.as_ref().map(|cut| cut.position));
+        assert_eq!(initial.layout_generation, initial.cut.as_ref().and_then(|cut| cut.position));
         assert_eq!(publication_count(&running.server, None).await, 0);
 
         let target = |retry| proto::PublicationTarget {
@@ -2936,9 +2936,9 @@ use rtdb_adapter_server::data::service::DataRoutes;
             Some(submit_reply::Outcome::Applied(applied)) if applied.cut.as_ref() == Some(&unary_cut)));
         let request = client.request(lookup());
         let second = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
-        assert_eq!(second.layout_generation, Some(unary_cut.position));
+        assert_eq!(second.layout_generation, unary_cut.position);
         assert_eq!(second.lane_count, Some(2));
-        assert_eq!(publication_count(&running.server, Some(unary_cut.position)).await, 1);
+        assert_eq!(publication_count(&running.server, unary_cut.position).await, 1);
 
         let request = client.request(proto::PublishRequest { target: Some(target(2)), manifest: stale.manifest, within: Some(proto::HistoryWindow::open()), ..Default::default() });
         let reply = client.client.publish(request).await.unwrap().into_inner();
@@ -2968,9 +2968,9 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let paged_cut = applied.cut.unwrap();
         let request = client.request(lookup());
         let current = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
-        assert_eq!(current.layout_generation, Some(paged_cut.position));
+        assert_eq!(current.layout_generation, paged_cut.position);
         assert_eq!(current.lane_count, Some(4));
-        assert_eq!(publication_count(&running.server, Some(paged_cut.position)).await, 2);
+        assert_eq!(publication_count(&running.server, paged_cut.position).await, 2);
         let mut next = program(5, b"joined-program", current.witness.clone());
         next.mutations.push(repartition(current.layout_generation, 8));
         let request = client.request(stage(5, next));
@@ -3011,9 +3011,9 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let repaired_cut = applied.cut.unwrap();
         let request = client.request(lookup());
         let after = client.client.lookup_reaction_layout(request).await.unwrap().into_inner();
-        assert_eq!(after.layout_generation, Some(repaired_cut.position));
+        assert_eq!(after.layout_generation, repaired_cut.position);
         assert_eq!(after.lane_count, Some(8));
-        assert_eq!(publication_count(&running.server, Some(repaired_cut.position)).await, 3);
+        assert_eq!(publication_count(&running.server, repaired_cut.position).await, 3);
         running.stop().await;
     }
 
@@ -3110,7 +3110,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             cuts.push(applied.cut.unwrap());
         }
         assert_eq!(cuts[0], cuts[1]);
-        let commit_version = cuts[0].position;
+        let commit_version = cuts[0].position.unwrap();
         let read = proto::ReadRequest {
             database: "tenant".into(),
             identity: Some(proto::read_request::Identity::DatabaseId(DATABASE.as_bytes().to_vec().into())),
@@ -3310,7 +3310,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let submit_reply::Outcome::Applied(written) = send(&mut client, proto::SubmitRequest {
             custody_edep: Some(11), ..define_and_put(1, &[row(b"a", &erased_unit)])
         }).await else { panic!("stamped Submit must apply"); };
-        let written = written.cut.unwrap().position;
+        let written = written.cut.unwrap().position.unwrap();
         assert_eq!(count_with_edep(&mut client, Some(written)).await, (1, Some(observed(11))));
 
         let target = proto::PublicationTarget {
@@ -3335,14 +3335,14 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let request = client.request(publish.clone());
         let Some(submit_reply::Outcome::Applied(published)) = client.client.publish(request).await.unwrap().into_inner().outcome
             else { panic!("stamped Publish must apply"); };
-        let published = published.cut.unwrap().position;
+        let published = published.cut.unwrap().position.unwrap();
         assert_eq!(count_with_edep(&mut client, Some(written)).await, (1, Some(observed(11))));
         assert_eq!(count_with_edep(&mut client, Some(published)).await, (2, Some(observed(41))));
 
         let request = client.request(publish.clone());
         let Some(submit_reply::Outcome::Applied(replayed)) = client.client.publish(request).await.unwrap().into_inner().outcome
             else { panic!("a stamped Publish retry must answer"); };
-        assert_eq!(replayed.cut.unwrap().position, published);
+        assert_eq!(replayed.cut.unwrap().position.unwrap(), published);
         let request = client.request(proto::PublishRequest { custody_edep: Some(42), ..publish });
         let conflict = client.client.publish(request).await.unwrap().into_inner().outcome;
         assert!(matches!(conflict, Some(submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::KeyConflict(_)), .. }))));
@@ -3359,7 +3359,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let submit_reply::Outcome::Applied(erased) = send(&mut client, proto::SubmitRequest {
             custody_edep: Some(90), ..erase(2, &[&erased_unit])
         }).await else { panic!("stamped erase must apply"); };
-        let erased = erased.cut.unwrap().position;
+        let erased = erased.cut.unwrap().position.unwrap();
         assert_eq!(count_with_edep(&mut client, Some(written)).await, (0, Some(observed(90))));
         assert_eq!(count_with_edep(&mut client, Some(erased)).await, (1, Some(observed(90))));
 
@@ -3443,7 +3443,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
 
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let written = match send(&mut client, define_and_put(1, &[row(b"a", ERASED_UNIT), row(b"b", ERASED_UNIT), row(b"c", KEPT_UNIT)])).await {
-            submit_reply::Outcome::Applied(applied) => applied.cut.unwrap().position,
+            submit_reply::Outcome::Applied(applied) => applied.cut.unwrap().position.unwrap(),
             other => panic!("the definition and puts apply: {other:?}"),
         };
         assert_eq!(count(&mut client, None).await, 3);
@@ -3452,7 +3452,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let (erased_at, erasure) = match send(&mut client, erase(2, &[ERASED_UNIT])).await {
             submit_reply::Outcome::Applied(applied) => {
                 let [erasure] = applied.erasures.as_slice() else { panic!("one erasure id per erase: {applied:?}") };
-                (applied.cut.unwrap().position, erasure.clone())
+                (applied.cut.unwrap().position.unwrap(), erasure.clone())
             }
             other => panic!("an erase by unit applies: {other:?}"),
         };
@@ -3476,7 +3476,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         observe(&accepted);
         match accepted {
             erase_status_reply::Outcome::Pending(pending) => {
-                assert_eq!(pending.erased.map(|cut| (cut.position, cut.time_micros)), Some((erased_at, Some(recorded.t_e.0))));
+                assert_eq!(pending.erased.map(|cut| (cut.position, cut.time_micros)), Some((Some(erased_at), Some(recorded.t_e.0))));
                 assert_eq!(pending.erase_by_micros, recorded.erase_by.0, "the pending deadline is the one the ledger entry recorded");
             }
             other => panic!("an erase is pending until its erase job covers it: {other:?}"),
@@ -3509,7 +3509,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         match purged.clone() {
             erase_status_reply::Outcome::Purged(receipt) => {
                 assert_eq!(receipt.erasure, erasure);
-                assert_eq!(receipt.erased.map(|cut| cut.position), Some(erased_at));
+                assert_eq!(receipt.erased.and_then(|cut| cut.position), Some(erased_at));
                 assert_eq!(receipt.deadline_micros, recorded.erase_by.0, "the receipt states the deadline the ledger entry recorded");
                 let settlement = receipt.durable_settlement.expect("hosted durable settlement");
                 assert_eq!(settlement.key_shredded_positions, [erased_at]);
@@ -3572,7 +3572,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(cancelled.address.as_ref().unwrap().row_key, rtdb_value::place::row_key(PLACE, ERASED_KEY));
         let [erasure] = applied.erasures.as_slice() else { panic!("one erasure id per erase: {applied:?}") };
         seat.maintenance().retained_root(None).await.unwrap();
-        let erased_at = applied.cut.unwrap().position;
+        let erased_at = applied.cut.unwrap().position.unwrap();
         running.node.detach_local("tenant".into()).await.unwrap();
         seat.shutdown().await.unwrap();
         cell.settle_erase(DATABASE, erased_at).await;
@@ -3659,7 +3659,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         cell.pass_writes();
         let submit_reply::Outcome::Applied(applied) = send(&mut client, erase(2, &[PRIVATE_UNIT])).await
             else { panic!("the erase is recorded") };
-        let position = applied.cut.unwrap().position;
+        let position = applied.cut.unwrap().position.unwrap();
         let erased = Cut::new(*DATABASE.as_bytes(), position);
         seat.maintenance().retained_root(None).await.unwrap();
         let head = seat.handle().applied_head().await.unwrap();
@@ -3716,10 +3716,10 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let mut client = Data::connect(&running.server, Some("rtdb:secret")).await;
         let submit_reply::Outcome::Applied(written) = send(&mut client, define_and_put(1, &[row(b"a", ERASED_UNIT), row(b"c", KEPT_UNIT)])).await
             else { panic!("the definition and puts apply") };
-        let written = written.cut.unwrap().position;
+        let written = written.cut.unwrap().position.unwrap();
         cell.pass_writes();
         let submit_reply::Outcome::Applied(erased) = send(&mut client, erase(2, &[ERASED_UNIT])).await else { panic!("the erase is recorded") };
-        let (erased_at, erasure) = (erased.cut.unwrap().position, erased.erasures[0].clone());
+        let (erased_at, erasure) = (erased.cut.unwrap().position.unwrap(), erased.erasures[0].clone());
         running.node.detach_local("tenant".into()).await.unwrap();
         seat.shutdown().await.unwrap();
 
@@ -3749,7 +3749,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         assert_eq!(reply.database_id.as_ref(), FORK.as_bytes(), "the reply is the fork's");
         let Some(erase_status_reply::Outcome::Pending(pending)) = &reply.outcome else { panic!("the erase is pending: {reply:?}") };
         let issued = pending.erased.as_ref().unwrap();
-        assert_eq!((issued.database_id.as_ref(), issued.position), (DATABASE.as_bytes().as_slice(), erased_at), "the parent issued it");
+        assert_eq!((issued.database_id.as_ref(), issued.position), (DATABASE.as_bytes().as_slice(), Some(erased_at)), "the parent issued it");
         assert_eq!(reply.issuer_lineage.len(), 1, "one birth leads to the parent");
 
         let none = ask(Bytes::copy_from_slice(&rtdb_typed::submit::erasure_id(rtdb_value::coord::Version(written), 0))).await;
@@ -3793,7 +3793,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         match submit_at(&mut client, erase(9, &[ERASED_UNIT]), Some(epoch)).await {
             submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
                 assert_eq!(suspended.scope.and_then(|scope| scope.r#ref).map(|reference| reference.writer_epoch), Some(1));
-                assert_eq!(suspended.fence_cut.map(|cut| cut.position), Some(fence));
+                assert_eq!(suspended.fence_cut.and_then(|cut| cut.position), Some(fence));
             }
             other => panic!("an erase the suspended serving epoch sends is its output, and is refused: {other:?}"),
         }
@@ -3806,7 +3806,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         }), units: Vec::new() })) });
         match send(&mut client, mixed).await {
             submit_reply::Outcome::Refusal(proto::Refusal { reason: Some(Reason::Suspended(suspended)), .. }) => {
-                assert_eq!(suspended.fence_cut.map(|cut| cut.position), Some(fence));
+                assert_eq!(suspended.fence_cut.and_then(|cut| cut.position), Some(fence));
             }
             other => panic!("an erase beside a delete is a write, refused while suspended: {other:?}"),
         }
@@ -3817,7 +3817,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
         let erased_at = match send(&mut client, erase(11, &[ERASED_UNIT])).await {
             submit_reply::Outcome::Applied(applied) => {
                 assert_eq!(applied.erasures.len(), 1, "one erasure id per erase: {applied:?}");
-                applied.cut.unwrap().position
+                applied.cut.unwrap().position.unwrap()
             }
             other => panic!("an erase-only submit is recorded while suspended: {other:?}"),
         };
@@ -3844,7 +3844,7 @@ use rtdb_adapter_server::data::service::DataRoutes;
             submit_reply::Outcome::Applied(applied) => {
                 assert!(applied.took_alternative, "the kept row is present, so the alternative erases: {applied:?}");
                 assert_eq!(applied.erasures.len(), 1, "one erasure id for the alternative's erase: {applied:?}");
-                applied.cut.unwrap().position
+                applied.cut.unwrap().position.unwrap()
             }
             other => panic!("an erase-only alternative with no primary mutation is recorded while suspended: {other:?}"),
         };
@@ -4008,7 +4008,7 @@ async fn a_refusal_that_appended_nothing_settles_a_first_send_and_not_a_key_two_
     let mut first = Data::connect(&running.server, Some("rtdb:secret")).await;
     let mut second = Data::connect(&running.server, Some("rtdb:secret")).await;
     let position = |mut replies: Vec<proto::SubmitReply>| match replies.pop().unwrap().outcome {
-        Some(Outcome::Applied(applied)) => applied.cut.unwrap().position,
+        Some(Outcome::Applied(applied)) => applied.cut.unwrap().position.unwrap(),
         other => panic!("expected an applied Submit, not {other:?}"),
     };
     let refused = |reply: Result<Vec<proto::SubmitReply>, tonic::Status>| match reply {

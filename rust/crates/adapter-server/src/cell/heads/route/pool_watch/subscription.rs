@@ -160,7 +160,7 @@ impl PoolWatch {
     ) -> Result<Subscription> {
         let id = uuid::Uuid::from_slice(&request.database_id)
             .map_err(|_| invalid("Invalid subscription database id"))?;
-        let from = request.from.as_ref().map(|cut| cut.position)
+        let from = request.from.as_ref().and_then(|cut| cut.told().ok()).map(|cut| cut.position)
             .ok_or_else(|| invalid("Missing subscription starting cut"))?;
         let (_, interval) = self.confirm_interval(&node, &principal, id).await?;
         node.access.pool_feed(&self.pool)
@@ -169,7 +169,7 @@ impl PoolWatch {
         let prior = resume.position.as_ref().map(|position| DecodedWatchPosition::decode(&self.pool, position))
             .transpose().map_err(|_| unusable_cursor("Invalid subscription pool position"))?;
         if resume.database.as_ref().is_some_and(|cursor| cursor.database_id != request.database_id
-            || cursor.committed.as_ref().is_some_and(|committed| committed.position > from))
+            || cursor.committed.as_ref().is_some_and(|committed| !committed.told().is_ok_and(|committed| committed.position <= from)))
         {
             return Err(unusable_cursor("The subscription cursor does not match the starting cut"));
         }
@@ -304,7 +304,7 @@ impl Subscriber {
             .map_err(|error| watch_subscription_refusal(&error))? else { return Ok(()) };
         self.line = Some(line);
         if let Some(committed) = self.resume.database.as_ref().and_then(|cursor| cursor.committed.as_ref())
-            && self.version(committed.position)? > self.reported.position()
+            && self.version(told(committed)?)? > self.reported.position()
         {
             return Err(watch_subscription_refusal(&unusable_cursor("The subscription cursor does not match the starting cut")));
         }
@@ -320,7 +320,7 @@ impl Subscriber {
 
     /// `cut` of a head or a feed entry, by its version.
     fn cut(&self, cut: proto::Cut) -> Outcome<proto::Cut> {
-        Ok(proto::Cut { position: self.version(cut.position)?, ..cut })
+        Ok(proto::Cut { position: Some(self.version(told(&cut)?)?), ..cut })
     }
 
     /// Moves the subscription's cursor over `change` and queues its events.
@@ -446,7 +446,7 @@ impl Subscriber {
                 if self.line.is_none() { return Ok(()); }
                 let version = self.version(end.0)?;
                 let Some(position) = self.reported.report(version) else { return Ok(()) };
-                let through = proto::Cut { database_id: self.database_id.clone(), position, time_micros: None };
+                let through = proto::Cut { database_id: self.database_id.clone(), position: Some(position), time_micros: None };
                 self.emit(Event::Changed(proto::SubscriptionChanged { through: Some(through), sealed: None }));
             }
             CommittedEnd::Ended { address, observed } => {
@@ -481,7 +481,7 @@ impl Subscriber {
                 return Ok(());
             }
             if let Some((scope, cut)) = head.scope.zip(head.cut)
-                && (self.line.is_none() || self.version(cut.position)? >= self.reported.position())
+                && (self.line.is_none() || self.version(told(&cut)?)? >= self.reported.position())
             {
                 self.rescope(scope);
             }
@@ -492,11 +492,12 @@ impl Subscriber {
         // Without a line and a sealed batch the database has only the history it began with.
         let held = change.cursor.and_then(|cursor| cursor.last);
         if let Some(committed) = change.committed.filter(|_| self.line.is_some() || held.is_some()) {
-            let at = Lsn(committed.position);
+            let at = Lsn(told(&committed)?);
             let through = self.cut(committed)?;
-            if self.reported.report(through.position).is_none() { return Ok(()); }
+            let version = told(&through)?;
+            if self.reported.report(version).is_none() { return Ok(()); }
             // A seal names log positions alone. Where they are not the versions it would not show `through`.
-            let sealed = held.filter(|_| through.position == at.0).filter(|evidence| {
+            let sealed = held.filter(|_| version == at.0).filter(|evidence| {
                 decode(evidence, None).is_ok_and(|(_, seal)| seal.is_some_and(|seal| seal.holds(at) && seal.commit >= at))
             });
             self.emit(Event::Changed(proto::SubscriptionChanged { through: Some(through), sealed }));
@@ -513,6 +514,9 @@ impl Subscriber {
         self.scope = Some(scope);
     }
 }
+
+/// The position of a cut that this node made or the resume cursor brought. Without it the subscription ends, and is never at zero.
+fn told(cut: &proto::Cut) -> Outcome<u64> { cut.told().map(|cut| cut.position).map_err(|_| Reason::IncompleteHistory(Empty {})) }
 
 /// A subscriber whose grant lapsed is told it may not read, not that it is unknown.
 fn forbidden(reason: Reason) -> Reason {
@@ -631,7 +635,7 @@ mod tests {
         assert!(host.seats.held(db).is_none());
         subscriber.changed(proto::PoolWatchChange {
             database_id: database_id.clone(),
-            committed: Some(proto::Cut { database_id: database_id.clone(), position: 0, time_micros: None }),
+            committed: Some(proto::Cut { database_id: database_id.clone(), position: Some(0), time_micros: None }),
             scope: Some(wire_scope),
             ..Default::default()
         }).unwrap();
@@ -640,7 +644,7 @@ mod tests {
 
         subscriber.changed(proto::PoolWatchChange {
             database_id: database_id.clone(),
-            committed: Some(proto::Cut { database_id: database_id.clone(), position: 1, time_micros: None }),
+            committed: Some(proto::Cut { database_id: database_id.clone(), position: Some(1), time_micros: None }),
             ..Default::default()
         }).unwrap();
         let event = subscriber.pending.pop_front().unwrap();
@@ -652,14 +656,14 @@ mod tests {
         subscriber.reported = opening::Reported::starting_at(41);
         let committed = |position| proto::PoolWatchChange {
             database_id: database_id.clone(),
-            committed: Some(proto::Cut { database_id: database_id.clone(), position, time_micros: None }),
+            committed: Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros: None }),
             ..Default::default()
         };
         subscriber.changed(committed(1)).unwrap();
         assert!(subscriber.pending.is_empty(), "the reader holds version 41");
         subscriber.changed(committed(2)).unwrap();
         let Some(Event::Changed(changed)) = subscriber.pending.pop_front().unwrap().event else { panic!("expected a change") };
-        assert_eq!(changed.through.unwrap().position, 42);
+        assert_eq!(changed.through.unwrap().position, Some(42));
         subscriber.line = None;
         subscriber.changed(committed(0)).unwrap();
         assert!(subscriber.pending.is_empty(), "a database that never committed reports nothing");

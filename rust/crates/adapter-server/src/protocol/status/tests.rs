@@ -242,7 +242,7 @@ fn all_reasons() -> Vec<Reason> {
         crate::protocol::change_feed::feed_item_bytes_refusal(
             refusal::feed_item_position::Position::Row(refusal::feed_item_position::Row {
                 commit: Some(crate::protocol::proto::Cut {
-                    database_id: Bytes::from_static(&[7; 16]), position: 11, time_micros: Some(33),
+                    database_id: Bytes::from_static(&[7; 16]), position: Some(11), time_micros: Some(33),
                 }),
                 event: Some(crate::protocol::proto::ChangeEventPosition { event_key: Bytes::from_static(&[4; 32]), interest: 2 }),
             }),

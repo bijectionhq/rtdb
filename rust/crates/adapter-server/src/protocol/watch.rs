@@ -17,7 +17,7 @@ pub fn watch_resume_bytes() -> usize {
     static MAX: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| {
         let database_id = Bytes::from_static(&[0; 16]);
         let subscribe = proto::SubscribeRequest {
-            from: Some(proto::Cut { database_id: database_id.clone(), position: u64::MAX, time_micros: Some(i64::MIN) }),
+            from: Some(proto::Cut { database_id: database_id.clone(), position: Some(u64::MAX), time_micros: Some(i64::MIN) }),
             database_id,
             capability_chain: Bytes::from_static(&[0; rtdb_auth::MAX_CAPABILITY_CHAIN_HEADER_BYTES]),
             resume_cursor: Bytes::new(),

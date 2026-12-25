@@ -80,6 +80,7 @@
     "proof::needed::words": "rust/crates/value/src/needed/rule.rs",
     "proof::cut::one_cut": "rust/crates/wire/src/told/cut.rs",
     "proof::cut::named_form": "rust/crates/wire/src/told/cut.rs",
+    "proof::cut::said": "rust/crates/wire/src/told/cut.rs",
     "proof::cut::named_of": "rust/crates/wire/src/told/cut.rs",
     "proof::holds::one_ruling": "rust/crates/wire/src/told/holds.rs",
     "proof::holds::one_statement": "rust/crates/wire/src/told/holds.rs",
@@ -239,6 +240,8 @@
     "proof::laws::a_region_decision_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_reading_without_its_time_is_refused": "verification/verus/told/laws.rs",
     "proof::laws::a_named_cut_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_cut_crosses": "verification/verus/told/laws.rs",
+    "proof::laws::a_lost_position_says_no_cut": "verification/verus/told/laws.rs",
     "proof::laws::a_cut_of_another_database_is_refused": "verification/verus/told/laws.rs",
     "proof::laws::a_cut_without_its_position_is_refused": "verification/verus/told/laws.rs",
     "proof::laws::a_generation_crosses": "verification/verus/told/laws.rs",
@@ -328,8 +331,25 @@
       "expect": [
         {
           "file": "rust/crates/wire/src/told/cut.rs",
-          "function": "named_of",
+          "function": "said",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_of_any_cut_may_invent": {
+      "defect": "The reader that all other places use does not say that it gives the cut that was written.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/cut.rs",
+          "find": "    out matches Ok(cut) ==> form.says(cut),\n    out is Err",
+          "replace": "    out is Err"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_cut_crosses",
+          "category": "assertion failed"
         }
       ]
     },

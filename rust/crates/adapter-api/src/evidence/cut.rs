@@ -20,7 +20,7 @@ use rtdb_trust::capability::PoolSignerSlot;
 use rtdb_value::error::Result;
 
 use super::answer::{self, Origin};
-use super::certificate::{AppliedOpening, exact_frame_at, required};
+use super::certificate::{AppliedOpening, exact_frame_at, required, told_cut};
 use super::reply::ReplyVerifier;
 use crate::{cell::v1 as cell, data::v1 as proto};
 pub use judge::CutStanding;
@@ -53,7 +53,8 @@ impl ReplyVerifier<'_> {
     /// Verifies that a certified writer of this database signed a history that reaches `cut`.
     /// `held` is a segment an earlier check returned; it serves a reply that omits the genesis.
     pub fn signed_cut(&self, signed: &proto::SignedCut, cut: &proto::Cut, held: Option<&CertifiedSegment>) -> Result<SignedThrough> {
-        if cut.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
+        let cut = told_cut(cut)?;
+        if cut.database != self.database { return Err(Invalid::Identity.anomaly()); }
         let segment = match held.filter(|held| held.id().as_slice() == signed.segment_id.as_ref()) {
             Some(held) => held.clone(),
             None => CertifiedSegment::decode(&signed.segment_id, &signed.genesis, self.writers).map_err(Invalid::anomaly)?,
@@ -127,7 +128,8 @@ impl ReplyVerifier<'_> {
     fn erase_issuer(&self, reply: &proto::EraseStatusReply, erased: &proto::Cut, erasure: &[u8]) -> Result<[u8; 16]> {
         let malformed = || Invalid::Malformed.anomaly();
         if reply.database_id.as_ref() != self.database { return Err(Invalid::Identity.anomaly()); }
-        let issuer: [u8; 16] = erased.database_id.as_ref().try_into().map_err(|_| malformed())?;
+        let erased = told_cut(erased)?;
+        let issuer = erased.database;
         let (position, _) = erasure.try_into().ok().and_then(rtdb_typed::submit::erasure_of).ok_or_else(malformed)?;
         if erased.position != position.0 { return Err(malformed()); }
         let mut child = self.database;
@@ -167,22 +169,23 @@ impl ReplyVerifier<'_> {
         use proto::read_cut_evidence::Anchor;
         let malformed = || Invalid::Malformed.anomaly();
         let cut = required(&reply.cut)?;
+        let at_cut = told_cut(cut)?;
         let incarnation = crate::typed::fences::incarnation(&reply.incarnation).map_err(|_| malformed())?;
-        if cut.database_id.as_ref() != self.database || request.database_id.as_ref() != self.database
+        if at_cut.database != self.database || request.database_id.as_ref() != self.database
             || incarnation.database.0 != self.database
         {
             return Err(Invalid::Identity.anomaly());
         }
-        if request.at.is_some_and(|at| at != cut.position) || incarnation.marker.0 > cut.position
+        if request.at.is_some_and(|at| at != at_cut.position) || incarnation.marker.0 > at_cut.position
             || !reply.entries.iter().map(|entry| entry.record.as_ref()).eq(request.records.iter().map(Some))
-            || reply.entries.iter().any(|entry| entry.generation.is_some_and(|generation| generation > cut.position))
+            || reply.entries.iter().any(|entry| entry.generation.is_some_and(|generation| generation > at_cut.position))
         {
             return Err(malformed());
         }
         answer::verify_generations(reply, request, self.origin(pool), slot)?;
         let evidence = required(&reply.evidence)?;
         match &evidence.anchor {
-            Some(Anchor::Genesis(_)) if cut.position == 0 => Ok(None),
+            Some(Anchor::Genesis(_)) if at_cut.position == 0 => Ok(None),
             Some(Anchor::Record(record)) => {
                 let (frame, opened) = exact_frame_at(present(&evidence.sealed)?, required(&evidence.frame)?, cut, self.database)?;
                 self.admit_writer(&frame)?;

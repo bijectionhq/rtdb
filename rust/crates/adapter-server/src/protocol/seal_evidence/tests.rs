@@ -497,7 +497,7 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
     ).unwrap();
     let (sealed, frame) = decided_frame(&signer, &segment, 0, 3, 2, 0, Some(signed));
     let window = |side: Side| Reason::OutsideWindow(refusal::OutsideWindow { side: side.into() });
-    let cut = proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: 2, time_micros: Some(2) };
+    let cut = proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: Some(2), time_micros: Some(2) };
     let honest = proto::SubmitReply {
         database_id: Bytes::copy_from_slice(&database.0),
         outcome: Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::recorded(cut.clone(), window(Side::Late)))),
@@ -516,7 +516,7 @@ fn a_recorded_refusal_settles_only_the_request_it_answers() {
         outcome: Some(proto::submit_reply::Outcome::Refusal(proto::Refusal::recorded(cut, window(side)))), ..honest.clone()
     };
     assert!(check(&restated(cut.clone(), Side::Early)).is_err(), "another class");
-    assert!(check(&restated(proto::Cut { position: 3, ..cut.clone() }, Side::Late)).is_err(), "another cut");
+    assert!(check(&restated(proto::Cut { position: Some(3), ..cut.clone() }, Side::Late)).is_err(), "another cut");
     let unrecorded = proto::Refusal { recorded_cut: None, ..proto::Refusal::recorded(cut, window(Side::Late)) };
     assert!(check(&proto::SubmitReply {
         outcome: Some(proto::submit_reply::Outcome::Refusal(unrecorded)), ..honest.clone()
@@ -533,7 +533,7 @@ fn an_erased_answer_proves_some_decision_and_never_whose_or_which() {
     let database = segment.db.db.0.to_be_bytes();
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database, &trust);
-    let cut = |time_micros| proto::Cut { database_id: Bytes::copy_from_slice(&database), position: 2, time_micros };
+    let cut = |time_micros| proto::Cut { database_id: Bytes::copy_from_slice(&database), position: Some(2), time_micros };
     let reply = |answer: proto::AnswerErased| proto::SubmitReply {
         database_id: Bytes::copy_from_slice(&database), outcome: Some(proto::submit_reply::Outcome::AnswerErased(answer)), ..Default::default()
     };
@@ -550,7 +550,7 @@ fn an_erased_answer_proves_some_decision_and_never_whose_or_which() {
     let (sealed, frame) = sealed_frame(&signer, &segment, 0, 3, 2, 0);
     let refused = [
         ("a frame that commits to no decision", proto::AnswerErased { sealed: Some(sealed), frame: Some(frame), ..proved.clone() }),
-        ("a frame at another position", proto::AnswerErased { cut: Some(proto::Cut { position: 3, ..cut(Some(3)) }), ..proved.clone() }),
+        ("a frame at another position", proto::AnswerErased { cut: Some(proto::Cut { position: Some(3), ..cut(Some(3)) }), ..proved.clone() }),
         ("a time the frame does not sign", proto::AnswerErased { cut: Some(cut(Some(9))), ..proved.clone() }),
         ("a time without its frame", proto::AnswerErased { cut: Some(cut(Some(2))), ..Default::default() }),
         ("a frame without its seal", proto::AnswerErased { sealed: None, ..proved.clone() }),
@@ -571,7 +571,7 @@ fn an_answer_without_a_record_is_named_as_rtdbs_word_and_a_stripped_record_is_no
     let database = [7; 16];
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database, &trust);
-    let cut = proto::Cut { database_id: Bytes::copy_from_slice(&database), position: 5, time_micros: Some(5) };
+    let cut = proto::Cut { database_id: Bytes::copy_from_slice(&database), position: Some(5), time_micros: Some(5) };
     let reply = |outcome| proto::SubmitReply {
         database_id: Bytes::copy_from_slice(&database), outcome: Some(outcome), ..Default::default()
     };
@@ -617,7 +617,7 @@ fn a_signed_cut_names_its_database_and_writer_and_reaches_only_a_committed_cut()
     let segment = genesis(&signer, 1, Predecessor::Empty);
     let database = segment.db.db.0.to_be_bytes();
     let base = chain_base(segment.id());
-    let cut = |position| proto::Cut { database_id: Bytes::copy_from_slice(&database), position, time_micros: Some(1) };
+    let cut = |position| proto::Cut { database_id: Bytes::copy_from_slice(&database), position: Some(position), time_micros: Some(1) };
     // The batch ends at 9 and the writer signed 7 as committed.
     let tip = WriterSeal { genesis: segment.clone(), seal: Some(seal(&signer, &segment, 0, 9, base, base, 7)) };
     let signed = signed_cut(&tip);
@@ -660,7 +660,7 @@ fn a_signed_cut_of_an_imported_database_reaches_the_versions_its_frame_states() 
     let signer = Signer::generate().unwrap();
     let segment = genesis(&signer, 1, Predecessor::Empty);
     let database = segment.db.db.0.to_be_bytes();
-    let cut = |position| proto::Cut { database_id: Bytes::copy_from_slice(&database), position, time_micros: Some(1) };
+    let cut = |position| proto::Cut { database_id: Bytes::copy_from_slice(&database), position: Some(position), time_micros: Some(1) };
     let trust = TestIdentities::new();
     let verifier = ReplyVerifier::new("cell", database, &trust);
     let signed = |at, offset| {
@@ -832,7 +832,7 @@ fn exact_floor_evidence(signer: &Signer, seg: &SegmentGenesis, floor_pos: u64) -
     let witness = WriterSeal { genesis: seg.clone(), seal: Some(batch) };
     let frame = SealedFrames::open(witness, vec![opening], logkeeper_contract::Replication::Standard).unwrap().take(at).unwrap();
     proto::RestorableFloor {
-        cut: Some(proto::Cut { database_id, position: floor_pos, time_micros: Some(floor_pos as i64) }),
+        cut: Some(proto::Cut { database_id, position: Some(floor_pos), time_micros: Some(floor_pos as i64) }),
         evidence: Some(proto::restorable_floor::Evidence::Exact(seal_evidence(seg, Some(&batch), proto::SealKind::Exact))),
         exact_frame: Some(frame_evidence(&frame.frame).unwrap()),
     }
@@ -1166,7 +1166,7 @@ mod birth_cut {
     }
 
     fn cut(position: u64) -> proto::Cut {
-        proto::Cut { database_id: Bytes::copy_from_slice(&child().0), position, time_micros: Some(TIME) }
+        proto::Cut { database_id: Bytes::copy_from_slice(&child().0), position: Some(position), time_micros: Some(TIME) }
     }
 
     fn no_custody(position: u64) -> Option<proto::EdepEvidence> {
@@ -1175,7 +1175,7 @@ mod birth_cut {
     }
 
     fn page(evidence: proto::ReadCutEvidence, cut: proto::Cut) -> proto::ReadPage {
-        proto::ReadPage { edep_evidence: no_custody(cut.position), cut: Some(cut), evidence: Some(evidence), ..Default::default() }
+        proto::ReadPage { edep_evidence: no_custody(cut.position.unwrap()), cut: Some(cut), evidence: Some(evidence), ..Default::default() }
     }
 
     #[test]
@@ -1226,7 +1226,7 @@ mod birth_cut {
             let erasure = rtdb_typed::submit::erasure_id(position, 0);
             let mut receipt = proto::PurgeReceipt {
                 erasure: Bytes::copy_from_slice(&erasure),
-                erased: Some(proto::Cut { database_id: Bytes::copy_from_slice(&issuer), position, time_micros: Some(TIME) }),
+                erased: Some(proto::Cut { database_id: Bytes::copy_from_slice(&issuer), position: Some(position), time_micros: Some(TIME) }),
                 ..Default::default()
             };
             purge::seal(&mut receipt, "cell", "pool", &pool).unwrap();
@@ -1538,7 +1538,7 @@ mod audited_page {
         };
         let proof = |answer_index, source| proto::RowAuditProof { answer_index, row_ordinal: 0, source: Some(source) };
         proto::ReadPage {
-            cut: Some(proto::Cut { database_id: wire(&DATABASE), position: 2, time_micros: Some(2) }),
+            cut: Some(proto::Cut { database_id: wire(&DATABASE), position: Some(2), time_micros: Some(2) }),
             answers: vec![live_answer, kept_answer],
             audit: Some(proto::ReadAuditEvidence {
                 cut_frame: Some(origin), quorum_anchor: None,

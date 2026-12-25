@@ -933,7 +933,7 @@ async fn a_loss_successor_opens_at_the_surviving_cut_with_evidence() {
         if written { node.put(successor, &[(3, "after the loss")]).await.unwrap(); }
         let read = node.adapter_read_at(successor, scope.writer_epoch, surviving, AdapterReadEvidence::Exact).await.unwrap();
         let cut = pages::timed_cut_to_wire(rtdb_value::coord::DatabaseId::from(successor.0), read.cut).unwrap();
-        assert_eq!((cut.position, cut.time_micros), (surviving, time));
+        assert_eq!((cut.position, cut.time_micros), (Some(surviving), time));
         assert!(read.frame.is_none() && read.exact_seal.is_none(), "no frame of this log is at the cut");
         let evidence = pages::birth_cut_evidence(read.birth.as_deref().expect("the signed birth")).unwrap();
         fields::read_provenance(&cut, Some(&evidence), true).unwrap();
@@ -3534,7 +3534,7 @@ async fn an_order_at_another_cut_or_suspension_tells_its_caller_what_stands() {
         let Reason::Suspended(told) = reason_for_anomaly(&refused) else { panic!("{refused:?}") };
         let scope = told.scope.expect("the suspended scope");
         assert_eq!((scope.pool.as_str(), scope.r#ref.unwrap().writer_epoch), (node.pool().as_str(), epoch));
-        assert_eq!(told.fence_cut.map(|fence| (fence.position, fence.time_micros)), Some((cut.cut_version.0, cut.time_micros)));
+        assert_eq!(told.fence_cut.map(|fence| (fence.position, fence.time_micros)), Some((Some(cut.cut_version.0), cut.time_micros)));
     }
 
     let refused = node.acts().resume(db, &target(1), past, order()).await.unwrap_err();

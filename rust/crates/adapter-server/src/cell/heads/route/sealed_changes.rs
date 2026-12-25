@@ -143,14 +143,13 @@ impl BoundHeads {
         let response = match rows {
             RowChangeResponse::Page(mut page) => {
                 let cut = page.through.clone().ok_or(Reason::IncompleteHistory(Empty {}))?;
-                let page_database = DatabaseId::from_slice(&cut.database_id)
-                    .filter(|id| *id == database).ok_or(Reason::IncompleteHistory(Empty {}))?;
-                if cut.position > 0 {
+                let at = cut.told().ok().filter(|at| at.database == database.0).ok_or(Reason::IncompleteHistory(Empty {}))?;
+                if at.position > 0 {
                     opened_at(&sealed, &cut).await?.attach(&mut page);
                 }
                 if let Some((window, _memory)) = &registry {
-                    let through = TimedCut { basis: Cut::new(page_database.0, cut.position),
-                        system_time: cut.time_micros.map(Timestamp).unwrap_or(Timestamp::MIN) };
+                    let through = TimedCut { basis: Cut::new(at.database, at.position),
+                        system_time: at.time_micros.map(Timestamp).unwrap_or(Timestamp::MIN) };
                     let (frontier, changed) = window.frontier(through).ok_or(Reason::IncompleteHistory(Empty {}))?;
                     let prefix = proto::IndexedSealedChangesPage { page: Some(page), registry_frontier: Some(wire_pin(frontier)) };
                     if let Some(changed) = changed {
@@ -257,7 +256,7 @@ pub(super) async fn render_owner_page<A: Sync>(
             Ok(match response {
                 RowChangeResponse::Page(mut page) => {
                     let through = page.through.as_mut().ok_or(Reason::IncompleteHistory(Empty {}))?;
-                    through.time_micros = archive.cursor_time(Version(through.position))
+                    through.time_micros = archive.cursor_time(Version(through.position.ok_or(Reason::IncompleteHistory(Empty {}))?))
                         .await.map_err(archive_refusal)?.map(|time| time.0);
                     // Cell completeness is carried by the owner proof, not by an interest's lexical row ranges.
                     page.range_completeness.clear();
@@ -287,7 +286,7 @@ pub(super) fn below_archive_floor(
 }
 
 fn wire_cut(cut: TimedCut) -> proto::Cut {
-    proto::Cut { database_id: Bytes::copy_from_slice(&cut.basis.database_id()), position: cut.basis.position(),
+    proto::Cut { database_id: Bytes::copy_from_slice(&cut.basis.database_id()), position: Some(cut.basis.position()),
         time_micros: (cut.basis.position() > 0).then_some(cut.system_time.0) }
 }
 
@@ -296,7 +295,8 @@ fn wire_pin(pin: RegistryPin) -> proto::SealedChangesRegistryPin {
 }
 
 async fn opened_at(sealed: &SealedDatabase, cut: &proto::Cut) -> Reply<OpenedEnd> {
-    let opening = sealed.cut_opening(cut.position).await.map_err(|error| cut_refusal(&error, cut))?;
+    let at = cut.told().map_err(|_| Reason::Internal(Empty {}))?;
+    let opening = sealed.cut_opening(at.position).await.map_err(|error| cut_refusal(&error, cut))?;
     OpenedEnd::of(opening, cut)
 }
 
@@ -376,7 +376,7 @@ pub(super) fn archive_refusal(error: rtdb_value::error::Anomaly) -> Reason {
 
 fn unsealable(database: DatabaseId, position: u64) -> Reason {
     Reason::CutUnsealable(proto::refusal::CutUnsealable {
-        cut: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position, time_micros: None }),
+        cut: Some(proto::Cut { database_id: Bytes::copy_from_slice(&database.0), position: Some(position), time_micros: None }),
         inherited_through: None,
     })
 }

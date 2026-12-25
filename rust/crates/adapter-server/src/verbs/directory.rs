@@ -70,7 +70,7 @@ pub(crate) fn sealed_read_page(page: &proto::ReadPage, database_id: &[u8], at: u
     let invalid = || internal("invalid adapter sealed read page");
     super::data::read_page(page, queries, report_work)?;
     let cut = page.cut.as_ref().ok_or_else(invalid)?;
-    if cut.database_id.as_ref() != database_id || cut.position != at || !page.complete {
+    if cut.database_id.as_ref() != database_id || cut.position != Some(at) || !page.complete {
         return Err(invalid());
     }
     let evidence = page.evidence.as_ref().ok_or_else(invalid)?;
@@ -91,7 +91,7 @@ pub(crate) fn sealed_change_page(
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter changes page");
     let cut = page.through.as_ref().ok_or_else(invalid)?;
-    let through = cut.position;
+    let through = cut.told().map_err(|_| invalid())?.position;
     if page.after != request.after
         || page.after_event.is_some()
         || page.through_event.is_some()
@@ -149,7 +149,7 @@ pub(crate) fn indexed_sealed_change_page<'a>(
     let pin = indexed.registry_frontier.as_ref().ok_or_else(invalid)?;
     let cut = pin.cut.as_ref().ok_or_else(invalid)?;
     if !request.indexed || pin.digest.len() != 32 || page.through.as_ref() != Some(cut)
-        || cut.position > request.after.saturating_add(rtdb_typed::interest::INDEXED_CHANGE_WINDOW)
+        || cut.told().map_err(|_| invalid())?.position > request.after.saturating_add(rtdb_typed::interest::INDEXED_CHANGE_WINDOW)
     {
         return Err(invalid());
     }
@@ -163,13 +163,14 @@ pub(crate) fn sealed_registry_changed(
     let invalid = || internal("invalid sealed registry change");
     let prefix = terminal.prefix.as_ref().ok_or_else(invalid)?;
     let previous = indexed_sealed_change_page(prefix, request, interests)?;
-    let previous_cut = previous.cut.as_ref().ok_or_else(invalid)?;
+    let before = previous.cut.as_ref().ok_or_else(invalid)?.told().map_err(|_| invalid())?;
     let pin = terminal.registry_pin.as_ref().ok_or_else(invalid)?;
     let cut = pin.cut.as_ref().ok_or_else(invalid)?;
-    if cut.database_id != previous_cut.database_id || !follows(cut.position, previous_cut.position)
+    let at = cut.told().map_err(|_| invalid())?;
+    if at.database != before.database || !follows(at.position, before.position)
         || cut.time_micros.is_none() || pin.digest.len() != 32 || pin.digest == previous.digest
-        || cut.position > request.after.saturating_add(rtdb_typed::interest::INDEXED_CHANGE_WINDOW)
-        || request.through.is_some_and(|target| cut.position > target)
+        || at.position > request.after.saturating_add(rtdb_typed::interest::INDEXED_CHANGE_WINDOW)
+        || request.through.is_some_and(|target| at.position > target)
     {
         return Err(invalid());
     }
@@ -193,8 +194,8 @@ pub(crate) fn restore_chain_reply(
 }
 
 pub(crate) fn retained_floor_reply(database_id: &[u8], retained: &proto::RetainedFloor) -> Result<(), Status> {
-    if retained.floor.as_ref().is_some_and(|floor| {
-        floor.database_id.as_ref() == database_id && retained.collected_before <= floor.position
+    if retained.floor.as_ref().and_then(|floor| floor.told().ok()).is_some_and(|floor| {
+        floor.database.as_slice() == database_id && retained.collected_before <= floor.position
     }) {
         Ok(())
     } else {
@@ -209,7 +210,8 @@ pub(crate) fn retained_floor_reply(database_id: &[u8], retained: &proto::Retaine
 pub(crate) fn restorable_floors_reply(database_id: &[u8], floors: &proto::RestorableFloors) -> Result<(), Status> {
     use proto::incarnation::Opened;
     let invalid = || internal("invalid adapter restorable floors");
-    let ours = |cut: Option<&proto::Cut>| cut.filter(|cut| cut.database_id.as_ref() == database_id).map(|cut| cut.position).ok_or_else(invalid);
+    let ours = |cut: Option<&proto::Cut>| cut.and_then(|cut| cut.told().ok()).filter(|cut| cut.database.as_slice() == database_id)
+        .map(|cut| cut.position).ok_or_else(invalid);
     let database = ours(floors.database_floor.as_ref())?;
     let (live, retired) = floors.incarnations.split_first().ok_or_else(invalid)?;
     let opened = |entry: &proto::IncarnationFloor| -> Result<Option<u64>, Status> {
@@ -372,6 +374,7 @@ pub(crate) fn head_evidence(
         use rtdb_adapter_api::evidence::certificate::verify_head_observation;
         verify_head_observation(evidence, database).map_err(|_| invalid())?;
         let cut = evidence.cut.as_ref().filter(|cut| cut.database_id == query.database_id).ok_or_else(invalid)?;
+        let at = cut.told().map_err(|_| invalid())?.position;
         let floor = evidence.restorable_floor.as_ref().ok_or_else(invalid)?;
         let scope = serving_scope_reply(evidence.scope.as_ref(), &query.database_id)?;
         match (&query.incarnation_name, &evidence.incarnation_generation) {
@@ -379,8 +382,10 @@ pub(crate) fn head_evidence(
             (Some(_), Some(generation)) => {
                 let bytes: [u8; 16] = generation.as_ref().try_into().map_err(|_| invalid())?;
                 let generation = u128::from_be_bytes(bytes);
-                let restored = evidence.last_restore.as_ref().and_then(|restore| restore.marker.as_ref())
-                    .map_or(0, |marker| marker.position);
+                let restored = match evidence.last_restore.as_ref().and_then(|restore| restore.marker.as_ref()) {
+                    Some(marker) => marker.told().map_err(|_| invalid())?.position,
+                    None => 0,
+                };
                 if generation >> 64 == 0 || generation as u64 != restored {
                     return Err(invalid());
                 }
@@ -389,7 +394,7 @@ pub(crate) fn head_evidence(
         }
         let placed = evidence.scope.as_ref().ok_or_else(invalid)?;
         if scope.writer_epoch == 0 || scope.writer_epoch > evidence.version
-            || evidence.frame_digest.as_ref().is_some_and(|digest| digest.len() != 32 || cut.position == 0)
+            || evidence.frame_digest.as_ref().is_some_and(|digest| digest.len() != 32 || at == 0)
         { return Err(invalid()); }
         if let Some(birth) = &evidence.birth {
             head_birth(&query.database_id, placed, evidence.version, floor, birth)?;
@@ -397,7 +402,7 @@ pub(crate) fn head_evidence(
         match &evidence.head {
             Some(Head::Awake(awake)) => {
                 let (genesis, seal) = awake.sealed.as_ref().and_then(|sealed| decode(sealed, None).ok()).ok_or_else(invalid)?;
-                if seal.is_some() || genesis.predecessor_end().0 != cut.position
+                if seal.is_some() || genesis.predecessor_end().0 != at
                     || genesis.db.db.0.to_be_bytes().as_slice() != query.database_id.as_ref()
                 { return Err(invalid()); }
                 restorable_floor(cut, floor, Some(&genesis), facts)?;
@@ -406,7 +411,7 @@ pub(crate) fn head_evidence(
                 }
             }
             Some(Head::Parked(parked)) => {
-                if parked.chain.len() != 32 || parked.through != cut.position {
+                if parked.chain.len() != 32 || parked.through != at {
                     return Err(invalid());
                 }
                 restorable_floor(cut, floor, None, facts)?;
@@ -467,11 +472,12 @@ pub(crate) fn head_last_restore(
     facts: &dyn FrameFacts,
 ) -> Result<(), Status> {
     let invalid = || internal("invalid adapter head last_restore evidence");
-    let marker = last_restore.marker.as_ref()
-        .filter(|marker| marker.database_id.as_ref() == database_id && marker.position > 0)
+    let cut = cut.told().map_err(|_| invalid())?;
+    let marker = last_restore.marker.as_ref().and_then(|marker| marker.told().ok())
+        .filter(|marker| marker.database.as_slice() == database_id && marker.position > 0)
         .ok_or_else(invalid)?;
-    let cap = last_restore.cap.as_ref()
-        .filter(|cap| cap.database_id.as_ref() == database_id)
+    let cap = last_restore.cap.as_ref().and_then(|cap| cap.told().ok())
+        .filter(|cap| cap.database.as_slice() == database_id)
         .ok_or_else(invalid)?;
     if (cap.position == 0 && cap.time_micros.is_some()) || marker.time_micros != cap.time_micros {
         return Err(invalid());
@@ -498,22 +504,23 @@ pub(crate) fn restorable_floor(
 ) -> Result<(), Status> {
     use crate::protocol::seal_evidence::decode;
     let invalid = || internal("invalid adapter restorable floor");
-    let start = floor.cut.as_ref().filter(|start| start.database_id == cut.database_id)
+    let base = floor.cut.as_ref().filter(|start| start.database_id == cut.database_id)
         .ok_or_else(invalid)?;
+    let (start, at) = (base.told().map_err(|_| invalid())?, cut.told().map_err(|_| invalid())?.position);
     use proto::restorable_floor::Evidence;
     match &floor.evidence {
         Some(Evidence::Exact(exact)) if start.position > 0 && exact.kind == proto::SealKind::Exact as i32 => {
             let frame = floor.exact_frame.as_ref().ok_or_else(invalid)?;
-            let at = seal_evidence::exact_floor_frame(&cut.database_id, start.position, exact, frame, facts).map_err(|_| invalid())?;
+            let held = seal_evidence::exact_floor_frame(&cut.database_id, start.position, exact, frame, facts).map_err(|_| invalid())?;
             let (genesis, _) = decode(exact, None).map_err(|_| invalid())?;
-            if at.0 > cut.position && awake != Some(&genesis) { return Err(invalid()); }
+            if held.0 > at && awake != Some(&genesis) { return Err(invalid()); }
         }
         Some(Evidence::Genesis(genesis)) if start.position == 0 && start.time_micros.is_none() && genesis.position == 0 => {
             if floor.exact_frame.is_some() { return Err(invalid()); }
             match <[u8; 16]>::try_from(genesis.segment_id.as_ref()) {
                 Ok(id) if genesis.chain_base.as_ref() == logkeeper_contract::chain_base(
                     logkeeper_contract::SegmentId(u128::from_be_bytes(id))).as_slice() => {}
-                Err(_) if awake.is_none() && cut.position == 0 && genesis.segment_id.is_empty() && genesis.chain_base.is_empty() => {}
+                Err(_) if awake.is_none() && at == 0 && genesis.segment_id.is_empty() && genesis.chain_base.is_empty() => {}
                 _ => return Err(invalid()),
             }
         }
@@ -522,7 +529,7 @@ pub(crate) fn restorable_floor(
             let (birth, genesis) = seal_evidence::verify_fork_birth_with_genesis(proof).map_err(|_| invalid())?;
             // The inherited version is logical. An imported stream begins at physical zero.
             let boundary = if birth.imported_root().is_some() { genesis.predecessor_end().0 } else { start.position };
-            if !fork_birth_proves(start, proof) || boundary > cut.position {
+            if !fork_birth_proves(base, proof) || boundary > at {
                 return Err(invalid());
             }
         }

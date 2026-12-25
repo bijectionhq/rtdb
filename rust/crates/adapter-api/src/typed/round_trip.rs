@@ -133,7 +133,7 @@ fn section() -> SealedSectionCursor {
     SealedSectionCursor::from_wire(&proto::SectionCursor {
         cut: Some(proto::Cut {
             database_id: Bytes::from_static(&[1; 16]),
-            position: 42,
+            position: Some(42),
             time_micros: Some(100),
         }),
         token: Bytes::from_static(b"sealed section position"),

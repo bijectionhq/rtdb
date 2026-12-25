@@ -8,7 +8,7 @@ fn response() -> proto::RecoveryCertificateRead {
     proto::RecoveryCertificateRead {
         sealed_certificate: Bytes::from_static(b"sealed"),
         certified_head: Some(proto::RecoveryCertifiedHead {
-            cut: Some(proto::Cut { database_id: Bytes::from_static(&[1; 16]), position: 11, time_micros: Some(-4) }),
+            cut: Some(proto::Cut { database_id: Bytes::from_static(&[1; 16]), position: Some(11), time_micros: Some(-4) }),
             writer_epoch: 2,
             storage_domain: "d".into(),
             founder_id: Bytes::from_static(&[2; 16]),
@@ -92,13 +92,14 @@ fn read_attestation_binds_the_route_challenge_and_both_history_coordinates() {
     assert!(verify(&read, request, &PoolSigner::new(2, &[7; 32]).slot()).is_err());
     assert!(verify(&read, request, &PoolSigner::new(1, &[8; 32]).slot()).is_err());
 
-    let changes: [fn(&mut proto::RecoveryCertificateRead); 8] = [
+    let changes: [fn(&mut proto::RecoveryCertificateRead); 9] = [
         |read| read.sealed_certificate = Bytes::from_static(b"different"),
         |read| read.witnessed_now_micros += 1,
         |read| read.certified_head.as_mut().unwrap().bucket_time_micros += 1,
         |read| read.checked_family_head = Some(family(10, 10)),
         |read| read.certified_head.as_mut().unwrap().covered_log_position += 1,
-        |read| read.certified_head.as_mut().unwrap().cut.as_mut().unwrap().position += 1,
+        |read| *read.certified_head.as_mut().unwrap().cut.as_mut().unwrap().position.as_mut().unwrap() += 1,
+        |read| read.certified_head.as_mut().unwrap().cut.as_mut().unwrap().position = None,
         |read| read.certified_head.as_mut().unwrap().regional_keys[0].generation += 1,
         |read| read.certified_head.as_mut().unwrap().escrow_generation += 1,
     ];

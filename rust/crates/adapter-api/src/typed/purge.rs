@@ -42,7 +42,7 @@ pub fn to_wire(outcome: &PurgeOutcome) -> proto::PurgeReceipt {
         erasure: Bytes::copy_from_slice(&outcome.erasure),
         erased: Some(proto::Cut {
             database_id: Bytes::copy_from_slice(&outcome.erased.basis.database_id()),
-            position: outcome.erased.basis.position(),
+            position: Some(outcome.erased.basis.position()),
             time_micros: Some(outcome.erased.system_time.0),
         }),
         requested_micros: outcome.requested_at.map(|at| at.0),
@@ -151,8 +151,8 @@ fn log_holds_from_wire(
 /// Decode the typed payload of a receipt. The transport seal is verified separately by the evidence codec.
 pub fn from_wire(receipt: &proto::PurgeReceipt) -> Result<PurgeOutcome, Status> {
     let invalid = || invalid_request_status("invalid purge receipt");
-    let erased = receipt.erased.as_ref().ok_or_else(invalid)?;
-    let database = DatabaseId::from_slice(&erased.database_id).ok_or_else(invalid)?;
+    let erased = receipt.erased.as_ref().ok_or_else(invalid)?.told().map_err(field_refused)?;
+    let database = DatabaseId(erased.database);
     let time = erased.time_micros.ok_or_else(invalid)?;
     let erasure = rtdb_typed::submit::erasure_bytes(&receipt.erasure).ok_or_else(invalid)?;
     rtdb_typed::submit::erasure_at(erasure, rtdb_value::coord::Version(erased.position)).ok_or_else(invalid)?;
@@ -450,7 +450,7 @@ mod tests {
                 key_shredded_positions: [10, 11, 12, 13].into(),
             }),
         };
-        let erased = proto::Cut { database_id: bytes::Bytes::copy_from_slice(&root.0), position: 10, time_micros: Some(51) };
+        let erased = proto::Cut { database_id: bytes::Bytes::copy_from_slice(&root.0), position: Some(10), time_micros: Some(51) };
         let outcome = PurgeOutcome {
             erasure: rtdb_typed::submit::erasure_id(rtdb_value::coord::Version(10), 0),
             erased: TimedCut { basis: Cut::new(root.0, 10), system_time: Timestamp(51) },

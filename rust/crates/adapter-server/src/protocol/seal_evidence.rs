@@ -70,7 +70,7 @@ fn fence_checkpoint(
 pub fn verify_parked_exact(head: &proto::HeadEvidence) -> Result<VerifiedSeal, SealRefused> {
     let Some(proto::head_evidence::Head::Parked(parked)) = &head.head else { return Err(SealRefused::Malformed) };
     let Some(proto::parked_head::Evidence::Exact(exact)) = &parked.evidence else { return Err(SealRefused::Malformed) };
-    let cut = head.cut.as_ref().filter(|cut| cut.position == parked.through && cut.database_id == head.database_id)
+    head.cut.as_ref().filter(|cut| cut.position == Some(parked.through) && cut.database_id == head.database_id)
         .ok_or(SealRefused::Malformed)?;
     if exact.kind() != proto::SealKind::Exact || head.frame_digest.as_ref().is_none_or(|digest| digest.len() != 32) {
         return Err(SealRefused::Malformed);
@@ -78,7 +78,7 @@ pub fn verify_parked_exact(head: &proto::HeadEvidence) -> Result<VerifiedSeal, S
     let (genesis, seal) = decode(exact, None)?;
     let seal = seal.ok_or(SealRefused::Malformed)?;
     let verified = VerifiedSeal::verify(&genesis, &seal)?;
-    if !verified.holds(Lsn(cut.position)) || seal.last.0 != cut.position || seal.chain.as_slice() != parked.chain.as_ref()
+    if !verified.holds(Lsn(parked.through)) || seal.last.0 != parked.through || seal.chain.as_slice() != parked.chain.as_ref()
         || genesis.db.db.0.to_be_bytes().as_slice() != head.database_id.as_ref()
     {
         return Err(SealRefused::Discontinuous);
@@ -98,12 +98,12 @@ pub fn verify_parked_fence(head: &proto::HeadEvidence, verifier: &dyn EvidenceVe
 pub fn parked_fence(head: &proto::HeadEvidence) -> Result<Checkpoint, SealRefused> {
     let Some(proto::head_evidence::Head::Parked(parked)) = &head.head else { return Err(SealRefused::Malformed) };
     let Some(proto::parked_head::Evidence::FenceBacked(evidence)) = &parked.evidence else { return Err(SealRefused::Malformed) };
-    let cut = head.cut.as_ref().filter(|cut| cut.position == parked.through && cut.database_id == head.database_id)
+    head.cut.as_ref().filter(|cut| cut.position == Some(parked.through) && cut.database_id == head.database_id)
         .ok_or(SealRefused::Malformed)?;
     let scope = head.scope.as_ref().and_then(|scope| scope.r#ref.as_ref())
         .filter(|scope| scope.database_id == head.database_id && scope.writer_epoch > 0 && scope.writer_epoch <= head.version)
         .ok_or(SealRefused::Malformed)?;
-    let checkpoint = fence_checkpoint(evidence, &head.database_id, scope.writer_epoch, cut.position, &parked.chain)?;
+    let checkpoint = fence_checkpoint(evidence, &head.database_id, scope.writer_epoch, parked.through, &parked.chain)?;
     let basis = RootBasis::decode(&parked.basis).ok_or(SealRefused::Malformed)?;
     if basis.checkpoint() != Some(&checkpoint) || !checkpoint.names(&parked.root) {
         return Err(SealRefused::Malformed);
@@ -379,7 +379,7 @@ pub fn restored_record_opening(
         marker_version: Some(opening.fields.marker_version.0),
         cap: Some(proto::Cut {
             database_id: database_id.clone(),
-            position: opening.fields.cap_position.0,
+            position: Some(opening.fields.cap_position.0),
             time_micros: opening.fields.cap_time_micros,
         }),
         previous_marker: opening.fields.previous_marker.map(|version| version.0),
@@ -407,12 +407,12 @@ pub fn last_restore_evidence(
     Ok(proto::LastRestoreEvidence {
         marker: Some(proto::Cut {
             database_id: database_id.clone(),
-            position: restore.marker_position().0,
+            position: Some(restore.marker_position().0),
             time_micros,
         }),
         cap: Some(proto::Cut {
             database_id: database_id.clone(),
-            position: restore.cap_position().0,
+            position: Some(restore.cap_position().0),
             time_micros,
         }),
         sealed: Some(exact_evidence(&restore.sealed)?),
@@ -431,8 +431,8 @@ pub fn verify_restored_opening(
     use rtdb_history::frame_header::{RestoredControlFields, RestoredRecordOpening};
     use rtdb_value::coord::Version;
 
-    let cap = opening.cap.as_ref()
-        .filter(|cap| cap.database_id.as_ref() == database_id)
+    let cap = opening.cap.as_ref().and_then(|cap| cap.told().ok())
+        .filter(|cap| cap.database.as_slice() == database_id)
         .ok_or(SealRefused::Malformed)?;
     let expected_fields = RestoredControlFields {
         marker_position: Lsn(opening.marker_position),
@@ -542,8 +542,8 @@ pub fn verify_restorable_floor(
 ) -> Result<u64, SealRefused> {
     use proto::restorable_floor::Evidence;
 
-    let start = floor.cut.as_ref()
-        .filter(|cut| cut.database_id.as_ref() == database_id)
+    let start = floor.cut.as_ref().and_then(|cut| cut.told().ok())
+        .filter(|cut| cut.database.as_slice() == database_id)
         .ok_or(SealRefused::Malformed)?;
     match (floor.evidence.as_ref().ok_or(SealRefused::Malformed)?, floor.exact_frame.as_ref()) {
         (Evidence::Exact(exact), Some(frame)) if start.position > 0 => {

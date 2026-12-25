@@ -314,7 +314,7 @@ fn scope_told(error: &Anomaly) -> Option<ServingScope> { error.held_scope().as_r
 fn head_moved(error: &Anomaly) -> Option<Reason> {
     let head = error.moved_head()?;
     Some(Reason::HeadMoved(HeadMoved {
-        head: Some(Cut { database_id: head.database.to_vec().into(), position: head.position, time_micros: head.time_micros }),
+        head: Some(Cut { database_id: head.database.to_vec().into(), position: Some(head.position), time_micros: head.time_micros }),
         head_version: head.version,
         held: head.held.map(|held| SuspensionIdentity { scope: Some(serving_scope(&held.scope)), retry_key: held.retry_key.into() }),
     }))
@@ -323,14 +323,14 @@ fn head_moved(error: &Anomaly) -> Option<Reason> {
 fn suspended(error: &Anomaly) -> Option<Reason> {
     let scope = error.held_scope()?;
     let fence_cut = error.suspension_fence().map(|(position, time_micros)| Cut {
-        database_id: scope.database.to_vec().into(), position, time_micros,
+        database_id: scope.database.to_vec().into(), position: Some(position), time_micros,
     });
     Some(Reason::Suspended(Suspended { scope: Some(serving_scope(&scope)), fence_cut }))
 }
 
 fn cut_undone(error: &Anomaly) -> Option<Reason> {
     let undone = error.undone()?;
-    let cut = |position| Cut { database_id: undone.database.to_vec().into(), position, time_micros: undone.cap_time_micros };
+    let cut = |position| Cut { database_id: undone.database.to_vec().into(), position: Some(position), time_micros: undone.cap_time_micros };
     Some(Reason::Undone(Undone { restored_marker: Some(cut(undone.marker)), cap: Some(cut(undone.cap)) }))
 }
 
@@ -484,13 +484,13 @@ mod tests {
         let error = Anomaly::cut_undone(database, 12, 5, Some(500));
         let id = bytes::Bytes::copy_from_slice(&database);
         assert_eq!(anomaly_refusal(&error), Some(Reason::Undone(Undone {
-            restored_marker: Some(Cut { database_id: id.clone(), position: 12, time_micros: Some(500) }),
-            cap: Some(Cut { database_id: id.clone(), position: 5, time_micros: Some(500) }),
+            restored_marker: Some(Cut { database_id: id.clone(), position: Some(12), time_micros: Some(500) }),
+            cap: Some(Cut { database_id: id.clone(), position: Some(5), time_micros: Some(500) }),
         })));
         let at_genesis = Anomaly::cut_undone(database, 7, 0, Some(999));
         assert_eq!(anomaly_refusal(&at_genesis), Some(Reason::Undone(Undone {
-            restored_marker: Some(Cut { database_id: id.clone(), position: 7, time_micros: None }),
-            cap: Some(Cut { database_id: id, position: 0, time_micros: None }),
+            restored_marker: Some(Cut { database_id: id.clone(), position: Some(7), time_micros: None }),
+            cap: Some(Cut { database_id: id, position: Some(0), time_micros: None }),
         })));
     }
 
@@ -520,14 +520,14 @@ mod tests {
         let decided = suspended(Some((40, Some(4_000))));
         assert_eq!(anomaly_refusal(&decided), Some(Reason::Suspended(Suspended {
             scope: Some(ServingScope::placed(ScopeRef { database_id: bytes::Bytes::copy_from_slice(&database), writer_epoch: 9 }, "p", "c")),
-            fence_cut: Some(Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: 40, time_micros: Some(4_000) }),
+            fence_cut: Some(Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: Some(40), time_micros: Some(4_000) }),
         })));
         let deciding = suspended(None);
         let Some(Reason::Suspended(undecided)) = anomaly_refusal(&deciding) else { panic!("a suspension being decided is Suspended") };
         assert_eq!(undecided.fence_cut, None, "no fence before the suspension is decided");
         let unfenced_genesis = suspended(Some((0, None)));
         let Some(Reason::Suspended(at_zero)) = anomaly_refusal(&unfenced_genesis) else { panic!("Suspended") };
-        assert_eq!(at_zero.fence_cut.map(|cut| (cut.position, cut.time_micros)), Some((0, None)));
+        assert_eq!(at_zero.fence_cut.map(|cut| (cut.position, cut.time_micros)), Some((Some(0), None)));
     }
 
     #[test]
@@ -538,7 +538,7 @@ mod tests {
             held: Some(HeldSuspension { scope: held_scope(database), retry_key: vec![3; 16] }),
         });
         assert_eq!(anomaly_refusal(&moved), Some(Reason::HeadMoved(HeadMoved {
-            head: Some(Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: 12, time_micros: Some(1_200) }),
+            head: Some(Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: Some(12), time_micros: Some(1_200) }),
             head_version: 15,
             held: Some(SuspensionIdentity {
                 retry_key: bytes::Bytes::from_static(&[3; 16]),
@@ -547,7 +547,7 @@ mod tests {
         })));
         let unsuspended = Anomaly::head_moved(&MovedHead { database, position: 0, time_micros: None, version: 2, held: None });
         assert_eq!(anomaly_refusal(&unsuspended), Some(Reason::HeadMoved(HeadMoved {
-            head: Some(Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: 0, time_micros: None }),
+            head: Some(Cut { database_id: bytes::Bytes::copy_from_slice(&database), position: Some(0), time_micros: None }),
             head_version: 2,
             held: None,
         })));

@@ -195,12 +195,12 @@ impl Adapter {
                     && pinned.cursor.as_ref().is_some_and(|cursor| cursor.position == after) => {}
                 Outcome::FloorsAdvanced(_) | Outcome::RetainedFloorAdvanced(_) => {}
                 Outcome::WitnessInvalidated(invalidated) if invalidated.id == 1 && observed.invalidated.is_none() => {
-                    let cut = invalidated.observed.ok_or("an invalidation lacks its observed cut")?;
+                    let cut = invalidated.observed.ok_or("an invalidation lacks its observed cut")?.told().map_err(|refused| refused.to_string())?;
                     observed.invalidated = Some(cut.position);
                 }
                 Outcome::Unregistered(1) if unregistered => return Ok(observed),
                 Outcome::Page(page) if !unregistered => {
-                    let end = page.through.as_ref().ok_or("changes page lacks its bound")?.position;
+                    let end = page.through.as_ref().ok_or("changes page lacks its bound")?.told().map_err(|refused| refused.to_string())?.position;
                     for range in &page.range_completeness {
                         if range.interest != 1 {
                             return Err("range completeness names another interest".into());
@@ -313,8 +313,8 @@ impl Runner for Adapter {
             pin_id: hold,
         });
         let reply = self.data.place_census(request).await?.into_inner();
-        let cut = reply.cut.ok_or("census omitted its cut")?;
-        if cut.database_id.as_ref() != self.target.id {
+        let cut = reply.cut.ok_or("census omitted its cut")?.told().map_err(|refused| refused.to_string())?;
+        if cut.database != self.target.id {
             return Err("census named another database".into());
         }
         let next = match (reply.next, reply.range_witness, hold) {
@@ -476,7 +476,7 @@ impl Runner for Adapter {
         match reply.outcome.ok_or("missing sealed changes outcome")? {
             Outcome::IndexedPage(page) => Ok(SealedWindow { keys: keys(page.page.as_ref())?, registry_changed_at: None }),
             Outcome::RegistryChanged(changed) => {
-                let pin = changed.registry_pin.and_then(|pin| pin.cut).ok_or("a registry change lacks its pin")?;
+                let pin = changed.registry_pin.and_then(|pin| pin.cut).ok_or("a registry change lacks its pin")?.told().map_err(|refused| refused.to_string())?;
                 Ok(SealedWindow {
                     keys: keys(changed.prefix.as_ref().and_then(|prefix| prefix.page.as_ref()))?,
                     registry_changed_at: Some(pin.position),
@@ -545,7 +545,7 @@ impl Runner for Adapter {
         if !page.complete || stream.message().await?.is_some() {
             return Err("expected one complete adapter read page".into());
         }
-        let cut = page.cut.ok_or("read page lacks its cut")?;
+        let cut = page.cut.ok_or("read page lacks its cut")?.told().map_err(|refused| refused.to_string())?;
         let [answer]: [_; 1] = page
             .answers
             .try_into()
@@ -681,7 +681,7 @@ impl Runner for Adapter {
         });
         let reply = self.data.read_global_generations(request).await?.into_inner();
         let cut = reply.cut.ok_or("global generations response omitted its cut")?;
-        if cut.position != at || cut.database_id.as_ref() != self.target.id {
+        if cut.position != Some(at) || cut.database_id.as_ref() != self.target.id {
             return Err("global generations response names another cut".into());
         }
         reply.entries.into_iter().map(|entry| {
@@ -750,7 +750,7 @@ impl Runner for Adapter {
             return Err(format!("floor raise was refused: {reply:?}").into());
         };
         let clamp = raised.clamp.ok_or("raise should be clamped")?;
-        let floor = raised.floor.ok_or("raise lacks its resulting floor")?;
+        let floor = raised.floor.ok_or("raise lacks its resulting floor")?.told().map_err(|refused| refused.to_string())?;
         let holders = [wire::FloorHolder::ForkBirth as i32, wire::FloorHolder::Hold as i32];
         if raised.requested != through
             || !holders.contains(&clamp.holder)
@@ -1038,8 +1038,9 @@ impl Adapter {
             let page = self.data.owner_counter_page(request).await?.into_inner();
             let cut = page
                 .through
-                .ok_or("The owner counter sweep omitted its cut")?;
-            if cut.database_id != sweep.database_id
+                .ok_or("The owner counter sweep omitted its cut")?
+                .told().map_err(|refused| refused.to_string())?;
+            if cut.database.as_slice() != sweep.database_id.as_ref()
                 || cut.position < through
                 || page.incarnation.is_empty()
                 || page.owner_epoch == 0

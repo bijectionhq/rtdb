@@ -47,18 +47,18 @@ impl BoundHeads {
         let database_id = Bytes::copy_from_slice(&request.database.0);
         let entries = result.map_err(|error| match error {
             HistoryError::Retired(floor) => Reason::CutRetired(proto::refusal::CutRetired {
-                cut: Some(proto::Cut { database_id, position: floor, time_micros: None }),
+                cut: Some(proto::Cut { database_id, position: Some(floor), time_micros: None }),
             }),
             HistoryError::Undone(mark) => {
                 let time_micros = mark.cap_time_micros();
                 Reason::Undone(proto::refusal::Undone {
-                    restored_marker: Some(proto::Cut { database_id: database_id.clone(), position: mark.at, time_micros }),
-                    cap: Some(proto::Cut { database_id, position: mark.position, time_micros }),
+                    restored_marker: Some(proto::Cut { database_id: database_id.clone(), position: Some(mark.at), time_micros }),
+                    cap: Some(proto::Cut { database_id, position: Some(mark.position), time_micros }),
                 })
             }
             HistoryError::Moved { pool, route_generation } => crate::cell::heads::moved(pool, route_generation),
             HistoryError::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable {
-                cut: Some(proto::Cut { database_id, position: through.position, time_micros: through.time_micros }),
+                cut: Some(proto::Cut { database_id, position: Some(through.position), time_micros: through.time_micros }),
                 inherited_through: None,
             }),
             HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),
@@ -113,17 +113,17 @@ pub(super) fn chain_refusal(database_id: &bytes::Bytes, from_marker: Option<u64>
     match error {
         HistoryError::Moved { pool, route_generation } => crate::cell::heads::moved(pool, route_generation),
         HistoryError::Retired(position) => Reason::CutRetired(proto::refusal::CutRetired {
-            cut: Some(proto::Cut { database_id: database_id.clone(), position, time_micros: None }),
+            cut: Some(proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros: None }),
         }),
         HistoryError::Undone(mark) => {
             let time_micros = mark.cap_time_micros();
             Reason::Undone(proto::refusal::Undone {
-                restored_marker: Some(proto::Cut { database_id: database_id.clone(), position: mark.at, time_micros }),
-                cap: Some(proto::Cut { database_id: database_id.clone(), position: mark.position, time_micros }),
+                restored_marker: Some(proto::Cut { database_id: database_id.clone(), position: Some(mark.at), time_micros }),
+                cap: Some(proto::Cut { database_id: database_id.clone(), position: Some(mark.position), time_micros }),
             })
         }
         HistoryError::Unsealable => Reason::CutUnsealable(proto::refusal::CutUnsealable {
-            cut: from_marker.map(|position| proto::Cut { database_id: database_id.clone(), position, time_micros: None }),
+            cut: from_marker.map(|position| proto::Cut { database_id: database_id.clone(), position: Some(position), time_micros: None }),
             inherited_through: None,
         }),
         HistoryError::Discontinuous => Reason::IncompleteHistory(Empty {}),

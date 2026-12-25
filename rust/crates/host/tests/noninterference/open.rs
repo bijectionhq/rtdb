@@ -388,7 +388,7 @@ async fn hidden_commit_does_not_change_observable_global_progress() {
 async fn applied_position(world: &World) -> u64 {
     let replies = data_read(world.grpc.clone(), OWNER, MAIN, database_id(MAIN), vec![]).await.unwrap();
     let Some(data::read_reply::Outcome::Page(page)) = &replies[0].outcome else { panic!("operator's raw head") };
-    page.cut.as_ref().unwrap().position
+    page.cut.as_ref().unwrap().position.unwrap()
 }
 
 async fn scoped_feed_refusals(world: &World) -> (Refusal, Refusal) {

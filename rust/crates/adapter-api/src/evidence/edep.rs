@@ -101,13 +101,18 @@ admit_coordinate_evidence!(
 );
 
 /// The position that a reply's cut names. A reply that names none is refused.
-fn position(cut: Option<&wire::Cut>) -> Result<u64> { looked_to(cut.map(|cut| cut.position), false).map_err(flawed) }
+fn position(cut: Option<&wire::Cut>) -> Result<u64> { looked_to(named(cut)?, false).map_err(flawed) }
+
+/// The position of a cut that the message has. A cut without its position is refused, also where the message needs none.
+fn named(cut: Option<&wire::Cut>) -> Result<Option<u64>> {
+    cut.map(|cut| super::certificate::told_cut(cut).map(|cut| cut.position)).transpose()
+}
 
 /// The position that a page's cut names. Only a page of a family's subjects spans databases and names none.
 fn page_position(page: &wire::ReadPage) -> Result<u64> {
     let spans = !page.answers.is_empty()
         && page.answers.iter().all(|answer| matches!(answer.answer, Some(wire::answer::Answer::FamilySubjects(_))));
-    looked_to(page.cut.as_ref().map(|cut| cut.position), spans).map_err(flawed)
+    looked_to(named(page.cut.as_ref())?, spans).map_err(flawed)
 }
 
 /// Opens the dependency of a read page and of every footprint in it.
@@ -258,7 +263,7 @@ mod tests {
     fn a_footprint_that_states_another_dependency_refuses_its_page() {
         let sent = |dependency| encode(dependency, Opening::SingleLog, 7).unwrap();
         let page = |edep_evidence| wire::ReadPage {
-            cut: Some(wire::Cut { position: 7, ..Default::default() }), edep_evidence: sent(Some(3)),
+            cut: Some(wire::Cut { position: Some(7), ..Default::default() }), edep_evidence: sent(Some(3)),
             answers: vec![wire::Answer { summary_footprint: Some(wire::ReadFootprint { edep_evidence, ..Default::default() }), ..Default::default() }],
             ..Default::default()
         };

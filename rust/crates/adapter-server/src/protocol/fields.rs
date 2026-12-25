@@ -84,7 +84,7 @@ pub(crate) fn table(table: Option<&proto::Table>) -> Result<(), Status> {
 }
 
 pub fn outcome_cut(cut: Option<&proto::Cut>, database: &[u8]) -> Result<(), Status> {
-    if cut.is_none_or(|cut| cut.database_id.as_ref() != database) {
+    if cut.and_then(|cut| cut.told().ok()).is_none_or(|cut| cut.database.as_slice() != database) {
         return Err(internal(
             "adapter outcome has the wrong database",
         ));
@@ -118,9 +118,10 @@ pub fn sealed(sealed: Option<&proto::SealEvidence>, covers: u64) -> Result<(), S
 pub fn sealed_at(
     evidence: Option<&proto::SealEvidence>, frame: Option<&proto::FrameEvidence>, cut: &proto::Cut,
 ) -> Result<(), Status> {
-    let (Some(evidence), Some(frame)) = (evidence, frame) else { return sealed(evidence, cut.position) };
+    let at = cut.told().map_err(|_| internal("adapter seal evidence is malformed or does not hold its cut"))?.position;
+    let (Some(evidence), Some(frame)) = (evidence, frame) else { return sealed(evidence, at) };
     let facts = &rtdb_history::frame_facts::AlignedFacts;
-    seal_evidence::exact_version_frame(&cut.database_id, rtdb_value::coord::Version(cut.position), evidence, frame, facts)
+    seal_evidence::exact_version_frame(&cut.database_id, rtdb_value::coord::Version(at), evidence, frame, facts)
         .map(|_| ()).map_err(|_| internal("adapter seal evidence is malformed or does not hold its cut"))
 }
 
@@ -160,11 +161,11 @@ pub fn read_provenance(
     let valid_anchor = match evidence {
         None => !require_cut,
         Some(evidence) if evidence.certificate.is_some() && evidence.anchor.is_none() => {
-            cut.position != 0 && evidence.sealed.is_none() && evidence.frame.is_none()
+            cut.position != Some(0) && evidence.sealed.is_none() && evidence.frame.is_none()
         }
         Some(evidence) => match &evidence.anchor {
-            Some(Anchor::Record(record)) => cut.position != 0 && record.frame_digest.len() == 32,
-            Some(Anchor::Genesis(_)) => cut.position == 0,
+            Some(Anchor::Record(record)) => cut.position != Some(0) && record.frame_digest.len() == 32,
+            Some(Anchor::Genesis(_)) => cut.position == Some(0),
             Some(Anchor::Birth(_)) => {
                 let database = cut.database_id.as_ref().try_into().map_err(|_| invalid())?;
                 return rtdb_adapter_api::evidence::certificate::verify_birth_cut(evidence, cut, database)
@@ -182,7 +183,7 @@ pub fn read_provenance(
 }
 
 pub fn valid_read_cut(cut: &proto::Cut) -> bool {
-    cut.database_id.len() == 16 && (cut.position != 0 || cut.time_micros.is_none())
+    cut.told().is_ok_and(|cut| cut.position != 0 || cut.time_micros.is_none())
 }
 
 /// Validate the ordered groups and count receipt-and-interest deliveries in positioned mode.
@@ -208,7 +209,7 @@ pub fn change_groups<A>(page: &proto::RowChangePage, interests: &InterestIndex<A
         for event in &group.events {
             let receipt = event.writer_receipt.as_ref().ok_or_else(invalid)?;
             if receipt.event_key.len() != 32 || receipt.commit.as_ref().is_none_or(|cut| {
-                cut.database_id != *database || cut.position != group.at
+                cut.database_id != *database || cut.position != Some(group.at)
             }) {
                 return Err(invalid());
             }
@@ -251,8 +252,8 @@ pub fn fork_birth_proves(cut: &proto::Cut, proof: &proto::ForkBirthEvidence) -> 
     crate::protocol::seal_evidence::verify_fork_birth(proof).is_ok_and(|birth| {
         birth.child().0.as_slice() == cut.database_id.as_ref()
             && match birth.point() {
-                Some(point) => point.cut.basis.version.0 == cut.position && point.time_micros() == cut.time_micros,
-                None => cut.position == 0 && cut.time_micros.is_none(),
+                Some(point) => Some(point.cut.basis.version.0) == cut.position && point.time_micros() == cut.time_micros,
+                None => cut.position == Some(0) && cut.time_micros.is_none(),
             }
     })
 }

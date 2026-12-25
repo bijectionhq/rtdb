@@ -377,8 +377,8 @@ fn answer_rows(answer: &proto::Answer) -> Result<&[u8]> {
 /// The proof covers a row's identity, place, units, times, origin version and declared columns. Of the columns that the
 /// answer adds, such as a score or the ancestor that wrote a row, it says nothing.
 pub fn verify_audited_read_page(page: &proto::ReadPage, scope: AuditScope<'_>) -> Result<VerifiedAudit> {
-    let cut = required(&page.cut)?;
-    if cut.database_id.as_ref() != scope.database {
+    let cut = super::certificate::told_cut(required(&page.cut)?)?;
+    if cut.database != scope.database {
         return Err(Invalid::Identity.anomaly());
     }
     let wire_audit = page.audit.as_ref().ok_or_else(|| Invalid::Downgrade.anomaly())?;

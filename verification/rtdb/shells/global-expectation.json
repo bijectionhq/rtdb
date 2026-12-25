@@ -93,7 +93,7 @@
         "rust/crates/adapter-api/src/evidence/cut.rs"
       ],
       "require": {
-        "a global answer is for the position and records asked before its seal is checked (R94)": "if request\\.at\\.is_some_and\\(\\|at\\| at != cut\\.position\\)[\\s\\S]*?!reply\\.entries\\.iter\\(\\)\\.map\\(\\|entry\\| entry\\.record\\.as_ref\\(\\)\\)\\.eq\\(request\\.records\\.iter\\(\\)\\.map\\(Some\\)\\)[\\s\\S]*?return Err\\(malformed\\(\\)\\);\\s*\\}\\s*answer::verify_generations\\(reply, request, self\\.origin\\(pool\\), slot\\)\\?;"
+        "a global answer is for the position and records asked before its seal is checked (R94)": "if request\\.at\\.is_some_and\\(\\|at\\| at != at_cut\\.position\\)[\\s\\S]*?!reply\\.entries\\.iter\\(\\)\\.map\\(\\|entry\\| entry\\.record\\.as_ref\\(\\)\\)\\.eq\\(request\\.records\\.iter\\(\\)\\.map\\(Some\\)\\)[\\s\\S]*?return Err\\(malformed\\(\\)\\);\\s*\\}\\s*answer::verify_generations\\(reply, request, self\\.origin\\(pool\\), slot\\)\\?;"
       }
     },
     {

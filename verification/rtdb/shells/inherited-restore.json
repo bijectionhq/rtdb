@@ -30,7 +30,7 @@
         "rust/crates/adapter-server/src/verbs/directory.rs"
       ],
       "require": {
-        "head validation requires a floor and checks the inherited proof": "let\\s+floor\\s+=\\s+evidence\\.restorable_floor\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?;[\\s\\S]*?Some\\(Evidence::ForkBirth\\(proof\\)\\)\\s+=>\\s+\\{\\s+if\\s+floor\\.exact_frame\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s*let\\s*\\(birth,\\s*genesis\\)\\s*=\\s*seal_evidence::verify_fork_birth_with_genesis\\(proof\\)\\.map_err\\(\\|_\\|\\s*invalid\\(\\)\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*let\\s*boundary\\s*=\\s*if\\s*birth\\.imported_root\\(\\)\\.is_some\\(\\)\\s*\\{\\s*genesis\\.predecessor_end\\(\\)\\.0\\s*\\}\\s*else\\s*\\{\\s*start\\.position\\s*\\};\\s*if\\s+!fork_birth_proves\\(start,\\s+proof\\)\\s+\\|\\|\\s*boundary\\s*>\\s+cut\\.position\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+\\}"
+        "head validation requires a floor and checks the inherited proof": "let\\s+floor\\s+=\\s+evidence\\.restorable_floor\\.as_ref\\(\\)\\.ok_or_else\\(invalid\\)\\?;[\\s\\S]*?Some\\(Evidence::ForkBirth\\(proof\\)\\)\\s+=>\\s+\\{\\s+if\\s+floor\\.exact_frame\\.is_some\\(\\)\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s*let\\s*\\(birth,\\s*genesis\\)\\s*=\\s*seal_evidence::verify_fork_birth_with_genesis\\(proof\\)\\.map_err\\(\\|_\\|\\s*invalid\\(\\)\\)\\?;\\s*(?://[^\\n]*\\n\\s*)*let\\s*boundary\\s*=\\s*if\\s*birth\\.imported_root\\(\\)\\.is_some\\(\\)\\s*\\{\\s*genesis\\.predecessor_end\\(\\)\\.0\\s*\\}\\s*else\\s*\\{\\s*start\\.position\\s*\\};\\s*if\\s+!fork_birth_proves\\(base,\\s+proof\\)\\s+\\|\\|\\s*boundary\\s*>\\s+at\\s+\\{\\s+return\\s+Err\\(invalid\\(\\)\\);\\s+\\}\\s+\\}"
       }
     },
     {
