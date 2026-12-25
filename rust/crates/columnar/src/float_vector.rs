@@ -126,8 +126,8 @@ impl<'a> FloatVector<'a> {
             ListView::F32(values) if values.is_valid(row) => Component::F32(values.value(row)),
             ListView::F64(values) if values.is_valid(row) => Component::F64(values.value(row)),
             ListView::Union(values) => {
-                let child = values.child(values.type_id(row)).as_ref();
-                let offset = values.value_offset(row);
+                let (id, offset) = crate::parts::union_row(values, row).expect("Float components name cells of their legs");
+                let child = values.child(id).as_ref();
                 match child.data_type() {
                     DataType::Float32 => {
                         let value = child.as_primitive::<arrow_array::types::Float32Type>().value(offset);

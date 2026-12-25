@@ -4166,6 +4166,16 @@ rust/crates/columnar/src/parts.rs	column_page	verus	keep	r-w4-query	A column is 
 rust/crates/columnar/src/builders.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
 rust/crates/columnar/src/values.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
 rust/crates/columnar/src/hash.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
+rust/crates/columnar/src/batch.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
+rust/crates/columnar/src/cell.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
+rust/crates/columnar/src/entity_id.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
+rust/crates/columnar/src/kernel.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
+rust/crates/columnar/src/read_allocation.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
+rust/crates/columnar/src/read_check.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
+rust/crates/columnar/src/text.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
+rust/crates/columnar/src/documents/floats.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
+rust/crates/columnar/src/documents/shape.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
+rust/crates/columnar/src/float_vector.rs	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	inferred	active
 verification/verus/column_page/area.json	-	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	design	active
 verification/verus/column_page/area.json	column_page	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	design	active
 verification/verus/column_page/laws.rs	-	verus	keep	r-w4-query	A column is a sequence of rows, each a value or a null, and every read of it stays inside its parts (column_page)	design	active

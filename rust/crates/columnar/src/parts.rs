@@ -3,14 +3,14 @@
 //! These functions pass on what Arrow's accessors give. What does not fit together is refused by the page's check and
 //! becomes an error here.
 
-use std::ops::Range;
+use std::{ops::Range, sync::Arc};
 
-use arrow_array::{Array, ArrowPrimitiveType, BooleanArray, FixedSizeBinaryArray, FixedSizeListArray, GenericByteArray, ListArray, MapArray, PrimitiveArray, types::ByteArrayType};
+use arrow_array::{Array, ArrowPrimitiveType, BooleanArray, FixedSizeBinaryArray, FixedSizeListArray, GenericByteArray, ListArray, MapArray, PrimitiveArray, UnionArray, types::ByteArrayType};
 use arrow_buffer::NullBuffer;
-use arrow_schema::DataType;
+use arrow_schema::{DataType, Field, UnionFields};
 use rtdb_value::error::{Anomaly, Result};
 
-use crate::page::{Bits, Flaw, Page, Texts, fixed_span, row_span};
+use crate::page::{Bits, Flaw, Page, Texts, fixed_span, leg_row, long_row_span, row_span};
 
 fn refused(flaw: Flaw) -> Anomaly {
     Anomaly::from_code(crate::errors::ARRAY_LAYOUT, match flaw {
@@ -29,7 +29,8 @@ pub fn page<T: ArrowPrimitiveType>(array: &PrimitiveArray<T>) -> Result<Page<'_,
     Page::check(array.values(), valid(array.nulls())?).map_err(refused)
 }
 
-/// The rows `rows` of a column of texts or binary values. Only the offsets of these rows are judged.
+/// The rows `rows` of a column of texts or binary values. Only the offsets of these rows are judged, and
+/// never whether the bytes of a text are UTF-8.
 pub fn texts<T: ByteArrayType<Offset = i32>>(array: &GenericByteArray<T>, rows: Range<usize>) -> Result<Texts<'_>> {
     let offsets = rows.end.checked_add(1).and_then(|end| array.value_offsets().get(rows.start..end)).ok_or_else(layout)?;
     let nulls = array.nulls().map(|nulls| Bits::check(nulls.validity(), nulls.offset(), nulls.len())
@@ -53,6 +54,13 @@ pub(crate) fn bytes<T: ByteArrayType<Offset = i32>>(array: &dyn Array, row: usiz
     let array = cast::<GenericByteArray<T>>(array)?;
     let bytes = array.value_data();
     row_span(array.value_offsets(), row, bytes.len()).and_then(|span| bytes.get(span)).ok_or_else(layout)
+}
+
+/// [`bytes`] where the offsets have 64 bits.
+pub(crate) fn long_bytes<T: ByteArrayType<Offset = i64>>(array: &dyn Array, row: usize) -> Result<&[u8]> {
+    let array = cast::<GenericByteArray<T>>(array)?;
+    let bytes = array.value_data();
+    long_row_span(array.value_offsets(), row, bytes.len()).and_then(|span| bytes.get(span)).ok_or_else(layout)
 }
 
 /// The bytes of a row whose width is that of its column.
@@ -80,6 +88,28 @@ pub(crate) fn children(array: &dyn Array, row: usize) -> Result<(&dyn Array, Ran
         _ => return Err(layout()),
     };
     Ok((values, span.ok_or_else(layout)?))
+}
+
+/// The leg that a row of a union names, and the row of the leg where its cell stands.
+pub(crate) fn union_row(union: &UnionArray, row: usize) -> Result<(i8, usize)> {
+    let held = |id: i8| union.fields().iter().any(|(leg, _)| leg == id).then(|| union.child(id).len());
+    leg_row(union.type_ids(), union.offsets().map(|offsets| &offsets[..]), row, held).ok_or_else(layout)
+}
+
+/// A cell of a union, seen in its leg.
+pub(crate) struct Leg<'f, 'a> {
+    pub(crate) id: i8,
+    pub(crate) field: &'f Arc<Field>,
+    pub(crate) array: &'a dyn Array,
+    pub(crate) row: usize,
+}
+
+/// The cell that a row of a union names, with the field that `fields` gives for its leg.
+pub(crate) fn leg<'f, 'a>(fields: &'f UnionFields, array: &'a dyn Array, row: usize) -> Result<Leg<'f, 'a>> {
+    let union = cast::<UnionArray>(array)?;
+    let (id, row) = union_row(union, row)?;
+    let (_, field) = fields.iter().find(|(leg, _)| *leg == id).ok_or_else(layout)?;
+    Ok(Leg { id, field, array: union.child(id).as_ref(), row })
 }
 
 fn width(width: i32) -> Result<usize> { usize::try_from(width).map_err(|_| layout()) }

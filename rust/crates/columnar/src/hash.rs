@@ -1,4 +1,4 @@
-use arrow_array::{Array, PrimitiveArray, RunArray, StringArray, StructArray, UnionArray, types::*};
+use arrow_array::{Array, PrimitiveArray, RunArray, StringArray, StructArray, types::*};
 use arrow_schema::{DataType, Field, IntervalUnit, TimeUnit, UnionMode};
 use rtdb_value::{error::{Anomaly, Result}, decimal_text::DecimalValue, uri::UriParts, value::Value};
 
@@ -261,10 +261,8 @@ pub fn hash_cell(field: &Field, array: &dyn Array, row: usize, seed: u32) -> Res
             _ => Err(layout_error()),
         },
         DataType::Union(fields, UnionMode::Dense) => {
-            let union = downcast::<UnionArray>(array)?;
-            let id = union.type_id(row);
-            let field = fields.iter().find_map(|(child_id, field)| (id == child_id).then_some(field)).ok_or_else(layout_error)?;
-            return hash_cell(field, union.child(id).as_ref(), union.value_offset(row), seed);
+            let leg = crate::parts::leg(fields, array, row).map_err(|_| layout_error())?;
+            return hash_cell(leg.field, leg.array, leg.row, seed);
         }
         _ => {}
     }

@@ -274,17 +274,8 @@ impl<'a> ArrowCell<'a> {
         }
         Ok(Some(match field.data_type() {
                 DataType::Union(fields, UnionMode::Dense) => {
-                    let union = array.as_union();
-                    let id = union.type_id(row);
-                    let (_, field) = fields
-                        .iter()
-                        .find(|(tag, _)| *tag == id)
-                        .ok_or_else(layout)?;
-                    Self {
-                        field,
-                        array: union.child(id).as_ref(),
-                        row: union.value_offset(row),
-                    }
+                    let leg = crate::parts::leg(fields, array, row).map_err(|_| layout())?;
+                    Self { field: leg.field, array: leg.array, row: leg.row }
                 }
                 DataType::RunEndEncoded(ends, field) => {
                     macro_rules! run {
@@ -519,18 +510,10 @@ impl<'a> LeafLegs<'a> {
                 if !fields.iter().all(|(_, field)| leaf(field)) {
                     return None;
                 }
-                let union = values.as_union();
                 for row in range {
-                    let id = union.type_id(row);
-                    let Some((_, field)) = fields.iter().find(|(tag, _)| *tag == id) else {
-                        return Some(Err(layout()));
-                    };
-                    let child = union.child(id);
-                    let offset = union.value_offset(row);
-                    if child.data_type() != field.data_type() || offset >= child.len() {
-                        return Some(Err(layout()));
-                    }
-                    legs.add(field, field.data_type() == &DataType::Null || child.is_null(offset));
+                    let Ok(leg) = crate::parts::leg(fields, values, row) else { return Some(Err(layout())); };
+                    if leg.array.data_type() != leg.field.data_type() { return Some(Err(layout())); }
+                    legs.add(leg.field, leg.field.data_type() == &DataType::Null || leg.array.is_null(leg.row));
                 }
             }
             _ if leaf(field) => {

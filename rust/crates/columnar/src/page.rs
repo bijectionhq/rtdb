@@ -9,7 +9,11 @@
 //! - [`Page::put`]: the rows through a function that no null reaches, written into the parts of a new array. One page after
 //!   another is their concatenation.
 //! - [`Texts`]: the same for rows of bytes, whose offsets must rise and stay inside the bytes.
-//! - [`row_span`] and [`fixed_span`]: the children of one row of a list, a map or a text.
+//! - [`row_span`], [`long_row_span`] and [`fixed_span`]: the children of one row of a list, a map or a text.
+//! - [`leg_row`]: the leg that a row of a union names, and its place there.
+//!
+//! Of a text only the offsets are judged and never the bytes: that they are UTF-8 is what Arrow found when it built the
+//! array, and no second pass is made over them.
 //!
 //! `verification/verus/column_page` mounts this file.
 
@@ -401,6 +405,20 @@ impl<'a> Texts<'a> {
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Where the cell of a union's row stands in its leg: where the offset of a dense union says, and in a sparse one in the row
+/// itself. Below zero where the offsets are not one for each of the `rows` rows.
+pub open spec fn leg_place(offsets: Option<&[i32]>, rows: int, row: int) -> int {
+    match offsets {
+        Some(offsets) => if offsets@.len() == rows { offsets@[row] as int } else { -1 },
+        None => row,
+    }
+}
+
+}
+
 /// Where the children of row `row` stand among `held` children. `None` where the offsets name no such row, fall, or leave
 /// the children.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -413,6 +431,53 @@ pub fn row_span(offsets: &[i32], row: usize, held: usize) -> Option<Range<usize>
     let (start, end) = (offsets[row], offsets[row + 1]);
     if start < 0 || end < start || end as usize > held { return None; }
     Some(start as usize..end as usize)
+}
+
+/// [`row_span`] over offsets of 64 bits.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (out is Some) == (row + 1 < offsets@.len() && 0 <= offsets@[row as int] <= offsets@[row + 1] <= held),
+        out matches Some(span) ==> span.start == offsets@[row as int] && span.end == offsets@[row + 1],
+))]
+pub fn long_row_span(offsets: &[i64], row: usize, held: usize) -> Option<Range<usize>> {
+    if offsets.len() == 0 || row >= offsets.len() - 1 { return None; }
+    let (start, end) = (offsets[row], offsets[row + 1]);
+    if start < 0 || end < start || end as u64 > held as u64 { return None; }
+    Some(start as usize..end as usize)
+}
+
+/// The leg that row `row` of a union names, and the row of that leg where its cell stands. `held` gives the rows of a leg, or
+/// none where the union has no such leg. `None` where there is no such row, or where it names no cell.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires forall|id: i8| #[trigger] call_requires(held, (id,)),
+    ensures
+        out matches Some(cell) ==> {
+            &&& row < ids@.len() && cell.0 == ids@[row as int]
+            &&& cell.1 == leg_place(offsets, ids@.len() as int, row as int)
+            &&& exists|rows: usize| cell.1 < rows && #[trigger] call_ensures(held, (cell.0,), Some(rows))
+        },
+        out is None ==> {
+            ||| row >= ids@.len()
+            ||| leg_place(offsets, ids@.len() as int, row as int) < 0
+            ||| call_ensures(held, (ids@[row as int],), None)
+            ||| exists|rows: usize| rows <= leg_place(offsets, ids@.len() as int, row as int)
+                    && #[trigger] call_ensures(held, (ids@[row as int],), Some(rows))
+        },
+))]
+pub fn leg_row<F: Fn(i8) -> Option<usize>>(ids: &[i8], offsets: Option<&[i32]>, row: usize, held: F) -> Option<(i8, usize)> {
+    if row >= ids.len() { return None; }
+    let id = ids[row];
+    let at = match offsets {
+        Some(offsets) => {
+            if offsets.len() != ids.len() || offsets[row] < 0 { return None; }
+            offsets[row] as usize
+        }
+        None => row,
+    };
+    match held(id) {
+        Some(rows) => if at < rows { Some((id, at)) } else { None },
+        None => None,
+    }
 }
 
 /// Where the children of row `row` stand among `held` children, where each row has `width` of them.
@@ -481,5 +546,24 @@ mod tests {
         assert_eq!([row_span(&[0, 2, 5], 1, 5), row_span(&[0, 2, 5], 1, 4), row_span(&[0, 2, 5], 2, 9)], [Some(2..5), None, None]);
         assert_eq!([row_span(&[], 0, 9), row_span(&[3, 1], 0, 9), row_span(&[-1, 1], 0, 9)], [None, None, None]);
         assert_eq!([fixed_span(2, 3, 9), fixed_span(2, 3, 8), fixed_span(usize::MAX, 2, 9)], [Some(6..9), None, None]);
+    }
+
+    #[test]
+    fn long_offsets_are_judged_as_short_ones() {
+        let (short, long) = ([0, 2, 2, 1, 9], [0i64, 2, 2, 1, 9]);
+        for row in 0..6 { assert_eq!(long_row_span(&long, row, 5), row_span(&short, row, 5)); }
+        assert_eq!(long_row_span(&[0, 1 << 40], 0, 5), None);
+        assert_eq!(long_row_span(&[-1, 1], 0, 5), None);
+    }
+
+    #[test]
+    fn a_union_row_names_a_cell_of_its_leg_or_none() {
+        let held = |id: i8| match id { 2 => Some(3), 7 => Some(1), _ => None };
+        let ids = [2i8, 7, 2, 4, 7, -1];
+        let dense = |row| leg_row(&ids, Some(&[2, 0, -1, 0, 1, 0]), row, held);
+        assert_eq!([dense(0), dense(1)], [Some((2, 2)), Some((7, 0))]);
+        assert_eq!([dense(2), dense(3), dense(4), dense(5), dense(6)], [None; 5]);
+        assert_eq!([leg_row(&ids, None, 0, held), leg_row(&ids, None, 1, held)], [Some((2, 0)), None]);
+        assert_eq!(leg_row(&ids, Some(&[0]), 0, held), None);
     }
 }

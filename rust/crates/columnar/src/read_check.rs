@@ -58,11 +58,9 @@ impl<'a> ColumnPresence<'a> {
 fn stored_alias(logical: &LogicalType, field: &Field, array: &dyn Array, row: usize) -> Result<Option<Field>> {
     match field.data_type() {
         DataType::Union(fields, UnionMode::Dense) => {
-            let union = array.as_union();
-            let tag = union.type_id(row);
-            let (_, child) = fields.iter().find(|(id, _)| *id == tag).ok_or_else(layout)?;
-            let logical = union_read_type(logical, child)?;
-            stored_alias(&logical, child, union.child(tag).as_ref(), union.value_offset(row))
+            let leg = crate::parts::leg(fields, array, row)?;
+            let logical = union_read_type(logical, leg.field)?;
+            stored_alias(&logical, leg.field, leg.array, leg.row)
         }
         DataType::RunEndEncoded(ends, child) => {
             let physical;
@@ -96,11 +94,9 @@ fn present_as(logical: &LogicalType, field: &Field, array: &dyn Array, row: usiz
     }
     match field.data_type() {
         DataType::Union(fields, UnionMode::Dense) => {
-            let union = array.as_union();
-            let id = union.type_id(row);
-            let (_, child) = fields.iter().find(|(tag, _)| *tag == id).ok_or_else(layout)?;
-            let selected = union_read_type(logical, child)?;
-            return present_as(&selected, child, union.child(id).as_ref(), union.value_offset(row));
+            let leg = crate::parts::leg(fields, array, row)?;
+            let selected = union_read_type(logical, leg.field)?;
+            return present_as(&selected, leg.field, leg.array, leg.row);
         }
         DataType::RunEndEncoded(ends, child) => {
             let derived;
@@ -178,10 +174,8 @@ fn present(field: &Field, array: &dyn Array, row: usize) -> Result<bool> {
     match field.data_type() {
         DataType::Null => Ok(false),
         DataType::Union(fields, UnionMode::Dense) => {
-            let union = array.as_union();
-            let id = union.type_id(row);
-            let (_, child) = fields.iter().find(|(tag, _)| *tag == id).ok_or_else(layout)?;
-            present(child, union.child(id).as_ref(), union.value_offset(row))
+            let leg = crate::parts::leg(fields, array, row)?;
+            present(leg.field, leg.array, leg.row)
         }
         DataType::RunEndEncoded(ends, child) => {
             macro_rules! in_run {
@@ -400,12 +394,10 @@ impl ReadPlan {
         match self {
             Self::Bottom => return Err(Anomaly::from_code(crate::errors::ZERO_LEG_READ, "The bottom type has no values to read")),
             Self::Union(children) => {
-                let union = array.as_union();
-                let id = union.type_id(row);
                 let DataType::Union(fields, _) = field.data_type() else { return Err(layout()); };
-                let (_, child) = fields.iter().find(|(tag, _)| *tag == id).ok_or_else(layout)?;
-                let (_, plan) = children.iter().find(|(tag, _)| *tag == id).ok_or_else(layout)?;
-                return plan.check(child, union.child(id).as_ref(), union.value_offset(row), memory);
+                let leg = crate::parts::leg(fields, array, row)?;
+                let (_, plan) = children.iter().find(|(tag, _)| *tag == leg.id).ok_or_else(layout)?;
+                return plan.check(leg.field, leg.array, leg.row, memory);
             }
             Self::Run(plan) => {
                 let DataType::RunEndEncoded(ends, child) = field.data_type() else { return Err(layout()); };
@@ -495,10 +487,8 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
         DataType::Timestamp(..) => return Ok(true),
         DataType::Utf8 if extension(field) == Some(crate::ExtensionType::Uri) => { UriParts::parse(array.as_string::<i32>().value(row))?; }
         DataType::Union(fields, UnionMode::Dense) => {
-            let union = array.as_union();
-            let id = union.type_id(row);
-            let (_, child) = fields.iter().find(|(tag, _)| *tag == id).ok_or_else(layout)?;
-            return check_cell(child, union.child(id).as_ref(), union.value_offset(row), false);
+            let leg = crate::parts::leg(fields, array, row)?;
+            return check_cell(leg.field, leg.array, leg.row, false);
         }
         DataType::RunEndEncoded(ends, child) => {
             macro_rules! check_run {

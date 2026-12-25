@@ -1,4 +1,4 @@
-use arrow_array::{Array, RunArray, StructArray, UnionArray, types::{BinaryType, Int16Type, Int32Type, Int64Type, Utf8Type}};
+use arrow_array::{Array, RunArray, StructArray, types::{BinaryType, Int16Type, Int32Type, Int64Type, Utf8Type}};
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_value::{byte_sum::ByteSum, error::{Anomaly, Result}, value::Value};
 
@@ -50,10 +50,8 @@ fn estimate_cell_bytes(field: &Field, array: &dyn Array, row: usize, copy: Optio
         return add(base, child);
     }
     if let DataType::Union(fields, UnionMode::Dense) = field.data_type() {
-        let union = cast::<UnionArray>(array)?;
-        let id = union.type_id(row);
-        let field = fields.iter().find_map(|(candidate, field)| (candidate == id).then_some(field)).ok_or_else(layout)?;
-        return add(base, estimate_cell_bytes(field, union.child(id).as_ref(), union.value_offset(row), copy)?);
+        let leg = crate::parts::leg(fields, array, row)?;
+        return add(base, estimate_cell_bytes(leg.field, leg.array, leg.row, copy)?);
     }
     if array.is_null(row) {
         return copy.map_or(Ok(base), |padding| null_copy_bytes(field, padding));

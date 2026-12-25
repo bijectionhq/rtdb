@@ -1,10 +1,20 @@
 {
-  "summary": "The door between Arrow and rtdb_columnar: the parts of an array are judged once and then read as rows, each a value or a null. One row, a window, a fold over all rows and the copy of a page into the parts of a new array are stated over the rows, rows of bytes are the bytes between their offsets, and the children of a row stay among the children that are there.",
+  "summary": "The door between Arrow and rtdb_columnar: the parts of an array are judged once and then read as rows, each a value or a null. One row, a window, a fold over all rows and the copy of a page into the parts of a new array are stated over the rows, rows of bytes are the bytes between their offsets, and the children of a row stay among the children that are there. A row of a union is a cell of the leg that it names, or it is refused.",
   "caller_sources": [
     "rust/crates/columnar/src/parts.rs",
     "rust/crates/columnar/src/builders.rs",
     "rust/crates/columnar/src/values.rs",
-    "rust/crates/columnar/src/hash.rs"
+    "rust/crates/columnar/src/hash.rs",
+    "rust/crates/columnar/src/batch.rs",
+    "rust/crates/columnar/src/cell.rs",
+    "rust/crates/columnar/src/entity_id.rs",
+    "rust/crates/columnar/src/kernel.rs",
+    "rust/crates/columnar/src/read_allocation.rs",
+    "rust/crates/columnar/src/read_check.rs",
+    "rust/crates/columnar/src/text.rs",
+    "rust/crates/columnar/src/documents/floats.rs",
+    "rust/crates/columnar/src/documents/shape.rs",
+    "rust/crates/columnar/src/float_vector.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -27,7 +37,11 @@
     "proof::page::Bits::slice": "rust/crates/columnar/src/page.rs",
     "proof::page::Texts::check": "rust/crates/columnar/src/page.rs",
     "proof::page::Texts::get": "rust/crates/columnar/src/page.rs",
-    "proof::laws::a_text_ends_where_the_next_begins": "verification/verus/column_page/laws.rs"
+    "proof::laws::a_text_ends_where_the_next_begins": "verification/verus/column_page/laws.rs",
+    "proof::page::leg_row": "rust/crates/columnar/src/page.rs",
+    "proof::page::long_row_span": "rust/crates/columnar/src/page.rs",
+    "proof::laws::a_union_row_reads_its_leg": "verification/verus/column_page/laws.rs",
+    "proof::laws::both_widths_name_the_same_children": "verification/verus/column_page/laws.rs"
   },
   "controls": {
     "short_bits_pass": {
@@ -256,8 +270,8 @@
       "mutate": [
         {
           "file": "rust/crates/columnar/src/page.rs",
-          "find": "row >= offsets.len() - 1 {",
-          "replace": "row > offsets.len() - 1 {"
+          "find": "row >= offsets.len() - 1 { return None; }\n    let (start, end) = (offsets[row], offsets[row + 1]);\n    if start < 0 || end < start || end as usize",
+          "replace": "row > offsets.len() - 1 { return None; }\n    let (start, end) = (offsets[row], offsets[row + 1]);\n    if start < 0 || end < start || end as usize"
         }
       ],
       "expect": [
@@ -452,6 +466,108 @@
           "file": "verification/verus/column_page/laws.rs",
           "function": "a_text_ends_where_the_next_begins",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_cell_behind_its_leg_passes": {
+      "defect": "A row of a union may name the cell behind the last one of its leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if at < rows {",
+          "replace": "if at <= rows {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "leg_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_offsets_of_a_union_are_ignored": {
+      "defect": "A dense union reads its legs as a sparse one does.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "offsets[row] < 0 { return None; }\n            offsets[row] as usize",
+          "replace": "offsets[row] < 0 { return None; }\n            row"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "leg_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_row_of_a_union_is_refused": {
+      "defect": "A row of a union is refused though its leg has the cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "if at < rows { Some((id, at)) } else { None }",
+          "replace": "if at < rows { None } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "leg_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "long_offsets_leave_the_children": {
+      "defect": "Offsets of 64 bits may end behind the children.",
+      "mutate": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "find": "end < start || end as u64 > held as u64 {",
+          "replace": "end < start {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/columnar/src/page.rs",
+          "function": "long_row_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_union_reads_the_first_cell": {
+      "defect": "A row of a union reads the first cell of its leg.",
+      "mutate": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "find": "Some(legs[id as usize][at])",
+          "replace": "Some(legs[id as usize][0])"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "function": "a_union_row_reads_its_leg",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "long_offsets_read_the_first_row": {
+      "defect": "A list with offsets of 64 bits has the children of its first row at every row.",
+      "mutate": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "find": "long_row_span(long, row, held)",
+          "replace": "long_row_span(long, 0, held)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/column_page/laws.rs",
+          "function": "both_widths_name_the_same_children",
+          "category": "postcondition not satisfied"
         }
       ]
     }

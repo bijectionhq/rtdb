@@ -37,9 +37,7 @@ pub fn compatible_float_cell(cell: ArrowCell<'_>, declared: Option<&LogicalType>
     fn compatible(cell: ArrowCell<'_>, logical: &LogicalType) -> Option<()> {
         let ArrowCell { field, array, row } = cell;
         if let DataType::Union(fields, UnionMode::Dense) = field.data_type() {
-            let union = array.as_union();
-            let tag = union.type_id(row);
-            let (_, child) = fields.iter().find(|(id, _)| *id == tag)?;
+            let crate::parts::Leg { field: child, array, row, .. } = crate::parts::leg(fields, array, row).ok()?;
             let physical = crate::from_field(child).ok()?;
             let named = match logical {
                 LogicalType::Union(legs) => legs.iter().find(|leg| crate::leg_name(leg).is_ok_and(|name| name == *child.name())),
@@ -47,7 +45,7 @@ pub fn compatible_float_cell(cell: ArrowCell<'_>, declared: Option<&LogicalType>
             };
             let logical = named.unwrap_or(&physical);
             if *logical != physical && logical.clone().maybe() != physical { return None; }
-            return compatible(ArrowCell { field: child, array: union.child(tag).as_ref(), row: union.value_offset(row) }, logical);
+            return compatible(ArrowCell { field: child, array, row }, logical);
         }
         let physical = crate::from_field(field).ok()?;
         if *logical != physical && logical.clone().maybe() != physical { return None; }

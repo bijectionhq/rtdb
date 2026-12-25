@@ -96,10 +96,8 @@ fn id_cell<'f, 'a>(field: &'f Field, array: &'a dyn Array, row: usize) -> Result
     if row >= array.len() || field.data_type() != array.data_type() { return Err(invalid()); }
     match field.data_type() {
         DataType::Union(fields, UnionMode::Dense) => {
-            let union = array.as_union();
-            let id = union.type_id(row);
-            let (_, child) = fields.iter().find(|(tag, _)| *tag == id).ok_or_else(invalid)?;
-            id_cell(child, union.child(id).as_ref(), union.value_offset(row))
+            let leg = crate::parts::leg(fields, array, row).map_err(|_| invalid())?;
+            id_cell(leg.field, leg.array, leg.row)
         }
         DataType::RunEndEncoded(ends, child) => {
             macro_rules! read_run {

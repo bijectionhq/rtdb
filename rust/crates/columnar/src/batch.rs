@@ -575,10 +575,8 @@ pub fn arrow_cell_is_null(field: &ArrowField, array: &dyn Array, row: usize) -> 
     match field.data_type() {
         DataType::Null => field.is_nullable().then_some(true),
         DataType::Union(fields, arrow_schema::UnionMode::Dense) => {
-            let union = array.as_any().downcast_ref::<UnionArray>()?;
-            let id = union.type_id(row);
-            let child = fields.iter().find_map(|(tag, field)| (tag == id).then_some(field))?;
-            arrow_cell_is_null(child, union.child(id).as_ref(), union.value_offset(row))
+            let leg = crate::parts::leg(fields, array, row).ok()?;
+            arrow_cell_is_null(leg.field, leg.array, leg.row)
         }
         _ => Some(array.is_null(row)),
     }
@@ -1269,13 +1267,12 @@ pub fn take_arrow_rows<'a>(
 }
 
 pub fn flat_copy_bytes(field: &ArrowField, array: &dyn Array, row: usize) -> Result<usize> {
-    use arrow_array::cast::AsArray;
     Ok(match array.data_type() {
         DataType::Boolean => 1,
         DataType::Utf8 => crate::parts::bytes::<arrow_array::types::Utf8Type>(array, row)?.len(),
         DataType::Binary => crate::parts::bytes::<arrow_array::types::BinaryType>(array, row)?.len(),
-        DataType::LargeUtf8 => array.as_string::<i64>().value(row).len(),
-        DataType::LargeBinary => array.as_binary::<i64>().value(row).len(),
+        DataType::LargeUtf8 => crate::parts::long_bytes::<arrow_array::types::LargeUtf8Type>(array, row)?.len(),
+        DataType::LargeBinary => crate::parts::long_bytes::<arrow_array::types::LargeBinaryType>(array, row)?.len(),
         DataType::FixedSizeBinary(width) => usize::try_from(*width).map_err(|_| size_error())?,
         ty => match ty.primitive_width() {
             Some(width) => width,

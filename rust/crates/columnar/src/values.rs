@@ -314,11 +314,8 @@ fn read_selected<'a, T>(
         };
     }
     if let DataType::Union(fields, UnionMode::Dense) = field.data_type() {
-        let union = downcast::<UnionArray>(array)?;
-        let id = union.type_id(row);
-        let child = fields.iter().find_map(|(child_id, field)| (child_id == id).then_some(field)).ok_or_else(layout_error)?;
-        let leg = union_read_type(logical, child)?;
-        return read_selected(&leg, child, union.child(id).as_ref(), union.value_offset(row), read_leaf);
+        let leg = crate::parts::leg(fields, array, row)?;
+        return read_selected(&union_read_type(logical, leg.field)?, leg.field, leg.array, leg.row, read_leaf);
     }
     if let LogicalType::Maybe(inner) = logical
         && array.is_valid(row)
@@ -552,8 +549,9 @@ fn numeric_aliases_agree(
                 let nested = matches!(child.data_type(), DataType::Union(..));
                 if !reinterpreted && !nested { continue; }
                 let values = union.child(tag).as_ref();
-                for i in range.clone().filter(|&i| union.type_id(i) == tag) {
-                    let offset = union.value_offset(i);
+                for row in range.clone() {
+                    let (id, offset) = crate::parts::union_row(union, row).ok()?;
+                    if id != tag { continue; }
                     if nested {
                         if reinterpreted || !numeric_aliases_agree(child, values, offset..offset + 1, &actual)? { return Some(false); }
                     } else if !values.is_null(offset) {

@@ -220,11 +220,10 @@ pub fn take_array_bound(array: &dyn Array, indices: &[u32]) -> Result<usize> {
             return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Take index exceeds column length"));
         }
         let (target, row, union_bytes) = match dense_union {
-            Some(union) => (
-                union.child(union.type_id(row)).as_ref(),
-                union.value_offset(row),
-                std::mem::size_of::<i8>() + std::mem::size_of::<i32>(),
-            ),
+            Some(union) => {
+                let (id, row) = crate::parts::union_row(union, row)?;
+                (union.child(id).as_ref(), row, std::mem::size_of::<i8>() + std::mem::size_of::<i32>())
+            }
             None => (array, row, 0),
         };
         let slice = target.slice(row, 1).to_data();
@@ -302,11 +301,10 @@ pub fn take_any_indices_bound(array: &dyn Array, indices: &dyn Array) -> Result<
             return Err(Anomaly::from_code(crate::errors::ROW_INDEX, "Take index exceeds column length"));
         }
         let (target, row, union_bytes) = match dense_union {
-            Some(union) => (
-                union.child(union.type_id(row)).as_ref(),
-                union.value_offset(row),
-                std::mem::size_of::<i8>() + std::mem::size_of::<i32>(),
-            ),
+            Some(union) => {
+                let (id, row) = crate::parts::union_row(union, row)?;
+                (union.child(id).as_ref(), row, std::mem::size_of::<i8>() + std::mem::size_of::<i32>())
+            }
             None => (array, row, 0),
         };
         let slice = target.slice(row, 1).to_data();

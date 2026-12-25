@@ -576,11 +576,10 @@ impl<'a> WriterCell<'a> {
         if field.data_type() == &DataType::Null {
             return if field.is_nullable() { Self::Null } else { Self::Undefined };
         }
-        if let Some(union) = array.as_union_opt() {
-            let id = union.type_id(row);
+        if array.as_union_opt().is_some() {
             let DataType::Union(legs, _) = field.data_type() else { unreachable!("Arrow union field has union legs"); };
-            let leg = legs.iter().find(|(tag, _)| *tag == id).expect("Arrow union tag has a field").1;
-            return Self::arrow(leg, union.child(id).as_ref(), union.value_offset(row));
+            let leg = crate::parts::leg(legs, array, row).expect("Arrow union row names a cell of a leg");
+            return Self::arrow(leg.field, leg.array, leg.row);
         }
         if array.is_null(row) { return Self::Null; }
         array.as_struct_opt().map_or(Self::ArrowScalar, |array| Self::ArrowStruct(array, row))

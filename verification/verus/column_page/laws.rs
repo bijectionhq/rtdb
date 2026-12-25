@@ -1,7 +1,7 @@
 // What the readers and builders of columns rely on: they speak of rows, and never of a slot, a bit or an offset.
 
 use crate::bit_run::bit;
-use crate::page::{filled, fixed_span, row_span, rows_of, Bits, Page, Texts};
+use crate::page::{filled, fixed_span, leg_place, leg_row, long_row_span, row_span, rows_of, Bits, Page, Texts};
 use std::ops::Range;
 use vstd::prelude::*;
 
@@ -160,6 +160,39 @@ fn rows_share_no_child(offsets: &[i32], width: usize, held: usize, row: usize) -
         _ => None,
     };
     (listed, fixed)
+}
+
+/// COLUMN-PAGE-5. The read of a union's row is a cell of the leg that its id names, at the place that its offset names, and
+/// a row whose leg or cell is not there has no read.
+fn a_union_row_reads_its_leg(ids: &[i8], offsets: Option<&[i32]>, legs: &Vec<Vec<u64>>, row: usize) -> (out: Option<u64>)
+    ensures
+        out matches Some(cell) ==> {
+            let at = leg_place(offsets, ids@.len() as int, row as int);
+            &&& row < ids@.len() && 0 <= ids@[row as int] < legs@.len()
+            &&& 0 <= at < legs@[ids@[row as int] as int]@.len()
+            &&& cell == legs@[ids@[row as int] as int]@[at]
+        },
+{
+    let held = |id: i8| -> (rows: Option<usize>)
+        ensures
+            rows matches Some(count) ==> 0 <= id < legs@.len() && count == legs@[id as int]@.len(),
+    {
+        if id >= 0 && (id as usize) < legs.len() { Some(legs[id as usize].len()) } else { None }
+    };
+    match leg_row(ids, offsets, row, held) {
+        Some((id, at)) => Some(legs[id as usize][at]),
+        None => None,
+    }
+}
+
+/// COLUMN-PAGE-6. The same offsets name the same children, whether they are stored in 32 bits or in 64.
+fn both_widths_name_the_same_children(offsets: &[i32], long: &[i64], row: usize, held: usize) -> (out: (Option<Range<usize>>, Option<Range<usize>>))
+    requires offsets@.len() == long@.len(), forall|at: int| 0 <= at < offsets@.len() ==> #[trigger] long@[at] == offsets@[at],
+    ensures
+        (out.0 is Some) == (out.1 is Some),
+        out.0 matches Some(one) ==> out.1->0.start == one.start && out.1->0.end == one.end,
+{
+    (row_span(offsets, row, held), long_row_span(long, row, held))
 }
 
 }

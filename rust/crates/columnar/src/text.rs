@@ -21,9 +21,8 @@ pub fn text_cell<'a>(logical: &LogicalType, field: &Field, array: &'a dyn Array,
     };
     match field.data_type() {
         DataType::Union(legs, UnionMode::Dense) => {
-            let union = array.as_union();
-            let tag = union.type_id(row);
-            let child = legs.iter().find_map(|(id, child)| (id == tag).then_some(child)).ok_or_else(|| invalid("Text union type has no leg"))?;
+            let leg = crate::parts::leg(legs, array, row).map_err(|_| invalid("Text union type has no leg"))?;
+            let child = leg.field;
             let derived;
             let logical = match logical {
                 LogicalType::Union(types) => types.iter().find(|ty| leg_name(ty).is_ok_and(|name| name == *child.name())),
@@ -36,7 +35,7 @@ pub fn text_cell<'a>(logical: &LogicalType, field: &Field, array: &'a dyn Array,
                     &derived
                 }
             };
-            text_cell(logical, child, union.child(tag).as_ref(), union.value_offset(row))
+            text_cell(logical, child, leg.array, leg.row)
         }
         DataType::RunEndEncoded(ends, child) => {
             let derived;
@@ -79,10 +78,8 @@ pub fn selected_cell<'a>(field: &'a Field, array: &'a dyn Array, row: usize) -> 
     if row >= array.len() || array.data_type() != field.data_type() { return Err(invalid("Cell is outside its Arrow layout")); }
     match field.data_type() {
         DataType::Union(fields, UnionMode::Dense) => {
-            let union = array.as_union();
-            let id = union.type_id(row);
-            let (_, child) = fields.iter().find(|(tag, _)| *tag == id).ok_or_else(|| invalid("Union has no selected leg"))?;
-            selected_cell(child, union.child(id).as_ref(), union.value_offset(row))
+            let leg = crate::parts::leg(fields, array, row).map_err(|_| invalid("Union has no selected leg"))?;
+            selected_cell(leg.field, leg.array, leg.row)
         }
         DataType::RunEndEncoded(ends, child) => {
             macro_rules! run {
