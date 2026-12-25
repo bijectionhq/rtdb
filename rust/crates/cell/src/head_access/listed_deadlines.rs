@@ -9,9 +9,9 @@ use rtdb_database::{delivery::cleared::Judged, read_progress::InflightBasis};
 use rtdb_history::row_deadline::{RowAddress, Slot};
 use rtdb_log::deadline::RowDeadlineHead;
 use rtdb_row_deadlines::{NamedSlot, RowDeadlineIndex, TimerId};
-use rtdb_value::error::Kind;
+use rtdb_cell_due::{fired_dues::after_error, listing_step::AfterRefusal};
 
-use super::*;
+use super::{*, judge_step::{opens_left, reads_rows}};
 
 /// One deadline a pool index listed: the name it gives a slot of its database. The database's index resolves the row.
 pub trait ListedDeadline: Send + Sync {
@@ -52,6 +52,9 @@ impl<D> StandingDeadlines<D> {
 /// How many fork databases one page may open. Each open replays that database's log from its recorded root, which its
 /// unflushed-log quota bounds. A fork this node already follows costs none.
 pub const FORK_OPENS_PER_PAGE: usize = 8;
+
+/// How often a database is read again whose head moved on under its judgement.
+const HEAD_READS: u32 = 3;
 
 enum Judgement {
     Judged(JudgedDatabase),
@@ -95,7 +98,9 @@ impl HeadAccess {
     /// The page opens at most [`FORK_OPENS_PER_PAGE`] forks. It leaves out the ones past that and names them.
     ///
     /// A database with no open head here or no birth record is left out whole, and so is such a member while it is
-    /// quarantined, moving or entering or leaving a suspension, and a database whose head or rows cannot be decoded.
+    /// quarantined, moving or entering or leaving a suspension, and a database whose head or rows cannot be decoded. A
+    /// database whose writer replaced its segment under the read is read again from its head, [`HEAD_READS`] times at most.
+    /// The answer names each database that is left out ([`StandingDeadlines::unjudged`]).
     pub async fn clear_deadlines<D: ListedDeadline>(
         &self, reader: &SealedChangesReader, pool: &str, listed: Vec<D>, admits: impl Fn(&RowAddress) -> bool + Send + Sync,
     ) -> Result<Cleared<StandingDeadlines<D>>> {
@@ -110,13 +115,24 @@ impl HeadAccess {
         let mut beyond = BTreeSet::new();
         let mut opens = FORK_OPENS_PER_PAGE;
         for (db, places) in databases {
-            let judgement = match self.judge_database(reader, &pool, db, &listed, &places, &admits, &mut opens).await {
-                // It answers no read of its rows either, and it must not end the page of every other database.
-                Err(error) if matches!(error.kind, Kind::Fault(_)) => {
-                    tracing::warn!(database = %db, code = %error.code.name, "The listed deadlines of a database cannot be judged");
-                    Judgement::Unjudged
+            let mut tries = HEAD_READS;
+            let judgement = loop {
+                // Every reading of a database has the opens that stood before it.
+                let mut left = opens;
+                let error = match self.judge_database(reader, &pool, db, &listed, &places, &admits, &mut left).await {
+                    Ok(judgement) => { opens = left; break judgement; }
+                    Err(error) => error,
+                };
+                match after_error(&error, tries) {
+                    AfterRefusal::ReadAgain { left } => tries = left,
+                    // It must not end the page of every other database.
+                    AfterRefusal::Names => {
+                        tracing::warn!(database = %db, code = %error.code.name, "The listed deadlines of a database cannot be judged");
+                        opens = left;
+                        break Judgement::Unjudged;
+                    }
+                    AfterRefusal::EndsPage => return Err(error),
                 }
-                judgement => judgement?,
             };
             match judgement {
                 Judgement::Judged(database) => { judged.insert(db, database); }
@@ -159,7 +175,7 @@ impl HeadAccess {
             let Some(deadline) = listed.get(at) else { return Ok(Judgement::Unjudged) };
             if let Some(slot) = index.named_slot(roots, deadline.id()).await? && admits(&slot.row) { standing.insert(at, slot); }
         }
-        if standing.is_empty() || lineage == *db.0.as_bytes() {
+        if !reads_rows(!standing.is_empty(), lineage == *db.0.as_bytes()) {
             return Ok(Judgement::Judged(JudgedDatabase { lineage, standing }));
         }
 
@@ -170,10 +186,9 @@ impl HeadAccess {
             standing => { standing?; }
         }
         let followed = self.pool_reads.get().and_then(std::sync::Weak::upgrade);
-        if !followed.as_ref().is_some_and(|reads| reads.follows(DatabaseId::from(db.0))) {
-            let Some(left) = opens.checked_sub(1) else { return Ok(Judgement::Beyond) };
-            *opens = left;
-        }
+        let follows = followed.as_ref().is_some_and(|reads| reads.follows(DatabaseId::from(db.0)));
+        let Some(left) = opens_left(follows, *opens) else { return Ok(Judgement::Beyond) };
+        *opens = left;
         let (head, source) = match followed {
             Some(reads) => {
                 let (handle, head) = reads.fresh_read(DatabaseId::from(db.0), observed.writer_epoch.0, pool.as_str()).await?;

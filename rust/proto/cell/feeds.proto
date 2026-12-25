@@ -122,6 +122,15 @@ message ArmedDeadlinesPage {
     bytes continuation = 2;
     rtdb.data.v1.Empty complete = 3;
   }
+  // The databases of which this page passed a deadline of the selection, or one
+  // that may be of it, without judging it: a database that is quarantined,
+  // moving or entering or leaving a suspension, or one whose deadlines or rows
+  // cannot be decoded. Ascending, each once, and only a database whose feed the
+  // capability reads. complete speaks of every other database. The reader asks
+  // for these again at a steady pace, and one that stays here is an incident.
+  // The count is required and equals the length of the list.
+  repeated bytes unjudged_databases = 4;
+  optional uint64 unjudged_databases_count = 5;
 }
 
 message ArmedDeadline {
@@ -162,17 +171,16 @@ message ArmedDeadlinesCursor {
 // table name first for a prefix selection. It is not the order of the row keys.
 // Entries outside row_key_prefix count too, because an entry names no row. The single continuation resumes strictly
 // after the last entry counted. A page sequence is no snapshot: a readable
-// deadline fired and unclaimed for the whole sequence is listed exactly once;
+// deadline fired and unclaimed for the whole sequence is listed exactly once,
+// or its database is named in unjudged_databases;
 // one that fires or is claimed while it runs may be listed or not.
 // one_per_database lists one due of each database that has one,
 // of any table and purpose, in database order. It answers which databases owe
 // work, so a database with a large backlog takes one place of a page. A page
 // can end early, also without a due, and then carries a continuation. A
 // sequence that ends with complete has named every readable database that held
-// one fired, unclaimed deadline for the whole sequence, except a database that
-// cannot be judged now: one quarantined, moving, or entering or leaving a
-// suspension, or one whose deadlines or rows cannot be decoded. An unavailable store
-// or keeper refuses the page.
+// one fired, unclaimed deadline for the whole sequence, or has named it in
+// unjudged_databases. An unavailable store or keeper refuses the page.
 
 message FiredDeadlinesRequest {
   string pool = 1;
@@ -210,6 +218,15 @@ message FiredDeadlinesPage {
     bytes continuation = 2;
     rtdb.data.v1.Empty complete = 3;
   }
+  // The databases of which this page passed a deadline of the selection, or one
+  // that may be of it, without judging it: a database that is quarantined,
+  // moving or entering or leaving a suspension, or one whose deadlines or rows
+  // cannot be decoded. Ascending, each once, and only a database whose feed the
+  // capability reads. complete speaks of every other database. The reader asks
+  // for these again at a steady pace, and one that stays here is an incident.
+  // The count is required and equals the length of the list.
+  repeated bytes unjudged_databases = 4;
+  optional uint64 unjudged_databases_count = 5;
 }
 
 // Opaque to clients. The binding covers the request's cell, pool and selection.

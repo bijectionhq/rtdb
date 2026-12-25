@@ -672,7 +672,7 @@ class ControlPlaneShellTests(ShellCase):
             ("a listed deadline leaves only while its row stands under the family mask in force",
              "&& !row_deadlines::deadline_has_ended(&head, &files, &slot.row, &slot.role, seen_at, &asked, &reader.views.opener().settings().memory).await?", ""),
             ("a listed deadline leaves only while its row stands under the family mask in force",
-             "if standing.is_empty() || lineage == *db.0.as_bytes() {", "if true {"),
+             "if !reads_rows(!standing.is_empty(), lineage == *db.0.as_bytes()) {", "if true {"),
             ("a listed deadline leaves only while its row stands under the family mask in force",
              "let head = view.admission().mask(&view.handle().applied_head().await?);", "let head = view.handle().applied_head().await?;"),
             ("a listed deadline leaves only while its row stands under the family mask in force",
@@ -2148,13 +2148,13 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a reader keeps an entry whose fire or adoption may still land",
-            "Some(NamedSlot { slot: Slot::Armed(_), .. }) => FiredStanding::Undecided,",
-            ("Some(NamedSlot { slot: Slot::Armed(_), .. }) => FiredStanding::Spurious,",),
+            "Some(NamedSlot { slot: Slot::Armed(_), .. }) => FiredStanding::Unlisted(entry_left(EntrySeen::Armed)),",
+            ("Some(NamedSlot { slot: Slot::Armed(_), .. }) => FiredStanding::Unlisted(entry_left(EntrySeen::NoSlot)),",),
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a reader keeps an entry whose fire or adoption may still land",
-            "Err(Refusal::NotFound) => return Ok(FiredStanding::Undecided),",
-            ("Err(Refusal::NotFound) => return Ok(FiredStanding::Spurious),",),
+            "Err(Refusal::NotFound) => return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::NoHead))),",
+            ("Err(Refusal::NotFound) => return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::NoSlot))),",),
         )
         self.check_rejected_replacements(
             "fired-row-dues", "readers hide and retain the fired projection until route publication",
@@ -2163,12 +2163,12 @@ class ControlPlaneShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             "fired-row-dues", "readers hide and retain the fired projection until route publication",
-            "return Ok(if route.is_some_and(|route| route.value.pool != *pool) {",
-            ("return Ok(if true {",),
+            "let routed_away = route.is_some_and(|route| route.value.pool != *pool);",
+            ("let routed_away = true;",),
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a reader forgets only the entry it listed before it read the head again",
-            "if let FiredStanding::Spurious = self.fired_standing(pool, &listed.due).await? {", ("if true {",),
+            "if let FiredStanding::Unlisted(EntryLeft::Forget) = self.fired_standing(pool, &listed.due).await?", ("if true",),
         )
         self.check_rejected_replacements(
             "fired-row-dues", "a page examines at most its scan of the selection's fired index",
@@ -2178,9 +2178,23 @@ class ControlPlaneShellTests(ShellCase):
         for law, original, mutants in (
             ("a walk of the databases with a fire applies the caller's authority before it counts, verifies or names one",
              "if !admits.admits(&due).await? { return Ok(FirstFired::Refused); }", ("",)),
-            ("a walk of the databases with a fire leaves a database only at a pending due or at its last entry",
-             "Ok(None) => {}", ("Ok(None) => return Ok(FirstFired::Nothing),",)),
-            ("a walk of the databases with a fire leaves a database only at a pending due or at its last entry",
+            ("a walk of the databases with a fire leaves a database only at a pending due, unjudged by name or at its last entry",
+             "JudgedFired::Nothing => {}", ("JudgedFired::Nothing => return Ok(FirstFired::Nothing),",)),
+            ("a walk of the databases with a fire applies the caller's authority before it counts, verifies or names one",
+             "if !admits.admits_database(db).await? { return Ok(FirstFired::Refused); }", ("",)),
+            ("a walk of the databases with a fire leaves a database only at a pending due, unjudged by name or at its last entry",
+             "JudgedFired::Unjudged => return Ok(FirstFired::Unjudged),", ("JudgedFired::Unjudged => return Ok(FirstFired::Nothing),",)),
+            ("a page of one fired due per database passes the common judgement and goes on at the first due it withheld",
+             "standing.unjudged.extend(unjudged);", ("",)),
+            ("a page of armed deadlines names the databases that the listing or the judgement could not tell",
+             "        unjudged.extend(page.unjudged);\n", ("",)),
+            ("a page of fired deadlines names the databases that the listing or the judgement could not tell",
+             "standing.unjudged.extend(page.unjudged);", ("",)),
+            ("a database whose head moved on is read again and one that cannot be read is named",
+             "break Judgement::Unjudged;", ("return Err(error);",)),
+            ("a fired deadline that cannot be judged names its database and ends no page",
+             "JudgedFired::Unjudged => { unjudged.insert(entry.db); }", ("JudgedFired::Unjudged => {}",)),
+            ("a walk of the databases with a fire leaves a database only at a pending due, unjudged by name or at its last entry",
              "return Ok(FirstFired::Stopped(timer));", ("return Ok(FirstFired::Nothing);",)),
             ("a page of one fired due per database passes the common judgement and goes on at the first due it withheld",
              "stopped.or(resume)", ("resume",)),

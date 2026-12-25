@@ -1,0 +1,126 @@
+{
+  "summary": "A pool-wide listing of row deadlines names every database that it cannot judge, and one of them ends no page of the others. An index entry goes only where no deadline can stand behind it.",
+  "caller_sources": [
+    "rust/crates/cell-due/src/fired_dues.rs",
+    "rust/crates/cell-due/src/due_queue.rs",
+    "rust/crates/cell/src/head_access/row_deadlines.rs",
+    "rust/crates/cell/src/head_access/fired_databases.rs",
+    "rust/crates/cell/src/head_access/listed_deadlines.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::listing_step::entry_left": "rust/crates/cell-due/src/listing_step.rs",
+    "proof::listing_step::after_refusal": "rust/crates/cell-due/src/listing_step.rs",
+    "proof::listing_step::page_ends": "rust/crates/cell-due/src/listing_step.rs",
+    "proof::laws::a_deadline_that_may_stand_is_kept_and_named": "verification/verus/deadline_listing/laws.rs",
+    "proof::laws::one_database_ends_no_page": "verification/verus/deadline_listing/laws.rs",
+    "proof::laws::the_last_reading_decides": "verification/verus/deadline_listing/laws.rs",
+    "proof::laws::a_page_goes_on_only_with_room": "verification/verus/deadline_listing/laws.rs"
+  },
+  "controls": {
+    "moving_entry_goes": {
+      "defect": "The entry of a database that is moving in is forgotten.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "find": "EntrySeen::Incoming | EntrySeen::NoHead => EntryLeft::Unjudged,",
+          "replace": "EntrySeen::Incoming | EntrySeen::NoHead => EntryLeft::Forget,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "function": "entry_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unpublished_route_goes": {
+      "defect": "The entry goes although the route still names this pool.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "find": "if routed_away { EntryLeft::Forget } else { EntryLeft::Unjudged }",
+          "replace": "EntryLeft::Forget"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "function": "entry_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "moving_entry_unnamed": {
+      "defect": "An armed slot is named as not judged, so every fire under way is an incident.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "find": "EntrySeen::Armed => EntryLeft::NotYet,",
+          "replace": "EntrySeen::Armed => EntryLeft::Unjudged,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "function": "entry_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "damage_ends_page": {
+      "defect": "A damaged database ends the page of every other one.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "find": "if damaged || moved { AfterRefusal::Names }",
+          "replace": "if moved { AfterRefusal::Names }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "function": "after_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reads_without_end": {
+      "defect": "A database whose head keeps moving is read again without end.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "find": "AfterRefusal::ReadAgain { left: tries - 1 }",
+          "replace": "AfterRefusal::ReadAgain { left: tries }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "function": "after_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "page_past_limit": {
+      "defect": "A page goes on past its limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "find": "listed >= limit || examined >= scan\n}",
+          "replace": "listed > limit || examined >= scan\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/listing_step.rs",
+          "function": "page_ends",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

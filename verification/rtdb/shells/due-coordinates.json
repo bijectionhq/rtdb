@@ -21,7 +21,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "fired discovery returns the owner of the verified slot (R82)": "FiredStanding::Pending \\{ writer_epoch, row \\} => Ok\\(Some\\(FiredRowDue \\{\\s*db: due\\.db, id: due\\.timer\\.id, writer_epoch, owner: HOME_OWNER, row,\\s*\\}\\)\\),"
+        "fired discovery returns the owner of the verified slot (R82)": "FiredStanding::Pending \\{ writer_epoch, row \\} => Ok\\(JudgedFired::Listed\\(FiredRowDue \\{\\s*db: due\\.db, id: due\\.timer\\.id, writer_epoch, owner: HOME_OWNER, row,\\s*\\}\\)\\),"
       }
     }
   ]

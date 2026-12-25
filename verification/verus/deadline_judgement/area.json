@@ -1,0 +1,105 @@
+{
+  "summary": "The listed deadlines of a fork are judged by its rows, within the forks that a page may open. A page of databases ends before the first one that it does not tell of.",
+  "caller_sources": [
+    "rust/crates/cell/src/head_access/listed_deadlines.rs",
+    "rust/crates/cell/src/head_access/fired_databases.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::judge_step::reads_rows": "rust/crates/cell/src/head_access/judge_step.rs",
+    "proof::judge_step::opens_left": "rust/crates/cell/src/head_access/judge_step.rs",
+    "proof::judge_step::at_database": "rust/crates/cell/src/head_access/judge_step.rs",
+    "proof::laws::a_silent_database_ends_the_page": "verification/verus/deadline_judgement/laws.rs",
+    "proof::laws::an_open_is_paid_for": "verification/verus/deadline_judgement/laws.rs",
+    "proof::laws::an_inherited_erase_is_looked_for": "verification/verus/deadline_judgement/laws.rs"
+  },
+  "controls": {
+    "fork_judged_by_its_slots": {
+      "defect": "A fork's deadlines are listed by its slots alone.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/judge_step.rs",
+          "find": "-> bool { slots_stand && !founder }",
+          "replace": "-> bool { slots_stand && founder }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/judge_step.rs",
+          "function": "reads_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_open": {
+      "defect": "A fork that the node does not follow costs no open.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/judge_step.rs",
+          "find": "if left == 0 { None } else { Some(left - 1) }",
+          "replace": "if left == 0 { None } else { Some(left) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/judge_step.rs",
+          "function": "opens_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "open_past_bound": {
+      "defect": "A page opens a fork past its bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/judge_step.rs",
+          "find": "if left == 0 { None } else { Some(left - 1) }",
+          "replace": "if left == 0 { Some(0) } else { Some(left - 1) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/judge_step.rs",
+          "function": "opens_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "withheld_due_passed": {
+      "defect": "The page passes a database whose due did not stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/judge_step.rs",
+          "find": "if stands || unjudged { return AtDatabase::Told; }",
+          "replace": "return AtDatabase::Told;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/judge_step.rs",
+          "function": "at_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unread_fork_skipped": {
+      "defect": "A fork past the bound loses the due that was listed.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell/src/head_access/judge_step.rs",
+          "find": "if beyond { AtDatabase::FromFirst } else { AtDatabase::NextDue }",
+          "replace": "AtDatabase::NextDue"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell/src/head_access/judge_step.rs",
+          "function": "at_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

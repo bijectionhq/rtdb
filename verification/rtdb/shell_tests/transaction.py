@@ -3440,21 +3440,23 @@ class TransactionShellTests(ShellCase):
 
     def test_a_fired_deadline_page_filters_before_it_merges_and_a_held_copy_follows_its_place(self):
         shell = "shard-holder-reads"
-        gate = "if !admits.admits(&due).await? { continue; }"
+        gate = "if !admitted { continue; }"
         for law, original, mutants in (
             ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",
-             gate, ("", "examined += 1;\n                " + gate, "if false && !admits.admits(&due).await? { continue; }")),
+             gate, ("", "examined += 1;\n                " + gate, "if false && !admitted { continue; }")),
             ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",
-             "after = scan.clone();", ("after = FiredDuePosition::from_name(entry.name.clone());", "")),
+             "FiredBody::Unread(_) => admits.admits_database(entry.db).await?,", ("FiredBody::Unread(_) => true,",)),
+            ("a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)",
+             "after = scan.clone();", ("after = Some(entry.at.clone());", "")),
             ("a fired-deadline page walks the index by its own scan position, so a refused entry is passed without naming it in a token (SHARD-v2 R30)",
              "fired.row_page(&pool, selection, scan.as_ref(), want)", ("fired.row_page(&pool, selection, after.as_ref(), want)",)),
         ):
             self.check_rejected_replacements(shell, law, original, mutants)
         self.check_forbidden_replacements(
             shell, "a fired-deadline page never filters by the caller's authority after it has verified an entry at its holder (SHARD-v2 R30)",
-            "                dues.push(due);\n                if dues.len() >= limit {",
-            ("                if !admits.admits(&FiredDue { db: due.db, timer: due.timer() }).await? { continue; }\n"
-             "                dues.push(due);\n                if dues.len() >= limit {",),
+            "                match judged {\n",
+            ("                match judged {\n"
+             "                    JudgedFired::Listed(due) if !admits.admits(&FiredDue { db: due.db, timer: due.timer() }).await? => {}\n",),
         )
 
     def test_text_epochs_are_published_and_read_under_one_cap(self):

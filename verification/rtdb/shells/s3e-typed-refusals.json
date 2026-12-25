@@ -100,7 +100,7 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "Fired-index verification refuses a retired target before standing or forgetting": "async fn verified_fired\\([^}]*?match self\\.fired_standing\\(pool, &due\\)\\.await\\? \\{[\\s\\S]*?FiredStanding::Spurious => \\{\\s*let fired = self\\.registers\\.fired_dues\\(\\);\\s*let listed = fired\\.listed\\(pool, due\\)\\.await\\?;[\\s\\S]*?async fn fired_standing\\([^}]*?\\{\\s*rtdb_cell_due::due_runner::row_deadlines::require_home_target\\(due\\.timer\\.target\\)\\?;"
+        "Fired-index verification refuses a retired target before standing or forgetting": "async fn verified_fired\\([^}]*?match self\\.fired_standing\\(pool, &due\\)\\.await\\? \\{[\\s\\S]*?FiredStanding::Unlisted\\(EntryLeft::Forget\\) => \\{\\s*let fired = self\\.registers\\.fired_dues\\(\\);\\s*let listed = fired\\.listed\\(pool, due\\)\\.await\\?;[\\s\\S]*?async fn fired_standing\\([^}]*?\\{\\s*rtdb_cell_due::due_runner::row_deadlines::require_home_target\\(due\\.timer\\.target\\)\\?;"
       }
     },
     {

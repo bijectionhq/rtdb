@@ -49,10 +49,10 @@ use rtdb_blob::Tag;
 use rtdb_store::{removable_family, register::RemovableKey};
 use rtdb_store::register::{CasOutcome, Db, Pool, RegisterStore, check_component, decode_envelope, encode_envelope};
 use rtdb_typed::model::typed_table;
-use rtdb_value::{error::{Anomaly, Result}, id::TableRef};
+use rtdb_value::{error::{Anomaly, Kind, Result}, id::TableRef};
 
 use rtdb_cell_records::records::ControlFamily;
-use crate::selected_move::SelectedMove;
+use crate::{listing_step::{AfterRefusal, after_refusal}, selected_move::SelectedMove};
 
 const FIRED_FORMAT: u32 = 2;
 
@@ -108,7 +108,10 @@ pub struct FiredDuePosition {
 
 impl FiredDuePosition {
     /// The position a client's opaque cursor names: a well-formed entry name of one of the two indexes.
-    pub fn from_name(name: String) -> Option<Self> {
+    pub fn from_name(name: String) -> Option<Self> { Self::placed(name).map(|(at, _)| at) }
+
+    /// The position of `name`, and the database that it names.
+    fn placed(name: String) -> Option<(Self, Db)> {
         let entry = match name.strip_prefix('t') {
             Some(family) => {
                 let (table, entry) = family.split_once('.')?;
@@ -117,8 +120,8 @@ impl FiredDuePosition {
             }
             None => &name,
         };
-        parse_entry(entry)?;
-        check_component(&name).is_ok().then_some(Self { after: name })
+        let (db, _) = parse_entry(entry)?;
+        check_component(&name).is_ok().then_some((Self { after: name }, db))
     }
 
     pub fn name(&self) -> &str { &self.after }
@@ -151,10 +154,26 @@ impl FiredDatabasePosition {
     }
 }
 
-/// One index entry: its name in the selection's directory and its body if it still exists.
+/// One index entry: its place in the selection's directory, the database that its name says, and what is stored there.
 pub struct FiredEntry {
-    pub name: String,
-    pub due: Option<FiredDue>,
+    pub at: FiredDuePosition,
+    pub db: Db,
+    pub body: FiredBody,
+}
+
+pub enum FiredBody {
+    /// It went since it was listed.
+    Gone,
+    /// This build cannot decode it.
+    Unread(Anomaly),
+    Read(FiredDue),
+}
+
+/// How a listing goes on after `error`, which a read of one database gave ([`after_refusal`]). An error of another kind, as
+/// of an unavailable store or keeper, says nothing of one database.
+pub fn after_error(error: &Anomaly, tries: u32) -> AfterRefusal {
+    let damaged = matches!(error.kind, Kind::Fault(_) | Kind::Unsupported(_));
+    after_refusal(damaged, error.code == rtdb_log::errors::HEAD_MOVED, tries)
 }
 
 /// An entry and the exact writes its keys held when it was listed, in the order they are deleted.
@@ -231,7 +250,7 @@ impl FiredDues<'_> {
     }
 
     /// The entries of the selected index after `after`, in name order, at most `limit` and [`LIST_PAGE`], and whether they
-    /// are the last ones.
+    /// are the last ones. An entry that this build cannot decode ends no page: it is told as [`FiredBody::Unread`].
     /// [`FiredSelection::admits`] tells the entries of a longer table name apart.
     pub async fn row_page(
         &self, pool: &Pool, selection: &FiredSelection<'_>, after: Option<&FiredDuePosition>, limit: usize,
@@ -257,12 +276,13 @@ impl FiredDues<'_> {
         let keys = page.into_items();
         let mut entries = Vec::with_capacity(keys.len());
         for key in keys {
-            let name = key.strip_prefix(directory.as_str()).ok_or_else(|| foreign_name(&key))?.to_owned();
-            let due = match self.store.get_tagged(&key).await? {
-                Some((bytes, _)) => Some(decode_envelope(FIRED_FORMAT, &bytes)?),
-                None => None,
+            let (at, db) = key.strip_prefix(directory.as_str()).map(str::to_owned).and_then(FiredDuePosition::placed)
+                .ok_or_else(|| foreign_name(&key))?;
+            let body = match self.store.get_tagged(&key).await? {
+                Some((bytes, _)) => decode_envelope(FIRED_FORMAT, &bytes).map_or_else(FiredBody::Unread, FiredBody::Read),
+                None => FiredBody::Gone,
             };
-            entries.push(FiredEntry { name, due });
+            entries.push(FiredEntry { at, db, body });
         }
         Ok((entries, complete))
     }
@@ -459,10 +479,12 @@ mod tests {
         let mut after = None;
         loop {
             let (page, complete) = fired.row_page(pool, selection, after.as_ref(), 2).await.unwrap();
-            for due in page.iter().filter_map(|entry| entry.due.as_ref()).filter(|due| selection.admits(due)) {
-                out.push((due.db, due.timer.id));
+            for entry in &page {
+                let FiredBody::Read(due) = &entry.body else { panic!("every entry of the test is stored and readable") };
+                assert_eq!(due.db, entry.db);
+                if selection.admits(due) { out.push((due.db, due.timer.id)); }
             }
-            after = page.last().map(|entry| FiredDuePosition::from_name(entry.name.clone()).unwrap());
+            after = page.last().map(|entry| entry.at.clone());
             if complete { return out; }
         }
     }

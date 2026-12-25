@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use rtdb_fold_persisted::{history::RestoreCoverage, read::WholeHeads};
 use rtdb_writer::cut_evidence::{CutOpening, HOME_OWNER};
 use rtdb_row_deadlines::{EventTimer, NamedSlot, RowDeadlineIndex, TimerId};
@@ -8,7 +8,7 @@ use {
     rtdb_log::{deadline::{RowDeadlineHead, RowDeadlineRoots}, scoped_head::HeadObservation},
     rtdb_history::row_deadline::{Armed, FiredPending, Slot},
 };
-use rtdb_cell_due::fired_dues::{FiredDue, FiredDuePosition, FiredSelection};
+use rtdb_cell_due::{fired_dues::{FiredBody, FiredDue, FiredDuePosition, FiredSelection, after_error}, listing_step::{AfterRefusal, EntryLeft, EntrySeen, entry_left, page_ends}};
 use rtdb_cell_records::standing::Standing;
 use rtdb_database::read_progress::InflightBasis;
 use rtdb_database::read_tokens::ReadTokens;
@@ -172,6 +172,9 @@ struct RowDeadlineRead {
 #[async_trait::async_trait]
 pub trait FiredDueGate: Send {
     async fn admits(&mut self, due: &FiredDue) -> Result<bool>;
+
+    /// Whether the caller may hear that a deadline of `db` cannot be told, where the entry itself cannot be read.
+    async fn admits_database(&mut self, db: Db) -> Result<bool>;
 }
 
 /// The most due-queue index entries one page of armed deadlines examines.
@@ -195,7 +198,7 @@ pub struct FiredRowDue {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DatabaseFiredDues {
     pub dues: Vec<FiredRowDue>,
-    /// The fired index holds entries of the database past the bound.
+    /// The database may hold more than `dues`: its entries go on past the bound, or one of them cannot be judged now.
     pub clipped: bool,
 }
 
@@ -203,6 +206,8 @@ pub struct DatabaseFiredDues {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FiredDuePage {
     pub dues: Vec<FiredRowDue>,
+    /// The databases of which the page passed an entry that cannot be judged now. The caller asks again for their deadlines.
+    pub unjudged: BTreeSet<Db>,
     pub resume: Option<FiredDuePosition>,
 }
 
@@ -210,11 +215,17 @@ pub struct FiredDuePage {
 enum FiredStanding {
     /// Its slot holds the entry's event fired and pending: it is listed.
     Pending { writer_epoch: WriterEpoch, row: FiredRow },
-    /// The fire or its new placement can still publish the event. Keep the entry hidden until then.
-    Undecided,
-    /// The head no longer holds the event (claimed, re-armed, cleared, its fire undone or lost) or can never be claimed
-    /// here (ended, sealed or published in another pool): the entry is spurious.
-    Spurious,
+    /// It does not, and this becomes of the entry.
+    Unlisted(EntryLeft),
+}
+
+/// What a reader makes of one entry.
+pub(super) enum JudgedFired {
+    Listed(FiredRowDue),
+    /// No fired deadline stands behind it.
+    Nothing,
+    /// One may stand that cannot be told now.
+    Unjudged,
 }
 
 impl HeadAccess {
@@ -244,6 +255,7 @@ impl HeadAccess {
     /// costs what the fired deadlines it reaches cost, never an armed deadline or a database without one. An entry found
     /// spurious is forgotten unless it was recorded again meanwhile, so it costs one page once.
     /// A fork's own slots may still hold a row an ancestor erased, so a page leaves only through [`Self::clear_deadlines`].
+    /// An entry that cannot be judged now is passed, and the page names its database.
     ///
     /// `admits` is the caller's authority and is applied to each entry first, before it is counted, verified or named
     /// by a position: an entry it refuses is skipped as though the index did not hold it, so it never shapes the order,
@@ -255,6 +267,7 @@ impl HeadAccess {
         let pool = Pool::new(pool);
         let fired = self.registers.fired_dues();
         let mut dues = Vec::new();
+        let mut unjudged = BTreeSet::new();
         let mut examined = 0;
         // `scan` walks the index; `after` is the position of the last entry the caller may see, the only one a token names.
         let mut scan = resume.cloned();
@@ -263,58 +276,90 @@ impl HeadAccess {
             let want = (FIRED_DEADLINE_SCAN - examined).min(rtdb_cell_due::fired_dues::LIST_PAGE);
             let (entries, complete) = fired.row_page(&pool, selection, scan.as_ref(), want).await?;
             for entry in entries {
-                scan = FiredDuePosition::from_name(entry.name.clone());
-                let Some(due) = entry.due else { continue };
-                if !admits.admits(&due).await? { continue; }
+                scan = Some(entry.at);
+                let admitted = match &entry.body {
+                    FiredBody::Gone => continue,
+                    FiredBody::Read(due) => admits.admits(due).await?,
+                    FiredBody::Unread(_) => admits.admits_database(entry.db).await?,
+                };
+                if !admitted { continue; }
                 examined += 1;
                 after = scan.clone();
-                if !selection.admits(&due) { continue; }
-                let Some(due) = self.verified_fired(&pool, due).await? else { continue };
-                if !selection.admits_row(&due.row.row) { continue; }
-                dues.push(due);
-                if dues.len() >= limit {
-                    return Ok(FiredDuePage { dues, resume: after });
+                let judged = match entry.body {
+                    FiredBody::Gone => JudgedFired::Nothing,
+                    FiredBody::Read(due) if !selection.admits(&due) => JudgedFired::Nothing,
+                    FiredBody::Read(due) => self.judged_fired(&pool, due).await?,
+                    FiredBody::Unread(error) => unread_fired(entry.db, &error),
+                };
+                match judged {
+                    JudgedFired::Listed(due) if selection.admits_row(&due.row.row) => dues.push(due),
+                    JudgedFired::Listed(_) | JudgedFired::Nothing => {}
+                    JudgedFired::Unjudged => { unjudged.insert(entry.db); }
+                }
+                if page_ends(dues.len(), limit, examined, FIRED_DEADLINE_SCAN) {
+                    return Ok(FiredDuePage { dues, unjudged, resume: after });
                 }
             }
-            if complete { return Ok(FiredDuePage { dues, resume: None }); }
-            if examined >= FIRED_DEADLINE_SCAN { return Ok(FiredDuePage { dues, resume: after }); }
+            if complete { return Ok(FiredDuePage { dues, unjudged, resume: None }); }
         }
     }
 
     /// `db`'s fired, unclaimed row deadlines in `pool`, at most `limit`, read from the pool's fired index by database and
-    /// verified as [`Self::fired_row_deadlines`] verifies them. The pool watch's row dues are read here.
+    /// verified as [`Self::fired_row_deadlines`] verifies them. The pool watch's row dues are read here. A database that
+    /// cannot be read answers as clipped, so that it does not end the watch of every other one.
     pub async fn fired_row_deadlines_of(&self, pool: &str, db: Db, limit: usize) -> Result<DatabaseFiredDues> {
         let pool = Pool::new(pool);
         // The index is counted before its entries are verified: a spurious one takes a place, so fewer than `limit`
         // dues do not mean that the index ended.
-        let mut listed = self.registers.fired_dues().of_database(&pool, db, limit.saturating_add(1)).await?;
-        let (kept, clipped) = due_page(listed.len(), limit);
+        let mut listed = match self.registers.fired_dues().of_database(&pool, db, limit.saturating_add(1)).await {
+            Err(error) if matches!(after_error(&error, 0), AfterRefusal::Names) => {
+                unread_fired(db, &error);
+                return Ok(DatabaseFiredDues { dues: Vec::new(), clipped: true });
+            }
+            listed => listed?,
+        };
+        let (kept, mut clipped) = due_page(listed.len(), limit);
         listed.truncate(kept);
         let mut dues = Vec::new();
         for due in listed {
-            if let Some(due) = self.verified_fired(&pool, due).await? {
-                dues.push(due);
+            match self.judged_fired(&pool, due).await? {
+                JudgedFired::Listed(due) => dues.push(due),
+                JudgedFired::Nothing => {}
+                JudgedFired::Unjudged => clipped = true,
             }
         }
         Ok(DatabaseFiredDues { dues, clipped })
     }
 
-    /// The listed form of `due` when its database's head holds it fired and pending; forgets it when the head shows it
-    /// spurious. It lists the entry before it reads the head again, and forgets only what it listed, so it never takes the
-    /// entry of a deadline that a restore made pending meanwhile.
-    pub(super) async fn verified_fired(&self, pool: &Pool, due: FiredDue) -> Result<Option<FiredRowDue>> {
+    /// [`Self::verified_fired`], where a database whose head or slots cannot be decoded is not judged and ends no page. An
+    /// unavailable store or keeper refuses the page.
+    pub(super) async fn judged_fired(&self, pool: &Pool, due: FiredDue) -> Result<JudgedFired> {
+        let db = due.db;
+        match self.verified_fired(pool, due).await {
+            Err(error) if matches!(after_error(&error, 0), AfterRefusal::Names) => Ok(unread_fired(db, &error)),
+            judged => judged,
+        }
+    }
+
+    /// Lists `due` when its database's head holds it fired and pending, and forgets it when no deadline stands behind it. It
+    /// lists the entry before it reads the head again, and forgets only what it listed, so it never takes the entry of a
+    /// deadline that a restore made pending meanwhile. Such an entry is not judged: it was seen gone, and it stands.
+    async fn verified_fired(&self, pool: &Pool, due: FiredDue) -> Result<JudgedFired> {
         match self.fired_standing(pool, &due).await? {
-            FiredStanding::Pending { writer_epoch, row } => Ok(Some(FiredRowDue {
+            FiredStanding::Pending { writer_epoch, row } => Ok(JudgedFired::Listed(FiredRowDue {
                 db: due.db, id: due.timer.id, writer_epoch, owner: HOME_OWNER, row,
             })),
-            FiredStanding::Undecided => Ok(None),
-            FiredStanding::Spurious => {
+            FiredStanding::Unlisted(EntryLeft::NotYet) => Ok(JudgedFired::Nothing),
+            FiredStanding::Unlisted(EntryLeft::Unjudged) => Ok(JudgedFired::Unjudged),
+            FiredStanding::Unlisted(EntryLeft::Forget) => {
                 let fired = self.registers.fired_dues();
                 let listed = fired.listed(pool, due).await?;
-                if let FiredStanding::Spurious = self.fired_standing(pool, &listed.due).await? {
-                    fired.forget_listed(&listed).await?;
+                if let FiredStanding::Unlisted(EntryLeft::Forget) = self.fired_standing(pool, &listed.due).await?
+                    && fired.forget_listed(&listed).await?
+                {
+                    return Ok(JudgedFired::Nothing);
                 }
-                Ok(None)
+                Ok(JudgedFired::Unjudged)
             }
         }
     }
@@ -322,33 +367,30 @@ impl HeadAccess {
     async fn fired_standing(&self, pool: &Pool, due: &FiredDue) -> Result<FiredStanding> {
         rtdb_cell_due::due_runner::row_deadlines::require_home_target(due.timer.target)?;
         if self.registers.control_records().holds_incoming_dues(&self.cell, pool, due.db).await? {
-            return Ok(FiredStanding::Undecided);
+            return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::Incoming)));
         }
         let log = self.logs.of(pool).await?.database(due.db.0);
         let observed = match log.observe_head().await {
             Ok(observed) => observed,
-            Err(Refusal::NotFound) => return Ok(FiredStanding::Undecided),
+            Err(Refusal::NotFound) => return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::NoHead))),
             Err(error) => return Err(keeper_refusal(error)),
         };
         if observed.head.pool != log.db.pool {
             let route = self.registers.control_records().read_route(&self.cell, due.db).await?;
-            return Ok(if route.is_some_and(|route| route.value.pool != *pool) {
-                FiredStanding::Spurious
-            } else {
-                FiredStanding::Undecided
-            });
+            let routed_away = route.is_some_and(|route| route.value.pool != *pool);
+            return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::Elsewhere { routed_away })));
         }
         let roots = match log.read_row_deadline_head(&observed.head).await.map_err(keeper_refusal)? {
             RowDeadlineHead::Open(roots) => roots,
-            RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Ok(FiredStanding::Spurious),
+            RowDeadlineHead::Frozen { .. } | RowDeadlineHead::Gone => return Ok(FiredStanding::Unlisted(entry_left(EntrySeen::Ended))),
         };
         let memory = MemoryBudget::new(1 << 20);
         let index = RowDeadlineIndex::new(self.registers.deadlines(), &memory, self.cell.as_str(), due.db);
         Ok(match index.named_slot(roots, due.timer.id).await? {
             Some(NamedSlot { row, role, slot: Slot::FiredPending(slot) }) =>
                 FiredStanding::Pending { writer_epoch: observed.writer_epoch, row: FiredRow { row, role, slot } },
-            Some(NamedSlot { slot: Slot::Armed(_), .. }) => FiredStanding::Undecided,
-            None => FiredStanding::Spurious,
+            Some(NamedSlot { slot: Slot::Armed(_), .. }) => FiredStanding::Unlisted(entry_left(EntrySeen::Armed)),
+            None => FiredStanding::Unlisted(entry_left(EntrySeen::NoSlot)),
         })
     }
 
@@ -383,7 +425,9 @@ impl HeadAccess {
         } else {
             HeadSelector::Observed(observed.head.clone())
         };
-        let view = reader.views.open_cut_view(db_id, selector).await?;
+        // The writer replaced the segment that this head names. The caller asks again and gets the next one.
+        let view = reader.views.open_cut_view(db_id, selector).await
+            .map_err(|error| if error.code == rtdb_log::errors::HEAD_MOVED { changed() } else { error })?;
         Ok(RowDeadlineRead { log, observed, view, terminal, roots })
     }
 
@@ -626,6 +670,12 @@ impl RowDeadlineRead {
     }
 }
 
+
+/// Tells the operator which database cannot be read. Its deadlines are not judged.
+pub(super) fn unread_fired(db: Db, error: &Anomaly) -> JudgedFired {
+    tracing::warn!(database = %db, code = %error.code.name, "The fired deadlines of a database cannot be read");
+    JudgedFired::Unjudged
+}
 
 fn home_cursor_root(roots: RowDeadlineRoots, suspended: bool) -> Option<[u8; 32]> {
     if !suspended {

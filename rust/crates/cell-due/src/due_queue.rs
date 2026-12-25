@@ -1,13 +1,14 @@
 //! Pool-scoped due work. A subject register records its exact pending markers, and each bucket has a deadline-ordered
 //! queue of invitations to fire them. The subject register owns each marker's payload and current queue location.
 
-use std::{collections::BTreeMap, convert::Infallible, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, convert::Infallible, sync::Arc};
 
 use parking_lot::Mutex;
 use rtdb_effects::plan::drive;
 
 use crate::arm_step::{brings_forward, fires_again_now};
 use crate::attempt_step::{Failing, Tried, Tries, failing_for, tries_after};
+use crate::listing_step::AfterRefusal;
 use crate::meet_step::{Meeting, answers, meeting};
 use crate::page_step::{earliest, lists_again, writes_minimum};
 use crate::pass_step::{Listed, Place, place_after};
@@ -699,6 +700,9 @@ impl ArmedDeadlinePosition {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArmedDeadlinePage {
     pub deadlines: Vec<ArmedRowDeadline>,
+    /// The databases of which an armed deadline cannot be read. The page leaves out those of their deadlines, and only a
+    /// database that the caller may see is named.
+    pub unjudged: BTreeSet<Db>,
     pub resume: Option<ArmedDeadlinePosition>,
 }
 
@@ -1467,6 +1471,7 @@ impl DueRegisters<'_> {
         let mut shards: Vec<DueBucket> = self.buckets(pool).await?.into_iter().map(|(shard, _)| shard).collect();
         shards.sort();
         let mut deadlines = Vec::new();
+        let mut unjudged = BTreeSet::new();
         let mut examined = 0usize;
         for shard in shards.into_iter().filter(|shard| resume.is_none_or(|resume| *shard >= resume.shard)) {
             let prefix = queue_prefix(pool, &shard);
@@ -1477,7 +1482,7 @@ impl DueRegisters<'_> {
             'shard: loop {
                 let request = match crate::scan_step::scan_request(scan, examined, REPAIR_PAGE) {
                     0 if resumed.as_ref().is_none_or(|start| told > *start) => {
-                        return Ok(ArmedDeadlinePage { deadlines, resume: Some(ArmedDeadlinePosition { shard, after: told }) });
+                        return Ok(ArmedDeadlinePage { deadlines, unjudged, resume: Some(ArmedDeadlinePosition { shard, after: told }) });
                     }
                     0 => REPAIR_PAGE,
                     request => request,
@@ -1504,20 +1509,32 @@ impl DueRegisters<'_> {
                     let Some((db, id)) = work.marker.row_deadline_subject() else { continue };
                     if !admits.admits(db).await? { continue; }
                     told.clone_from(&after);
-                    let Some(entry) = self.entry(&work.marker).await? else { continue };
+                    let entry = match self.entry(&work.marker).await {
+                        Err(error) if matches!(crate::fired_dues::after_error(&error, 0), AfterRefusal::Names) => {
+                            tracing::warn!(database = %db, code = %error.code.name, "An armed deadline of a database cannot be read");
+                            unjudged.insert(db);
+                            continue;
+                        }
+                        entry => entry?,
+                    };
+                    let Some(entry) = entry else { continue };
                     if entry.generation != work.generation || entry.shard != work.shard { continue; }
-                    let Some(payload) = entry.body.name else { continue };
-                    let timer: EventTimer = serde_json::from_str(&payload).map_err(|_| invalid_key(&after))?;
-                    if timer.id != id || !select(db, &timer) { continue; }
+                    // A deadline that stands and does not say its timer is left out by name.
+                    let timer = entry.body.name.and_then(|payload| serde_json::from_str::<EventTimer>(&payload).ok());
+                    let Some(timer) = timer.filter(|timer| timer.id == id) else {
+                        unjudged.insert(db);
+                        continue;
+                    };
+                    if !select(db, &timer) { continue; }
                     deadlines.push(ArmedRowDeadline { db, due_at: work.marker.at, timer });
                     if deadlines.len() >= limit {
-                        return Ok(ArmedDeadlinePage { deadlines, resume: Some(ArmedDeadlinePosition { shard, after: told }) });
+                        return Ok(ArmedDeadlinePage { deadlines, unjudged, resume: Some(ArmedDeadlinePosition { shard, after: told }) });
                     }
                 }
                 if complete { break; }
             }
         }
-        Ok(ArmedDeadlinePage { deadlines, resume: None })
+        Ok(ArmedDeadlinePage { deadlines, unjudged, resume: None })
     }
 
     /// The dues of `db`'s own subject that `pool` still holds, with the generation of each: what follows the database and is

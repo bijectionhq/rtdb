@@ -32,6 +32,7 @@ mod remote_idle_beacon;
 pub use remote_idle_beacon::RemoteIdleBeacon;
 mod due_page;
 mod filter_step;
+mod judge_step;
 mod row_deadlines;
 mod fired_databases;
 pub use fired_databases::FiredDatabasePage;

@@ -1479,6 +1479,7 @@ async fn an_armed_deadline_page_says_nothing_of_the_database_of_another_tenant()
         }.try_into().unwrap()).await.unwrap().0.split().0;
         assert_eq!(page, proto::ArmedDeadlinesPage {
             deadlines: Vec::new(), remainder: Some(proto::armed_deadlines_page::Remainder::Complete(Empty {})),
+            unjudged_databases: Vec::new(), unjudged_databases_count: Some(0),
         });
     }
 }

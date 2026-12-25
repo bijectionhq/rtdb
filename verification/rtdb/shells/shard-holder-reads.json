@@ -21,11 +21,11 @@
         "rust/crates/cell/src/head_access/row_deadlines.rs"
       ],
       "require": {
-        "a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)": "let Some\\(due\\) = entry\\.due else \\{ continue \\};\\s*if !admits\\.admits\\(&due\\)\\.await\\? \\{ continue; \\}\\s*examined \\+= 1;\\s*after = scan\\.clone\\(\\);",
+        "a fired-deadline page applies the caller's authority to an entry before it is counted or named by a position (SHARD-v2 R30)": "FiredBody::Read\\(due\\) => admits\\.admits\\(due\\)\\.await\\?,\\s*FiredBody::Unread\\(_\\) => admits\\.admits_database\\(entry\\.db\\)\\.await\\?,\\s*\\};\\s*if !admitted \\{ continue; \\}\\s*examined \\+= 1;\\s*after = scan\\.clone\\(\\);",
         "a fired-deadline page walks the index by its own scan position, so a refused entry is passed without naming it in a token (SHARD-v2 R30)": "fired\\.row_page\\(&pool, selection, scan\\.as_ref\\(\\), want\\)\\.await\\?;"
       },
       "forbid": {
-        "a fired-deadline page never filters by the caller's authority after it has verified an entry at its holder (SHARD-v2 R30)": "verified_fired\\([^\\n]*\\n(?:[^\\n]*\\n){0,4}[^\\n]*admits\\.admits\\("
+        "a fired-deadline page never filters by the caller's authority after it has verified an entry at its holder (SHARD-v2 R30)": "judged_fired\\([^\\n]*\\n(?:[^\\n]*\\n){0,4}[^\\n]*admits\\.admits\\("
       }
     },
     {

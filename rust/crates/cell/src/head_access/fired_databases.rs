@@ -4,16 +4,19 @@
 //! has and however long the database has been idle. The walk rests on the order of the fired index's writes
 //! ([`rtdb_cell_due::fired_dues`]): the entry stands before a fire can be claimed, and goes only after it ended.
 
-use rtdb_cell_due::fired_dues::{FiredDatabasePosition, LIST_PAGE};
-use rtdb_row_deadlines::TimerId;
-use rtdb_value::error::Kind;
+use std::collections::BTreeSet;
 
-use super::*;
+use rtdb_cell_due::{fired_dues::{FiredDatabasePosition, LIST_PAGE, after_error}, listing_step::{AfterRefusal, page_ends}};
+use rtdb_row_deadlines::TimerId;
+
+use super::{*, judge_step::{AtDatabase, at_database}, row_deadlines::{JudgedFired, unread_fired}};
 
 /// One page of databases with a fired, unclaimed deadline, by database id, each with its first such deadline by timer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FiredDatabasePage {
     pub dues: Vec<FiredRowDue>,
+    /// The databases that the page passed because their deadlines cannot be judged now. The caller asks for them again.
+    pub unjudged: BTreeSet<Db>,
     pub resume: Option<FiredDatabasePosition>,
 }
 
@@ -22,6 +25,8 @@ enum FirstFired {
     /// The caller may not read the database.
     Refused,
     Pending(FiredRowDue),
+    /// It may hold a deadline that cannot be told now.
+    Unjudged,
     /// No entry of it is fired and pending at its head.
     Nothing,
     /// The page has examined its share, and the entries after this timer are left.
@@ -36,13 +41,15 @@ impl HeadAccess {
     /// `admits` is the caller's authority, applied as [`Self::fired_row_deadlines`] applies it. A refused database is
     /// passed before it is counted, verified or named by a position.
     ///
-    /// A database whose head or slots cannot be decoded is passed too, with a warning. No claim of its deadlines can
-    /// succeed, and it must not end every walk of the pool. An unavailable store or keeper refuses the page.
+    /// A database that cannot be judged now is passed too, and the page names it: one that moves or has no head yet, and one
+    /// whose entry, head or slots cannot be decoded, which must not end every walk of the pool. An unavailable store or keeper
+    /// refuses the page.
     pub async fn fired_databases(
         &self, pool: &str, resume: Option<&FiredDatabasePosition>, limit: usize, mut admits: impl FiredDueGate,
     ) -> Result<FiredDatabasePage> {
         let pool = Pool::new(pool);
         let mut dues = Vec::new();
+        let mut unjudged = BTreeSet::new();
         let mut examined = 0;
         // `scan` walks the index. `after` is the last database the caller may see, the only one a token names.
         let (mut scan, mut within) = match resume {
@@ -64,17 +71,18 @@ impl HeadAccess {
                 match self.first_fired(&pool, db, from, &mut examined, &mut admits).await? {
                     FirstFired::Refused => continue,
                     FirstFired::Stopped(timer) => {
-                        return Ok(FiredDatabasePage { dues, resume: Some(FiredDatabasePosition::Within(db, timer)) });
+                        return Ok(FiredDatabasePage { dues, unjudged, resume: Some(FiredDatabasePosition::Within(db, timer)) });
                     }
                     FirstFired::Pending(due) => dues.push(due),
+                    FirstFired::Unjudged => { unjudged.insert(db); }
                     FirstFired::Nothing => {}
                 }
                 after = Some(FiredDatabasePosition::Past(db));
-                if dues.len() >= limit || examined >= FIRED_DEADLINE_SCAN {
-                    return Ok(FiredDatabasePage { dues, resume: after });
+                if page_ends(dues.len(), limit, examined, FIRED_DEADLINE_SCAN) {
+                    return Ok(FiredDatabasePage { dues, unjudged, resume: after });
                 }
             }
-            if complete { return Ok(FiredDatabasePage { dues, resume: None }); }
+            if complete { return Ok(FiredDatabasePage { dues, unjudged, resume: None }); }
         }
     }
 
@@ -88,17 +96,22 @@ impl HeadAccess {
             let (timers, complete) = fired.ids(pool, db, after, want).await?;
             for timer in timers {
                 after = Some(timer);
-                let Some(due) = fired.entry(pool, db, timer).await? else { continue };
+                let due = match fired.entry(pool, db, timer).await {
+                    Err(error) if matches!(after_error(&error, 0), AfterRefusal::Names) => {
+                        if !admits.admits_database(db).await? { return Ok(FirstFired::Refused); }
+                        *examined += 1;
+                        unread_fired(db, &error);
+                        return Ok(FirstFired::Unjudged);
+                    }
+                    due => due?,
+                };
+                let Some(due) = due else { continue };
                 if !admits.admits(&due).await? { return Ok(FirstFired::Refused); }
                 *examined += 1;
-                match self.verified_fired(pool, due).await {
-                    Ok(Some(due)) => return Ok(FirstFired::Pending(due)),
-                    Ok(None) => {}
-                    Err(error) if matches!(error.kind, Kind::Fault(_) | Kind::Unsupported(_)) => {
-                        tracing::warn!(database = %db, code = %error.code.name, "The fired deadlines of a database cannot be read");
-                        return Ok(FirstFired::Nothing);
-                    }
-                    Err(error) => return Err(error),
+                match self.judged_fired(pool, due).await? {
+                    JudgedFired::Listed(due) => return Ok(FirstFired::Pending(due)),
+                    JudgedFired::Unjudged => return Ok(FirstFired::Unjudged),
+                    JudgedFired::Nothing => {}
                 }
                 if *examined >= FIRED_DEADLINE_SCAN { return Ok(FirstFired::Stopped(timer)); }
             }
@@ -113,12 +126,17 @@ impl StandingDeadlines<FiredRowDue> {
     ///
     /// A fork's slot can name a row that an ancestor erased, and then the next timer of that fork is read. A fork past the
     /// page's bound is read by the next page, which opens at least one, so no limit is too large. A database that could
-    /// not be judged now is left out, as from every page.
+    /// not be judged now ends nothing: the page names it.
     pub fn through_first_withheld(mut self, listed: &[(Db, TimerId)]) -> (Self, Option<FiredDatabasePosition>) {
-        let standing: std::collections::BTreeSet<_> = self.deadlines.iter().map(|(due, _, _)| due.db).collect();
-        let withheld = listed.iter().find(|(db, _)| !standing.contains(db) && !self.unjudged.contains(db));
-        let Some(&(db, timer)) = withheld else { return (self, None) };
-        let resume = if self.beyond.contains(&db) { FiredDatabasePosition::at(db) } else { FiredDatabasePosition::Within(db, timer) };
+        let standing: BTreeSet<_> = self.deadlines.iter().map(|(due, _, _)| due.db).collect();
+        let withheld = listed.iter().find_map(|&(db, timer)| {
+            match at_database(standing.contains(&db), self.unjudged.contains(&db), self.beyond.contains(&db)) {
+                AtDatabase::Told => None,
+                AtDatabase::NextDue => Some((db, FiredDatabasePosition::Within(db, timer))),
+                AtDatabase::FromFirst => Some((db, FiredDatabasePosition::at(db))),
+            }
+        });
+        let Some((db, resume)) = withheld else { return (self, None) };
         self.deadlines.retain(|(due, _, _)| due.db < db);
         self.beyond.clear();
         (self, Some(resume))
@@ -162,7 +180,7 @@ mod tests {
     fn a_withheld_due_ends_the_page_where_the_walk_goes_on() {
         let db = |id| Db(Uuid::from_u128(id));
         assert_eq!(page(&[1, 2, 3, 4], &[], &[]), (vec![1, 2, 3, 4], None));
-        assert_eq!(page(&[1, 3, 4], &[2], &[]), (vec![1, 3, 4], None), "a database that cannot be judged now is left out");
+        assert_eq!(page(&[1, 3, 4], &[2], &[]), (vec![1, 3, 4], None), "a database that cannot be judged now is named and ends nothing");
         assert_eq!(page(&[1, 3, 4], &[], &[]), (vec![1], Some(FiredDatabasePosition::Within(db(2), TimerId::of_test(102)))),
             "another due of the database is read next");
         assert_eq!(page(&[1, 4], &[2], &[3]), (vec![1], Some(FiredDatabasePosition::at(db(3)))),

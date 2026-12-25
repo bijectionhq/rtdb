@@ -234,6 +234,7 @@ fn a_refused_home_table_shapes_no_fired_deadline_page_or_token() {
     #[async_trait::async_trait]
     impl FiredDueGate for Refuses {
         async fn admits(&mut self, due: &FiredDue) -> Result<bool> { Ok(due.timer.table.table != "ranges_b") }
+        async fn admits_database(&mut self, _: Db) -> Result<bool> { Ok(true) }
     }
 
     let det = rtdb_effects::deterministic::DeterministicEffects::new(
@@ -1381,7 +1382,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
         target: rtdb_cell_due::due::DueTarget::Shard(2), ..timer(b"range/absent", "owner", 7)
     }).await };
     registers.fired_dues().record(&pool, &retired).await.unwrap();
-    assert_eq!(heads.fired_row_deadlines_of(pool.as_str(), db, 16).await.unwrap_err().code, rtdb_cell_records::errors::EXTENSION_UNSUPPORTED);
+    assert!(heads.fired_row_deadlines_of(pool.as_str(), db, 16).await.unwrap().clipped, "an entry of another build is told, and ends no page");
     assert!(registers.fired_dues().of_database(&pool, db, 16).await.unwrap().contains(&retired));
     let retired = registers.fired_dues().listed(&pool, retired).await.unwrap();
     assert!(registers.fired_dues().forget_listed(&retired).await.unwrap());
@@ -1390,6 +1391,7 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
     #[async_trait::async_trait]
     impl crate::head_access::FiredDueGate for AdmitAll {
         async fn admits(&mut self, _: &FiredDue) -> Result<bool> { Ok(true) }
+        async fn admits_database(&mut self, _: Db) -> Result<bool> { Ok(true) }
     }
     let page_all = async |table: FiredTables<'_>, purpose: &str, prefix: &[u8], limit: usize| {
         let mut keys = Vec::new();
@@ -1449,18 +1451,29 @@ async fn the_pool_lists_fired_unclaimed_deadlines_by_table_purpose_and_prefix_un
             assert!(fire(&registers, &logs, &DueMarker::of_row_deadline(pool.clone(), other, &named(other, &due).await)).await.unwrap());
         }
     }
+    // One database holds an entry that this build cannot judge. It comes between the others and ends no page of them.
+    let foreign = Db(Uuid::from_u128(8 << 64));
+    registers.fired_dues().record(&pool, &FiredDue { db: foreign, timer: named(foreign, &RowDeadlineTimer {
+        target: rtdb_cell_due::due::DueTarget::Shard(2), ..timer(b"range/foreign", "owner", 40)
+    }).await }).await.unwrap();
     let mut ids = Vec::new();
     for due in &fired { ids.push((named(db, due).await.id, due.event_id.as_u128())); }
     let first = ids.iter().min().unwrap().1;
-    let (mut found, mut resume) = (Vec::new(), None);
+    let (mut found, mut unjudged, mut resume) = (Vec::new(), std::collections::BTreeSet::new(), None);
     loop {
         let page = heads.fired_databases(pool.as_str(), resume.as_ref(), 1, AdmitAll).await.unwrap();
         assert!(page.dues.len() <= 1);
+        unjudged.extend(page.unjudged);
         found.extend(page.dues.into_iter().map(|due| (due.db, due.row.slot.armed.event_id.as_u128())));
         match page.resume { Some(next) => resume = Some(next), None => break }
     }
     assert_eq!(found, [(db, first), (idle[0], 30)], "each database with a pending fire once, whatever its table, purpose and backlog");
     assert!(registers.fired_dues().of_database(&pool, idle[1], 16).await.unwrap().is_empty(), "a lost fire names no database again");
+    assert_eq!(unjudged, std::collections::BTreeSet::from([foreign]), "a database that cannot be judged is named");
+    let selection = FiredSelection { table: FiredTables::Exact(&table), purpose: "owner", row_key_prefix: b"" };
+    let page = heads.fired_row_deadlines(pool.as_str(), &selection, None, 64, AdmitAll).await.unwrap();
+    assert!(page.unjudged == unjudged && page.dues.iter().any(|due| due.db == db) && page.resume.is_none());
+    registers.fired_dues().forget_database(&pool, foreign).await.unwrap();
     registers.fired_dues().forget_database(&pool, idle[0]).await.unwrap();
 
     // A claim (a cancel) whose writer never forgot its entry: a reader finds it spurious and forgets it.
