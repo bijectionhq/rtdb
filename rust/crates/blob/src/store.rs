@@ -39,7 +39,7 @@ pub trait BlobStore: Send + Sync {
     /// Conditional delete: deletes `key` iff its current tag equals `tag`. Returns
     /// [`DeleteOutcome::Deleted`] only when this call matched `tag` and removed the object,
     /// [`DeleteOutcome::Missing`] when the key was already absent (`404` / `NotFound`), and
-    /// [`DeleteOutcome::Conflict`] when another version occupies the key (`412`). `Conflict` and
+    /// [`DeleteOutcome::Conflict`] when the version of `tag` is not at the key (`412`). `Conflict` and
     /// `Missing` prove that this call removed nothing, so an adapter sends the delete at most once,
     /// and errors answer as for [`Self::create`]. A tag names content on S3, not a write: a delete
     /// of unknown outcome can still remove a later object with the same bytes unless the register

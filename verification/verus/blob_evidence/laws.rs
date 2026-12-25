@@ -37,9 +37,9 @@ fn a_told_deletion_left_nothing<V>(
         outcome.tells(held, named, after),
 {
     let (deleted, absent) = (outcome.is_deleted(), outcome.is_absent());
-    assert(absent == (after is None));
+    assert(absent ==> after is None);
     assert(deleted ==> absent && held == Some(named));
-    assert(after is Some ==> after == held && held != Some(named));
+    assert(after is Some ==> !absent && after == held && held != Some(named));
 }
 
 /// WALK-1: a walk that could not follow a link never yields names whose absence counts, whatever is derived from it.
@@ -62,12 +62,15 @@ fn a_no_is_whole<G>(found: bool, gap: Option<G>)
     }
 }
 
+/// The byte `at` is among those from `from` to before `until`.
+spec fn among(at: u64, from: int, until: int) -> bool { from <= at < until }
+
 /// RANGE-1: every byte that was asked for is in the part that an accepted response holds, no other byte is, and the object
 /// reaches that far where the response says how long it is.
 fn an_accepted_range_is_the_asked_one(start: u64, end: u64, first: u64, last: u64, total: Option<u64>)
 {
     if answers_range(start, end, first, last, total) {
-        assert(forall|at: u64| (start <= at < end) == (first <= at <= last));
+        assert(forall|at: u64| #[trigger] among(at, start as int, end as int) == among(at, first as int, last + 1));
         assert(total matches Some(total) ==> last < total);
     }
 }

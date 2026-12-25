@@ -557,12 +557,11 @@ fn azure_error_code<'a>(headers: &'a HeaderMap, body: &'a str) -> Option<&'a str
     (!code.is_empty()).then_some(code)
 }
 
-/// An archived blob exists and only cannot be read now, so it is not among these.
+/// Whether the store itself says that the blob is not there. It gives each refusal a code, also in the header of an answer
+/// without a body. A `404` without one, or with another one, says nothing about the blob: the container may be missing, or
+/// something on the way may have answered. An archived blob exists and only cannot be read now, so it is not among these.
 fn is_missing_blob(headers: &HeaderMap, body: &str) -> bool {
-    matches!(
-        azure_error_code(headers, body),
-        None | Some("BlobNotFound" | "BlockNotFound")
-    )
+    matches!(azure_error_code(headers, body), Some("BlobNotFound" | "BlockNotFound"))
 }
 
 fn is_blob_already_exists(headers: &HeaderMap, body: &str) -> bool {
@@ -636,6 +635,9 @@ fn require_etag(key: &ObjectKey, headers: &HeaderMap) -> Result<Tag> {
 }
 
 fn azure_listing_xml<T: serde::de::DeserializeOwned>(status: u16, text: &str, key: &ObjectKey) -> Result<T> {
+    if status == 404 {
+        return Err(Error::Remote { key: key.to_string(), message: format!("HTTP 404 to a listing: {text}") });
+    }
     if status != 200 {
         return Err(map_status(key, status, text));
     }
@@ -1734,7 +1736,15 @@ impl BlobRetirement for AzureBlobStore {
                     };
                     let del = store.send_authed(key, Method::DELETE, &del_url, Bytes::new(), headers).await?;
                     match del.status().as_u16() {
-                        200 | 202 | 204 | 404 => {}
+                        200 | 202 | 204 => {}
+                        // The version went meanwhile, if the store says so. Without its word nobody knows, and the erase is not done.
+                        404 => {
+                            let headers = del.headers().clone();
+                            let err_text = refusal_text(key, del).await?;
+                            if !is_missing_blob(&headers, &err_text) {
+                                return Err(map_read_status(key, 404, &headers, &err_text));
+                            }
+                        }
                         403 | 409 => {
                             if let Some(until) = hold {
                                 latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
@@ -1934,7 +1944,7 @@ mod tests {
             let op_hex = commit_req.header(AZURE_UPLOAD_OP_HEADER).expect("upload op header").to_owned();
             assert_eq!(AZURE_UPLOAD_OP_HEADER, format!("x-ms-meta-{}", rtdb_blob::UPLOAD_OPERATION_METADATA_KEY));
             commit_req.reply("201 Created", "ETag: \"az-1\"\r\n", "").await;
-            let blocks = respond(&listener, "404 Not Found", "", "").await;
+            let blocks = respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
             assert!(blocks.starts_with("get /cont/immutable/staged/blob?comp=blocklist&blocklisttype=uncommitted "));
             let meta_headers = format!("ETag: \"az-1\"\r\n{AZURE_UPLOAD_OP_HEADER}: {op_hex}\r\n");
             let head = respond(&listener, "200 OK", &meta_headers, "data").await;
@@ -2065,6 +2075,9 @@ mod tests {
         for (code, missing) in [("BlobNotFound", true), ("BlobArchived", false), ("ContainerNotFound", false)] {
             assert_eq!(is_missing_blob(&coded(code), ""), missing, "{code}");
             assert_eq!(is_missing_blob(&HeaderMap::new(), &format!("<Error><Code>{code}</Code></Error>")), missing, "{code}");
+        }
+        for unsaid in ["", "<html>404 Not Found</html>"] {
+            assert!(!is_missing_blob(&HeaderMap::new(), unsaid), "a 404 without the store's code proves no absence: {unsaid:?}");
         }
         assert!(matches!(
             map_read_status(&ObjectKey::new("dir/key").unwrap(), 404, &coded("BlobArchived"), ""), Error::Remote { .. },

@@ -283,7 +283,7 @@ impl GcsBlobStore {
         let status = response.status().as_u16();
         if status != 200 {
             let text = refusal_text(key, response).await?;
-            return Err(map_read_status(key, status, &text));
+            return Err(map_listing_status(key, status, &text));
         }
         let JsonObject(page): JsonObject<GcsListResponse> = response.json().await.map_err(|error| Error::Remote {
             key: key.to_string(),
@@ -756,6 +756,29 @@ fn is_missing_bucket(body: &str) -> bool {
     lower.contains("bucket does not exist") || lower.contains("no such bucket")
 }
 
+#[derive(Deserialize)]
+struct GcsRefusal {
+    error: GcsRefusalReason,
+}
+
+#[derive(Deserialize)]
+struct GcsRefusalReason {
+    code: u16,
+    message: String,
+}
+
+/// Whether the body of a `404` is the store's own word that the object is not there. A `404` with any other body, or with none,
+/// says nothing about the object: the bucket may be missing, or something on the way may have answered.
+/// The reference of the JSON API shows `Not Found` for a missing object. The service also names the object, and it answers a
+/// download with that sentence alone.
+fn says_missing_object(body: &str) -> bool {
+    let names_an_object = |message: &str| message.starts_with("No such object: ");
+    match serde_json::from_str::<GcsRefusal>(body) {
+        Ok(GcsRefusal { error }) => error.code == 404 && (error.message == "Not Found" || names_an_object(&error.message)),
+        Err(_) => names_an_object(body),
+    }
+}
+
 /// The text of a refusal. It alone tells a missing object from a missing container, so a `404` whose text was not read says neither.
 /// Nor is a success that was cut an answer. The status of any other refusal says enough.
 async fn refusal_text(key: &ObjectKey, response: HttpStream) -> Result<String> {
@@ -780,8 +803,16 @@ fn map_status(key: &ObjectKey, status: u16, body: &str) -> Error {
 }
 
 fn map_read_status(key: &ObjectKey, status: u16, body: &str) -> Error {
-    if status == 404 && is_missing_bucket(body) {
-        return Error::Remote { key: key.to_string(), message: format!("HTTP 404 (missing bucket): {body}") };
+    if status == 404 && !says_missing_object(body) {
+        return Error::Remote { key: key.to_string(), message: format!("HTTP 404 that names no missing object: {body}") };
+    }
+    map_status(key, status, body)
+}
+
+/// The error of a listing that was refused. A listing asks about the bucket, so its `404` is never about an object.
+fn map_listing_status(key: &ObjectKey, status: u16, body: &str) -> Error {
+    if status == 404 {
+        return Error::Remote { key: key.to_string(), message: format!("HTTP 404 to a listing: {body}") };
     }
     map_status(key, status, body)
 }
@@ -882,10 +913,10 @@ impl BlobStore for GcsBlobStore {
                 412 => Ok(DeleteOutcome::Conflict),
                 404 => {
                     let text = refusal_text(key, response).await?;
-                    if is_missing_bucket(&text) {
-                        Err(map_write_status(key, 404, &text))
-                    } else {
+                    if says_missing_object(&text) {
                         Ok(DeleteOutcome::Missing)
+                    } else {
+                        Err(map_write_status(key, 404, &text))
                     }
                 }
                 status => {
@@ -973,7 +1004,7 @@ impl BlobStore for GcsBlobStore {
             let status = response.status().as_u16();
             if status != 200 {
                 let text = refusal_text(prefix, response).await?;
-                return Err(map_read_status(prefix, status, &text));
+                return Err(map_listing_status(prefix, status, &text));
             }
             let page: GcsChildResponse = response.json().await.map_err(|error| Error::Remote {
                 key: prefix.to_string(), message: error.to_string(),
@@ -1647,7 +1678,7 @@ impl RetentionHolds for GcsBlobStore {
             let status = response.status().as_u16();
             if !response.status().is_success() {
                 let text = refusal_text(key, response).await?;
-                if status == 404 && !is_missing_bucket(&text) {
+                if status == 404 && says_missing_object(&text) {
                     return Err(Error::MissingObject(key.to_string()));
                 }
                 return Err(map_write_status(key, status, &text));
@@ -1688,7 +1719,14 @@ impl BlobRetirement for GcsBlobStore {
                     del_url.query_pairs_mut().append_pair("generation", &item.generation);
                     let del = store.send_authed(key, Method::DELETE, &del_url, Bytes::new(), &[]).await?;
                     match del.status().as_u16() {
-                        200 | 204 | 404 => {}
+                        200 | 204 => {}
+                        // The version went meanwhile, if the store says so. Without its word nobody knows, and the erase is not done.
+                        404 => {
+                            let text = refusal_text(key, del).await?;
+                            if !says_missing_object(&text) {
+                                return Err(map_read_status(key, 404, &text));
+                            }
+                        }
                         403 => {
                             if let Some(until) = item.hold_until() {
                                 latest_hold = Some(latest_hold.map_or(until, |c| c.max(until)));
@@ -1946,7 +1984,7 @@ mod tests {
             let mut request = fixture_request(&listener).await;
             request.reader.get_mut().write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 64\r\nConnection: close\r\n\r\ncut").await.unwrap();
             drop(request);
-            respond(&listener, "404 Not Found", "", "").await;
+            respond(&listener, "404 Not Found", "", "No such object: test-bucket/dir/key").await;
         };
         let exercise = async {
             let mut cfg = GcsConfig::new("proj-1", "test-bucket");
@@ -1963,6 +2001,29 @@ mod tests {
             assert!(store.get_tagged(&key, &ReadContext::foreground()).await.unwrap().is_none());
         };
         tokio::time::timeout(Duration::from_secs(10), async { tokio::join!(serve, exercise) }).await.unwrap();
+    }
+
+    /// Unrun. A page of a proxy, an empty body and a missing bucket prove no absence.
+    #[test]
+    fn only_the_stores_own_word_makes_an_object_missing() {
+        let key = ObjectKey::new("dir/key").unwrap();
+        for body in [
+            "No such object: test-bucket/dir/key",
+            r#"{"error":{"code":404,"message":"Not Found","errors":[{"domain":"global","reason":"notFound","message":"Not Found"}]}}"#,
+            r#"{"error":{"code":404,"message":"No such object: test-bucket/dir/key"}}"#,
+        ] {
+            assert!(says_missing_object(body), "{body}");
+            assert!(matches!(map_read_status(&key, 404, body), Error::MissingObject(_)), "{body}");
+            assert!(matches!(map_listing_status(&key, 404, body), Error::Remote { .. }), "{body}");
+        }
+        for body in [
+            "", "Not Found", "<html>404 Not Found</html>", "The specified bucket does not exist.",
+            r#"{"error":{"code":404,"message":"The specified bucket does not exist."}}"#,
+            r#"{"error":{"code":502,"message":"Not Found"}}"#, r#"{"message":"Not Found"}"#,
+        ] {
+            assert!(!says_missing_object(body), "{body}");
+            assert!(matches!(map_read_status(&key, 404, body), Error::Remote { .. }), "{body}");
+        }
     }
 
     struct FixtureRequest {

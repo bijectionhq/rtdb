@@ -181,7 +181,8 @@
 -- A read of a lease promises nothing about a loss of power, which also ends each process that could hold it. A deletion of a lease is synced.
 -- Immutable content-addressed create publication settles `Occupied` through `logkeeper_proto::settle_immutable`, tracks every unknown write error (`Error::is_unknown_write`) in `MutationSends`, and preserves the original unknown write error if a subsequent resend is refused or if `Occupied` read-back is interrupted or observes an absent key.
 -- Non-conflict 409 responses (such as Azure BlobImmutableDueToPolicy, ContainerBeingDeleted or InvalidBlobType, or non-conditional S3 409 codes) never report Busy, Occupied or Conflict.
--- Tagged deletion distinguishes Deleted, Missing (404 missing object) and Conflict (412 precondition failed); a missing bucket or container 404 (S3 NoSuchBucket, Azure ContainerNotFound, GCS missing bucket) never establishes Missing, Conflict or absence on reads, writes or deletions.
+-- Tagged deletion distinguishes Deleted, Missing (404 missing object) and Conflict (412: the named version is not at the key, which does not prove that something stands there); a missing bucket or container 404 (S3 NoSuchBucket, Azure ContainerNotFound, GCS missing bucket) never establishes Missing, Conflict or absence on reads, writes or deletions.
+-- On Azure and GCS a 404 establishes absence only with the store's own word about the object: the code BlobNotFound or BlockNotFound, or the GCS body for a missing object. Any other 404 stays Remote, also where an erase deletes a version, and a listing's 404 is always Remote.
 -- On GCS conditional replace (`ifGenerationMatch`), 412 reports Conflict while 404 names a missing bucket and stays Remote.
 -- Collection claim keys encode the physical log position separately from the logical projection version.
 -- The ledger accepts a typed log position for tail coverage and a version for the committed erase projection.

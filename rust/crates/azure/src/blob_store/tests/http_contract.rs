@@ -1,5 +1,8 @@
 use super::*;
 
+/// The header of a `404` for a blob that is not there.
+const MISSING: &str = "x-ms-error-code: BlobNotFound\r\n";
+
 #[tokio::test]
 async fn azure_http_adapter_exercises_the_blob_contract() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -8,7 +11,7 @@ async fn azure_http_adapter_exercises_the_blob_contract() {
         let probe = respond(&listener, "200 OK", "x-ms-has-immutability-policy: true\r\n", "").await;
         assert!(probe.starts_with("get /cont?restype=container "));
         for method in ["get", "head", "get"] {
-            let request = respond(&listener, "404 Not Found", "", "").await;
+            let request = respond(&listener, "404 Not Found", MISSING, "").await;
             assert!(request.starts_with(&format!("{method} /cont/contract/missing ")));
         }
         for (input, status) in [("hello world", "201 Created"), ("dup", "412 Precondition Failed")] {
@@ -45,14 +48,14 @@ async fn azure_http_adapter_exercises_the_blob_contract() {
             assert_eq!(block.body, data.as_bytes());
             block.reply("201 Created", "", "").await;
             if data == "aborted" {
-                let invisible = respond(&listener, "404 Not Found", "", "").await;
+                let invisible = respond(&listener, "404 Not Found", MISSING, "").await;
                 assert!(invisible.starts_with("get /cont/contract/beta "));
                 let list = respond(&listener, "200 OK", "", &uncommitted_xml(&id)).await;
                 assert!(list.starts_with("get /cont/contract/beta?comp=blocklist&blocklisttype=uncommitted "));
                 let delete = respond(&listener, "202 Accepted", "", "").await;
                 assert!(delete.starts_with("delete /cont/contract/beta "));
                 assert!(delete.contains("if-none-match: *"));
-                let verify = respond(&listener, "404 Not Found", "", "").await;
+                let verify = respond(&listener, "404 Not Found", MISSING, "").await;
                 assert!(verify.starts_with("get /cont/contract/beta?comp=blocklist&blocklisttype=uncommitted "));
                 // First abort checks completed() -> head 404 => AbortOutcome::Unconfirmed
                 let miss_after_first_abort = respond(&listener, "404 Not Found", "x-ms-error-code: BlobNotFound\r\n", "").await;
@@ -110,13 +113,13 @@ async fn azure_http_adapter_exercises_the_blob_contract() {
             let delete = fixture_request(&listener).await;
             assert!(delete.request.starts_with("delete /cont/contract/alpha "));
             assert_eq!(delete.header("if-match"), Some(format!("\"{tag}\"").as_str()));
-            delete.reply(status, "", "").await;
+            delete.reply(status, if status.starts_with("404") { MISSING } else { "" }, "").await;
             if tag == "e1" {
                 let read = respond(&listener, "200 OK", "etag: \"e2\"\r\n", "updated").await;
                 assert!(read.starts_with("get /cont/contract/alpha "));
             }
         }
-        respond(&listener, "404 Not Found", "", "").await;
+        respond(&listener, "404 Not Found", MISSING, "").await;
 
         for (known, status, body) in [("\"e3\"", "304 Not Modified", ""), ("\"e2\"", "200 OK", "staged-ok")] {
             let read = fixture_request(&listener).await;
@@ -211,7 +214,7 @@ async fn admitted_missing_reads_are_classified_under_the_callers_lease() {
         for index in 0..4 {
             let request = fixture_request(&listener).await;
             tick.store(index * 2 + 1, Ordering::SeqCst);
-            request.reply("404 Not Found", "", "").await;
+            request.reply("404 Not Found", MISSING, "").await;
         }
     };
     let exercise = async {

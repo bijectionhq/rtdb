@@ -24,6 +24,9 @@ fn object_meta_json(bucket: &str, name: &str, generation: &str, content: &[u8], 
     .to_string()
 }
 
+/// The body of a `404` for an object that is not there.
+const MISSING: &str = r#"{"error":{"code":404,"message":"Not Found"}}"#;
+
 #[tokio::test]
 async fn gcs_http_adapter_exercises_the_blob_contract() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -33,7 +36,7 @@ async fn gcs_http_adapter_exercises_the_blob_contract() {
         assert!(probe.starts_with("get /storage/v1/b/test-bucket "));
         let base = "/storage/v1/b/test-bucket/o";
         for suffix in ["/contract%2fmissing?alt=media", "/contract%2fmissing", "/contract%2fmissing?alt=media"] {
-            let request = respond(&listener, "404 Not Found", "", "").await;
+            let request = respond(&listener, "404 Not Found", "", MISSING).await;
             assert!(request.starts_with(&format!("get {base}{suffix} ")));
         }
         for (condition, input, status, meta) in [
@@ -75,14 +78,14 @@ async fn gcs_http_adapter_exercises_the_blob_contract() {
             let op = initiation_op(&begin);
             begin.reply("200 OK", &location, "").await;
             if session == "aborted" {
-                let invisible = respond(&listener, "404 Not Found", "", "").await;
+                let invisible = respond(&listener, "404 Not Found", "", MISSING).await;
                 assert!(invisible.starts_with(&format!("get {base}/contract%2fbeta?alt=media ")));
                 let cancel1 = respond(&listener, "499 Client Closed Request", "", "").await;
                 assert!(cancel1.starts_with("delete /upload/session/aborted "));
                 // Second abort -> 410 + head 404 => Unconfirmed
                 let cancel2 = respond(&listener, "410 Gone", "", "").await;
                 assert!(cancel2.starts_with("delete /upload/session/aborted "));
-                let miss_after_abort = respond(&listener, "404 Not Found", "", "").await;
+                let miss_after_abort = respond(&listener, "404 Not Found", "", MISSING).await;
                 assert!(miss_after_abort.starts_with(&format!("get {base}/contract%2fbeta ")));
             } else {
                 staged_op = op.clone();
@@ -95,7 +98,7 @@ async fn gcs_http_adapter_exercises_the_blob_contract() {
             if session == "aborted" {
                 complete.reply("410 Gone", "", "").await;
                 // Ended session settles via head -> 404 => Remote error.
-                let miss_after_complete = respond(&listener, "404 Not Found", "", "").await;
+                let miss_after_complete = respond(&listener, "404 Not Found", "", MISSING).await;
                 assert!(miss_after_complete.starts_with(&format!("get {base}/contract%2fbeta ")));
             } else {
                 let meta = object_meta_json("test-bucket", "contract/beta", "3", contents, &op);
@@ -128,14 +131,14 @@ async fn gcs_http_adapter_exercises_the_blob_contract() {
             ("2", "204 No Content"),
             ("2", "404 Not Found"),
         ] {
-            let delete = respond(&listener, status, "", "").await;
+            let delete = respond(&listener, status, "", if status.starts_with("404") { MISSING } else { "" }).await;
             assert!(delete.starts_with(&format!("delete {base}/contract%2falpha?ifgenerationmatch={tag} ")));
             if tag == "1" {
                 let read = respond(&listener, "200 OK", "x-goog-generation: 2\r\n", "updated").await;
                 assert!(read.starts_with(&format!("get {base}/contract%2falpha?alt=media ")));
             }
         }
-        respond(&listener, "404 Not Found", "", "").await;
+        respond(&listener, "404 Not Found", "", MISSING).await;
 
         for (known, status, body) in [("3", "304 Not Modified", ""), ("2", "200 OK", "staged-ok")] {
             let conditional = respond(&listener, status, "x-goog-generation: 3\r\n", body).await;
@@ -233,7 +236,7 @@ async fn admitted_missing_reads_are_classified_under_the_callers_lease() {
         for index in 0..4 {
             let request = fixture_request(&listener).await;
             tick.store(index * 2 + 1, Ordering::SeqCst);
-            request.reply("404 Not Found", "", "").await;
+            request.reply("404 Not Found", "", MISSING).await;
         }
     };
     let exercise = async {
@@ -489,10 +492,10 @@ async fn gcs_complete_resumable_binds_probe_and_settles_expired_sessions() {
         let loc7 = format!("Location: {endpoint}/upload/session/s7\r\n");
         respond(&listener, "200 OK", &loc7, "").await;
         respond(&listener, "410 Gone", "", "").await;
-        respond(&listener, "404 Not Found", "", "").await;
+        respond(&listener, "404 Not Found", "", MISSING).await;
         // publish_staged checks completed() + verify_occupied() on unknown write -> both see 404.
-        respond(&listener, "404 Not Found", "", "").await;
-        respond(&listener, "404 Not Found", "", "").await;
+        respond(&listener, "404 Not Found", "", MISSING).await;
+        respond(&listener, "404 Not Found", "", MISSING).await;
 
         // 8. F13-P7-10 History B (aborted token while sibling wrote identical bytes):
         //    410 Gone + object carries op_other != op8 -> refuses Error::Closed (no false success).
@@ -558,7 +561,7 @@ async fn gcs_discriminates_missing_bucket_404_and_cancel_outcomes() {
         respond(&listener, "200 OK", "", r#"{"location":"US"}"#).await;
         respond(&listener, "404 Not Found", "", missing_bucket).await;
         respond(&listener, "404 Not Found", "", missing_bucket).await;
-        respond(&listener, "404 Not Found", "", "").await;
+        respond(&listener, "404 Not Found", "", MISSING).await;
         respond(&listener, "404 Not Found", "", missing_bucket).await;
         let loc = format!("Location: {endpoint}/upload/session/cancel\r\n");
         let begin = fixture_request(&listener).await;
@@ -568,14 +571,14 @@ async fn gcs_discriminates_missing_bucket_404_and_cancel_outcomes() {
         respond(&listener, "499 Client Closed Request", "", "").await;
         // 2. 410 + key absent -> Unconfirmed
         respond(&listener, "410 Gone", "", "").await;
-        respond(&listener, "404 Not Found", "", "").await;
+        respond(&listener, "404 Not Found", "", MISSING).await;
         // 3. 200 OK (already finalized) + key matches exact op & content -> AlreadyEnded { completed: Some(meta) }
         respond(&listener, "200 OK", "", "").await;
         respond(&listener, "200 OK", "", &object_meta_json("test-bucket", "cond", "21", b"abc", &op)).await;
         respond(&listener, "200 OK", "x-goog-generation: 21\r\n", "abc").await;
         // 4. Ambiguous 200 OK + absent object -> AbortOutcome::Unconfirmed
         respond(&listener, "200 OK", "", "").await;
-        respond(&listener, "404 Not Found", "", "").await;
+        respond(&listener, "404 Not Found", "", MISSING).await;
         // 5. Fork cancel receiving ambiguous 200 OK -> ForkCancellation::Unconfirmed
         let fork_loc = format!("Location: {endpoint}/upload/session/fork-ambiguous\r\n");
         let fork_begin = fixture_request(&listener).await;

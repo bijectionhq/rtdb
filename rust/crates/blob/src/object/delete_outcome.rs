@@ -14,7 +14,9 @@ pub enum DeleteOutcome {
     /// The object was already absent (`404` / `NotFound`); this call removed nothing and cannot
     /// rule out an intervening `tag -> B -> deleted` transition.
     Missing,
-    /// Another version occupies the key (`412`); this call removed nothing.
+    /// The version named by `tag` was not at the key (`412`); this call removed nothing. It doesn't prove that something stands
+    /// there. S3 answers `412` to `If-Match: *` where the latest version is a delete marker, and its documentation leaves open
+    /// what an entity tag gets there. A caller that needs to know what stands reads the key.
     Conflict,
 }
 
@@ -22,12 +24,12 @@ pub enum DeleteOutcome {
 verus! {
 
 impl DeleteOutcome {
-    /// The provider removed the version that the caller named. `held`: the version at the key when the provider answered.
+    /// What the provider did. `held`: the version at the key when it answered, `after`: the one that stood there next.
     pub open spec fn tells<V>(self, held: Option<V>, named: V, after: Option<V>) -> bool {
         match self {
             DeleteOutcome::Deleted => held == Some(named) && after is None,
             DeleteOutcome::Missing => held is None && after is None,
-            DeleteOutcome::Conflict => held is Some && held != Some(named) && after == held,
+            DeleteOutcome::Conflict => held != Some(named) && after == held,
         }
     }
 }
@@ -42,7 +44,7 @@ impl DeleteOutcome {
         matches!(self, Self::Deleted)
     }
 
-    /// Whether the key is absent after the call (either deleted by this call or already missing).
+    /// Whether the call proves that the key is absent (deleted by this call or already missing). `false` proves nothing.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(self is Conflict)))]
     pub fn is_absent(self) -> bool {
         matches!(self, Self::Deleted | Self::Missing)
