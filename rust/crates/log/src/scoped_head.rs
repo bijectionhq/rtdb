@@ -1229,6 +1229,16 @@ impl ScopedHeadRegisters {
         Ok(Some((retry, base, working, turn)))
     }
 
+    fn resume_pending_restore(
+        &self, db: &DbRef, object: HeadObject, retry: [u8; 32], predecessor_epoch: u64,
+    ) -> ReadResult<RestoreStart<'_>> {
+        let pending = restore::decode(object.bytes()).ok_or(Refusal::Corrupted)?;
+        if !restore::resumes(&pending, &retry, predecessor_epoch) { return Err(Refusal::Busy); }
+        let (base, working) = pending.heads(db, self.replication)?;
+        HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
+        Ok(RestoreStart::Pending((base, working, RestoreClaim { registers: self, object })))
+    }
+
     /// Fix the current annex and version for a private rewind. A cold
     /// collector can raise the floor before this claim wins or after exposure.
     pub async fn start_restore(&self, db: &DbRef, expected: HeadVersion, retry: [u8; 32], predecessor_epoch: u64)
@@ -1236,11 +1246,8 @@ impl ScopedHeadRegisters {
     {
         let object = self.head_object(&head_key(db)).await.map_err(read_error)?.ok_or(Refusal::NotFound)?;
         let bytes = object.bytes();
-        if let Some(pending) = restore::decode(bytes) {
-            if !restore::resumes(&pending, &retry, predecessor_epoch) { return Err(Refusal::Busy); }
-            let (base, working) = pending.heads(db, self.replication)?;
-            HeadAnnex::decode(&base.annex).ok_or(Refusal::Corrupted)?;
-            return Ok(RestoreStart::Pending((base, working, RestoreClaim { registers: self, object })));
+        if restore::marked(bytes) {
+            return self.resume_pending_restore(db, object, retry, predecessor_epoch);
         }
         let (base, epoch, _, _, last_seal) = decode(bytes).ok_or(Refusal::Corrupted)?;
         written_under(&base, Some(self.replication))?;
@@ -1516,24 +1523,38 @@ fn visible<'a>(bytes: &'a [u8], view: HeadView<'_>) -> Result<(HeadRecord, u64, 
     Ok(observed)
 }
 
-/// The replication policy that wrote `record`, which is `here` for a reader that runs one. RTDB reads the register itself, so it
-/// asks what Logkeeper's own read of a head asks: one policy takes the members of every segment that the head names, and its
-/// parts agree with each other.
-fn written_under(record: &HeadRecord, here: Option<Replication>) -> ReadResult<Replication> {
+fn members_policy_fit(members: Option<&[logkeeper_contract::Member]>, runs: Replication) -> (crate::head_step::PolicyFit, Option<Replication>) {
+    match members.map(|members| runs.fit(members)) {
+        None => (crate::head_step::PolicyFit::None, None),
+        Some(MembersFit::Here) => (crate::head_step::PolicyFit::Here, None),
+        Some(MembersFit::Under(other)) => (crate::head_step::PolicyFit::Other, Some(other)),
+        Some(MembersFit::Nowhere) => (crate::head_step::PolicyFit::Nowhere, None),
+    }
+}
+
+fn written_policy(record: &HeadRecord, runs: Replication) -> Option<Replication> {
     let last = match &record.head {
         Head::Hot { genesis, .. } => Some(genesis.members.as_slice()),
         Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => Some(last.members.as_slice()),
         _ => None,
     };
     let parked = record.head.checkpoint().map(|checkpoint| checkpoint.genesis().members.as_slice());
-    let runs = here.unwrap_or(Replication::Standard);
-    let written = match (last.map(|members| runs.fit(members)), parked.map(|members| runs.fit(members))) {
-        (Some(MembersFit::Nowhere), _) | (_, Some(MembersFit::Nowhere))
-        | (Some(MembersFit::Here), Some(MembersFit::Under(_))) | (Some(MembersFit::Under(_)), Some(MembersFit::Here)) => None,
-        // There are two policies, so two that are not `runs` are one.
-        (Some(MembersFit::Under(written)), _) | (_, Some(MembersFit::Under(written))) => Some(written),
-        (Some(MembersFit::Here) | None, Some(MembersFit::Here) | None) => Some(runs),
+    let (last_fit, last_other) = members_policy_fit(last, runs);
+    let (parked_fit, parked_other) = members_policy_fit(parked, runs);
+    match crate::head_step::combine_policy_fits(last_fit, parked_fit) {
+        crate::head_step::CombinedFit::Conflict => None,
+        crate::head_step::CombinedFit::Other => last_other.or(parked_other),
+        crate::head_step::CombinedFit::Here => Some(runs),
+    }
+}
+
+/// The replication policy that wrote `record`, which is `here` for a reader that runs one.
+fn written_under(record: &HeadRecord, here: Option<Replication>) -> ReadResult<Replication> {
+    let runs = match here {
+        Some(runs) => runs,
+        None => Replication::Standard,
     };
+    let written = written_policy(record, runs);
     let other = here.is_some() && written.is_some_and(|written| written != runs);
     match (head_step::readable(written.is_some(), record.head.stands(&record.db), other), written) {
         (head_step::Readable::Yes, Some(written)) => Ok(written),
@@ -1706,26 +1727,73 @@ impl ScopedHeadRegisters {
         Ok(true)
     }
 
+    fn cut_next_kind(head: &Head) -> cut_walk::Next {
+        match head {
+            Head::Hot { .. } => cut_walk::Next::Hot,
+            Head::Cold(_) => cut_walk::Next::Cold,
+            Head::End { cause: EndCause::Split { .. }, .. } => cut_walk::Next::Split,
+            Head::End { .. } => cut_walk::Next::Ended,
+        }
+    }
+
+    fn cut_prior_info(current: &HeadRecord, cut: RecordedCut) -> cut_walk::Prior {
+        let opaque = cut.frame_digest.is_none() && matches!(&current.head, Head::Hot { genesis, .. }
+            if matches!(&genesis.predecessor, Predecessor::Segment { base, end, .. } if base <= end)
+                || current.db == crate::served::node_served_log(
+                    current.db.cell.clone(), current.db.pool.clone(), genesis.writer_node));
+        cut_walk::Prior { at: current.head.recorded().0, opaque }
+    }
+
+    async fn cut_from_hot(
+        &self, log: &Weak<Log>, genesis: &logkeeper_contract::SegmentGenesis, current: &HeadRecord, at: Lsn, cut: RecordedCut,
+    ) -> rtdb_value::error::Result<RecordedCut> {
+        let malformed = || crate::log_error(Refusal::Corrupted);
+        let log = log.upgrade().ok_or_else(malformed)?;
+        let segment = current.head.segment().ok_or_else(malformed)?;
+        let Predecessor::Segment { id, end, chain, fence, .. } = &genesis.predecessor else { return Err(malformed()); };
+        if *id != segment.id || *end != at { return Err(malformed()); }
+        let prefix = log.fenced_prefix(&segment, at, *chain, fence).map_err(crate::log_error)?;
+        recovered_cut(&prefix, &segment, at, cut, self.facts, self.replication).await
+    }
+
+    async fn cut_from_split(
+        &self, log: &Weak<Log>, checkpoint: &logkeeper_contract::Checkpoint, chain: Digest32,
+        current: &HeadRecord, at: Lsn, cut: RecordedCut,
+    ) -> rtdb_value::error::Result<RecordedCut> {
+        let malformed = || crate::log_error(Refusal::Corrupted);
+        let log = log.upgrade().ok_or_else(malformed)?;
+        let segment = current.head.segment().ok_or_else(malformed)?;
+        let CheckpointEvidence::Sealed { genesis, fence_certificate, .. } = &checkpoint.evidence else { return Err(malformed()); };
+        if *genesis != segment.genesis.header() || checkpoint.through != at || checkpoint.chain != chain {
+            return Err(malformed());
+        }
+        let prefix = log.fenced_prefix(&segment, at, chain, fence_certificate).map_err(crate::log_error)?;
+        recovered_cut(&prefix, &segment, at, cut, self.facts, self.replication).await
+    }
+
+    async fn cut_from_frames(
+        &self, log: &Weak<Log>, root_time: RootTime, next: &HeadRecord, at: Lsn,
+        before: Option<&(HeadRecord, u64, RecordedCut, HeadVersion)>,
+    ) -> rtdb_value::error::Result<RecordedCut> {
+        let malformed = || crate::log_error(Refusal::Corrupted);
+        match (&next.head, before) {
+            (Head::Hot { genesis, .. }, Some((current, _, cut, _))) => self.cut_from_hot(log, genesis, current, at, *cut).await,
+            (Head::End { cause: EndCause::Split { .. }, root: None, basis: RootBasis::Checkpoint(checkpoint), chain, .. },
+             Some((current, _, cut, _))) => self.cut_from_split(log, checkpoint, *chain, current, at, *cut).await,
+            (Head::Cold(logkeeper_contract::ColdImage { root, .. }), _) => {
+                Ok(RecordedCut { time_micros: root_time(root)?, ..RecordedCut::default() })
+            }
+            _ => Err(malformed()),
+        }
+    }
+
     async fn cut(
         &self, source: CutSource<'_>, next: &HeadRecord, before: Option<&(HeadRecord, u64, RecordedCut, HeadVersion)>,
     ) -> rtdb_value::error::Result<RecordedCut> {
         let malformed = || crate::log_error(Refusal::Corrupted);
         let at = next.head.recorded();
-        let kind = match &next.head {
-            Head::Hot { .. } => cut_walk::Next::Hot,
-            Head::Cold(_) => cut_walk::Next::Cold,
-            Head::End { cause: EndCause::Split { .. }, .. } => cut_walk::Next::Split,
-            Head::End { .. } => cut_walk::Next::Ended,
-        };
-        // A nonempty fenced segment on a frame-aware log always contributed a
-        // digest. An empty roll cannot turn an opaque predecessor into that evidence.
-        let prior = before.map(|(current, _, cut, _)| cut_walk::Prior {
-            at: current.head.recorded().0,
-            opaque: cut.frame_digest.is_none() && matches!(&current.head, Head::Hot { genesis, .. }
-                if matches!(&genesis.predecessor, Predecessor::Segment { base, end, .. } if base <= end)
-                    || current.db == crate::served::node_served_log(
-                        current.db.cell.clone(), current.db.pool.clone(), genesis.writer_node)),
-        });
+        let kind = Self::cut_next_kind(&next.head);
+        let prior = before.map(|(current, _, cut, _)| Self::cut_prior_info(current, *cut));
         let (own, framed) = (matches!(source, CutSource::Own { .. }), matches!(source, CutSource::Frames { .. }));
         match (cut_walk::cut_from(own, framed, kind, at.0, prior), before) {
             (cut_walk::From::Nothing, _) => return Ok(RecordedCut::default()),
@@ -1736,34 +1804,7 @@ impl ScopedHeadRegisters {
             (cut_walk::From::Segment | cut_walk::From::Image, _) => {}
         }
         let CutSource::Frames { log, root_time } = source else { return Err(malformed()); };
-        match (&next.head, before) {
-            (Head::Hot { genesis, .. }, Some((current, _, cut, _))) => {
-                let log = log.upgrade().ok_or_else(malformed)?;
-                let segment = current.head.segment().ok_or_else(malformed)?;
-                let Predecessor::Segment { id, end, chain, fence, .. } = &genesis.predecessor
-                    else { return Err(malformed()); };
-                if *id != segment.id || *end != at { return Err(malformed()); }
-                let prefix = log.fenced_prefix(&segment, at, *chain, fence).map_err(crate::log_error)?;
-                recovered_cut(&prefix, &segment, at, *cut, self.facts, self.replication).await
-            }
-            (Head::End { cause: EndCause::Split { .. },
-                root: None, basis: RootBasis::Checkpoint(checkpoint), chain, .. }, Some((current, _, cut, _))) => {
-                let log = log.upgrade().ok_or_else(malformed)?;
-                let segment = current.head.segment().ok_or_else(malformed)?;
-                let CheckpointEvidence::Sealed { genesis, fence_certificate, .. } = &checkpoint.evidence
-                    else { return Err(malformed()); };
-                if *genesis != segment.genesis.header() || checkpoint.through != at || checkpoint.chain != *chain {
-                    return Err(malformed());
-                }
-                let prefix = log.fenced_prefix(&segment, at, *chain, fence_certificate).map_err(crate::log_error)?;
-                recovered_cut(&prefix, &segment, at, *cut, self.facts, self.replication).await
-            }
-            (Head::Cold(logkeeper_contract::ColdImage { root, .. }), _) => {
-                let time_micros = root_time(root)?;
-                Ok(RecordedCut { time_micros, ..RecordedCut::default() })
-            }
-            _ => Err(malformed()),
-        }
+        self.cut_from_frames(log, root_time, next, at, before).await
     }
 }
 
@@ -1929,23 +1970,14 @@ impl logkeeper::HeadRegister for ScopedHeadRegisters {
     ) -> BoxFuture<'a, Result<Tag, RegisterError>> {
         Box::pin(async move {
             let key = self.cursor_key(db, kind)?;
-            if condition == Condition::Absent || kind.decode(&bytes).is_none() { return Err(malformed()); }
-            // Equal cursor values can recur. Read-back cannot identify the winning reservation.
+            if !crate::head_step::cursor_put_valid(condition == Condition::Absent, kind.decode(&bytes).is_some()) {
+                return Err(malformed());
+            }
             #[cfg(feature = "sim")]
-            let last = match kind {
-                MaintenanceCursor::Retirement => kind.decode(&bytes)
-                    .and_then(|(lower, _)| lower.0.checked_sub(1)).map(SegmentId),
-                MaintenanceCursor::Orphan => None,
-            };
+            let last = Self::sim_retirement_last(kind, &bytes);
             let tag = self.store.put_if(&key, bytes, condition).await?;
             #[cfg(feature = "sim")]
-            if let Some(last) = last
-                && let Some((_, _, hit)) = self.lost_cursor.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .take_if(|(database, ids, _)| *database == db.db && ids.contains(&last))
-            {
-                let _ = hit.send(last);
-                return Err(RegisterError::Ambiguous);
-            }
+            self.maybe_drop_sim_cursor(db, last)?;
             Ok(tag)
         })
     }
@@ -1994,6 +2026,26 @@ impl ScopedHeadRegisters {
             return Err(malformed());
         }
         Ok(kind.key(db))
+    }
+
+    #[cfg(feature = "sim")]
+    fn sim_retirement_last(kind: MaintenanceCursor, bytes: &Bytes) -> Option<SegmentId> {
+        match kind {
+            MaintenanceCursor::Retirement => kind.decode(bytes).and_then(|(lower, _)| lower.0.checked_sub(1)).map(SegmentId),
+            MaintenanceCursor::Orphan => None,
+        }
+    }
+
+    #[cfg(feature = "sim")]
+    fn maybe_drop_sim_cursor(&self, db: &DbRef, last: Option<SegmentId>) -> Result<(), RegisterError> {
+        if let Some(last) = last
+            && let Some((_, _, hit)) = self.lost_cursor.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+                .take_if(|(database, ids, _)| *database == db.db && ids.contains(&last))
+        {
+            let _ = hit.send(last);
+            return Err(RegisterError::Ambiguous);
+        }
+        Ok(())
     }
 
     async fn read_head_slot(

@@ -886,7 +886,7 @@ rust/crates/database/src/read_capture.rs	rust/crates/database	kernel+test	105	0	
 rust/crates/database/src/read_files.rs	rust/crates/database	kernel+test	48	0	0	6	0	33	0	6	3	0	0	0	-
 rust/crates/database/src/read_progress.rs	rust/crates/database	kernel+test	59	0	0	8	0	37	2	2	6	4	0	1	-
 rust/crates/database/src/read_progress/wake_step.rs	rust/crates/database	kernel+test	4	2	0	0	0	1	0	0	1	0	2	1	feed_watch
-rust/crates/database/src/read_progress/watch_step.rs	rust/crates/database	kernel+test	39	24	0	0	0	0	0	0	9	6	24	0	feed_watch
+rust/crates/database/src/read_progress/watch_step.rs	rust/crates/database	kernel+test	13	8	0	0	0	0	0	0	3	2	8	0	feed_watch
 rust/crates/database/src/read_progress/watched.rs	rust/crates/database	kernel+test	7	3	0	0	0	0	0	0	2	2	3	0	feed_wait;feed_watch
 rust/crates/database/src/read_residency_tests.rs	rust/crates/database	test	12	0	0	0	0	0	0	0	12	0	0	0	-
 rust/crates/database/src/read_selector.rs	rust/crates/database	kernel+test	12	9	0	0	0	0	0	0	2	1	9	0	head_choice;read_selection
@@ -1795,7 +1795,7 @@ rust/crates/geometry/src/topology.rs	rust/crates/geometry	kernel	36	0	0	0	0	34	0
 rust/crates/geometry/src/topology/exposed.rs	rust/crates/geometry	kernel	4	4	0	0	0	0	0	0	0	0	4	0	exposed_pieces
 rust/crates/geometry/src/topology/matrix.rs	rust/crates/geometry	kernel	18	16	0	0	0	0	0	0	0	2	16	0	topology_matrix
 rust/crates/geometry/src/topology/poles.rs	rust/crates/geometry	kernel+test	5	3	0	0	0	0	0	0	2	0	3	0	pole_angles
-rust/crates/geometry/src/topology/regions.rs	rust/crates/geometry	kernel	51	36	0	0	0	0	0	0	0	15	36	0	exposed_pieces;polygon_regions;topology_matrix
+rust/crates/geometry/src/topology/regions.rs	rust/crates/geometry	kernel	17	12	0	0	0	0	0	0	0	5	12	0	exposed_pieces;polygon_regions;topology_matrix
 rust/crates/geometry/src/topology/relation.rs	rust/crates/geometry	kernel	46	0	0	2	0	44	0	0	0	0	0	7	-
 rust/crates/geometry/src/topology/relation_tests.rs	rust/crates/geometry	test	16	0	0	0	0	0	0	0	16	0	0	0	-
 rust/crates/geometry/src/topology/sectors.rs	rust/crates/geometry	kernel	12	12	0	0	0	0	0	0	0	0	12	0	angular_sectors
@@ -2317,7 +2317,7 @@ rust/crates/log/src/append_capacity/samples.rs	rust/crates/log	kernel	8	8	0	0	0	
 rust/crates/log/src/authority.rs	rust/crates/log	kernel	3	0	0	2	0	1	0	0	0	0	0	0	-
 rust/crates/log/src/clock_envelope.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0	6	0	packet_cover
 rust/crates/log/src/contract.rs	rust/crates/log	kernel+test	3	0	0	0	0	1	0	0	2	0	0	0	-
-rust/crates/log/src/database_scope.rs	rust/crates/log	kernel+test	240	0	0	43	0	172	0	0	12	13	0	0	-
+rust/crates/log/src/database_scope.rs	rust/crates/log	kernel+test	262	0	0	43	0	7	0	187	12	13	0	0	-
 rust/crates/log/src/database_scope/change_step.rs	rust/crates/log	kernel	8	6	0	0	0	0	0	0	0	2	6	0	moved_head
 rust/crates/log/src/database_scope/dead_keys.rs	rust/crates/log	kernel	4	0	0	0	0	1	0	3	0	0	0	0	-
 rust/crates/log/src/database_scope/end_step.rs	rust/crates/log	kernel	17	9	0	0	0	0	0	0	0	8	9	0	head_gives_way
@@ -2350,6 +2350,7 @@ rust/crates/log/src/head_annex/bounded.rs	rust/crates/log	kernel+test	7	0	0	0	0	
 rust/crates/log/src/head_annex/collection.rs	rust/crates/log	kernel	3	3	0	0	0	0	0	0	0	0	3	0	segment_collection
 rust/crates/log/src/head_annex/control.rs	rust/crates/log	kernel+test	6	4	0	0	0	0	0	0	1	1	4	0	segment_collection
 rust/crates/log/src/head_annex/standing.rs	rust/crates/log	kernel	5	0	0	0	0	2	0	0	0	3	0	0	-
+rust/crates/log/src/head_step.rs	rust/crates/log	kernel	21	15	0	0	0	0	0	0	0	6	15	0	log_engine_steps
 rust/crates/log/src/held_votes.rs	rust/crates/log	kernel+test	14	0	0	0	0	9	1	1	3	0	0	0	-
 rust/crates/log/src/held_votes/ledger.rs	rust/crates/log	kernel	5	5	0	0	0	0	0	0	0	0	5	0	seat_custody
 rust/crates/log/src/held_votes/quorum_step.rs	rust/crates/log	kernel+test	4	3	0	0	0	0	0	0	1	0	3	0	kept_votes;seat_custody
@@ -2385,7 +2386,8 @@ rust/crates/log/src/restorable_floor.rs	rust/crates/log	kernel+test	11	0	0	0	0	8
 rust/crates/log/src/restorable_floor/raise.rs	rust/crates/log	kernel	6	4	0	0	0	0	0	0	0	2	4	0	floor_raise
 rust/crates/log/src/restorable_floor/release.rs	rust/crates/log	kernel	1	1	0	0	0	0	0	0	0	0	1	0	segment_collection
 rust/crates/log/src/retry.rs	rust/crates/log	kernel+test	3	0	0	0	0	2	0	0	1	0	0	0	-
-rust/crates/log/src/scoped_head.rs	rust/crates/log	kernel+test	218	0	0	12	0	123	7	0	70	6	0	0	-
+rust/crates/log/src/scope_step.rs	rust/crates/log	kernel	25	16	0	0	0	0	0	0	0	9	16	0	log_engine_steps
+rust/crates/log/src/scoped_head.rs	rust/crates/log	kernel+test	228	0	0	12	0	11	7	122	70	6	0	0	-
 rust/crates/log/src/scoped_head/annex_records.rs	rust/crates/log	kernel+test	39	0	0	0	0	29	1	2	7	0	0	0	-
 rust/crates/log/src/scoped_head/annex_step.rs	rust/crates/log	kernel	13	12	0	0	0	0	0	0	0	1	12	0	segment_collection
 rust/crates/log/src/scoped_head/cut.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0	6	0	own_cut;segment_collection
@@ -2409,7 +2411,7 @@ rust/crates/log/src/seal_pack/seek.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0
 rust/crates/log/src/seal_pack/window.rs	rust/crates/log	kernel	2	2	0	0	0	0	0	0	0	0	2	0	packet_cover
 rust/crates/log/src/sealed_frame.rs	rust/crates/log	kernel+test	62	0	0	18	0	31	0	4	9	0	0	0	-
 rust/crates/log/src/search_window.rs	rust/crates/log	kernel	6	5	0	0	0	0	0	0	0	1	5	0	version_search
-rust/crates/log/src/seat.rs	rust/crates/log	kernel+test	331	0	0	15	0	118	10	0	184	4	0	0	-
+rust/crates/log/src/seat.rs	rust/crates/log	kernel+test	351	0	0	15	0	4	10	134	184	4	0	0	-
 rust/crates/log/src/seat/claims.rs	rust/crates/log	kernel+test	5	3	0	0	0	0	0	0	1	1	3	0	seat_custody
 rust/crates/log/src/seat/held.rs	rust/crates/log	kernel+test	4	2	0	1	0	0	0	0	1	0	2	0	retained_watch_ack
 rust/crates/log/src/seat/owed.rs	rust/crates/log	kernel+test	13	8	1	0	0	0	0	0	3	1	9	0	receipt_evidence
@@ -2418,11 +2420,12 @@ rust/crates/log/src/seat/selection.rs	rust/crates/log	kernel+test	5	3	0	0	0	0	0	
 rust/crates/log/src/seat/settle_claims.rs	rust/crates/log	kernel	4	3	0	0	0	0	0	0	0	1	2	0	settle_claims
 rust/crates/log/src/seat/settlement.rs	rust/crates/log	kernel+test	7	0	1	0	0	0	0	0	3	3	1	0	-
 rust/crates/log/src/seat/turn.rs	rust/crates/log	kernel	23	17	0	0	0	0	0	0	0	6	17	0	seat_turn
+rust/crates/log/src/seat_step.rs	rust/crates/log	kernel	17	11	0	0	0	0	0	0	0	6	11	0	log_engine_steps
 rust/crates/log/src/segment_continuity.rs	rust/crates/log	kernel	3	0	0	0	0	3	0	0	0	0	0	0	-
 rust/crates/log/src/segment_continuity/carried.rs	rust/crates/log	kernel	4	2	0	0	0	0	0	0	0	2	2	0	packet_cover
 rust/crates/log/src/segment_continuity/cold_install.rs	rust/crates/log	kernel	1	1	0	0	0	0	0	0	0	0	1	0	cold_install
 rust/crates/log/src/segment_continuity/tests.rs	rust/crates/log	test	24	0	0	0	0	0	0	0	24	0	0	0	-
-rust/crates/log/src/segment_log.rs	rust/crates/log	kernel+test	278	0	0	35	0	136	7	11	82	7	0	0	-
+rust/crates/log/src/segment_log.rs	rust/crates/log	kernel+test	290	0	0	35	0	6	7	153	82	7	0	0	-
 rust/crates/log/src/segment_log/authority.rs	rust/crates/log	kernel	17	11	0	0	0	0	0	0	0	6	11	0	append_landing
 rust/crates/log/src/segment_log/charge.rs	rust/crates/log	kernel	9	9	0	0	0	0	0	0	0	0	9	0	codec;retained_watch_ack
 rust/crates/log/src/segment_log/commitment.rs	rust/crates/log	kernel+test	42	0	0	2	0	31	0	2	4	3	0	0	-
@@ -2448,6 +2451,7 @@ rust/crates/log/src/segment_log/scan.rs	rust/crates/log	kernel+test	31	0	0	3	0	6
 rust/crates/log/src/segment_log/sealed.rs	rust/crates/log	kernel	17	0	0	14	0	3	0	0	0	0	0	0	-
 rust/crates/log/src/segment_log/send_step.rs	rust/crates/log	kernel	9	4	0	0	0	0	0	0	0	5	4	0	batch_send
 rust/crates/log/src/segment_log/served_step.rs	rust/crates/log	kernel	3	2	0	0	0	0	0	0	0	1	2	0	served_claim
+rust/crates/log/src/segment_step.rs	rust/crates/log	kernel	21	11	0	0	0	0	0	0	0	10	11	0	log_engine_steps
 rust/crates/log/src/served.rs	rust/crates/log	kernel+test	63	0	0	4	0	28	1	5	23	2	0	0	-
 rust/crates/log/src/served/breaks.rs	rust/crates/log	kernel	6	6	0	0	0	0	0	0	0	0	6	0	served_break
 rust/crates/log/src/served/settle_step.rs	rust/crates/log	kernel	3	2	0	0	0	0	0	0	0	1	2	0	served_break
@@ -2604,7 +2608,7 @@ rust/crates/pgwire/src/wire.rs	rust/crates/pgwire	out-of-scope+test	68	0	0	0	0	0
 rust/crates/plan/src/access.rs	rust/crates/plan	kernel+test	24	0	0	0	0	16	0	0	7	1	0	0	-
 rust/crates/plan/src/allocation.rs	rust/crates/plan	kernel	10	0	0	0	0	10	0	0	0	0	0	0	-
 rust/crates/plan/src/apply_push.rs	rust/crates/plan	kernel+test	4	0	1	0	0	0	0	0	2	1	1	0	-
-rust/crates/plan/src/apply_shapes.rs	rust/crates/plan	kernel	39	24	0	0	0	0	0	0	0	15	24	0	apply_shapes
+rust/crates/plan/src/apply_shapes.rs	rust/crates/plan	kernel	13	8	0	0	0	0	0	0	0	5	8	0	apply_shapes
 rust/crates/plan/src/backfill.rs	rust/crates/plan	kernel+test	33	0	0	3	0	17	0	0	13	0	0	0	-
 rust/crates/plan/src/backfill_span.rs	rust/crates/plan	kernel	1	1	0	0	0	0	0	0	0	0	1	0	backfill_span
 rust/crates/plan/src/bound_reach.rs	rust/crates/plan	kernel+test	5	2	0	0	0	0	0	0	2	1	2	0	bound_reach
@@ -2633,16 +2637,16 @@ rust/crates/plan/src/output_sources.rs	rust/crates/plan	kernel+test	7	5	0	0	0	0	
 rust/crates/plan/src/parameters.rs	rust/crates/plan	kernel+test	12	0	0	5	0	4	0	0	1	2	0	0	-
 rust/crates/plan/src/patch.rs	rust/crates/plan	kernel	15	0	0	5	0	8	0	0	0	2	0	0	-
 rust/crates/plan/src/physical.rs	rust/crates/plan	kernel+test	28	0	0	3	0	15	1	0	2	7	0	0	-
-rust/crates/plan/src/plan_shape.rs	rust/crates/plan	kernel	21	6	0	0	0	0	0	0	0	15	6	0	apply_shapes;rule_shapes;test_places
+rust/crates/plan/src/plan_shape.rs	rust/crates/plan	kernel	7	2	0	0	0	0	0	0	0	5	2	0	apply_shapes;rule_shapes;test_places
 rust/crates/plan/src/pushdown.rs	rust/crates/plan	kernel+test	8	0	0	0	0	6	0	0	2	0	0	0	-
 rust/crates/plan/src/relation.rs	rust/crates/plan	kernel	65	0	0	7	0	49	0	0	0	9	0	1	-
 rust/crates/plan/src/rewrite.rs	rust/crates/plan	kernel	5	0	0	0	0	5	0	0	0	0	0	0	-
 rust/crates/plan/src/row_estimate.rs	rust/crates/plan	kernel	3	3	0	0	0	0	0	0	0	0	3	0	row_estimate
 rust/crates/plan/src/row_need.rs	rust/crates/plan	kernel+test	9	0	5	0	0	0	0	0	3	1	5	0	-
-rust/crates/plan/src/rule_shapes.rs	rust/crates/plan	kernel	72	72	0	0	0	0	0	0	0	0	72	0	rule_shapes
+rust/crates/plan/src/rule_shapes.rs	rust/crates/plan	kernel	24	24	0	0	0	0	0	0	0	0	24	0	rule_shapes
 rust/crates/plan/src/rules.rs	rust/crates/plan	kernel	53	0	0	2	0	51	0	0	0	0	0	0	-
 rust/crates/plan/src/rules/columns.rs	rust/crates/plan	kernel	8	0	0	0	0	8	0	0	0	0	0	0	-
-rust/crates/plan/src/rules/decorrelate.rs	rust/crates/plan	kernel	249	0	0	1	0	245	0	0	0	3	0	0	-
+rust/crates/plan/src/rules/decorrelate.rs	rust/crates/plan	kernel	83	0	0	1	0	81	0	0	0	1	0	0	-
 rust/crates/plan/src/rules/equalities.rs	rust/crates/plan	kernel+test	10	0	0	0	0	9	0	0	1	0	0	0	-
 rust/crates/plan/src/rules/membership.rs	rust/crates/plan	kernel	4	0	0	0	0	3	0	0	0	1	0	0	-
 rust/crates/plan/src/rules/presence.rs	rust/crates/plan	kernel	5	0	0	0	0	5	0	0	0	0	0	0	-

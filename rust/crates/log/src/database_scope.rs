@@ -146,9 +146,9 @@ impl SegmentRetirementProbe {
         let later = keeper.filter(|refusal| matches!(refusal, Refusal::Unreachable | Refusal::Busy));
         let keepers = if later.is_some() { key_step::Keepers::Later } else { key_step::Keepers::Other };
         match key_step::unresolved(key.told(), keepers) {
-            key_step::Unresolved::Key => key.refusal().unwrap_or(Refusal::Unreachable),
+            key_step::Unresolved::Key => match key.refusal() { Some(refusal) => refusal, None => Refusal::Unreachable },
             key_step::Unresolved::Busy => Refusal::Busy,
-            key_step::Unresolved::Keepers => later.cloned().unwrap_or(Refusal::Unreachable),
+            key_step::Unresolved::Keepers => match later { Some(refusal) => refusal.clone(), None => Refusal::Unreachable },
             key_step::Unresolved::Unreachable => Refusal::Unreachable,
         }
     }
@@ -409,6 +409,16 @@ pub struct LiveSegmentReachability {
     pub protected: std::collections::BTreeSet<SegmentId>,
 }
 
+fn walk_predecessor_place(
+    segment: &SegmentRef, places: &std::collections::BTreeMap<SegmentId, usize>,
+) -> Option<usize> {
+    match &segment.genesis.predecessor {
+        logkeeper_contract::Predecessor::Segment { id, .. } => places.get(id).copied(),
+        logkeeper_contract::Predecessor::Checkpoint(cp) => places.get(&cp.genesis().id()).copied(),
+        _ => None,
+    }
+}
+
 /// Consume exactly the authenticated links from the installed head to the
 /// last described parent. Equal bases on successive empty links are legal.
 fn complete_walk(
@@ -416,21 +426,17 @@ fn complete_walk(
     head: &SegmentGenesis, live: &[SegmentRef], retired: &[SegmentRef], parent: &SegmentRef,
 ) -> bool {
     use crate::segment_continuity::SegmentContinuation;
-    use logkeeper_contract::Predecessor;
     let segments: Vec<&SegmentRef> = live.iter().chain(retired).collect();
     let mut places = std::collections::BTreeMap::new();
     for (place, segment) in segments.iter().enumerate() {
-        if !segment.consistent() || !segment.db().same_database(&head.db) || places.insert(segment.id, place).is_some() {
-            return false;
-        }
+        let valid = crate::scope_step::complete_walk_entry_valid(
+            segment.consistent(), segment.db().same_database(&head.db), places.insert(segment.id, place).is_some(),
+        );
+        if !valid { return false; }
     }
     let Some(top) = live.iter().position(|segment| &segment.genesis == head) else { return false };
     let Some(oldest) = segments.iter().position(|segment| *segment == parent) else { return false };
-    let below: Vec<Option<usize>> = segments.iter().map(|segment| match &segment.genesis.predecessor {
-        Predecessor::Segment { id, .. } => places.get(id).copied(),
-        Predecessor::Checkpoint(cp) => places.get(&cp.genesis().id()).copied(),
-        _ => None,
-    }).collect();
+    let below: Vec<Option<usize>> = segments.iter().map(|segment| walk_predecessor_place(segment, &places)).collect();
     whole_chain::whole(top, oldest, &below, |above, older| {
         segments[above].genesis.continuation_of(&segments[older].genesis, None, Some(verifier)).is_ok()
     }).is_some()
@@ -469,24 +475,26 @@ fn walked(genesis: &SegmentGenesis, id: SegmentId) -> older_keys::Walked {
     older_keys::Walked { id: id.0, names: checkpoint_named(&genesis.predecessor).map(|checkpoint| checkpoint.genesis().id().0) }
 }
 
+fn root_basis_checkpoint(basis: &RootBasis) -> Option<&Checkpoint> {
+    match basis {
+        RootBasis::Empty => None,
+        RootBasis::Checkpoint(checkpoint) => Some(checkpoint),
+        RootBasis::Fork { parent, .. } => Some(parent),
+        RootBasis::Lost { durable, .. } => match durable {
+            logkeeper_contract::DurablePoint::Empty => None,
+            logkeeper_contract::DurablePoint::Fork { parent, .. } => Some(parent),
+            logkeeper_contract::DurablePoint::Checkpoint(checkpoint) => Some(checkpoint),
+        },
+    }
+}
+
 /// The checkpoint that a link names. It names one at most.
 fn checkpoint_named(predecessor: &logkeeper_contract::Predecessor) -> Option<&Checkpoint> {
-    use logkeeper_contract::{DurablePoint, Predecessor};
-
     match predecessor {
-        Predecessor::Empty => None,
-        Predecessor::Checkpoint(checkpoint) => Some(checkpoint),
-        Predecessor::Segment { checkpoint, .. } => checkpoint.as_deref(),
-        Predecessor::Root { basis, .. } => match basis {
-            RootBasis::Empty => None,
-            RootBasis::Checkpoint(checkpoint) => Some(checkpoint),
-            RootBasis::Fork { parent, .. } => Some(parent),
-            RootBasis::Lost { durable, .. } => match durable {
-                DurablePoint::Empty => None,
-                DurablePoint::Fork { parent, .. } => Some(parent),
-                DurablePoint::Checkpoint(checkpoint) => Some(checkpoint),
-            },
-        },
+        logkeeper_contract::Predecessor::Empty => None,
+        logkeeper_contract::Predecessor::Checkpoint(checkpoint) => Some(checkpoint),
+        logkeeper_contract::Predecessor::Segment { checkpoint, .. } => checkpoint.as_deref(),
+        logkeeper_contract::Predecessor::Root { basis, .. } => root_basis_checkpoint(basis),
     }
 }
 
@@ -1311,6 +1319,23 @@ impl DatabaseLog {
     /// Fails closed (`reconciliation_complete: false`, `saw_work: true`) when no two-region
     /// reconciliation port is configured, so terminal finality can never rely on a single-region or
     /// live-only listing.
+    async fn retire_terminal_segment_batch(
+        &self, ended: &EndedLog, mut segments: Vec<SegmentId>, attempted: &mut Option<SegmentId>,
+        budget: usize, page_next_after: Option<SegmentId>,
+    ) -> Result<TerminalKeySweepPage> {
+        segments.sort_unstable();
+        segments.dedup();
+        let mut retired = Vec::new();
+        let truncated = segments.len() > budget;
+        for segment in segments.into_iter().take(budget) {
+            *attempted = Some(segment);
+            self.delete_segment_key(&ended.dead_key(segment)).await?;
+            if self.segment_key_state(&self.db, segment).await.retired()? { retired.push(segment); }
+        }
+        let next_after = key_step::resumes_after(truncated, *attempted, page_next_after);
+        Ok(TerminalKeySweepPage { retired, next_after, saw_work: true, reconciliation_complete: true })
+    }
+
     pub async fn retire_remaining_keys_page(
         &self,
         ended: &EndedLog,
@@ -1319,53 +1344,26 @@ impl DatabaseLog {
         max_deletes: usize,
     ) -> Result<TerminalKeySweepPage> {
         let after = *attempted;
-        if !ended.db().same_database(&self.db) {
-            return Err(crate::log_error(Refusal::InvalidBasis));
-        }
-        let Some(port) = &self.segment_key_reconciliation else {
-            return Ok(TerminalKeySweepPage {
-                retired: Vec::new(),
-                next_after: after,
-                saw_work: true,
-                reconciliation_complete: false,
-            });
+        let port = match (crate::scope_step::terminal_sweep_gate(ended.db().same_database(&self.db), self.segment_key_reconciliation.is_some()), &self.segment_key_reconciliation) {
+            (crate::scope_step::TerminalSweepGate::ForeignDb, _) => return Err(crate::log_error(Refusal::InvalidBasis)),
+            (crate::scope_step::TerminalSweepGate::NoPort, _) | (_, None) => {
+                return Ok(TerminalKeySweepPage { retired: Vec::new(), next_after: after, saw_work: true, reconciliation_complete: false });
+            }
+            (crate::scope_step::TerminalSweepGate::Proceed, Some(port)) => port,
         };
-        let page_limit = page_limit.clamp(1, MAX_KEY_DISCOVERY_PAGE);
-        let budget = max_deletes.min(MAX_TERMINAL_KEY_DELETES_PER_PASS);
-        let page = port.unretired_page(self.db.db, after, page_limit).await?;
-        if page.segments.is_empty() {
-            return Ok(TerminalKeySweepPage {
-                retired: Vec::new(),
-                next_after: page.next_after,
-                saw_work: false,
-                reconciliation_complete: true,
-            });
+        let limits = crate::scope_step::sweep_limits(page_limit, max_deletes, MAX_KEY_DISCOVERY_PAGE, MAX_TERMINAL_KEY_DELETES_PER_PASS);
+        let page = port.unretired_page(self.db.db, after, limits.page_limit).await?;
+        match crate::scope_step::terminal_page_action(page.segments.is_empty(), limits.budget) {
+            crate::scope_step::TerminalPageAction::Empty => {
+                Ok(TerminalKeySweepPage { retired: Vec::new(), next_after: page.next_after, saw_work: false, reconciliation_complete: true })
+            }
+            crate::scope_step::TerminalPageAction::ZeroBudget => {
+                Ok(TerminalKeySweepPage { retired: Vec::new(), next_after: after, saw_work: true, reconciliation_complete: true })
+            }
+            crate::scope_step::TerminalPageAction::Retire => {
+                self.retire_terminal_segment_batch(ended, page.segments, attempted, limits.budget, page.next_after).await
+            }
         }
-        let mut segments = page.segments;
-        segments.sort_unstable();
-        segments.dedup();
-        if budget == 0 {
-            return Ok(TerminalKeySweepPage {
-                retired: Vec::new(),
-                next_after: after,
-                saw_work: true,
-                reconciliation_complete: true,
-            });
-        }
-        let mut retired = Vec::new();
-        let truncated = segments.len() > budget;
-        for segment in segments.into_iter().take(budget) {
-            *attempted = Some(segment);
-            self.delete_segment_key(&ended.dead_key(segment)).await?;
-            if self.segment_key_state(&self.db, segment).await.retired()? { retired.push(segment); }
-        }
-        let next_after = key_step::resumes_after(truncated, *attempted, page.next_after);
-        Ok(TerminalKeySweepPage {
-            retired,
-            next_after,
-            saw_work: true,
-            reconciliation_complete: true,
-        })
     }
 
     /// Convenience single-pass bounded terminal key sweep for [`EndedLog`]. Returns `Ok(true)` ONLY
@@ -1503,23 +1501,122 @@ impl DatabaseLog {
         }))
     }
 
-    /// Boundedly retires strictly pre-barrier residual segment keys behind the positively tombstoned
-    /// and keeper-purged barrier bound inside `auth`, advancing one lexicographic page starting
-    /// strictly after `*attempted`. On error the marker identifies the last candidate visited.
-    ///
-    /// Safety invariants enforced on every call:
-    /// 1. A live key is deleted only as a `DeadKey` that Logkeeper's admission in `auth` gives for that listed key, and
-    ///    only if `auth.reachability` does not protect its segment.
-    /// 2. Fresh [`Self::observe_head`] is re-checked AFTER discovery and BEFORE issuing any delete;
-    ///    an interleaving head change aborts immediately with [`crate::no_writer`] and zero deletes.
-    /// 3. Deletes at most `max_deletes.min(MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS)` keys per pass and
-    ///    confirms two-region [`SegmentKeyState::Tombstoned`] for each.
-    /// 4. Settles non-protected primary-only partial tombstones (`Unsettled`) via
-    ///    [`SegmentKeyReconciliation::reconcile`] (`follow_retirement`) without touching live keys outside
-    ///    the ceiling, fails closed (`Refusal::Corrupted`) on secondary-only tombstones (`Diverged`),
-    ///    and fails closed (`reconciliation_complete: false, more_remaining: true`) when
-    ///    `segment_key_reconciliation` is `None`.
-    /// 5. Witnesses the deadline of the last copy of a key AFTER retiring any key.
+    fn collect_pre_barrier_work(
+        auth: &PreBarrierAuthorization,
+        mut live_page: Vec<logkeeper_contract::ListedSegmentKey>,
+        unretired_page: Option<UnretiredSegmentPage>,
+        page_cutoff: Option<SegmentId>,
+    ) -> std::collections::BTreeMap<SegmentId, Option<logkeeper_contract::DeadKey>> {
+        live_page.retain(|key| page_cutoff.is_none_or(|cut| key.segment <= cut));
+        let live_ids: std::collections::BTreeSet<_> = live_page.iter().map(|key| key.segment).collect();
+        let mut work: std::collections::BTreeMap<_, _> = live_page.iter()
+            .filter_map(|key| auth.dead_key(key).map(|dead| (key.segment, Some(dead)))).collect();
+        let Some(page) = unretired_page else { return work; };
+        for id in page.segments {
+            if key_step::takes_up(page_cutoff.is_some_and(|cut| id > cut), auth.reachability.protects(id), live_ids.contains(&id)) {
+                work.insert(id, None);
+            }
+        }
+        work
+    }
+
+    async fn fetch_pre_barrier_work(
+        &self, auth: &PreBarrierAuthorization, after: Option<SegmentId>, page_limit: usize,
+    ) -> Result<(std::collections::BTreeMap<SegmentId, Option<logkeeper_contract::DeadKey>>, Option<SegmentId>, bool)> {
+        let listed_page = self.segment_keys
+            .list_page(self.db.db, after, page_limit, KEY_DISCOVERY_BUDGET)
+            .await.map_err(segment_key_error_to_anomaly)?;
+        let (unretired_page, has_port) = match &self.segment_key_reconciliation {
+            Some(port) => (Some(port.unretired_page(self.db.db, after, page_limit).await?), true),
+            None => (None, false),
+        };
+        let page_cutoff = tighter_limit(listed_page.next_after, unretired_page.as_ref().and_then(|page| page.next_after));
+        self.check_retirement_head(auth).await?;
+        let work = Self::collect_pre_barrier_work(auth, listed_page.keys, unretired_page, page_cutoff);
+        Ok((work, page_cutoff, has_port))
+    }
+
+    async fn reconcile_pre_barrier_item<F: std::future::Future<Output = Result<()>>>(
+        &self, auth: &PreBarrierAuthorization, register: &impl Fn(SegmentId) -> F, segment: SegmentId,
+        attempts: &mut usize,
+    ) -> Result<Option<bool>> {
+        let state = self.segment_key_state(&self.db, segment).await;
+        match key_step::settles(state.told()) {
+            key_step::Settle::Gone => return Ok(Some(true)),
+            key_step::Settle::Left => return Ok(Some(false)),
+            key_step::Settle::Refused => return Err(crate::log_error(match state.refusal() {
+                Some(refusal) => refusal,
+                None => Refusal::Unreachable,
+            })),
+            key_step::Settle::Reconcile => {}
+        }
+        *attempts += 1;
+        register(segment).await?;
+        self.check_retirement_head(auth).await?;
+        let Some(port) = &self.segment_key_reconciliation else { return Ok(Some(false)); };
+        if matches!(port.reconcile(self.db.db, segment).await, KeyTombstone::Pending) { return Ok(Some(false)); }
+        Ok(None)
+    }
+
+    async fn delete_pre_barrier_dead_key<F: std::future::Future<Output = Result<()>>>(
+        &self, auth: &PreBarrierAuthorization, register: &impl Fn(SegmentId) -> F,
+        segment: SegmentId, dead: &logkeeper_contract::DeadKey, attempts: &mut usize,
+    ) -> Result<bool> {
+        *attempts += 1;
+        register(segment).await?;
+        self.check_retirement_head(auth).await?;
+        self.delete_segment_key(dead).await?;
+        self.segment_key_state(dead.db(), segment).await.retired()
+    }
+
+    async fn finish_pre_barrier_reconcile<F: std::future::Future<Output = Result<()>>>(
+        &self, auth: &PreBarrierAuthorization, register: &impl Fn(SegmentId) -> F,
+        segment: SegmentId, attempts: &mut usize,
+    ) -> Result<Option<bool>> {
+        match self.reconcile_pre_barrier_item(auth, register, segment, attempts).await? {
+            Some(true) => Ok(None),
+            Some(false) => Ok(Some(false)),
+            None => Ok(Some(self.segment_key_state(&self.db, segment).await.retired()?)),
+        }
+    }
+
+    async fn run_pre_barrier_entry<F: std::future::Future<Output = Result<()>>>(
+        &self, auth: &PreBarrierAuthorization, register: &impl Fn(SegmentId) -> F,
+        segment: SegmentId, dead: Option<logkeeper_contract::DeadKey>,
+        attempts: &mut usize, retired: &mut Vec<SegmentId>, unfinished: &mut bool,
+    ) -> Result<()> {
+        let outcome = match dead {
+            Some(dead) => Some(self.delete_pre_barrier_dead_key(auth, register, segment, &dead, attempts).await?),
+            None => self.finish_pre_barrier_reconcile(auth, register, segment, attempts).await?,
+        };
+        match outcome {
+            Some(true) => retired.push(segment),
+            Some(false) => *unfinished = true,
+            None => {}
+        }
+        Ok(())
+    }
+
+    async fn run_pre_barrier_work<F: std::future::Future<Output = Result<()>>>(
+        &self, auth: &PreBarrierAuthorization, register: impl Fn(SegmentId) -> F,
+        work: std::collections::BTreeMap<SegmentId, Option<logkeeper_contract::DeadKey>>,
+        attempted: &mut Option<SegmentId>, budget: usize,
+    ) -> Result<(Vec<SegmentId>, bool, bool)> {
+        let (mut retired, mut unfinished, mut attempts, mut stopped) = (Vec::new(), false, 0, false);
+        for (segment, dead) in work {
+            if matches!(
+                crate::scope_step::pre_barrier_item_step(attempts, budget, dead.is_some()),
+                crate::scope_step::PreBarrierItemStep::BudgetReached
+            ) {
+                stopped = true;
+                break;
+            }
+            *attempted = Some(segment);
+            self.run_pre_barrier_entry(auth, &register, segment, dead, &mut attempts, &mut retired, &mut unfinished).await?;
+        }
+        Ok((retired, unfinished, stopped))
+    }
+
     pub async fn retire_pre_barrier_keys<F: std::future::Future<Output = Result<()>>>(
         &self,
         auth: &PreBarrierAuthorization,
@@ -1529,113 +1626,23 @@ impl DatabaseLog {
         max_deletes: usize,
     ) -> Result<PreBarrierRetirement> {
         let after = *attempted;
-        if auth.database != self.database() || auth.domain != self.db.pool.domain {
-            return Err(crate::log_error(Refusal::InvalidBasis));
-        }
-        let budget = max_deletes.min(MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS);
-        let page_limit = page_limit.clamp(1, MAX_KEY_DISCOVERY_PAGE);
-        if budget == 0 {
-            return Ok(PreBarrierRetirement {
-                retired: Vec::new(),
-                next_after: after,
-                more_remaining: true,
-                reconciliation_complete: false,
-                lease_deadline: None,
-            });
-        }
-        let listed_page = self
-            .segment_keys
-            .list_page(self.db.db, after, page_limit, KEY_DISCOVERY_BUDGET)
-            .await
-            .map_err(segment_key_error_to_anomaly)?;
-        let mut live_page = listed_page.keys;
-        let live_next_after = listed_page.next_after;
-
-        let (unretired_page, has_reconciliation_port) = match &self.segment_key_reconciliation {
-            Some(port) => (Some(port.unretired_page(self.db.db, after, page_limit).await?), true),
-            None => (None, false),
+        let (page_limit, budget) = match crate::scope_step::pre_barrier_gate(
+            auth.database == self.database(), auth.domain == self.db.pool.domain,
+            page_limit, max_deletes, MAX_KEY_DISCOVERY_PAGE, MAX_RESIDUAL_ORPHAN_DELETES_PER_PASS,
+        ) {
+            crate::scope_step::PreBarrierGate::ForeignScope => return Err(crate::log_error(Refusal::InvalidBasis)),
+            crate::scope_step::PreBarrierGate::ZeroBudget => {
+                return Ok(PreBarrierRetirement { retired: Vec::new(), next_after: after, more_remaining: true, reconciliation_complete: false, lease_deadline: None });
+            }
+            crate::scope_step::PreBarrierGate::Proceed { page_limit, budget } => (page_limit, budget),
         };
-        let unretired_next_after = unretired_page.as_ref().and_then(|page| page.next_after);
-        let page_cutoff = tighter_limit(live_next_after, unretired_next_after);
-        live_page.retain(|key| page_cutoff.is_none_or(|cut| key.segment <= cut));
-
-        self.check_retirement_head(auth).await?;
-
-        let live_page_ids: std::collections::BTreeSet<_> = live_page.iter().map(|key| key.segment).collect();
-        // A live-only prefix must not take all the slots ahead of a partial tombstone.
-        // Consume both listings in the same order as their exclusive continuation.
-        let mut work: std::collections::BTreeMap<_, _> = live_page.iter()
-            .filter_map(|key| auth.dead_key(key).map(|dead| (key.segment, Some(dead)))).collect();
-        if let Some(page) = unretired_page {
-            for id in page.segments {
-                if key_step::takes_up(
-                    page_cutoff.is_some_and(|cut| id > cut), auth.reachability.protects(id), live_page_ids.contains(&id),
-                ) {
-                    work.insert(id, None);
-                }
-            }
-        }
-        let mut retired = Vec::new();
-        let mut page_unfinished = false;
-        let mut attempts = 0;
-        let mut stopped = false;
-        for (segment, dead) in work {
-            if attempts == budget {
-                stopped = true;
-                break;
-            }
-            *attempted = Some(segment);
-            let key_db = if let Some(dead) = dead {
-                attempts += 1;
-                register(segment).await?;
-                self.check_retirement_head(auth).await?;
-                self.delete_segment_key(&dead).await?;
-                dead.db().clone()
-            } else {
-                let state = self.segment_key_state(&self.db, segment).await;
-                match key_step::settles(state.told()) {
-                    key_step::Settle::Gone => continue,
-                    key_step::Settle::Left => {
-                        page_unfinished = true;
-                        continue;
-                    }
-                    key_step::Settle::Refused =>
-                        return Err(crate::log_error(state.refusal().unwrap_or(Refusal::Unreachable))),
-                    key_step::Settle::Reconcile => {}
-                }
-                attempts += 1;
-                register(segment).await?;
-                self.check_retirement_head(auth).await?;
-                // Only a port lists an unretired key. Without one, nothing shows that this key is gone.
-                let Some(port) = &self.segment_key_reconciliation else {
-                    page_unfinished = true;
-                    continue;
-                };
-                if matches!(port.reconcile(self.db.db, segment).await, KeyTombstone::Pending) {
-                    page_unfinished = true;
-                    continue;
-                }
-                self.db.clone()
-            };
-            if self.segment_key_state(&key_db, segment).await.retired()? {
-                retired.push(segment);
-            } else {
-                page_unfinished = true;
-            }
-        }
-        let lease_deadline = if retired.is_empty() {
-            None
-        } else {
-            Some(self.segment_key_lease_deadline().await?)
-        };
+        let (work, page_cutoff, has_port) = self.fetch_pre_barrier_work(auth, after, page_limit).await?;
+        let (retired, page_unfinished, stopped) = self.run_pre_barrier_work(auth, register, work, attempted, budget).await?;
+        let lease_deadline = if retired.is_empty() { None } else { Some(self.segment_key_lease_deadline().await?) };
         let next_after = key_step::resumes_after(stopped, *attempted, page_cutoff);
-        let left = key_step::left(has_reconciliation_port, page_unfinished, next_after.is_some());
+        let left = key_step::left(has_port, page_unfinished, next_after.is_some());
         Ok(PreBarrierRetirement {
-            retired,
-            next_after,
-            more_remaining: left.more,
-            reconciliation_complete: left.complete,
-            lease_deadline,
+            retired, next_after, more_remaining: left.more, reconciliation_complete: left.complete, lease_deadline,
         })
     }
 
@@ -2171,23 +2178,25 @@ impl DatabaseLog {
         self.seal_over_annex_changes(version, next, Route::Roll(from), None).await
     }
 
+    async fn prepare_seal_over_annex(
+        &self, observed: &HeadObservation, version: HeadVersion, next: &Next, decided: Option<&Versioned<Head>>,
+    ) -> WriteResult<SealEnvelope> {
+        Self::require_same_seal(observed, version)?;
+        if let Some(decided) = decided { Self::require_same_control(decided, &observed.head)?; }
+        self.require_open_seal(&observed.head).await?;
+        self.check_cell_writer().await?;
+        Ok(self.seal_envelope(observed.head.version, next.clone()))
+    }
+
     async fn seal_over_annex_changes(
         &self, version: HeadVersion, next: Next, route: Route, decided: Option<&Versioned<Head>>,
     ) -> WriteResult<Sealed> {
-        // A scoped End, Move or Park selects a control in the same CAS and has its own sender (`seal_terminal_at`,
-        // `adopt_move_at`, `seal_park`). Nothing was sent, so this is definite, never an unknown outcome.
         if end_step::needs_its_control(self.scoped_heads.is_some(), head_acts::after(&next)) {
             return Err(Refusal::InvalidBasis.into());
         }
         let mut observed = self.observe_head().await?;
         for _ in 0..MAX_ANNEX_RETRY {
-            Self::require_same_seal(&observed, version)?;
-            if let Some(decided) = decided {
-                Self::require_same_control(decided, &observed.head)?;
-            }
-            self.require_open_seal(&observed.head).await?;
-            self.check_cell_writer().await?;
-            let envelope = self.seal_envelope(observed.head.version, next.clone());
+            let envelope = self.prepare_seal_over_annex(&observed, version, &next, decided).await?;
             match self.heads.replace(route.clone(), envelope).await {
                 Err(WriteError::Definite(Refusal::HeadMoved { current })) => {
                     observed = self.refresh_seal_predecessor(observed, current).await?;
@@ -2434,23 +2443,31 @@ impl DatabaseLog {
         &self, sends: &mut SealSends, writer_epoch: WriterEpoch, namespace: Digest32,
     ) -> WriteResult<()> {
         for _ in 0..MAX_ANNEX_RETRY {
-            let observed = self.observe_head().await?;
-            self.require_not_moving(&observed.head).await?;
-            if observed.writer_epoch != writer_epoch || !end_step::takes(end_step::Write::Stamp, state(&observed.head.value)) {
-                return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
-            }
+            if self.try_mark_lineage_stamp_once(sends, writer_epoch, namespace).await? { return Ok(()); }
+        }
+        Err(Refusal::Busy.into())
+    }
+
+    async fn try_mark_lineage_stamp_once(
+        &self, sends: &mut SealSends, writer_epoch: WriterEpoch, namespace: Digest32,
+    ) -> WriteResult<bool> {
+        let observed = self.observe_head().await?;
+        self.require_not_moving(&observed.head).await?;
+        let takes = end_step::takes(end_step::Write::Stamp, state(&observed.head.value));
+        if observed.writer_epoch != writer_epoch || !crate::scope_step::lineage_stamp_admitted(observed.writer_epoch == writer_epoch, takes) {
+            return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
+        }
+        {
             let mut annex = self.open_annex(observed.head).await?;
-            if !annex.value_mut().lineage_stamps.insert(namespace) {
-                return Ok(());
-            }
+            if !annex.value_mut().lineage_stamps.insert(namespace) { return Ok(true); }
             if let Some(kept) = self.resend_annex(sends, annex).await? {
                 if !self.read_annex(&kept).await?.lineage_stamps.contains(&namespace) {
                     return Err(Refusal::Corrupted.into());
                 }
-                return Ok(());
+                return Ok(true);
             }
+            Ok(false)
         }
-        Err(Refusal::Busy.into())
     }
 
     /// Atomically updates the opaque control-plane section in `observed`'s head annex, keeping the
@@ -2801,52 +2818,73 @@ impl DatabaseLog {
         self.segment_holding_from(&self.head().await?.value, at).await
     }
 
-    /// What holds `at` below the checked `head`. A position before the log's own first segment is judged by that segment.
-    pub async fn held_segment(&self, head: &Head, at: Lsn) -> ReadResult<HeldSegment> {
-        let mut segment = match head {
-            Head::Hot { genesis, .. } => SegmentRef::new(genesis.clone()),
-            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => SegmentRef::new((**last).clone()),
+    async fn initial_held_segment(&self, head: &Head) -> ReadResult<Option<SegmentRef>> {
+        match head {
+            Head::Hot { genesis, .. } => Ok(Some(SegmentRef::new(genesis.clone()))),
+            Head::End { cause: EndCause::Terminal { last: Some(last), .. }, .. } => Ok(Some(SegmentRef::new((**last).clone()))),
             parked => {
-                let Some(checkpoint) = parked.checkpoint() else { return Ok(HeldSegment::Undescribed) };
+                let Some(checkpoint) = parked.checkpoint() else { return Ok(None) };
                 let header = checkpoint.genesis();
                 match self.segments.genesis(&header.db, header.id(), &header.members).await {
-                    Ok(segment) => segment,
-                    Err(refusal) if terminal_segments::undescribed(&refusal) => return Ok(HeldSegment::Undescribed),
-                    Err(refusal) => return Err(refusal),
+                    Ok(segment) => Ok(Some(segment)),
+                    Err(refusal) if terminal_segments::undescribed(&refusal) => Ok(None),
+                    Err(refusal) => Err(refusal),
                 }
             }
-        };
+        }
+    }
+
+    async fn read_checkpoint_genesis(&self, checkpoint: &Checkpoint) -> ReadResult<Option<SegmentRef>> {
+        let header = checkpoint.genesis();
+        match self.segments.genesis(&header.db, header.id(), &header.members).await {
+            Ok(older) => Ok(Some(older)),
+            Err(refusal) if terminal_segments::undescribed(&refusal) => Ok(None),
+            Err(refusal) => Err(refusal),
+        }
+    }
+
+    async fn step_held_predecessor(&self, segment: &SegmentRef) -> ReadResult<Option<SegmentRef>> {
+        match &segment.genesis.predecessor {
+            logkeeper_contract::Predecessor::Segment { .. } => match self.segments.predecessor(segment).await {
+                Ok(older) => Ok(older),
+                Err(refusal) if terminal_segments::undescribed(&refusal) => Ok(None),
+                Err(refusal) => Err(refusal),
+            },
+            logkeeper_contract::Predecessor::Checkpoint(checkpoint) => self.read_checkpoint_genesis(checkpoint).await,
+            _ => Ok(None),
+        }
+    }
+
+    fn has_held_predecessor(&self, segment: &SegmentRef) -> bool {
+        match &segment.genesis.predecessor {
+            logkeeper_contract::Predecessor::Segment { .. } => true,
+            logkeeper_contract::Predecessor::Checkpoint(checkpoint) => checkpoint.db.same_database(&self.db),
+            _ => false,
+        }
+    }
+
+    /// What holds `at` below the checked `head`. A position before the log's own first segment is judged by that segment.
+    pub async fn held_segment(&self, head: &Head, at: Lsn) -> ReadResult<HeldSegment> {
+        let Some(mut segment) = self.initial_held_segment(head).await? else { return Ok(HeldSegment::Undescribed) };
         let mut went_down = false;
-        loop {
-            let named = match &segment.genesis.predecessor {
-                logkeeper_contract::Predecessor::Segment { .. } => true,
-                logkeeper_contract::Predecessor::Checkpoint(checkpoint) => checkpoint.db.same_database(&self.db),
-                _ => false,
-            };
-            if !matches!(walk_step::turn(at.0, segment.genesis.base.0, named), walk_step::Turn::Below) { break; }
-            segment = match &segment.genesis.predecessor {
-                logkeeper_contract::Predecessor::Segment { .. } => match self.segments.predecessor(&segment).await {
-                    Ok(Some(older)) => older,
-                    Ok(None) => return Ok(HeldSegment::Undescribed),
-                    Err(refusal) if terminal_segments::undescribed(&refusal) => return Ok(HeldSegment::Undescribed),
-                    Err(refusal) => return Err(refusal),
-                },
-                logkeeper_contract::Predecessor::Checkpoint(checkpoint) => {
-                    let header = checkpoint.genesis();
-                    match self.segments.genesis(&header.db, header.id(), &header.members).await {
-                        Ok(older) => older,
-                        Err(refusal) if terminal_segments::undescribed(&refusal) => return Ok(HeldSegment::Undescribed),
-                        Err(refusal) => return Err(refusal),
-                    }
-                }
-                _ => break,
-            };
+        while crate::scope_step::walk_descends(at.0, segment.genesis.base.0, self.has_held_predecessor(&segment)) {
+            let Some(older) = self.step_held_predecessor(&segment).await? else { return Ok(HeldSegment::Undescribed) };
+            segment = older;
             went_down = true;
         }
         Ok(match walk_step::standing(matches!(head, Head::Hot { .. }), went_down) {
             walk_step::Standing::Open => HeldSegment::Open,
             walk_step::Standing::Sealed => HeldSegment::Sealed,
         })
+    }
+
+    async fn step_segment_at_base(&self, segment: &SegmentRef, base: Lsn) -> ReadResult<Option<SegmentRef>> {
+        match self.segments.predecessor(segment).await {
+            Ok(older) => Ok(older),
+            Err(Refusal::Trimmed { base: trim_base }) => { trimmed_release(base, trim_base)?; Ok(None) }
+            Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => Ok(None),
+            Err(error) => Err(error),
+        }
     }
 
     /// Reopens one exact segment, including empty predecessors that share their successor's base.
@@ -2859,17 +2897,8 @@ impl DatabaseLog {
             match walk_step::look(base.0, segment.genesis.base.0, segment.id == id) {
                 walk_step::Look::Found => return Ok(Some(segment)),
                 walk_step::Look::Past => break,
-                walk_step::Look::Below => {}
+                walk_step::Look::Below => current = self.step_segment_at_base(&segment, base).await?,
             }
-            current = match self.segments.predecessor(&segment).await {
-                Ok(older) => older,
-                Err(Refusal::Trimmed { base: trim_base }) => {
-                    trimmed_release(base, trim_base)?;
-                    None
-                }
-                Err(Refusal::NotFound | Refusal::Punctured | Refusal::Lapsed) => None,
-                Err(error) => return Err(error),
-            };
         }
         Ok(None)
     }
@@ -2895,30 +2924,39 @@ impl DatabaseLog {
     }
 }
 
+fn key_observation_error_state(error: SegmentKeyObservationError) -> SegmentKeyState {
+    match error {
+        SegmentKeyObservationError::Retry(_) => SegmentKeyState::Inaccessible(Refusal::Busy),
+        SegmentKeyObservationError::Conflict => SegmentKeyState::Inaccessible(Refusal::SegmentKeyConflict),
+        SegmentKeyObservationError::Unavailable(_) => SegmentKeyState::Inaccessible(Refusal::Unreachable),
+        SegmentKeyObservationError::Denied { operation, object } => {
+            SegmentKeyState::Inaccessible(Refusal::StorageDenied { operation, object })
+        }
+        SegmentKeyObservationError::Corrupt(_) | SegmentKeyObservationError::Diverged(_) => {
+            SegmentKeyState::Inaccessible(Refusal::Corrupted)
+        }
+        SegmentKeyObservationError::Invalid(_) => SegmentKeyState::Inaccessible(Refusal::InvalidSegmentKey),
+    }
+}
+
 pub(crate) fn segment_key_state_from_observation(
     observation: std::result::Result<SegmentKeyRetirement, SegmentKeyObservationError>,
 ) -> SegmentKeyState {
-    match observation {
-        Ok(SegmentKeyRetirement::Retired) => SegmentKeyState::Tombstoned,
-        Ok(SegmentKeyRetirement::Present) => SegmentKeyState::Live,
-        Ok(SegmentKeyRetirement::Absent) => SegmentKeyState::Missing,
-        Ok(SegmentKeyRetirement::Unsettled) => SegmentKeyState::Unsettled,
-        Err(SegmentKeyObservationError::Retry(_)) => SegmentKeyState::Inaccessible(Refusal::Busy),
-        Err(SegmentKeyObservationError::Conflict) => {
-            SegmentKeyState::Inaccessible(Refusal::SegmentKeyConflict)
-        }
-        Err(SegmentKeyObservationError::Unavailable(_)) => {
-            SegmentKeyState::Inaccessible(Refusal::Unreachable)
-        }
-        Err(SegmentKeyObservationError::Denied { operation, object }) => {
-            SegmentKeyState::Inaccessible(Refusal::StorageDenied { operation, object })
-        }
-        Err(SegmentKeyObservationError::Corrupt(_) | SegmentKeyObservationError::Diverged(_)) => {
-            SegmentKeyState::Inaccessible(Refusal::Corrupted)
-        }
-        Err(SegmentKeyObservationError::Invalid(_)) => {
-            SegmentKeyState::Inaccessible(Refusal::InvalidSegmentKey)
-        }
+    let ok = match observation {
+        Ok(ok) => ok,
+        Err(error) => return key_observation_error_state(error),
+    };
+    let kind = match ok {
+        SegmentKeyRetirement::Retired => crate::scope_step::KeyObsKind::Retired,
+        SegmentKeyRetirement::Present => crate::scope_step::KeyObsKind::Present,
+        SegmentKeyRetirement::Absent => crate::scope_step::KeyObsKind::Absent,
+        SegmentKeyRetirement::Unsettled => crate::scope_step::KeyObsKind::Unsettled,
+    };
+    match crate::scope_step::classify_key_observation(kind) {
+        crate::scope_step::KeyStateTag::Tombstoned => SegmentKeyState::Tombstoned,
+        crate::scope_step::KeyStateTag::Live => SegmentKeyState::Live,
+        crate::scope_step::KeyStateTag::Missing => SegmentKeyState::Missing,
+        _ => SegmentKeyState::Unsettled,
     }
 }
 
@@ -2928,26 +2966,35 @@ pub(crate) async fn observe_key_state(
     segment_key_state_from_observation(keys.observe_retirement(domain, db, segment).await)
 }
 
-pub(crate) async fn resolve_history_holding(
+async fn initial_history_segment(
     segments: &dyn SegmentReads, db: &DbRef, head: &Head, at: Lsn,
-) -> ReadResult<HistoryHolding> {
-    let (mut segment, mut segment_end) = match head {
-        Head::Hot { genesis, .. } => (SegmentRef::new(genesis.clone()), None),
+) -> ReadResult<std::result::Result<(SegmentRef, Option<Lsn>), HistoryHolding>> {
+    match head {
+        Head::Hot { genesis, .. } => Ok(Ok((SegmentRef::new(genesis.clone()), None))),
         Head::End { end, cause: EndCause::Terminal { last: Some(last), .. }, .. } => {
-            (SegmentRef::new((**last).clone()), Some(*end))
+            Ok(Ok((SegmentRef::new((**last).clone()), Some(*end))))
         }
         parked => {
             let Some(checkpoint) = parked.checkpoint() else {
-                return Ok(HistoryHolding::Released(HistoryRelease::BeforeChain { through: head.recorded() }));
+                return Ok(Err(HistoryHolding::Released(HistoryRelease::BeforeChain { through: head.recorded() })));
             };
             let header = checkpoint.genesis();
             match segments.genesis(&header.db, header.id(), &header.members).await {
-                Ok(segment) => (segment, Some(checkpoint.through)),
-                Err(refusal) => return gone_segment(
+                Ok(segment) => Ok(Ok((segment, Some(checkpoint.through)))),
+                Err(refusal) => gone_segment(
                     refusal, (header.id(), header.base, checkpoint.through), at, header.db.same_database(db), || Ok(None),
-                ).map(TombstonedExtent::into_history_holding),
+                ).map(|extent| Err(extent.into_history_holding())),
             }
         }
+    }
+}
+
+pub(crate) async fn resolve_history_holding(
+    segments: &dyn SegmentReads, db: &DbRef, head: &Head, at: Lsn,
+) -> ReadResult<HistoryHolding> {
+    let (mut segment, mut segment_end) = match initial_history_segment(segments, db, head, at).await? {
+        Ok(start) => start,
+        Err(holding) => return Ok(holding),
     };
     loop {
         let named = match &segment.genesis.predecessor {
@@ -2957,20 +3004,14 @@ pub(crate) async fn resolve_history_holding(
         let below = match (walk_step::turn(at.0, segment.genesis.base.0, named.is_some()), named) {
             (walk_step::Turn::Here, _) => return Ok(HistoryHolding::Segment { segment, end: segment_end }),
             (walk_step::Turn::Below, Some(named)) => named,
-            (walk_step::Turn::Below, None) | (walk_step::Turn::BeforeChain, _) => {
-                return Ok(HistoryHolding::Released(HistoryRelease::BeforeChain {
-                    through: segment.genesis.predecessor_end(),
-                }));
-            }
+            _ => return Ok(HistoryHolding::Released(HistoryRelease::BeforeChain { through: segment.genesis.predecessor_end() })),
         };
         match segments.predecessor(&segment).await {
-            Ok(Some(older)) => {
-                segment = older;
-                segment_end = Some(below.2);
-            }
+            Ok(Some(older)) => { segment = older; segment_end = Some(below.2); }
             Ok(None) => return Err(Refusal::Unreachable),
-            Err(refusal) => return gone_segment(refusal, below, at, segment.db().same_database(db),
-                || logkeeper_contract::puncture_coverage(&segment, at)).map(TombstonedExtent::into_history_holding),
+            Err(refusal) => return gone_segment(
+                refusal, below, at, segment.db().same_database(db), || logkeeper_contract::puncture_coverage(&segment, at),
+            ).map(TombstonedExtent::into_history_holding),
         }
     }
 }
@@ -3021,26 +3062,20 @@ fn state(head: &Head) -> end_step::After {
     }
 }
 
-/// What the refusal of a segment's keepers says of `at`. The segment `id` ends at `end`.
-/// `covered` asks the segment above it for a checkpoint that covers the position.
-fn gone_segment(
-    refusal: Refusal, (id, base, end): (SegmentId, Lsn, Lsn), at: Lsn, same_database: bool,
-    covered: impl FnOnce() -> ReadResult<Option<Lsn>>,
-) -> ReadResult<TombstonedExtent> {
+fn refusal_as_gone(refusal: &Refusal) -> Option<(history_step::Gone, Option<Lsn>)> {
+    Some(match refusal {
+        Refusal::Trimmed { base } => (history_step::Gone::Trimmed(base.0), Some(*base)),
+        Refusal::Punctured => (history_step::Gone::Dropped, None),
+        Refusal::Lapsed => (history_step::Gone::Lapsed, None),
+        Refusal::NotFound => (history_step::Gone::Missing, None),
+        _ => return None,
+    })
+}
+
+fn gone_below_extent(below: history_step::Below, gone: history_step::Gone, id: SegmentId, at: Lsn) -> ReadResult<TombstonedExtent> {
     use history_step::{Below, Extent, Gone};
-    let gone = match refusal {
-        Refusal::Trimmed { base } => Gone::Trimmed(base.0),
-        Refusal::Punctured => Gone::Dropped,
-        Refusal::Lapsed => Gone::Lapsed,
-        Refusal::NotFound => Gone::Missing,
-        other => return Err(other),
-    };
-    let covered = match gone {
-        Gone::Dropped | Gone::Lapsed if same_database => covered()?.map(|through| through.0),
-        _ => None,
-    };
     let lost = |to, evidence| TombstonedExtent::Lost(HistoryLoss { from: at, to: Lsn(to), evidence });
-    match (history_step::below(gone, same_database, covered, base.0, end.0, at.0), gone) {
+    match (below, gone) {
         (Below::Trim, Gone::Trimmed(base)) => trimmed_release(at, Lsn(base)).map(TombstonedExtent::Released),
         (Below::Covered(through), _) => Ok(TombstonedExtent::Released(HistoryRelease::BeforeChain { through: Lsn(through) })),
         (Below::Extent(Extent::Released(through)), _) =>
@@ -3052,6 +3087,39 @@ fn gone_segment(
     }
 }
 
+/// What the refusal of a segment's keepers says of `at`. The segment `id` ends at `end`.
+/// `covered` asks the segment above it for a checkpoint that covers the position.
+fn gone_segment(
+    refusal: Refusal, (id, base, end): (SegmentId, Lsn, Lsn), at: Lsn, same_database: bool,
+    covered: impl FnOnce() -> ReadResult<Option<Lsn>>,
+) -> ReadResult<TombstonedExtent> {
+    use history_step::Gone;
+    let Some((gone, _)) = refusal_as_gone(&refusal) else { return Err(refusal); };
+    let covered = if crate::scope_step::gone_asks_coverage(
+        matches!(gone, Gone::Dropped), matches!(gone, Gone::Lapsed), same_database,
+    ) {
+        covered()?.map(|through| through.0)
+    } else {
+        None
+    };
+    gone_below_extent(history_step::below(gone, same_database, covered, base.0, end.0, at.0), gone, id, at)
+}
+
+async fn ask_read_end_or_missing<T>(
+    segments: &dyn SegmentReads, segment: &SegmentRef, at: Lsn,
+) -> ReadResult<HistoryRead<T>> {
+    let commit = match segments.query(segment).await {
+        Ok(query) => Some(query.commit.0),
+        Err(Refusal::NotFound) => None,
+        Err(error) => return Err(error),
+    };
+    if history_step::beyond(at.0, commit) {
+        Ok(HistoryRead::Uncommitted)
+    } else {
+        Ok(HistoryRead::Lost(HistoryLoss { from: at, to: at, evidence: HistoryLossEvidence::QuorumMissing { segment: segment.id } }))
+    }
+}
+
 pub(crate) async fn classify_read_refusal<T>(
     segments: &dyn SegmentReads,
     segment: &SegmentRef,
@@ -3059,31 +3127,17 @@ pub(crate) async fn classify_read_refusal<T>(
     segment_end: Option<Lsn>,
     refusal: Refusal,
 ) -> ReadResult<HistoryRead<T>> {
-    let (gone, trim) = match &refusal {
-        Refusal::Trimmed { base } => (history_step::Gone::Trimmed(base.0), Some(*base)),
-        Refusal::Punctured => (history_step::Gone::Dropped, None),
-        Refusal::Lapsed => (history_step::Gone::Lapsed, None),
-        Refusal::NotFound => (history_step::Gone::Missing, None),
-        _ => return Err(refusal),
-    };
-    let missing = |to: Lsn| HistoryRead::Lost(HistoryLoss {
-        from: at, to, evidence: HistoryLossEvidence::QuorumMissing { segment: segment.id },
-    });
+    let Some((gone, trim)) = refusal_as_gone(&refusal) else { return Err(refusal); };
     match (history_step::read_refused(gone, segment_end.map(|end| end.0), at.0), trim) {
         (history_step::Read::Uncommitted, _) => Ok(HistoryRead::Uncommitted),
         (history_step::Read::Trim, Some(base)) => trimmed_release(at, base).map(HistoryRead::Released),
         (history_step::Read::Extent(end), _) =>
             gone_segment(refusal, (segment.id, segment.genesis.base, Lsn(end)), at, true, || Ok(None))
                 .map(TombstonedExtent::into_history_read),
-        (history_step::Read::Lost(to), _) => Ok(missing(Lsn(to))),
-        (history_step::Read::AskEnd, _) => {
-            let commit = match segments.query(segment).await {
-                Ok(query) => Some(query.commit.0),
-                Err(Refusal::NotFound) => None,
-                Err(error) => return Err(error),
-            };
-            Ok(if history_step::beyond(at.0, commit) { HistoryRead::Uncommitted } else { missing(at) })
-        }
+        (history_step::Read::Lost(to), _) => Ok(HistoryRead::Lost(HistoryLoss {
+            from: at, to: Lsn(to), evidence: HistoryLossEvidence::QuorumMissing { segment: segment.id },
+        })),
+        (history_step::Read::AskEnd, _) => ask_read_end_or_missing(segments, segment, at).await,
         (history_step::Read::Trim | history_step::Read::Refused, _) => Err(refusal),
     }
 }

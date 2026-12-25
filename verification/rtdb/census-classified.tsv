@@ -1112,21 +1112,6 @@ rust/crates/erase-ledger/src/unproven.rs	key	shell	validates domain component an
 rust/crates/erase-ledger/src/unproven.rs	read	shell	reads and validates UnprovenErase from register
 rust/crates/erase-ledger/src/unproven.rs	record	shell	validates and performs create-only CAS write of UnprovenErase
 rust/crates/erasure/src/footprint.rs	object_key	shell	names the object by its key; one without a name is an error; open callees: published_object_key (value/src/object.rs)
-rust/crates/erasure/src/passes/collection.rs	admit_reach_entries	shell	passes the limit to admit_entries, which decides; open callees: admit_entries (this file)
-rust/crates/erasure/src/passes/collection.rs	clear_late_writes	shell	reads the witnessed time, then tells whether Collector::clear_late_writes answered a head; open callees: clear_late_writes (erasure/src/passes/collector.rs)
-rust/crates/erasure/src/passes/collection.rs	collect	shell	passes the head to collect_confirmed; open callees: collect_confirmed (this file)
-rust/crates/erasure/src/passes/collection.rs	dispose_pass	shell	passes the call to collect_disposal; open callees: collect_disposal (this file)
-rust/crates/erasure/src/passes/collection.rs	fork_uploads_in_flight	shell	has_writers of the staging area decides
-rust/crates/erasure/src/passes/collection.rs	incoming	shell	passes the call to the probes, which read the birth catalog once; open callees: incoming_birth_catalog (lineage/src/lineage.rs)
-rust/crates/erasure/src/passes/collection.rs	outgoing_page	shell	passes the call to the probes, which read one page of births; open callees: live_birth_catalogs_page (lineage/src/lineage.rs)
-rust/crates/erasure/src/passes/collection.rs	page_unfinished_drop	shell	passes the call to the collector; open callees: page_unfinished_drop (erasure/src/passes/collector.rs)
-rust/crates/erasure/src/passes/collection.rs	reach	shell	passes the call to reach_catalogs_in
-rust/crates/erasure/src/passes/collection.rs	reach_catalogs_in	shell	passes a new cache to reach_catalogs_with_cache; open callees: page_cache (erasure/src/storage.rs), reach_catalogs_with_cache (this file)
-rust/crates/erasure/src/passes/collection.rs	read_cut	shell	reads the register and passes it to retained_cut
-rust/crates/erasure/src/passes/collection.rs	root_registered	shell	passes the call to registered_root; open callees: registered_root (reclaim-ledger/src/collection.rs)
-rust/crates/erasure/src/passes/collection.rs	run_erasures	shell	passes the issuer to the collector; open callees: run_erasures (erasure/src/passes/erasure.rs)
-rust/crates/erasure/src/passes/collection.rs	seals_of	shell	reads the seals and drops the rest of the answer; open callees: read_seals (this file)
-rust/crates/erasure/src/passes/collection.rs	visit_catalog_objects	shell	passes a new names cache to visit_catalog_objects_with_names; open callees: visit_catalog_objects_with_names (this file)
 rust/crates/erasure/src/passes/collection.rs	account_root_pages	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	accounted	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	accounted_birth_pages	shell	thin async I/O shell over verified collection steps
@@ -1134,6 +1119,7 @@ rust/crates/erasure/src/passes/collection.rs	accounted_for_member	shell	thin asy
 rust/crates/erasure/src/passes/collection.rs	add	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	admit_entries	shell	thin collection shell; ring_step::admit_entry_budget decides
 rust/crates/erasure/src/passes/collection.rs	admit_pending	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	admit_reach_entries	shell	passes the limit to admit_entries, which decides; open callees: admit_entries (this file)
 rust/crates/erasure/src/passes/collection.rs	allocation_prefix	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	answered_by_owner	shell	thin collection shell; rtdb_reclaim::kept_answered_by_owner decides
 rust/crates/erasure/src/passes/collection.rs	archive_floor_bound	shell	thin async I/O shell over verified collection steps
@@ -1151,9 +1137,11 @@ rust/crates/erasure/src/passes/collection.rs	check_condemned_key	shell	thin coll
 rust/crates/erasure/src/passes/collection.rs	claim_lease_scopes	shell	thin collection shell; upload_claim::taken_from decides
 rust/crates/erasure/src/passes/collection.rs	claims	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	claims_on	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	clear_late_writes	shell	reads the witnessed time, then tells whether Collector::clear_late_writes answered a head; open callees: clear_late_writes (erasure/src/passes/collector.rs)
 rust/crates/erasure/src/passes/collection.rs	clear_memberships	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	close_fork_edge	shell	thin collection shell; lineage::close_edge decides
 rust/crates/erasure/src/passes/collection.rs	close_fork_edge_attempt	shell	thin collection shell; lineage::close_birth_edge decides
+rust/crates/erasure/src/passes/collection.rs	collect	shell	passes the head to collect_confirmed; open callees: collect_confirmed (this file)
 rust/crates/erasure/src/passes/collection.rs	collect_active_erases	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	collect_after_head	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	collect_disposed	shell	thin async I/O shell over verified collection steps
@@ -1182,6 +1170,7 @@ rust/crates/erasure/src/passes/collection.rs	disposal_pending	shell	thin async I
 rust/crates/erasure/src/passes/collection.rs	disposal_progress	shell	thin collection shell; disposal_plan::later_timestamp decides
 rust/crates/erasure/src/passes/collection.rs	dispose	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	dispose_ordered	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	dispose_pass	shell	passes the call to collect_disposal; open callees: collect_disposal (this file)
 rust/crates/erasure/src/passes/collection.rs	ended_reach	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	erase_reader	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	family	shell	thin collection shell; coverage::disposing decides
@@ -1192,10 +1181,12 @@ rust/crates/erasure/src/passes/collection.rs	finish_dispose_ordered	shell	thin a
 rust/crates/erasure/src/passes/collection.rs	finish_disposed_err	shell	thin collection shell; disposal_plan::judge_disposed_error decides
 rust/crates/erasure/src/passes/collection.rs	finish_disposed_ok	shell	thin collection shell; disposal_plan::judge_disposed_progress decides
 rust/crates/erasure/src/passes/collection.rs	follow_past_gap	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	fork_uploads_in_flight	shell	has_writers of the staging area decides
 rust/crates/erasure/src/passes/collection.rs	has_lineage_holds	shell	thin collection shell; disposal_plan::lineage_holds_present decides
 rust/crates/erasure/src/passes/collection.rs	held_by_last_point	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	hold	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	holds_leftover_root	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	incoming	shell	passes the call to the probes, which read the birth catalog once; open callees: incoming_birth_catalog (lineage/src/lineage.rs)
 rust/crates/erasure/src/passes/collection.rs	is_damaged	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	keeps_loss	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	last_root	shell	thin async I/O shell over verified collection steps
@@ -1218,8 +1209,10 @@ rust/crates/erasure/src/passes/collection.rs	none	shell	thin collection projecti
 rust/crates/erasure/src/passes/collection.rs	of	shell	thin collection shell; retirement_seals::settlement_order decides
 rust/crates/erasure/src/passes/collection.rs	orphan	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	other_members	shell	thin collection shell; disposal_plan::member_missing_birth_record decides
+rust/crates/erasure/src/passes/collection.rs	outgoing_page	shell	passes the call to the probes, which read one page of births; open callees: live_birth_catalogs_page (lineage/src/lineage.rs)
 rust/crates/erasure/src/passes/collection.rs	owes_beside_loss	shell	thin collection shell; lineage::read_beside_loss decides
 rust/crates/erasure/src/passes/collection.rs	page_kept_suspension	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	page_unfinished_drop	shell	passes the call to the collector; open callees: page_unfinished_drop (erasure/src/passes/collector.rs)
 rust/crates/erasure/src/passes/collection.rs	pages	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	passes	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	pending_roots	shell	thin async I/O shell over verified collection steps
@@ -1230,8 +1223,11 @@ rust/crates/erasure/src/passes/collection.rs	project_claims	shell	thin async I/O
 rust/crates/erasure/src/passes/collection.rs	project_member	shell	thin collection shell; disposal_plan::graph_member_entries decides
 rust/crates/erasure/src/passes/collection.rs	prune_settled_disposing_children	shell	thin collection shell; lineage::disposing_children decides
 rust/crates/erasure/src/passes/collection.rs	puncture_then_delete	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	reach	shell	passes the call to reach_catalogs_in
+rust/crates/erasure/src/passes/collection.rs	reach_catalogs_in	shell	passes a new cache to reach_catalogs_with_cache; open callees: page_cache (erasure/src/storage.rs), reach_catalogs_with_cache (this file)
 rust/crates/erasure/src/passes/collection.rs	reach_catalogs_with_cache	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	read	shell	thin async I/O shell over verified collection steps
+rust/crates/erasure/src/passes/collection.rs	read_cut	shell	reads the register and passes it to retained_cut
 rust/crates/erasure/src/passes/collection.rs	read_loss	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	read_seals	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	reader	shell	thin async I/O shell over verified collection steps
@@ -1256,11 +1252,14 @@ rust/crates/erasure/src/passes/collection.rs	retire_one_lost_payload	shell	thin 
 rust/crates/erasure/src/passes/collection.rs	retire_unheld_lost_payloads	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	review_owed_pack	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	ring	shell	thin collection projection or adapter over verified steps
+rust/crates/erasure/src/passes/collection.rs	root_registered	shell	passes the call to registered_root; open callees: registered_root (reclaim-ledger/src/collection.rs)
 rust/crates/erasure/src/passes/collection.rs	roots	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	roots_first	shell	thin collection shell; durable_roots::root_key_position decides
+rust/crates/erasure/src/passes/collection.rs	run_erasures	shell	passes the issuer to the collector; open callees: run_erasures (erasure/src/passes/erasure.rs)
 rust/crates/erasure/src/passes/collection.rs	seal_of	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	sealed_condemned_keys	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	sealed_rooted_objects	shell	thin collection shell; ring_step::missing_rooted_seal decides
+rust/crates/erasure/src/passes/collection.rs	seals_of	shell	reads the seals and drops the rest of the answer; open callees: read_seals (this file)
 rust/crates/erasure/src/passes/collection.rs	series_retirement	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	settle_birth_attempts	shell	thin collection shell; lineage::settle_child_edit decides
 rust/crates/erasure/src/passes/collection.rs	settle_final_retirement	shell	thin collection shell; disposal_plan::final_retirement_pending decides
@@ -1283,6 +1282,7 @@ rust/crates/erasure/src/passes/collection.rs	unopened	shell	thin collection shel
 rust/crates/erasure/src/passes/collection.rs	unread_patches	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	unshared	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	verify_swap_claim_exclusive	shell	thin collection shell; ring_step::swap_claim_matches_owned decides
+rust/crates/erasure/src/passes/collection.rs	visit_catalog_objects	shell	passes a new names cache to visit_catalog_objects_with_names; open callees: visit_catalog_objects_with_names (this file)
 rust/crates/erasure/src/passes/collection.rs	waits_for_uploads	shell	thin collection projection or adapter over verified steps
 rust/crates/erasure/src/passes/collection.rs	walk	shell	thin async I/O shell over verified collection steps
 rust/crates/erasure/src/passes/collection.rs	walk_audit_roots	shell	thin async I/O shell over verified collection steps
@@ -2559,6 +2559,190 @@ rust/crates/lineage/src/lineage_secrets.rs	holds	shell	passes the founder to the
 rust/crates/lineage/src/lineage_secrets.rs	lineage_secret	shell	passes the database to secret
 rust/crates/lineage/src/lineage_secrets.rs	require_recovery_bucket	shell	finds the founder of the database; require_family_medium decides; open callees: require_family_medium (this file), lineage_of (this file)
 rust/crates/log/src/append_capacity.rs	try_totals	shell	copies the totals if the lock is free
+rust/crates/log/src/database_scope.rs	adopt_fork	shell	end_step::fenced decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	adopt_fork_with_deadlines	shell	end_step::fenced decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	adopt_fork_with_feed_key	shell	end_step::fenced decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	adopt_move_at	shell	end_step::takes decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	append_ceiling	shell	thin log engine shell
+rust/crates/log/src/database_scope.rs	ask_read_end_or_missing	shell	history_step::beyond, history_step::read_refused decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	assemble	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	barrier_purged	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	begin_resume	shell	end_step::takes decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	bind_birth_annex	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	birth_feed_key	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	bounded_append	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	cancel_empty	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	certified_end	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	check_cell_writer	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	check_head	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	check_retirement_head	shell	thin predicate/accessor over log state
+rust/crates/log/src/database_scope.rs	checked_quorum_fence	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	checkpoint_genesis	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	checkpoint_named	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	classify_read_refusal	shell	history_step::read_refused decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	classify_segment_read_refusal	shell	terminal_segments::undescribed decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	collect_pre_barrier_work	shell	key_step::takes_up decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	compare_control_annex	shell	end_step::form decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	complete_resume	shell	end_step::takes decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	complete_walk	shell	scope_step::complete_walk_entry_valid decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	confirm_tombstoned_segment_drop	shell	key_step::done decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	control_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	coverage	shell	thin log engine shell
+rust/crates/log/src/database_scope.rs	create	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	create_with_deadlines	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	database	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	delete_pre_barrier_dead_key	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	drop_covered_segment	shell	key_step::done decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	drop_terminal_segment	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	erase_fence_refused	shell	thin predicate/accessor over log state
+rust/crates/log/src/database_scope.rs	expose_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	facts	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	fence_parked_for_move	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	fence_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	fenced_end	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	fetch_pre_barrier_work	shell	key_step::settles decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	finish_giving_up	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	finish_move	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	finish_pre_barrier_reconcile	shell	scope_step::pre_barrier_item_step decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	first_frame_line	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	for_node	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	for_restore	shell	thin log engine shell
+rust/crates/log/src/database_scope.rs	fork_child	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	from_walked	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	gone_below_extent	shell	scope_step::gone_asks_coverage, history_step::below decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	gone_key	shell	key_step::gone, key_step::described decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	gone_segment	shell	scope_step::gone_asks_coverage, history_step::below, history_step::beyond decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	has_held_predecessor	shell	scope_step::walk_descends decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	head	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	head_with_epoch	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	held_segment	shell	scope_step::walk_descends decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	hidden_base	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	hot_envelope_at	shell	end_step::takes, end_step::needs_its_control decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	initial_held_segment	shell	terminal_segments::undescribed decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	initial_history_segment	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	into_anomaly	shell	thin log engine shell
+rust/crates/log/src/database_scope.rs	into_history_holding	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	into_history_read	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	into_option_or_loss	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	into_refusal	shell	thin log engine shell
+rust/crates/log/src/database_scope.rs	into_segment	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	into_segment_or_loss	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	is_tombstoned	shell	key_step::after decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	is_unsettled	shell	key_step::after decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	kept_fenced_end	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	key_observation_error_state	shell	scope_step::classify_key_observation decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	latest_seal_from	shell	terminal_segments::undescribed decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	loss_chain	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	loss_record	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	loss_survivor	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	lost_end	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	lost_segment	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	map	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	mark_lineage_stamp	shell	end_step::takes, scope_step::lineage_stamp_admitted decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	mark_lineage_stamp_over	shell	end_step::takes, scope_step::lineage_stamp_admitted, end_step::form decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	move_control	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	name_checkpoint	shell	key_step::done decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	named_read_basis	shell	key_step::gone decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	new	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	observe_head	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	observe_key_state	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	observed	shell	key_step::probed, key_step::unresolved decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	open	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	open_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	over	shell	thin log engine shell
+rust/crates/log/src/database_scope.rs	pool	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	predecessor_evidence	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	prepare_seal_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	prepare_seal_over_annex	shell	end_step::needs_its_control decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	prepare_terminal_at	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	probe_keys	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	probe_predecessor_retirement	shell	refusal::unread_evidence decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	protects	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	quarantine_resume	shell	end_step::is_this_wake decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	quarantined	shell	end_step::takes, scope_step::lineage_stamp_admitted decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	quorum_fence	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	read_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	read_checkpoint_genesis	shell	terminal_segments::undescribed, scope_step::walk_descends decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	read_loss	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	reconcile_pre_barrier_item	shell	key_step::settles decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	reconcile_segment_drop	shell	key_step::done decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	recover_hot_at	shell	end_step::takes, end_step::needs_its_control decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	refresh_seal_predecessor	shell	thin predicate/accessor over log state
+rust/crates/log/src/database_scope.rs	refusal	shell	key_step::after decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	refusal_as_gone	shell	scope_step::gone_asks_coverage decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	region	shell	thin log engine shell
+rust/crates/log/src/database_scope.rs	region_coverage	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	release	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	require_end_envelope	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	require_move_room	shell	thin log engine shell
+rust/crates/log/src/database_scope.rs	require_not_moving	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	require_open_seal	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	require_region	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	require_same_control	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	require_same_seal	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	resend_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	resolve_history_holding	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	restore_end	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	restore_fence_refused	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	restore_owner	shell	thin predicate/accessor over log state
+rust/crates/log/src/database_scope.rs	restore_segment	shell	refusal::unread_evidence decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	retire_pre_barrier_keys	shell	scope_step::pre_barrier_gate, key_step::resumes_after, key_step::left decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	retire_remaining_keys	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	retire_remaining_keys_page	shell	scope_step::terminal_sweep_gate, scope_step::sweep_limits, scope_step::terminal_page_action decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	retire_segment_recovery	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	retire_terminal_segment_batch	shell	key_step::resumes_after, scope_step::terminal_sweep_gate, scope_step::sweep_limits decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	retired	shell	key_step::after, key_step::probed decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	revise_move	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	root_basis_checkpoint	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	run_pre_barrier_entry	shell	scope_step::pre_barrier_item_step decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	run_pre_barrier_work	shell	scope_step::pre_barrier_item_step, scope_step::pre_barrier_gate decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	scope	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	seal	shell	end_step::takes decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	seal_envelope	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	seal_held_terminal_at	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	seal_holding	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	seal_holding_from	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	seal_holding_on	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	seal_hot_at	shell	end_step::takes, end_step::needs_its_control decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	seal_hot_decided	shell	end_step::takes decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	seal_over_annex_changes	shell	end_step::needs_its_control decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	seal_parked	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	seal_parked_for_move	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	seal_parked_rewind	shell	end_step::parks decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	seal_parked_with_birth	shell	end_step::parks decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	seal_parked_with_standing	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	seal_roll	shell	end_step::needs_its_control decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	seal_terminal_at	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	sealed_read_basis	shell	end_step::fenced decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	segment	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	segment_at_base	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	segment_holding	shell	terminal_segments::undescribed decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	segment_holding_from	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	segment_key_error_to_anomaly	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	segment_key_lease_deadline	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	segment_key_state	shell	key_step::gone, key_step::described decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	segment_key_state_from_observation	shell	scope_step::classify_key_observation decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	settle_private_rewind	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	settled	shell	thin log engine shell
+rust/crates/log/src/database_scope.rs	sibling	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	standing_retry	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	state	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	step_held_predecessor	shell	terminal_segments::undescribed, scope_step::walk_descends decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	step_segment_at_base	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	surviving	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	suspend_parked	shell	end_step::takes decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	suspension_fence	shell	end_step::takes, scope_step::lineage_stamp_admitted decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	told	shell	key_step::after decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	trimmed_release	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	try_mark_lineage_stamp_once	shell	end_step::takes, scope_step::lineage_stamp_admitted, end_step::form decides; thin async I/O shell over log ports
+rust/crates/log/src/database_scope.rs	under	shell	thin log engine shell
+rust/crates/log/src/database_scope.rs	unresolved_refusal	shell	key_step::unresolved decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	unretired_page	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	update_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/database_scope.rs	wake_retirements	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/database_scope.rs	walk_predecessor_place	shell	scope_step::complete_walk_entry_valid decides; thin structural adapter
+rust/crates/log/src/database_scope.rs	walked	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/database_scope.rs	withdraw_unmarked_restores	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/database_scope/dead_keys.rs	dead_key	shell	protects decides whether the segment may lose its key; the key itself comes from the keys of the scope; open callees: protects (log/src/database_scope.rs)
 rust/crates/log/src/database_scope/dead_keys.rs	delete_segment_key	shell	one delete of the key; its error is translated
 rust/crates/log/src/database_scope/head_acts.rs	birth	shell	passes the call to the inner heads
@@ -2578,6 +2762,122 @@ rust/crates/log/src/parked_root.rs	compared	shell	admits_end decides whether the
 rust/crates/log/src/parked_root.rs	kept_end	shell	KeptEnd::of decides over the decoded checkpoint; open callees: of (this file)
 rust/crates/log/src/restorable_floor.rs	install_restorable_floor	shell	passes the call to install_restorable_floor_over; SealSends::conclude decides what an error says; open callees: install_restorable_floor_over (this file)
 rust/crates/log/src/restorable_floor.rs	raise_restorable_floor	shell	passes the call to install_restorable_floor with its own cut as the archive boundary
+rust/crates/log/src/scoped_head.rs	after_seal	shell	head_step::held_predecessor, refusal::unread_evidence, refusal::read_elsewhere decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	base	shell	head_step::seal_over decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	base_of	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	begin_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	bind_fork_birth	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	bind_log	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	birth	shell	thin log engine shell
+rust/crates/log/src/scoped_head.rs	birth_annex	shell	thin predicate/accessor over log state
+rust/crates/log/src/scoped_head.rs	bound_log	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	cancel_fenced_empty_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	cancel_unstarted	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	carried_annex	shell	annex_step::sealed decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	check_seal_predecessor	shell	head_step::seal_over decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	cursor_key	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	cut	shell	refusal::judge_code decides; thin async I/O shell over log ports
+rust/crates/log/src/scoped_head.rs	cut_from_frames	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	cut_from_hot	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	cut_from_split	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	cut_next_kind	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	cut_prior_info	shell	thin log engine shell
+rust/crates/log/src/scoped_head.rs	cut_refusal	shell	refusal::judge_code decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	cut_source	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	decode	shell	head_step::coherent decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	decode_birth	shell	refusal::unread_evidence, refusal::read_elsewhere decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	decode_head_record	shell	head_step::held_predecessor, refusal::unread_evidence decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	decode_restores	shell	refusal::read_elsewhere decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	decode_written_birth	shell	head_step::held_predecessor, refusal::unread_evidence, refusal::read_elsewhere decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	directory_key	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	drop	shell	thin predicate/accessor over log state
+rust/crates/log/src/scoped_head.rs	encode	shell	head_step::seal_over decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	encode_restores	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	encode_with_birth	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	ending	shell	head_step::parked_elsewhere decides; thin async I/O shell over log ports
+rust/crates/log/src/scoped_head.rs	ends	shell	thin predicate/accessor over log state
+rust/crates/log/src/scoped_head.rs	epoch_predecessor	shell	head_step::told_predecessor decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	eq	shell	thin predicate/accessor over log state
+rust/crates/log/src/scoped_head.rs	evidence_too_large	shell	thin log engine shell
+rust/crates/log/src/scoped_head.rs	feed_key	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	fenced_page	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	fork_birth	shell	thin log engine shell
+rust/crates/log/src/scoped_head.rs	from_register_input	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	from_seal	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	get	shell	head_step::cursor_put_valid decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	get_cursor	shell	head_step::cursor_put_valid decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	get_directory	shell	head_step::cursor_put_valid decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	get_for_seal	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	get_with_register_input	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	give_up	shell	head_step::seal_over decides; thin async I/O shell over log ports
+rust/crates/log/src/scoped_head.rs	heads	shell	head_step::seal_over decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	identity	shell	thin log engine shell
+rust/crates/log/src/scoped_head.rs	keys	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	last_restore	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	malformed	shell	thin log engine shell
+rust/crates/log/src/scoped_head.rs	mark	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	marked	shell	annex_step::exposes decides; thin async I/O shell over log ports
+rust/crates/log/src/scoped_head.rs	matches_recorded_tenure	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	maybe_drop_sim_cursor	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	members_policy_fit	shell	head_step::combine_policy_fits, head_step::readable decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	move_control	shell	thin predicate/accessor over log state
+rust/crates/log/src/scoped_head.rs	move_control_by_digest	shell	annex_step::selects decides; thin async I/O shell over log ports
+rust/crates/log/src/scoped_head.rs	move_seal_control	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	names_segment	shell	thin log engine shell
+rust/crates/log/src/scoped_head.rs	names_tenure	shell	thin predicate/accessor over log state
+rust/crates/log/src/scoped_head.rs	new	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	observe	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	observe_object	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	observe_restore_basis	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	observe_under	shell	head_step::parked_elsewhere decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	open_move_control	shell	annex_step::selects decides; thin async I/O shell over log ports
+rust/crates/log/src/scoped_head.rs	opened_by	shell	thin predicate/accessor over log state
+rust/crates/log/src/scoped_head.rs	order_time	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	pending_restore	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	prepare_move_control	shell	annex_step::selects decides; thin async I/O shell over log ports
+rust/crates/log/src/scoped_head.rs	public_record	shell	annex_step::observes, head_step::told_predecessor decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	put_cursor	shell	head_step::cursor_put_valid decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	put_directory	shell	head_step::cursor_put_valid decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	put_for_seal	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	put_if	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	quarantine_register_refusal	shell	thin log engine shell
+rust/crates/log/src/scoped_head.rs	read	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	read_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	read_damaged_annex	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	read_error	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	read_key	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	read_seal	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	read_view	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	record_of	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	require_unfenced_write	shell	annex_step::exposes decides; thin async I/O shell over log ports
+rust/crates/log/src/scoped_head.rs	restore_log	shell	thin log engine shell
+rust/crates/log/src/scoped_head.rs	restore_read_error	shell	refusal::read_elsewhere decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	restore_state	shell	head_step::parked_elsewhere decides; thin async I/O shell over log ports
+rust/crates/log/src/scoped_head.rs	resume_certification	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	resume_pending_restore	shell	head_step::claims decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	resume_refusal	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	resume_register_refusal	shell	thin log engine shell
+rust/crates/log/src/scoped_head.rs	retire_unborn	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	revision_exhausted	shell	thin log engine shell
+rust/crates/log/src/scoped_head.rs	seal	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	seal_read_head	shell	thin predicate/accessor over log state
+rust/crates/log/src/scoped_head.rs	served_database	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	set_annex	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	settle_ended_node	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	settle_row_deadline_reservation	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	shows_restore	shell	refusal::read_elsewhere decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	sim_retirement_last	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	simulate_lost_cursor	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	simulate_retirement_cut	shell	thin log engine shell
+rust/crates/log/src/scoped_head.rs	standing_restore	shell	head_step::parked_elsewhere decides; thin async I/O shell over log ports
+rust/crates/log/src/scoped_head.rs	start_restore	shell	head_step::claims decides; thin async I/O shell over log ports
+rust/crates/log/src/scoped_head.rs	turn	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/scoped_head.rs	undone_restore	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/scoped_head.rs	unreadable	shell	refusal::judge_code decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	with_seal_read	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	withdraw_unmarked_restores	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/scoped_head.rs	written_policy	shell	head_step::combine_policy_fits, head_step::readable decides; thin structural adapter
+rust/crates/log/src/scoped_head.rs	written_under	shell	head_step::readable decides; thin structural adapter
 rust/crates/log/src/scoped_head/annex_records.rs	create_annex_record	shell	one immutable put under the digest of the bytes; open callees: put_immutable (this file)
 rust/crates/log/src/scoped_head/annex_records.rs	prepare_resume_seal	shell	open_control decides; then prepare_seal_record writes the record; open callees: open_control (this file), prepare_seal_record (this file)
 rust/crates/log/src/scoped_head/installed_keepers.rs	provision_installed_keepers	shell	one create of the empty record, if it is absent; open callees: provision_if_absent (log/src/scoped_head/annex_records.rs)
@@ -2586,17 +2886,265 @@ rust/crates/log/src/sealed_frame.rs	branch	shell	takes the branch of the fork, i
 rust/crates/log/src/sealed_frame.rs	forked	shell	takes the fork of the birth that opened_birth gives; open callees: opened_birth (this file)
 rust/crates/log/src/sealed_frame.rs	from_frame	shell	verify decides
 rust/crates/log/src/sealed_frame.rs	open	shell	packs the batch and passes it to from_validated; open callees: from_validated (this file)
+rust/crates/log/src/seat.rs	accepts_epoch	shell	turn::tenure_holds decides; thin structural adapter
+rust/crates/log/src/seat.rs	answer_of	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/seat.rs	append	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	append_tick	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	append_with_ceiling	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	append_with_ceiling_stand	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	at	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	begin	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	bind_origin	shell	turn::tenure_holds decides; thin structural adapter
+rust/crates/log/src/seat.rs	capture_pending	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/seat.rs	check_live_resumed	shell	seat_step::live_resumption_valid, seat_step::live_wait_fences, turn::after_live_error decides; thin async I/O shell over log ports
+rust/crates/log/src/seat.rs	check_rolled_chain	shell	turn::installs decides; thin structural adapter
+rust/crates/log/src/seat.rs	checkpoint	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	classify_claim_found	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/seat.rs	clear_key_refused	shell	thin log engine shell
+rust/crates/log/src/seat.rs	committed_seal	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	committed_seal_holding	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	continue_recovery_seal_error	shell	turn::after_seal decides; thin async I/O shell over log ports
+rust/crates/log/src/seat.rs	crowded	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	declared_loss	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	definite	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/seat.rs	demand_database	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	drop	shell	turn::leaves_nothing decides; thin structural adapter
+rust/crates/log/src/seat.rs	fence_seen	shell	turn::standing, selection::select, selection::prior_roll decides; thin structural adapter
+rust/crates/log/src/seat.rs	floor	shell	selection::prior_roll, selection::between decides; thin structural adapter
+rust/crates/log/src/seat.rs	forget	shell	turn::dropped_prefix decides; thin structural adapter
+rust/crates/log/src/seat.rs	from	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	handle_live_error	shell	turn::after_live_error decides; thin structural adapter
+rust/crates/log/src/seat.rs	handoff	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	has_head_lease	shell	turn::leads, turn::tenure_holds decides; thin structural adapter
+rust/crates/log/src/seat.rs	held_tenure	shell	turn::tenure_holds decides; thin structural adapter
+rust/crates/log/src/seat.rs	holding	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/seat.rs	holds	shell	turn::must_leave decides; thin async I/O shell over log ports
+rust/crates/log/src/seat.rs	install_rolled	shell	seat_step::install_blocked, turn::installs decides; thin async I/O shell over log ports
+rust/crates/log/src/seat.rs	install_settled	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	installed_head	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	intervening	shell	selection::between, turn::tenure_holds decides; thin structural adapter
+rust/crates/log/src/seat.rs	into_withdrawn	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	is_current_authority	shell	turn::standing, selection::select, selection::prior_roll decides; thin structural adapter
+rust/crates/log/src/seat.rs	is_registered	shell	turn::registered decides; thin structural adapter
+rust/crates/log/src/seat.rs	is_withdrawn	shell	turn::leads decides; thin structural adapter
+rust/crates/log/src/seat.rs	judge	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/seat.rs	judge_live_undecided	shell	seat_step::live_wait_fences, turn::after_live_error decides; thin structural adapter
+rust/crates/log/src/seat.rs	keep_votes	shell	turn::standing, selection::select decides; thin structural adapter
+rust/crates/log/src/seat.rs	key_refused	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	last	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	leased	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/seat.rs	loss_sides	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/seat.rs	loss_undeclared	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	mark_fenced	shell	thin log engine shell
+rust/crates/log/src/seat.rs	mark_key_refused	shell	thin log engine shell
+rust/crates/log/src/seat.rs	mark_unknown	shell	thin log engine shell
+rust/crates/log/src/seat.rs	mark_unknown_claim	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/seat.rs	matches_loss_basis	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	matches_observed_head	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	matches_opening	shell	thin predicate/accessor over log state
+rust/crates/log/src/seat.rs	mismatch_pending	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	needs_reseal	shell	turn::must_leave decides; thin structural adapter
+rust/crates/log/src/seat.rs	new	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	observe_append_witness	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	observe_recovery_head	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	observe_wall_ahead	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	observed	shell	turn::must_leave decides; thin structural adapter
+rust/crates/log/src/seat.rs	observed_reply	shell	turn::standing, selection::select, selection::prior_roll decides; thin structural adapter
+rust/crates/log/src/seat.rs	owes_no_row_above	shell	turn::leads decides; thin structural adapter
+rust/crates/log/src/seat.rs	owns_observed_head	shell	thin log engine shell
+rust/crates/log/src/seat.rs	owns_segment	shell	thin predicate/accessor over log state
+rust/crates/log/src/seat.rs	pause_or_observed	shell	turn::after_reseal decides; thin async I/O shell over log ports
+rust/crates/log/src/seat.rs	prior_roll	shell	selection::prior_roll, selection::between decides; thin structural adapter
+rust/crates/log/src/seat.rs	propose_witness_ceiling	shell	thin predicate/accessor over log state
+rust/crates/log/src/seat.rs	proposes_no_ceiling	shell	thin predicate/accessor over log state
+rust/crates/log/src/seat.rs	publish_resumed_stand	shell	turn::after_reseal decides; thin structural adapter
+rust/crates/log/src/seat.rs	publish_rolled_stand	shell	turn::dropped_prefix decides; thin structural adapter
+rust/crates/log/src/seat.rs	reading	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	ready	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	recover_append	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	recover_via_head	shell	seat_step::live_resumption_valid decides; thin async I/O shell over log ports
+rust/crates/log/src/seat.rs	register_rolled_segment	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	register_segment	shell	turn::registered decides; thin async I/O shell over log ports
+rust/crates/log/src/seat.rs	release_hold	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	replace_pending	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	reply_of	shell	turn::leaves_nothing decides; thin structural adapter
+rust/crates/log/src/seat.rs	require_live_authority	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	reseal	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/seat.rs	reseal_forced	shell	turn::must_leave decides; thin structural adapter
+rust/crates/log/src/seat.rs	resumed	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	retained_claims	shell	turn::standing, selection::select, selection::prior_roll decides; thin structural adapter
+rust/crates/log/src/seat.rs	rewrite_pending	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/seat.rs	roll	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	roll_due	shell	thin log engine shell
+rust/crates/log/src/seat.rs	roll_onward	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	rolled_end	shell	selection::between, turn::tenure_holds decides; thin structural adapter
+rust/crates/log/src/seat.rs	same_opening	shell	thin predicate/accessor over log state
+rust/crates/log/src/seat.rs	seal_hot	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	seal_linked	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	seated	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	seated_with_owned	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	segment	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	select_recovery_head	shell	turn::follows_tip, turn::after_seal decides; thin structural adapter
+rust/crates/log/src/seat.rs	send_group_on_held	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	send_waiting_stand	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	set_clock_offset	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	settle	shell	thin log engine shell
+rust/crates/log/src/seat.rs	settle_live	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	settle_one_claim	shell	turn::mark decides; thin async I/O shell over log ports
+rust/crates/log/src/seat.rs	settled	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	settled_end	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	settlement_agrees	shell	turn::mark decides; thin async I/O shell over log ports
+rust/crates/log/src/seat.rs	stamps	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	standing	shell	turn::standing, selection::select, selection::prior_roll decides; thin structural adapter
+rust/crates/log/src/seat.rs	store_votes	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	tenure_signer	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	truncate_pending	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/seat.rs	unknown_seen	shell	turn::standing, selection::select, selection::prior_roll decides; thin structural adapter
+rust/crates/log/src/seat.rs	verify_loss_link	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	wait_for_pipeline_room	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/seat.rs	with_lease_clock	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/seat.rs	with_segment_registration	shell	turn::registered decides; thin structural adapter
+rust/crates/log/src/seat.rs	withdraw	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	acknowledged	shell	authority::seated decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	adjacent	shell	prepared::bind decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	adjacent_packets	shell	authority::route, cover::remaining, authority::goes_on decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	agrees_through	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	aligned	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	ambiguous_served	shell	prepared::digest, authority::route decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	anomaly	shell	refusal::unopened decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	append	shell	append_witnessed appends and require_settlement decides whether the append settled; open callees: append_witnessed (this file), require_settlement (this file)
+rust/crates/log/src/segment_log.rs	append_group	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	append_group_ranges	shell	groups::split, refusal::proves, refusal::may_tell decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	append_time	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	append_witnessed	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	at	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	authority	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	bind	shell	authority::answered decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	capture_frame	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	check_idle_beacon_floor	shell	segment_step::check_idle_floor decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	collect_idle_tail_headers	shell	segment_step::check_idle_floor decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	commitment_fault	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	committed	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	committed_after	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	complete	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	decode_record_frame	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	drain	shell	landing::joins decides; thin async I/O shell over log ports
+rust/crates/log/src/segment_log.rs	drop	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	drop_covered	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	effective_bounds	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	encode_entry	shell	thin log engine shell
+rust/crates/log/src/segment_log.rs	end	shell	authority::goes_on, prepared::bind decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	eq	shell	cover::extend decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	error_row	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	error_row_authority	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	error_row_integrity	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	error_row_limits	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	error_row_storage	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	facts	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	finish_frame	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	fmt	shell	cover::advance_cover decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	folded_witness_through_in	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	following	shell	authority::answered decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	follows	shell	authority::goes_on, prepared::bind decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	frame	shell	seated_on decides the stand; then seal_plain seals the prepared text; open callees: prepare_plain (this file), seal_plain (this file)
+rust/crates/log/src/segment_log.rs	frame_idle_beacon	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	from_anomaly	shell	refusal::unopened decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	from_opening_error	shell	refusal::unopened decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	group_digest	shell	prepared::digest, authority::route, cover::remaining decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	has_head_lease	shell	authority::named_epoch decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	head	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	head_epoch	shell	authority::named_epoch decides; thin async I/O shell over log ports
+rust/crates/log/src/segment_log.rs	header_for_round	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	held	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	held_end	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	holds_segment	shell	thin predicate/accessor over log state
+rust/crates/log/src/segment_log.rs	idle_intervals	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	invalid_entry	shell	thin log engine shell
+rust/crates/log/src/segment_log.rs	lapse_time	shell	authority::seated decides; thin structural adapter
 rust/crates/log/src/segment_log.rs	leased_head	shell	has_head_lease decides; judged_head records its answer; open callees: has_head_lease (this file)
+rust/crates/log/src/segment_log.rs	local_changed	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	log_error	shell	refusal::proves, refusal::may_tell decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	log_exhausted	shell	thin log engine shell
+rust/crates/log/src/segment_log.rs	log_head_regressed	shell	thin log engine shell
+rust/crates/log/src/segment_log.rs	log_record_regressed	shell	thin log engine shell
+rust/crates/log/src/segment_log.rs	log_regressed	shell	thin log engine shell
+rust/crates/log/src/segment_log.rs	lower	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	lower_bound	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	mark_seen	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	matches_observed	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/segment_log.rs	names_active	shell	matches_observed_head decides
 rust/crates/log/src/segment_log.rs	names_owned	shell	owns_observed_head decides
+rust/crates/log/src/segment_log.rs	new	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	next	shell	thin log engine shell
+rust/crates/log/src/segment_log.rs	next_index	shell	cover::extend decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	observation_delay	shell	cover::extend decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	observe	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	observe_all	shell	thin log engine shell
+rust/crates/log/src/segment_log.rs	of	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	of_verified	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	open_frame	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	open_frame_for	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	open_restore_opening	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	open_restore_row	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	owned_head	shell	head_epoch decides; judged_head records its answer; open callees: head_epoch (this file)
+rust/crates/log/src/segment_log.rs	payload_size	shell	groups::split, refusal::proves, refusal::may_tell decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	policy_floor	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	prepare_plain	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	project_idle_beacon	shell	segment_step::check_idle_floor decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	puncture_accepted	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	puncture_fixture	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	puncture_frame	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	puncture_row	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	push	shell	cover::extend decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	quiet_micros	shell	thin adapter delegating to log contract or runtime primitives
 rust/crates/log/src/segment_log.rs	ready	shell	waits for the writer of the seat, if there is a seat; open callees: ready (log/src/append_capacity.rs)
+rust/crates/log/src/segment_log.rs	record_excess	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	record_send_error	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	remaining	shell	cover::remaining, authority::goes_on, prepared::bind decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	replication	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	reply	shell	authority::answered decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	require_authority	shell	cover::extend decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	require_current	shell	authority::seated decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	require_idle_sample_stand	shell	segment_step::idle_sample_matches decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	require_record_fits	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	require_sending_authority	shell	authority::speaks, authority::named_epoch decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	require_settlement	shell	authority::speaks decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	same_seat	shell	thin log engine shell
+rust/crates/log/src/segment_log.rs	sample_idle_time	shell	segment_step::idle_sample_matches decides; thin async I/O shell over log ports
 rust/crates/log/src/segment_log.rs	seal	shell	prepares the plain text and passes it to seal_plain; open callees: seal_plain (this file)
+rust/crates/log/src/segment_log.rs	seated	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	seated_on	shell	thin log engine shell
+rust/crates/log/src/segment_log.rs	segment	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	segment_error_authority_code	shell	refusal::judge_anomaly decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	segment_error_history_code	shell	refusal::judge_anomaly decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	segment_error_integrity_code	shell	refusal::judge_anomaly decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	segment_log_error	shell	refusal::judge_anomaly decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	send	shell	thin async I/O shell delegating to head, segment, or keeper ports
 rust/crates/log/src/segment_log.rs	send_group	shell	bind_origin decides the log; then the writer sends the group once; open callees: bind_origin (log/src/seat.rs)
 rust/crates/log/src/segment_log.rs	send_group_on	shell	bind_origin decides the log; then the writer sends the group once; open callees: bind_origin (log/src/seat.rs)
 rust/crates/log/src/segment_log.rs	send_shared	shell	takes the ceiling of bounded_append and passes it to send_shared_with_ceiling; open callees: bounded_append (log/src/database_scope.rs), send_shared_with_ceiling (this file)
+rust/crates/log/src/segment_log.rs	send_shared_with_ceiling	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	sending_authority	shell	thin predicate/accessor over log state
+rust/crates/log/src/segment_log.rs	serve	shell	prepared::digest decides; thin async I/O shell over log ports
+rust/crates/log/src/segment_log.rs	settle_prepared	shell	authority::speaks decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	settled_end	shell	prepared::bind decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	signed_bounds	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	split_history	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	step	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	take	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	unanswered_head	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	unchanged_tail	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	unframe	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	unframe_frame_payload	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	unframe_payload	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	untaken	shell	thin structural dispatch over log state and verified helpers
+rust/crates/log/src/segment_log.rs	upper	shell	thin adapter delegating to log contract or runtime primitives
+rust/crates/log/src/segment_log.rs	validate_retained_operation	shell	thin log engine shell
+rust/crates/log/src/segment_log.rs	verify_idle_stamp_chains	shell	thin async I/O shell delegating to head, segment, or keeper ports
+rust/crates/log/src/segment_log.rs	wait_local_at_least	shell	thin predicate/accessor over log state
+rust/crates/log/src/segment_log.rs	whole	shell	thin log engine shell
+rust/crates/log/src/segment_log.rs	word	shell	refusal::said decides; thin structural adapter
+rust/crates/log/src/segment_log.rs	write_error	shell	thin structural dispatch over log state and verified helpers
 rust/crates/log/src/segment_log/commitment.rs	frame_batch	shell	passes the call to open_frame_batch and translates its error; open callees: open_frame_batch (this file)
 rust/crates/log/src/segment_log/commitment.rs	frame_digest	shell	StoredFrame::opening decides what the bytes hold; open callees: opening (this file)
 rust/crates/log/src/served.rs	drop	shell	wakes the waiting task once
@@ -2730,27 +3278,6 @@ rust/crates/read-tiers/src/disk_cache.rs	peer_object	shell	passes the call to th
 rust/crates/read-tiers/src/disk_cache.rs	peer_range	shell	passes the call to the peers, if there are any; open callees: fetch (read-tiers/src/peer_cache.rs)
 rust/crates/read-tiers/src/disk_cache.rs	traffic	shell	copies the counters
 rust/crates/read-tiers/src/read_tiers.rs	head	shell	admits the read and passes it to the provider
-rust/crates/reclaim-ledger/src/collection.rs	claim_log_tail	shell	passes the call to claim_log_tail_with_ring without a ring
-rust/crates/reclaim-ledger/src/collection.rs	claims	shell	takes the value of claims_listing; open callees: claims_listing (this file)
-rust/crates/reclaim-ledger/src/collection.rs	delete_tombstone	shell	one delete of the tombstone; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
-rust/crates/reclaim-ledger/src/collection.rs	disposal_settled	shell	one read of the completion; open callees: read_disposal_completion (this file)
-rust/crates/reclaim-ledger/src/collection.rs	fence_purge	shell	change_witness_fence decides; open callees: change_witness_fence (unit-store/src/ephemeral.rs)
-rust/crates/reclaim-ledger/src/collection.rs	observe_boundary	shell	passes the boundary to edit_roots, which decides; open callees: edit_roots (this file)
-rust/crates/reclaim-ledger/src/collection.rs	observe_root	shell	one tagged read; RootRegister::decode decides what the bytes hold
-rust/crates/reclaim-ledger/src/collection.rs	raise_held_answer_floor	shell	change_witness_fence decides; open callees: change_witness_fence (unit-store/src/ephemeral.rs)
-rust/crates/reclaim-ledger/src/collection.rs	read_root_register	shell	takes the register of observe_root
-rust/crates/reclaim-ledger/src/collection.rs	reconcile_segment_drop_if_tombstoned	shell	passes the call to reconcile_segment_drop
-rust/crates/reclaim-ledger/src/collection.rs	reconcile_segment_drops	shell	recovers the leases and then finishes the drops; open callees: recover_segment_leases (this file), finish_segment_drops (this file)
-rust/crates/reclaim-ledger/src/collection.rs	register_writer_roots	shell	passes the roots to edit_roots, which decides; open callees: edit_roots (this file), withheld (reclaim-ledger/src/collection/opening.rs)
-rust/crates/reclaim-ledger/src/collection.rs	release_claim_key	shell	one delete of the key; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
-rust/crates/reclaim-ledger/src/collection.rs	retire_lost_segments	shell	passes the call to retire_local_segments; open callees: retire_local_segments (this file)
-rust/crates/reclaim-ledger/src/collection.rs	retirements	shell	collects the stream of retirement_records; open callees: retirement_records (this file)
-rust/crates/reclaim-ledger/src/collection.rs	settle_pre_barrier_drop	shell	passes the call to settle_observed_tombstone; open callees: settle_observed_tombstone (this file)
-rust/crates/reclaim-ledger/src/collection.rs	settle_segment_drops	shell	passes the call to finish_segment_drops; open callees: finish_segment_drops (this file)
-rust/crates/reclaim-ledger/src/collection.rs	withdraw_root_register	shell	one delete of the register; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
-rust/crates/reclaim-ledger/src/collection.rs	write_disposal_settled	shell	one write of the completion; open callees: write_disposal_completion (this file), database (this file)
-rust/crates/reclaim-ledger/src/collection.rs	write_final_retirement	shell	one put of the record
-rust/crates/reclaim-ledger/src/collection.rs	write_retirement	shell	prepare decides whether there is a record; it is written once; open callees: prepare (this file), record (this file)
 rust/crates/reclaim-ledger/src/collection.rs	acknowledge_segment_drop	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	added_keys	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	adds_nothing_reserved	shell	thin collection shell; object_names::none_reserved decides
@@ -2760,8 +3287,10 @@ rust/crates/reclaim-ledger/src/collection.rs	any_writer_claim_before	shell	thin 
 rust/crates/reclaim-ledger/src/collection.rs	assumed	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	bad_key	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	claim	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	claim_log_tail	shell	passes the call to claim_log_tail_with_ring without a ring
 rust/crates/reclaim-ledger/src/collection.rs	claim_log_tail_with_ring	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	claim_projected_log_tail	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	claims	shell	takes the value of claims_listing; open callees: claims_listing (this file)
 rust/crates/reclaim-ledger/src/collection.rs	claims_listing	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	clear_key_sweep_cursor	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	commit_log_tail	shell	thin collection shell; key_step::should_commit_log_tail decides
@@ -2769,12 +3298,15 @@ rust/crates/reclaim-ledger/src/collection.rs	cover_boundary	shell	thin async I/O
 rust/crates/reclaim-ledger/src/collection.rs	database	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	decode	shell	thin collection shell; key_step::format_matches decides
 rust/crates/reclaim-ledger/src/collection.rs	delete_root_register	shell	thin collection shell; key_step::should_retire_disposed_payloads decides
+rust/crates/reclaim-ledger/src/collection.rs	delete_tombstone	shell	one delete of the tombstone; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
 rust/crates/reclaim-ledger/src/collection.rs	disposal_admitted	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	disposal_completed	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	disposal_kind	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	disposal_settled	shell	one read of the completion; open callees: read_disposal_completion (this file)
 rust/crates/reclaim-ledger/src/collection.rs	drop_below_lost_candidate	shell	thin collection shell; drop_step::below_lost_step decides
 rust/crates/reclaim-ledger/src/collection.rs	encode	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	ended_log_deadline	shell	thin collection shell; frontier::terminal decides
+rust/crates/reclaim-ledger/src/collection.rs	fence_purge	shell	change_witness_fence decides; open callees: change_witness_fence (unit-store/src/ephemeral.rs)
 rust/crates/reclaim-ledger/src/collection.rs	fenced	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	final_retirement	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	finish	shell	thin async I/O shell over verified collection steps
@@ -2810,6 +3342,8 @@ rust/crates/reclaim-ledger/src/collection.rs	malformed_retirement	shell	thin col
 rust/crates/reclaim-ledger/src/collection.rs	merge	shell	thin collection shell; key_leases::merged decides
 rust/crates/reclaim-ledger/src/collection.rs	merge_existing_retirement	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	named_kind	shell	thin collection projection or adapter over verified steps
+rust/crates/reclaim-ledger/src/collection.rs	observe_boundary	shell	passes the boundary to edit_roots, which decides; open callees: edit_roots (this file)
+rust/crates/reclaim-ledger/src/collection.rs	observe_root	shell	one tagged read; RootRegister::decode decides what the bytes hold
 rust/crates/reclaim-ledger/src/collection.rs	outstanding_segment_drops	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	owed_a_drop	shell	thin collection shell; drop_gate::owed decides
 rust/crates/reclaim-ledger/src/collection.rs	park_checkpoint	shell	thin async I/O shell over verified collection steps
@@ -2825,8 +3359,12 @@ rust/crates/reclaim-ledger/src/collection.rs	prepare_disposal_completion	shell	t
 rust/crates/reclaim-ledger/src/collection.rs	prepare_settlement	shell	thin collection shell; drop_step::seals_require_replace decides
 rust/crates/reclaim-ledger/src/collection.rs	protected	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	publish_lease_row	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	raise_held_answer_floor	shell	change_witness_fence decides; open callees: change_witness_fence (unit-store/src/ephemeral.rs)
 rust/crates/reclaim-ledger/src/collection.rs	read_disposal_completion	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	read_root_register	shell	takes the register of observe_root
 rust/crates/reclaim-ledger/src/collection.rs	reconcile_segment_drop	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	reconcile_segment_drop_if_tombstoned	shell	passes the call to reconcile_segment_drop
+rust/crates/reclaim-ledger/src/collection.rs	reconcile_segment_drops	shell	recovers the leases and then finishes the drops; open callees: recover_segment_leases (this file), finish_segment_drops (this file)
 rust/crates/reclaim-ledger/src/collection.rs	record	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	record_drop_window_row	shell	thin collection shell; drop_step::window_overflow decides
 rust/crates/reclaim-ledger/src/collection.rs	record_for_publication	shell	thin async I/O shell over verified collection steps
@@ -2838,18 +3376,22 @@ rust/crates/reclaim-ledger/src/collection.rs	recorded_seals	shell	thin collectio
 rust/crates/reclaim-ledger/src/collection.rs	refused_edit	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	register_kind	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	register_segment_lease	shell	thin collection shell; key_sweep::below decides
+rust/crates/reclaim-ledger/src/collection.rs	register_writer_roots	shell	passes the roots to edit_roots, which decides; open callees: edit_roots (this file), withheld (reclaim-ledger/src/collection/opening.rs)
 rust/crates/reclaim-ledger/src/collection.rs	registered_epoch	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	registered_root	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	release_claim_key	shell	one delete of the key; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
 rust/crates/reclaim-ledger/src/collection.rs	release_claims	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	release_disposed_child	shell	thin collection shell; lineage::release_disposing_child decides
 rust/crates/reclaim-ledger/src/collection.rs	require_unit_objects	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	reserve_objects	shell	thin collection shell; object_names::reserve decides
 rust/crates/reclaim-ledger/src/collection.rs	retire_below_lost	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	retire_disposed_payloads	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	retire_lost_segments	shell	passes the call to retire_local_segments; open callees: retire_local_segments (this file)
 rust/crates/reclaim-ledger/src/collection.rs	retire_terminal_segments	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	retired_key_leases	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	retired_keys	shell	thin collection projection or adapter over verified steps
 rust/crates/reclaim-ledger/src/collection.rs	retirement_records	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	retirements	shell	collects the stream of retirement_records; open callees: retirement_records (this file)
 rust/crates/reclaim-ledger/src/collection.rs	rotate_served_prefix	shell	thin collection shell; key_sweep::rotated decides
 rust/crates/reclaim-ledger/src/collection.rs	run_lease_edit_once	shell	thin collection shell; lease_edit_run::begin decides
 rust/crates/reclaim-ledger/src/collection.rs	save_key_sweep_cursor	shell	thin collection shell; key_step::format_matches decides
@@ -2872,7 +3414,9 @@ rust/crates/reclaim-ledger/src/collection.rs	send	shell	thin collection shell; k
 rust/crates/reclaim-ledger/src/collection.rs	send_raw	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	send_segment_drop	shell	thin collection shell; send_drop_run::begin decides
 rust/crates/reclaim-ledger/src/collection.rs	settle_observed_tombstone	shell	thin collection shell; drop_step::needs_tombstone_acknowledgement decides
+rust/crates/reclaim-ledger/src/collection.rs	settle_pre_barrier_drop	shell	passes the call to settle_observed_tombstone; open callees: settle_observed_tombstone (this file)
 rust/crates/reclaim-ledger/src/collection.rs	settle_segment_drop	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	settle_segment_drops	shell	passes the call to finish_segment_drops; open callees: finish_segment_drops (this file)
 rust/crates/reclaim-ledger/src/collection.rs	stage_boundary	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	sweep_segment_journals	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	tagged_lease_row	shell	thin async I/O shell over verified collection steps
@@ -2886,10 +3430,14 @@ rust/crates/reclaim-ledger/src/collection.rs	wake_checkpoint	shell	thin async I/
 rust/crates/reclaim-ledger/src/collection.rs	withdraw_late_birth	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	withdraw_late_birth_record	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	withdraw_log_tail	shell	thin async I/O shell over verified collection steps
+rust/crates/reclaim-ledger/src/collection.rs	withdraw_root_register	shell	one delete of the register; open callees: delete_missing_ok (unit-store/src/passthrough.rs)
 rust/crates/reclaim-ledger/src/collection.rs	witness_retirement	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	write_disposal_completion	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	write_disposal_ready	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	write_disposal_ready_once	shell	thin collection shell; drop_step::ready_write_action decides
+rust/crates/reclaim-ledger/src/collection.rs	write_disposal_settled	shell	one write of the completion; open callees: write_disposal_completion (this file), database (this file)
+rust/crates/reclaim-ledger/src/collection.rs	write_final_retirement	shell	one put of the record
+rust/crates/reclaim-ledger/src/collection.rs	write_retirement	shell	prepare decides whether there is a record; it is written once; open callees: prepare (this file), record (this file)
 rust/crates/reclaim-ledger/src/collection.rs	write_root_register	shell	thin collection shell; key_step::should_delete_before_install decides
 rust/crates/reclaim-ledger/src/collection.rs	write_tagged_bytes	shell	thin async I/O shell over verified collection steps
 rust/crates/reclaim-ledger/src/collection.rs	write_tombstone	shell	thin async I/O shell over verified collection steps
@@ -4313,10 +4861,6 @@ rust/crates/writer/src/pipeline/erasure/hold.rs	settle_fenced_family_hold	shell	
 rust/crates/writer/src/pipeline/expiry/invitation.rs	forget	shell	writes its arguments into the fields that they name; open callees: invited (this file)
 rust/crates/writer/src/pipeline/expiry/owner.rs	claim_invitation	shell	passes the call on with its own arguments; open callees: claim (writer/src/pipeline/expiry/invitation.rs)
 rust/crates/writer/src/pipeline/floor_raise.rs	floor_clamp	shell	passes the call on with its own arguments; open callees: floor_clamp_with_pin (this file)
-rust/crates/writer/src/pipeline/flush.rs	chain_at	shell	passes the call on with its own arguments; open callees: chain_scan (this file)
-rust/crates/writer/src/pipeline/flush.rs	has_upload_lease_margin	shell	claim_outlasts decides; open callees: commit_margin (this file)
-rust/crates/writer/src/pipeline/flush.rs	root_checkpoint	shell	passes the call on with its own arguments; open callees: opened_roots (this file), checkpoint (this file)
-rust/crates/writer/src/pipeline/flush.rs	settled_for_flush	shell	passes the two epochs to the verified may_cut; open callees: settled_authority (this file)
 rust/crates/writer/src/pipeline/flush.rs	accept_job	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	advance_history_floor	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	advance_restorable_floor	shell	thin async I/O orchestration shell
@@ -4333,6 +4877,7 @@ rust/crates/writer/src/pipeline/flush.rs	boundary_root_pending	shell	thin delega
 rust/crates/writer/src/pipeline/flush.rs	bytes_due	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	certified_root	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	certify_root	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/flush.rs	chain_at	shell	passes the call on with its own arguments; open callees: chain_scan (this file)
 rust/crates/writer/src/pipeline/flush.rs	changed_cut	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/flush.rs	checkpoint	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	claim	shell	thin delegation and state projection shell
@@ -4368,6 +4913,7 @@ rust/crates/writer/src/pipeline/flush.rs	follow_root	shell	thin async I/O orches
 rust/crates/writer/src/pipeline/flush.rs	forget_taken_files	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	fork_scan	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	found	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/flush.rs	has_upload_lease_margin	shell	claim_outlasts decides; open callees: commit_margin (this file)
 rust/crates/writer/src/pipeline/flush.rs	history_floor_in_force	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	hold_publication_page	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	idle_delay	shell	thin delegation and state projection shell
@@ -4443,11 +4989,13 @@ rust/crates/writer/src/pipeline/flush.rs	retirement_owners	shell	thin delegation
 rust/crates/writer/src/pipeline/flush.rs	retirement_owners_leased	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	rewrite	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	root_chain	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/flush.rs	root_checkpoint	shell	passes the call on with its own arguments; open callees: opened_roots (this file), checkpoint (this file)
 rust/crates/writer/src/pipeline/flush.rs	root_erasure_current	shell	thin shell; verified plan_step::root_erasure_is_current decides
 rust/crates/writer/src/pipeline/flush.rs	seal_tip	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	segment_scan	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	send	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	settled_authority	shell	thin shell; delegates decision to verified acknowledged
+rust/crates/writer/src/pipeline/flush.rs	settled_for_flush	shell	passes the two epochs to the verified may_cut; open callees: settled_authority (this file)
 rust/crates/writer/src/pipeline/flush.rs	sketch_drops	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/flush.rs	stage_prepared_root	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/flush.rs	stage_root	shell	thin async I/O orchestration shell
@@ -4477,9 +5025,6 @@ rust/crates/writer/src/pipeline/quarantine.rs	require_quarantine_clear	shell	req
 rust/crates/writer/src/pipeline/replay.rs	applied_prefix	shell	passes the call on with its own arguments; open callees: require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/replay.rs	catch_up	shell	passes the call on with its own arguments; open callees: replay (this file)
 rust/crates/writer/src/pipeline/restore.rs	admit_restored_head	shell	admit_park decides; open callees: admit_park (reclaim-ledger/src/collection.rs)
-rust/crates/writer/src/pipeline/restore.rs	recorded_restore	shell	passes the call on with its own arguments; open callees: saved_restore (this file)
-rust/crates/writer/src/pipeline/restore.rs	restore_cap_time	shell	passes the call on with its own arguments; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs), require_prefix (writer/src/pipeline.rs)
-rust/crates/writer/src/pipeline/restore.rs	seal_restore_entry	shell	passes the call on with its own arguments; open callees: require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/restore.rs	arm_restored_index_stages	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	assign_restore_commit	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/restore.rs	at_restore_head	shell	thin shell; delegates decision to verified order_step
@@ -4532,6 +5077,7 @@ rust/crates/writer/src/pipeline/restore.rs	prepare_restore	shell	thin async I/O 
 rust/crates/writer/src/pipeline/restore.rs	publish_last_restore	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	publish_owed_restore	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	raise_answer_floor	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	recorded_restore	shell	passes the call on with its own arguments; open callees: saved_restore (this file)
 rust/crates/writer/src/pipeline/restore.rs	recorded_stamped_head	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	recover	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	report_restored_deadlines	shell	thin async I/O orchestration shell
@@ -4542,6 +5088,7 @@ rust/crates/writer/src/pipeline/restore.rs	require_settled_restore	shell	thin va
 rust/crates/writer/src/pipeline/restore.rs	require_unretired_basis	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	reserve	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	resolve_restore_time	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	restore_cap_time	shell	passes the call on with its own arguments; open callees: surviving_data_time (fold-persisted/src/persisted/open_basis.rs), require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/restore.rs	restore_cold	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	restore_cold_cut	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	restore_frame_log	shell	thin delegation and state projection shell
@@ -4556,6 +5103,7 @@ rust/crates/writer/src/pipeline/restore.rs	restored_standing	shell	thin async I/
 rust/crates/writer/src/pipeline/restore.rs	rewind_ticket	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	run	shell	thin shell; delegates decision to verified expose_run
 rust/crates/writer/src/pipeline/restore.rs	saved_restore	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/restore.rs	seal_restore_entry	shell	passes the call on with its own arguments; open callees: require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/restore.rs	sealed_restore	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	settle_last_restore	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/restore.rs	settle_restore_base	shell	thin shell; verified plan_step::base_needs_settle decides
@@ -4582,43 +5130,6 @@ rust/crates/writer/src/pipeline/suspension.rs	page_kept_records	shell	passes the
 rust/crates/writer/src/pipeline/turns.rs	require_keyed_turn	shell	require_current_turn decides; open callees: require_current_turn (this file)
 rust/crates/writer/src/pipeline/turns.rs	reservation_limits	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/turns.rs	reservation_limits_source	shell	builds the value from its own arguments
-rust/crates/writer/src/pipeline/writer.rs	anchored_receipt	shell	passes the call on with its own arguments; open callees: base_anchored_receipt (this file)
-rust/crates/writer/src/pipeline/writer.rs	append_lineage_mask	shell	appends one beacon with the mask given; open callees: plain (writer/src/pipeline/writer/record_sections.rs), reserve_control (this file), commit_one (writer/src/pipeline/writer/append.rs)
-rust/crates/writer/src/pipeline/writer.rs	append_restore	shell	lands one beacon with the rewind given; open callees: plain (writer/src/pipeline/writer/record_sections.rs), reserve_control (this file), land (writer/src/pipeline/restore.rs or writer/src/pipeline/writer/append.rs)
-rust/crates/writer/src/pipeline/writer.rs	append_section_group	shell	wraps the entries and appends them; open callees: append_entries (this file)
-rust/crates/writer/src/pipeline/writer.rs	append_sections	shell	appends one beacon with the sections given; open callees: plain (writer/src/pipeline/writer/record_sections.rs), require_settled_epoch (this file), reserve_control (this file), commit_one (writer/src/pipeline/writer/append.rs)
-rust/crates/writer/src/pipeline/writer.rs	asks_owner_time	shell	asks_owner_time of the step decides; open callees: require_prefix (writer/src/pipeline.rs)
-rust/crates/writer/src/pipeline/writer.rs	commit_router	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
-rust/crates/writer/src/pipeline/writer.rs	commit_router_calibration	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
-rust/crates/writer/src/pipeline/writer.rs	committed_reaches	shell	reaches_horizon decides; open callees: require_prefix (writer/src/pipeline.rs)
-rust/crates/writer/src/pipeline/writer.rs	confirmed_head	shell	takes the head of planned_head; open callees: planned_head (this file)
-rust/crates/writer/src/pipeline/writer.rs	drain_fence_lineage	shell	sends one control to the writer and waits for its answer
-rust/crates/writer/src/pipeline/writer.rs	end	shell	marks the handle ended and sends one control; open callees: ask (writer/src/pipeline/writer/leave.rs)
-rust/crates/writer/src/pipeline/writer.rs	fence_for_move	shell	sends one control to the writer and waits for its answer
-rust/crates/writer/src/pipeline/writer.rs	flush	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
-rust/crates/writer/src/pipeline/writer.rs	idle_delay	shell	passes the call on with its own arguments; open callees: idle_delay (writer/src/pipeline/flush.rs)
-rust/crates/writer/src/pipeline/writer.rs	job_root	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
-rust/crates/writer/src/pipeline/writer.rs	key	shell	builds the value from its own arguments
-rust/crates/writer/src/pipeline/writer.rs	new_pipeline	shell	passes the prefix to pipeline_from; open callees: pipeline_from (this file), require_prefix (writer/src/pipeline.rs)
-rust/crates/writer/src/pipeline/writer.rs	offer_waiting	shell	passes the call on with its own arguments; open callees: offer (this file)
-rust/crates/writer/src/pipeline/writer.rs	park	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
-rust/crates/writer/src/pipeline/writer.rs	pause	shell	reads the pause of one shipment
-rust/crates/writer/src/pipeline/writer.rs	project_receipt	shell	passes the call on with its own arguments
-rust/crates/writer/src/pipeline/writer.rs	publish_derived	shell	passes the record to publish_job of the pipeline
-rust/crates/writer/src/pipeline/writer.rs	published_reaches	shell	reaches_horizon decides; open callees: published_witnessed_lo (this file)
-rust/crates/writer/src/pipeline/writer.rs	receipt_namespace	shell	gives back what it holds; open callees: transaction (this file), authority (this file)
-rust/crates/writer/src/pipeline/writer.rs	resume_fence_lineage	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
-rust/crates/writer/src/pipeline/writer.rs	retirement_owners	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
-rust/crates/writer/src/pipeline/writer.rs	sample_under	shell	takes one idle time; require_settled_epoch decides; open callees: sample_idle_time (log/src/segment_log.rs), require_settled_epoch (this file)
-rust/crates/writer/src/pipeline/writer.rs	send_boxed_work	shell	passes the call on with its own arguments
-rust/crates/writer/src/pipeline/writer.rs	settled_flush	shell	require_settled_epoch decides; open callees: require_settled_epoch (this file)
-rust/crates/writer/src/pipeline/writer.rs	shared	shell	builds the value from its own arguments; open callees: spawn (this file), run (this file)
-rust/crates/writer/src/pipeline/writer.rs	shutdown	shell	sends one control to the writer and waits for its answer
-rust/crates/writer/src/pipeline/writer.rs	simulated_pair	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
-rust/crates/writer/src/pipeline/writer.rs	transact_scoped	shell	passes the write and its scope to submit; open callees: submit (this file)
-rust/crates/writer/src/pipeline/writer.rs	tx_status_scoped	shell	passes the call on with its own arguments
-rust/crates/writer/src/pipeline/writer.rs	unflushed_bytes	shell	passes the call on with its own arguments; open callees: unpublished (writer/src/speculation.rs)
-rust/crates/writer/src/pipeline/writer.rs	withdraw_writer	shell	passes the call on with its own arguments; open callees: withdraw (this file)
 rust/crates/writer/src/pipeline/writer.rs	actor_gone	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	adapter_submit	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	adapter_submit_ordered	shell	thin async I/O orchestration shell
@@ -4627,6 +5138,7 @@ rust/crates/writer/src/pipeline/writer.rs	admit_schemas	shell	thin async I/O orc
 rust/crates/writer/src/pipeline/writer.rs	admits_masks	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	advance_idle_owner_time	shell	forwards one request or control to the writer actor
 rust/crates/writer/src/pipeline/writer.rs	allows_writes	shell	thin shell; delegates decision to verified publication_turn
+rust/crates/writer/src/pipeline/writer.rs	anchored_receipt	shell	passes the call on with its own arguments; open callees: base_anchored_receipt (this file)
 rust/crates/writer/src/pipeline/writer.rs	answered	shell	thin shell; delegates decision to verified asked
 rust/crates/writer/src/pipeline/writer.rs	append_authority	shell	thin shell; delegates decision to verified acknowledged
 rust/crates/writer/src/pipeline/writer.rs	append_can_witness	shell	thin delegation and state projection shell
@@ -4637,11 +5149,16 @@ rust/crates/writer/src/pipeline/writer.rs	append_files	shell	constructs typed re
 rust/crates/writer/src/pipeline/writer.rs	append_genesis	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	append_group	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	append_idle_beacon	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	append_lineage_mask	shell	appends one beacon with the mask given; open callees: plain (writer/src/pipeline/writer/record_sections.rs), reserve_control (this file), commit_one (writer/src/pipeline/writer/append.rs)
+rust/crates/writer/src/pipeline/writer.rs	append_restore	shell	lands one beacon with the rewind given; open callees: plain (writer/src/pipeline/writer/record_sections.rs), reserve_control (this file), land (writer/src/pipeline/restore.rs or writer/src/pipeline/writer/append.rs)
 rust/crates/writer/src/pipeline/writer.rs	append_root_record	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	append_section_group	shell	wraps the entries and appends them; open callees: append_entries (this file)
+rust/crates/writer/src/pipeline/writer.rs	append_sections	shell	appends one beacon with the sections given; open callees: plain (writer/src/pipeline/writer/record_sections.rs), require_settled_epoch (this file), reserve_control (this file), commit_one (writer/src/pipeline/writer/append.rs)
 rust/crates/writer/src/pipeline/writer.rs	append_sections_before	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	applied_fence_floors	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	apply	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	apply_router	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	asks_owner_time	shell	asks_owner_time of the step decides; open callees: require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/writer.rs	authority	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	bar	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	base_anchored_receipt	shell	thin async I/O orchestration shell
@@ -4660,7 +5177,11 @@ rust/crates/writer/src/pipeline/writer.rs	certify_read_index	shell	forwards one 
 rust/crates/writer/src/pipeline/writer.rs	check_snapshot_scope	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	commit	shell	thin channel plumbing for actor request or reply
 rust/crates/writer/src/pipeline/writer.rs	commit_reserved	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	commit_router	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	commit_router_calibration	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	committed_reaches	shell	reaches_horizon decides; open callees: require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/writer.rs	confirm_read	shell	forwards one request or control to the writer actor
+rust/crates/writer/src/pipeline/writer.rs	confirmed_head	shell	takes the head of planned_head; open callees: planned_head (this file)
 rust/crates/writer/src/pipeline/writer.rs	control	shell	thin shell; delegates decision to verified asked
 rust/crates/writer/src/pipeline/writer.rs	control_anchors	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	current_tx_status	shell	thin async I/O orchestration shell
@@ -4668,17 +5189,21 @@ rust/crates/writer/src/pipeline/writer.rs	deadline	shell	thin delegation and sta
 rust/crates/writer/src/pipeline/writer.rs	default	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	drain	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	drain_cut	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	drain_fence_lineage	shell	sends one control to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer.rs	drop	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	drop_refused	shell	thin shell; verified plan_step::should_withdraw_on_drop_refusal decides
 rust/crates/writer/src/pipeline/writer.rs	durable_lookup	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	end	shell	marks the handle ended and sends one control; open callees: ask (writer/src/pipeline/writer/leave.rs)
 rust/crates/writer/src/pipeline/writer.rs	end_by_panic	shell	thin channel plumbing for actor request or reply
 rust/crates/writer/src/pipeline/writer.rs	end_idle_hold	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	ensure_horizon_published	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	exact_mirror	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	fail	shell	thin channel plumbing for actor request or reply
+rust/crates/writer/src/pipeline/writer.rs	fence_for_move	shell	sends one control to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer.rs	finish_applied_erase	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	fixture	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	fleet_clock_bounds	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	flush	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	flush_pressure	shell	thin shell; verified plan_step::flush_window_exhausted decides
 rust/crates/writer/src/pipeline/writer.rs	fresh_cut	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	fresh_planned_head	shell	forwards one request or control to the writer actor
@@ -4689,12 +5214,15 @@ rust/crates/writer/src/pipeline/writer.rs	hear	shell	thin delegation and state p
 rust/crates/writer/src/pipeline/writer.rs	hold_publication_pages	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	holding	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	holds_head_lease	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	idle_delay	shell	passes the call on with its own arguments; open callees: idle_delay (writer/src/pipeline/flush.rs)
 rust/crates/writer/src/pipeline/writer.rs	inherited_receipt	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	install_writer	shell	thin shell; delegates decision to verified acknowledged
 rust/crates/writer/src/pipeline/writer.rs	interrupted	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/writer.rs	into_anomaly	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	is_deciding	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	is_finished	shell	thin variant projection or dispatch over enum
+rust/crates/writer/src/pipeline/writer.rs	job_root	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	key	shell	builds the value from its own arguments
 rust/crates/writer/src/pipeline/writer.rs	key_in_doubt	shell	thin shell; verified plan_step::key_in_doubt decides
 rust/crates/writer/src/pipeline/writer.rs	keys_work	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	leased	shell	forwards one request or control to the writer actor
@@ -4706,12 +5234,14 @@ rust/crates/writer/src/pipeline/writer.rs	maintain_routers	shell	thin async I/O 
 rust/crates/writer/src/pipeline/writer.rs	matches_observed_head	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	may_be_fenced	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	new	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	new_pipeline	shell	passes the prefix to pipeline_from; open callees: pipeline_from (this file), require_prefix (writer/src/pipeline.rs)
 rust/crates/writer/src/pipeline/writer.rs	next_due_index	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	note_flush_pressure	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	notify_decided	shell	thin channel plumbing for actor request or reply
 rust/crates/writer/src/pipeline/writer.rs	observe_queue	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	offer	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	offer_publication	shell	forwards one request or control to the writer actor
+rust/crates/writer/src/pipeline/writer.rs	offer_waiting	shell	passes the call on with its own arguments; open callees: offer (this file)
 rust/crates/writer/src/pipeline/writer.rs	on_local_progress	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	order	shell	thin shell; delegates decision to verified asked
 rust/crates/writer/src/pipeline/writer.rs	order_error	shell	constructs typed refusal anomaly
@@ -4719,6 +5249,8 @@ rust/crates/writer/src/pipeline/writer.rs	order_router	shell	forwards one reques
 rust/crates/writer/src/pipeline/writer.rs	original_receipt	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	outcome_unknown	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	owns_observed_head	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	park	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	pause	shell	reads the pause of one shipment
 rust/crates/writer/src/pipeline/writer.rs	phase	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	pipeline_closed	shell	constructs typed refusal anomaly
 rust/crates/writer/src/pipeline/writer.rs	pipeline_from	shell	thin delegation and state projection shell
@@ -4731,14 +5263,18 @@ rust/crates/writer/src/pipeline/writer.rs	prepare_again	shell	constructs typed r
 rust/crates/writer/src/pipeline/writer.rs	prepare_for	shell	thin channel plumbing for actor request or reply
 rust/crates/writer/src/pipeline/writer.rs	probe_round	shell	thin shell; delegates decision to verified park_step
 rust/crates/writer/src/pipeline/writer.rs	project_answer	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	project_receipt	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/writer.rs	project_with_labels	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	publish_cold_offload	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	publish_derived	shell	passes the record to publish_job of the pipeline
 rust/crates/writer/src/pipeline/writer.rs	publish_head	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	publish_job	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	publish_snapshot	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	published_reaches	shell	reaches_horizon decides; open callees: published_witnessed_lo (this file)
 rust/crates/writer/src/pipeline/writer.rs	published_witnessed_lo	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	purpose	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	ready	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/writer.rs	receipt_namespace	shell	gives back what it holds; open callees: transaction (this file), authority (this file)
 rust/crates/writer/src/pipeline/writer.rs	record_attempt	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	record_outcome	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	record_outcome_if_retained	shell	thin delegation and state projection shell
@@ -4754,16 +5290,24 @@ rust/crates/writer/src/pipeline/writer.rs	request	shell	thin shell; delegates de
 rust/crates/writer/src/pipeline/writer.rs	require_router_purge	shell	thin shell; verified plan_step::router_purge_settled decides
 rust/crates/writer/src/pipeline/writer.rs	require_settled_epoch	shell	thin shell; verified plan_step::epoch_matches decides
 rust/crates/writer/src/pipeline/writer.rs	reserve_control	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	resume_fence_lineage	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
+rust/crates/writer/src/pipeline/writer.rs	retirement_owners	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	retry_conflict	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	run	shell	thin channel plumbing for actor request or reply
+rust/crates/writer/src/pipeline/writer.rs	sample_under	shell	takes one idle time; require_settled_epoch decides; open callees: sample_idle_time (log/src/segment_log.rs), require_settled_epoch (this file)
 rust/crates/writer/src/pipeline/writer.rs	scope	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	seed_bound	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	send_boxed_work	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/writer.rs	send_live	shell	thin channel plumbing for actor request or reply
 rust/crates/writer/src/pipeline/writer.rs	settle_on_exit	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	settled_flush	shell	require_settled_epoch decides; open callees: require_settled_epoch (this file)
 rust/crates/writer/src/pipeline/writer.rs	settled_prefix	shell	constructs typed refusal anomaly
+rust/crates/writer/src/pipeline/writer.rs	shared	shell	builds the value from its own arguments; open callees: spawn (this file), run (this file)
 rust/crates/writer/src/pipeline/writer.rs	ship	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	shipped	shell	thin shell; verified plan_step::reports_ship_stall decides
+rust/crates/writer/src/pipeline/writer.rs	shutdown	shell	sends one control to the writer and waits for its answer
 rust/crates/writer/src/pipeline/writer.rs	shutdown_writer	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	simulated_pair	shell	sends one request to the writer and waits for its answer; open callees: request (this file)
 rust/crates/writer/src/pipeline/writer.rs	space_refused	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	speculative_head	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	speculative_read_admission	shell	thin async I/O orchestration shell
@@ -4783,10 +5327,13 @@ rust/crates/writer/src/pipeline/writer.rs	transact	shell	thin async I/O orchestr
 rust/crates/writer/src/pipeline/writer.rs	transact_admitted	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	transact_at_epoch	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	transact_kind	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	transact_scoped	shell	passes the write and its scope to submit; open callees: submit (this file)
 rust/crates/writer/src/pipeline/writer.rs	transaction	shell	thin variant projection or dispatch over enum
 rust/crates/writer/src/pipeline/writer.rs	tx_status	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	tx_status_in	shell	thin async I/O orchestration shell
+rust/crates/writer/src/pipeline/writer.rs	tx_status_scoped	shell	passes the call on with its own arguments
 rust/crates/writer/src/pipeline/writer.rs	undecided	shell	thin delegation and state projection shell
+rust/crates/writer/src/pipeline/writer.rs	unflushed_bytes	shell	passes the call on with its own arguments; open callees: unpublished (writer/src/speculation.rs)
 rust/crates/writer/src/pipeline/writer.rs	unless_erasing	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	unsent	shell	thin shell; delegates decision to verified asked
 rust/crates/writer/src/pipeline/writer.rs	upload_deadline	shell	forwards one request or control to the writer actor
@@ -4798,6 +5345,7 @@ rust/crates/writer/src/pipeline/writer.rs	watch_applied	shell	thin delegation an
 rust/crates/writer/src/pipeline/writer.rs	watch_restorable_floor	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	with_ceiling	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	withdraw	shell	thin channel plumbing for actor request or reply
+rust/crates/writer/src/pipeline/writer.rs	withdraw_writer	shell	passes the call on with its own arguments; open callees: withdraw (this file)
 rust/crates/writer/src/pipeline/writer.rs	without_actor	shell	thin delegation and state projection shell
 rust/crates/writer/src/pipeline/writer.rs	witness	shell	thin async I/O orchestration shell
 rust/crates/writer/src/pipeline/writer.rs	write_features	shell	thin delegation and state projection shell

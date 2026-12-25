@@ -1167,6 +1167,26 @@ impl SegmentLog {
         failure.map_or(Ok(()), Err)
     }
 
+    async fn verify_idle_stamp_chains(seat: &SeatedLog, segment: &SegmentRef, stamps: &Stamps) -> Result<()> {
+        let mut chains = std::collections::BTreeMap::new();
+        chains.insert(segment.genesis.predecessor_end(), logkeeper_contract::chain_base(segment.id));
+        for stamp in &stamps.stamps {
+            let chain = match chains.get(&stamp.accepted) {
+                Some(chain) => *chain,
+                None => {
+                    let seal = seat.writer.committed_seal(stamp.accepted).await.map_err(crate::time::unwitnessed)?;
+                    if seal.last != stamp.accepted || VerifiedSeal::verify(&segment.genesis, &seal).is_err() {
+                        return Err(invalid_entry());
+                    }
+                    chains.insert(stamp.accepted, seal.chain);
+                    seal.chain
+                }
+            };
+            if chain != stamp.chain { return Err(invalid_entry()); }
+        }
+        Ok(())
+    }
+
     /// Samples the seated log's keepers for an on-demand Beacon, validating
     /// pure-signed X-7 cluster consistency, verifying committed stamp chains
     /// BEFORE observing keeper-signed bounds into the fleet envelope, and
@@ -1182,34 +1202,36 @@ impl SegmentLog {
         let nonce = stamps.nonce.as_ref()
             .ok_or_else(|| crate::time::unwitnessed("an idle stamp round has no challenge"))?;
         let verified = stamps.verify_online_round(
-            &segment.genesis.header(),
-            nonce,
-            seat.log.verifier.now(),
-            round_time,
-            seat.log.policy_floor(),
+            &segment.genesis.header(), nonce, seat.log.verifier.now(), round_time, seat.log.policy_floor(),
         );
-        let mut chains = std::collections::BTreeMap::new();
-        chains.insert(segment.genesis.predecessor_end(), logkeeper_contract::chain_base(segment.id));
-        for stamp in &stamps.stamps {
-            let chain = match chains.get(&stamp.accepted) {
-                Some(chain) => *chain,
-                None => {
-                    let seal = seat.writer.committed_seal(stamp.accepted).await.map_err(crate::time::unwitnessed)?;
-                    if seal.last != stamp.accepted || VerifiedSeal::verify(&segment.genesis, &seal).is_err() {
-                        return Err(invalid_entry());
-                    }
-                    chains.insert(stamp.accepted, seal.chain);
-                    seal.chain
-                }
-            };
-            if chain != stamp.chain {
-                return Err(invalid_entry());
-            }
-        }
+        Self::verify_idle_stamp_chains(seat, segment, &stamps).await?;
         let round = seat.log.take_round(verified)?.strengthen_policy(seat.log.policy_floor()).map_err(crate::time::unwitnessed)?;
         seat.require_current().map_err(segment_log_error)?;
         if !seat.stand().same_opening(&stand) { return Err(crate::no_writer()); }
         Ok(IdleTimeSample { opening: stand.opening(), database: self.database, stamps, round, min_strict_floor: None })
+    }
+
+    fn require_idle_sample_stand(&self, sample: &IdleTimeSample) -> Result<(&SeatedLog, Arc<crate::seat::Stand>)> {
+        let seat = self.seated_on().map_err(segment_log_error)?;
+        let stand = seat.stand();
+        seat.require_current().map_err(segment_log_error)?;
+        if !crate::segment_step::idle_sample_matches(
+            sample.database == self.database,
+            sample.stamps.segment == stand.segment.id,
+            stand.matches_opening(&sample.opening),
+        ) {
+            return Err(crate::no_writer());
+        }
+        Ok((seat, stand))
+    }
+
+    fn header_for_round(stand: &crate::seat::Stand, segment: SegmentId) -> Result<logkeeper_contract::SegmentHeader> {
+        if segment == stand.segment.id {
+            return Ok(stand.segment.genesis.header());
+        }
+        stand.tail.iter().find(|item| item.id == segment)
+            .map(|item| item.genesis.header())
+            .ok_or_else(crate::no_writer)
     }
 
     /// Projects the exact durable idle Beacon lower and upper bounds that
@@ -1217,39 +1239,15 @@ impl SegmentLog {
     /// both any in-flight policy floor widening and any pending unfolded append
     /// rounds (including rolled-over predecessor tail segments).
     pub fn project_idle_beacon(&self, sample: &IdleTimeSample) -> Result<IdleBeaconProjection> {
-        let seat = self.seated_on().map_err(segment_log_error)?;
-        let stand = seat.stand();
-        seat.require_current().map_err(segment_log_error)?;
-        if sample.database != self.database || sample.stamps.segment != stand.segment.id
-            || !stand.matches_opening(&sample.opening)
-        {
-            return Err(crate::no_writer());
-        }
-        let policy_floor = sample
-            .policy_floor()
-            .union(seat.log.policy_floor())
+        let (seat, stand) = self.require_idle_sample_stand(sample)?;
+        let policy_floor = sample.policy_floor().union(seat.log.policy_floor())
             .ok_or_else(|| crate::time::unwitnessed("invalid idle Beacon policy floor"))?;
-        let strengthened = sample
-            .round
-            .strengthen_policy(policy_floor)
-            .map_err(crate::time::unwitnessed)?;
+        let strengthened = sample.round.strengthen_policy(policy_floor).map_err(crate::time::unwitnessed)?;
         let mut lower = strengthened.earliest_end_us();
         let upper = strengthened.latest_begin_us();
-        let pending = seat.witnessed.peek_unfolded_rounds();
-        for round in &pending {
-            let header = if round.stamps.segment == stand.segment.id {
-                stand.segment.genesis.header()
-            } else {
-                stand
-                    .tail
-                    .iter()
-                    .find(|segment| segment.id == round.stamps.segment)
-                    .map(|segment| segment.genesis.header())
-                    .ok_or_else(crate::no_writer)?
-            };
-            let bound = round
-                .stamps
-                .append_lower_bound(&header, seat.log.verifier.now(), policy_floor)
+        for round in &seat.witnessed.peek_unfolded_rounds() {
+            let header = Self::header_for_round(&stand, round.stamps.segment)?;
+            let bound = round.stamps.append_lower_bound(&header, seat.log.verifier.now(), policy_floor)
                 .map_err(crate::time::unwitnessed)?;
             lower = lower.max(bound.as_micros());
         }
@@ -1260,59 +1258,49 @@ impl SegmentLog {
         })
     }
 
+    fn collect_idle_tail_headers(
+        stand: &crate::seat::Stand, rounds: &[rtdb_history::frame_header::IdleRound],
+    ) -> Result<std::collections::BTreeMap<SegmentId, logkeeper_contract::SegmentHeader>> {
+        let ids: std::collections::BTreeSet<_> = rounds.iter()
+            .map(|round| round.stamps.segment)
+            .filter(|id| *id != stand.segment.id)
+            .collect();
+        ids.into_iter().map(|id| Self::header_for_round(stand, id).map(|header| (id, header))).collect()
+    }
+
+    fn check_idle_beacon_floor(proven_us: i64, min_strict_floor: Option<rtdb_value::timestamp::Timestamp>) -> Result<()> {
+        match crate::segment_step::check_idle_floor(proven_us, min_strict_floor.map(|floor| floor.0)) {
+            crate::segment_step::IdleFloorVerdict::Valid => Ok(()),
+            crate::segment_step::IdleFloorVerdict::Overflow => Err(invalid_entry()),
+            crate::segment_step::IdleFloorVerdict::Superseded => Err(Anomaly::from_code(
+                crate::errors::IDLE_BEACON_SUPERSEDED,
+                "The idle Beacon no longer strictly advances the committed time floor under current policy",
+            )),
+        }
+    }
+
     /// Seals a Beacon's checked time together with every unabsorbed append witness.
     pub async fn frame_idle_beacon(
         &self, at: Lsn, coordinates: rtdb_history::frame_header::FrameCoordinates, epoch: WriterEpoch,
         record: &[u8], sample: IdleTimeSample,
     ) -> Result<PreparedFrame> {
-        let seat = self.seated_on().map_err(segment_log_error)?;
-        let stand = seat.stand();
-        seat.require_current().map_err(segment_log_error)?;
-        if sample.database != self.database || sample.stamps.segment != stand.segment.id
-            || !stand.matches_opening(&sample.opening)
-        {
-            return Err(crate::no_writer());
-        }
+        let (seat, stand) = self.require_idle_sample_stand(&sample)?;
         let pending = seat.witnessed.peek_unfolded_rounds();
         let pending_throughs: Vec<Lsn> = pending.iter().map(|round| round.through).collect();
         let mut rounds = pending;
         rounds.push(rtdb_history::frame_header::IdleRound { through: at, stamps: sample.stamps });
-        let tail: std::collections::BTreeMap<_, _> = rounds.iter().map(|round| round.stamps.segment).filter(|id| *id != stand.segment.id)
-            .collect::<std::collections::BTreeSet<_>>().into_iter()
-            .map(|id| stand.tail.iter().find(|segment| segment.id == id)
-                .map(|segment| (id, segment.genesis.header())).ok_or_else(crate::no_writer))
-            .collect::<Result<_>>()?;
-        let floor = sample
-            .round
-            .policy_floor()
-            .union(seat.log.policy_floor())
-            .ok_or_else(invalid_entry)?;
+        let tail = Self::collect_idle_tail_headers(&stand, &rounds)?;
+        let floor = sample.round.policy_floor().union(seat.log.policy_floor()).ok_or_else(invalid_entry)?;
         let (genesis, tail_headers) = (stand.segment.genesis.header(), (!tail.is_empty()).then_some(&tail));
         let judge = rtdb_history::frame_header::RoundJudge::Fresh(seat.log.verifier.now());
         let Some(proven) = rtdb_history::frame_header::derive_idle_witness(&genesis, tail_headers, &rounds, at, judge, floor) else {
-            // Nothing is stored yet, so these votes are in this process alone.
             return Err(match rtdb_history::frame_header::split_history(&genesis, tail_headers, &rounds, judge) {
                 Some(found) => segment_log_error(self.split_history(at, Box::new(found)).await),
                 None => invalid_entry(),
             });
         };
-        if proven.as_micros() >= i64::MAX - 1 {
-            return Err(invalid_entry());
-        }
-        if let Some(min_floor) = sample.min_strict_floor
-            && proven.as_micros() <= min_floor.0
-        {
-            return Err(Anomaly::from_code(
-                crate::errors::IDLE_BEACON_SUPERSEDED,
-                "The idle Beacon no longer strictly advances the committed time floor under current policy",
-            ));
-        }
-        let header = HeaderInput::Idle {
-            time: rtdb_value::timestamp::Timestamp(proven.as_micros()),
-            floor,
-            rounds,
-            tail,
-        };
+        Self::check_idle_beacon_floor(proven.as_micros(), sample.min_strict_floor)?;
+        let header = HeaderInput::Idle { time: rtdb_value::timestamp::Timestamp(proven.as_micros()), floor, rounds, tail };
         let plain = PreparedPlain::new(epoch, record, Vec::new())?;
         let framed = self.seal_plain(&stand, at, coordinates, plain, false, header).await?;
         seat.witnessed.mark_unfolded_carried(at, &pending_throughs);
@@ -2396,10 +2384,7 @@ impl Landed {
 
     /// Only a contiguous origin-bound verified group starting at `next_at` enters the prefix.
     /// Once stopped or refused, no later verified group can ever fill an unresolved hole.
-    fn group(
-        &mut self,
-        outcome: Delivery,
-    ) -> std::result::Result<(), ()> {
+    fn group(&mut self, outcome: Delivery) -> std::result::Result<(), ()> {
         let observation = match outcome {
             Ok(observation) => observation,
             Err(error) => {
@@ -2468,29 +2453,46 @@ pub fn log_error(error: Refusal) -> SegmentLogError {
     if crate::refusal::may_tell(proved, told.word()) { told } else { SegmentLogError::Unavailable }
 }
 
-fn error_row(error: Refusal) -> SegmentLogError {
+fn error_row_authority(error: Refusal) -> std::result::Result<SegmentLogError, Refusal> {
     match error {
-        Refusal::Fenced => SegmentLogError::Fenced,
-        Refusal::Expired => SegmentLogError::Expired,
-        Refusal::WallAhead { wall_us } => SegmentLogError::WallAhead { wall_us },
-        Refusal::Gap { accepted } => SegmentLogError::Conflict { head: accepted },
-        Refusal::NotWriter => SegmentLogError::Unauthorized,
-        Refusal::NotInScope => SegmentLogError::NotInScope,
-        Refusal::StorageDenied { operation, object } => SegmentLogError::StorageDenied { operation, object },
-        Refusal::Ended { current } => SegmentLogError::Ended {
+        Refusal::Fenced => Ok(SegmentLogError::Fenced),
+        Refusal::Expired => Ok(SegmentLogError::Expired),
+        Refusal::WallAhead { wall_us } => Ok(SegmentLogError::WallAhead { wall_us }),
+        Refusal::Gap { accepted } => Ok(SegmentLogError::Conflict { head: accepted }),
+        Refusal::NotWriter => Ok(SegmentLogError::Unauthorized),
+        Refusal::NotInScope => Ok(SegmentLogError::NotInScope),
+        other => Err(other),
+    }
+}
+
+fn error_row_storage(error: Refusal) -> std::result::Result<SegmentLogError, Refusal> {
+    match error {
+        Refusal::StorageDenied { operation, object } => Ok(SegmentLogError::StorageDenied { operation, object }),
+        Refusal::Ended { current } => Ok(SegmentLogError::Ended {
             size: current.value.recorded(),
             split: matches!(current.value, logkeeper_contract::Head::End { cause: logkeeper_contract::EndCause::Split { .. }, .. }),
-        },
-        Refusal::NotFound | Refusal::RetiredUnborn { .. } => SegmentLogError::NotFound,
-        Refusal::RootAbsent => SegmentLogError::RootAbsent,
-        // A read maps them in `page`, which knows the position; no other call meets them.
-        Refusal::Punctured => SegmentLogError::Unavailable,
-        Refusal::Trimmed { base } => SegmentLogError::Trimmed { base },
-        Refusal::TooLarge { max } => SegmentLogError::TooLarge { max },
-        Refusal::MemoTooLarge { .. } => SegmentLogError::TooLarge { max: logkeeper_contract::MAX_TERMINAL_MEMO },
-        Refusal::Full => SegmentLogError::Full,
-        Refusal::PastEnd { last_allowed, end } => SegmentLogError::PastEnd { last_allowed, end },
-        Refusal::Malformed | Refusal::EnvelopeMismatch { .. } | Refusal::InvalidSegmentKey => SegmentLogError::Malformed,
+        }),
+        Refusal::NotFound | Refusal::RetiredUnborn { .. } => Ok(SegmentLogError::NotFound),
+        Refusal::RootAbsent => Ok(SegmentLogError::RootAbsent),
+        Refusal::Trimmed { base } => Ok(SegmentLogError::Trimmed { base }),
+        Refusal::KeyUnavailable => Ok(SegmentLogError::KeyUnavailable),
+        other => Err(other),
+    }
+}
+
+fn error_row_limits(error: Refusal) -> std::result::Result<SegmentLogError, Refusal> {
+    match error {
+        Refusal::TooLarge { max } => Ok(SegmentLogError::TooLarge { max }),
+        Refusal::MemoTooLarge { .. } => Ok(SegmentLogError::TooLarge { max: logkeeper_contract::MAX_TERMINAL_MEMO }),
+        Refusal::Full => Ok(SegmentLogError::Full),
+        Refusal::PastEnd { last_allowed, end } => Ok(SegmentLogError::PastEnd { last_allowed, end }),
+        Refusal::Malformed | Refusal::EnvelopeMismatch { .. } | Refusal::InvalidSegmentKey => Ok(SegmentLogError::Malformed),
+        other => Err(other),
+    }
+}
+
+fn error_row_integrity(error: Refusal) -> SegmentLogError {
+    match error {
         Refusal::JudgeRefused { code, detail } => SegmentLogError::JudgeRefused { code, detail },
         Refusal::Corrupted => SegmentLogError::Corrupted,
         Refusal::DamagedHead { .. } => SegmentLogError::JudgeRefused {
@@ -2500,35 +2502,15 @@ fn error_row(error: Refusal) -> SegmentLogError {
             code: crate::errors::REPLICATION_DIFFERS.name.to_owned(), detail: error.to_string(),
         },
         Refusal::Equivocated { held, sent } => SegmentLogError::Equivocated { held: held.map(|held| *held), sent: *sent },
-        Refusal::NotSilent { .. }
-        | Refusal::FormatUnsupported
-        | Refusal::HeadMoved { .. }
-        | Refusal::TailBeyondRoot { .. }
-        | Refusal::RootBeyondTail { .. }
-        | Refusal::UnprovenLoss
-        | Refusal::ChainMismatch { .. }
-        | Refusal::InvalidFence
-        | Refusal::InvalidBasis
-        | Refusal::ForkParent
-        | Refusal::RootUnavailable
-        | Refusal::NotLost
-        | Refusal::Exists
-        | Refusal::SegmentKeyConflict
-        | Refusal::RetireUnbornConflict
-        | Refusal::NotFenced
-        | Refusal::Needed { .. }
-        | Refusal::Busy
-        | Refusal::EndMismatch { .. }
-        // Alone it doesn't say that history is lost: a checkpoint above the empty segment may cover it.
-        | Refusal::Lapsed
-        // It says nothing about the append, as an unknown outcome does.
-        | Refusal::EndUnrecorded
-        | Refusal::CursorExpired { .. }
-        | Refusal::Exhausted
-        | Refusal::Uncommitted { .. }
-        | Refusal::Unreachable => SegmentLogError::Unavailable,
-        Refusal::KeyUnavailable => SegmentLogError::KeyUnavailable,
+        _ => SegmentLogError::Unavailable,
     }
+}
+
+fn error_row(error: Refusal) -> SegmentLogError {
+    let error = match error_row_authority(error) { Ok(mapped) => return mapped, Err(other) => other };
+    let error = match error_row_storage(error) { Ok(mapped) => return mapped, Err(other) => other };
+    let error = match error_row_limits(error) { Ok(mapped) => return mapped, Err(other) => other };
+    error_row_integrity(error)
 }
 
 /// A seated write's failure. A definite refusal maps as [`log_error`]: nothing was applied, so a `Fenced` is a
@@ -2619,34 +2601,56 @@ pub fn log_record_regressed(at: Lsn) -> Anomaly {
     log_regressed(format!("position {} holds a different record than the one this process applied", at.0))
 }
 
-pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
-    let code = match error {
-        SegmentLogError::Extension { kind, .. } => return kind.anomaly(),
-        SegmentLogError::JudgeRefused { code, detail } => return crate::refusal::judge_anomaly(&code, detail),
+fn segment_error_authority_code(error: &SegmentLogError) -> Option<rtdb_value::error::Code> {
+    Some(match error {
         SegmentLogError::Fenced | SegmentLogError::Unauthorized => crate::errors::WRITER_FENCED,
         SegmentLogError::NotInScope => crate::errors::LOG_SCOPE,
-        SegmentLogError::StorageDenied { operation, object } => {
-            return crate::log_error(Refusal::StorageDenied { operation, object });
-        }
         SegmentLogError::WallAhead { .. } => crate::errors::APPEND_OVERDUE,
         SegmentLogError::PastEnd { .. } => crate::errors::REFUSED_CONFLICT,
         SegmentLogError::Expired => crate::errors::SEGMENT_EXPIRED,
         SegmentLogError::Refused => crate::errors::APPEND_REFUSED,
         SegmentLogError::KeyUnavailable => crate::errors::SEGMENT_KEY_UNAVAILABLE,
-        SegmentLogError::Ended { split: true, .. } => return Anomaly::ended(),
+        _ => return None,
+    })
+}
+
+fn segment_error_history_code(error: &SegmentLogError) -> Option<rtdb_value::error::Code> {
+    Some(match error {
         SegmentLogError::Ended { split: false, .. } => crate::errors::DATABASE_ENDED,
         SegmentLogError::Conflict { .. } => crate::errors::LOG_CONFLICT,
         SegmentLogError::Trimmed { .. } => crate::errors::HISTORY_WINDOW,
         SegmentLogError::TooLarge { .. } => crate::errors::RECORD_TOO_LARGE,
         SegmentLogError::Full => crate::errors::LOG_FULL,
         SegmentLogError::NotFound | SegmentLogError::RootAbsent => crate::errors::REFUSED_NOT_FOUND,
-        SegmentLogError::Unavailable => crate::errors::LOG_UNAVAILABLE,
+        _ => return None,
+    })
+}
+
+fn segment_error_integrity_code(error: &SegmentLogError) -> rtdb_value::error::Code {
+    match error {
         SegmentLogError::Malformed => crate::errors::LOG_MALFORMED_REQUEST,
         SegmentLogError::Corrupted => crate::errors::LOG_CORRUPTED,
         SegmentLogError::SplitHistory(_) => crate::errors::LOG_HISTORY_SPLIT,
         SegmentLogError::Equivocated { .. } => crate::errors::WRITER_EQUIVOCATED,
-    };
-    Anomaly::from_code(code, error.to_string())
+        _ => crate::errors::LOG_UNAVAILABLE,
+    }
+}
+
+pub fn segment_log_error(error: SegmentLogError) -> Anomaly {
+    match error {
+        SegmentLogError::Extension { kind, .. } => return kind.anomaly(),
+        SegmentLogError::JudgeRefused { code, detail } => return crate::refusal::judge_anomaly(&code, detail),
+        SegmentLogError::StorageDenied { operation, object } => {
+            return crate::log_error(Refusal::StorageDenied { operation, object });
+        }
+        SegmentLogError::Ended { split: true, .. } => return Anomaly::ended(),
+        other => {
+            let code = segment_error_authority_code(&other)
+                .or_else(|| segment_error_history_code(&other))
+                .unwrap_or_else(|| segment_error_integrity_code(&other));
+            Anomaly::from_code(code, other.to_string())
+        }
+    }
 }
 
 /// The log's linearizable head and the last masking record at or below it, from one probe.

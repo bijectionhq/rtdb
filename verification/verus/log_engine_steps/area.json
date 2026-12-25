@@ -1,0 +1,344 @@
+{
+  "summary": "Pure Verus-verified decision steps carved out of database_scope, segment_log, scoped_head, and seat: sweep budgets and pre-barrier gating, park/resume control transitions, key-observation and refusal classification, page/trimmed/extension/idle-beacon validation, move-evidence and replication policy fit combination, and seat send/roll/recover/unfenced transition gates.",
+  "caller_sources": [
+    "rust/crates/log/src/database_scope.rs",
+    "rust/crates/log/src/segment_log.rs",
+    "rust/crates/log/src/scoped_head.rs",
+    "rust/crates/log/src/seat.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::scope_step::sweep_limits": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::terminal_sweep_gate": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::terminal_page_action": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::pre_barrier_gate": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::pre_barrier_item_step": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::resume_precondition": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::resume_replayed": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::park_retries_move": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::complete_walk_entry_valid": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::classify_key_observation": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::parked_probe_action": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::parked_name_defers": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::lineage_stamp_admitted": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::gone_asks_coverage": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::walk_descends": "rust/crates/log/src/scope_step.rs",
+    "proof::scope_step::hidden_fence_step": "rust/crates/log/src/scope_step.rs",
+    "proof::segment_step::page_read_step": "rust/crates/log/src/segment_step.rs",
+    "proof::segment_step::trimmed_page_step": "rust/crates/log/src/segment_step.rs",
+    "proof::segment_step::page_matches_request": "rust/crates/log/src/segment_step.rs",
+    "proof::segment_step::extension_place": "rust/crates/log/src/segment_step.rs",
+    "proof::segment_step::classify_open_error": "rust/crates/log/src/segment_step.rs",
+    "proof::segment_step::idle_sample_matches": "rust/crates/log/src/segment_step.rs",
+    "proof::segment_step::check_idle_floor": "rust/crates/log/src/segment_step.rs",
+    "proof::segment_step::idle_seal_valid": "rust/crates/log/src/segment_step.rs",
+    "proof::segment_step::map_refusal_tag": "rust/crates/log/src/segment_step.rs",
+    "proof::segment_step::segment_error_code_class": "rust/crates/log/src/segment_step.rs",
+    "proof::segment_step::fresh_needs_settled_stand": "rust/crates/log/src/segment_step.rs",
+    "proof::head_step::move_head_precheck": "rust/crates/log/src/head_step.rs",
+    "proof::head_step::check_floor_presence": "rust/crates/log/src/head_step.rs",
+    "proof::head_step::floor_boundary_bounds": "rust/crates/log/src/head_step.rs",
+    "proof::head_step::move_lineage_bounds": "rust/crates/log/src/head_step.rs",
+    "proof::head_step::control_rejection": "rust/crates/log/src/head_step.rs",
+    "proof::head_step::admit_resume_decision": "rust/crates/log/src/head_step.rs",
+    "proof::head_step::ambiguous_control_conflict": "rust/crates/log/src/head_step.rs",
+    "proof::head_step::expose_matches_expected": "rust/crates/log/src/head_step.rs",
+    "proof::head_step::private_seal_keeps_identity": "rust/crates/log/src/head_step.rs",
+    "proof::head_step::park_receipt_matches_hot": "rust/crates/log/src/head_step.rs",
+    "proof::head_step::publish_birth_eligible": "rust/crates/log/src/head_step.rs",
+    "proof::head_step::combine_policy_fits": "rust/crates/log/src/head_step.rs",
+    "proof::head_step::read_slot_receipt": "rust/crates/log/src/head_step.rs",
+    "proof::head_step::cursor_put_valid": "rust/crates/log/src/head_step.rs",
+    "proof::head_step::recovered_cut_in_range": "rust/crates/log/src/head_step.rs",
+    "proof::seat_step::send_precheck": "rust/crates/log/src/seat_step.rs",
+    "proof::seat_step::send_failure_mark": "rust/crates/log/src/seat_step.rs",
+    "proof::seat_step::capacity_update": "rust/crates/log/src/seat_step.rs",
+    "proof::seat_step::roll_gate": "rust/crates/log/src/seat_step.rs",
+    "proof::seat_step::roll_refused_unbound_claims": "rust/crates/log/src/seat_step.rs",
+    "proof::seat_step::roll_disarms_guard": "rust/crates/log/src/seat_step.rs",
+    "proof::seat_step::recover_gate": "rust/crates/log/src/seat_step.rs",
+    "proof::seat_step::live_resumption_valid": "rust/crates/log/src/seat_step.rs",
+    "proof::seat_step::live_wait_fences": "rust/crates/log/src/seat_step.rs",
+    "proof::seat_step::install_blocked": "rust/crates/log/src/seat_step.rs",
+    "proof::seat_step::classify_unfenced_query": "rust/crates/log/src/seat_step.rs",
+    "proof::laws::pre_barrier_fails_closed": "verification/verus/log_engine_steps/laws.rs",
+    "proof::laws::policy_fit_is_symmetric": "verification/verus/log_engine_steps/laws.rs",
+    "proof::laws::floor_presence_is_exclusive": "verification/verus/log_engine_steps/laws.rs",
+    "proof::laws::seat_gates_partition": "verification/verus/log_engine_steps/laws.rs",
+    "proof::laws::fenced_tail_trim_never_empty": "verification/verus/log_engine_steps/laws.rs",
+    "proof::laws::idle_floor_rejects_overflow": "verification/verus/log_engine_steps/laws.rs"
+  },
+  "controls": {
+    "sweep_limits_drops_upper_clamp": {
+      "defect": "Sweep page limit ignores max_page upper bound.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": "} else if page_limit > max_page {\n        max_page", "replace": "} else if page_limit > max_page {\n        page_limit"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "sweep_limits", "category": "postcondition not satisfied"}]
+    },
+    "terminal_sweep_gate_skips_port_check": {
+      "defect": "Terminal sweep proceeds without a two-region reconciliation port.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": "} else if !has_port {\n        TerminalSweepGate::NoPort", "replace": "} else if !has_port {\n        TerminalSweepGate::Proceed"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "terminal_sweep_gate", "category": "postcondition not satisfied"}]
+    },
+    "terminal_page_action_runs_zero_budget": {
+      "defect": "Terminal page retires even when budget is zero.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": "} else if budget == 0 {\n        TerminalPageAction::ZeroBudget", "replace": "} else if budget == 0 {\n        TerminalPageAction::Retire"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "terminal_page_action", "category": "postcondition not satisfied"}]
+    },
+    "pre_barrier_gate_allows_foreign_domain": {
+      "defect": "Pre-barrier sweep ignores domain mismatch.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": "if !same_db || !same_domain {\n        PreBarrierGate::ForeignScope", "replace": "if !same_db {\n        PreBarrierGate::ForeignScope"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "pre_barrier_gate", "category": "postcondition not satisfied"}]
+    },
+    "pre_barrier_item_exceeds_budget": {
+      "defect": "Pre-barrier loop deletes past its budget.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": "if attempts >= budget {\n        PreBarrierItemStep::BudgetReached", "replace": "if attempts > budget {\n        PreBarrierItemStep::BudgetReached"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "pre_barrier_item_step", "category": "postcondition not satisfied"}]
+    },
+    "resume_precondition_ignores_pool": {
+      "defect": "Resume seat proceeds on a foreign pool.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": "} else if !is_cold || !same_pool {\n        ResumePrecondition::InvalidBasis", "replace": "} else if !is_cold {\n        ResumePrecondition::InvalidBasis"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "resume_precondition", "category": "postcondition not satisfied"}]
+    },
+    "resume_replayed_skips_prepared_check": {
+      "defect": "Resume replay succeeds without checking prepared resume.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": ") -> bool {\n    is_this_wake && prepared_resume\n}", "replace": ") -> bool {\n    is_this_wake\n}"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "resume_replayed", "category": "postcondition not satisfied"}]
+    },
+    "park_retries_decided_move": {
+      "defect": "Exact park retries over a moved head.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": ") -> bool {\n    head_moved && !decides\n}", "replace": ") -> bool {\n    head_moved\n}"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "park_retries_move", "category": "postcondition not satisfied"}]
+    },
+    "complete_walk_allows_duplicate": {
+      "defect": "Complete walk admits duplicate segment ids.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": ") -> bool {\n    consistent && same_db && !duplicate\n}", "replace": ") -> bool {\n    consistent && same_db\n}"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "complete_walk_entry_valid", "category": "postcondition not satisfied"}]
+    },
+    "classify_key_obs_treats_absent_as_tombstoned": {
+      "defect": "Absent key is mistaken for a positive tombstone.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": "KeyObsKind::Absent => KeyStateTag::Missing,", "replace": "KeyObsKind::Absent => KeyStateTag::Tombstoned,"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "classify_key_observation", "category": "postcondition not satisfied"}]
+    },
+    "parked_probe_reads_non_live": {
+      "defect": "Parked probe reads sealed records for non-live key.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": "if is_undropped && is_live {\n        ParkedProbeAction::ReadSealed", "replace": "if is_undropped {\n        ParkedProbeAction::ReadSealed"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "parked_probe_action", "category": "postcondition not satisfied"}]
+    },
+    "parked_name_defers_drops_lapsed": {
+      "defect": "Lapsed refusal fails parked probe instead of deferring.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": ") -> bool {\n    root_absent || not_found || punctured || lapsed\n}", "replace": ") -> bool {\n    root_absent || not_found || punctured\n}"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "parked_name_defers", "category": "postcondition not satisfied"}]
+    },
+    "lineage_stamp_ignores_epoch": {
+      "defect": "Lineage stamp ignores writer epoch match.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": ") -> bool {\n    same_epoch && takes_stamp\n}", "replace": ") -> bool {\n    takes_stamp\n}"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "lineage_stamp_admitted", "category": "postcondition not satisfied"}]
+    },
+    "gone_asks_coverage_cross_db": {
+      "defect": "Gone segment asks coverage across another database.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": ") -> bool {\n    same_db && (dropped || lapsed)\n}", "replace": ") -> bool {\n    dropped || lapsed\n}"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "gone_asks_coverage", "category": "postcondition not satisfied"}]
+    },
+    "walk_descends_at_base": {
+      "defect": "Head walk descends even when at equals base.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": ") -> bool {\n    at < base && has_predecessor\n}", "replace": ") -> bool {\n    at <= base && has_predecessor\n}"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "walk_descends", "category": "postcondition not satisfied"}]
+    },
+    "hidden_fence_queries_on_definite_refusal": {
+      "defect": "Hidden restore queries quorum after a definite fence refusal.",
+      "mutate": [{"file": "rust/crates/log/src/scope_step.rs", "find": "} else if unknown_keepers {\n        HiddenFenceStep::QueryQuorum", "replace": "} else if true {\n        HiddenFenceStep::QueryQuorum"}],
+      "expect": [{"file": "rust/crates/log/src/scope_step.rs", "function": "hidden_fence_step", "category": "postcondition not satisfied"}]
+    },
+    "page_read_step_trims_active_puncture": {
+      "defect": "Punctured active segment is treated as trimmed past end.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": "if has_sealed_end {\n                PageReadStep::TrimmedAfterEnd", "replace": "if true {\n                PageReadStep::TrimmedAfterEnd"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "page_read_step", "category": "postcondition not satisfied"}]
+    },
+    "trimmed_page_step_accepts_fenced_empty": {
+      "defect": "Fenced segment trimmed past end returns empty instead of Corrupted.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": "} else if active && base > 0 {\n        TrimmedPageStep::ActiveEmpty", "replace": "} else if base > 0 {\n        TrimmedPageStep::ActiveEmpty"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "trimmed_page_step", "category": "postcondition not satisfied"}]
+    },
+    "page_matches_request_ignores_from": {
+      "defect": "Page check ignores requested start position.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": ") -> bool {\n    same_segment && same_from\n}", "replace": ") -> bool {\n    same_segment\n}"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "page_matches_request", "category": "postcondition not satisfied"}]
+    },
+    "extension_place_hides_malformed": {
+      "defect": "Malformed extension coordinates are reported as Uninstalled.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": "} else if is_unsupported {\n        ExtensionPlace::Uninstalled", "replace": "} else if true {\n        ExtensionPlace::Uninstalled"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "extension_place", "category": "postcondition not satisfied"}]
+    },
+    "classify_open_error_hides_commitment_fault": {
+      "defect": "Plain commitment fault is downgraded to Unavailable.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": "if is_plain_commitment {\n        OpenErrorAction::CommitmentFault", "replace": "if is_plain_commitment {\n        OpenErrorAction::Unavailable"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "classify_open_error", "category": "postcondition not satisfied"}]
+    },
+    "idle_sample_matches_ignores_opening": {
+      "defect": "Idle sample ignores stand opening identity.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": ") -> bool {\n    same_database && same_segment && same_opening\n}", "replace": ") -> bool {\n    same_database && same_segment\n}"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "idle_sample_matches", "category": "postcondition not satisfied"}]
+    },
+    "check_idle_floor_allows_superseded": {
+      "defect": "Superseded idle beacon floor is accepted as Valid.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": "if proven_us <= floor {\n            IdleFloorVerdict::Superseded", "replace": "if proven_us < floor {\n            IdleFloorVerdict::Superseded"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "check_idle_floor", "category": "postcondition not satisfied"}]
+    },
+    "idle_seal_valid_skips_verify": {
+      "defect": "Idle stamp seal skips signature verification.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": ") -> bool {\n    same_last && seal_verified\n}", "replace": ") -> bool {\n    same_last\n}"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "idle_seal_valid", "category": "postcondition not satisfied"}]
+    },
+    "map_refusal_tag_misclassifies_corrupted": {
+      "defect": "Corrupted refusal is downgraded to Unavailable.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": "RefusalTag::Corrupted => ErrorRowClass::Corrupted,", "replace": "RefusalTag::Corrupted => ErrorRowClass::Unavailable,"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "map_refusal_tag", "category": "postcondition not satisfied"}]
+    },
+    "segment_error_code_misclassifies_equivocated": {
+      "defect": "Equivocated error is reported as LogUnavailable.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": "SegmentErrorTag::Equivocated => SegmentCodeClass::WriterEquivocated,", "replace": "SegmentErrorTag::Equivocated => SegmentCodeClass::LogUnavailable,"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "segment_error_code_class", "category": "postcondition not satisfied"}]
+    },
+    "fresh_needs_settled_stand_ignores_diff": {
+      "defect": "Fresh head never waits for a roll when segment differs.",
+      "mutate": [{"file": "rust/crates/log/src/segment_step.rs", "find": ") -> bool {\n    has_named && named_differs_from_stand\n}", "replace": ") -> bool {\n    false\n}"}],
+      "expect": [{"file": "rust/crates/log/src/segment_step.rs", "function": "fresh_needs_settled_stand", "category": "postcondition not satisfied"}]
+    },
+    "move_head_precheck_allows_hot": {
+      "defect": "Move evidence verification accepts a non-Cold head.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": "pub fn move_head_precheck(same_pool: bool, is_cold: bool) -> bool {\n    same_pool && is_cold\n}", "replace": "pub fn move_head_precheck(same_pool: bool, is_cold: bool) -> bool {\n    same_pool\n}"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "move_head_precheck", "category": "postcondition not satisfied"}]
+    },
+    "check_floor_presence_accepts_missing_boundary": {
+      "defect": "Nonzero floor position passes without a signed boundary.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": "} else if floor_position > 0 && has_boundary {\n        FloorPresence::HasFloor", "replace": "} else if floor_position > 0 {\n        FloorPresence::HasFloor"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "check_floor_presence", "category": "postcondition not satisfied"}]
+    },
+    "floor_boundary_bounds_ignores_through": {
+      "defect": "Floor boundary above parked through is accepted.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": "at <= through && lsn_ok && same_database", "replace": "lsn_ok && same_database"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "floor_boundary_bounds", "category": "postcondition not satisfied"}]
+    },
+    "move_lineage_bounds_ignores_restore": {
+      "defect": "Restore marker past parked through is accepted.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": ") -> bool {\n    signed_matches_inherited && !birth_exceeds_through && !restore_exceeds_through\n}", "replace": ") -> bool {\n    signed_matches_inherited && !birth_exceeds_through\n}"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "move_lineage_bounds", "category": "postcondition not satisfied"}]
+    },
+    "control_rejection_drops_resuming": {
+      "defect": "Move blocked by Resume is downgraded to InvalidBasis.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": "} else if actual_resuming && next_is_move {\n        ControlRejection::Resuming", "replace": "} else if actual_resuming && next_is_move {\n        ControlRejection::InvalidBasis"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "control_rejection", "category": "postcondition not satisfied"}]
+    },
+    "admit_resume_ignores_annex_match": {
+      "defect": "Resume seal admitted with mismatched annex bytes.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": "} else if same_pool && is_cold && is_hot_wake && annex_matches {\n        ResumeAdmit::Prepare", "replace": "} else if same_pool && is_cold && is_hot_wake {\n        ResumeAdmit::Prepare"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "admit_resume_decision", "category": "postcondition not satisfied"}]
+    },
+    "ambiguous_control_conflict_ignores_version": {
+      "defect": "Ambiguous control conflict ignores version match.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": ") -> bool {\n    last_seal_differs && version_matches\n}", "replace": ") -> bool {\n    last_seal_differs\n}"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "ambiguous_control_conflict", "category": "postcondition not satisfied"}]
+    },
+    "expose_matches_expected_ignores_annex": {
+      "defect": "Restore exposure ignores annex equality.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": ") -> bool {\n    owns_pending && same_retry && same_version && same_pool && same_head && same_annex\n}", "replace": ") -> bool {\n    owns_pending && same_retry && same_version && same_pool && same_head\n}"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "expose_matches_expected", "category": "postcondition not satisfied"}]
+    },
+    "private_seal_ignores_feed_key": {
+      "defect": "Private seal allows feed key to change.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": ") -> bool {\n    same_db && same_feed_key\n}", "replace": ") -> bool {\n    same_db\n}"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "private_seal_keeps_identity", "category": "postcondition not satisfied"}]
+    },
+    "park_receipt_accepts_cold": {
+      "defect": "Park-on-receipt accepts a non-Hot head.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": ") -> bool {\n    version_matches && is_hot\n}", "replace": ") -> bool {\n    version_matches\n}"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "park_receipt_matches_hot", "category": "postcondition not satisfied"}]
+    },
+    "publish_birth_rejects_forked": {
+      "defect": "Publish birth rejects forked birth proofs.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": ") -> bool {\n    is_created || is_forked\n}", "replace": ") -> bool {\n    is_created\n}"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "publish_birth_eligible", "category": "postcondition not satisfied"}]
+    },
+    "combine_policy_fits_hides_conflict": {
+      "defect": "Conflicting replication policies are treated as Other.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": "| (PolicyFit::Other, PolicyFit::Here) => CombinedFit::Conflict,", "replace": "| (PolicyFit::Other, PolicyFit::Here) => CombinedFit::Other,"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "combine_policy_fits", "category": "postcondition not satisfied"}]
+    },
+    "read_slot_receipt_allows_turn": {
+      "defect": "Unborn receipt returned during a restore turn instead of Busy.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": "} else if has_turn {\n        ReceiptSlotAction::Busy", "replace": "} else if has_turn {\n        ReceiptSlotAction::ReturnReceipt"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "read_slot_receipt", "category": "postcondition not satisfied"}]
+    },
+    "cursor_put_allows_absent": {
+      "defect": "Cursor put accepts Condition::Absent.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": ") -> bool {\n    !is_absent && decoded\n}", "replace": ") -> bool {\n    decoded\n}"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "cursor_put_valid", "category": "postcondition not satisfied"}]
+    },
+    "recovered_cut_accepts_below_base": {
+      "defect": "Recovered cut accepts position below segment base.",
+      "mutate": [{"file": "rust/crates/log/src/head_step.rs", "find": ") -> bool {\n    at >= base\n}", "replace": ") -> bool {\n    true\n}"}],
+      "expect": [{"file": "rust/crates/log/src/head_step.rs", "function": "recovered_cut_in_range", "category": "postcondition not satisfied"}]
+    },
+    "send_precheck_ignores_registration": {
+      "defect": "Send proceeds on an unregistered segment.",
+      "mutate": [{"file": "rust/crates/log/src/seat_step.rs", "find": "} else if !registered {\n        SendPrecheck::Unregistered", "replace": "} else if !registered {\n        SendPrecheck::Ready"}],
+      "expect": [{"file": "rust/crates/log/src/seat_step.rs", "function": "send_precheck", "category": "postcondition not satisfied"}]
+    },
+    "send_failure_mark_drops_unknown": {
+      "defect": "Unknown send error is not marked unknown.",
+      "mutate": [{"file": "rust/crates/log/src/seat_step.rs", "find": "if is_unknown {\n        SendFailureMark::Unknown", "replace": "if is_unknown {\n        SendFailureMark::Other"}],
+      "expect": [{"file": "rust/crates/log/src/seat_step.rs", "function": "send_failure_mark", "category": "postcondition not satisfied"}]
+    },
+    "capacity_update_drops_unknown": {
+      "defect": "Unknown append outcome skips capacity unknown accounting.",
+      "mutate": [{"file": "rust/crates/log/src/seat_step.rs", "find": "} else {\n        CapacityUpdate::Unknown", "replace": "} else {\n        CapacityUpdate::Nothing"}],
+      "expect": [{"file": "rust/crates/log/src/seat_step.rs", "function": "capacity_update", "category": "postcondition not satisfied"}]
+    },
+    "roll_gate_allows_doubtful": {
+      "defect": "Ordinary roll proceeds on a doubtful stand.",
+      "mutate": [{"file": "rust/crates/log/src/seat_step.rs", "find": "} else if standing_doubtful {\n        RollGate::Doubtful", "replace": "} else if standing_doubtful {\n        RollGate::Ready"}],
+      "expect": [{"file": "rust/crates/log/src/seat_step.rs", "function": "roll_gate", "category": "postcondition not satisfied"}]
+    },
+    "roll_refused_unbound_allows_claims": {
+      "defect": "Unbound seat with retained claims is allowed to roll.",
+      "mutate": [{"file": "rust/crates/log/src/seat_step.rs", "find": ") -> bool {\n    !has_origin && has_claims\n}", "replace": ") -> bool {\n    false\n}"}],
+      "expect": [{"file": "rust/crates/log/src/seat_step.rs", "function": "roll_refused_unbound_claims", "category": "postcondition not satisfied"}]
+    },
+    "roll_disarms_guard_ignores_fence": {
+      "defect": "RollGuard stays armed even after fence was seen.",
+      "mutate": [{"file": "rust/crates/log/src/seat_step.rs", "find": ") -> bool {\n    has_writer || fence_seen\n}", "replace": ") -> bool {\n    has_writer\n}"}],
+      "expect": [{"file": "rust/crates/log/src/seat_step.rs", "function": "roll_disarms_guard", "category": "postcondition not satisfied"}]
+    },
+    "recover_gate_skips_fenced": {
+      "defect": "Recover proceeds on an already fenced stand.",
+      "mutate": [{"file": "rust/crates/log/src/seat_step.rs", "find": "if standing_fenced {\n        RecoverGate::Fenced", "replace": "if standing_fenced {\n        RecoverGate::Recover"}],
+      "expect": [{"file": "rust/crates/log/src/seat_step.rs", "function": "recover_gate", "category": "postcondition not satisfied"}]
+    },
+    "live_resumption_ignores_claims": {
+      "defect": "Live resumption ignores retained claim agreement.",
+      "mutate": [{"file": "rust/crates/log/src/seat_step.rs", "find": ") -> bool {\n    same_segment && claims_agree\n}", "replace": ") -> bool {\n    same_segment\n}"}],
+      "expect": [{"file": "rust/crates/log/src/seat_step.rs", "function": "live_resumption_valid", "category": "postcondition not satisfied"}]
+    },
+    "live_wait_fences_ignores_past": {
+      "defect": "Past deadline verdict fails to fence live settlement wait.",
+      "mutate": [{"file": "rust/crates/log/src/seat_step.rs", "find": ") -> bool {\n    deadline_overflow || verdict_past\n}", "replace": ") -> bool {\n    deadline_overflow\n}"}],
+      "expect": [{"file": "rust/crates/log/src/seat_step.rs", "function": "live_wait_fences", "category": "postcondition not satisfied"}]
+    },
+    "install_blocked_ignores_withdrawn": {
+      "defect": "Roll installation proceeds after seat withdrawal.",
+      "mutate": [{"file": "rust/crates/log/src/seat_step.rs", "find": ") -> bool {\n    fence_seen || withdrawn\n}", "replace": ") -> bool {\n    fence_seen\n}"}],
+      "expect": [{"file": "rust/crates/log/src/seat_step.rs", "function": "install_blocked", "category": "postcondition not satisfied"}]
+    },
+    "classify_unfenced_query_treats_fenced_as_open": {
+      "defect": "Fenced query result is treated as Open.",
+      "mutate": [{"file": "rust/crates/log/src/seat_step.rs", "find": "if !query_fenced {\n            QueryClass::Open", "replace": "if true {\n            QueryClass::Open"}],
+      "expect": [{"file": "rust/crates/log/src/seat_step.rs", "function": "classify_unfenced_query", "category": "postcondition not satisfied"}]
+    }
+  }
+}

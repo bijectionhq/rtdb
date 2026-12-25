@@ -1277,7 +1277,6 @@ impl Seat {
         }
         if stand.segment.id != from {
             self.require_live_authority(log, &stand, &stand.segment, epoch).await?;
-            // The capability lock excludes rolls, but forget can trim the tail across the await.
             let end = self.stand().prior_roll(from)?;
             return Ok(Some(Recovered::Rolled { end: self.settled_end(from, end) }));
         }
@@ -1286,31 +1285,42 @@ impl Seat {
         }
         let claims = stand.retained_claims();
         if let LivePath::Resumed(through) = self.settle_live(log, &mut held, &stand, epoch, &claims).await? {
-            // The fresh stand forgets the unknown outcome, so the row it settled is recorded as stored first.
-            lock(&self.owed).settle(through.end());
-            // Replace the opening with its latest retained tail, atomically with forget.
-            let mut published = lock(&self.stand);
-            if published.fence_seen() { return Err(Refusal::Fenced.into()); }
-            *published = Arc::new(published.resumed());
-            return Ok(Some(Recovered::Resumed { through }));
+            return self.publish_resumed_stand(through);
         }
+        self.recover_via_reseal(log, &mut held, &stand, epoch, from, &claims).await
+    }
+
+    fn publish_resumed_stand(&self, through: SettledEnd) -> WriteResult<Option<Recovered>> {
+        lock(&self.owed).settle(through.end());
+        let mut published = lock(&self.stand);
+        if published.fence_seen() { return Err(Refusal::Fenced.into()); }
+        *published = Arc::new(published.resumed());
+        Ok(Some(Recovered::Resumed { through }))
+    }
+
+    async fn pause_or_observed(
+        &self, log: &DatabaseLog, stand: &Stand, backoff: &mut crate::retry::Backoff, error: WriteError,
+    ) -> WriteResult<()> {
+        if backoff.pause(log.monotonic.as_ref()).await { Ok(()) } else { observed(stand, Err(error)) }
+    }
+
+    async fn recover_via_reseal(
+        &self, log: &DatabaseLog, held: &mut Option<Box<dyn Writer>>, stand: &Arc<Stand>, epoch: u64,
+        from: SegmentId, claims: &[RetainedClaim],
+    ) -> WriteResult<Option<Recovered>> {
         self.store_votes(&stand).await;
         let mut backoff = crate::retry::Backoff::new();
         while let Some(writer) = held.take() {
             let resealed = writer.reseal(None).await;
             match resealed {
                 Ok(fresh) => {
-                    let end = self.install_settled(log, epoch, &mut held, &stand, fresh, &claims).await?;
+                    let end = self.install_settled(log, epoch, held, stand, fresh, claims).await?;
                     return Ok(Some(Recovered::Rolled { end: self.settled_end(from, end) }));
                 }
                 Err(failed) => {
                     *held = failed.writer;
                     match turn::after_reseal(answer_of(&failed.error), held.is_some()) {
-                        Onward::Again => {
-                            if !backoff.pause(log.monotonic.as_ref()).await {
-                                return observed(&stand, Err(failed.error));
-                            }
-                        }
+                        Onward::Again => self.pause_or_observed(log, stand, &mut backoff, failed.error).await?,
                         Onward::ReadHead => break,
                         Onward::Stop => return observed(&stand, Err(failed.error)),
                         Onward::StopFenced => {
@@ -1322,82 +1332,125 @@ impl Seat {
             }
         }
         log.scoped_heads.as_ref().ok_or(Refusal::Fenced)?;
+        self.recover_via_head(log, held, stand, epoch, from, claims).await
+    }
+
+    fn select_recovery_head(
+        &self, log: &DatabaseLog, stand: &Stand, from: SegmentId, epoch: u64,
+        observed: &crate::scoped_head::HeadObservation,
+    ) -> WriteResult<(SegmentId, bool)> {
+        let mut rolled = lock(&self.unpublished_successors);
+        let tip = rolled.last().unwrap_or(&stand.segment);
+        let named = self.held_tenure(log, epoch).and_then(|held| {
+            observed.names_tenure(&stand.segment, held, |genesis, id| {
+                let predecessor = match &genesis.predecessor {
+                    logkeeper_contract::Predecessor::Segment { id, .. } => Some(id.0),
+                    _ => None,
+                };
+                turn::follows_tip(*genesis == tip.genesis, id.0, from.0, tip.id.0, predecessor)
+            })
+        });
+        let (Some(_), Head::Hot { segment, genesis, .. }) = (named, &observed.head.value) else {
+            stand.mark_fenced();
+            return Err(Refusal::HeadMoved { current: Box::new(observed.head.clone()) }.into());
+        };
+        if *genesis != tip.genesis { rolled.push(SegmentRef::new(genesis.clone())); }
+        Ok((*segment, rolled.is_empty()))
+    }
+
+    async fn continue_recovery_seal_error(
+        &self, log: &DatabaseLog, stand: &Stand, first_roll: bool, error: WriteError,
+        backoff: &mut crate::retry::Backoff,
+    ) -> WriteResult<()> {
+        let unsettled = first_roll && matches!(&error, WriteError::Unknown(Unknown { cause: UnknownCause::Keepers }));
+        let judged = matches!(&error, WriteError::Definite(Refusal::JudgeRefused { .. }));
+        match turn::after_seal(answer_of(&error), judged, unsettled) {
+            Onward::Again => if backoff.pause(log.monotonic.as_ref()).await { Ok(()) } else { self.observed(Err(error)) },
+            Onward::StopFenced => { stand.mark_fenced(); Err(error) }
+            Onward::ReadHead | Onward::Stop => self.observed(Err(error)),
+        }
+    }
+
+    async fn observe_recovery_head(
+        &self, log: &DatabaseLog, backoff: &mut crate::retry::Backoff,
+    ) -> WriteResult<Option<crate::scoped_head::HeadObservation>> {
+        match log.observe_head().await {
+            Ok(observed) => Ok(Some(observed)),
+            Err(error @ (Refusal::Unreachable | Refusal::Busy)) => {
+                if backoff.pause(log.monotonic.as_ref()).await { Ok(None) } else { self.observed(Err(error.into())) }
+            }
+            Err(error) => self.observed(Err(error.into())),
+        }
+    }
+
+    async fn recover_via_head(
+        &self, log: &DatabaseLog, held: &mut Option<Box<dyn Writer>>, stand: &Stand, epoch: u64,
+        from: SegmentId, claims: &[RetainedClaim],
+    ) -> WriteResult<Option<Recovered>> {
+        log.scoped_heads.as_ref().ok_or(Refusal::Fenced)?;
         let mut backoff = crate::retry::Backoff::new();
         loop {
-            let observed = match log.observe_head().await {
-                Ok(observed) => observed,
-                Err(error @ (Refusal::Unreachable | Refusal::Busy)) => {
-                    if backoff.pause(log.monotonic.as_ref()).await {
-                        continue;
-                    }
-                    return self.observed(Err(error.into()));
-                }
-                Err(error) => return self.observed(Err(error.into())),
-            };
-            // A lost reseal may have installed the next segment of this chain. The head must still be of this seat's tenure,
-            // on the last segment the seat knows of or on the direct successor of that one.
-            let (segment, first_roll) = {
-                let mut rolled = lock(&self.unpublished_successors);
-                let tip = rolled.last().unwrap_or(&stand.segment);
-                let named = self.held_tenure(log, epoch).and_then(|held| {
-                    observed.names_tenure(&stand.segment, held, |genesis, id| {
-                        let predecessor = match &genesis.predecessor {
-                            logkeeper_contract::Predecessor::Segment { id, .. } => Some(id.0),
-                            _ => None,
-                        };
-                        turn::follows_tip(*genesis == tip.genesis, id.0, from.0, tip.id.0, predecessor)
-                    })
-                });
-                let (Some(_), Head::Hot { segment, genesis, .. }) = (named, &observed.head.value) else {
-                    stand.mark_fenced();
-                    return Err(Refusal::HeadMoved { current: Box::new(observed.head) }.into());
-                };
-                if *genesis != tip.genesis {
-                    rolled.push(SegmentRef::new(genesis.clone()));
-                }
-                (*segment, rolled.is_empty())
-            };
+            let Some(observed) = self.observe_recovery_head(log, &mut backoff).await? else { continue; };
+            let (segment, first_roll) = self.select_recovery_head(log, stand, from, epoch, &observed)?;
             match log.seal_roll(observed.head.version, segment).await {
                 Ok(Sealed::Hot { writer, .. }) => {
-                    let end = self.install_settled(log, epoch, &mut held, &stand, writer, &claims).await?;
+                    let end = self.install_settled(log, epoch, held, stand, writer, claims).await?;
                     return Ok(Some(Recovered::Rolled { end: self.settled_end(from, end) }));
                 }
                 Ok(Sealed::Settled(_)) => return Err(Refusal::Corrupted.into()),
-                Err(error) => {
-                    // No capability is held. When the keepers cannot settle the original segment, release this writer
-                    // turn with its uncertainty intact so a later recovery or loss act can run.
-                    let unsettled = first_roll && matches!(&error, WriteError::Unknown(Unknown { cause: UnknownCause::Keepers }));
-                    let judged = matches!(&error, WriteError::Definite(Refusal::JudgeRefused { .. }));
-                    match turn::after_seal(answer_of(&error), judged, unsettled) {
-                        Onward::Again => {
-                            if !backoff.pause(log.monotonic.as_ref()).await {
-                                return self.observed(Err(error));
-                            }
-                        }
-                        // A definite judge refusal ends this roll. The seat has no capability to recover here.
-                        Onward::StopFenced => {
-                            stand.mark_fenced();
-                            return Err(error);
-                        }
-                        Onward::ReadHead | Onward::Stop => return self.observed(Err(error)),
-                    }
-                }
+                Err(error) => self.continue_recovery_seal_error(log, stand, first_roll, error, &mut backoff).await?,
             }
         }
     }
 
+    async fn check_live_resumed(
+        &self, log: &DatabaseLog, held: &mut Option<Box<dyn Writer>>, stand: &Stand, epoch: u64,
+        claims: &[RetainedClaim], quorum: logkeeper_contract::HeldRound,
+    ) -> WriteResult<LivePath> {
+        let through = self.settled_end(quorum.segment(), quorum.last());
+        self.require_live_authority(log, stand, &stand.segment, epoch).await?;
+        let agreed = quorum.segment() == stand.segment.id
+            && settlement_agrees(log, stand, claims, RecoveryEvidence::Live(quorum.last())).await?;
+        if !crate::seat_step::live_resumption_valid(quorum.segment() == stand.segment.id, agreed) {
+            held.take();
+            self.stand().mark_fenced();
+            self.withdrawn.store(true, Ordering::Release);
+            return Err(Refusal::Corrupted.into());
+        }
+        self.require_live_authority(log, stand, &stand.segment, epoch).await?;
+        Ok(LivePath::Resumed(through))
+    }
+
+    fn judge_live_undecided(stand: &Stand, now: crate::time::Witnessed) -> bool {
+        let mut undecided = lock(&stand.undecided);
+        let (overflow, past) = match *undecided {
+            Some(deadline) => (false, deadline.judge(now) == crate::DeadlineVerdict::Past),
+            None => match crate::time::WitnessedDeadline::after(now, UNDECIDED_WAIT) {
+                Ok(deadline) => {
+                    *undecided = Some(deadline);
+                    (false, deadline.judge(now) == crate::DeadlineVerdict::Past)
+                }
+                Err(_) => (true, false),
+            },
+        };
+        crate::seat_step::live_wait_fences(overflow, past)
+    }
+
+    fn handle_live_error(&self, held: &mut Option<Box<dyn Writer>>, stand: &Stand, error: WriteError) -> WriteResult<Option<LivePath>> {
+        let waiting = lock(&stand.undecided).is_some();
+        match turn::after_live_error(answer_of(&error), waiting) {
+            Live::Withdraw => {
+                held.take();
+                self.stand().mark_fenced();
+                self.withdrawn.store(true, Ordering::Release);
+                Err(Refusal::Corrupted.into())
+            }
+            Live::Wait => Ok(None),
+            Live::Fence => Ok(Some(LivePath::Fence)),
+        }
+    }
+
     /// The live path of [`Self::recover_append`], with `held` locked for writing and `stand` unknown.
-    ///
-    /// `Resumed` from the capability's `Writer::settle_live` means a quorum of the segment's members, in one fresh
-    /// round, held every batch the writer sent, so every unknown claim is admitted: the seat resumes once it still holds
-    /// the cell's writer fence and the head names `stand`'s segment at `epoch` ([`Self::require_live_authority`]), and
-    /// every retained claim settles by its request identity within that end ([`settlement_agrees`]).
-    /// `Undecided` waits: the round is keeper-witnessed time ([`DatabaseLog::witness_settle_round`]), judged against the
-    /// deadline the first such round set [`UNDECIDED_WAIT`] after it; host time only paces the next round. Only a `Past`
-    /// verdict fences; a wait this call's pacing does not finish refuses `Unreachable`, leaving the deadline for the
-    /// next recovery. Nothing is acknowledged meanwhile: the stand stays unknown and its writer recovering.
-    /// `Corrupted` withdraws the seat as [`Self::install_settled`] does. Every other answer, and a seat without its
-    /// capability, fences as before.
     async fn settle_live(
         &self, log: &DatabaseLog, held: &mut Option<Box<dyn Writer>>, stand: &Stand, epoch: u64,
         claims: &[RetainedClaim],
@@ -1406,60 +1459,20 @@ impl Seat {
         loop {
             let Some(writer) = held.as_ref() else { return Ok(LivePath::Fence) };
             let timer = logkeeper_contract::effects::RoundTimer::start(log.monotonic.as_ref()).map_err(crate::time::unwitnessed);
-            let settled = writer.settle_live().await;
-            match settled {
+            match writer.settle_live().await {
                 Ok(LiveSettlement::Resumed { held: quorum }) => {
-                    let through = self.settled_end(quorum.segment(), quorum.last());
-                    self.require_live_authority(log, stand, &stand.segment, epoch).await?;
-                    if quorum.segment() != stand.segment.id || !settlement_agrees(log, stand, claims, RecoveryEvidence::Live(quorum.last())).await? {
-                        held.take();
-                        self.stand().mark_fenced();
-                        self.withdrawn.store(true, Ordering::Release);
-                        return Err(Refusal::Corrupted.into());
-                    }
-                    self.require_live_authority(log, stand, &stand.segment, epoch).await?;
-                    return Ok(LivePath::Resumed(through));
+                    return self.check_live_resumed(log, held, stand, epoch, claims, quorum).await;
                 }
                 Ok(LiveSettlement::Undecided { round }) => {
-                    let witnessed = timer.and_then(|timer| log.witness_settle_round(&stand.segment, &round, timer));
-                    // A round that witnesses no time is no advance: it never ends the wait.
-                    if let Ok(now) = witnessed {
-                        let deadline = {
-                            let mut undecided = lock(&stand.undecided);
-                            match *undecided {
-                                Some(deadline) => deadline,
-                                None => {
-                                    // A deadline past the timestamp range is past every instant.
-                                    let Ok(deadline) = crate::time::WitnessedDeadline::after(now, UNDECIDED_WAIT) else {
-                                        return Ok(LivePath::Fence);
-                                    };
-                                    *undecided = Some(deadline);
-                                    deadline
-                                }
-                            }
-                        };
-                        if deadline.judge(now) == crate::DeadlineVerdict::Past {
-                            return Ok(LivePath::Fence);
-                        }
+                    if let Ok(now) = timer.and_then(|timer| log.witness_settle_round(&stand.segment, &round, timer))
+                        && Self::judge_live_undecided(stand, now)
+                    {
+                        return Ok(LivePath::Fence);
                     }
                 }
-                Err(error) => {
-                    let waiting = lock(&stand.undecided).is_some();
-                    match turn::after_live_error(answer_of(&error), waiting) {
-                        Live::Withdraw => {
-                            held.take();
-                            self.stand().mark_fenced();
-                            self.withdrawn.store(true, Ordering::Release);
-                            return Err(Refusal::Corrupted.into());
-                        }
-                        Live::Wait => {}
-                        Live::Fence => return Ok(LivePath::Fence),
-                    }
-                }
+                Err(error) => if let Some(path) = self.handle_live_error(held, stand, error)? { return Ok(path); },
             }
-            if !pacing.pause(log.monotonic.as_ref()).await {
-                return Err(Refusal::Unreachable.into());
-            }
+            if !pacing.pause(log.monotonic.as_ref()).await { return Err(Refusal::Unreachable.into()); }
         }
     }
 
@@ -1515,16 +1528,7 @@ impl Seat {
         origin: Option<(&DatabaseLog, u64, Lsn)>,
     ) -> WriteResult<Lsn> {
         let segment = fresh.segment().clone();
-        // InstalledCut checked the predecessor chain for a bound seat. An unbound
-        // low-level roll can only install its single direct successor.
-        let direct = matches!(&segment.genesis.predecessor,
-            logkeeper_contract::Predecessor::Segment { id, .. } if *id == stand.segment.id);
-        let same_writer = intervening.iter().chain(once(&segment)).all(|step| {
-            step.genesis.db == stand.segment.genesis.db
-                && step.genesis.writer == stand.segment.genesis.writer
-                && step.genesis.writer_node == stand.segment.genesis.writer_node
-        });
-        if !turn::installs(origin.is_some(), intervening.len(), direct, segment.consistent(), same_writer) {
+        if !Self::check_rolled_chain(stand, &segment, &intervening, origin.is_some()) {
             stand.mark_fenced();
             self.withdrawn.store(true, Ordering::Release);
             return Err(Refusal::Corrupted.into());
@@ -1536,7 +1540,30 @@ impl Seat {
                 segment.genesis.predecessor_end()
             }
         };
-        // The reseal CAS installs the segment before registration and before the seat can append there.
+        self.register_rolled_segment(stand, segment.clone(), origin).await?;
+        if crate::seat_step::install_blocked(stand.fence_seen(), self.is_withdrawn()) {
+            return Err(Refusal::Fenced.into());
+        }
+        self.publish_rolled_stand(held, fresh, segment, intervening, end);
+        Ok(end)
+    }
+
+    fn check_rolled_chain(
+        stand: &Stand, segment: &SegmentRef, intervening: &[SegmentRef], has_origin: bool,
+    ) -> bool {
+        let direct = matches!(&segment.genesis.predecessor,
+            logkeeper_contract::Predecessor::Segment { id, .. } if *id == stand.segment.id);
+        let same_writer = intervening.iter().chain(once(segment)).all(|step| {
+            step.genesis.db == stand.segment.genesis.db
+                && step.genesis.writer == stand.segment.genesis.writer
+                && step.genesis.writer_node == stand.segment.genesis.writer_node
+        });
+        turn::installs(has_origin, intervening.len(), direct, segment.consistent(), same_writer)
+    }
+
+    async fn register_rolled_segment(
+        &self, stand: &Stand, segment: SegmentRef, origin: Option<(&DatabaseLog, u64, Lsn)>,
+    ) -> WriteResult<()> {
         if let Some(registration) = &self.registration {
             let registrar = lock(registration).registrar.clone();
             if let Some(registrar) = registrar {
@@ -1551,9 +1578,13 @@ impl Seat {
                 lock(registration).acknowledged = Some((segment.id, registrar.binding()));
             }
         }
-        if stand.fence_seen() || self.is_withdrawn() {
-            return Err(Refusal::Fenced.into());
-        }
+        Ok(())
+    }
+
+    fn publish_rolled_stand(
+        &self, held: &mut Option<Box<dyn Writer>>, fresh: Box<dyn Writer>, segment: SegmentRef,
+        intervening: Vec<SegmentRef>, end: Lsn,
+    ) {
         lock(&self.owed).settle(end.0);
         let mut published = lock(&self.stand);
         let mut tail = published.tail.clone();
@@ -1566,7 +1597,6 @@ impl Seat {
         *published = Arc::new(Stand::seated_with_owned(segment, installed_head, tail, own_segments, (self.runtime_now)()));
         *held = Some(fresh);
         lock(&self.unpublished_successors).clear();
-        Ok(end)
     }
 
     /// Releases the settled prefix while keeping the successor evidence for every remaining segment.
@@ -1822,42 +1852,48 @@ enum RecoveryEvidence<'a> {
     Rolled(logkeeper_contract::InstalledCut<'a>),
 }
 
+fn classify_claim_found(settled: ReadResult<AppendSettlement>) -> Found {
+    match settled {
+        Ok(AppendSettlement::Admitted(_)) => Found::Admitted,
+        Ok(AppendSettlement::Excluded { .. }) => Found::Excluded,
+        Ok(AppendSettlement::Lost(lost)) => Found::Lost { covered: lost.covered },
+        Err(Refusal::Corrupted | Refusal::Equivocated { .. }) => Found::Contradicted,
+        Ok(AppendSettlement::Undecided) | Err(_) => Found::Unread,
+    }
+}
+
+async fn settle_one_claim(
+    log: &DatabaseLog, stand: &Stand, entry: RetainedClaim, evidence: &RecoveryEvidence<'_>,
+) -> Result<Settled, Infallible> {
+    let claim = entry.expectation();
+    let settled = match evidence {
+        RecoveryEvidence::Live(_) => claim.settle(
+            log.head_reads.as_ref(), log.segments.as_ref(), &stand.segment, log.verifier.as_ref(),
+        ).await,
+        RecoveryEvidence::Rolled(cut) => cut.settle(&claim, log.segments.as_ref()).await,
+    };
+    Ok(Settled {
+        acknowledged: matches!(entry, RetainedClaim::Verified(_)),
+        last: claim.last().0,
+        found: classify_claim_found(settled),
+    })
+}
+
 /// Reads the settlement of each claim until one disagrees with the end, and acts on what [`settle_claims`] says of it. An
 /// inaccessible packet leaves custody on the unknown opening. A contradiction withdraws the capability. Loss never confers
 /// authority to continue writing.
 async fn settlement_agrees(
     log: &DatabaseLog, stand: &Stand, claims: &[RetainedClaim], evidence: RecoveryEvidence<'_>,
 ) -> WriteResult<bool> {
-    let evidence = &evidence;
-    let seen = match evidence {
+    let seen = match &evidence {
         RecoveryEvidence::Live(end) => Seen::Live { through: end.0 },
         RecoveryEvidence::Rolled(_) => Seen::Rolled,
     };
-    let settle = |entry: RetainedClaim| async move {
-        let claim = entry.expectation();
-        let settled = match evidence {
-            RecoveryEvidence::Live(_) => claim.settle(
-                log.head_reads.as_ref(), log.segments.as_ref(), &stand.segment, log.verifier.as_ref(),
-            ).await,
-            RecoveryEvidence::Rolled(cut) => cut.settle(&claim, log.segments.as_ref()).await,
-        };
-        let found = match settled {
-            Ok(AppendSettlement::Admitted(_)) => Found::Admitted,
-            Ok(AppendSettlement::Excluded { .. }) => Found::Excluded,
-            Ok(AppendSettlement::Lost(lost)) => Found::Lost { covered: lost.covered },
-            Err(Refusal::Corrupted | Refusal::Equivocated { .. }) => Found::Contradicted,
-            Ok(AppendSettlement::Undecided) | Err(_) => Found::Unread,
-        };
-        Ok::<_, Infallible>(Settled { acknowledged: matches!(entry, RetainedClaim::Verified(_)), last: claim.last().0, found })
-    };
-    let Ok(agreed) = drive(settle_claims::begin(claims, seen), settle).await;
+    let Ok(agreed) = drive(settle_claims::begin(claims, seen), |entry| settle_one_claim(log, stand, entry, &evidence)).await;
     match agreed {
         Ok(()) => Ok(true),
         Err(Disagrees::Contradicts) => Ok(false),
-        Err(Disagrees::Fenced) => {
-            stand.mark_fenced();
-            Err(Refusal::Fenced.into())
-        }
+        Err(Disagrees::Fenced) => { stand.mark_fenced(); Err(Refusal::Fenced.into()) }
         Err(Disagrees::Unsettled) => Err(WriteError::unknown(UnknownCause::Append)),
     }
 }
@@ -1925,6 +1961,59 @@ pub mod test_support {
         }
     }
 
+    fn capture_pending(
+        pending: Pending,
+        captured: Arc<Mutex<Vec<Appended>>>,
+        release: Option<tokio::sync::oneshot::Receiver<()>>,
+    ) -> Pending {
+        pending.map_outcome(move |outcome| Box::pin(async move {
+            let result = outcome.await;
+            if let Ok(appended) = &result { lock(&captured).push(appended.clone()); }
+            if let Some(release) = release { let _ = release.await; }
+            result
+        }))
+    }
+
+    fn replace_pending(pending: Pending, replacement: Appended) -> Pending {
+        pending.map_outcome(move |outcome| Box::pin(async move {
+            outcome.await.map(|_| replacement)
+        }))
+    }
+
+    fn mismatch_pending(pending: Pending) -> Pending {
+        let wrong = AppendExpectation::for_plain_root(
+            pending.segment(), pending.at(), pending.last(), [0xEE; 32], pending.expectation().max_wall_us(),
+        ).unwrap();
+        Pending::new(wrong, LeaseStart::none(), Box::pin(async move { pending.await }))
+    }
+
+    fn truncate_pending(pending: Pending) -> Pending {
+        pending.map_outcome(|outcome| Box::pin(async move {
+            let mut appended = outcome.await?;
+            if let Appended::Committed { stamps, .. } = &mut appended { stamps.stamps.truncate(1); }
+            Ok(appended)
+        }))
+    }
+
+    fn rewrite_pending(
+        action: AckRewrite,
+        segment: logkeeper_contract::SegmentId,
+        pending: Pending,
+        captured: Arc<Mutex<Vec<Appended>>>,
+    ) -> Pending {
+        match action {
+            AckRewrite::Pass => capture_pending(pending, captured, None),
+            AckRewrite::Hold(release) => capture_pending(pending, captured, Some(release)),
+            AckRewrite::TruncateQuorum => truncate_pending(pending),
+            AckRewrite::EmptyReply => {
+                let end = pending.last();
+                replace_pending(pending, Appended::Empty { segment, end, chain: [0; 32] })
+            }
+            AckRewrite::MismatchExpectation => mismatch_pending(pending),
+            AckRewrite::ReplaceWith(replacement) => replace_pending(pending, replacement),
+        }
+    }
+
     impl Writer for InterceptAck {
         fn segment(&self) -> &SegmentRef { self.inner.segment() }
         fn installed_head(&self) -> &Versioned<Head> { self.inner.installed_head() }
@@ -1934,53 +2023,7 @@ pub mod test_support {
         fn append_with_ceiling(&self, at: Lsn, records: Vec<Record>, max_wall_us: Option<i64>, start: LeaseStart) -> WriteResult<Pending> {
             let action = lock(&self.script).pop_front().unwrap_or(AckRewrite::Pass);
             let pending = self.inner.append_with_ceiling(at, records, max_wall_us, start)?;
-            let captured = Arc::clone(&self.captured);
-            match action {
-                AckRewrite::Pass => Ok(pending.map_outcome(move |outcome| Box::pin(async move {
-                    let result = outcome.await;
-                    if let Ok(appended) = &result {
-                        lock(&captured).push(appended.clone());
-                    }
-                    result
-                }))),
-                AckRewrite::TruncateQuorum => Ok(pending.map_outcome(|outcome| Box::pin(async move {
-                    let mut appended = outcome.await?;
-                    if let Appended::Committed { stamps, .. } = &mut appended {
-                        stamps.stamps.truncate(1);
-                    }
-                    Ok(appended)
-                }))),
-                AckRewrite::EmptyReply => {
-                    let segment = self.inner.segment().id;
-                    let end = pending.last();
-                    Ok(pending.map_outcome(move |outcome| Box::pin(async move {
-                        let _ = outcome.await?;
-                        Ok(Appended::Empty { segment, end, chain: [0; 32] })
-                    })))
-                }
-                AckRewrite::MismatchExpectation => {
-                    let wrong = AppendExpectation::for_plain_root(
-                        pending.segment(),
-                        pending.at(),
-                        pending.last(),
-                        [0xEE; 32],
-                        pending.expectation().max_wall_us(),
-                    ).unwrap();
-                    Ok(Pending::new(wrong, LeaseStart::none(), Box::pin(async move { pending.await })))
-                }
-                AckRewrite::ReplaceWith(replacement) => Ok(pending.map_outcome(move |outcome| Box::pin(async move {
-                    let _ = outcome.await?;
-                    Ok(replacement)
-                }))),
-                AckRewrite::Hold(release) => Ok(pending.map_outcome(move |outcome| Box::pin(async move {
-                    let result = outcome.await;
-                    if let Ok(appended) = &result {
-                        lock(&captured).push(appended.clone());
-                    }
-                    let _ = release.await;
-                    result
-                }))),
-            }
+            Ok(rewrite_pending(action, self.inner.segment().id, pending, Arc::clone(&self.captured)))
         }
         fn ready(&self) -> BoxFuture<'_, ()> { self.inner.ready() }
         fn checkpoint(&self, through: Lsn, root: Digest32, last_masking: Lsn) -> ReadResult<Checkpoint> {
