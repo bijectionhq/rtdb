@@ -1,5 +1,6 @@
 hazard	path	verdict	items	basis	reason
 control	rust/crates/columnar/src/row_runs.rs	accepted	RowRuns::new		The body has no item of the type `T` to keep, so it can give no list but an empty one, and no wrong body can break the promise.
+control	rust/crates/geometry/src/arcs/point.rs	accepted	Point::vertex		No area mounts the file, and the crate has no registry entry yet. That entry brings the control, and takes this row away.
 control	rust/crates/typed/src/judge/bounds/moved.rs	accepted	Moved::blocks		It lends the only map of blocks that the value holds, so no body here has another one to lend.
 control	rust/crates/typed/src/judge/told.rs	accepted	Told::new		The body has no table, row or deadline to put into its sets, so they can only be empty.
 control	rust/crates/typed/src/judge/bounds/charges.rs	accepted	Charges::new		The body has no row to charge, so the groups can only be none.

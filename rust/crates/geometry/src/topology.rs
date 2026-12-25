@@ -2,9 +2,12 @@
 //! Cartesian plane, on the predicates of `arcs`. Vertices stay binary64;
 //! crossings and samples are exact directions. Boundary pieces round new
 //! vertices to binary64 coordinates and report that rounding in metres.
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod matrix;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod regions;
 pub(crate) mod relation;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod sectors;
 
 use regions::{
@@ -543,6 +546,14 @@ impl Lying<'_> {
         let side = self.rings[other].locate_direction(self.rings[of].vertices()[0], self.work)?;
         Ok(region_relation(side, self.sides[other]))
     }
+}
+
+/// Verus does not read this type. So this stands for how the rings lie, and no proof opens it.
+#[cfg(verus_keep_ghost)]
+impl regions::Rings for Lying<'_> {
+    fn touch(&self, _: int, _: int) -> bool { unimplemented!() }
+    fn starts_in(&self, _: int, _: int) -> bool { unimplemented!() }
+    fn starts_out(&self, _: int, _: int) -> bool { unimplemented!() }
 }
 
 impl ComparesRings<GeometryRefusal> for Lying<'_> {

@@ -125,6 +125,12 @@ fn refs<'a>(vectors: &[&'a Exact]) -> Vec<&'a Rational> {
 /// The arithmetic of rational numbers, which is exact.
 struct Numbers;
 
+/// Verus does not read this type. So this stands for the number that a rational is, and no proof opens it.
+#[cfg(verus_keep_ghost)]
+impl super::sectors::Values<Rational> for Numbers {
+    fn value(_: Rational) -> vstd::prelude::real { unimplemented!() }
+}
+
 impl super::sectors::Exact<Rational> for Numbers {
     fn plus(&self, a: &Rational, b: &Rational) -> Rational { a + b }
 

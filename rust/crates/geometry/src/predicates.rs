@@ -6,6 +6,7 @@ pub mod box_relation;
 pub(crate) mod collection;
 pub mod evaluation;
 pub mod operation;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod places;
 pub mod prepared;
 pub use places::Classification;

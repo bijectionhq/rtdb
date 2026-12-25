@@ -223,29 +223,33 @@ pub(crate) trait Orients<P, E>: Names<P> + Sized {
 }
 
 #[cfg(not(verus_keep_ghost))]
-pub(crate) trait Listed {}
+pub(crate) trait Listed<P> {}
 #[cfg(not(verus_keep_ghost))]
-impl<T: ?Sized> Listed for T {}
+impl<P, T: ?Sized> Listed<P> for T {}
 
 #[cfg(verus_keep_ghost)]
 verus! {
 
-pub(crate) trait Listed {
-    /// The places of the vertices, in their order.
-    spec fn chain(&self) -> Seq<int>;
+pub(crate) trait Listed<P> {
+    /// The vertices, in their order.
+    spec fn chain(&self) -> Seq<P>;
+}
+
+pub open spec fn places<P, S: Names<P>>(points: Seq<P>) -> Seq<int> {
+    Seq::new(points.len(), |i: int| S::place(points[i]))
 }
 
 }
 
 /// The vertices of a closed chain, each once. The last arc goes from the last vertex to the first.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub(crate) trait Chains<P, S: Names<P>>: Listed {
+pub(crate) trait Chains<P>: Listed<P> {
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.chain().len()))]
     fn count(&self) -> usize;
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
         requires i < self.chain().len(),
-        ensures S::place(out) == self.chain()[i as int],
+        ensures out == self.chain()[i as int],
     ))]
     fn corner(&self, i: usize) -> P;
 }
@@ -489,16 +493,16 @@ pub(crate) fn meet<P, E, S: Orients<P, E>>(a: &P, b: &P, c: &P, d: &P, by: &mut 
 /// Whether the path from `from` to `to` crosses the closed chain an odd number of times.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out matches Ok(yes) ==> yes == odd::<P, S>(S::place(*from), S::place(*to), chain.chain(), chain.chain().len() as int),
+        out matches Ok(yes) ==> yes == odd::<P, S>(S::place(*from), S::place(*to), places::<P, S>(chain.chain()), places::<P, S>(chain.chain()).len() as int),
 ))]
-pub(crate) fn crosses_oddly<P, E, S: Orients<P, E>, C: Chains<P, S> + ?Sized>(from: &P, to: &P, chain: &C, by: &mut S) -> Result<bool, E> {
+pub(crate) fn crosses_oddly<P, E, S: Orients<P, E>, C: Chains<P> + ?Sized>(from: &P, to: &P, chain: &C, by: &mut S) -> Result<bool, E> {
     let n = chain.count();
     let mut yes = false;
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= n, n == chain.chain().len(),
-            yes == odd::<P, S>(S::place(*from), S::place(*to), chain.chain(), i as int),
+            i <= n, n == places::<P, S>(chain.chain()).len(),
+            yes == odd::<P, S>(S::place(*from), S::place(*to), places::<P, S>(chain.chain()), i as int),
         decreases n - i,
     ))]
     while i < n {
@@ -514,25 +518,25 @@ pub(crate) fn crosses_oddly<P, E, S: Orients<P, E>, C: Chains<P, S> + ?Sized>(fr
 /// is there.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures
-        out matches Ok(None) ==> on_chain::<P, S>(S::place(*p), chain.chain()),
-        out matches Ok(Some(inside)) ==> !on_chain::<P, S>(S::place(*p), chain.chain())
+        out matches Ok(None) ==> on_chain::<P, S>(S::place(*p), places::<P, S>(chain.chain())),
+        out matches Ok(Some(inside)) ==> !on_chain::<P, S>(S::place(*p), places::<P, S>(chain.chain()))
             && inside == (left != (S::ray(S::place(*p)) != S::ray(S::place(*reference))
-                && odd::<P, S>(S::place(*reference), S::place(*p), chain.chain(), chain.chain().len() as int))),
+                && odd::<P, S>(S::place(*reference), S::place(*p), places::<P, S>(chain.chain()), places::<P, S>(chain.chain()).len() as int))),
 ))]
-pub(crate) fn located<P, E, S: Orients<P, E>, C: Chains<P, S> + ?Sized>(p: &P, reference: &P, left: bool, chain: &C, by: &mut S) -> Result<Option<bool>, E> {
+pub(crate) fn located<P, E, S: Orients<P, E>, C: Chains<P> + ?Sized>(p: &P, reference: &P, left: bool, chain: &C, by: &mut S) -> Result<Option<bool>, E> {
     let n = chain.count();
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= n, n == chain.chain().len(),
-            forall|k: int| 0 <= k < i ==> !#[trigger] S::holds(S::place(*p), chain.chain()[k], chain.chain()[after(k, n as int)]),
+            i <= n, n == places::<P, S>(chain.chain()).len(),
+            forall|k: int| 0 <= k < i ==> !#[trigger] S::holds(S::place(*p), places::<P, S>(chain.chain())[k], places::<P, S>(chain.chain())[after(k, n as int)]),
         decreases n - i,
     ))]
     while i < n {
         let (a, b) = (chain.corner(i), chain.corner(if i + 1 == n { 0 } else { i + 1 }));
         if by.contains(p, &a, &b)? {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(S::holds(S::place(*p), chain.chain()[i as int], chain.chain()[after(i as int, n as int)])); }
+            proof! { assert(S::holds(S::place(*p), places::<P, S>(chain.chain())[i as int], places::<P, S>(chain.chain())[after(i as int, n as int)])); }
             return Ok(None);
         }
         i += 1;
@@ -548,16 +552,16 @@ pub(crate) fn located<P, E, S: Orients<P, E>, C: Chains<P, S> + ?Sized>(p: &P, r
 /// fixed direction points there, and the parity of the crossings carries that to the reference.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        chain.chain().len() >= 3,
-        forall|i: int| 0 <= i < chain.chain().len() ==>
-            S::ray(#[trigger] chain.chain()[i]) != S::ray(chain.chain()[after(i, chain.chain().len() as int)]),
+        places::<P, S>(chain.chain()).len() >= 3,
+        forall|i: int| 0 <= i < places::<P, S>(chain.chain()).len() ==>
+            S::ray(#[trigger] places::<P, S>(chain.chain())[i]) != S::ray(places::<P, S>(chain.chain())[after(i, places::<P, S>(chain.chain()).len() as int)]),
     ensures
-        out matches Ok(left) ==> exists|i: int| 0 <= i < chain.chain().len()
-            && !S::opposed(#[trigger] chain.chain()[i], S::place(*reference))
-            && left == (corner_is_left::<P, S>(chain.chain(), i)
-                != odd::<P, S>(S::place(*reference), chain.chain()[i], chain.chain(), chain.chain().len() as int)),
+        out matches Ok(left) ==> exists|i: int| 0 <= i < places::<P, S>(chain.chain()).len()
+            && !S::opposed(#[trigger] places::<P, S>(chain.chain())[i], S::place(*reference))
+            && left == (corner_is_left::<P, S>(places::<P, S>(chain.chain()), i)
+                != odd::<P, S>(S::place(*reference), places::<P, S>(chain.chain())[i], places::<P, S>(chain.chain()), places::<P, S>(chain.chain()).len() as int)),
 ))]
-pub(crate) fn has_on_its_left<P, E, S: Orients<P, E>, C: Chains<P, S> + ?Sized>(reference: &P, chain: &C, by: &mut S) -> Result<bool, E> {
+pub(crate) fn has_on_its_left<P, E, S: Orients<P, E>, C: Chains<P> + ?Sized>(reference: &P, chain: &C, by: &mut S) -> Result<bool, E> {
     let n = chain.count();
     // At most one vertex is opposite to the reference.
     let second = chain.corner(1);
@@ -565,9 +569,9 @@ pub(crate) fn has_on_its_left<P, E, S: Orients<P, E>, C: Chains<P, S> + ?Sized>(
     let i: usize = if opposed { 2 } else { 1 };
     #[cfg(verus_keep_ghost)]
     proof! {
-        if S::opposed(chain.chain()[1], S::place(*reference)) && S::opposed(chain.chain()[2], S::place(*reference)) {
-            S::one_is_opposed(chain.chain()[1], chain.chain()[2], S::place(*reference));
-            assert(after(1, chain.chain().len() as int) == 2);
+        if S::opposed(places::<P, S>(chain.chain())[1], S::place(*reference)) && S::opposed(places::<P, S>(chain.chain())[2], S::place(*reference)) {
+            S::one_is_opposed(places::<P, S>(chain.chain())[1], places::<P, S>(chain.chain())[2], S::place(*reference));
+            assert(after(1, places::<P, S>(chain.chain()).len() as int) == 2);
         }
     }
     let (a, b, c) = (chain.corner(i - 1), chain.corner(i), chain.corner(if i + 1 == n { 0 } else { i + 1 }));
@@ -575,6 +579,6 @@ pub(crate) fn has_on_its_left<P, E, S: Orients<P, E>, C: Chains<P, S> + ?Sized>(
     let inside = ordered_ccw(&fixed, &a, &c, &b, by)?;
     let crossed = crosses_oddly(reference, &b, chain, by)?;
     #[cfg(verus_keep_ghost)]
-    proof! { assert(S::place(b) == chain.chain()[i as int]); }
+    proof! { assert(S::place(b) == places::<P, S>(chain.chain())[i as int]); }
     Ok(inside != crossed)
 }

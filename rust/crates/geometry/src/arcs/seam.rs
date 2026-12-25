@@ -16,6 +16,7 @@ use vstd::prelude::*;
 
 /// The numbers below zero that name the antimeridian and the south pole.
 #[derive(Clone, Copy)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Ends {
     pub west: f64,
     pub south: f64,

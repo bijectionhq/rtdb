@@ -23,7 +23,8 @@ const FACE_BIT: u64 = 0x0040_0000_0000_0000;
 
 /// A cell: face, Hilbert position and sentinel.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct CellId(pub(super) u64);
 
 #[cfg(verus_keep_ghost)]

@@ -16,10 +16,17 @@
 //! A Cartesian frame embeds (x, y) as the direction (x, y, 1): every vertex
 //! lies in one open hemisphere, where the arc between two directions is the
 //! plane's straight segment, so the same predicates decide planar topology.
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod point;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod seam;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod signs;
 
 use std::borrow::Cow;
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::int;
 
 use num_traits::{
     Signed,
@@ -188,27 +195,10 @@ fn primitive(v: Exact) -> Exact {
     integers.map(|value| Rational::from_integer(value >> common))
 }
 
-/// A direction: an admitted binary64 vertex, or an exact construction from
-/// vertices (an arc crossing, a sample inside a cell). Its binary64
-/// approximation filters predicates.
-#[derive(Clone, Debug)]
-pub(crate) struct Point {
-    approx: Vector,
-    exact: Option<Box<Exact>>,
-    /// Whether `approx` is within an ulp of every exact coordinate, so the
-    /// filter's error bound holds.
-    filtered: bool,
-}
+/// A [`point::Point`] whose exact coordinates are rational numbers.
+pub(crate) type Point = point::Point<Rational>;
 
 impl Point {
-    pub(crate) fn vertex(v: Vector) -> Self {
-        Self {
-            approx: v,
-            exact: None,
-            filtered: true,
-        }
-    }
-
     pub(crate) fn exact(v: Exact, work: &mut GeometryWork) -> Result<Self, GeometryRefusal> {
         let v = exact::arithmetic(work, &values(&[&v]), || primitive(v.clone()))?;
         work.allocate(v.iter().map(exact::bytes).sum())?;
@@ -542,10 +532,21 @@ impl signs::Orients<Point, GeometryRefusal> for GeometryWork {
     }
 }
 
-impl signs::Chains<Point, GeometryWork> for [Vector] {
-    fn count(&self) -> usize { self.len() }
-
-    fn corner(&self, i: usize) -> Point { Point::vertex(self[i]) }
+/// Verus reads neither this type nor the exact arithmetic behind [`signs::Orients`]. So this stands for what the points are.
+#[cfg(verus_keep_ghost)]
+impl signs::Names<Point> for GeometryWork {
+    fn place(_: Point) -> int { unimplemented!() }
+    fn ray(_: int) -> int { unimplemented!() }
+    fn turn(_: int, _: int, _: int) -> int { unimplemented!() }
+    fn flat(_: int, _: int, _: int) -> int { unimplemented!() }
+    fn holds(_: int, _: int, _: int) -> bool { unimplemented!() }
+    fn opposed(_: int, _: int) -> bool { unimplemented!() }
+    fn fixed(_: int) -> int { unimplemented!() }
+    fn turns(_: int, _: int, _: int) { unimplemented!() }
+    fn flats(_: int, _: int, _: int) { unimplemented!() }
+    fn arcs(_: int, _: int, _: int) { unimplemented!() }
+    fn holds_a_direction(_: int, _: int, _: int, _: int) { unimplemented!() }
+    fn one_is_opposed(_: int, _: int, _: int) { unimplemented!() }
 }
 
 /// Whether the arc ab crosses the arc cd at a point interior to both: +1 when

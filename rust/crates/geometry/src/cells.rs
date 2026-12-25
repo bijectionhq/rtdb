@@ -32,7 +32,9 @@ use crate::{
 pub const RECIPE: &str =
     "aux-sphere cube faces, quadratic st, Hilbert, 27 levels, pad 2^-40, selective cover v3, admission v3";
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cover;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod id;
 use cover::{Frontier, Relates, refine};
 pub use cover::CellRelation;
@@ -391,6 +393,12 @@ struct Related<'a> {
     work: &'a mut GeometryWork,
 }
 
+/// Verus does not read this type. So this stands for the leaves that the target has a position in, and no proof opens it.
+#[cfg(verus_keep_ghost)]
+impl cover::Wanting for Related<'_> {
+    fn wants(&self, _: u64) -> bool { unimplemented!() }
+}
+
 impl Relates<GeometryRefusal> for Related<'_> {
     fn relate(&mut self, id: CellId) -> Result<CellRelation, GeometryRefusal> {
         let target = self.target;
@@ -406,6 +414,13 @@ impl Relates<GeometryRefusal> for Related<'_> {
 /// A min-heap on (level, id): the same unique next cell as a linear scan, at
 /// a logarithmic cost charged per selection.
 struct Coarsest(std::collections::BinaryHeap<std::cmp::Reverse<(u32, CellId)>>);
+
+/// Verus does not read this type. So this stands for the cells in the heap, and no proof opens it.
+#[cfg(verus_keep_ghost)]
+impl cover::Waiting for Coarsest {
+    fn waits(&self, _: u64) -> bool { unimplemented!() }
+    fn count(&self) -> vstd::prelude::nat { unimplemented!() }
+}
 
 impl Frontier for Coarsest {
     fn waiting(&self) -> usize {

@@ -20,7 +20,8 @@ pub const CELL_LEVELS: u32 = cells::MAX_LEVEL;
 /// Inclusive bounds on private spatial keys. These are candidate supersets;
 /// the native predicate remains the authority for every returned row.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct KeyRange {
     pub start: i64,
     pub end: i64,

@@ -27,6 +27,7 @@ use crate::spatial_key::{
     CELL_LEVELS,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod sought;
 use sought::{class_of, sought_ranges, Covers};
 
@@ -110,6 +111,12 @@ pub fn empty_key() -> i64 {
 struct Grown<'a> {
     region: &'a PreparedGeometry,
     work: &'a mut GeometryWork,
+}
+
+/// Verus does not read this type. So this stands for the leaves near the region, and no proof opens it.
+#[cfg(verus_keep_ghost)]
+impl sought::Reaching for Grown<'_> {
+    fn near(&self, _: f64, _: u64) -> bool { unimplemented!() }
 }
 
 impl Covers<GeometryRefusal> for Grown<'_> {

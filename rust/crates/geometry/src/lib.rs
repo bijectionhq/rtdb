@@ -28,6 +28,7 @@ mod affine;
 #[allow(clippy::indexing_slicing, reason = "A vertex index is taken modulo the length of a ring of at least three, and other indexes come from the list they read.")]
 pub mod arcs;
 pub mod binding;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod boxes;
 #[allow(clippy::indexing_slicing, reason = "Quadrants, axes, faces and corners are below the length of the fixed table they read.")]
 pub mod cells;
@@ -37,6 +38,7 @@ pub mod centroid;
 mod construction;
 pub mod encounters;
 mod exact;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod float;
 pub mod generator;
 #[allow(clippy::indexing_slicing, reason = "Each series reads its constant table at offsets that its order fixes.")]
@@ -1870,6 +1872,7 @@ pub fn admit_position_input<'a>(
 }
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod spatial_key;
 pub use spatial_key::{KeyRange, holds_key};
 mod errors;
