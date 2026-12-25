@@ -237,7 +237,7 @@ impl super::WriterCore {
                     .is_some_and(|held| held.lineage == fence.key.lineage)
         });
         let enrollment = pending.map_or(FenceEnrollment::Enrolled, FenceEnrollment::Pending);
-        request.with_fence_gate(FenceGate { incarnation, enrollment })
+        Ok(request.with_fence_gate(FenceGate { incarnation, enrollment })?)
     }
 
     /// Authorizes the rare arms at the ordered predecessor. Claims and steady-state raises do no register I/O.
@@ -282,8 +282,8 @@ impl super::WriterCore {
         }
 
         self.require_fence_drain_count(namespace, drain_count)?;
-        request.with_fence_admission(FenceAdmission { incarnation, namespace, enrolled, current_lineage })?
-            .with_fence_read_count(drain_count)
+        Ok(request.with_fence_admission(FenceAdmission { incarnation, namespace, enrolled, current_lineage })?
+            .with_fence_read_count(drain_count)?)
     }
 }
 

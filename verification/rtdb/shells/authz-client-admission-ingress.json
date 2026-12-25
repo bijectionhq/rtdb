@@ -32,7 +32,7 @@
         "rust/crates/writer/src/pipeline/writer/publication.rs"
       ],
       "require": {
-        "Publish compares the client's tag commitment before any fresh effect": "(?s)let intent = rtdb_tx::publication::retained_intent\\(\\s*publish_intent\\(manifest, tail, within\\), custody_edep, client_admission_tag\\.as_ref\\(\\)\\.map\\(ClientAdmissionTag::commitment\\),\\s*\\);.*?state\\.retry_publication\\(reads, &key, intent\\).*?self\\.require_publication_order\\(admission\\).*?\\.with_client_admission_tag\\(client_admission_tag\\)\\s*\\.with_permit_provenance\\(write_admission\\.map\\(\\|admission\\| admission\\.provenance\\)\\)\\?\\s*\\.with_generation_lease\\(generation_lease\\)\\s*\\.with_decision\\([^\\n]*\\)\\s*\\.with_binding_adoption\\(adoption\\)"
+        "Publish compares the client's tag commitment before any fresh effect": "(?s)let intent = rtdb_tx::publication::retained_intent\\(\\s*publish_intent\\(manifest, tail, within\\), custody_edep, client_admission_tag\\.as_ref\\(\\)\\.map\\(ClientAdmissionTag::commitment\\),\\s*\\);.*?state\\.retry_publication\\(reads, &key, intent\\).*?self\\.require_publication_order\\(admission\\).*?\\.with_client_admission_tag\\(client_admission_tag\\)\\s*\\.with_permit_provenance\\(write_admission\\.map\\(\\|admission\\| admission\\.provenance\\)\\)\\?\\s*\\.with_generation_lease\\(generation_lease\\)\\s*\\.with_decision\\([^\\n]*\\)\\s*\\.with_binding_adoption\\(Arc::new\\(adoption\\)\\)"
       }
     },
     {

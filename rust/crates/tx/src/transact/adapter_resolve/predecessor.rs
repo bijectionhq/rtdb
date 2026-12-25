@@ -2,6 +2,7 @@
 
 use super::{*, predecessor_step::{Copied, copied}};
 use rtdb_typed::submit::{ScopedHolder, ScopedHolderRead, WitnessError};
+use rtdb_value::lookup;
 
 /// The reads a first resolve round of a typed submission makes beyond its receipt: the definition registry, each row
 /// it writes or adds to, the rows each `absent` guard that pins no `_id` seeks at its places, the change index entries
@@ -745,7 +746,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn label_column(&self, table: &TableName) -> Option<&str> {
-        self.label_columns.get(table).map(String::as_str)
+        lookup::at(&self.label_columns, table).map(|name: &String| name.as_str())
     }
 
     fn receipt(&self, principal: &[u8; 32], key: &RetryIdentity) -> std::result::Result<Option<RetainedReceipt<adapter::Recorded>>, Refusal> {
@@ -756,7 +757,7 @@ impl Predecessor for ViewPredecessor<'_, '_> {
     }
 
     fn definition(&self, table: &TableName) -> std::result::Result<Option<&Defined>, Refusal> {
-        Ok(self.definitions.get(table))
+        Ok(lookup::at(&self.definitions, table))
     }
 
     fn declared_reaction_keys(&self, table: &TableName) -> &[rtdb_typed::changes::DeclaredReactionKey] {
@@ -770,12 +771,12 @@ impl Predecessor for ViewPredecessor<'_, '_> {
 
     fn versions(&self, table: &TableName, id: &[u8]) -> std::result::Result<Cow<'_, [typed::Row]>, Refusal> {
         if !self.definitions.contains_key(table) { return Ok(Cow::Borrowed(&[])); }
-        self.rows.get(&(table.clone(), id.to_vec())).map(|rows| Cow::Borrowed(rows.as_slice()))
+        lookup::at(&self.rows, &(table.clone(), id.to_vec())).map(|rows| Cow::Borrowed(rows.as_slice()))
             .ok_or_else(|| self.lacks(Piece::Rows, table))
     }
 
     fn expiry_version(&self, table: &TableName, key: &[u8], _: i64) -> std::result::Result<rtdb_index::projection::VersionId, Refusal> {
-        self.expiry_versions.get(&(table.clone(), key.to_vec())).copied().ok_or_else(|| self.lacks(Piece::ExpiryEntries, table))
+        lookup::at(&self.expiry_versions, &(table.clone(), key.to_vec())).copied().ok_or_else(|| self.lacks(Piece::ExpiryEntries, table))
     }
 
     fn unique_holders(&self, read: &UniqueRead) -> std::result::Result<u64, Refusal> {

@@ -1017,8 +1017,8 @@ impl WriterHandle {
         let request = Box::pin(GuardedWrite::adapter_admitted(principal, submit, visibility).with_turn(turn).with_submit_work(work)
             .with_looked_up(Arc::clone(&looked_up))
             .with_span(options.span)
-            .with_fence_premises(fences).map_err(Anomaly::with_prior_use_unknown)?
-            .with_custody_edep(custody_edep).map_err(Anomaly::with_prior_use_unknown)?
+            .with_fence_premises(fences).map_err(|lack| Anomaly::from(lack).with_prior_use_unknown())?
+            .with_custody_edep(custody_edep).map_err(|lack| Anomaly::from(lack).with_prior_use_unknown())?
             .with_client_admission_tag(write_admission.as_ref().and_then(|admission| admission.client_tag.clone()))
             .with_permit_provenance(write_admission.map(|admission| admission.provenance)).map_err(Anomaly::with_prior_use_unknown)?
             .with_generation_lease(options.generation_lease.take())
@@ -1043,7 +1043,7 @@ impl WriterHandle {
             let attempt_request = if probes.is_empty() {
                 request.clone()
             } else {
-                request.clone().with_binding_adoption(probes.evidence())
+                request.clone().with_binding_adoption(Arc::new(probes.evidence()))
             };
             let submitted = self.order(attempt_request, claims, |reply| Origin::Typed {
                 epoch, grant, options: attempt, reply,

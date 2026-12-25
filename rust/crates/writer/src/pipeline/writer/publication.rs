@@ -670,7 +670,7 @@ impl WriterCore {
             .with_permit_provenance(write_admission.map(|admission| admission.provenance))?
             .with_generation_lease(generation_lease)
             .with_decision(crate::pipeline::bind_decision(self.buffers.object_store().keys().entropy().as_ref(), admission.request)?)
-            .with_binding_adoption(adoption)
+            .with_binding_adoption(Arc::new(adoption))
             // Publish always binds the writer epoch, including a terminal-only publication.
             .open_adapter_witnesses(self.options.database, self.tokens.as_ref(), &holds, &self.answer_floor, true).await
             .with_turn(turn);

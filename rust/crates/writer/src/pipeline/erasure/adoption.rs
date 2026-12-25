@@ -103,7 +103,7 @@ impl ErasureView<'_> {
                     Err(_) => { adoption.unavailable_births.insert(descendant); }
                 }
             }
-            Ok(request.with_binding_adoption(adoption))
+            Ok(request.with_binding_adoption(Arc::new(adoption)))
         }
     }
 }

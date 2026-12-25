@@ -14390,3 +14390,8 @@ rust/crates/value/src/coord/line.rs	head_choice	verus	keep	r-w1-core	Shared inpu
 rust/crates/value/src/timestamp.rs	head_choice	verus	keep	r-w1-core	Shared input of head_choice: cuts, versions and the assignment of system times [rtdb-database]	design	active
 rust/crates/typed/src/query/window.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-8: MIN, MAX and the terms of an ORDER BY and of a rank refuse a value whose type has no order (written_order)	inferred	active
 rust/crates/typed/src/query/group_page.rs	written_order	verus	keep	r-w1-core	WRITTEN-ORDER-8: MIN, MAX and the terms of an ORDER BY and of a rank refuse a value whose type has no order (written_order)	inferred	active
+rust/crates/tx/src/family/typed.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+rust/crates/typed/src/model.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+rust/crates/value/src/big_endian.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+rust/crates/value/src/lex.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+rust/crates/value/src/text_order.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active

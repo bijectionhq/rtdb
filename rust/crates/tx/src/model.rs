@@ -43,7 +43,7 @@ mod effects;
 pub use effects::{CatalogEffect, Effects, RowEffect};
 
 mod submission;
-pub use submission::{AdapterSubmission, ClientAdmission, GuardedWrite, HeldCopiesAhead};
+pub use submission::{AdapterSubmission, ClientAdmission, GuardedWrite, HeldCopiesAhead, Untyped};
 
 mod effect_use;
 pub use effect_use::{Does, EffectUse};
@@ -83,6 +83,10 @@ impl From<Ungranted> for Anomaly {
             Ungranted::Refused(reason) => crate::system_time::time_refusal(reason),
         }
     }
+}
+
+impl From<Untyped> for Anomaly {
+    fn from(_: Untyped) -> Self { invalid_record() }
 }
 
 /// The version and time one decision takes.
@@ -364,34 +368,6 @@ impl GuardedWrite {
         Ok(())
     }
 
-    /// Bind an admitted structured stamp to a typed decision and its canonical retries.
-    pub fn with_custody_edep(mut self, cover: Option<u64>) -> Result<Self> {
-        let adapter = self.adapter.as_mut().ok_or_else(invalid_record)?;
-        adapter.custody_edep = cover;
-        Ok(self)
-    }
-
-    pub fn with_fence_premises(mut self, fences: FencePremises) -> Result<Self> {
-        let adapter = self.adapter.as_mut().ok_or_else(invalid_record)?;
-        adapter.fences = fences;
-        Ok(self)
-    }
-
-    pub fn with_fence_gate(mut self, gate: FenceGate) -> Result<Self> {
-        self.adapter.as_mut().ok_or_else(invalid_record)?.fence_gate = Some(gate);
-        Ok(self)
-    }
-
-    pub fn with_fence_admission(mut self, admission: FenceAdmission) -> Result<Self> {
-        self.adapter.as_mut().ok_or_else(invalid_record)?.fence_admission = Some(admission);
-        Ok(self)
-    }
-
-    pub fn with_fence_read_count(mut self, count: u64) -> Result<Self> {
-        self.adapter.as_mut().ok_or_else(invalid_record)?.fence_read_count = Some(count);
-        Ok(self)
-    }
-
     pub fn fence_read_count(&self) -> Option<(FenceNamespace, u64)> {
         Some((self.fence_namespace()?, self.adapter.as_ref()?.fence_read_count?))
     }
@@ -430,32 +406,12 @@ impl GuardedWrite {
         Ok(self)
     }
 
-    pub fn with_publication_lease(mut self, live_until: Option<Timestamp>) -> Result<Self> {
-        let submission = self.adapter.as_mut().filter(|submission| submission.publication_manifest.is_some())
-            .ok_or_else(invalid_record)?;
-        submission.publication_live_until = live_until;
-        Ok(self)
-    }
-
     pub fn binding_adoption(&self) -> Option<&rtdb_typed::erase::binding::AdoptionEvidence> {
         self.adapter.as_ref()?.binding_adoption.as_deref()
     }
 
     /// The closed units that this write looked up.
     pub fn looked_up(&self) -> Option<&Arc<rtdb_erase_ledger::looked_up::OwnAnswers>> { self.adapter.as_ref()?.looked_up.as_ref() }
-
-    /// The answers in `own` stay with this write until it is decided. Every round of it brings the same ones.
-    pub fn with_looked_up(mut self, own: Arc<rtdb_erase_ledger::looked_up::OwnAnswers>) -> Self {
-        if let Some(adapter) = &mut self.adapter { adapter.looked_up = Some(own); }
-        self
-    }
-
-    pub fn with_binding_adoption(mut self, evidence: rtdb_typed::erase::binding::AdoptionEvidence) -> Self {
-        if let Some(adapter) = &mut self.adapter {
-            adapter.binding_adoption = Some(Arc::new(evidence));
-        }
-        self
-    }
 
     pub fn with_hold_family(mut self, versions: Vec<rtdb_typed::submit::FamilyHoldVersion>) -> Self {
         if let Some(adapter) = &mut self.adapter {

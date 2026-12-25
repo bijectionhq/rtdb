@@ -176,7 +176,7 @@ impl Pairs {
     /// Decides `ops` with the evidence of the descendant that they name.
     async fn land(&mut self, ops: Vec<Mutation>) -> Result<Option<Vec<Write>>> {
         let evidence = descendant_evidence(&ops);
-        let request = self.submission(ops).with_binding_adoption(evidence);
+        let request = self.submission(ops).with_binding_adoption(Arc::new(evidence));
         self.decide(&request).await
     }
 
@@ -375,7 +375,7 @@ impl Pairs {
         let evidence = batch.needs_descendant().then(|| descendant_evidence(&ops));
         let alternative = self.batches.alternative(batch);
         let mut request = self.conditional(ops, alternative);
-        if let Some(evidence) = evidence { request = request.with_binding_adoption(evidence); }
+        if let Some(evidence) = evidence { request = request.with_binding_adoption(Arc::new(evidence)); }
         let Some(writes) = self.decide(&request).await? else { return Ok(false) };
         self.batches.applied(batch);
         for state in [&self.seats.author, &self.seats.follower, &self.other] { self.batches.assert_owned(&state.head().meta); }

@@ -1,5 +1,5 @@
 {
-  "summary": "What the writer binds to an admitted request, and what the effects of a request do. Each binding changes its own part of the typed submission and leaves every other part of the request as it was; a request without a typed submission takes none. A request only validates where it has no submission and neither branch has an effect. A branch erases exactly where one of its row effects is an erase, of a placed table too, and writes where it has any other effect.",
+  "summary": "What the writer binds to an admitted request, and what the effects of a request do. Each binding changes its own part of the typed submission and leaves every other part of the request as it was; a request without a typed submission takes none, or is refused where the writer relies on the binding. A request only validates where it has no submission and neither branch has an effect. A branch erases exactly where one of its row effects is an erase, of a placed table too, and writes where it has any other effect.",
   "caller_sources": [
     "rust/crates/tx/src/model.rs"
   ],
@@ -36,7 +36,16 @@
     "proof::laws::a_request_that_only_validates_changes_nothing": "verification/verus/guarded_write/laws.rs",
     "proof::laws::an_erase_is_told_wherever_it_stands": "verification/verus/guarded_write/laws.rs",
     "proof::laws::an_erase_tells_the_table_that_it_names": "verification/verus/guarded_write/laws.rs",
-    "proof::laws::a_declaration_tells_the_table_that_it_names": "verification/verus/guarded_write/laws.rs"
+    "proof::laws::a_declaration_tells_the_table_that_it_names": "verification/verus/guarded_write/laws.rs",
+    "proof::submission::GuardedWrite::with_custody_edep": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_fence_premises": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_fence_gate": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_fence_admission": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_fence_read_count": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_publication_lease": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_looked_up": "rust/crates/tx/src/model/submission.rs",
+    "proof::submission::GuardedWrite::with_binding_adoption": "rust/crates/tx/src/model/submission.rs",
+    "proof::laws::a_write_without_a_submission_takes_no_fence": "verification/verus/guarded_write/laws.rs"
   },
   "controls": {
     "a_placed_erase_is_told_as_a_write": {
@@ -495,6 +504,159 @@
           "file": "rust/crates/tx/src/model/submission.rs",
           "function": "held_copies",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stamp_is_dropped": {
+      "defect": "A decision is recorded without the stamp that was admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(held) => Some(AdapterSubmission { custody_edep: cover, ..held }),",
+          "replace": "Some(held) => Some(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_custody_edep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_fences_are_dropped": {
+      "defect": "A write is decided without the fences that its caller relies on.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(held) => Some(AdapterSubmission { fences, ..held }),",
+          "replace": "Some(held) => Some(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_fence_premises",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_gate_is_dropped": {
+      "defect": "A write is decided without the enrollment gate of its database.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(held) => Some(AdapterSubmission { fence_gate: Some(gate), ..held }),",
+          "replace": "Some(held) => Some(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_fence_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_admission_is_dropped": {
+      "defect": "A write is decided without the lineage that admitted it.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(held) => Some(AdapterSubmission { fence_admission: Some(admission), ..held }),",
+          "replace": "Some(held) => Some(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_fence_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_read_count_is_dropped": {
+      "defect": "A write is decided without the number of rows that its fence read.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(held) => Some(AdapterSubmission { fence_read_count: Some(count), ..held }),",
+          "replace": "Some(held) => Some(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_fence_read_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_answers_are_dropped": {
+      "defect": "A write forgets which closed units it looked up.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(held) => Some(AdapterSubmission { looked_up: Some(own), ..held }),",
+          "replace": "Some(held) => Some(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_looked_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_adoption_is_dropped": {
+      "defect": "A write forgets the evidence for a unit that it adopts.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "Some(held) => Some(AdapterSubmission { binding_adoption: Some(evidence), ..held }),",
+          "replace": "Some(held) => Some(held),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_binding_adoption",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_plain_write_takes_a_deadline": {
+      "defect": "A write that publishes nothing takes the deadline of staged parts.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "find": "                if held.publication_manifest.is_none() { return Err(Untyped); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/model/submission.rs",
+          "function": "with_publication_lease",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_without_a_gate_goes_on": {
+      "defect": "A write that takes no gate is taken for one that was refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/guarded_write/laws.rs",
+          "find": "gated.with_fence_gate(gate).is_ok()",
+          "replace": "gated.with_fence_gate(gate).is_err()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/guarded_write/laws.rs",
+          "function": "a_write_without_a_submission_takes_no_fence",
+          "category": "assertion failed"
         }
       ]
     }

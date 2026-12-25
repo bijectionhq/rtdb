@@ -1,7 +1,7 @@
 //! A guarded write with what the writer binds to its typed submission.
 //!
 //! Each binding changes one part of the submission and leaves every other as it was. A request without a typed submission
-//! takes none, so it stays the request that was admitted.
+//! takes none: it stays the request that was admitted, or it is refused where the writer relies on the binding.
 //!
 //! `verification/verus/guarded_write` mounts this file.
 
@@ -125,6 +125,10 @@ pub struct GuardedWrite {
     pub anchor: Place,
 }
 
+/// A write lacks the typed submission that a binding needs, so nothing is bound and the write is refused.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+pub struct Untyped;
+
 /// A live client payload, or the commitment available from historical canonical bytes.
 #[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
 pub enum ClientAdmission {
@@ -162,6 +166,27 @@ impl AdapterSubmission {
     pub closed spec fn worked(self, work: Option<rtdb_typed::submit::SubmitWork>) -> Self { Self { work, ..self } }
 
     pub closed spec fn marked(self, append: crate::adapter::AppendMark) -> Self { Self { append, ..self } }
+
+    pub closed spec fn covered(self, cover: Option<u64>) -> Self { Self { custody_edep: cover, ..self } }
+
+    pub closed spec fn fenced(self, fences: FencePremises) -> Self { Self { fences, ..self } }
+
+    pub closed spec fn gated(self, gate: FenceGate) -> Self { Self { fence_gate: Some(gate), ..self } }
+
+    pub closed spec fn enrolled(self, admission: FenceAdmission) -> Self { Self { fence_admission: Some(admission), ..self } }
+
+    pub closed spec fn counted(self, count: u64) -> Self { Self { fence_read_count: Some(count), ..self } }
+
+    /// Whether the submission publishes staged parts.
+    pub closed spec fn publishes(self) -> bool { self.publication_manifest is Some }
+
+    pub closed spec fn staged_until(self, live_until: Option<Timestamp>) -> Self { Self { publication_live_until: live_until, ..self } }
+
+    pub closed spec fn answered(self, own: Arc<rtdb_erase_ledger::looked_up::OwnAnswers>) -> Self { Self { looked_up: Some(own), ..self } }
+
+    pub closed spec fn adopting(self, evidence: Arc<rtdb_typed::erase::binding::AdoptionEvidence>) -> Self {
+        Self { binding_adoption: Some(evidence), ..self }
+    }
 
     pub closed spec fn turned(self, turn: rtdb_typed::reservation::Turn) -> Self { Self { turn, ..self } }
 
@@ -355,6 +380,106 @@ impl GuardedWrite {
     pub fn with_turn(mut self, turn: rtdb_typed::reservation::Turn) -> Self {
         self.adapter = match self.adapter {
             Some(held) => Some(AdapterSubmission { turn, ..held }),
+            None => None,
+        };
+        self
+    }
+
+    /// Binds an admitted structured stamp to a typed decision and its canonical retries.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> self.adapter is Some,
+        out matches Ok(bound) ==> bound == self.submitting(Some(self.adapter->0.covered(cover))),
+    ))]
+    pub fn with_custody_edep(mut self, cover: Option<u64>) -> std::result::Result<Self, Untyped> {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { custody_edep: cover, ..held }),
+            None => return Err(Untyped),
+        };
+        Ok(self)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> self.adapter is Some,
+        out matches Ok(bound) ==> bound == self.submitting(Some(self.adapter->0.fenced(fences))),
+    ))]
+    pub fn with_fence_premises(mut self, fences: FencePremises) -> std::result::Result<Self, Untyped> {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { fences, ..held }),
+            None => return Err(Untyped),
+        };
+        Ok(self)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> self.adapter is Some,
+        out matches Ok(bound) ==> bound == self.submitting(Some(self.adapter->0.gated(gate))),
+    ))]
+    pub fn with_fence_gate(mut self, gate: FenceGate) -> std::result::Result<Self, Untyped> {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { fence_gate: Some(gate), ..held }),
+            None => return Err(Untyped),
+        };
+        Ok(self)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> self.adapter is Some,
+        out matches Ok(bound) ==> bound == self.submitting(Some(self.adapter->0.enrolled(admission))),
+    ))]
+    pub fn with_fence_admission(mut self, admission: FenceAdmission) -> std::result::Result<Self, Untyped> {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { fence_admission: Some(admission), ..held }),
+            None => return Err(Untyped),
+        };
+        Ok(self)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> self.adapter is Some,
+        out matches Ok(bound) ==> bound == self.submitting(Some(self.adapter->0.counted(count))),
+    ))]
+    pub fn with_fence_read_count(mut self, count: u64) -> std::result::Result<Self, Untyped> {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { fence_read_count: Some(count), ..held }),
+            None => return Err(Untyped),
+        };
+        Ok(self)
+    }
+
+    /// Binds the earliest deadline of the staged parts to a publication. No other write has staged parts.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out is Ok <==> (self.adapter matches Some(held) && held.publishes()),
+        out matches Ok(bound) ==> bound == self.submitting(Some(self.adapter->0.staged_until(live_until))),
+    ))]
+    pub fn with_publication_lease(mut self, live_until: Option<Timestamp>) -> std::result::Result<Self, Untyped> {
+        self.adapter = match self.adapter {
+            Some(held) => {
+                if held.publication_manifest.is_none() { return Err(Untyped); }
+                Some(AdapterSubmission { publication_live_until: live_until, ..held })
+            }
+            None => return Err(Untyped),
+        };
+        Ok(self)
+    }
+
+    /// The answers in `own` stay with this write until it is decided. Every round of it brings the same ones.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.submitting(match self.adapter { Some(held) => Some(held.answered(own)), None => None }),
+    ))]
+    pub fn with_looked_up(mut self, own: Arc<rtdb_erase_ledger::looked_up::OwnAnswers>) -> Self {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { looked_up: Some(own), ..held }),
+            None => None,
+        };
+        self
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == self.submitting(match self.adapter { Some(held) => Some(held.adopting(evidence)), None => None }),
+    ))]
+    pub fn with_binding_adoption(mut self, evidence: Arc<rtdb_typed::erase::binding::AdoptionEvidence>) -> Self {
+        self.adapter = match self.adapter {
+            Some(held) => Some(AdapterSubmission { binding_adoption: Some(evidence), ..held }),
             None => None,
         };
         self
