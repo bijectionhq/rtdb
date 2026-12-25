@@ -16,13 +16,6 @@ mod overlay;
 
 use overlay::{Entry, Excess, Unsound};
 
-/// Basis-point denominator (`10_000` = 100%) which a setting of the patch share may not exceed.
-pub const PATCH_RATIO_DENOMINATOR: u64 = 10_000;
-
-/// The default of the cold tier's setting of the share of patched pages (25%). No erase reads it: a cold file is
-/// always replaced whole.
-pub const DEFAULT_MAX_PATCH_RATIO_BPS: u32 = 2_500;
-
 /// The path segment that separates a view key's base unit from its encoded overlay.
 const VIEW_SEPARATOR: &str = "/~view/";
 

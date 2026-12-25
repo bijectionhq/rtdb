@@ -29,7 +29,7 @@
     "legalErasureBound": true, "eraseRewriteBound": true, "eraseWindow": true, "eraseInflight": true, "eraseRewriteThroughput": true, "eraseLedgerBytes": true,
     "eraseRetirement": {"witnessWindow": true, "decisionLease": true, "skew": true, "producers": [true]},
     "plaintextCache": {"memoryBytes": true, "spillPath": true, "spillBytes": true, "swapEncrypted": true},
-    "coldTier": {"enabled": true, "warmWindowDays": true, "indexedRowGroupRows": true, "archiveRowGroupRows": true, "maxPatchRatioBps": true}
+    "coldTier": {"enabled": true, "warmWindowDays": true, "indexedRowGroupRows": true, "archiveRowGroupRows": true}
   },
   "flightSql": {
     "transactionIdleTimeout": true, "preparedStatementIdleTimeout": true,

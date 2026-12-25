@@ -66,7 +66,6 @@ const ERASE_REWRITE_BOUND_SECS: u64 = 28 * 24 * 60 * 60;
 const ERASE_WINDOW_SECS: u64 = 24 * 60 * 60;
 const ERASE_REWRITE_THROUGHPUT: u64 = 64 << 20;
 const DEFAULT_COLD_WARM_WINDOW_DAYS: u32 = 14;
-const MAX_COLD_PATCH_RATIO_BPS: u16 = 10_000;
 
 /// `domainStorage.coldTier`: cold-tier Parquet promotion settings for aged historical `r<date>` runs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,7 +74,6 @@ pub(crate) struct ColdTierSettings {
     pub warm_window_days: u32,
     pub indexed_row_group_rows: usize,
     pub archive_row_group_rows: usize,
-    pub max_patch_ratio_bps: u16,
 }
 
 impl Default for ColdTierSettings {
@@ -85,7 +83,6 @@ impl Default for ColdTierSettings {
             warm_window_days: DEFAULT_COLD_WARM_WINDOW_DAYS,
             indexed_row_group_rows: rtdb_maintenance::INDEXED_COLD_ROW_GROUP_ROWS,
             archive_row_group_rows: rtdb_maintenance::ARCHIVE_COLD_ROW_GROUP_ROWS,
-            max_patch_ratio_bps: rtdb_maintenance::DEFAULT_MAX_PATCH_RATIO_BPS as u16,
         }
     }
 }
@@ -117,21 +114,12 @@ impl ColdTierSettings {
                 .ok_or_else(|| invalid("domainStorage.coldTier.archiveRowGroupRows must be positive"))?,
             None => defaults.archive_row_group_rows,
         };
-        let max_patch_ratio_bps = match fields.string("maxPatchRatioBps")? {
-            Some(text) => text
-                .parse::<u16>()
-                .ok()
-                .filter(|bps| *bps <= MAX_COLD_PATCH_RATIO_BPS)
-                .ok_or_else(|| invalid("domainStorage.coldTier.maxPatchRatioBps must be between 0 and 10000"))?,
-            None => defaults.max_patch_ratio_bps,
-        };
         fields.finish()?;
         let settings = Self {
             enabled,
             warm_window_days,
             indexed_row_group_rows,
             archive_row_group_rows,
-            max_patch_ratio_bps,
         };
         let _ = settings.build_validated_policy()?;
         Ok(settings)
@@ -144,15 +132,11 @@ impl ColdTierSettings {
         if self.archive_row_group_rows == 0 {
             return Err(invalid("domainStorage.coldTier.archiveRowGroupRows must be positive"));
         }
-        if self.max_patch_ratio_bps > MAX_COLD_PATCH_RATIO_BPS {
-            return Err(invalid("domainStorage.coldTier.maxPatchRatioBps must not exceed 10000"));
-        }
         let warm_secs = u64::from(self.warm_window_days)
             .checked_mul(86_400)
             .ok_or_else(|| invalid("domainStorage.coldTier.warmWindowDays exceeds range"))?;
         let policy = rtdb_maintenance::ColdTierPolicy {
             warm_window: Duration::from_secs(warm_secs),
-            max_patch_ratio_bps: u32::from(self.max_patch_ratio_bps),
             indexed_row_group_rows: self.indexed_row_group_rows,
             archive_row_group_rows: self.archive_row_group_rows,
             ..rtdb_maintenance::ColdTierPolicy::default()
@@ -370,28 +354,27 @@ mod tests {
         assert_eq!(defaults.domain_storage.cold_tier.warm_window_days, 14);
         assert_eq!(defaults.domain_storage.cold_tier.indexed_row_group_rows, rtdb_maintenance::INDEXED_COLD_ROW_GROUP_ROWS);
         assert_eq!(defaults.domain_storage.cold_tier.archive_row_group_rows, rtdb_maintenance::ARCHIVE_COLD_ROW_GROUP_ROWS);
-        assert_eq!(defaults.domain_storage.cold_tier.max_patch_ratio_bps, 2_500);
         assert_eq!(defaults.domain_storage.cold_tier_policy, None);
 
         let enabled = engine(
-            "domainStorage: {coldTier: {enabled: true, warmWindowDays: 7, indexedRowGroupRows: 8192, archiveRowGroupRows: 32768, maxPatchRatioBps: 1500}}",
+            "domainStorage: {coldTier: {enabled: true, warmWindowDays: 7, indexedRowGroupRows: 8192, archiveRowGroupRows: 32768}}",
         ).unwrap();
         let policy = enabled.domain_storage.cold_tier_policy.expect("enabled cold tier builds policy");
         assert_eq!(policy.warm_window, Duration::from_secs(7 * 86_400));
         assert_eq!(policy.indexed_row_group_rows, 8_192);
         assert_eq!(policy.archive_row_group_rows, 32_768);
-        assert_eq!(policy.max_patch_ratio_bps, 1_500);
 
         for bad in [
             "domainStorage: {coldTier: {enabled: true, indexedRowGroupRows: 0}}",
             "domainStorage: {coldTier: {enabled: false, indexedRowGroupRows: 0}}",
             "domainStorage: {coldTier: {enabled: true, archiveRowGroupRows: 0}}",
-            "domainStorage: {coldTier: {enabled: true, maxPatchRatioBps: 10001}}",
             "domainStorage: {coldTier: {enabled: true, warmWindowDays: -1}}",
             "domainStorage: {coldTier: {enabled: true, unknownKey: 1}}",
         ] {
             let error = engine(bad).unwrap_err();
             assert_eq!(error.code, crate::errors::INVALID_NODE_CONFIG, "{bad}");
         }
+        let error = engine("domainStorage: {coldTier: {enabled: true, maxPatchRatioBps: 2500}}").unwrap_err();
+        assert!(error.to_string().contains("Unknown field 'maxPatchRatioBps' in domainStorage.coldTier"), "{error}");
     }
 }

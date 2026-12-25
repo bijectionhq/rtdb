@@ -67,7 +67,7 @@ mod tests {
             "modules: []",
             "censusClientRoots: [metering]",
             "domainStorage: {collectionInterval: PT10S, plaintextCache: {memoryBytes: 1024}}",
-            "domainStorage: {coldTier: {enabled: true, warmWindowDays: 7, indexedRowGroupRows: 8192, archiveRowGroupRows: 32768, maxPatchRatioBps: 2000}}",
+            "domainStorage: {coldTier: {enabled: true, warmWindowDays: 7, indexedRowGroupRows: 8192, archiveRowGroupRows: 32768}}",
             "analytical: {mode: stateless_reader, analyticalMemoryBytes: 67108864, parallelSlices: 4, analyticalEndpoints: ['grpc+tls://r1:50051']}",
             "peerCache: {enabled: false, timeout: PT1S}",
         ] {

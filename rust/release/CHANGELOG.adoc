@@ -18,6 +18,7 @@ There is no way back to the earlier build once this one has recorded a drop, the
 Start only if the release can finish well before the deadline of the earliest one, because the purge of such an erase can stand still while both builds run.
 . *Hold back drops, fork discards, installation deletes and the disposal of census members* until the last step.
 . *Change the settings that the new build refuses*: `process.control.listen`, `healthz` and the principals ("Operator connections", "Authorization defaults and tenant cutover").
+Remove `domainStorage.coldTier.maxPatchRatioBps`: nothing obeyed it, and the build does not start with it.
 Leave `retired_ca_pem` empty, and keep a former CA in `identity.ca_trust_pem`.
 . *Set the source of the cell module and of every pool module to this release.*
 Upgrade the two kinds of root together: a pool root of this release needs `grants.node_keys` in the contract of the cell root.

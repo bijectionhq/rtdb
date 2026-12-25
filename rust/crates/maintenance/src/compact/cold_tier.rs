@@ -17,7 +17,6 @@ pub use rtdb_format::parquet::{ARCHIVE_COLD_ROW_GROUP_ROWS, INDEXED_COLD_ROW_GRO
 use rtdb_format::parquet::{DEFAULT_ZSTD_LEVEL, ParquetWriteOptions};
 use rtdb_format::table_keys::{TableSlug, TrieKey};
 use rtdb_format::trie::FileClass;
-use rtdb_unit_store::page_view::PATCH_RATIO_DENOMINATOR;
 use rtdb_unit_store::unit_store::UnitStore;
 use rtdb_value::calendar::CivilDate;
 use rtdb_value::coord::Version;
@@ -40,9 +39,6 @@ pub const DEFAULT_TARGET_COLD_FILE_BYTES: u64 = MIN_TARGET_COLD_FILE_BYTES;
 /// Maximum target cold Parquet file size (256 MiB).
 pub const MAX_TARGET_COLD_FILE_BYTES: u64 = 256 * 1024 * 1024;
 
-/// Default maximum share of patched pages (25% = 2,500 bps) before `PageView` falls back to a full-file rewrite.
-pub const DEFAULT_MAX_PATCH_RATIO_BPS: u32 = rtdb_unit_store::page_view::DEFAULT_MAX_PATCH_RATIO_BPS;
-
 /// Workload profile governing cold Parquet Row Group granularity for a table.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ColdTableProfile {
@@ -52,7 +48,7 @@ pub enum ColdTableProfile {
     Archive,
 }
 
-/// Policy governing cold Parquet promotion, file sizing, Row Group granularity, and `PageView` patching thresholds.
+/// Policy governing cold Parquet promotion, file sizing and Row Group granularity.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ColdTierPolicy {
     /// Duration historical `r<date>` runs remain in the warm Arrow IPC tier before cold Parquet promotion.
@@ -60,9 +56,6 @@ pub struct ColdTierPolicy {
     /// Target size in bytes for cold Parquet files (128–256 MiB). Neighbours of one date merge until they have reached it
     /// (`neighbour_step`).
     pub target_cold_file_bytes: u64,
-    /// Maximum share of patched pages in basis points (`0..=10_000`; default `2_500` = 25%) allowed
-    /// before Row-Group `PageView` redaction falls back to a full-file rewrite.
-    pub max_patch_ratio_bps: u32,
     /// Row Group size for indexed warm/cold tables (default [`INDEXED_COLD_ROW_GROUP_ROWS`]).
     pub indexed_row_group_rows: usize,
     /// Row Group size for append-heavy cold archive / series runs (default [`ARCHIVE_COLD_ROW_GROUP_ROWS`]).
@@ -74,7 +67,6 @@ impl Default for ColdTierPolicy {
         Self {
             warm_window: Duration::from_micros(DEFAULT_WARM_WINDOW_MICROS as u64),
             target_cold_file_bytes: DEFAULT_TARGET_COLD_FILE_BYTES,
-            max_patch_ratio_bps: DEFAULT_MAX_PATCH_RATIO_BPS,
             indexed_row_group_rows: INDEXED_COLD_ROW_GROUP_ROWS,
             archive_row_group_rows: ARCHIVE_COLD_ROW_GROUP_ROWS,
         }
@@ -118,19 +110,13 @@ pub fn cold_data_key(slug: &TableSlug, trie: &TrieKey, format: DataFormat) -> Re
 }
 
 impl ColdTierPolicy {
-    /// Validates that file-size bounds (128–256 MiB), patch ratio (`<= 100%`), warm window, and Row Group sizes are well-formed.
+    /// Validates that file-size bounds (128–256 MiB), warm window, and Row Group sizes are well-formed.
     pub fn validate(&self) -> Result<()> {
         let _ = self.warm_window_micros()?;
         if !(MIN_TARGET_COLD_FILE_BYTES..=MAX_TARGET_COLD_FILE_BYTES).contains(&self.target_cold_file_bytes) {
             return Err(crate::invalid(format!(
                 "Cold target file size {} bytes must lie in {}..={} bytes (128-256 MiB)",
                 self.target_cold_file_bytes, MIN_TARGET_COLD_FILE_BYTES, MAX_TARGET_COLD_FILE_BYTES
-            )));
-        }
-        if u64::from(self.max_patch_ratio_bps) > PATCH_RATIO_DENOMINATOR {
-            return Err(crate::invalid(format!(
-                "Cold max_patch_ratio_bps {} exceeds 100% ({PATCH_RATIO_DENOMINATOR})",
-                self.max_patch_ratio_bps
             )));
         }
         if self.indexed_row_group_rows == 0 || self.archive_row_group_rows == 0 {
@@ -145,22 +131,10 @@ impl ColdTierPolicy {
         Ok(self)
     }
 
-    pub fn with_max_patch_ratio_bps(mut self, max_patch_ratio_bps: u32) -> Result<Self> {
-        self.max_patch_ratio_bps = max_patch_ratio_bps;
-        self.validate()?;
-        Ok(self)
-    }
-
     /// The warm window expressed in microseconds, checked against signed 64-bit timestamp arithmetic.
     pub fn warm_window_micros(&self) -> Result<i64> {
         i64::try_from(self.warm_window.as_micros())
             .map_err(|_| crate::invalid("Cold warm window exceeds microsecond timestamp range"))
-    }
-
-    /// The configured patch ratio threshold as a fraction in `0.0..=1.0`.
-    #[cfg(test)]
-    pub fn max_patch_ratio(&self) -> f64 {
-        f64::from(self.max_patch_ratio_bps) / (PATCH_RATIO_DENOMINATOR as f64)
     }
 
     /// Cold Parquet Row Group size for `profile` (`16,384` indexed vs `65,536` archive by default).
@@ -332,8 +306,6 @@ mod tests {
         policy.validate().unwrap();
         assert_eq!(policy.indexed_row_group_rows, 16_384);
         assert_eq!(policy.archive_row_group_rows, 65_536);
-        assert_eq!(policy.max_patch_ratio_bps, 2_500);
-        assert!((policy.max_patch_ratio() - 0.25).abs() < f64::EPSILON);
 
         let now = Timestamp(100 * DAY_MICROS);
         let warm_recent = Timestamp(95 * DAY_MICROS); // 5 days old < 14-day warm window
@@ -389,15 +361,12 @@ mod tests {
     }
 
     #[test]
-    fn cold_tier_policy_validates_target_file_bytes_and_patch_ratio() {
+    fn cold_tier_policy_validates_target_file_bytes() {
         let policy = ColdTierPolicy::default();
         assert!(policy.with_target_cold_file_bytes(128 * 1024 * 1024).is_ok());
         assert!(policy.with_target_cold_file_bytes(256 * 1024 * 1024).is_ok());
         assert!(policy.with_target_cold_file_bytes(64 * 1024 * 1024).is_err());
         assert!(policy.with_target_cold_file_bytes(512 * 1024 * 1024).is_err());
-        assert!(policy.with_max_patch_ratio_bps(2_500).is_ok());
-        assert!(policy.with_max_patch_ratio_bps(10_000).is_ok());
-        assert!(policy.with_max_patch_ratio_bps(10_001).is_err());
     }
 
     #[test]

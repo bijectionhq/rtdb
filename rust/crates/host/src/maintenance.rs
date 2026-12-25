@@ -121,14 +121,13 @@ mod tests {
         assert_eq!(merge_config(&disabled).unwrap().cold_tier, None);
 
         let enabled = NodeConfiguration::from_engine(
-            parse_yaml("domainStorage: {coldTier: {enabled: true, warmWindowDays: 21, indexedRowGroupRows: 16384, archiveRowGroupRows: 65536, maxPatchRatioBps: 3000}}").unwrap(),
+            parse_yaml("domainStorage: {coldTier: {enabled: true, warmWindowDays: 21, indexedRowGroupRows: 16384, archiveRowGroupRows: 65536}}").unwrap(),
             std::time::UNIX_EPOCH,
         ).unwrap();
         let policy = cold_tier_policy(&enabled).unwrap().expect("enabled cold tier policy");
         assert_eq!(policy.warm_window, Duration::from_secs(21 * 86_400));
         assert_eq!(policy.indexed_row_group_rows, 16_384);
         assert_eq!(policy.archive_row_group_rows, 65_536);
-        assert_eq!(policy.max_patch_ratio_bps, 3_000);
         assert_eq!(merge_config(&enabled).unwrap().cold_tier, Some(policy));
     }
 }

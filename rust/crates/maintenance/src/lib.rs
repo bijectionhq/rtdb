@@ -28,7 +28,6 @@ mod walk;
 
 pub use compact::cold_tier::{
     ARCHIVE_COLD_ROW_GROUP_ROWS, ColdTableProfile, ColdTarget, ColdTierPolicy,
-    DEFAULT_MAX_PATCH_RATIO_BPS,
     DEFAULT_TARGET_COLD_FILE_BYTES, DEFAULT_WARM_WINDOW_MICROS, DataFormat,
     INDEXED_COLD_ROW_GROUP_ROWS, MAX_TARGET_COLD_FILE_BYTES, MIN_TARGET_COLD_FILE_BYTES,
     cold_data_key, publish_cold_manifest_offload, select_offloadable_cold_runs,
