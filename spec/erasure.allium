@@ -1551,7 +1551,8 @@ rule ClosedUnitsAreRemovedFromDataAndDerivedFilesByTheirLegalDeadline {
     -- Removal rewrites run first in earliest-deadline order.
     -- If that order projects a late finish, stage 1 raises erasure-behind and offers only removal jobs.
     -- If a subsequent stage 1 evaluation still projects a late finish, stage 2 refuses new writes as ErasureBehind until another projection fits every deadline.
-    -- A pass that could not read every table projects nothing in time, so stage 2 lasts until each table was read again.
+    -- A projection covers the files that could be read. If it fits while a table could not be read, stage 2 falls back to stage 1, and new writes to that table alone stay refused until a pass has read it.
+    -- A database that was late is not on track again before every table was read.
     -- The caller backs off before retrying an ErasureBehind write.
     -- The operator is told of either stage when it begins and at an interval while it lasts (rtdb_erasure_behind_total, rtdb_erasure_throttle_total).
     -- A projection at the rate that the removal was measured to reach only warns, and never refuses a write.

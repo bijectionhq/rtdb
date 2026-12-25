@@ -1,0 +1,121 @@
+{
+  "summary": "Which writes a database refuses while its physical removal is behind its legal deadlines. The first late projection only puts the rewrites first. The second refuses every write. That ends once the files that could be read are in time, and then only a table that could not be read, and whose writes were refused before, stays refused. A database that was late is on track again only once every table was read. Premises: `in_time` is the projection of area removal_standing, and the caller asks `refused_alone` for each unread table and each table that was refused alone.",
+  "caller_sources": [
+    "rust/crates/catalog/src/erasure_behind.rs",
+    "rust/crates/catalog/src/pressure.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::erasure_stage_step::stage_after": "rust/crates/catalog/src/erasure_stage_step.rs",
+    "proof::erasure_stage_step::refused_alone": "rust/crates/catalog/src/erasure_stage_step.rs",
+    "proof::laws::an_unread_table_refuses_no_write_to_another": "verification/verus/erasure_stage/laws.rs",
+    "proof::laws::an_unread_table_stays_refused_until_it_is_read": "verification/verus/erasure_stage/laws.rs",
+    "proof::laws::late_is_first_met_by_order_and_forgotten_only_when_all_is_read": "verification/verus/erasure_stage/laws.rs"
+  },
+  "controls": {
+    "an_unread_table_refuses_every_write": {
+      "defect": "A table that nobody can read keeps the writes to all others refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/erasure_stage_step.rs",
+          "find": "else if all_read { ErasureStage::OnTrack } else { ErasureStage::Reprioritized }",
+          "replace": "else if all_read { ErasureStage::OnTrack } else { stage }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/erasure_stage_step.rs",
+          "function": "stage_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "late_is_forgotten_with_a_table_unread": {
+      "defect": "A database that was late is on track though a table was not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/erasure_stage_step.rs",
+          "find": "else if all_read { ErasureStage::OnTrack } else { ErasureStage::Reprioritized }",
+          "replace": "else { ErasureStage::OnTrack }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/erasure_stage_step.rs",
+          "function": "stage_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_first_late_projection_refuses": {
+      "defect": "Writes are refused before the rewrites were put first.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/erasure_stage_step.rs",
+          "find": "if in_time { ErasureStage::OnTrack } else { ErasureStage::Reprioritized },",
+          "replace": "if in_time { ErasureStage::OnTrack } else { ErasureStage::Throttled },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/erasure_stage_step.rs",
+          "function": "stage_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lasting_lag_refuses_nothing": {
+      "defect": "The rewrites ran first and still end late, and writes are taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/erasure_stage_step.rs",
+          "find": "if !in_time { ErasureStage::Throttled }",
+          "replace": "if !in_time { stage }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/erasure_stage_step.rs",
+          "function": "stage_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_unread_table_takes_writes_again": {
+      "defect": "What an unread table may owe grows without a bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/erasure_stage_step.rs",
+          "find": "was_refused && eased && unread",
+          "replace": "refused && eased && unread"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/erasure_stage_step.rs",
+          "function": "refused_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_table_that_was_read_stays_refused": {
+      "defect": "A table goes on refusing after it was read.",
+      "mutate": [
+        {
+          "file": "rust/crates/catalog/src/erasure_stage_step.rs",
+          "find": "was_refused && eased && unread",
+          "replace": "was_refused && eased"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/catalog/src/erasure_stage_step.rs",
+          "function": "refused_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

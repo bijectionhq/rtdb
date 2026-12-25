@@ -5,31 +5,23 @@
 //! [`ErasureStage::Reprioritized`]: the job alerts `erasure-behind` and runs its rewrites earliest deadline first ahead of every
 //! other job. Only an evaluation made under that reprioritization, which still projects a finish past a deadline, moves it to
 //! [`ErasureStage::Throttled`]: the database's writes (never its erases) are refused Busy `erasure-behind` until an evaluation
-//! projects every finish inside its deadline again. A pass that could not read every table makes no such evaluation, so a table that
-//! stays unreadable keeps a throttle that already stands.
+//! projects every finish inside its deadline again. What a pass could not read is not in that projection. So a throttle that ends
+//! with a table unread goes back to [`ErasureStage::Reprioritized`], and the writes to that table alone stay refused until a pass
+//! reads it.
 //!
 //! One [`ErasureBehind`] belongs to one database, and with one database per shard (SHARD-v2) that is one shard database: the throttle is
 //! per shard database, narrower than per logical database, so only the shard that is behind its deadlines refuses its writes and a throttle
 //! never reaches a sibling shard, its pool or its cell. Every evaluation is judged on keeper-witnessed time through the effects port, never
 //! on a wall clock.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
 
 use parking_lot::Mutex;
+use rtdb_value::id::TableRef;
 use uuid::Uuid;
 
-/// How far the removal job has gone to meet a database's deadlines.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum ErasureStage {
-    /// Every projected finish is inside its deadline.
-    #[default]
-    OnTrack,
-    /// A projected finish was past its deadline: the job alerts and runs its rewrites ahead of every other job, earliest
-    /// deadline first. Writes are admitted.
-    Reprioritized,
-    /// Reprioritization did not bring the projection inside the deadlines: the database's writes are refused.
-    Throttled,
-}
+pub use crate::erasure_stage_step::ErasureStage;
+use crate::erasure_stage_step::{refused_alone, stage_after};
 
 /// The verdict of one evaluation, which the removal job acts on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,39 +32,64 @@ pub enum ErasureStep {
     Alerted,
     /// Reprioritization failed: writes are refused from here.
     Throttled,
+    /// What could be read is inside the deadlines again and some table could not be read: only writes to a table that was unread
+    /// when the throttle ended stay refused.
+    Eased,
     /// The projection is inside the deadlines again: reprioritization and any throttle end.
     Recovered,
 }
 
 /// One database's standing, written by its removal job and read by its writers' admission.
 #[derive(Debug, Default)]
-pub struct ErasureBehind {
-    stage: Mutex<ErasureStage>,
+pub struct ErasureBehind(Mutex<Standing>);
+
+#[derive(Debug)]
+struct Standing {
+    stage: ErasureStage,
+    /// The unread tables that go on refusing writes since a throttle ended. Empty at every stage but
+    /// [`ErasureStage::Reprioritized`].
+    refused: BTreeSet<TableRef>,
+}
+
+impl Default for Standing {
+    fn default() -> Self { Self { stage: ErasureStage::OnTrack, refused: BTreeSet::new() } }
 }
 
 impl ErasureBehind {
-    pub fn stage(&self) -> ErasureStage { *self.stage.lock() }
+    pub fn stage(&self) -> ErasureStage { self.0.lock().stage }
 
     /// Whether the job runs its rewrites ahead of every other job, earliest deadline first.
     pub fn reprioritized(&self) -> bool { self.stage() != ErasureStage::OnTrack }
 
-    /// Whether the database's writes are refused.
+    /// Whether every write of the database is refused.
     pub fn throttled(&self) -> bool { self.stage() == ErasureStage::Throttled }
 
-    /// One evaluation of the removal job's projection: `within` says whether every rewrite it still owes is projected to finish
-    /// inside its deadline. The throttle is reachable only from [`ErasureStage::Reprioritized`], so an evaluation that finds
-    /// the database behind for the first time alerts and reprioritizes, and never throttles.
-    pub fn evaluate(&self, within: bool) -> ErasureStep {
-        let mut stage = self.stage.lock();
-        let (next, step) = match (*stage, within) {
-            (ErasureStage::OnTrack, true) => (ErasureStage::OnTrack, ErasureStep::Held(ErasureStage::OnTrack)),
-            (ErasureStage::OnTrack, false) => (ErasureStage::Reprioritized, ErasureStep::Alerted),
-            (ErasureStage::Reprioritized, false) => (ErasureStage::Throttled, ErasureStep::Throttled),
-            (ErasureStage::Throttled, false) => (ErasureStage::Throttled, ErasureStep::Held(ErasureStage::Throttled)),
-            (ErasureStage::Reprioritized | ErasureStage::Throttled, true) => (ErasureStage::OnTrack, ErasureStep::Recovered),
-        };
-        *stage = next;
-        step
+    /// The tables whose writes are refused while those to the others are taken.
+    pub fn refused_alone(&self) -> BTreeSet<TableRef> { self.0.lock().refused.clone() }
+
+    /// The first of `tables` whose writes alone are refused.
+    pub(crate) fn refuses<'a>(&self, tables: &[&'a TableRef]) -> Option<&'a TableRef> {
+        let standing = self.0.lock();
+        tables.iter().find(|table| standing.refused.contains(**table)).copied()
+    }
+
+    /// One evaluation of the removal job's projection: `in_time` says whether every rewrite that it still owes, of the files that
+    /// could be read, is projected to finish inside its deadline, and `unread` names the tables that could not be read whole.
+    pub fn evaluate(&self, in_time: bool, unread: &BTreeSet<TableRef>) -> ErasureStep {
+        let mut standing = self.0.lock();
+        let before = standing.stage;
+        let after = stage_after(before, in_time, unread.is_empty());
+        // A table that is not in `unread` is never refused alone.
+        let refused = unread.iter()
+            .filter(|table| refused_alone(before, after, standing.refused.contains(*table), true)).cloned().collect();
+        *standing = Standing { stage: after, refused };
+        match (before, after) {
+            (before, after) if before == after => ErasureStep::Held(after),
+            (_, ErasureStage::OnTrack) => ErasureStep::Recovered,
+            (_, ErasureStage::Throttled) => ErasureStep::Throttled,
+            (ErasureStage::OnTrack, ErasureStage::Reprioritized) => ErasureStep::Alerted,
+            (_, ErasureStage::Reprioritized) => ErasureStep::Eased,
+        }
     }
 }
 
@@ -94,10 +111,38 @@ impl ErasureBehindRegistry {
 mod tests {
     use super::*;
 
+    impl ErasureBehind {
+        /// An evaluation that read every table.
+        fn whole(&self, in_time: bool) -> ErasureStep { self.evaluate(in_time, &BTreeSet::new()) }
+    }
+
+    /// Unrun.
+    #[test]
+    fn a_table_that_cannot_be_read_refuses_its_own_writes_and_no_others() {
+        let table = |name: &str| TableRef { schema: "public".into(), table: name.into() };
+        let (lost, other, late) = (table("lost"), table("other"), table("late"));
+        let unread = BTreeSet::from([lost.clone()]);
+        let behind = ErasureBehind::default();
+        assert_eq!(behind.evaluate(true, &unread), ErasureStep::Held(ErasureStage::OnTrack));
+        behind.evaluate(false, &unread);
+        assert_eq!(behind.evaluate(false, &unread), ErasureStep::Throttled);
+        assert!(behind.refused_alone().is_empty(), "every write is refused");
+        assert_eq!(behind.evaluate(true, &unread), ErasureStep::Eased);
+        assert!(!behind.throttled());
+        assert_eq!((behind.refuses(&[&other]), behind.refuses(&[&other, &lost])), (None, Some(&lost)));
+
+        let two = BTreeSet::from([lost.clone(), late.clone()]);
+        assert_eq!(behind.evaluate(true, &two), ErasureStep::Held(ErasureStage::Reprioritized));
+        assert_eq!(behind.refused_alone(), unread, "a table that became unreadable under no throttle takes writes");
+        assert_eq!(behind.evaluate(true, &BTreeSet::from([late])), ErasureStep::Held(ErasureStage::Reprioritized));
+        assert_eq!(behind.refuses(&[&lost]), None, "it was read again");
+        assert_eq!(behind.whole(true), ErasureStep::Recovered);
+    }
+
     #[test]
     fn a_database_behind_for_the_first_time_is_reprioritized_never_throttled() {
         let behind = ErasureBehind::default();
-        assert_eq!(behind.evaluate(false), ErasureStep::Alerted);
+        assert_eq!(behind.whole(false), ErasureStep::Alerted);
         assert!(behind.reprioritized());
         assert!(!behind.throttled(), "reprioritization comes first and admits writes");
     }
@@ -105,29 +150,29 @@ mod tests {
     #[test]
     fn the_throttle_engages_only_when_reprioritization_left_the_projection_past_a_deadline() {
         let behind = ErasureBehind::default();
-        assert_eq!(behind.evaluate(true), ErasureStep::Held(ErasureStage::OnTrack));
-        assert_eq!(behind.evaluate(false), ErasureStep::Alerted);
-        assert_eq!(behind.evaluate(false), ErasureStep::Throttled);
+        assert_eq!(behind.whole(true), ErasureStep::Held(ErasureStage::OnTrack));
+        assert_eq!(behind.whole(false), ErasureStep::Alerted);
+        assert_eq!(behind.whole(false), ErasureStep::Throttled);
         assert!(behind.throttled());
-        assert_eq!(behind.evaluate(false), ErasureStep::Held(ErasureStage::Throttled));
+        assert_eq!(behind.whole(false), ErasureStep::Held(ErasureStage::Throttled));
     }
 
     #[test]
     fn reprioritization_that_brings_the_projection_inside_its_deadlines_never_throttles() {
         let behind = ErasureBehind::default();
-        assert_eq!(behind.evaluate(false), ErasureStep::Alerted);
-        assert_eq!(behind.evaluate(true), ErasureStep::Recovered);
+        assert_eq!(behind.whole(false), ErasureStep::Alerted);
+        assert_eq!(behind.whole(true), ErasureStep::Recovered);
         assert_eq!(behind.stage(), ErasureStage::OnTrack);
-        assert_eq!(behind.evaluate(false), ErasureStep::Alerted, "a later lag starts again from reprioritization");
+        assert_eq!(behind.whole(false), ErasureStep::Alerted, "a later lag starts again from reprioritization");
     }
 
     #[test]
     fn the_throttle_releases_once_the_projection_is_inside_its_deadlines() {
         let behind = ErasureBehind::default();
-        behind.evaluate(false);
-        behind.evaluate(false);
+        behind.whole(false);
+        behind.whole(false);
         assert!(behind.throttled());
-        assert_eq!(behind.evaluate(true), ErasureStep::Recovered);
+        assert_eq!(behind.whole(true), ErasureStep::Recovered);
         assert!(!behind.throttled());
         assert!(!behind.reprioritized());
     }
@@ -136,8 +181,8 @@ mod tests {
     fn a_throttle_on_one_database_never_reaches_a_sibling() {
         let registry = ErasureBehindRegistry::default();
         let (behind, sibling) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        registry.of(behind).evaluate(false);
-        registry.of(behind).evaluate(false);
+        registry.of(behind).whole(false);
+        registry.of(behind).whole(false);
         assert!(registry.of(behind).throttled());
         assert_eq!(registry.of(sibling).stage(), ErasureStage::OnTrack);
         assert!(Arc::ptr_eq(&registry.of(behind), &registry.of(behind)), "a database has one standing");

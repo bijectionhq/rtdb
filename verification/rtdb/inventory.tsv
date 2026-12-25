@@ -14361,16 +14361,16 @@ verification/verus/table_walk/laws.rs	-	verus	keep	r-w1-core	TABLE-WALK-1..2: a 
 verification/verus/table_walk/laws.rs	table_walk	verus	keep	r-w1-core	TABLE-WALK-1..2: a table or file that fails ends no planning, removal or retirement of the others	design	active
 verification/verus/table_walk/proof.rs	-	verus	keep	r-w1-core	TABLE-WALK-1..2: a table or file that fails ends no planning, removal or retirement of the others	design	active
 verification/verus/table_walk/proof.rs	table_walk	verus	keep	r-w1-core	TABLE-WALK-1..2: a table or file that fails ends no planning, removal or retirement of the others	design	active
-rust/crates/maintenance/src/jobs/standing_step.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
-rust/crates/maintenance/src/jobs/removal_pace.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
-rust/crates/maintenance/src/unit_purge.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
-rust/crates/maintenance/src/jobs/domain.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
-verification/verus/removal_standing/area.json	-	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
-verification/verus/removal_standing/area.json	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
-verification/verus/removal_standing/laws.rs	-	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
-verification/verus/removal_standing/laws.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
-verification/verus/removal_standing/proof.rs	-	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
-verification/verus/removal_standing/proof.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..3: a removal is in time only if every file ends by its deadline and every table was read	design	active
+rust/crates/maintenance/src/jobs/standing_step.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..2: a removal is in time only if every file ends by its own deadline, behind the files before it	design	active
+rust/crates/maintenance/src/jobs/removal_pace.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..2: a removal is in time only if every file ends by its own deadline, behind the files before it	design	active
+rust/crates/maintenance/src/unit_purge.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..2: a removal is in time only if every file ends by its own deadline, behind the files before it	design	active
+rust/crates/maintenance/src/jobs/domain.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..2: a removal is in time only if every file ends by its own deadline, behind the files before it	design	active
+verification/verus/removal_standing/area.json	-	verus	keep	r-w1-core	REMOVAL-STANDING-1..2: a removal is in time only if every file ends by its own deadline, behind the files before it	design	active
+verification/verus/removal_standing/area.json	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..2: a removal is in time only if every file ends by its own deadline, behind the files before it	design	active
+verification/verus/removal_standing/laws.rs	-	verus	keep	r-w1-core	REMOVAL-STANDING-1..2: a removal is in time only if every file ends by its own deadline, behind the files before it	design	active
+verification/verus/removal_standing/laws.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..2: a removal is in time only if every file ends by its own deadline, behind the files before it	design	active
+verification/verus/removal_standing/proof.rs	-	verus	keep	r-w1-core	REMOVAL-STANDING-1..2: a removal is in time only if every file ends by its own deadline, behind the files before it	design	active
+verification/verus/removal_standing/proof.rs	removal_standing	verus	keep	r-w1-core	REMOVAL-STANDING-1..2: a removal is in time only if every file ends by its own deadline, behind the files before it	design	active
 rust/crates/typed/src/query/premise.rs	read_premises	verus	keep	r-w4-query	READ-PREMISES-1: a request reaches its reader exactly where it asks for nothing that the reader would leave out or tell of	design	active
 rust/crates/typed/src/query.rs	read_premises	verus	keep	r-w4-query	READ-PREMISES-1: a request reaches its reader exactly where it asks for nothing that the reader would leave out or tell of	design	active
 verification/verus/read_premises/area.json	-	verus	keep	r-w4-query	READ-PREMISES-1: a request reaches its reader exactly where it asks for nothing that the reader would leave out or tell of	design	active
@@ -15827,3 +15827,12 @@ verification/verus/unfinished_drop/laws.rs	-	verus	keep	r-w1-core	A Drop that wa
 verification/verus/unfinished_drop/laws.rs	unfinished_drop	verus	keep	r-w1-core	A Drop that was not seen to end is finished, told or known not to stand (unfinished_drop)	design	active
 verification/verus/unfinished_drop/proof.rs	-	verus	keep	r-w1-core	A Drop that was not seen to end is finished, told or known not to stand (unfinished_drop)	design	active
 verification/verus/unfinished_drop/proof.rs	unfinished_drop	verus	keep	r-w1-core	A Drop that was not seen to end is finished, told or known not to stand (unfinished_drop)	design	active
+rust/crates/catalog/src/erasure_stage_step.rs	erasure_stage	verus	keep	r-w1-core	ERASURE-STAGE-1..3: once what could be read is in time, only the unread table stays refused	design	active
+rust/crates/catalog/src/erasure_behind.rs	erasure_stage	verus	keep	r-w1-core	ERASURE-STAGE-1..3: once what could be read is in time, only the unread table stays refused	design	active
+rust/crates/catalog/src/pressure.rs	erasure_stage	verus	keep	r-w1-core	ERASURE-STAGE-1..3: once what could be read is in time, only the unread table stays refused	design	active
+verification/verus/erasure_stage/area.json	-	verus	keep	r-w1-core	ERASURE-STAGE-1..3: once what could be read is in time, only the unread table stays refused	design	active
+verification/verus/erasure_stage/area.json	erasure_stage	verus	keep	r-w1-core	ERASURE-STAGE-1..3: once what could be read is in time, only the unread table stays refused	design	active
+verification/verus/erasure_stage/laws.rs	-	verus	keep	r-w1-core	ERASURE-STAGE-1..3: once what could be read is in time, only the unread table stays refused	design	active
+verification/verus/erasure_stage/laws.rs	erasure_stage	verus	keep	r-w1-core	ERASURE-STAGE-1..3: once what could be read is in time, only the unread table stays refused	design	active
+verification/verus/erasure_stage/proof.rs	-	verus	keep	r-w1-core	ERASURE-STAGE-1..3: once what could be read is in time, only the unread table stays refused	design	active
+verification/verus/erasure_stage/proof.rs	erasure_stage	verus	keep	r-w1-core	ERASURE-STAGE-1..3: once what could be read is in time, only the unread table stays refused	design	active

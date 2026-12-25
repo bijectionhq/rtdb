@@ -368,8 +368,9 @@ impl WriteView<'_> {
         let head = self.database.durable_transactions()?.head();
         match throttle {
             Throttle::Always => {
-                let max_l0 = tables.map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
-                self.database.write_state.unpublished.admit(bytes, max_l0)
+                let tables: Vec<&TableRef> = tables.collect();
+                let max_l0 = tables.iter().map(|table| head.catalog().l0_count(table)).max().unwrap_or(0);
+                self.database.write_state.unpublished.admit_into(&tables, bytes, max_l0)
             }
             Throttle::Never => self.database.write_state.unpublished.admit_erasing(bytes, &self.database.options.memory),
         }

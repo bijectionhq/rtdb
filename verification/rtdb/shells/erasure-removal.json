@@ -138,9 +138,7 @@
         "rust/crates/catalog/src/erasure_behind.rs"
       ],
       "require": {
-        "falling behind alerts and reprioritizes, and never throttles first (K11)": "\\(ErasureStage::OnTrack,\\ false\\)\\ =>\\ \\(ErasureStage::Reprioritized,\\ ErasureStep::Alerted\\),",
-        "the throttle engages only when reprioritizing left the projection past a deadline (K11)": "\\(ErasureStage::Reprioritized,\\ false\\)\\ =>\\ \\(ErasureStage::Throttled,\\ ErasureStep::Throttled\\),",
-        "the throttle releases once the projection is inside every deadline (K11)": "\\(ErasureStage::Reprioritized\\ \\|\\ ErasureStage::Throttled,\\ true\\)\\ =>\\ \\(ErasureStage::OnTrack,\\ ErasureStep::Recovered\\),",
+        "an evaluation takes its stage and its refused tables from the proved steps (K11)": "let\\ after\\ =\\ stage_after\\(before,\\ in_time,\\ unread\\.is_empty\\(\\)\\);[\\s\\S]*?refused_alone\\(before,\\ after,\\ standing\\.refused\\.contains\\(\\*table\\),\\ true\\)",
         "a database's standing is its own, never a sibling's (K11)": "Arc::clone\\(self\\.databases\\.lock\\(\\)\\.entry\\(database\\)\\.or_default\\(\\)\\)",
         "only the throttled stage refuses writes (K11)": "pub\\ fn\\ throttled\\(\\&self\\)\\ \\->\\ bool\\ \\{\\ self\\.stage\\(\\)\\ ==\\ ErasureStage::Throttled\\ \\}"
       }
@@ -151,6 +149,7 @@
       ],
       "require": {
         "a write is refused while the database's removal is throttled (K11)": "self\\.refuse_while_throttled\\(\\)\\?;\\n\\ \\ \\ \\ \\ \\ \\ \\ let\\ live\\ =\\ self\\.live\\.lock\\(\\);",
+        "a write to a table that the removal cannot read is refused before it is admitted (K11)": "if\\ let\\ Some\\(table\\)\\ =\\ self\\.behind\\.refuses\\(tables\\)\\ \\{",
         "an erase is admitted whatever the removal's standing and however much it reads (K11)": "let\\ mut\\ written\\ =\\ self\\.reserve\\(0\\)\\?;\\n\\ \\ \\ \\ \\ \\ \\ \\ self\\.grow\\(\\&mut\\ written,\\ batch\\)\\?;\\n\\ \\ \\ \\ \\ \\ \\ \\ Ok\\(Admission\\ \\{\\ scope:\\ Scope::Erasing\\ \\{\\ budget:\\ Arc::clone\\(self\\),\\ written\\ \\},\\ \\.\\.Admission::read\\(\\&memory\\.overdraft\\(\\)\\)\\?\\ \\}\\)"
       }
     },
@@ -191,6 +190,7 @@
       ],
       "require": {
         "a never-throttled admission reaches the erasing gate (K11)": "Throttle::Never\\ =>\\ self\\.database\\.write_state\\.unpublished\\.admit_erasing\\(bytes,\\ \\&self\\.database\\.options\\.memory\\),",
+        "a write is admitted against the tables that it names (K11)": "self\\.database\\.write_state\\.unpublished\\.admit_into\\(\\&tables,\\ bytes,\\ max_l0\\)",
         "an erase that reads too much is answered as a fault of the server, with an incident": "if let Some\\(refused\\) = self\\.erase_over_memory\\(&error\\) \\{ return Err\\(refused\\); \\}",
         "a family erase resolution waits neither for the removal throttle nor for room under the unpublished limit nor for memory (K11)": "(?s)fn admit_resolution\\(&self\\) -> Result<Admission> \\{(?:(?!\\n    \\}).)*Admission::read\\(&self\\.database\\.options\\.memory\\.overdraft\\(\\)\\)\\n    \\}"
       }
@@ -216,7 +216,7 @@
         "rust/crates/maintenance/src/jobs/domain.rs"
       ],
       "require": {
-        "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "let within = judged\\(hits\\.finish_within\\(witnessed\\?, policy\\), all_read\\)\\?;\\s*Some\\(behind\\.evaluate\\(within\\)\\)",
+        "the throttle is judged by the earliest-deadline-first projection of the rewrites owed (K11)": "let\\ in_time\\ =\\ hits\\.finish_within\\(witnessed\\?,\\ policy\\);\\s*Some\\(behind\\.evaluate\\(in_time,\\ unread\\)\\)",
         "only a reprioritized removal withholds the database's other jobs (K11)": "\\(scan\\.hits, behind\\.reprioritized\\(\\)\\)[\\s\\S]*?let \\(hits, exclusive\\) = self\\.removal_standing\\(db_id, &catalog, &erased, evaluate\\)\\.await;\\s*let\\s*cold\\s*=\\s*self\\.merge_config\\.cold_tier\\.map\\(\\|policy\\|\\s*\\(policy,\\s*self\\.merge_config\\.cold_promotion_now\\)\\);\\s*let\\s+\\(held, mut unreadable\\)\\s+=\\s+self\\.held_files\\(db_id,\\s+&catalog\\)\\.await;\\s*let unread[^;]*;\\s*let planned = crate::job::plan_catalog_tables\\(\\s*&catalog, self\\.head_codec, Some\\(erased\\), root\\.compaction_horizon\\(\\), &hits, exclusive,\\s*cold,\\s*&held,\\s*root\\.turn,\\s*catalog\\.tables\\(\\)\\.filter\\(\\|table\\| !unread\\.contains\\(\\*table\\)\\),\\s*\\)\\.await\\?",
         "a planning round evaluates the removal once, and a pruning round never does (K11)": "self\\.plan_compactions\\(db_id,\\ root,\\ \\|job\\|\\ job\\.certifies_pruning,\\ false\\)\\.await"
       }

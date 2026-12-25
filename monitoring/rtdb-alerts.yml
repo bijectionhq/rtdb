@@ -233,7 +233,7 @@ groups:
       - alert: RtdbErasureWritesRefused
         expr: increase(rtdb_erasure_throttle_total{job="rtdb"}[5m]) > 0
         annotations:
-          summary: A database refuses every write but erases, because the removal of erased rows from its files stays behind its legal deadline. The log line names the database
+          summary: A database refuses every write but erases, because the removal of erased rows from its files stays behind its legal deadline, or it refuses the writes to a table whose files could not be read since. The log line names the database and such a table
       - alert: RtdbEraseLedgerFilling
         expr: increase(rtdb_erase_ledger_filling_total{job="rtdb"}[1d]) > 0
         annotations:

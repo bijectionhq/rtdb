@@ -46,8 +46,7 @@ pub(super) const RETRY: Duration = Duration::from_secs(3600);
 pub(super) const STARVED: Duration = Duration::from_secs(60);
 /// How long the jobs of a kind and table wait after one of them ended too late to be published.
 pub(super) const LATE: Duration = Duration::from_secs(15 * 60);
-/// How long the index sections of a table go without a build before that is reported. Failures that lie further apart are
-/// counted from the later one on.
+/// How long the index sections of a table go without a build before that is reported, counted from the first failure.
 pub(super) const UNBUILT: Duration = Duration::from_secs(15 * 60);
 /// The least time between two reports of one refused file or table.
 pub(super) const REPEAT: Duration = Duration::from_secs(60);

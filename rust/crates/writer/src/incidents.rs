@@ -48,7 +48,8 @@ pub const COLD_RUN_REFUSED_TOTAL: &str = "rtdb_cold_run_refused_total";
 pub const ERASURE_BEHIND_TOTAL: &str = "rtdb_erasure_behind_total";
 
 /// Reports of a database whose writes are refused, because its removal stayed behind after its rewrites ran first: one when the
-/// refusals begin, then one a minute while they last. Erases still pass.
+/// refusals begin, then one a minute while they last. Erases still pass. It goes on while only the tables that could not be read
+/// refuse theirs, and names them.
 pub const ERASURE_THROTTLE_TOTAL: &str = "rtdb_erasure_throttle_total";
 
 /// Replies to an erase, first or retried, that came too late to certify its in-flight bound. The erase stands.
@@ -208,7 +209,7 @@ impl CompactionObserver for CompactionIncidents {
     fn removal_behind(&self, behind: &RemovalBehind) {
         let metric = match behind.state {
             RemovalState::Slow { .. } | RemovalState::Late | RemovalState::Unread => ERASURE_BEHIND_TOTAL,
-            RemovalState::WritesRefused => ERASURE_THROTTLE_TOTAL,
+            RemovalState::WritesRefused | RemovalState::TablesRefused => ERASURE_THROTTLE_TOTAL,
         };
         self.0.record(Incident::new(metric, rtdb_catalog::errors::ERASURE_BEHIND.name, behind.to_string())
             .with_database(behind.database.to_string()));

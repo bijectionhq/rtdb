@@ -17,6 +17,7 @@ pub mod errors;
 pub mod io;
 mod publication;
 mod erasure_behind;
+mod erasure_stage_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod fork_cap;
 mod page_view;

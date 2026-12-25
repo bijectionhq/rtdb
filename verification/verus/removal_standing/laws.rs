@@ -1,32 +1,34 @@
-//! The removal of closed units is called in time only if every file ends by its own deadline and every table was read.
+//! A removal is called in time only if every file ends by its own deadline, behind the files before it.
 
-use super::standing_step::{Owed, all_in_time, ends, judged};
+use super::standing_step::{Owed, all_in_time, pace_of, total};
 use vstd::prelude::*;
 
 verus! {
 
-/// REMOVAL-STANDING-1: a removal that is called in time was read whole, and each of its files ends by its deadline.
-fn in_time_is_said_of_a_whole_removal(order: &[Owed], now: i64, rate: u64, all_read: bool) -> (out: Option<bool>)
-    ensures
-        out == Some(true) ==> all_read && forall|i: int| 0 <= i < order@.len() ==> #[trigger] ends(order@, now, rate, i) <= order@[i].erase_by,
+/// REMOVAL-STANDING-1: of two files that are called in time, the second ends by its deadline though the bytes of the first are read
+/// before it.
+fn a_file_waits_for_the_one_before_it(first: Owed, second: Owed, now: i64, rate: u64) -> (out: bool)
+    ensures out ==> now + (first.bytes + second.bytes) * 1_000_000 / pace_of(rate) <= second.erase_by,
 {
-    judged(all_in_time(order, now, rate), all_read)
+    let mut order: Vec<Owed> = Vec::new();
+    order.push(first);
+    order.push(second);
+    let out = all_in_time(order.as_slice(), now, rate);
+    proof {
+        reveal_with_fuel(total, 3);
+        assert(order@[0] == first && order@[1] == second);
+        assert(total(order@, 2) == first.bytes + second.bytes);
+        if out { assert(super::standing_step::ends(order@, now, rate, 1) <= order@[1].erase_by); }
+    }
+    out
 }
 
-/// REMOVAL-STANDING-2: an unread table does not excuse a removal that is late by what was read, and with everything read
-/// there is always a verdict.
-fn a_verdict_is_missing_only_for_an_unread_table(in_time: bool, all_read: bool) -> (out: Option<bool>)
-    ensures out is None ==> !all_read && in_time,
-{
-    judged(in_time, all_read)
-}
-
-/// REMOVAL-STANDING-3: a removal that owes nothing is in time.
-fn nothing_owed_is_in_time(now: i64, rate: u64) -> (out: Option<bool>)
-    ensures out == Some(true),
+/// REMOVAL-STANDING-2: a removal that owes nothing is in time.
+fn nothing_owed_is_in_time(now: i64, rate: u64) -> (out: bool)
+    ensures out,
 {
     let order: Vec<Owed> = Vec::new();
-    judged(all_in_time(order.as_slice(), now, rate), true)
+    all_in_time(order.as_slice(), now, rate)
 }
 
 }

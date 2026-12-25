@@ -55,7 +55,6 @@ use crate::job::available_jobs_purging;
 use crate::failure::{RemovalBehind, RemovalState};
 use crate::unit_purge::{Scan, UnitHits, UnitPurge};
 use crate::walk::{Answers, each, unless_failed};
-use super::standing_step::judged;
 use crate::{MergeConfig, SegmentCompactor, SnapshotSource, build_derived_job,
     plan_derived_jobs, uncovered_records};
 
@@ -165,14 +164,13 @@ pub trait ErasureTime: Send + Sync {
 /// One evaluation of `behind` against the deadlines `hits` owe, judged at `witnessed`, the keeper-witnessed time of the planning
 /// (SHARD-v2 §5.1 K11, X20): the projection starts from it and every window is the one it falls in, and nothing here reads a
 /// clock. With nothing witnessed nothing is judged and the standing holds, so the pass removes every closed unit as due, which
-/// is early and never late. Unless `all_read`, a table may owe more than `hits` say: nothing is judged in time then, and the
-/// standing holds. So a throttle ends only with a pass that read every table and projects each rewrite in time, or with the process,
-/// whose successor begins on track.
+/// is early and never late. The tables of `unread` may owe more than `hits` say, so with one of them the database is not said to be on
+/// track again. A throttle still ends for the other tables ([`ErasureBehind::evaluate`]).
 fn judge_standing(
-    behind: &ErasureBehind, hits: &UnitHits, all_read: bool, witnessed: Option<rtdb_value::timestamp::Timestamp>, policy: &ErasurePolicy,
+    behind: &ErasureBehind, hits: &UnitHits, unread: &BTreeSet<TableRef>, witnessed: Option<rtdb_value::timestamp::Timestamp>, policy: &ErasurePolicy,
 ) -> Option<ErasureStep> {
-    let within = judged(hits.finish_within(witnessed?, policy), all_read)?;
-    Some(behind.evaluate(within))
+    let in_time = hits.finish_within(witnessed?, policy);
+    Some(behind.evaluate(in_time, unread))
 }
 
 /// The physical removal of closed units (SHARD-v2 §5.1 K11) as one domain's jobs plan it.
@@ -567,8 +565,14 @@ impl DomainJobs {
             }
             owed = scan.hits.without(&self.refusals.aside(database));
         }
-        if evaluate && let Some(step) = judge_standing(&behind, &owed, scan.unread.is_empty(), witnessed, self.removal.purge.policy()) {
-            if step == ErasureStep::Recovered { tracing::info!(database = %database, "The physical removal is inside its deadlines again"); }
+        let unread: BTreeSet<TableRef> = scan.unread.iter().map(|(table, _)| table.clone()).collect();
+        if evaluate {
+            match judge_standing(&behind, &owed, &unread, witnessed, self.removal.purge.policy()) {
+                Some(ErasureStep::Recovered) => tracing::info!(database = %database, "The physical removal is inside its deadlines again"),
+                Some(ErasureStep::Eased) => tracing::info!(database = %database,
+                    "What could be read of the physical removal is inside its deadlines again, so only unread tables refuse writes"),
+                Some(ErasureStep::Held(_) | ErasureStep::Alerted | ErasureStep::Throttled) | None => {}
+            }
         }
         if evaluate { self.report_removal(database, &behind, &owed, &scan, witnessed); }
         (scan.hits, behind.reprioritized())
@@ -647,8 +651,13 @@ impl DomainJobs {
                 .filter(|rate| *rate < policy.rewrite_throughput)
                 .filter(|rate| !hits.finish_within(time, &ErasurePolicy { rewrite_throughput: *rate, ..*policy }))
         });
+        let refusing = behind.refused_alone();
         let state = match behind.stage() {
             ErasureStage::Throttled => Some(RemovalState::WritesRefused),
+            ErasureStage::Reprioritized if !refusing.is_empty() => Some(RemovalState::TablesRefused),
+            ErasureStage::Reprioritized if !scan.unread.is_empty() && witnessed.is_some_and(|time| hits.finish_within(time, policy)) => {
+                Some(RemovalState::Unread)
+            }
             ErasureStage::Reprioritized => Some(RemovalState::Late),
             ErasureStage::OnTrack if !scan.unread.is_empty() => Some(RemovalState::Unread),
             ErasureStage::OnTrack => measured.map(|measured| RemovalState::Slow { measured }),
@@ -660,6 +669,7 @@ impl DomainJobs {
             // No order of the rewrites helps a file that no build of this node can rewrite, so the operator is told its name.
             refused: self.refusals.owing(database, |file| hits.get(file).is_some()),
             unread: scan.unread.iter().map(|(table, _)| table.schema_and_table()).collect(),
+            refusing: refusing.iter().map(TableRef::schema_and_table).collect(),
             erase_by: scan.erase_by,
         });
     }
@@ -1409,7 +1419,7 @@ mod tests {
         assert!(purge.scan_table(&catalog, &unrelated, &erased, &store, &memory).await.whole()?.is_empty());
         let behind = ErasureBehindRegistry::default().of(database);
         for _ in 0..2 {
-            assert_eq!(judge_standing(&behind, &hits, true, witnessed, purge.policy()), Some(ErasureStep::Held(ErasureStage::OnTrack)));
+            assert_eq!(judge_standing(&behind, &hits, &BTreeSet::new(), witnessed, purge.policy()), Some(ErasureStep::Held(ErasureStage::OnTrack)));
             assert!(!behind.throttled());
         }
         let mut jobs = available_jobs_purging(&catalog, &rtdb_fold_persisted::BaseHead, Some(Arc::clone(&erased)),
@@ -1423,7 +1433,7 @@ mod tests {
         let catalog = catalog.step(Version(catalog.at().0 + 1), &CatalogEvent::Publish(rewrite)).unwrap();
         let hits = purge.scan(&catalog, &erased, &store, &memory, witnessed).await.whole()?;
         assert!(hits.is_empty());
-        assert_eq!(judge_standing(&behind, &hits, true, witnessed, purge.policy()), Some(ErasureStep::Held(ErasureStage::OnTrack)));
+        assert_eq!(judge_standing(&behind, &hits, &BTreeSet::new(), witnessed, purge.policy()), Some(ErasureStep::Held(ErasureStage::OnTrack)));
         assert!(!behind.throttled());
         let tries = catalog.tries(&table).await?;
         let [output] = tries.files() else { panic!("expected one live replacement") };
@@ -1593,29 +1603,32 @@ mod tests {
 
         let early = Witness(Some(Timestamp(0)), Default::default());
         let witnessed = early.witnessed_lower(db).await;
-        assert_eq!(judge_standing(&behind, &hits, true, witnessed, &policy), Some(ErasureStep::Held(ErasureStage::OnTrack)), "five days of work by day ten, from day zero");
+        assert_eq!(judge_standing(&behind, &hits, &BTreeSet::new(), witnessed, &policy), Some(ErasureStep::Held(ErasureStage::OnTrack)), "five days of work by day ten, from day zero");
 
         let late = Witness(Some(Timestamp(7 * DAY)), Default::default());
         let witnessed = late.witnessed_lower(db).await;
-        assert_eq!(judge_standing(&behind, &hits, true, witnessed, &policy), Some(ErasureStep::Alerted), "from day seven the same work finishes on day twelve");
-        assert_eq!(judge_standing(&behind, &hits, true, witnessed, &policy), Some(ErasureStep::Throttled), "a second evaluation still behind throttles");
+        assert_eq!(judge_standing(&behind, &hits, &BTreeSet::new(), witnessed, &policy), Some(ErasureStep::Alerted), "from day seven the same work finishes on day twelve");
+        assert_eq!(judge_standing(&behind, &hits, &BTreeSet::new(), witnessed, &policy), Some(ErasureStep::Throttled), "a second evaluation still behind throttles");
 
         let aside = hits.iter().map(|(file, _)| *file).collect();
         assert!(hits.without(&Default::default()) == hits && hits.without(&aside).is_empty());
         let (writes, late) = (ErasureBehind::default(), late.witnessed_lower(db).await);
-        assert_eq!(judge_standing(&writes, &hits.without(&aside), true, late, &policy), Some(ErasureStep::Held(ErasureStage::OnTrack)),
+        assert_eq!(judge_standing(&writes, &hits.without(&aside), &BTreeSet::new(), late, &policy), Some(ErasureStep::Held(ErasureStage::OnTrack)),
             "a file that no rewrite takes holds up no write");
 
         let unwitnessed = Witness(None, Default::default());
         let witnessed = unwitnessed.witnessed_lower(db).await;
-        assert_eq!(judge_standing(&behind, &hits, true, witnessed, &policy), None, "with no witness nothing is judged");
+        assert_eq!(judge_standing(&behind, &hits, &BTreeSet::new(), witnessed, &policy), None, "with no witness nothing is judged");
         assert_eq!(behind.stage(), ErasureStage::Throttled, "and the standing holds as it was");
-        assert_eq!(judge_standing(&behind, &UnitHits::none(), false, Some(Timestamp(0)), &policy), None, "with a table unread nothing is in time");
+        let lost = BTreeSet::from([TableRef { schema: "public".into(), table: "lost".into() }]);
+        assert_eq!(judge_standing(&behind, &hits, &lost, Some(Timestamp(7 * DAY)), &policy), Some(ErasureStep::Held(ErasureStage::Throttled)));
+        assert_eq!(judge_standing(&behind, &hits, &lost, Some(Timestamp(0)), &policy), Some(ErasureStep::Eased), "what could be read is in time");
+        assert_eq!(behind.refused_alone(), lost, "the table that nobody can read refuses its own writes");
         assert_eq!(unwitnessed.1.load(std::sync::atomic::Ordering::SeqCst), 1, "the port was asked once, for this database");
 
         let back = Witness(Some(Timestamp(0)), Default::default());
         let witnessed = back.witnessed_lower(db).await;
-        assert_eq!(judge_standing(&behind, &hits, true, witnessed, &policy), Some(ErasureStep::Recovered), "witnessed time inside the deadlines ends the throttle");
+        assert_eq!(judge_standing(&behind, &hits, &BTreeSet::new(), witnessed, &policy), Some(ErasureStep::Recovered), "witnessed time inside the deadlines ends the throttle");
     }
 
     struct NoSuccessorsFollowed;

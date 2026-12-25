@@ -511,6 +511,8 @@ pub enum RemovalState {
     WritesRefused,
     /// All that could be read is in time, and some table could not be read.
     Unread,
+    /// The same after the database had refused its writes. It takes them again, but not those to the tables that were unread then.
+    TablesRefused,
 }
 
 /// A removal that is behind, as it is reported.
@@ -525,23 +527,27 @@ pub struct RemovalBehind {
     pub refused: Vec<String>,
     /// The tables that could not be read whole. Each may hold rows that must be gone by `erase_by`.
     pub unread: Vec<String>,
+    /// Those of `unread` whose writes are refused while the other tables take theirs.
+    pub refusing: Vec<String>,
     /// The earliest legal deadline among the closed units that were looked for.
     pub erase_by: Option<rtdb_value::timestamp::Timestamp>,
 }
 
 impl std::fmt::Display for RemovalBehind {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        if self.state == RemovalState::Unread {
+        if matches!(self.state, RemovalState::Unread | RemovalState::TablesRefused) {
             write!(formatter, "The removal of erased rows cannot be judged")?;
         } else {
             write!(formatter, "The removal of erased rows from {} files of {} bytes is projected past a legal deadline. ", self.files, self.bytes)?;
         }
         match self.state {
             RemovalState::Unread => {}
+            RemovalState::TablesRefused => write!(formatter, ". The database takes writes again, but none to {} until a pass has read them",
+                self.refusing.join(", "))?,
             RemovalState::Slow { measured } => write!(formatter, "That is at the measured {measured} bytes a second. At the configured rate it would end in time")?,
             RemovalState::Late => write!(formatter, "Its rewrites run before every other job now")?,
             RemovalState::WritesRefused => write!(formatter, "Its rewrites ran first and that did not help, so the database refuses writes. \
-                It takes them again once a pass has read every table and projects the rewrite of every file in time")?,
+                It takes them again once a pass projects the rewrite of every file that it can read in time")?,
         }
         if !self.unread.is_empty() {
             write!(formatter, ". These tables could not be read, and rows in them may have to be gone")?;

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use parking_lot::Mutex;
-use {rtdb_value::error::{Anomaly, Overload, Result}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
+use {rtdb_value::{error::{Anomaly, Overload, Result}, id::TableRef}, rtdb_budget::memory::{MemoryBudget, MemoryReservation}};
 
 /// Write-pressure overload dimensions owned by the table catalog's admission gate.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -103,7 +103,7 @@ impl UnpublishedBudget {
         Ok(Arc::new(Self { limits, budget: MemoryBudget::new(limit), live: Mutex::new(0), behind }))
     }
 
-    /// Whether the database's removal is behind its deadlines past reprioritizing: its writes are refused.
+    /// Whether the database's removal is behind its deadlines past reprioritizing: all its writes are refused.
     pub fn throttled(&self) -> bool { self.behind.throttled() }
 
     fn refuse_while_throttled(&self) -> Result<()> {
@@ -121,6 +121,17 @@ impl UnpublishedBudget {
 
     /// Records the live index's retained bytes after an apply or an absorb.
     pub fn set_live(&self, bytes: u64) { *self.live.lock() = bytes; }
+
+    /// [`Self::admit`] for a batch that writes to `tables`. A table that the physical removal cannot read refuses its own writes
+    /// after those to the others are taken again.
+    pub fn admit_into(self: &Arc<Self>, tables: &[&TableRef], batch: u64, max_l0: u32) -> Result<Admission> {
+        if let Some(table) = self.behind.refuses(tables) {
+            return Err(Anomaly::from_code(crate::errors::ERASURE_BEHIND, format!(
+                "the files of {} could not be read, so nobody knows whether its physical removal is inside the deadlines; \
+                    retry once they have been read", table.schema_and_table())));
+        }
+        self.admit(batch, max_l0)
+    }
 
     /// Admits a batch of `batch` bytes touching tables whose largest level-0 count is `max_l0`, reserving its bytes.
     /// A refusal is `Anomaly::overloaded` and reserves nothing.
@@ -340,6 +351,8 @@ impl rtdb_typed::read::Admission for Admission {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+
     use super::*;
 
     const LIMITS: Limits = Limits { unpublished_bytes: 100, l0_files_per_table: 4 };
@@ -370,15 +383,22 @@ mod tests {
         let behind = Arc::new(super::super::ErasureBehind::default());
         let budget = UnpublishedBudget::behind(LIMITS, Arc::clone(&behind)).unwrap();
         assert!(budget.admit(1, 0).is_ok(), "a database on track admits writes");
-        behind.evaluate(false);
+        let (none, table) = (BTreeSet::new(), |name: &str| TableRef { schema: "public".into(), table: name.into() });
+        behind.evaluate(false, &none);
         assert!(budget.admit(1, 0).is_ok(), "reprioritization alone admits writes");
-        behind.evaluate(false);
+        behind.evaluate(false, &none);
         assert!(budget.throttled());
         assert_eq!(budget.admit(1, 0).unwrap_err().code, crate::errors::ERASURE_BEHIND);
         assert_eq!(budget.unpublished(), 0, "a refusal reserves nothing");
         assert!(budget.admit_erasing(1, &MemoryBudget::new(0)).is_ok(), "an erase is never refused");
-        behind.evaluate(true);
-        assert!(budget.admit(1, 0).is_ok(), "the throttle releases");
+        let (lost, other) = (table("lost"), table("other"));
+        behind.evaluate(true, &BTreeSet::from([lost.clone()]));
+        assert!(budget.admit_into(&[&other], 1, 0).is_ok(), "a table that cannot be read refuses no write to another");
+        let refused = budget.admit_into(&[&other, &lost], 1, 0).unwrap_err();
+        assert_eq!(refused.code, crate::errors::ERASURE_BEHIND);
+        assert!(refused.to_string().contains("lost"), "{refused}");
+        behind.evaluate(true, &none);
+        assert!(budget.admit_into(&[&lost], 1, 0).is_ok(), "the throttle releases");
     }
 
     #[test]
@@ -410,8 +430,8 @@ mod tests {
         let (behind, sibling) = (uuid::Uuid::from_u128(1), uuid::Uuid::from_u128(2));
         let throttled = UnpublishedBudget::behind(LIMITS, registry.of(behind)).unwrap();
         let free = UnpublishedBudget::behind(LIMITS, registry.of(sibling)).unwrap();
-        registry.of(behind).evaluate(false);
-        registry.of(behind).evaluate(false);
+        registry.of(behind).evaluate(false, &BTreeSet::new());
+        registry.of(behind).evaluate(false, &BTreeSet::new());
         assert!(throttled.admit(1, 0).is_err());
         assert!(free.admit(1, 0).is_ok());
     }

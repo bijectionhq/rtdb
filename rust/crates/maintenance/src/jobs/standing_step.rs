@@ -1,4 +1,4 @@
-//! Whether the removal of closed units ends in time, by what a scan found and what it could not read. Verus area
+//! Whether the removal of closed units ends in time, by what a scan found, and how fast it went. Verus area
 //! `removal_standing`.
 #![allow(unexpected_cfgs)]
 
@@ -109,17 +109,6 @@ pub(crate) fn measured_rate(removed: u64, micros: u64) -> u64 {
     if rate > u64::MAX as u128 { u64::MAX } else { rate as u64 }
 }
 
-/// The verdict on a removal whose found files end `in_time` or not. A table that could not be read may owe more, so nothing is
-/// said to be in time without it. A removal that is late by what was read is late.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        out == Some(true) <==> in_time && all_read,
-        out == Some(false) <==> !in_time,
-))]
-pub(crate) fn judged(in_time: bool, all_read: bool) -> Option<bool> {
-    if in_time && !all_read { None } else { Some(in_time) }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -137,11 +126,5 @@ mod tests {
     #[test]
     fn a_rate_is_rounded_down() {
         assert_eq!((measured_rate(3, 2_000_000), measured_rate(0, 5), measured_rate(u64::MAX, 1)), (1, 0, u64::MAX));
-    }
-
-    #[test]
-    fn nothing_is_in_time_while_a_table_is_unread() {
-        assert_eq!((judged(true, true), judged(true, false)), (Some(true), None));
-        assert_eq!((judged(false, true), judged(false, false)), (Some(false), Some(false)));
     }
 }

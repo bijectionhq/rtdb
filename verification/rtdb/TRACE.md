@@ -1126,6 +1126,7 @@ The table says what is registered. A run record says what passed.
 | [`erase_relatives`](../verus/erase_relatives/area.json) | 13 | 6 | `rust/crates/erase-ledger/src/retirement/head_step.rs`, `rust/crates/lineage/src/lineage/beside_loss.rs` |
 | [`erase_search`](../verus/erase_search/area.json) | 6 | 4 | `rust/crates/erasure/src/passes/erasure/plan/search_step.rs` |
 | [`erase_turn`](../verus/erase_turn/area.json) | 4 | 3 | `rust/crates/typed-memory/src/memory/erase_turn.rs` |
+| [`erasure_stage`](../verus/erasure_stage/area.json) | 5 | 6 | `rust/crates/catalog/src/erasure_stage_step.rs` |
 | [`error_codes`](../verus/error_codes/area.json) | 11 | 8 | `rust/crates/value/src/error/code.rs`, `rust/crates/value/src/error/same_kind.rs` |
 | [`error_table`](../verus/error_table/area.json) | 29 | 24 | `rust/crates/value/src/error/cure.rs`, `rust/crates/wire/src/error_codec/table.rs` |
 | [`event_columns`](../verus/event_columns/area.json) | 7 | 8 | `rust/crates/format/src/batch/event_columns.rs` |
@@ -1610,7 +1611,7 @@ The table says what is registered. A run record says what passed.
 | [`release_row_run`](../verus/release_row_run/area.json) | 7 | 5 | `rust/crates/reclaim-ledger/src/collection/release.rs`, `rust/crates/reclaim-ledger/src/collection/release_row_run.rs` |
 | [`release_run`](../verus/release_run/area.json) | 7 | 7 | `rust/crates/cell/src/lifecycle/region_recovery/release_run.rs` |
 | [`release_walk`](../verus/release_walk/area.json) | 8 | 10 | `rust/crates/log/src/database_scope/release_step.rs` |
-| [`removal_standing`](../verus/removal_standing/area.json) | 6 | 9 | `rust/crates/maintenance/src/jobs/standing_step.rs` |
+| [`removal_standing`](../verus/removal_standing/area.json) | 4 | 6 | `rust/crates/maintenance/src/jobs/standing_step.rs` |
 | [`renewal_step`](../verus/renewal_step/area.json) | 14 | 13 | `rust/crates/identity/src/renewal_step.rs` |
 | [`repeat_ask`](../verus/repeat_ask/area.json) | 6 | 5 | `rust/crates/cell/src/control/repeat_ask.rs` |
 | [`replacement_run`](../verus/replacement_run/area.json) | 6 | 6 | `rust/crates/cell/src/lifecycle/region_recovery/replacement_run.rs` |
