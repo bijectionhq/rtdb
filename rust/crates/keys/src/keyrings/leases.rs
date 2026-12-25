@@ -51,6 +51,8 @@ struct Entry<V> {
     gate: Arc<Gate<()>>,
     users: usize,
     lease: Option<(V, Duration)>,
+    /// When the last renewal that nobody answered was given up.
+    unanswered: Option<Duration>,
 }
 
 struct State<K, V> {
@@ -121,10 +123,12 @@ where
             gate: Arc::new(Gate::new(())),
             users: 0,
             lease: None,
+            unanswered: None,
         });
         entry.users = entered(entry.users);
         Slot {
             cache: self,
+            asked: self.now(),
             key,
             gate: entry.gate.clone(),
         }
@@ -218,6 +222,8 @@ where
 
 pub(crate) struct Slot<'a, K: Ord, V> {
     cache: &'a Leases<K, V>,
+    /// When the caller came, before it waited for the gate.
+    asked: Duration,
     key: K,
     gate: Arc<Gate<()>>,
 }
@@ -237,24 +243,40 @@ where
     }
 
     /// The key and the end of its lease: the live lease if it is long enough for `purpose`, else a new one. The caller holds the
-    /// slot's gate. While nobody answers for a new lease, the old one serves until it ends.
+    /// slot's gate. While nobody answers for a new lease, the old one serves until it ends. All who waited at the gate while one
+    /// tried share that attempt, so they do not wait for the key home one after another.
     pub(crate) async fn serve<R: KeyReads<Key = V>>(
         &self, reads: &R, purpose: LeaseUse,
     ) -> Result<(V, Duration), lease_run::Refusal<R::Error>> {
         if let Some((key, until)) = self.live()
             && (purpose == LeaseUse::Now
-                || super::lease_step::opens_another(self.cache.now().as_nanos(), until.as_nanos(), L_KEY.as_nanos()))
+                || super::lease_step::opens_another(self.cache.now().as_nanos(), until.as_nanos(), L_KEY.as_nanos())
+                || self.tried_since())
         {
             return Ok((key, until));
         }
         match self.fill(reads).await {
-            Err(refusal @ (lease_run::Refusal::Failed(_) | lease_run::Refusal::Late)) => self.live().ok_or(refusal),
+            Err(refusal @ (lease_run::Refusal::Failed(_) | lease_run::Refusal::Late)) => {
+                self.leave_unanswered();
+                self.live().ok_or(refusal)
+            }
             Err(refusal) => {
                 self.clear();
                 Err(refusal)
             }
             opened => opened,
         }
+    }
+
+    /// Whether a renewal was given up since the caller came.
+    fn tried_since(&self) -> bool {
+        let state = self.cache.state.read();
+        state.entries.get(&self.key).and_then(|entry| entry.unanswered).is_some_and(|given_up| self.asked <= given_up)
+    }
+
+    fn leave_unanswered(&self) {
+        let now = self.cache.now();
+        if let Some(entry) = self.cache.state.write().entries.get_mut(&self.key) { entry.unanswered = Some(now); }
     }
 
     /// Reads and opens the key, and keeps it for at most [`L_KEY`] from before the read, and no longer than the key that opened
@@ -387,6 +409,45 @@ mod tests {
         let _guard = slot.lock().await;
         assert!(slot.live().is_none());
         assert_eq!(leases.state.read().entries.len(), 1);
+    }
+
+    /// The key home does not answer in the second half of a lease's term. Those who wait behind one attempt take the lease that
+    /// still runs, and who comes later tries again.
+    #[tokio::test]
+    async fn who_waits_behind_a_renewal_that_nobody_answers_shares_it() {
+        struct Silent(AtomicU64);
+        impl KeyReads for Silent {
+            type Wrapped = ();
+            type Key = u64;
+            type Error = ();
+            async fn read(&self) -> Result<Held<()>, ()> {
+                self.0.fetch_add(1, Ordering::Relaxed);
+                tokio::task::yield_now().await;
+                Err(())
+            }
+            async fn open(&self, (): ()) -> Result<(u64, Duration), ()> { Err(()) }
+        }
+
+        let clock = Arc::new(Clock::default());
+        let leases = Leases::new(clock.clone(), rtdb_effects::system::monotonic());
+        {
+            let slot = leases.slot(1);
+            let _guard = slot.lock().await;
+            assert!(slot.store(7, L_KEY));
+        }
+        clock.0.store(L_KEY.as_secs() * 3 / 4, Ordering::Relaxed);
+        let reads = Silent(AtomicU64::new(0));
+        let opening = async || {
+            let slot = leases.slot(1);
+            let _guard = slot.lock().await;
+            slot.serve(&reads, LeaseUse::Opening).await.ok()
+        };
+        let (first, second, third) = tokio::join!(opening(), opening(), opening());
+        for served in [first, second, third] { assert_eq!(served, Some((7, L_KEY))); }
+        assert_eq!(reads.0.load(Ordering::Relaxed), 1);
+        clock.0.fetch_add(1, Ordering::Relaxed);
+        assert_eq!(opening().await, Some((7, L_KEY)));
+        assert_eq!(reads.0.load(Ordering::Relaxed), 2);
     }
 
     /// The host sleeps past the end of a lease: the lease clock moves on and the timers stand still.

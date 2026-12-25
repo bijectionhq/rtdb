@@ -888,7 +888,7 @@ impl ErasureIncident {
             }
             Self::ObjectUnsettled { database, object } => {
                 tracing::error!(metric = IncidentKind::ObjectUnsettled.metric(), %database, %object,
-                    "Collection cannot delete an object because its stored bytes do not decode, or because it is gone without a removal. Restore its bytes from a version that the provider keeps");
+                    "Collection cannot delete an object because its stored bytes do not decode, or because it is gone without a removal. Its key may still open a copy, so an erase that covers it and the disposal of its database stay open. Restore its bytes under the same name from a version that the provider keeps, or from the recovery region");
                 (IncidentKind::ObjectUnsettled, Some(*database))
             }
             Self::LostObjectNeeded { database, object, recovery_point: true } => {

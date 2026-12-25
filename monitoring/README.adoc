@@ -599,7 +599,7 @@ The error log names the database and the segment. If one of its keepers is lost 
 
 |`rtdb_erasure_object_unsettled_total`
 |An object that collection has to delete does not decode, or is gone although no removal of it began. What replaced it is therefore unknown. The object and what leads to it stay, all other objects go, and each pass counts it again.
-The error log names the database and the object. Restore its bytes from a version that the provider keeps: the next pass then deletes it. Until then the disposal of a dropped database that owns the object does not finish.
+The error log names the database and the object. Restore its bytes under the same name from a version that the provider keeps, or from the recovery region: the next pass then takes its key and deletes it. Until then an erase that covers the object and the disposal of a dropped database that owns it do not finish, because its key may still open a copy. If neither region has a version left, no command ends this wait. A file that a live database retires needs no bytes: the retirement record says which key to take. A page of a catalog, and an object that only the last retirement of a dropped database names, still need them.
 A name under `roots/` is a superseded root of the index of row deadlines. It names no row, so it holds neither an erase nor a disposal, but a change that would write the same root again is refused until its bytes are restored.
 |`RtdbErasureObjectUnsettled`
 
