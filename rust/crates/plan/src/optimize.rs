@@ -11,7 +11,8 @@ use crate::rules::{self, EqualityClasses, Rewrite, has_volatile_input, reorderab
 
 pub fn prepare(relation: Arc<Relation>, decorrelates: bool) -> Result<Arc<Relation>> {
     let mut ids = Ids::after(&relation)?;
-    let mut rewrite = Rewrite::same(&relation);
+    let mut rewrite = Rewrite::from_the_leaves(&relation, (), &|_, _, ()| Some(()),
+        &mut |query, ()| Ok(or_same(query, rules::failing_candidates_apart(query, &mut ids)?)))?;
     if decorrelates {
         rewrite = rewrite.then(select_memberships)?.then(|query| dependent_plans_as_joins(query, &mut ids))?;
     }

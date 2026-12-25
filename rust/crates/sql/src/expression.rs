@@ -1671,11 +1671,15 @@ fn between(operand: Expr, low: Expr, high: Expr, symmetric: bool) -> Expr {
 }
 
 pub(crate) fn comparison(op: BinaryOp, left: Expr, right: Expr) -> Result<Expr> {
+    let (left, right) = comparison_operands(left, right);
+    compared(op, left, right)
+}
+
+/// The operands of a comparison, a text literal beside a date or a time as one.
+pub(crate) fn comparison_operands(left: Expr, right: Expr) -> (Expr, Expr) {
     let left_target = temporal_literal_target(&left);
     let right_target = temporal_literal_target(&right);
-    compared(op,
-        cast_comparison_literal(left, right_target.as_ref()),
-        cast_comparison_literal(right, left_target.as_ref()))
+    (cast_comparison_literal(left, right_target.as_ref()), cast_comparison_literal(right, left_target.as_ref()))
 }
 
 fn regexp_replace_literal(expr: &ast::Expr, index: usize, arity: usize) -> Result<Expr> {

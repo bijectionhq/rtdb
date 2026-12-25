@@ -328,26 +328,23 @@ impl ExpressionBinder<'_, '_> {
             })
             .collect::<Result<Vec<_>>>();
         let arguments = self.state.columns.take_captures("IN correlation scope is unavailable")?;
-        let rows = rows?;
-        if rows.iter().all(|(input, _)| Arc::ptr_eq(input, &unit)) {
-            // A table of candidates computes each of them once and first, so one that fails would fail the list beside an
-            // equal one. It also compares them as they stand. Where that is not the list written out, the list is written out.
-            let needle = constant.unwrap_or_else(|| needle.expression());
-            let written = rows.iter()
-                .map(|(_, candidate)| crate::expression::comparison(BinaryOp::Eq, needle.clone(), candidate.clone()))
-                .collect::<Result<Vec<_>>>()?;
-            let as_table = rows.iter().zip(&written).all(|((_, candidate), written)|
-                rtdb_plan::infallible(candidate) && !candidate.is_volatile() && *written == Expr::binary(BinaryOp::Eq, needle.clone(), candidate.clone()));
-            if !as_table {
-                let outer: BTreeMap<usize, Expr> = arguments.into_iter().collect();
-                let equalities = written.into_iter().map(|mut equality| {
-                    equality.rewrite(&mut |expression| if let Expr::Parameter { index, .. } = expression
-                        && let Some(argument) = outer.get(index) { *expression = argument.clone(); });
-                    equality
-                }).collect();
-                return Expr::any_of(equalities).ok_or_else(|| error("IN requires at least one candidate"));
-            }
+        let written = constant.unwrap_or_else(|| needle.expression());
+        let compared: Vec<_> = rows?.into_iter()
+            .map(|(input, candidate)| (input, crate::expression::comparison_operands(written.clone(), candidate))).collect();
+        // The table of candidates computes each of them once and compares them with one needle. A list for which that is not
+        // the OR of its equalities is written out: a candidate is volatile, or the needle is a text beside a date.
+        if compared.iter().all(|(input, _)| Arc::ptr_eq(input, &unit))
+            && compared.iter().any(|(_, (needle, candidate))| candidate.is_volatile() || *needle != written)
+        {
+            let outer: BTreeMap<usize, Expr> = arguments.into_iter().collect();
+            let equalities = compared.into_iter().map(|(_, (needle, mut candidate))| {
+                candidate.rewrite(&mut |expression| if let Expr::Parameter { index, .. } = expression
+                    && let Some(argument) = outer.get(index) { *expression = argument.clone(); });
+                Expr::binary(BinaryOp::Eq, needle, candidate)
+            }).collect();
+            return Expr::any_of(equalities).ok_or_else(|| error("IN requires at least one candidate"));
         }
+        let rows: Vec<_> = compared.into_iter().map(|(input, (_, candidate))| (input, candidate)).collect();
         let candidate = self.hidden_field(LogicalType::join_all(
             &rows.iter().map(|(_, expr)| expr.data_type()).collect::<Vec<_>>(),
         ))?;

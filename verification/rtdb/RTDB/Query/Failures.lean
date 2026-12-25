@@ -165,6 +165,42 @@ theorem a_bound_that_fails_at_once_is_another_answer :
       both none (some (some false)) := by
   decide
 
+theorem either_left_comm (a b c : Option Truth) : either a (either b c) = either b (either a c) := by
+  rw [← either_assoc, either_comm a b, either_assoc]
+
+/-- The comparisons that a table answers, and then the others, give the answer of the list as it is written, whichever go to
+the table: a match wins over every failure, and a failure over unknown (Rust `failing_candidates_apart`). -/
+theorem a_split_list_is_the_written_one (table : Option Truth → Bool) : ∀ cs : List (Option Truth),
+    either (anyOf (cs.filter table)) (anyOf (cs.filter fun c => !table c)) = anyOf cs
+  | [] => rfl
+  | c :: rest => by
+    have ih := a_split_list_is_the_written_one table rest
+    cases h : table c with
+    | true =>
+      have kept : (c :: rest).filter table = c :: rest.filter table := List.filter_cons_of_pos h
+      have left : (c :: rest).filter (fun c => !table c) = rest.filter fun c => !table c :=
+        List.filter_cons_of_neg (by simp [h])
+      rw [kept, left]
+      exact (either_assoc _ _ _).trans (congrArg (either c) ih)
+    | false =>
+      have left : (c :: rest).filter table = rest.filter table := List.filter_cons_of_neg (by simp [h])
+      have kept : (c :: rest).filter (fun c => !table c) = c :: rest.filter fun c => !table c :=
+        List.filter_cons_of_pos (by simp [h])
+      rw [kept, left]
+      exact (either_left_comm _ _ _).trans (congrArg (either c) ih)
+
+/-- Where no comparison fails, the list is the mark of its table. -/
+theorem a_table_that_cannot_fail_is_its_mark {α β : Type} (on : α → β → Truth) (a : α) : ∀ rows : List β,
+    anyOf (rows.map fun b => some (on a b)) = some (markOf on a rows)
+  | [] => rfl
+  | b :: rest => by
+    show either (some (on a b)) (anyOf (rest.map fun b => some (on a b))) = some (disj (on a b) (markOf on a rest))
+    rw [a_table_that_cannot_fail_is_its_mark on a rest]
+    rcases on a b with _ | (_ | _) <;> rcases markOf on a rest with _ | (_ | _) <;> rfl
+
+/-- A table that holds a failing candidate fails beside a match, where the list written out is true. -/
+theorem a_failing_candidate_leaves_the_table : anyOf [some (some true), none] = some (some true) := rfl
+
 /-- `b` is tested only where `a` admits the row (Rust `can_fail::tested_in_order`). -/
 def andThen (a b : Option Truth) : Option Truth := a.bind fun s =>
   match admits s with

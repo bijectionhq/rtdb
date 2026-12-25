@@ -34,6 +34,7 @@ use crate::can_fail::{Tests, decides};
 use equalities::{constant_equality, equality_constants, input_equalities};
 pub(crate) use equalities::EqualityClasses;
 pub(crate) use decorrelate::{apply_as_join, mark_as_join, numbers_rows, select_applied_mark, select_beneath_apply, select_mark, selects_applied_mark};
+pub(crate) use membership::failing_candidates_apart;
 pub use decorrelate::filtered_left_unnest_source;
 
 /// A plan that answers a query: each answer of `plan` is an allowed answer of `query`.

@@ -37,3 +37,4 @@ apply_mark	open	Apply.in_is_mark	Applied
 peel_inner	open	Apply.a_selection_leaves_an_inner_apply Apply.a_projection_leaves_an_inner_apply	Applied
 grouped_lateral	open	Semantics.apply_groups	Applied
 column_table	open	Apply.a_projection_leaves_an_inner_apply	Applied
+failing_candidates_apart	test_places::parted	Failures.a_split_list_is_the_written_one Failures.a_table_that_cannot_fail_is_its_mark	is_volatile

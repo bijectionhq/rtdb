@@ -136,6 +136,7 @@
 -- Two through eight finite scalar candidates, and a longer list that is written out, take the Boolean OR result type over the candidate equalities.
 -- Longer finite scalar lists that are held as a table of candidates, finite row constructors and genuine quantified relational membership yield nullable Boolean.
 -- IN with a list is the OR of its equalities, however long the list is: a text beside a date is read as a date, and a candidate that fails does not count beside an equal one.
+-- A long list is a table that is looked up by its values. A candidate that can fail leaves the table and is asked only for a row that no other candidate equals. A constant is evaluated once as the query opens and leaves the table only in an execution in which it fails.
 -- IN with one parenthesized subquery is membership in its rows, however many parentheses it has: false over no rows, and no error over several.
 -- A scalar subquery supplies its nullable column and raises a cardinality error if it returns more than one row.
 -- A join over such a subquery passes no filter of its keys into the subquery, so a second row is refused also where the join would drop the outer row.

@@ -183,6 +183,31 @@ mod tests {
         assert!(matches!(crate::prepare(query, true).unwrap().node(), RelationNode::Filter { .. }), "without the assumption it stays above");
     }
 
+    /// `c0 IN (1, $0::bigint)`: the table holds the constant while it has a value. A plan without that assumption asks it above
+    /// the mark of the other candidate.
+    #[test]
+    fn a_candidate_that_can_fail_leaves_the_table_only_without_the_assumption() {
+        let bool = LogicalType::Scalar(ScalarType::Bool).maybe();
+        let output = Field { data_type: bool, ..field(2) };
+        let cells = |cells: Vec<Expr>| Arc::new(Relation::new(Schema::new(vec![field(1)]).unwrap(),
+            RelationNode::Values { rows: cells.into_iter().map(|cell| vec![cell]).collect() }).unwrap());
+        let marked = Arc::new(Relation::new(rows(0).schema().concat(&Schema::new(vec![output.clone()]).unwrap()).unwrap(), RelationNode::Mark {
+            input: rows(0), dependent: cells(vec![Expr::Literal(Value::I64(1)), cast(parameter(0))]), arguments: vec![], condition: None,
+            comparison: Expr::binary(BinaryOp::Eq, field(0).expression(), field(1).expression()), output: output.clone(),
+        }).unwrap());
+        let tables = |relation: &Relation| relation.nodes().into_iter().filter_map(|node| match node.node() {
+            RelationNode::Mark { dependent, .. } => match dependent.node() { RelationNode::Values { rows } => Some(rows.len()), _ => None },
+            _ => None,
+        }).collect::<Vec<_>>();
+        let assuming = prepare_assuming_constants(Arc::clone(&marked), true).unwrap();
+        assert_eq!((assuming.constants, tables(&assuming.plan)), (vec![cast(parameter(0))], vec![2]));
+        let written = crate::prepare(marked, true).unwrap();
+        assert_eq!(tables(&written), [1]);
+        let RelationNode::Project { expressions, .. } = written.node() else { panic!("Expected the projection: {written:?}") };
+        let asked = Expr::binary(BinaryOp::Eq, field(0).expression(), cast(parameter(0)));
+        assert!(matches!(&expressions.last().unwrap().expr, Expr::Binary { op: BinaryOp::Or, right, .. } if **right == asked), "{expressions:?}");
+    }
+
     #[test]
     fn the_largest_constant_is_held_and_a_parameter_of_an_apply_is_none() {
         let sum = Expr::binary(BinaryOp::Add, cast(parameter(0)), Expr::Literal(Value::I64(1)));

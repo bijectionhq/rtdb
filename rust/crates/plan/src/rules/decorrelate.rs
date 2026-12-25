@@ -77,7 +77,7 @@ pub(crate) fn select_applied_mark(query: &Arc<Relation>) -> Result<Option<Rewrit
 
 /// The parameters an apply binds from its input, and what each is bound to.
 #[derive(Clone, Copy)]
-struct Correlation<'a> { arguments: &'a [(usize, Expr)] }
+pub(super) struct Correlation<'a> { pub(super) arguments: &'a [(usize, Expr)] }
 
 impl Correlation<'_> {
     fn binds(&self, index: usize) -> bool { self.arguments.iter().any(|(bound, _)| *bound == index) }
@@ -104,7 +104,7 @@ impl Correlation<'_> {
     }
 
     /// Replaces each bound parameter with the input expression it is bound to.
-    fn substitute(&self, mut expression: Expr) -> Expr {
+    pub(super) fn substitute(&self, mut expression: Expr) -> Expr {
         expression.rewrite(&mut |expression| {
             let Expr::Parameter { index, .. } = expression else { return };
             let index = *index;
@@ -1097,7 +1097,7 @@ fn empty_group_safe(aggregate: &AggregateExpr) -> bool {
         | A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample)
 }
 
-fn hidden(id: ColumnId, prefix: &str, data_type: LogicalType) -> Field {
+pub(super) fn hidden(id: ColumnId, prefix: &str, data_type: LogicalType) -> Field {
     Field { id, name: format!("{prefix}_{}", id.0), qualifier: None, qualified_only: true, unnamed: true, data_type }
 }
 
