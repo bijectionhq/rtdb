@@ -410,8 +410,8 @@ impl HeadObservation {
 
     /// The authenticated predecessor of the logical Hot seal. An in-place segment roll keeps it.
     pub fn epoch_predecessor(&self) -> Option<Digest32> {
-        let (epoch, digest) = self.evidence().ok()?.epoch_predecessor?;
-        (epoch == self.writer_epoch.0 && matches!(&self.head.value, Head::Hot { .. })).then_some(digest)
+        let held = self.evidence().ok()?.epoch_predecessor;
+        head_step::told_predecessor(matches!(&self.head.value, Head::Hot { .. }), self.writer_epoch.0, held)
     }
 
 
@@ -733,11 +733,10 @@ enum CutSource<'a> {
 
 impl BoundLog {
     fn cut_source(&self, db: &DbRef) -> CutSource<'_> {
-        match self.root_time {
-            _ if db == &self.served => CutSource::Own { log: OwnLog::Served, gone: false },
-            _ if db == &self.probe => CutSource::Own { log: OwnLog::Probe, gone: false },
-            Some(root_time) => CutSource::Frames { log: &self.client, root_time },
-            None => CutSource::Untracked,
+        match (own_log::whose(own_log::here(db == &self.served, db == &self.probe), None), self.root_time) {
+            (Some((log, gone)), _) => CutSource::Own { log, gone },
+            (None, Some(root_time)) => CutSource::Frames { log: &self.client, root_time },
+            (None, None) => CutSource::Untracked,
         }
     }
 }
@@ -771,10 +770,15 @@ impl ScopedHeadRegisters {
 
     fn cut_source(&self, db: &DbRef) -> CutSource<'_> {
         let own = self.source.get().map_or(CutSource::Untracked, |bound| bound.cut_source(db));
-        if matches!(own, CutSource::Own { .. }) { return own; }
-        match self.ended_nodes.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&db.db.0) {
-            Some((named, log)) if named == db => CutSource::Own { log: *log, gone: true },
-            _ => own,
+        let here = match &own {
+            CutSource::Own { log, .. } => Some(*log),
+            CutSource::Untracked | CutSource::Frames { .. } => None,
+        };
+        let ended = self.ended_nodes.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&db.db.0).filter(|(named, _)| named == db).map(|(_, log)| *log);
+        match own_log::whose(here, ended) {
+            Some((log, gone)) => CutSource::Own { log, gone },
+            None => own,
         }
     }
 
@@ -1522,11 +1526,11 @@ pub fn decode_head_birth(db: &DbRef, bytes: &[u8], replication: Replication) -> 
 
 impl BirthEvidence<'_> {
     fn after_seal(self, head: &Head, epoch: u64) -> Self {
-        let epoch_predecessor = match head {
-            Head::Hot { genesis, .. } => Some((epoch, genesis.predecessor.digest())),
+        let opened = match head {
+            Head::Hot { genesis, .. } => Some(genesis.predecessor.digest()),
             Head::Cold(_) | Head::End { .. } => None,
         };
-        Self { epoch_predecessor, ..self }
+        Self { epoch_predecessor: head_step::held_predecessor(opened, epoch), ..self }
     }
 }
 

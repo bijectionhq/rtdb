@@ -23,7 +23,9 @@
     "proof::authority::resends": "rust/crates/log/src/segment_log/authority.rs",
     "proof::authority::holds_head": "rust/crates/log/src/segment_log/authority.rs",
     "proof::authority::unfenced": "rust/crates/log/src/segment_log/authority.rs",
-    "proof::authority::named_epoch": "rust/crates/log/src/segment_log/authority.rs"
+    "proof::authority::named_epoch": "rust/crates/log/src/segment_log/authority.rs",
+    "proof::authority::route": "rust/crates/log/src/segment_log/authority.rs",
+    "proof::authority::goes_on": "rust/crates/log/src/segment_log/authority.rs"
   },
   "controls": {
     "a_held_group_behind_a_refusal_is_forgotten": {
@@ -345,6 +347,74 @@
         {
           "file": "verification/verus/append_landing/laws.rs",
           "function": "only_a_wholly_held_batch_is_acknowledged",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_opened_again_is_one": {
+      "defect": "Two packets on two openings of a segment count as neighbours.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "if same_opening { Route::Here } else { Route::Broken }",
+          "replace": "Route::Here"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_known_way_is_not_taken": {
+      "defect": "The segments that the seat passed are not told.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "Some(passed) => Route::Past(passed),",
+          "replace": "Some(_) => Route::Broken,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "route",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hole_in_the_votes_is_passed_over": {
+      "defect": "A packet goes on although its votes do not cover the ones before.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "adjacent && (!same_segment || covered)",
+          "replace": "adjacent"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_distant_packet_goes_on": {
+      "defect": "A packet that is no neighbour goes on.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "find": "adjacent && (!same_segment || covered)",
+          "replace": "!same_segment || covered"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/authority.rs",
+          "function": "goes_on",
           "category": "postcondition not satisfied"
         }
       ]

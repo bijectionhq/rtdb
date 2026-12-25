@@ -194,3 +194,35 @@ pub(crate) fn unfenced(asked: Asked, fence_seen: bool) -> Unfenced {
 pub(super) fn named_epoch(mine: u64, recorded: u64, owns_head: bool) -> u64 {
     if owns_head { mine } else { recorded }
 }
+
+/// The segments between two packets of one seat.
+pub(super) enum Route<T> {
+    /// Both were sent on the same opening of one segment.
+    Here,
+    /// The seat rolled between them. These are the segments that it passed.
+    Past(T),
+    /// The segment was opened again between them, or the seat doesn't know the way from the first to the second.
+    Broken,
+}
+
+/// `path` is what the seat knows of the way from the segment of the first packet to that of the second.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Here <==> same_segment && same_opening,
+        forall|passed: T| out == Route::Past(passed) <==> !same_segment && path == Some(passed),
+))]
+pub(super) fn route<T>(same_segment: bool, same_opening: bool, path: Option<T>) -> Route<T> {
+    if same_segment {
+        if same_opening { Route::Here } else { Route::Broken }
+    } else {
+        match path {
+            Some(passed) => Route::Past(passed),
+            None => Route::Broken,
+        }
+    }
+}
+
+/// Whether a packet goes on from the one before it. On one segment its votes have to cover the ones before too. The end of
+/// a segment that the seat left is certified by the roll.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (adjacent && (same_segment ==> covered))))]
+pub(super) fn goes_on(adjacent: bool, same_segment: bool, covered: bool) -> bool { adjacent && (!same_segment || covered) }

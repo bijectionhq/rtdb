@@ -110,7 +110,7 @@ class LogShellTests(ShellCase):
             self.check_rejected_replacements("append-witness", law, original, (replacement,))
         law = "every packet pair checks the opening and signed intervening rolls"
         for original, replacement in (
-            ("if !before.same_opening(sending)", "if false"),
+            ("before.same_opening(sending)", "true"),
             ("sending.intervening(before.segment.id)", "Some(&[][..])"),
             ("next.follows(previous, between, &sending.segment)", "next.follows(previous, &[], &sending.segment)"),
             ("adjacent_packets(&before.stand, before.receipt, &self.stand, self.receipt)", "true"),
@@ -813,17 +813,14 @@ class LogShellTests(ShellCase):
               "        }\n        let frame = match commitment::verify_stored_frame(segment, at, record, batch, self.replication()) {",
               "let frame = match commitment::verify_stored_frame(segment, at, record, batch, logkeeper_contract::Replication::LocalSingleKeeper) {")),
             ("only the installed interpreter can quarantine malformed opaque contents",
-             "Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
-             "                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),",
-             ("Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
-              "                    return Err(self.commitment_fault(segment, at, batch.seal()).await),",)),
+             "Some(Err(error)) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED => Place::Uninstalled,",
+             ("Some(Err(error)) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED => Place::Malformed,",)),
             ("a base-only reader's FRAME_EXTENSION_UNSUPPORTED refusal caches no verified clean verdict so a later installed reader can still quarantine the same bytes",
-             "Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>\n"
-             "                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),",
-             ("Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED => {\n"
-              "                    self.verified_frames.insert((segment.id, at));\n"
-              "                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame });\n"
-              "                }",)),
+             "(Opens::Extension, _) => Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),",
+             ("(Opens::Extension, _) => {\n"
+              "                self.verified_frames.insert((segment.id, at));\n"
+              "                Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame })\n"
+              "            }",)),
             ("frame opening and page reads stop on an uninstalled refusal before recording a verified frame",
              "(page_step::Step::Stop, _) => break,",
              ("(page_step::Step::Stop, _) => {\n"
@@ -1410,10 +1407,10 @@ class LogShellTests(ShellCase):
         )
 
     def test_a_sealed_terminal_head_alone_cannot_witness_disposal(self):
-        decided = "decided: !memo.is_empty()"
+        decided = "drop_read::terminal(memo.len(), cut)"
         self.check_rejected_replacements(
             "terminal-disposal", "a memo and a split are shown as a decision, and only an own head counts",
-            decided, ("decided: false",),
+            decided, ("drop_read::terminal(0, cut)",),
         )
 
     def test_terminal_disposal_cannot_substitute_the_local_clock_for_keeper_time(self):

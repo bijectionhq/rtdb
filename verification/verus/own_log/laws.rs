@@ -50,4 +50,16 @@ fn an_ended_node_bears_no_log(log: OwnLog, bare: bool, held: Option<bool>) -> (o
     admits(log, true, bare, held, Opens::Empty)
 }
 
+/// While a node runs, no list of ended nodes ends one of its two logs.
+fn a_running_node_ends_no_log_of_its_own(served: bool, probe: bool, ended: Option<OwnLog>, bare: bool, held: Option<bool>) -> (ends: bool)
+    requires served || probe,
+    ensures !ends,
+{
+    let next = Opens::End;
+    match whose(here(served, probe), ended) {
+        Some((log, gone)) => admits(log, gone, bare, held, next),
+        None => false,
+    }
+}
+
 }

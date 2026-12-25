@@ -201,3 +201,11 @@ pub(crate) fn keeps_its_deadline(retain_for: Option<u64>, has_deadline: bool) ->
     let asked = match retain_for { Some(time) => time > 0, None => false };
     asked == has_deadline
 }
+
+/// What the head of a terminal seal says. Only a decision leaves a memo, and a plain drop leaves none.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Shown::Terminal { cut: ended, .. } && ended == cut,
+        plain(out) <==> memo == 0,
+))]
+pub fn terminal(memo: usize, cut: EndCut) -> Shown { Shown::Terminal { decided: memo != 0, cut } }

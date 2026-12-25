@@ -176,7 +176,7 @@ fn shown(db: Uuid, head: &Head) -> HeadShown {
         Head::End { end, last_masking, cause, .. } => {
             let cut = EndCut { end: end.0, last_masking: last_masking.0 };
             match cause {
-                EndCause::Terminal { memo, .. } => Shown::Terminal { decided: !memo.is_empty(), cut },
+                EndCause::Terminal { memo, .. } => drop_read::terminal(memo.len(), cut),
                 EndCause::Split { .. } => Shown::Split { cut },
                 EndCause::Lost { .. } => Shown::Neither,
             }

@@ -66,3 +66,36 @@ pub fn admits(log: OwnLog, gone: bool, bare: bool, held: Option<bool>, opens: Op
         _ => false,
     }
 }
+
+/// Which log of this node a database is.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out == Some(OwnLog::Served) <==> served,
+        out == Some(OwnLog::Probe) <==> probe && !served,
+))]
+pub fn here(served: bool, probe: bool) -> Option<OwnLog> {
+    if served {
+        Some(OwnLog::Served)
+    } else if probe {
+        Some(OwnLog::Probe)
+    } else {
+        None
+    }
+}
+
+/// The log of a node that a database is, and whether that node has ended. `here`: a log of this node, which runs. `ended`: a
+/// log of a node that this one settles.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match (here, ended) {
+        (Some(log), _) => out == Some((log, false)),
+        (None, Some(log)) => out == Some((log, true)),
+        (None, None) => out is None,
+    },
+))]
+pub fn whose(here: Option<OwnLog>, ended: Option<OwnLog>) -> Option<(OwnLog, bool)> {
+    match (here, ended) {
+        (Some(log), _) => Some((log, false)),
+        (None, Some(log)) => Some((log, true)),
+        (None, None) => None,
+    }
+}

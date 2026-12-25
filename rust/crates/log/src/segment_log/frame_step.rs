@@ -66,3 +66,41 @@ pub(super) fn lies_above(is_sought: bool, base: u64, at: u64) -> bool { !is_soug
 /// Whether a segment that a fence closed at `end` holds `at` within its own limit.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (at <= end <= last_allowed)))]
 pub(super) fn closed_over(at: u64, end: u64, last_allowed: u64) -> bool { at <= end && end <= last_allowed }
+
+/// Where the body of a frame says that it belongs.
+#[derive(Clone, Copy)]
+pub(super) enum Place {
+    /// At its own position. It needs no extension.
+    Aligned,
+    /// The installed extension reads it.
+    Told,
+    /// It needs an extension that this node does not have.
+    Uninstalled,
+    /// The installed extension knows the frame, and what the frame says is wrong.
+    Malformed,
+}
+
+pub(super) enum Opens {
+    Yes,
+    /// A node with the extension can read it. Nothing is wrong with the record.
+    Extension,
+    /// Its writer signed a frame that no reader can place.
+    Fault,
+    /// The log has no protection to open it with.
+    Unprotected,
+}
+
+/// Whether a frame whose seal and commitment hold may be opened here.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Extension <==> place is Uninstalled,
+        out is Fault <==> protected && place is Malformed,
+        out is Yes <==> protected && (place is Aligned || place is Told),
+))]
+pub(super) fn opens(protected: bool, place: Place) -> Opens {
+    match place {
+        Place::Uninstalled => Opens::Extension,
+        Place::Malformed => if protected { Opens::Fault } else { Opens::Unprotected },
+        Place::Aligned | Place::Told => if protected { Opens::Yes } else { Opens::Unprotected },
+    }
+}

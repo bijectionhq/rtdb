@@ -124,11 +124,15 @@ impl RowDeadlineHead {
     }
 
     fn at_head(head: &Head, roots: RowDeadlineRoots) -> Self {
-        match head {
-            Head::End { end, cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. } =>
-                Self::Frozen { through: *end, fired: roots.fired },
-            Head::End { .. } => Self::Gone,
-            Head::Hot { .. } | Head::Cold(_) => Self::Open(roots),
+        let end = match head {
+            Head::End { end, cause: EndCause::Terminal { .. } | EndCause::Split { .. }, .. } => Some((end.0, false)),
+            Head::End { end, .. } => Some((end.0, true)),
+            Head::Hot { .. } | Head::Cold(_) => None,
+        };
+        match pending::stands(end) {
+            pending::Stands::Open => Self::Open(roots),
+            pending::Stands::Frozen(end) => Self::Frozen { through: Lsn(end), fired: roots.fired },
+            pending::Stands::Gone => Self::Gone,
         }
     }
 }

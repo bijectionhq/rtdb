@@ -4199,8 +4199,8 @@ class TransactionShellTests(ShellCase):
         self.check_rejected_replacements(
             "row-deadline-head",
             "terminal and split heads expose the frozen fired index",
-            "Self::Frozen { through: *end, fired: roots.fired }",
-            ("Self::Open(roots)", "Self::Frozen { through: *end, fired: None }"),
+            "Self::Frozen { through: Lsn(end), fired: roots.fired }",
+            ("Self::Open(roots)", "Self::Frozen { through: Lsn(end), fired: None }"),
         )
 
     def test_a_row_deadline_fire_cannot_remove_the_pending_slot_at_publication(self):

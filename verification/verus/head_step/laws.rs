@@ -28,4 +28,11 @@ pub fn a_database_is_born_once(first: Held, hot: bool, same_database: bool, same
     }
 }
 
+/// What a seal keeps is told to the writer that it let in, and to no other.
+pub fn a_predecessor_is_told_to_its_writer_alone(named: u64, sealed: u64, now: u64) -> (told: Option<u64>)
+    ensures told == (if now == sealed { Some(named) } else { None::<u64> }),
+{
+    told_predecessor(true, now, held_predecessor(Some(named), sealed))
+}
+
 }

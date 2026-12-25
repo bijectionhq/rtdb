@@ -13,7 +13,8 @@
     "proof::laws::a_seal_and_a_loss_agree_below_the_reservation": "verification/verus/pending_deadline_roots/laws.rs",
     "proof::laws::a_committed_group_survives_the_loss": "verification/verus/pending_deadline_roots/laws.rs",
     "proof::laws::another_group_reserves_nothing": "verification/verus/pending_deadline_roots/laws.rs",
-    "proof::pending::nameable": "rust/crates/log/src/deadline/pending.rs"
+    "proof::pending::nameable": "rust/crates/log/src/deadline/pending.rs",
+    "proof::pending::stands": "rust/crates/log/src/deadline/pending.rs"
   },
   "controls": {
     "another_group_brings_in_the_reserved_roots": {
@@ -114,6 +115,91 @@
         {
           "file": "rust/crates/log/src/deadline/pending.rs",
           "function": "nameable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_open_log_is_compared_with_a_loss": {
+      "defect": "The seal is asked as if the log had no end.",
+      "mutate": [
+        {
+          "file": "verification/verus/pending_deadline_roots/laws.rs",
+          "find": "ends_below(at, Some(end))",
+          "replace": "ends_below(at, None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pending_deadline_roots/laws.rs",
+          "function": "a_seal_and_a_loss_agree_below_the_reservation",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_loss_begins_above_the_group": {
+      "defect": "The segment that was lost is taken to start above the group.",
+      "mutate": [
+        {
+          "file": "verification/verus/pending_deadline_roots/laws.rs",
+          "find": "after_loss(at, Some(durable), Some(base))",
+          "replace": "after_loss(at, Some(durable), None)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pending_deadline_roots/laws.rs",
+          "function": "a_committed_group_survives_the_loss",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_other_group_is_taken_for_the_reserved_one": {
+      "defect": "The group at the position is not compared.",
+      "mutate": [
+        {
+          "file": "verification/verus/pending_deadline_roots/laws.rs",
+          "find": "after_read(at, group_end, same_commitment)",
+          "replace": "after_read(at, at, true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pending_deadline_roots/laws.rs",
+          "function": "another_group_reserves_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_history_keeps_its_roots": {
+      "defect": "The roots of a lost history stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "find": "if lost { Stands::Gone } else { Stands::Frozen(at) }",
+          "replace": "Stands::Frozen(at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_log_is_open": {
+      "defect": "An ended log still takes deadlines.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "find": "if lost { Stands::Gone } else { Stands::Frozen(at) }",
+          "replace": "if lost { Stands::Gone } else { Stands::Open }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/deadline/pending.rs",
+          "function": "stands",
           "category": "postcondition not satisfied"
         }
       ]

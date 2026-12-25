@@ -16,7 +16,10 @@
     "proof::laws::a_probe_log_can_always_roll": "verification/verus/own_log/laws.rs",
     "proof::laws::an_own_log_imports_nothing": "verification/verus/own_log/laws.rs",
     "proof::laws::only_an_ended_node_s_log_ends": "verification/verus/own_log/laws.rs",
-    "proof::laws::an_ended_node_bears_no_log": "verification/verus/own_log/laws.rs"
+    "proof::laws::an_ended_node_bears_no_log": "verification/verus/own_log/laws.rs",
+    "proof::own_log::here": "rust/crates/log/src/scoped_head/own_log.rs",
+    "proof::own_log::whose": "rust/crates/log/src/scoped_head/own_log.rs",
+    "proof::laws::a_running_node_ends_no_log_of_its_own": "verification/verus/own_log/laws.rs"
   },
   "controls": {
     "a_node_that_runs_counts_as_ended": {
@@ -219,6 +222,74 @@
         {
           "file": "rust/crates/log/src/scoped_head/own_log.rs",
           "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_probe_log_counts_as_served": {
+      "defect": "The probe log may take records.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "find": "        Some(OwnLog::Probe)\n",
+          "replace": "        Some(OwnLog::Served)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "function": "here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_log_of_this_node_counts_as_ended": {
+      "defect": "A log of the running node may be ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "find": "(Some(log), _) => Some((log, false)),",
+          "replace": "(Some(log), _) => Some((log, true)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "function": "whose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_ended_node_runs_on": {
+      "defect": "The log of a node that ended may bear a head.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "find": "(None, Some(log)) => Some((log, true)),",
+          "replace": "(None, Some(log)) => Some((log, false)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/own_log.rs",
+          "function": "whose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_list_of_ended_nodes_comes_first": {
+      "defect": "A running node ends its own log because a list names it.",
+      "mutate": [
+        {
+          "file": "verification/verus/own_log/laws.rs",
+          "find": "whose(here(served, probe), ended)",
+          "replace": "whose(ended, here(served, probe))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/own_log/laws.rs",
+          "function": "a_running_node_ends_no_log_of_its_own",
           "category": "postcondition not satisfied"
         }
       ]

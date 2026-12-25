@@ -146,6 +146,27 @@ pub fn link(child: u128, lost: u128, declared: Declared, birth: Birth) -> Option
     }
 }
 
+/// The two places that the control record of an End is compared by: up to where the lost history survives, and where the
+/// successor was born.
+pub type Places = (Option<Point>, Option<Point>);
+
+/// The cut that an End declares. Above every image its basis says too little, so only its control record counts. `None` if
+/// that record was not read.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !above_images ==> out == Some(cut),
+        above_images && recorded is None ==> out is None,
+        above_images ==> (recorded matches Some(places) ==>
+            out == Some(Cut::Recorded { survivor: places.0, born: places.1 })),
+))]
+pub fn cut_told(above_images: bool, cut: Cut, recorded: Option<Places>) -> Option<Cut> {
+    if !above_images { return Some(cut); }
+    match recorded {
+        Some((survivor, born)) => Some(Cut::Recorded { survivor, born }),
+        None => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

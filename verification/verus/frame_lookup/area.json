@@ -15,7 +15,9 @@
     "proof::frame_step::asks_again": "rust/crates/log/src/segment_log/frame_step.rs",
     "proof::frame_step::lies_above": "rust/crates/log/src/segment_log/frame_step.rs",
     "proof::frame_step::closed_over": "rust/crates/log/src/segment_log/frame_step.rs",
-    "proof::laws::a_trimmed_frame_is_not_waited_for": "verification/verus/frame_lookup/laws.rs"
+    "proof::laws::a_trimmed_frame_is_not_waited_for": "verification/verus/frame_lookup/laws.rs",
+    "proof::frame_step::opens": "rust/crates/log/src/segment_log/frame_step.rs",
+    "proof::laws::a_reader_without_protection_blames_no_writer": "verification/verus/frame_lookup/laws.rs"
   },
   "controls": {
     "an_uncommitted_row_counts": {
@@ -133,6 +135,74 @@
         {
           "file": "verification/verus/frame_lookup/laws.rs",
           "function": "a_trimmed_frame_is_not_waited_for",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_extension_blames_the_writer": {
+      "defect": "A writer is stopped because the reader lacks an extension.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "Place::Uninstalled => Opens::Extension,",
+          "replace": "Place::Uninstalled => Opens::Fault,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_malformed_frame_is_opened": {
+      "defect": "A frame that no reader can place is opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "if protected { Opens::Fault }",
+          "replace": "if protected { Opens::Yes }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_frame_is_opened_without_protection": {
+      "defect": "A frame is opened by a log that has no protection.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "find": "if protected { Opens::Yes } else { Opens::Unprotected }",
+          "replace": "Opens::Yes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/segment_log/frame_step.rs",
+          "function": "opens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_asks_a_node_with_protection": {
+      "defect": "The law asks a node that has the protection.",
+      "mutate": [
+        {
+          "file": "verification/verus/frame_lookup/laws.rs",
+          "find": "opens(false, place)",
+          "replace": "opens(true, place)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/frame_lookup/laws.rs",
+          "function": "a_reader_without_protection_blames_no_writer",
           "category": "postcondition not satisfied"
         }
       ]

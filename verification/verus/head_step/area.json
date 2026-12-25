@@ -18,7 +18,10 @@
     "proof::head_step::birth_over": "rust/crates/log/src/scoped_head/head_step.rs",
     "proof::head_step::restored_past": "rust/crates/log/src/scoped_head/head_step.rs",
     "proof::laws::a_claimed_head_had_no_later_writer": "verification/verus/head_step/laws.rs",
-    "proof::laws::a_database_is_born_once": "verification/verus/head_step/laws.rs"
+    "proof::laws::a_database_is_born_once": "verification/verus/head_step/laws.rs",
+    "proof::head_step::held_predecessor": "rust/crates/log/src/scoped_head/head_step.rs",
+    "proof::head_step::told_predecessor": "rust/crates/log/src/scoped_head/head_step.rs",
+    "proof::laws::a_predecessor_is_told_to_its_writer_alone": "verification/verus/head_step/laws.rs"
   },
   "controls": {
     "a_cut_past_the_head_is_read": {
@@ -255,6 +258,74 @@
         {
           "file": "verification/verus/head_step/laws.rs",
           "function": "a_database_is_born_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_older_writer_s_predecessor_is_told": {
+      "defect": "The predecessor of an older writer is told as that of this one.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "if hot && at == epoch { Some(named) }",
+          "replace": "if hot { Some(named) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "told_predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_parked_head_tells_a_predecessor": {
+      "defect": "A parked head tells the predecessor of a writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "if hot && at == epoch { Some(named) }",
+          "replace": "if at == epoch { Some(named) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "told_predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_seal_forgets_the_predecessor": {
+      "defect": "A seal keeps no predecessor of the writer that it lets in.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "find": "Some(named) => Some((epoch, named)),",
+          "replace": "Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/scoped_head/head_step.rs",
+          "function": "held_predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_next_writer_reads_the_old_predecessor": {
+      "defect": "A later writer reads what the seal before its own kept.",
+      "mutate": [
+        {
+          "file": "verification/verus/head_step/laws.rs",
+          "find": "told_predecessor(true, now, held_predecessor(Some(named), sealed))",
+          "replace": "told_predecessor(true, sealed, held_predecessor(Some(named), sealed))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/head_step/laws.rs",
+          "function": "a_predecessor_is_told_to_its_writer_alone",
           "category": "postcondition not satisfied"
         }
       ]

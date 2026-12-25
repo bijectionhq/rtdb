@@ -22,7 +22,7 @@ use rtdb_effects::plan::drive;
 use rtdb_value::{coord::DatabaseId, error::Anomaly};
 use tokio::{sync::{Notify, OwnedRwLockReadGuard, RwLock, RwLockWriteGuard}, time::Instant};
 
-use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, link}, roll_lead, segment_log::{Asked, Claimed, SealedGroup, Unfenced, holds_head, resends, unfenced}, signed_time::witness_step};
+use crate::{DatabaseLog, append_capacity::{AppendCapacity, AppendKind, PipelineOccupancy}, ends::SettledEnd, held_votes::KeptVotes, lost_end::link::{Birth, Cut, Declared, Linked, Named, continues, cut_told, link}, roll_lead, segment_log::{Asked, Claimed, SealedGroup, Unfenced, holds_head, resends, unfenced}, signed_time::witness_step};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod claims;
@@ -1782,16 +1782,15 @@ async fn declared_loss(
         return Ok((Declared::Nothing, Birth::Other));
     };
     let (cut, birth) = loss_sides(durable, child_basis);
-    let cut = if head.value.unrooted_segment().is_some() {
-        // The End stands above every image, so its control record names the birth basis that the loss was judged with.
+    let above_images = head.value.unrooted_segment().is_some();
+    // The control record names the birth basis that the loss was judged with.
+    let recorded = if above_images {
         let survivor = predecessor.loss_survivor(head).await.map_err(crate::log_error)?;
-        Cut::Recorded {
-            survivor: survivor.map(crate::lost_end::Survivor::point),
-            born: crate::lost_end::Survivor::of(child_basis).map(crate::lost_end::Survivor::point),
-        }
+        Some((survivor.map(crate::lost_end::Survivor::point), crate::lost_end::Survivor::of(child_basis).map(crate::lost_end::Survivor::point)))
     } else {
-        cut
+        None
     };
+    let cut = cut_told(above_images, cut, recorded).ok_or_else(|| crate::log_error(Refusal::Corrupted))?;
     let successor = successor.as_ref().map(|(pool, named)| Named { database: named.0, same_domain: pool.domain == child.db.pool.domain });
     Ok((Declared::Loss { database: predecessor.db.db.0, successor, cut }, birth))
 }

@@ -245,6 +245,7 @@ use cover::advance_cover;
 mod drop_step;
 mod entry;
 mod frame_step;
+use frame_step::{Opens, Place};
 pub use entry::Entry;
 mod nomination_step;
 mod packet;
@@ -1477,18 +1478,23 @@ impl SegmentLog {
             Err(_) => return Err(self.commitment_fault(segment, at, batch.seal()).await),
         };
         let header = &frame.opening.header;
-        let Some(protection) = self.protection.as_deref() else {
-            return Err(if header.requires_extension() { SegmentLogError::Extension { at, kind: ExtensionKind::Frame } } else { SegmentLogError::Corrupted });
-        };
-        if header.requires_extension() {
-            match protection.coordinates(header).and_then(|coordinates| coordinates.address(at)) {
-                Ok(_) => (),
-                Err(error) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED =>
-                    return Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),
-                Err(_) => return Err(self.commitment_fault(segment, at, batch.seal()).await),
+        let protection = self.protection.as_deref();
+        let place = if !header.requires_extension() {
+            Place::Aligned
+        } else {
+            match protection.map(|protection| protection.coordinates(header).and_then(|coordinates| coordinates.address(at))) {
+                None => Place::Uninstalled,
+                Some(Ok(_)) => Place::Told,
+                Some(Err(error)) if error.code == rtdb_history::errors::FRAME_EXTENSION_UNSUPPORTED => Place::Uninstalled,
+                Some(Err(_)) => Place::Malformed,
             }
+        };
+        match (frame_step::opens(protection.is_some(), place), protection) {
+            (Opens::Yes, Some(protection)) => Ok((frame, protection)),
+            (Opens::Extension, _) => Err(SegmentLogError::Extension { at, kind: ExtensionKind::Frame }),
+            (Opens::Fault, _) => Err(self.commitment_fault(segment, at, batch.seal()).await),
+            (Opens::Unprotected | Opens::Yes, _) => Err(SegmentLogError::Corrupted),
         }
-        Ok((frame, protection))
     }
 
     async fn commitment_fault(&self, segment: &SegmentRef, at: Lsn, seal: BatchSeal) -> SegmentLogError {
@@ -1924,12 +1930,13 @@ pub struct PacketSettlement {
 fn adjacent_packets(
     before: &crate::seat::Stand, previous: VerifiedPacket, sending: &crate::seat::Stand, next: VerifiedPacket,
 ) -> bool {
-    let between: &[SegmentRef] = if before.segment.id == sending.segment.id {
-        if !before.same_opening(sending) { return false; }
-        &[]
-    } else {
-        let Some(path) = sending.intervening(before.segment.id) else { return false; };
-        path
+    let route = authority::route(
+        before.segment.id == sending.segment.id, before.same_opening(sending), sending.intervening(before.segment.id),
+    );
+    let between: &[SegmentRef] = match route {
+        authority::Route::Here => &[],
+        authority::Route::Past(path) => path,
+        authority::Route::Broken => return false,
     };
     next.follows(previous, between, &sending.segment)
 }
@@ -1951,8 +1958,9 @@ impl PacketSettlement {
     pub(crate) fn authority(&self) -> ObservedAuthority { self.authority }
 
     pub fn follows(&self, before: &Self) -> bool {
-        self.adjacent(before) && (self.stand.segment.id != before.stand.segment.id
-            || advance_cover(&before.links, self.receipt, &self.links).is_some())
+        let same_segment = self.stand.segment.id == before.stand.segment.id;
+        let covered = same_segment && advance_cover(&before.links, self.receipt, &self.links).is_some();
+        authority::goes_on(self.adjacent(before), same_segment, covered)
     }
 
     fn adjacent(&self, before: &Self) -> bool {

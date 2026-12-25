@@ -85,3 +85,26 @@ pub fn nameable(ended: bool, reserved: bool, under_way: bool) -> Nameable {
         Nameable::Current
     }
 }
+
+/// How the deadline roots of a head stand.
+pub enum Stands {
+    /// The log goes on, or can.
+    Open,
+    /// The log ended at this position, and its roots stay as they were there.
+    Frozen(u64),
+    /// The history was declared lost, and the roots with it.
+    Gone,
+}
+
+/// `end` is the position where an ended log ends, and whether it ended in a declared loss.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Open <==> end is None,
+        forall|at: u64| out == Stands::Frozen(at) <==> end == Some((at, false)),
+))]
+pub fn stands(end: Option<(u64, bool)>) -> Stands {
+    match end {
+        None => Stands::Open,
+        Some((at, lost)) => if lost { Stands::Gone } else { Stands::Frozen(at) },
+    }
+}

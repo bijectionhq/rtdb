@@ -20,7 +20,9 @@
     "proof::link::link": "rust/crates/log/src/lost_end/link.rs",
     "proof::laws::no_database_continues_a_history_without_its_declared_loss": "verification/verus/loss_evidence/laws.rs",
     "proof::laws::a_loss_has_one_successor": "verification/verus/loss_evidence/laws.rs",
-    "proof::laws::the_successor_starts_where_the_history_ends": "verification/verus/loss_evidence/laws.rs"
+    "proof::laws::the_successor_starts_where_the_history_ends": "verification/verus/loss_evidence/laws.rs",
+    "proof::link::cut_told": "rust/crates/log/src/lost_end/link.rs",
+    "proof::laws::an_end_above_every_image_links_only_by_its_record": "verification/verus/loss_evidence/laws.rs"
   },
   "controls": {
     "two_other_chains_link": {
@@ -291,6 +293,57 @@
         {
           "file": "rust/crates/log/src/lost_end/link.rs",
           "function": "link",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_above_every_image_is_told_by_its_basis": {
+      "defect": "An End above every image is compared by its basis.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "find": "    if !above_images { return Some(cut); }\n",
+          "replace": "    if !above_images || recorded.is_none() { return Some(cut); }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "function": "cut_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_two_places_change_sides": {
+      "defect": "The survivor and the birth change places.",
+      "mutate": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "find": "Some((survivor, born)) => Some(Cut::Recorded { survivor, born })",
+          "replace": "Some((born, survivor)) => Some(Cut::Recorded { survivor, born })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/log/src/lost_end/link.rs",
+          "function": "cut_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_drops_the_record": {
+      "defect": "The successor is compared with the basis of an End above every image.",
+      "mutate": [
+        {
+          "file": "verification/verus/loss_evidence/laws.rs",
+          "find": "cut_told(true, cut, recorded)",
+          "replace": "cut_told(false, cut, recorded)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/loss_evidence/laws.rs",
+          "function": "an_end_above_every_image_links_only_by_its_record",
           "category": "postcondition not satisfied"
         }
       ]

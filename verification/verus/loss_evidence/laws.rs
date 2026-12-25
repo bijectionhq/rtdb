@@ -62,4 +62,14 @@ fn the_successor_starts_where_the_history_ends(child: u128, lost: u128, declared
     assert(admitted is Some ==> cap == end && same_parent && names(declared, lost, child));
 }
 
+/// The basis of an End that stands above every image admits no successor. Only its control record does.
+pub fn an_end_above_every_image_links_only_by_its_record(lost: u128, cut: Cut, recorded: Option<Places>, birth: Birth) -> (admitted: bool)
+    ensures admitted ==> (recorded matches Some(places) && same_place(places.0, places.1)),
+{
+    match cut_told(true, cut, recorded) {
+        Some(told) => continues(lost, &told, &birth),
+        None => false,
+    }
+}
+
 }

@@ -141,3 +141,32 @@ pub(super) fn restored_past(last: Option<u64>, marker: u64) -> bool {
         None => false,
     }
 }
+
+/// What a seal keeps of the predecessor of the writer that it lets in: only a head that a writer has keeps one. `opened` is the
+/// predecessor that the open segment names.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match opened {
+        Some(named) => out == Some((epoch, named)),
+        None => out is None,
+    },
+))]
+pub(super) fn held_predecessor<T>(opened: Option<T>, epoch: u64) -> Option<(u64, T)> {
+    match opened {
+        Some(named) => Some((epoch, named)),
+        None => None,
+    }
+}
+
+/// The predecessor of the writer of `epoch`, if the head is still open and was sealed for that writer.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures match held {
+        Some(kept) => out == (if hot && kept.0 == epoch { Some(kept.1) } else { None::<T> }),
+        None => out is None,
+    },
+))]
+pub(super) fn told_predecessor<T>(hot: bool, epoch: u64, held: Option<(u64, T)>) -> Option<T> {
+    match held {
+        Some((at, named)) => if hot && at == epoch { Some(named) } else { None },
+        None => None,
+    }
+}
