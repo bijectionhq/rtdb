@@ -29,6 +29,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::{
+    count_contributors::shown_columns,
     model::{ColumnType, MAX_DECIMAL_PRECISION, Value},
     query::{
         Group,
@@ -42,6 +43,7 @@ use crate::{
 };
 
 use super::counts::{HeldRows, RowsMoved};
+use super::shown::Shown;
 use super::{BatchAnswer, Cell, DeltaJoin, Groups, Join, Reduction, Refusal, checked_add_u64, consolidate_entry};
 
 static NULL: Value = Value::Null;
@@ -221,7 +223,7 @@ pub struct RelationSpec {
 /// Consolidated per-relation (or per-leaf-source) Z-set deltas for one cut or commit batch.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RelationBatch {
-    relations: BTreeMap<usize, BTreeMap<JoinedRow, i64>>,
+    relations: BTreeMap<usize, BTreeMap<Shown<JoinedRow>, i64>>,
 }
 
 impl RelationBatch {
@@ -236,6 +238,13 @@ impl RelationBatch {
     /// Add `weight` (`+1` insert, `-1` retract) for `row` in `relation`,
     /// pruning net-zero entries.
     pub fn change(&mut self, relation: usize, row: JoinedRow, weight: i64) -> Result<(), Refusal> {
+        if weight == 0 {
+            return Ok(());
+        }
+        self.take(relation, shown_row(row)?, weight)
+    }
+
+    fn take(&mut self, relation: usize, row: Shown<JoinedRow>, weight: i64) -> Result<(), Refusal> {
         if weight == 0 {
             return Ok(());
         }
@@ -283,28 +292,52 @@ fn scalar_error_to_refusal(error: ScalarError) -> Refusal {
     }
 }
 
+/// A row under the bytes of its columns. They tell apart what the order of [`Value`] does: every NaN is one, the two zeros are
+/// two, and a decimal is its scale and its digits.
+fn shown_row(row: JoinedRow) -> Result<Shown<JoinedRow>, Refusal> {
+    let bytes = shown_columns(&row).ok_or(Refusal::Overflow)?;
+    Ok(Shown::new(row, bytes))
+}
+
 /// Composed tuple across relations `0..=stage`. An unmatched partner of an
 /// outer join (or a non-emitting semi/anti join) is `None`, keeping unmatched
 /// partner absence distinct from a present row carrying an explicit `Value::Null`.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-struct ComposedTuple {
-    relations: Vec<Option<JoinedRow>>,
-}
+///
+/// Its bytes are those of its relations one after another: [`ABSENT`], or [`PRESENT`] and the bytes of the row.
+type ComposedTuple = Shown<Vec<Option<JoinedRow>>>;
 
-impl ComposedTuple {
-    fn base(row: JoinedRow) -> Self {
-        Self { relations: vec![Some(row)] }
+const ABSENT: u8 = 0;
+const PRESENT: u8 = 1;
+
+impl Shown<Vec<Option<JoinedRow>>> {
+    fn base(row: Shown<JoinedRow>) -> Self {
+        let (row, mut bytes) = row.into_parts();
+        bytes.insert(0, PRESENT);
+        Self::new(vec![Some(row)], bytes)
     }
 
-    fn extend(&self, right: Option<&JoinedRow>, emits_right: bool) -> Self {
-        let mut relations = Vec::with_capacity(self.relations.len() + 1);
-        relations.extend(self.relations.iter().cloned());
-        relations.push(if emits_right { right.cloned() } else { None });
-        Self { relations }
+    /// This tuple and then `right`, or an absent partner where there is none or the join does not show it.
+    fn extend(&self, right: Option<&Self>, emits_right: bool) -> Self {
+        let right = right.filter(|_| emits_right);
+        let mut relations = Vec::with_capacity(self.held().len() + 1);
+        relations.extend(self.held().iter().cloned());
+        let mut bytes = Vec::with_capacity(self.bytes().len() + right.map_or(1, |right| right.bytes().len()));
+        bytes.extend_from_slice(self.bytes());
+        match right {
+            Some(right) => {
+                relations.extend(right.held().iter().cloned());
+                bytes.extend_from_slice(right.bytes());
+            }
+            None => {
+                relations.push(None);
+                bytes.push(ABSENT);
+            }
+        }
+        Self::new(relations, bytes)
     }
 
     fn value(&self, col: &TupleColumn) -> &Value {
-        self.relations
+        self.held()
             .get(col.relation)
             .and_then(Option::as_ref)
             .and_then(|row| row.get(&col.field))
@@ -313,7 +346,7 @@ impl ComposedTuple {
 
     fn left_key(&self, step: &JoinStepSpec) -> Result<Option<JoinKey>, Refusal> {
         if let Some(req) = step.require_present
-            && self.relations.get(req).and_then(Option::as_ref).is_none()
+            && self.held().get(req).and_then(Option::as_ref).is_none()
         {
             return Ok(None);
         }
@@ -326,7 +359,8 @@ fn right_key(row: &JoinedRow, step: &JoinStepSpec) -> Result<Option<JoinKey>, Re
 }
 
 fn composed_tuple_bytes(tuple: &ComposedTuple) -> u64 {
-    tuple.relations.iter().fold(std::mem::size_of::<ComposedTuple>() as u64, |acc, slot| {
+    let own = (std::mem::size_of::<ComposedTuple>() as u64).saturating_add(tuple.bytes().len() as u64);
+    tuple.held().iter().fold(own, |acc, slot| {
         let slot_bytes = std::mem::size_of::<Option<JoinedRow>>() as u64;
         let row_bytes = slot.as_ref().map_or(0, |row| fields_bytes(row) as u64);
         acc.saturating_add(slot_bytes).saturating_add(row_bytes)
@@ -334,9 +368,10 @@ fn composed_tuple_bytes(tuple: &ComposedTuple) -> u64 {
 }
 
 fn checked_composed_tuple_bytes(tuple: &ComposedTuple) -> Result<u64, Refusal> {
-    let mut bytes = u64::try_from(std::mem::size_of::<ComposedTuple>()).map_err(|_| Refusal::Overflow)?;
+    let own = u64::try_from(std::mem::size_of::<ComposedTuple>()).map_err(|_| Refusal::Overflow)?;
+    let mut bytes = checked_add_u64(own, u64::try_from(tuple.bytes().len()).map_err(|_| Refusal::Overflow)?)?;
     let slot_bytes = u64::try_from(std::mem::size_of::<Option<JoinedRow>>()).map_err(|_| Refusal::Overflow)?;
-    for slot in &tuple.relations {
+    for slot in tuple.held() {
         bytes = checked_add_u64(bytes, slot_bytes)?;
         if let Some(row) = slot {
             let row_bytes = u64::try_from(fields_bytes(row)).map_err(|_| Refusal::Overflow)?;
@@ -797,13 +832,13 @@ impl MaintainedRelation {
 
             // Wrap each right row in a 1-slot ComposedTuple so DeltaJoin<JoinKey, ComposedTuple>
             // holds both sides symmetrically without extra type plumbing. `right_rows` is already
-            // consolidated per `JoinedRow` by `RelationBatch`.
+            // consolidated per row by `RelationBatch`.
             let mut right_items: Vec<(Option<JoinKey>, ComposedTuple, i64)> = Vec::with_capacity(right_rows.len());
             for (row, weight) in right_rows {
                 if weight == 0 {
                     continue;
                 }
-                let key = right_key(&row, step)?;
+                let key = right_key(row.held(), step)?;
                 right_items.push((key, ComposedTuple::base(row), weight));
             }
 
@@ -824,8 +859,7 @@ impl MaintainedRelation {
             let mut next_delta: BTreeMap<ComposedTuple, i64> = BTreeMap::new();
             let mut emit_joined = |left: Option<&ComposedTuple>, right: Option<&ComposedTuple>, weight: i64| -> Result<(), Refusal> {
                 let left_tuple = left.ok_or(Refusal::InvalidPlan)?;
-                let right_row = right.and_then(|wrapped| wrapped.relations.first().and_then(Option::as_ref));
-                let next_tuple = left_tuple.extend(right_row, emits_right);
+                let next_tuple = left_tuple.extend(right, emits_right);
                 if !defer_post_filter
                     && !post_filter.is_trivial()
                     && !post_filter
@@ -847,7 +881,7 @@ impl MaintainedRelation {
                     left_items,
                     right_items,
                     |left_tuple, right_wrapped| {
-                        let right_row = right_wrapped.relations.first().and_then(Option::as_ref);
+                        let right_row = right_wrapped.held().first().and_then(Option::as_ref);
                         let read = |col: &TupleColumn| {
                             if col.relation == right_rel {
                                 right_row.and_then(|r| r.get(&col.field)).unwrap_or(&NULL)
@@ -1175,7 +1209,7 @@ fn project_intermediate_group(
     measure_names: &[String],
     counted: bool,
     extend: &BTreeMap<String, Value>,
-) -> Result<(JoinedRow, i64), Refusal> {
+) -> Result<(Shown<JoinedRow>, i64), Refusal> {
     if group.key.len() != dimension_names.len() || group.measures.len() != measure_names.len() {
         return Err(Refusal::InvalidPlan);
     }
@@ -1205,7 +1239,7 @@ fn project_intermediate_group(
     } else {
         1
     };
-    Ok((row, mult))
+    Ok((shown_row(row)?, mult))
 }
 
 impl IntermediateNode {
@@ -1214,7 +1248,7 @@ impl IntermediateNode {
         depth: usize,
         seen_sources: &mut BTreeSet<usize>,
         types: &SourceTypes<'_>,
-    ) -> Result<(Self, BTreeMap<JoinedRow, i64>), Refusal> {
+    ) -> Result<(Self, BTreeMap<Shown<JoinedRow>, i64>), Refusal> {
         if depth > MAX_MAINTAINED_INTERMEDIATE_DEPTH {
             return Err(Refusal::InvalidPlan);
         }
@@ -1248,7 +1282,7 @@ impl IntermediateNode {
                 let built = RelationNode::build(*node_spec, depth, seen_sources, types)?;
                 // Propagate any initial live groups (e.g. an empty global aggregate)
                 // into the enclosing parent so empty-table seeds match fresh snapshots.
-                let mut initial_rows: BTreeMap<JoinedRow, i64> = BTreeMap::new();
+                let mut initial_rows: BTreeMap<Shown<JoinedRow>, i64> = BTreeMap::new();
                 let mut live_rows = HeldRows::within(max_rows);
                 for group in built.relation.snapshot_groups()? {
                     let (row, mult) = project_intermediate_group(
@@ -1278,7 +1312,7 @@ impl IntermediateNode {
                     return Err(Refusal::InvalidPlan);
                 }
                 let mut built_branches = Vec::with_capacity(branches.len());
-                let mut initial_rows: BTreeMap<JoinedRow, i64> = BTreeMap::new();
+                let mut initial_rows: BTreeMap<Shown<JoinedRow>, i64> = BTreeMap::new();
                 let mut live_rows = HeldRows::within(max_rows);
                 for branch in branches {
                     let (node, init) = Self::build(branch, depth + 1, seen_sources, types)?;
@@ -1342,7 +1376,7 @@ impl IntermediateNode {
         }
     }
 
-    fn apply(&mut self, batch: &mut RelationBatch) -> Result<BTreeMap<JoinedRow, i64>, Refusal> {
+    fn apply(&mut self, batch: &mut RelationBatch) -> Result<BTreeMap<Shown<JoinedRow>, i64>, Refusal> {
         match self {
             Self::Query {
                 node,
@@ -1353,7 +1387,7 @@ impl IntermediateNode {
                 live_rows,
             } => {
                 let group_deltas = node.apply_strict(batch)?;
-                let mut row_deltas: BTreeMap<JoinedRow, i64> = BTreeMap::new();
+                let mut row_deltas: BTreeMap<Shown<JoinedRow>, i64> = BTreeMap::new();
                 let mut moved = RowsMoved::none();
                 for (group, weight) in group_deltas {
                     if weight == 0 {
@@ -1374,7 +1408,7 @@ impl IntermediateNode {
                 Ok(row_deltas)
             },
             Self::UnionAll { branches, live_rows } => {
-                let mut combined: BTreeMap<JoinedRow, i64> = BTreeMap::new();
+                let mut combined: BTreeMap<Shown<JoinedRow>, i64> = BTreeMap::new();
                 let mut moved = RowsMoved::none();
                 for branch in branches {
                     for (row, weight) in branch.apply(batch)? {
@@ -1416,7 +1450,7 @@ impl RelationNode {
                 RelationInputSpec::Intermediate(inter) => {
                     let (node, init_rows) = IntermediateNode::build(inter, depth + 1, seen_sources, types)?;
                     for (row, weight) in init_rows {
-                        initial_batch.change(ordinal, row, weight)?;
+                        initial_batch.take(ordinal, row, weight)?;
                     }
                     inputs.push(RelationInputNode::Intermediate(node));
                 },
@@ -1486,13 +1520,13 @@ impl RelationNode {
                 RelationInputNode::Leaf { source_id } => {
                     if let Some(rows) = batch.relations.remove(source_id) {
                         for (row, weight) in rows {
-                            local.change(ordinal, row, weight)?;
+                            local.take(ordinal, row, weight)?;
                         }
                     }
                 },
                 RelationInputNode::Intermediate(inter) => {
                     for (row, weight) in inter.apply(batch)? {
-                        local.change(ordinal, row, weight)?;
+                        local.take(ordinal, row, weight)?;
                     }
                 },
             }
@@ -1687,6 +1721,39 @@ mod tests {
         ScalarExpr::Column(col(relation, field))
     }
 
+    /// The bags hold a row under its bytes. They tell two rows apart exactly where the order of the rows did, and so do the
+    /// bytes of the tuples that a join makes of them.
+    #[test]
+    fn the_bytes_of_a_row_tell_apart_what_its_values_do() {
+        let float = |bits: u64| Value::Float64(F64(f64::from_bits(bits)));
+        let narrow = |bits: u32| Value::Vector(vec![crate::model::F32(f32::from_bits(bits))]);
+        let decimal = |scale, unscaled| Value::Decimal { scale, unscaled };
+        let nans = [0x7ff8_0000_0000_0000, 0x7ff8_0000_0000_1234, 0xfff0_0000_0000_0001];
+        let mut values: Vec<Value> = nans.into_iter().chain([0, 1 << 63, 1f64.to_bits()]).map(float).collect();
+        values.extend([0x7fc0_0000, 0xff80_0001, 0, 1 << 31].map(narrow));
+        values.extend([Value::Null, Value::Bool(false), Value::Bool(true), Value::Int64(1), Value::Int64(-1), Value::Timestamp(1)]);
+        values.extend([decimal(0, 1), decimal(1, 10), decimal(2, 100), text(""), text("a"), Value::Binary(vec![]), Value::Id(vec![])]);
+        values.extend([Value::List(vec![]), Value::List(vec![float(nans[1])]), Value::List(vec![float(nans[2])])]);
+        values.extend([Value::Point { lon: F64(f64::NAN), lat: F64(-0.0) }, Value::Point { lon: F64(f64::from_bits(nans[1])), lat: F64(0.0) }]);
+        let mut rows: Vec<JoinedRow> = values.iter().map(|value| row(&[("a", value.clone())])).collect();
+        rows.extend(values.iter().take(4).map(|value| row(&[("", value.clone())])));
+        rows.extend([row(&[]), row(&[("a", Value::Null), ("b", Value::Null)])]);
+        let absent = ComposedTuple::base(shown_row(row(&[])).unwrap()).extend(None, true);
+        for left in &rows {
+            for right in &rows {
+                let [one, other] = [left, right].map(|row| shown_row(row.clone()).unwrap());
+                assert_eq!(one == other, left == right, "{left:?} {right:?}");
+                let [one, other] = [one, other].map(ComposedTuple::base);
+                assert_eq!(one == other, left == right, "{left:?} {right:?}");
+                let tuples = [one.extend(Some(&other), true), other.extend(Some(&one), true)];
+                assert_eq!(tuples[0] == tuples[1], left == right, "{left:?} {right:?}");
+                assert!(one.extend(Some(&other), true) != one.extend(None, true));
+                assert!(one.extend(Some(&other), false) == one.extend(None, true));
+                assert_eq!(one.extend(None, true) == absent, left.is_empty());
+            }
+        }
+    }
+
     /// Independent nested-loop snapshot oracle over a 2-join chain
     /// (`orders -> customers -> regions`) followed by `order_groups`.
     fn snapshot_chain(
@@ -1719,7 +1786,7 @@ mod tests {
             let key = c.as_ref().and_then(|c| c.get("region")).filter(|v| !v.is_null());
             let mut matched = false;
             let mut emit = |r: Option<&JoinedRow>| {
-                let tuple = ComposedTuple { relations: vec![Some(o.clone()), c.clone(), r.cloned()] };
+                let tuple = ComposedTuple::new(vec![Some(o.clone()), c.clone(), r.cloned()], Vec::new());
                 if !matching.holds(&|col: &TupleColumn| tuple.value(col)) {
                     return;
                 }

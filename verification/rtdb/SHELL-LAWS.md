@@ -122,7 +122,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`embedded-reservation`](shells/embedded-reservation.json) | 15 | 0 | `positional_form` | `history`, `index`, `tx`, `typed-memory`, `typed`, `value` |
 | [`erase-follow-up-dues`](shells/erase-follow-up-dues.json) | 19 | 2 | - | `cell-due`, `cell`, `erasure`, `writer` |
 | [`erase-retirement-refused-until-safe`](shells/erase-retirement-refused-until-safe.json) | 1 | 0 | - | `erase-ledger` |
-| [`erase-retirement`](shells/erase-retirement.json) | 62 | 0 | - | `cell-due`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `reclaim-ledger`, `tx`, `writer` |
+| [`erase-retirement`](shells/erase-retirement.json) | 63 | 0 | - | `cell-due`, `cell`, `database`, `erase-ledger`, `erasure`, `lineage`, `reclaim-ledger`, `tx`, `writer` |
 | [`erase-shards`](shells/erase-shards.json) | 19 | 0 | - | `erasure`, `lineage`, `unit-store` |
 | [`erased-units`](shells/erased-units.json) | 86 | 1 | - | `adapter-server`, `catalog`, `erase-ledger`, `erasure`, `fold-core`, `fold-persisted`, `tx`, `typed`, `value`, `writer` |
 | [`erasure-removal`](shells/erasure-removal.json) | 89 | 4 | - | `budget`, `catalog`, `cell`, `erase-ledger`, `fold-core`, `fold-persisted`, `format`, `history`, `host`, `maintenance`, `pgwire`, `query-operators`, `tx`, `unit-store`, `writer` |
@@ -220,7 +220,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`lazy-mask-per-unit`](shells/lazy-mask-per-unit.json) | 2 | 0 | - | `erase-ledger`, `lineage` |
 | [`ledger-partition-follows-place`](shells/ledger-partition-follows-place.json) | 1 | 0 | - | `erase-ledger` |
 | [`lifecycle-receipts`](shells/lifecycle-receipts.json) | 73 | 6 | - | `adapter-server`, `cell-records`, `cell`, `trust`, `writer` |
-| [`lineage-register`](shells/lineage-register.json) | 5 | 1 | - | `erasure`, `lineage` |
+| [`lineage-register`](shells/lineage-register.json) | 6 | 1 | - | `erasure`, `lineage` |
 | [`log-calls`](shells/log-calls.json) | 7 | 11 | - | `log`, `writer`, every crate |
 | [`log-progress-coordinates`](shells/log-progress-coordinates.json) | 4 | 0 | - | `log`, `writer` |
 | [`logkeeper-domain-issuance`](shells/logkeeper-domain-issuance.json) | 6 | 0 | - | `aws/terraform`, `identity-aws`, `identity-issuer`, `identity` |
@@ -273,7 +273,7 @@ Every section after this one records what became of an earlier law at the commit
 | [`owner-seal-archive`](shells/owner-seal-archive.json) | 3 | 0 | - | `reclaim-ledger`, `writer` |
 | [`owner-segments`](shells/owner-segments.json) | 5 | 0 | - | `history`, `log` |
 | [`owner-single-log`](shells/owner-single-log.json) | 6 | 1 | - | `adapter-api`, `adapter-server`, `cell`, `history`, `writer` |
-| [`page-exclusion`](shells/page-exclusion.json) | 47 | 0 | - | `format`, `lang`, `plan`, `query-operators`, `query-scan`, `sql-indexes`, `typed`, `value` |
+| [`page-exclusion`](shells/page-exclusion.json) | 48 | 0 | - | `format`, `lang`, `plan`, `query-operators`, `query-scan`, `sql-indexes`, `typed`, `value` |
 | [`page-successors`](shells/page-successors.json) | 77 | 0 | - | `blob`, `catalog`, `erasure`, `fold-persisted`, `keys`, `lineage`, `maintenance`, `unit-store`, `writer` |
 | [`page-values`](shells/page-values.json) | 19 | 0 | - | `erasure`, `format`, `maintenance` |
 | [`partials-sum`](shells/partials-sum.json) | 2 | 7 | - | `cell-due`, `cell-membership`, `cell-records`, `cell`, `database`, `fold-persisted`, `tx`, `writer` |

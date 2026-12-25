@@ -25,6 +25,7 @@ mod frame;
 mod row;
 
 use row::Projected;
+pub(crate) use row::shown_columns;
 
 /// A held count is redeemed alone at the exact cut of the observation.
 pub fn redemption(queries: &[Query], exact: bool) -> Result<Option<(&Query, &Request)>> {

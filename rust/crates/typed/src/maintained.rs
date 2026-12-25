@@ -38,6 +38,8 @@ mod ranked_plan;
 pub mod ranked_state;
 pub mod relational;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod shown;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod seed_tranche;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

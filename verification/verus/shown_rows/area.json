@@ -1,0 +1,161 @@
+{
+  "summary": "The rows and tuples of a live join, each held under the bytes that its columns show. The order of the bytes is proved lawful, so the contracts of the bags (`adjust`, `foreseen`, `consolidate_entry`) speak of the rows that ship, and two rows are one entry exactly where they show the same bytes. NOT proved: that `count_contributors/row.rs` `shown_columns` gives two rows the same bytes exactly where the order of their values ties them (every NaN one, the two zeros two, a decimal by its scale and digits). A test of `maintained/relational.rs` compares the two. Until that is proved, what a join says of its rows is said of their bytes. Each kept tuple holds its columns once more as bytes, which are charged to `max_bytes`, so a view near its bound refuses earlier than one without them.",
+  "caller_sources": [
+    "rust/crates/typed/src/maintained.rs",
+    "rust/crates/typed/src/maintained/relational.rs",
+    "rust/crates/typed/src/count_contributors/row.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::shown::shown_are_ordered": "rust/crates/typed/src/maintained/shown.rs",
+    "proof::shown::Shown::new": "rust/crates/typed/src/maintained/shown.rs",
+    "proof::shown::Shown::held": "rust/crates/typed/src/maintained/shown.rs",
+    "proof::shown::Shown::bytes": "rust/crates/typed/src/maintained/shown.rs",
+    "proof::shown::Shown::into_parts": "rust/crates/typed/src/maintained/shown.rs",
+    "proof::shown::Shown::eq": "rust/crates/typed/src/maintained/shown.rs",
+    "proof::shown::Shown::partial_cmp": "rust/crates/typed/src/maintained/shown.rs",
+    "proof::shown::Shown::cmp": "rust/crates/typed/src/maintained/shown.rs",
+    "proof::laws::a_bag_counts_rows_by_their_bytes": "verification/verus/shown_rows/laws.rs",
+    "proof::laws::a_row_comes_back_with_its_bytes": "verification/verus/shown_rows/laws.rs"
+  },
+  "controls": {
+    "every_row_is_one": {
+      "defect": "All rows of a join are one entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "find": "self.bytes.cmp(&other.bytes)",
+          "replace": "Ordering::Equal"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "function": "cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_are_equal_where_they_differ": {
+      "defect": "Two rows are equal where their bytes differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "find": "matches!(self.cmp(other), Ordering::Equal)",
+          "replace": "!matches!(self.cmp(other), Ordering::Equal)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "function": "eq",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_have_no_partial_order": {
+      "defect": "Two rows answer that they have no order.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "find": "Some(self.cmp(other))",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "function": "partial_cmp",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_is_kept_without_its_bytes": {
+      "defect": "A row is held under no bytes, so every row is one.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "find": "{ Self { held, bytes } }",
+          "replace": "{ let _ = bytes; Self { held, bytes: Vec::new() } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_sees_no_bytes": {
+      "defect": "The bytes that a tuple goes on with are empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "find": "{ self.bytes.as_slice() }",
+          "replace": "{ &[] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "function": "bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_leaves_without_its_bytes": {
+      "defect": "A tuple begins with a row and not with its bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "find": "{ (self.held, self.bytes) }",
+          "replace": "{ (self.held, Vec::new()) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "function": "into_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_rule_forgets_what_a_tie_is": {
+      "defect": "The rule does not say that rows that tie show the same bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "find": "        forall|a: Shown<T>, b: Shown<T>| (#[trigger] a.cmp_spec(&b) == Ordering::Equal) <==> a.name() == b.name(),\n{",
+          "replace": "{"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shown_rows/laws.rs",
+          "function": "a_bag_counts_rows_by_their_bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "held_gives_what_it_likes": {
+      "defect": "What a row holds is not promised to a reader.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/maintained/shown.rs",
+          "find": "ensures *out == self.thing()",
+          "replace": "ensures true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/shown_rows/laws.rs",
+          "function": "a_row_comes_back_with_its_bytes",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

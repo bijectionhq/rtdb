@@ -100,6 +100,18 @@ impl Projected<'_> {
     }
 }
 
+/// The bytes of columns as the order of [`Value`] tells them apart: those of [`Projected::write`], but with one NaN. No
+/// reader opens them, so nesting has no bound here.
+pub(crate) fn shown_columns(columns: &BTreeMap<String, Value>) -> Option<Vec<u8>> {
+    let mut frame = Frame::keeping();
+    put_count(&mut frame, columns.len())?;
+    for (name, value) in columns {
+        put_bytes(&mut frame, name.as_bytes())?;
+        put_value(&mut frame, &value.identity(), usize::MAX)?;
+    }
+    Some(frame.into_bytes())
+}
+
 fn put_flag(frame: &mut Frame, set: bool) -> Option<()> { frame.put(&[u8::from(set)]) }
 
 fn put_count(frame: &mut Frame, count: usize) -> Option<()> { frame.put(&(count as u64).to_be_bytes()) }
