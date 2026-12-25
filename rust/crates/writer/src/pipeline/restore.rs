@@ -1004,7 +1004,8 @@ impl Forks<'_> {
             let pending = registers.restore_state(&log.db, retry, scope.predecessor_epoch).await.map_err(log_anomaly)?;
             let (base, working, claim) = match (path_step::enter(pending.is_some(), saved.is_some()), pending) {
                 (Entry::Pending, Some(heads)) => heads,
-                (Entry::Recorded, _) => return self.shown_restore(log, saved.ok_or_else(invalid_restore)?).await,
+                (Entry::Recorded, _) => return self.shown_restore(log, saved.ok_or_else(invalid_restore)?).await
+                    .map_err(Anomaly::with_prior_use_unknown),
                 (Entry::Pending | Entry::Fresh, _) => {
                     self.settle_restore_base(log, &log.head().await.map_err(log_anomaly)?).await?;
                     self.begin_restore(log, registers, expected, retry, scope.predecessor_epoch).await?
@@ -1012,7 +1013,9 @@ impl Forks<'_> {
             };
             (base, working, Some(claim))
         } else {
-            if let Some(saved) = saved { return self.shown_restore(log, saved).await; }
+            if let Some(saved) = saved {
+                return self.shown_restore(log, saved).await.map_err(Anomaly::with_prior_use_unknown);
+            }
             let head = log.head().await.map_err(log_anomaly)?;
             if head.version != expected { return Err(head_moved()); }
             self.settle_restore_base(log, &head).await?;
@@ -1044,7 +1047,7 @@ impl Forks<'_> {
     }
 
     /// The answer to a restore whose receipt is stored and whose mark is gone: the head as it is now. A receipt that no head
-    /// showed is refused.
+    /// showed is refused. The receipt says that the record is committed, so the caller marks every refusal.
     async fn shown_restore(
         &mut self, log: &DatabaseLog, saved: SavedRestore,
     ) -> Result<(Versioned<Head>, Option<RecordedRestore>)> {

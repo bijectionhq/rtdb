@@ -38,6 +38,7 @@
       "require": {
         "a cursor pin takes the verified admission of a hold before its record": "async fn update_cursor_pin\\([\\s\\S]*?let read_floor = self\\.database\\.fork_history\\(\\)\\.restorable_range\\(\\)\\.await\\?\\.from;\\s*if !admits_hold\\(after\\.0, time\\.unwrap_or\\(Timestamp::MIN\\)\\.0, floor\\.position, read_floor\\.0\\) \\{\\s*return Err\\(basis_retired\\(\\)\\);[\\s\\S]*?order_cursor_pin\\(",
         "a pin is judged under the witness that its record will carry": "let meta = self\\.database\\.head_under_next_witness\\(\\)\\?;\\s*if meta\\.pin_closed\\(name, None\\)[\\s\\S]*?let pinned = meta\\.fold_control\\(&checked,[\\s\\S]*?let before = meta\\.placement_stands_until\\(name, expires, terms\\.settling\\);[\\s\\S]*?append_sections_before\\(writer_epoch, rtdb_history::Entry::new\\(vec!\\[section\\]\\)\\?, before\\)\\.await",
+        "a feed pin that an earlier call set is not told as not applied when its next head cannot be read": "let\\s+next\\s+=\\s+self\\.database\\.head_under_next_witness\\(\\)\\.map_err\\(Anomaly::with_prior_use_unknown\\)\\?;",
         "a held feed pin is confirmed only by a writer that read the log": "async fn pin_feed\\([^{]*\\{\\s*self\\.database\\.refresh\\(\\)\\.await\\?;\\s*self\\.database\\.authority\\(\\)\\?;"
       }
     },

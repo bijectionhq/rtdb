@@ -5821,6 +5821,8 @@ async fn a_handoff_fences_the_old_writer_so_the_successors_seal_lands_at_once() 
     let segment = head.value.segment().expect("awake");
     assert!(cell.logs.handle(1).query(&segment).await.unwrap().fenced, "the old writer fenced its own segment");
     assert!(writer.apply_transaction(&put(2, 2, "after the handoff")).await.is_err(), "the old writer appends nothing more");
+    let again = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap_err();
+    assert_eq!(again.effect(), OutcomeEffect::MayHaveApplied, "a repeat never says that the epoch was not handed off");
 
     let claimed = cell.logs.handle(2)
         .seal(logkeeper_contract::SealEnvelope::new(&segment.genesis.db, HeadVersion(handed.version), Next::Hot { checkpoint: None, last_allowed: None })).await
@@ -5847,6 +5849,8 @@ async fn a_handoff_whose_fence_has_no_answer_may_have_applied() {
     let open = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap_err();
     assert_eq!(faults.pending(LogCall::Fence), 0);
     assert_eq!(open.effect(), OutcomeEffect::MayHaveApplied);
+    let again = writer.seat_lifecycle().adapter_handoff(Some(epoch)).await.unwrap_err();
+    assert_eq!(again.effect(), OutcomeEffect::MayHaveApplied, "a repeat does not say that the first fence did not land");
     assert!(writer.apply_transaction(&put(2, 2, "after the fence")).await.is_err());
 }
 

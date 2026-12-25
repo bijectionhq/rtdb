@@ -222,6 +222,7 @@
         "rust/crates/writer/src/pipeline/adapter_submit.rs"
       ],
       "require": {
+        "a repeated handoff never says of the earlier one that it did not apply": "let\\s+earlier\\s+=\\s+self\\.database\\.seat_status\\(\\)\\.occupancy\\(\\)\\s+==\\s+crate::SeatOccupancy::HandedOff\\s+\\|\\|\\s+self\\.database\\.db_log\\.seat\\(\\)\\.is_some_and\\(\\|seat\\|\\s+seat\\.stand\\(\\)\\.fence_seen\\(\\)\\);\\s+self\\.hand_off_epoch\\(from_epoch\\)\\.await\\.map_err\\(\\|error\\|\\s+if\\s+earlier\\s+\\{\\s+error\\.with_prior_use_unknown\\(\\)\\s+\\}\\s+else\\s+\\{\\s+error\\s+\\}\\)[\\s\\S]*?return\\s+Err\\(if\\s+from\\s+<\\s+epoch\\s+\\{\\s+refused\\.with_prior_use_unknown\\(\\)\\s+\\}\\s+else\\s+\\{\\s+refused\\s+\\}\\);",
         "an adapter handoff stores the seat's votes before its fence": "seat\\.writer\\.keep_votes\\(\\)\\.await;\\s*seat\\.stand\\(\\)\\.mark_fenced\\(\\);\\s*(?://[^\\n]*\\s*)*let \\(cut, version, schemas\\) = self\\.fence_for_successor\\(&seat\\)[\\s\\S]*?async fn fence_for_successor\\([^{]*\\{\\s*fenced_end\\("
       }
     },

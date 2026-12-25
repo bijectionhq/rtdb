@@ -279,7 +279,8 @@ impl Forks<'_> {
             Some(held) => match feed_renewal(name, held, after, until, class, terms)? {
                 Some(expires) => self.pin_from(name, held.time, expires, Some(after), class, terms).await?,
                 None => {
-                    let next = self.database.head_under_next_witness()?;
+                    // An earlier call set the hold, so a head that cannot be read does not say that nothing holds.
+                    let next = self.database.head_under_next_witness().map_err(Anomaly::with_prior_use_unknown)?;
                     if next.pin(name).is_none() {
                         let witnessed = next.index().witnessed_lower();
                         return Err(if held.holds(witnessed) {

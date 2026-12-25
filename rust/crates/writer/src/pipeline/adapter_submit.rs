@@ -64,15 +64,26 @@ impl SeatLifecycle<'_> {
     /// database's writer so no submission bound to the departing epoch applies here again. The successor seals its
     /// epoch through the cell lifecycle, as [`AdapterHandoff`] describes; the fence lets its seal land at once rather
     /// than after the keepers find this writer silent. The database is then [`crate::SeatOccupancy::HandedOff`].
+    ///
+    /// A repeat can find what an earlier handoff left: a seat that is handed off, or a segment whose fence was sent. Its
+    /// refusal says then that the epoch may have been handed off.
     pub async fn adapter_handoff(&mut self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
+        let earlier = self.database.seat_status().occupancy() == crate::SeatOccupancy::HandedOff
+            || self.database.db_log.seat().is_some_and(|seat| seat.stand().fence_seen());
+        self.hand_off_epoch(from_epoch).await.map_err(|error| if earlier { error.with_prior_use_unknown() } else { error })
+    }
+
+    async fn hand_off_epoch(&mut self, from_epoch: Option<u64>) -> Result<AdapterHandoff> {
         self.database.refresh().await?;
         self.database.require_admitted(rtdb_tx::request::RequestKind::Write)?;
         let epoch = match self.database.role() {
             Role::Writer(current) => current.0,
             Role::Follower => return Err(no_writer()),
         };
-        if from_epoch.is_some_and(|from| from != epoch) {
-            return Err(fenced(Some(epoch)));
+        if let Some(from) = from_epoch.filter(|from| *from != epoch) {
+            let refused = fenced(Some(epoch));
+            // An epoch below the one in force has ended, and an earlier attempt of this handoff can be what ended it.
+            return Err(if from < epoch { refused.with_prior_use_unknown() } else { refused });
         }
         self.database.flush_writer().park().await?;
         let seat = self.database.db_log.seat().cloned().ok_or_else(no_writer)?;
