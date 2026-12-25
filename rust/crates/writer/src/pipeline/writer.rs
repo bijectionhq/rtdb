@@ -809,6 +809,7 @@ impl Observations {
             database.recovery_watch.over();
             database.space_watch.over();
         }
+        database.settle_space();
         let next = WriterStatus::of(database);
         let wake_residency = {
             let prev = self.status.borrow();
@@ -2312,8 +2313,10 @@ impl WriterDesk {
             submission => submission,
         };
         // Once the cut has chosen its erase witnesses, order catalog edits after it.
-        if cuts.prepare_for(&submission) == CutAction::DrainBeforeDispatch {
-            cuts.drain(database, status).await;
+        match cuts.prepare_for(&submission) {
+            CutAction::DrainBeforeDispatch => cuts.drain(database, status).await,
+            CutAction::AbortAndWithdrawWaiting => database.space_watch.stopped(SpaceAct::Cut),
+            CutAction::ProceedConcurrently => {}
         }
         let Some(submission) = submission.admit_maintenance(database) else { return };
         // The Home writer dispatches each submission from its ordered queue.
@@ -2815,6 +2818,7 @@ async fn relieve_log(database: &mut WriterCore, slot: IdleSlot<'_>, step: Relief
     let Ok(epoch) = database.settled_prefix().map(|prefix| prefix.authority) else { return };
     // Beside every step, so a step that keeps failing cannot hide that collection made room.
     if database.evidence_unmeasured() { database.measure_evidence(); }
+    if let Some(act) = act_of(step) { database.begin_space(act); }
     let done = match step {
         // A floor raise the boundary root would absorb unseen finishes first, and may publish that root itself.
         Relief::Publish => match Box::pin(database.flush_writer().finish_raised_floor(epoch)).await {
@@ -2856,6 +2860,7 @@ async fn seed_bound(database: &mut WriterCore, upload: &mut Option<CutTask>) {
 
 async fn start_cut_for(database: &mut WriterCore, slot: IdleSlot<'_>, trigger: super::flush::Trigger) {
     let Ok(epoch) = database.settled_prefix().map(|prefix| prefix.authority) else { return };
+    if database.require_prefix().is_ok_and(|prefix| database.flush_start(prefix, trigger).is_some()) { database.begin_space(SpaceAct::Cut); }
     match Box::pin(database.flush_writer().begin_cut(epoch, trigger)).await {
         Ok(Some(cut)) => {
             let now = database.monotonic().now();
@@ -2863,7 +2868,7 @@ async fn start_cut_for(database: &mut WriterCore, slot: IdleSlot<'_>, trigger: s
             database.flush_cut.flow.begin(now, used);
             slot.begin(epoch, AbortOnDropHandle::new(tokio::spawn(cut.upload())));
         }
-        Ok(None) => {}
+        Ok(None) => database.space_watch.stopped(SpaceAct::Cut),
         Err(error) => {
             tracing::warn!(code = %error.code.name, "A flush cut did not begin; the next group retries it");
             database.note_space(SpaceAct::Cut, Some(&error));
@@ -2951,6 +2956,7 @@ async fn finish_cut(
     }
     // A step before the last one says nothing yet: the next one can still be refused.
     if event != CutEvent::Advance { database.note_space(SpaceAct::Cut, finished.as_ref().err()); }
+    if let Ok(Some(_)) = &finished { database.begin_space(SpaceAct::Cut); }
     if let Ok(Some(task)) = finished {
         status.publish(database);
         tracing::debug!(target: "rtdb::writer::commit",

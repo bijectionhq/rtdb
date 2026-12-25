@@ -74,6 +74,8 @@ pub const WRITES_STOPPED: Code = Code::new("rtdb.writer/writes-stopped", Kind::B
 /// The first attempt of a writer to recover has not ended for a while. No request is refused with it.
 pub const RECOVERY_UNANSWERED: Code =
     Code::new("rtdb.writer/recovery-unanswered", Kind::Unavailable(UnavailableKind::Unavailable));
+/// An act that frees log space has not ended for a while. No request is refused with it.
+pub const SPACE_UNANSWERED: Code = Code::new("rtdb.writer/space-unanswered", Kind::Unavailable(UnavailableKind::Unavailable));
 /// The last commit of a database has a time that lies far ahead of the keepers' time. No request is refused with it.
 pub const COMMIT_TIME_AHEAD: Code = Code::new("rtdb.writer/commit-time-ahead", Kind::Fault(FaultKind::Internal));
 /// The evidence of a kept count was gone when a fork recorded an ancestor's erase. No request is refused with it.

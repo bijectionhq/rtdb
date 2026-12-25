@@ -2,42 +2,45 @@
 //!
 //! A writer frees its log with a cut, the publication of a root, a roll and the drop of a rolled segment. Where one of them is
 //! refused again and again, the writer serves on until the log is full, and then refuses every write. So each of them is judged
-//! by the rule for a recovery ([`lasting`]): a refusal that no later attempt changes is told at the first one.
+//! by the rule for a recovery ([`lasting`]): a refusal that no later attempt changes is told at the first one, and one that does
+//! not end is told by the timer beside the turns of the writer. A refusal is over once nothing is left for its act to do.
 
 use std::collections::BTreeMap;
 
-use super::{*, lasting::{Attempt, Failing}};
+use super::{*, lasting::{Attempt, Failing, Left}};
 
-/// An act that frees space in the log. The refusals of one say nothing of another.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(in crate::pipeline) enum SpaceAct {
-    /// A flush cut, from its first record to its drop.
-    Cut,
-    /// The publication of a root over a raised floor.
-    Publish,
-    Roll,
-    Drop,
-    /// The question to the keepers for their space.
-    Probe,
+pub(in crate::pipeline) use lasting::SpaceAct;
+
+/// Where the log stood when an act began or was refused.
+#[derive(Clone, Copy)]
+struct Place {
+    segment: Lsn,
+    root: Option<Lsn>,
+    answered: logkeeper_contract::effects::Tick,
 }
 
-struct Refused {
+struct Mark {
     failing: Failing,
-    refused: Anomaly,
+    /// `None` until an attempt of the act was refused.
+    refused: Option<Anomaly>,
+    /// An attempt runs now.
+    runs: bool,
+    place: Place,
 }
 
-/// The acts that were refused since they last succeeded. The writer and its published status share it.
+/// The acts that run, or were refused and still have something to do. The writer, its published status and the timer beside
+/// its turns share it.
 #[derive(Clone, Default)]
-pub(in crate::pipeline) struct SpaceWatch(Arc<std::sync::Mutex<BTreeMap<SpaceAct, Refused>>>);
+pub(in crate::pipeline) struct SpaceWatch(Arc<std::sync::Mutex<BTreeMap<SpaceAct, Mark>>>);
 
 impl SpaceWatch {
-    fn acts(&self) -> std::sync::MutexGuard<'_, BTreeMap<SpaceAct, Refused>> {
+    fn acts(&self) -> std::sync::MutexGuard<'_, BTreeMap<SpaceAct, Mark>> {
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     /// What keeps the log from giving space back, once an operator was told of it.
     pub(in crate::pipeline) fn told(&self) -> Option<Anomaly> {
-        self.acts().values().find(|act| act.failing.told.is_some()).map(|act| act.refused.clone())
+        self.acts().values().find(|mark| mark.failing.told.is_some()).map(Mark::cause)
     }
 
     /// No writer is on the seat.
@@ -46,14 +49,40 @@ impl SpaceWatch {
     /// `act` succeeded, so what was refused of it before says nothing any more.
     fn succeeded(&self, act: SpaceAct) { self.acts().remove(&act); }
 
-    /// `act` of the writer at `epoch` was `refused` at `at`. Answers for how long it has been, if an operator is told now.
-    fn refused(&self, act: SpaceAct, epoch: u64, refused: &Anomaly, at: u64) -> Option<u64> {
+    /// No attempt of `act` runs any more, and the last one says nothing.
+    pub(in crate::pipeline) fn stopped(&self, act: SpaceAct) {
         let mut acts = self.acts();
-        let held = acts.get(&act).map(|held| held.failing);
-        let after = lasting::after(held, Attempt::Unfinished { epoch, passes: may_pass(refused) }, at);
+        let Some(mark) = acts.get_mut(&act) else { return };
+        mark.runs = false;
+        if mark.refused.is_none() { acts.remove(&act); }
+    }
+
+    /// An attempt of `act` stands so at `at`: it runs, or was `refused`. Answers what an operator is told now, and for how long
+    /// it has been.
+    fn judge(&self, act: SpaceAct, attempt: Attempt, at: u64, place: Option<Place>, refused: Option<&Anomaly>) -> Option<(Anomaly, u64)> {
+        let mut acts = self.acts();
+        let held = acts.get(&act);
+        let place = place.or(held.map(|held| held.place))?;
+        let after = lasting::after(held.map(|held| held.failing), attempt, at);
         let failing = after.failing?;
-        acts.insert(act, Refused { failing, refused: refused.clone() });
-        after.tell.then(|| at.saturating_sub(failing.since))
+        let mark = Mark {
+            failing, runs: refused.is_none(), place,
+            refused: refused.or(held.and_then(|held| held.refused.as_ref())).cloned(),
+        };
+        let told = after.tell.then(|| (mark.cause(), at.saturating_sub(failing.since)));
+        acts.insert(act, mark);
+        told
+    }
+
+    /// When the acts that run have to be judged next.
+    pub(super) fn judged_next(&self) -> Option<u64> {
+        self.acts().values().filter(|mark| mark.runs).map(|mark| lasting::judged_next(mark.failing)).min()
+    }
+}
+
+impl Mark {
+    fn cause(&self) -> Anomaly {
+        self.refused.clone().unwrap_or_else(|| Anomaly::from_code(crate::errors::SPACE_UNANSWERED, "An act that frees log space has not ended yet"))
     }
 }
 
@@ -72,10 +101,66 @@ pub(in crate::pipeline) fn act_of(step: Relief) -> Option<SpaceAct> {
 impl WriterCore {
     /// An act that frees space in the log ended, `refused` or not.
     pub(in crate::pipeline) fn note_space(&self, act: SpaceAct, refused: Option<&Anomaly>) {
-        let Some(refused) = refused else { return self.space_watch.succeeded(act) };
+        match refused {
+            None => self.space_watch.succeeded(act),
+            Some(refused) => self.judge_space(act, Some(refused)),
+        }
+    }
+
+    /// `act` begins, or its next step does. A step that hangs is told by the timer beside the turns of the writer. Each step has
+    /// its own time, unless the act was refused before.
+    pub(in crate::pipeline) fn begin_space(&self, act: SpaceAct) {
+        self.space_watch.stopped(act);
+        self.judge_space(act, None);
+        self.recovery_watch.0.began.notify_one();
+    }
+
+    /// Lets the refusals go whose work was done on another path.
+    pub(in crate::pipeline) fn settle_space(&self) {
+        let mut acts = self.space_watch.acts();
+        if acts.is_empty() { return; }
+        let (Some(now), Some(state), Some(seat)) = (self.space_place(), self.seat.phase.prefix(), self.db_log.seat()) else { return };
+        let sealed = !seat.stand().tail.is_empty();
+        let live = state.transactions.head().live().latest_completed_tx().is_some();
+        acts.retain(|act, mark| mark.runs || lasting::stands(*act, Left {
+            sealed, cut: state.cut.is_some(), live,
+            same_segment: mark.place.segment == now.segment, same_root: mark.place.root == now.root,
+            unanswered: mark.place.answered == now.answered,
+        }));
+    }
+
+    fn space_place(&self) -> Option<Place> {
+        Some(Place {
+            segment: self.db_log.seat()?.stand().segment.genesis.base,
+            root: self.seat.phase.prefix()?.newest_root().map(|root| root.at),
+            answered: self.seat.phase.writer()?.answered,
+        })
+    }
+
+    fn judge_space(&self, act: SpaceAct, refused: Option<&Anomaly>) {
         // Without a writer nothing fills the log, and what keeps the database from one is told of itself.
-        let Some(epoch) = self.seat.phase.writer().map(|writer| writer.writer_epoch.epoch.0) else { return };
-        let Some(lasted_ns) = self.space_watch.refused(act, epoch, refused, self.recovery_watch.elapsed(self.monotonic().now())) else { return };
+        let (Some(writer), Some(place)) = (self.seat.phase.writer(), self.space_place()) else { return };
+        let attempt = Attempt::Unfinished { epoch: writer.writer_epoch.epoch.0, passes: refused.is_none_or(may_pass) };
+        let at = self.recovery_watch.elapsed(self.monotonic().now());
+        if let Some((cause, lasted_ns)) = self.space_watch.judge(act, attempt, at, Some(place), refused) {
+            self.recovery_watcher().tell_space(act, &cause, lasted_ns);
+        }
+    }
+}
+
+impl RecoveryWatcher {
+    /// Judges the acts that run at `at`. One that has not ended may still end by itself.
+    pub(super) fn ask_space(&self, at: u64) {
+        let running: Vec<_> = self.space.acts().iter().filter(|(_, mark)| mark.runs).map(|(act, mark)| (*act, mark.failing.epoch)).collect();
+        for (act, epoch) in running {
+            if let Some((cause, lasted_ns)) = self.space.judge(act, Attempt::Unfinished { epoch, passes: true }, at, None, None) {
+                self.tell_space(act, &cause, lasted_ns);
+            }
+        }
+    }
+
+    /// The code of the refusal goes into the line, and not its text, which can quote a row.
+    fn tell_space(&self, act: SpaceAct, refused: &Anomaly, lasted_ns: u64) {
         let advice = if may_pass(refused) {
             "Look at the keepers, the object store and the key home, and at the load of the node: the writer goes on by itself \
                 once they answer"
@@ -83,14 +168,13 @@ impl WriterCore {
             "The writer tries again, but this refusal does not pass by itself. Keep the head of the database, its objects and the \
                 disks of its keepers as they are, and contact the developers with this line"
         };
-        // The code of the refusal goes into the line, and not its text, which can quote a row.
-        self.options.incidents.record(rtdb_observe::Incident::new(
+        self.incidents.record(rtdb_observe::Incident::new(
             crate::incidents::LOG_SPACE_REFUSED_TOTAL, crate::errors::LOG_SPACE_REFUSED.name,
-            format!("{}. The writer of this database cannot free space in its log ({act:?}), for {} seconds now. It takes writes \
-                until the log is full, and refuses every write from then on. What was acknowledged stays committed. Do not reset \
-                or drop the database, and do not declare a loss. {advice}", refused.code.name, lasted_ns / 1_000_000_000),
-        ).with_database(self.options.database.to_string()));
-        tracing::warn!(metric = crate::incidents::LOG_SPACE_REFUSED_TOTAL, database = %self.options.database,
+            format!("{}. The writer of this database cannot free space in its log ({act:?}), for {} seconds now. Writes go on or \
+                wait until the log is full, and each one is refused from then on. What was acknowledged stays committed. Do not \
+                reset or drop the database, and do not declare a loss. {advice}", refused.code.name, lasted_ns / 1_000_000_000),
+        ).with_database(self.database.to_string()));
+        tracing::warn!(metric = crate::incidents::LOG_SPACE_REFUSED_TOTAL, database = %self.database,
             code = %refused.code.name, ?act, "The log cannot give space back");
     }
 }
@@ -129,5 +213,61 @@ mod tests {
         assert!(db.space_watch.told().is_some(), "a cut that succeeds says nothing of the roll");
         db.note_space(SpaceAct::Roll, None);
         assert_eq!(hears(full()), full());
+    }
+
+    #[tokio::test]
+    async fn a_refusal_ends_when_another_path_did_the_work() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let mut db = cell.writer(DATABASE, 1).await;
+        let damaged = Anomaly::from_code(rtdb_log::errors::CUT_EVIDENCE, "a frame that does not verify");
+        let stays = |db: &WriterCore, act| {
+            db.space_watch.over();
+            db.note_space(act, Some(&damaged));
+            assert!(db.space_watch.told().is_some());
+            db.settle_space();
+            db.space_watch.told().is_some()
+        };
+        assert!(!stays(&db, SpaceAct::Drop), "no rolled segment is left");
+        assert!(!stays(&db, SpaceAct::Publish), "no cut waits for a root");
+        assert!(stays(&db, SpaceAct::Roll), "the writer still appends to that segment");
+        assert!(stays(&db, SpaceAct::Probe), "no append was answered since");
+        db.apply_transaction(&crate::pipeline::tests::put(1, 1, "row")).await.unwrap();
+        db.settle_space();
+        assert!(db.space_watch.told().is_none(), "the keepers took a write");
+        assert!(stays(&db, SpaceAct::Cut), "the row is in no root");
+        db.flush_writer().flush().await.unwrap();
+        db.settle_space();
+        assert!(db.space_watch.told().is_none(), "a flush published the row");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn an_act_that_hangs_while_the_writer_serves_is_told_after_a_minute_and_again() {
+        let cell = Cell::new();
+        cell.create(DATABASE).await;
+        let db = cell.writer(DATABASE, 1).await;
+        let watcher = db.recovery_watcher();
+        let told = || cell.incidents.count(crate::incidents::LOG_SPACE_REFUSED_TOTAL);
+        let hangs = |seconds| tokio::time::timeout(std::time::Duration::from_secs(seconds), watcher.beside(std::future::pending::<()>()));
+
+        db.begin_space(SpaceAct::Cut);
+        assert!(hangs(50).await.is_err());
+        db.begin_space(SpaceAct::Cut);
+        assert!(hangs(50).await.is_err());
+        assert_eq!(told(), 0, "each step of a cut has its own minute");
+        assert!(hangs(20).await.is_err());
+        assert_eq!(told(), 1);
+        assert_eq!(db.space_watch.told().unwrap().code, crate::errors::SPACE_UNANSWERED);
+        db.settle_space();
+        assert!(db.space_watch.told().is_some(), "it still runs");
+        assert!(hangs(60).await.is_err());
+        assert_eq!(told(), 2);
+        db.note_space(SpaceAct::Cut, None);
+        assert!(hangs(300).await.is_err());
+        assert_eq!((told(), db.space_watch.told().is_none()), (2, true));
+        db.begin_space(SpaceAct::Drop);
+        db.space_watch.stopped(SpaceAct::Drop);
+        assert!(hangs(300).await.is_err());
+        assert_eq!(told(), 2);
     }
 }

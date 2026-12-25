@@ -27,7 +27,10 @@
     "proof::lasting::hears_why": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
     "proof::laws::a_stopped_writer_sends_no_write_elsewhere": "verification/verus/recovery_lasting/laws.rs",
     "proof::lasting::hears_of_space": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
-    "proof::laws::a_full_log_that_stays_full_says_so": "verification/verus/recovery_lasting/laws.rs"
+    "proof::laws::a_full_log_that_stays_full_says_so": "verification/verus/recovery_lasting/laws.rs",
+    "proof::lasting::stands": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+    "proof::laws::a_refusal_ends_with_its_work": "verification/verus/recovery_lasting/laws.rs",
+    "proof::laws::a_refusal_stays_with_its_work": "verification/verus/recovery_lasting/laws.rs"
   },
   "controls": {
     "damage_passes": {
@@ -372,6 +375,67 @@
         {
           "file": "verification/verus/recovery_lasting/laws.rs",
           "function": "a_full_log_that_stays_full_says_so",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_dropped_segment_stays_refused": {
+      "defect": "The refusal of a drop stays after another path dropped the segment, and every write that a full log refuses hears it.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "        SpaceAct::Drop => left.sealed,",
+          "replace": "        SpaceAct::Drop => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "function": "stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_keep_a_published_cut_refused": {
+      "defect": "Code and contract keep the refusal of a publication after its cut was published.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "    act is Publish ==> out == left.cut,",
+          "replace": "    act is Publish ==> out,"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "        SpaceAct::Publish => left.cut,",
+          "replace": "        SpaceAct::Publish => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_lasting/laws.rs",
+          "function": "a_refusal_ends_with_its_work",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "code_and_contract_forget_a_refused_roll": {
+      "defect": "Code and contract forget the refusal of a roll at once, so one that lasts is never told.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "    act is Roll ==> out == left.same_segment,",
+          "replace": "    act is Roll ==> !out,"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/recovery/lasting.rs",
+          "find": "        SpaceAct::Roll => left.same_segment,",
+          "replace": "        SpaceAct::Roll => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/recovery_lasting/laws.rs",
+          "function": "a_refusal_stays_with_its_work",
           "category": "assertion failed"
         }
       ]

@@ -79,6 +79,29 @@ fn a_stopped_writer_sends_no_write_elsewhere(refused: &Kind)
     assert(!(*refused is Route) ==> !explained);
 }
 
+/// A refusal is over once its work is done, whoever did it, so no later write hears an old reason and the next refusal gets a time
+/// of its own.
+fn a_refusal_ends_with_its_work(act: SpaceAct, left: Left)
+{
+    let held = stands(act, left);
+    assert(act is Drop && !left.sealed ==> !held);
+    assert(act is Publish && !left.cut ==> !held);
+    assert(act is Cut && !left.cut && !left.live ==> !held);
+}
+
+/// As long as nothing changed and there is work left, a refusal stays, so one that lasts is told.
+fn a_refusal_stays_with_its_work(act: SpaceAct, left: Left)
+    requires
+        left.sealed,
+        left.cut,
+        left.same_segment,
+        left.same_root,
+        left.unanswered,
+{
+    let held = stands(act, left);
+    assert(held);
+}
+
 /// Once an operator was told that a log gives no space back, no write hears that a full log is only busy, and a refusal is
 /// never explained by the one and the other.
 fn a_full_log_that_stays_full_says_so(refused: &Kind)

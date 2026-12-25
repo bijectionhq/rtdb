@@ -47,6 +47,38 @@ pub(super) enum Attempt {
     Unfinished { epoch: u64, passes: bool },
 }
 
+/// An act that frees space in the log. The refusals of one say nothing of another.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+pub enum SpaceAct {
+    /// A flush cut, from its first record to its drop.
+    Cut,
+    /// The publication of a root over a raised floor.
+    Publish,
+    Roll,
+    Drop,
+    /// The question to the keepers for their space.
+    Probe,
+}
+
+/// What the log still has for these acts to do, and what stands as it did when one of them was refused.
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub(super) struct Left {
+    /// The log keeps a rolled segment.
+    pub(super) sealed: bool,
+    /// A cut was recorded and no root has published it.
+    pub(super) cut: bool,
+    /// Rows are in no root yet.
+    pub(super) live: bool,
+    /// The writer still appends to the same segment.
+    pub(super) same_segment: bool,
+    /// The newest root is the same.
+    pub(super) same_root: bool,
+    /// The keepers have answered no append since.
+    pub(super) unanswered: bool,
+}
+
 /// What the writer keeps after an attempt, and whether an operator is told now.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
@@ -121,6 +153,25 @@ pub(super) fn passes(kind: &Kind, moved: bool) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (stopped && sends_elsewhere(*refused))))]
 pub(super) fn hears_why(stopped: bool, refused: &Kind) -> bool {
     stopped && matches!(refused, Kind::Route(RouteRefusal::NoWriter | RouteRefusal::NotSeat))
+}
+
+/// Whether the refusal of `act` still says something of the log. Other paths of the writer do the same work, and once it is done
+/// the refusal is over, whoever did it.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    act is Cut ==> out == (left.same_root && (left.cut || left.live)),
+    act is Publish ==> out == left.cut,
+    act is Roll ==> out == left.same_segment,
+    act is Drop ==> out == left.sealed,
+    act is Probe ==> out == left.unanswered,
+))]
+pub(super) fn stands(act: SpaceAct, left: Left) -> bool {
+    match act {
+        SpaceAct::Cut => left.same_root && (left.cut || left.live),
+        SpaceAct::Publish => left.cut,
+        SpaceAct::Roll => left.same_segment,
+        SpaceAct::Drop => left.sealed,
+        SpaceAct::Probe => left.unanswered,
+    }
 }
 
 /// Whether the caller of a write that a full log refused hears why the log stays full. `stuck` says that an operator was told

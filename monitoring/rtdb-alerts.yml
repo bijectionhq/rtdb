@@ -264,7 +264,7 @@ groups:
         # Counted about once a minute while it lasts.
         expr: increase(rtdb_log_space_refused_total{job="rtdb"}[5m]) > 0
         annotations:
-          summary: The writer of a database can not free space in its log, so the database refuses every write once the log is full. What was acknowledged stays committed. Do not reset or drop the database, do not declare a loss because of it, and leave its objects and the disks of its keepers as they are. The log line names the database, the act that is refused, the code of the refusal, whether it can pass by itself, and what to do
+          summary: The writer of a database can not free space in its log, so the database refuses every write once the log is full. What was acknowledged stays committed. Do not reset or drop the database, do not declare a loss because of it, and leave its objects and the disks of its keepers as they are. The log line names the database, the act that is refused or does not end, the code of the refusal, whether it can pass by itself, and what to do
       - alert: RtdbRecoveryShipStalled
         expr: increase(rtdb_recovery_ship_stalled_total{job="rtdb"}[15m]) > 0
         annotations:

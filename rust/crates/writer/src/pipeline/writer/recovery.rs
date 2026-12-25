@@ -161,6 +161,7 @@ fn may_pass(refused: &Anomaly) -> bool { lasting::passes(&refused.kind, moved(re
 /// does ([`lasting`]).
 pub(super) struct RecoveryWatcher {
     watch: RecoveryWatch,
+    space: SpaceWatch,
     clock: Arc<dyn logkeeper_contract::effects::Monotonic>,
     incidents: Arc<dyn rtdb_observe::IncidentSink>,
     database: uuid::Uuid,
@@ -190,7 +191,7 @@ impl RecoveryWatcher {
     }
 
     /// Runs `turns`, all that the writer does, and judges its recovery whenever that is due. So a writer that hangs in any of
-    /// its acts while it recovers is told of.
+    /// its acts while it recovers is told of, and so is an act that frees log space.
     pub(super) async fn beside<T>(&self, turns: impl Future<Output = T>) -> T {
         let mut turns = std::pin::pin!(turns);
         loop {
@@ -205,6 +206,7 @@ impl RecoveryWatcher {
     fn ask(&self) {
         let failing = self.watch.watched().failing.filter(|failing| failing.serves.is_none());
         if let Some(failing) = failing { self.judge(Attempt::Unfinished { epoch: failing.epoch, passes: true }, None); }
+        self.ask_space(self.watch.elapsed(self.clock.now()));
     }
 
     fn judge(&self, attempt: Attempt, refused: Option<&Anomaly>) {
@@ -221,18 +223,21 @@ impl RecoveryWatcher {
         self.tell(&stopped, lasted);
     }
 
-    /// Ends once a recovery has to be judged although nothing was heard of it.
+    /// Ends once a recovery or an act that frees log space has to be judged although nothing was heard of it.
     async fn due(&self) {
         loop {
             let due = {
                 let mut watched = self.watch.watched();
                 let origin = *watched.origin.get_or_insert(self.clock.now());
-                watched.failing.filter(|failing| failing.serves.is_none())
-                    .map(|failing| origin.saturating_add(std::time::Duration::from_nanos(lasting::judged_next(failing))))
+                let recovery = watched.failing.filter(|failing| failing.serves.is_none()).map(lasting::judged_next);
+                recovery.into_iter().chain(self.space.judged_next()).min()
+                    .map(|due| origin.saturating_add(std::time::Duration::from_nanos(due)))
             };
-            match due {
-                Some(due) => return self.clock.sleep_until(due).await,
-                None => self.watch.0.began.notified().await,
+            let began = self.watch.0.began.notified();
+            let Some(due) = due else { began.await; continue };
+            tokio::select! {
+                () = self.clock.sleep_until(due) => return,
+                () = began => {}
             }
         }
     }
@@ -262,6 +267,7 @@ impl WriterCore {
     pub(super) fn recovery_watcher(&self) -> RecoveryWatcher {
         RecoveryWatcher {
             watch: self.recovery_watch.clone(),
+            space: self.space_watch.clone(),
             clock: self.monotonic(),
             incidents: Arc::clone(&self.options.incidents),
             database: self.options.database,

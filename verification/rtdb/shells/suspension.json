@@ -6,7 +6,7 @@
       ],
       "require": {
         "every turn of the writer runs beside that timer": "let recovery = desk\\.database\\.recovery_watcher\\(\\);\\s*recovery\\.beside\\(drive_exclusive\\(Turns::Planning, &mut desk, &mut \\(\\)\\)\\)\\.await;",
-        "each act that frees space in the log says how it ended": "if let Some\\(act\\) = act_of\\(step\\) \\{ database\\.note_space\\(act, done\\.as_ref\\(\\)\\.err\\(\\)\\); \\}[\\s\\S]*?database\\.note_space\\(SpaceAct::Cut, Some\\(&error\\)\\);[\\s\\S]*?if event != CutEvent::Advance \\{ database\\.note_space\\(SpaceAct::Cut, finished\\.as_ref\\(\\)\\.err\\(\\)\\); \\}",
+        "each act that frees space in the log says how it ended": "if let Some\\(act\\) = act_of\\(step\\) \\{ database\\.begin_space\\(act\\); \\}[\\s\\S]*?if let Some\\(act\\) = act_of\\(step\\) \\{ database\\.note_space\\(act, done\\.as_ref\\(\\)\\.err\\(\\)\\); \\}[\\s\\S]*?database\\.note_space\\(SpaceAct::Cut, Some\\(&error\\)\\);[\\s\\S]*?if event != CutEvent::Advance \\{ database\\.note_space\\(SpaceAct::Cut, finished\\.as_ref\\(\\)\\.err\\(\\)\\); \\}\\s*if let Ok\\(Some\\(_\\)\\) = &finished \\{ database\\.begin_space\\(SpaceAct::Cut\\); \\}",
         "the answer to a write names what stops the writer or its log": "self\\.refused_with_reason\\(reply\\)[\\s\\S]*?\\(status\\.recovery_refused\\(\\), status\\.space_refused\\(\\)\\) \\};\\s*recovery::told_why\\(refused, stopped, stuck\\)"
       }
     },
@@ -15,7 +15,7 @@
         "rust/crates/writer/src/pipeline/writer/recovery/space.rs"
       ],
       "require": {
-        "an act that frees log space is judged as a recovery is, and by itself": "let held = acts\\.get\\(&act\\)\\.map\\(\\|held\\| held\\.failing\\);\\s*let after = lasting::after\\(held, Attempt::Unfinished \\{ epoch, passes: may_pass\\(refused\\) \\}, at\\);[\\s\\S]*?after\\.tell\\.then\\("
+        "an act that frees log space is judged as a recovery is, and by itself": "let held = acts\\.get\\(&act\\);[\\s\\S]*?let after = lasting::after\\(held\\.map\\(\\|held\\| held\\.failing\\), attempt, at\\);[\\s\\S]*?after\\.tell\\.then\\([\\s\\S]*?acts\\.retain\\(\\|act, mark\\| mark\\.runs \\|\\| lasting::stands\\(\\*act, Left \\{[\\s\\S]*?Attempt::Unfinished \\{ epoch: writer\\.writer_epoch\\.epoch\\.0, passes: refused\\.is_none_or\\(may_pass\\) \\};"
       }
     },
     {
@@ -33,7 +33,7 @@
       "require": {
         "a recovery that goes on failing is judged when an attempt begins and when it ends": "let watcher = self\\.database\\.recovery_watcher\\(\\);\\s*watcher\\.runs\\(epoch\\);\\s*let recovered = self\\.recover_prefix\\(\\)\\.await;\\s*watcher\\.ended\\(epoch, &recovered, self\\.database\\.seat\\.phase\\.recovering\\(\\)\\);\\s*recovered\\?;",
         "the time of a recovery counts from where the writer stops deciding": "phase\\.recover\\(cause\\);\\s*self\\.database\\.note_recovery_began\\(Some\\(&anomaly\\)\\);[\\s\\S]*?phase\\.recover\\(RecoveryCause::Other\\);\\s*self\\.database\\.note_recovery_began\\(None\\);",
-        "a timer beside all that the writer does judges its recovery": "ended = &mut turns => return ended,\\s*\\(\\) = self\\.due\\(\\) => self\\.ask\\(\\),",
+        "a timer beside all that the writer does judges its recovery": "ended = &mut turns => return ended,\\s*\\(\\) = self\\.due\\(\\) => self\\.ask\\(\\),[\\s\\S]*?self\\.ask_space\\(self\\.watch\\.elapsed\\(self\\.clock\\.now\\(\\)\\)\\);[\\s\\S]*?recovery\\.into_iter\\(\\)\\.chain\\(self\\.space\\.judged_next\\(\\)\\)\\.min\\(\\)",
         "what stops a recovery is told by its code, over the writer that still recovers": "Err\\(refused\\) if recovering => \\{\\s*self\\.judge\\(Attempt::Unfinished \\{ epoch, passes: may_pass\\(refused\\) \\}, Some\\(refused\\)\\);[\\s\\S]*?let after = lasting::after\\(watched\\.failing, attempt, at\\);\\s*watched\\.failing = after\\.failing;[\\s\\S]*?after\\.failing\\.filter\\(\\|_\\| after\\.tell\\) else \\{ return \\};[\\s\\S]*?self\\.tell\\("
       }
     },
