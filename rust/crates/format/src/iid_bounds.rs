@@ -256,6 +256,148 @@ pub proof fn a_branch_encloses(branch: Seq<u8>, path: Seq<u8>, outer: (Seq<u8>, 
 
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn pow4(depth: nat) -> nat
+    decreases depth,
+{
+    if depth == 0 { 1 } else { 4 * pow4((depth - 1) as nat) }
+}
+
+/// The number that the digits of `path` write.
+pub open spec fn numbered(path: Seq<u8>) -> int
+    decreases path.len(),
+{
+    if path.len() == 0 { 0 } else { 4 * numbered(path.drop_last()) + path.last() as int }
+}
+
+/// `paths` are all paths of `depth` digits, each at its number.
+pub open spec fn all_paths(paths: Seq<Vec<u8>>, depth: nat) -> bool {
+    &&& paths.len() == pow4(depth)
+    &&& forall|i: int| 0 <= i < paths.len() ==>
+        (#[trigger] paths[i])@.len() == depth && is_path(paths[i]@) && numbered(paths[i]@) == i
+}
+
+proof fn without_its_end(path: Seq<u8>)
+    requires is_path(path), path.len() > 0,
+    ensures is_path(path.drop_last()), path.last() < 4,
+{
+    assert(path[path.len() - 1] < 4);
+    assert forall|i: int| 0 <= i < path.len() - 1 implies #[trigger] path.drop_last()[i] < 4 by { assert(path[i] < 4); }
+}
+
+proof fn numbered_below(path: Seq<u8>)
+    requires is_path(path),
+    ensures 0 <= numbered(path) < pow4(path.len()),
+    decreases path.len(),
+{
+    if path.len() > 0 {
+        without_its_end(path);
+        numbered_below(path.drop_last());
+    }
+}
+
+proof fn one_number_one_path(a: Seq<u8>, b: Seq<u8>)
+    requires is_path(a), is_path(b), a.len() == b.len(), numbered(a) == numbered(b),
+    ensures a == b,
+    decreases a.len(),
+{
+    if a.len() > 0 {
+        without_its_end(a);
+        without_its_end(b);
+        assert(a.last() == b.last() && numbered(a.drop_last()) == numbered(b.drop_last()));
+        one_number_one_path(a.drop_last(), b.drop_last());
+        assert(a =~= a.drop_last().push(a.last()));
+        assert(b =~= b.drop_last().push(b.last()));
+    } else {
+        assert(a =~= b);
+    }
+}
+
+/// Each id follows one of all paths of one length, and no other one.
+pub proof fn one_path_of_each_id(paths: Seq<Vec<u8>>, depth: nat, id: Seq<u8>)
+    requires depth <= 64, id.len() == 16, all_paths(paths, depth),
+    ensures
+        exists|i: int| 0 <= i < paths.len() && follows(id, (#[trigger] paths[i])@),
+        forall|i: int, j: int| 0 <= i < paths.len() && 0 <= j < paths.len()
+            && follows(id, (#[trigger] paths[i])@) && follows(id, (#[trigger] paths[j])@) ==> i == j,
+{
+    let own = Seq::new(depth, |i: int| iid_digit(id, i) as u8);
+    assert forall|i: int| 0 <= i < depth implies #[trigger] own[i] < 4 && own[i] as int == iid_digit(id, i) by {
+        digits_make(id[i / 4] as int);
+        assert(0 <= i % 4 < 4);
+        assert(0 <= digit(id[i / 4] as int, i % 4) < 4);
+    }
+    numbered_below(own);
+    let at = numbered(own);
+    one_number_one_path(own, paths[at]@);
+    assert(follows(id, paths[at]@)) by {
+        assert forall|i: int| 0 <= i < depth implies #[trigger] iid_digit(id, i) == paths[at]@[i] as int by {
+            assert(own[i] as int == iid_digit(id, i));
+        }
+    }
+    assert forall|i: int, j: int| 0 <= i < paths.len() && 0 <= j < paths.len()
+        && follows(id, (#[trigger] paths[i])@) && follows(id, (#[trigger] paths[j])@) implies i == j by {
+        assert forall|k: int| 0 <= k < depth implies paths[i]@[k] == paths[j]@[k] by {
+            assert(iid_digit(id, k) == paths[i]@[k] as int);
+            assert(iid_digit(id, k) == paths[j]@[k] as int);
+        }
+        assert(paths[i]@ =~= paths[j]@);
+    }
+}
+
+}
+
+/// The path of `depth` digits that writes `number`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires depth <= 64,
+    ensures out@.len() == depth, is_path(out@), number < pow4(depth as nat) ==> numbered(out@) == number,
+    decreases depth,
+))]
+fn path_of(number: usize, depth: usize) -> Vec<u8> {
+    if depth == 0 { return Vec::new(); }
+    let mut path = path_of(number / 4, depth - 1);
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost above = path@; }
+    path.push((number % 4) as u8);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(path@.drop_last() =~= above);
+        assert forall|i: int| 0 <= i < path@.len() implies #[trigger] path@[i] < 4 by {
+            if i < above.len() { assert(path@[i] == above[i]); }
+        }
+    }
+    path
+}
+
+/// All paths of `depth` digits in the order of the ids that follow them. Each id follows one of them and no other one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires depth <= 4,
+    ensures all_paths(out@, depth as nat),
+))]
+pub fn paths_of_length(depth: u8) -> Vec<Vec<u8>> {
+    let count = match depth { 0 => 1, 1 => 4, 2 => 16, 3 => 64, _ => 256usize };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        reveal_with_fuel(pow4, 5);
+        assert(count == pow4(depth as nat));
+    }
+    let mut paths: Vec<Vec<u8>> = Vec::new();
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            depth <= 4, paths@.len() <= count, count == pow4(depth as nat),
+            forall|i: int| 0 <= i < paths@.len() ==>
+                (#[trigger] paths@[i])@.len() == depth && is_path(paths@[i]@) && numbered(paths@[i]@) == i,
+        decreases count - paths@.len(),
+    ))]
+    while paths.len() < count {
+        let path = path_of(paths.len(), depth as usize);
+        paths.push(path);
+    }
+    paths
+}
+
 /// `byte` with the base-four digit `bucket` in the place `lane`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires lane < 4, bucket < 4,
@@ -387,6 +529,37 @@ pub(crate) fn path_bounds(path: &[u8]) -> Option<([u8; 16], [u8; 16])> {
         depth += 1;
     }
     Some((lower, upper))
+}
+
+/// The ends of the branch that takes the digit `bucket` below the path of `depth` digits whose ends are `ends`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires depth < 64, bucket < 4,
+    ensures forall|path: Seq<u8>| path.len() == depth && #[trigger] path_ends(path, ends.0@, ends.1@)
+        ==> path_ends(path.push(bucket), out.0@, out.1@),
+))]
+pub fn child_ends(ends: ([u8; 16], [u8; 16]), depth: usize, bucket: u8) -> ([u8; 16], [u8; 16]) {
+    let lower = with_bucket(ends.0, depth, bucket);
+    let upper = with_bucket(ends.1, depth, bucket);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|path: Seq<u8>| path.len() == depth && #[trigger] path_ends(path, ends.0@, ends.1@)
+            implies path_ends(path.push(bucket), lower@, upper@) by {
+            let child = path.push(bucket);
+            assert forall|i: int| 0 <= i < child.len() implies #[trigger] iid_digit(lower@, i) == child[i] as int by {
+                if i < depth { assert(iid_digit(ends.0@, i) == path[i] as int && child[i] == path[i]); }
+            }
+            assert forall|i: int| 0 <= i < child.len() implies #[trigger] iid_digit(upper@, i) == child[i] as int by {
+                if i < depth { assert(iid_digit(ends.1@, i) == path[i] as int && child[i] == path[i]); }
+            }
+            assert forall|i: int| child.len() <= i < 64 implies #[trigger] iid_digit(lower@, i) == 0 by {
+                assert(iid_digit(ends.0@, i) == 0);
+            }
+            assert forall|i: int| child.len() <= i < 64 implies #[trigger] iid_digit(upper@, i) == 3 by {
+                assert(iid_digit(ends.1@, i) == 3);
+            }
+        }
+    }
+    (lower, upper)
 }
 
 /// The least and the greatest id with the first `depth` digits of `id`. From 64 on that is `id` alone.

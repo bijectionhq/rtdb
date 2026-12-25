@@ -1,6 +1,7 @@
 use crate::invalid;
 use std::{collections::VecDeque, sync::Arc};
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
+use rtdb_format::iid_bounds::child_ends;
 use rtdb_value::{id::Iid, error::Result};
 
 use crate::page_range::PageRange;
@@ -9,10 +10,10 @@ pub const SCAN_LOOK_AHEAD_TASKS: usize = 63;
 const READY_TASK_BYTES: usize = SCAN_LOOK_AHEAD_TASKS * std::mem::size_of::<ScanTask>() + 256;
 
 impl PageRange {
+    /// The part of a range of `depth` base-four digits that goes on with `bucket`.
     fn child(self,depth: u8,bucket: u8) -> Self {
-        let shift = 126 - u32::from(depth) * 2;
-        let lower = u128::from_be_bytes(self.lower.0) | (u128::from(bucket) << shift);
-        Self { lower: Iid(lower.to_be_bytes()),upper: Iid((lower | ((1u128 << shift) - 1)).to_be_bytes()) }
+        let (lower, upper) = child_ends((self.lower.0, self.upper.0), usize::from(depth), bucket);
+        Self { lower: Iid(lower), upper: Iid(upper) }
     }
 }
 

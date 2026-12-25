@@ -8766,7 +8766,14 @@
         "rtdb_format::zone_map::summary::may_hold": "rust/crates/format/src/zone_map/summary.rs",
         "rtdb_format::zone_map::summary::summary_of": "rust/crates/format/src/zone_map/summary.rs",
         "rtdb_format::zone_map::summary::with_units": "rust/crates/format/src/zone_map/summary.rs",
-        "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs"
+        "rtdb_format::zone_skip::decide": "rust/crates/format/src/zone_skip.rs",
+        "rtdb_format::iid_bounds::without_its_end": "rust/crates/format/src/iid_bounds.rs",
+        "rtdb_format::iid_bounds::numbered_below": "rust/crates/format/src/iid_bounds.rs",
+        "rtdb_format::iid_bounds::one_number_one_path": "rust/crates/format/src/iid_bounds.rs",
+        "rtdb_format::iid_bounds::one_path_of_each_id": "rust/crates/format/src/iid_bounds.rs",
+        "rtdb_format::iid_bounds::path_of": "rust/crates/format/src/iid_bounds.rs",
+        "rtdb_format::iid_bounds::paths_of_length": "rust/crates/format/src/iid_bounds.rs",
+        "rtdb_format::iid_bounds::child_ends": "rust/crates/format/src/iid_bounds.rs"
       },
       "controls": {
         "a_single_zero_is_not_written": {
@@ -8990,6 +8997,12 @@
           "file": "rust/crates/format/src/timeseries/column.rs",
           "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.well(), ensures out == (self.rows() == 0)))]\n    pub fn is_empty(&self) -> bool { self.len() == 0 }",
           "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.well(), ensures out == (self.rows() == 0)))]\n    pub fn is_empty(&self) -> bool { self.len() <= 1 }"
+        },
+        "a_path_writes_the_next_number": {
+          "function": "rtdb_format::iid_bounds::path_of",
+          "file": "rust/crates/format/src/iid_bounds.rs",
+          "find": "    if depth == 0 { return Vec::new(); }\n",
+          "replace": "    if depth == 1 { return vec![0]; }\n    if depth == 0 { return Vec::new(); }\n"
         }
       }
     },

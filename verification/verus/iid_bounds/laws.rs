@@ -1,6 +1,7 @@
 use crate::id::Iid;
 use crate::iid_block::{selected, selection_meets};
-use crate::iid_bounds::{a_branch_encloses, alike, between, branch_ends, in_path, page_placed, path_bounds, records, IidPrefixRange};
+use crate::iid_bounds::{a_branch_encloses, a_path_encloses, alike, all_paths, between, branch_ends, follows, in_path, is_path, one_path_of_each_id, page_placed, path_bounds, path_ends, records, the_ends_enclose_their_path_alone, IidPrefixRange};
+use crate::partition_step::{digit, iid_digit};
 use crate::lex;
 use crate::page_ids::{admits, joined, selected_on};
 use crate::page_walk::{listed, reaches, walk, Nodes, Reached, Selects, Walker};
@@ -120,6 +121,68 @@ fn the_pages_of_an_id_are_those_of_its_branch<N: Nodes, R: Walker<E>, E>(
             }
             Ok((reached, ends))
         }
+    }
+}
+
+/// LAW IID-BOUNDS-7. A scan that is split by all paths of one length reads each id in one part and in no other one.
+proof fn a_split_scan_reads_each_id_once(paths: Seq<Vec<u8>>, depth: nat, ends: Seq<(Seq<u8>, Seq<u8>)>, id: Seq<u8>)
+    requires
+        depth <= 64, all_paths(paths, depth), id.len() == 16, ends.len() == paths.len(),
+        forall|i: int| 0 <= i < paths.len() ==> (#[trigger] ends[i]).0.len() == 16 && ends[i].1.len() == 16
+            && path_ends(paths[i]@, ends[i].0, ends[i].1),
+    ensures
+        exists|i: int| 0 <= i < ends.len() && between((#[trigger] ends[i]).0, id, ends[i].1),
+        forall|i: int, j: int| 0 <= i < ends.len() && 0 <= j < ends.len()
+            && between((#[trigger] ends[i]).0, id, ends[i].1) && between((#[trigger] ends[j]).0, id, ends[j].1) ==> i == j,
+{
+    one_path_of_each_id(paths, depth, id);
+    let own = choose|i: int| 0 <= i < paths.len() && follows(id, (#[trigger] paths[i])@);
+    assert(path_ends(paths[own]@, ends[own].0, ends[own].1));
+    a_path_encloses(paths[own]@, id, ends[own].0, ends[own].1);
+    assert forall|i: int, j: int| 0 <= i < ends.len() && 0 <= j < ends.len()
+        && between((#[trigger] ends[i]).0, id, ends[i].1) && between((#[trigger] ends[j]).0, id, ends[j].1) implies i == j by {
+        the_ends_enclose_their_path_alone(paths[i]@, id, ends[i].0, ends[i].1);
+        the_ends_enclose_their_path_alone(paths[j]@, id, ends[j].0, ends[j].1);
+        assert(follows(id, paths[i]@) && follows(id, paths[j]@));
+    }
+}
+
+/// LAW IID-BOUNDS-8. The four branches below a path share out its ids: a task that is split reads each id of its range in
+/// one of its parts and in no other one.
+proof fn the_branches_share_out_a_range(path: Seq<u8>, whole: (Seq<u8>, Seq<u8>), parts: Seq<(Seq<u8>, Seq<u8>)>, id: Seq<u8>)
+    requires
+        is_path(path), path.len() < 64, id.len() == 16, whole.0.len() == 16, whole.1.len() == 16, parts.len() == 4,
+        path_ends(path, whole.0, whole.1), between(whole.0, id, whole.1),
+        forall|b: u8| b < 4 ==> (#[trigger] parts[b as int]).0.len() == 16 && parts[b as int].1.len() == 16
+            && path_ends(path.push(b), parts[b as int].0, parts[b as int].1),
+    ensures
+        exists|b: u8| b < 4 && between((#[trigger] parts[b as int]).0, id, parts[b as int].1),
+        forall|b: u8, c: u8| b < 4 && c < 4 && between((#[trigger] parts[b as int]).0, id, parts[b as int].1)
+            && between((#[trigger] parts[c as int]).0, id, parts[c as int].1) ==> b == c,
+{
+    the_ends_enclose_their_path_alone(path, id, whole.0, whole.1);
+    let end = path.len() as int;
+    assert(0 <= end % 4 < 4);
+    let lane = end % 4;
+    assert(0 <= iid_digit(id, end) < 4) by { assert(iid_digit(id, end) == digit(id[end / 4] as int, lane)); }
+    let own = iid_digit(id, end) as u8;
+    assert forall|b: u8| b < 4 implies #[trigger] is_path(path.push(b)) by {
+        assert forall|i: int| 0 <= i < path.push(b).len() implies #[trigger] path.push(b)[i] < 4 by {
+            if i < end { assert(path[i] < 4); }
+        }
+    }
+    assert(follows(id, path.push(own))) by {
+        assert forall|i: int| 0 <= i < path.push(own).len() implies #[trigger] iid_digit(id, i) == path.push(own)[i] as int by {
+            if i < end { assert(iid_digit(id, i) == path[i] as int); }
+        }
+    }
+    assert(is_path(path.push(own)));
+    assert(path_ends(path.push(own), parts[own as int].0, parts[own as int].1));
+    a_path_encloses(path.push(own), id, parts[own as int].0, parts[own as int].1);
+    assert forall|b: u8| b < 4 && between((#[trigger] parts[b as int]).0, id, parts[b as int].1) implies b == own by {
+        assert(is_path(path.push(b)));
+        the_ends_enclose_their_path_alone(path.push(b), id, parts[b as int].0, parts[b as int].1);
+        assert(iid_digit(id, end) == path.push(b)[end] as int);
     }
 }
 

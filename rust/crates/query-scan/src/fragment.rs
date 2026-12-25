@@ -5,7 +5,7 @@ use futures::future::BoxFuture;
 use rtdb_budget::memory::MemoryBudget;
 use rtdb_columnar::BoxBatchCursor;
 use rtdb_fold_persisted::snapshot::Snapshot;
-use rtdb_format::{FragmentBytes, encode_batch};
+use rtdb_format::{FragmentBytes, encode_batch, iid_bounds::paths_of_length, metadata::iid_path::path_range};
 use rtdb_plan::{Scan, TemporalFilter};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_value::{
@@ -38,16 +38,7 @@ impl TriePrefix {
     }
     pub fn buckets(&self) -> &[u8] { &self.0 }
     /// The lowest and highest IIDs under the prefix.
-    pub fn range(&self) -> (Iid, Iid) {
-        let mut lower = 0u128;
-        let mut upper = u128::MAX;
-        for (shift, bucket) in (0..=126u32).rev().step_by(2).zip(&self.0) {
-            let bits = u128::from(*bucket) << shift;
-            lower |= bits;
-            upper = (upper & !(3u128 << shift)) | bits;
-        }
-        (Iid(lower.to_be_bytes()), Iid(upper.to_be_bytes()))
-    }
+    pub fn range(&self) -> Result<(Iid, Iid)> { path_range(&self.0) }
 }
 
 impl TryFrom<Vec<u8>> for TriePrefix {
@@ -73,9 +64,7 @@ impl FragmentDepth {
         Ok(Self(depth))
     }
     pub fn prefixes(self) -> Vec<TriePrefix> {
-        (0..4usize.pow(u32::from(self.0))).map(|index| {
-            TriePrefix((0..self.0).rev().map(|position| ((index >> (2 * position)) & 3) as u8).collect())
-        }).collect()
+        paths_of_length(self.0).into_iter().map(TriePrefix).collect()
     }
 }
 
@@ -214,11 +203,11 @@ mod tests {
     fn the_prefixes_of_a_depth_cover_every_iid_once_in_order() {
         let prefixes = FragmentDepth::new(2).unwrap().prefixes();
         assert_eq!(prefixes.len(), 16);
-        assert_eq!(prefixes.first().unwrap().range().0, Iid([0; 16]));
-        assert_eq!(prefixes.last().unwrap().range().1, Iid([u8::MAX; 16]));
+        assert_eq!(prefixes.first().unwrap().range().unwrap().0, Iid([0; 16]));
+        assert_eq!(prefixes.last().unwrap().range().unwrap().1, Iid([u8::MAX; 16]));
         for pair in prefixes.windows(2) {
-            let next = u128::from_be_bytes(pair[0].range().1.0).checked_add(1).unwrap();
-            assert_eq!(next.to_be_bytes(), pair[1].range().0.0, "{} and {} leave no gap and do not overlap", pair[0], pair[1]);
+            let next = u128::from_be_bytes(pair[0].range().unwrap().1.0).checked_add(1).unwrap();
+            assert_eq!(next.to_be_bytes(), pair[1].range().unwrap().0.0, "{} and {} leave no gap and do not overlap", pair[0], pair[1]);
         }
         assert!(FragmentDepth::new(0).is_err() && FragmentDepth::new(5).is_err() && TriePrefix::new(vec![4]).is_err());
     }

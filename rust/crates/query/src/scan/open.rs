@@ -230,7 +230,7 @@ impl ScanCursor {
             match split {
                 Some((depth, basis)) => for prefix in depth.prefixes() {
                     let fallback = PartitionScan::projected(
-                        PartitionRead { confined: Some(prefix.range()), ..read.clone() },
+                        PartitionRead { confined: Some(prefix.range()?), ..read.clone() },
                         Arc::clone(&observation), None, join_filter.clone(),
                     );
                     let origin = execution.context.catalog.fragment_origin.clone();

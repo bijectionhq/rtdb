@@ -126,7 +126,7 @@ pub(crate) fn bind_partition(snapshot: Snapshot, storage: Arc<BufferPool>, scan:
 pub(crate) fn open_fragment(snapshot: Snapshot, storage: Arc<BufferPool>, fragment: &ScanFragment, execution: Execution) -> Result<BoxBatchCursor> {
     let observation = execution.scan_observation();
     let mut read = bind_partition(snapshot, storage, fragment.scan.clone(), execution.clone(), fragment.bounds)?;
-    read.confined = Some(fragment.prefix.range());
+    read.confined = Some(fragment.prefix.range()?);
     let mut scan = PartitionScan::new(read, observation);
     let schema = Arc::new(Schema::new(fragment.scan.columns.clone())?);
     let Some(predicates) = Predicates::conjunction(Arc::clone(&schema), &fragment.scan.predicates)? else {
