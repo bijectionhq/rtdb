@@ -787,7 +787,9 @@ impl NodeServing {
         seat.writer().flush().await?;
         // A new witness may be unavailable even while a prior folded floor
         // permits compaction. Run that pass before asking for more time.
-        let owed = self.jobs.pass(db.0, seat.writer(), &seat.planning, &cancellation).await?;
+        // A pass that failed keeps back no receipt work. Its failure ends the fire, once that work is done.
+        let passed = self.jobs.pass(db.0, seat.writer(), &seat.planning, &cancellation).await;
+        let owed = !matches!(passed, Ok(false));
         if cancellation.is_cancelled() { return Err(not_held()); }
         self.require_in_tenure(db, &hold).await?;
         let work = match seat.writer().job_root().await? {
@@ -823,7 +825,7 @@ impl NodeServing {
         if cancellation.is_cancelled() { return Err(not_held()); }
         self.require_in_tenure(db, &hold).await?;
         if cancellation.is_cancelled() { return Err(not_held()); }
-        Ok(progress)
+        passed.map(|_| progress)
     }
 
     pub(super) async fn run_hold_close(&self, hold: InUse) -> Result<crate::peer::HoldCloseOutcome> {
