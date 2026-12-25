@@ -1146,6 +1146,7 @@ pub(crate) fn mutation(mutation: &Mutation) -> proto::Mutation {
                     on: hold.on.iter().map(|(unit, held)| proto::legal_hold::On {
                         unit: Some(unit.clone()), stands: Some(*held == HeldUnit::Stands),
                     }).collect(),
+                    rows: hold.rows.iter().map(|(named, id)| proto::legal_hold::Row { table: Some(table(named)), id: Some(id.clone()) }).collect(),
                 })
             } }),
             requested_at: erase.requested_at.map(|at| at.0),
@@ -1264,7 +1265,11 @@ pub(crate) fn mutation_of(mutation: proto::Mutation) -> Result<Mutation> {
                     if required(on.stands, "whether a held unit stands")? { HeldUnit::Stands } else { HeldUnit::MayBeGone },
                 ))).collect::<Result<Vec<_>>>()?;
                 if !on.is_sorted_by(|(left, _), (right, _)| left < right) { return Err(invalid("A hold's units are out of order")); }
-                Ok::<_, rtdb_value::error::Anomaly>(Hold { id: required(hold.id, "a legal hold's id")?, at, on: on.into_iter().collect() })
+                let rows = hold.rows.into_iter().map(|row| Ok((
+                    table_name_of(row.table)?, required(row.id, "a held row's id")?,
+                ))).collect::<Result<Vec<_>>>()?;
+                if !rows.is_sorted_by(|left, right| left < right) { return Err(invalid("A hold's rows are out of order")); }
+                Ok::<_, rtdb_value::error::Anomaly>(Hold { id: required(hold.id, "a legal hold's id")?, at, on: on.into_iter().collect(), rows: rows.into_iter().collect() })
             }).transpose()?,
             units: set_of(erase.units, "an erase's units")?,
             permit: array(required(erase.permit, "an erase's permit")?, "erase permit")?,
@@ -2085,7 +2090,7 @@ mod tests {
                 Mutation::Retract { table: notes(), place: b"p".to_vec(), id: b"a".to_vec(), units: BTreeSet::from([b"unit/removal".to_vec()]),
                     from: Some(Instant::At(6)), to: Some(Instant::CommitTime { plus_micros: 10 }) },
                 Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold: Some(Hold { id: b"h".to_vec(), at: HoldAt::Place(b"p".to_vec()),
-                    on: [(b"file".to_vec(), HeldUnit::MayBeGone), (b"row".to_vec(), HeldUnit::Stands)].into() }), requested_at: None }),
+                    on: [(b"file".to_vec(), HeldUnit::MayBeGone), (b"row".to_vec(), HeldUnit::Stands)].into(), rows: [(notes(), b"a".to_vec()), (notes(), b"b".to_vec())].into() }), requested_at: None }),
                 Mutation::RowDeadline(RowDeadlineEdit {
                     address: RowDeadlineAddress { key: Key { table: notes().table_ref(), bytes: Bytes::from_static(b"k") }, role: "due".into() },
                     edit: rtdb_history::row_deadline::Edit::Move { event_id: uuid::Uuid::from_bytes([1; 16]), at_micros: 9 },
@@ -2279,7 +2284,7 @@ mod tests {
     #[test]
     fn a_stored_erase_and_a_stored_delete_say_how_far_they_reach() {
         let erase = |hold| Mutation::Erase(EraseUnits { units: [b"u".to_vec()].into(), permit: [7; 32], hold, requested_at: None });
-        for sent in [erase(None), erase(Some(Hold { id: b"h".to_vec(), at: HoldAt::Source, on: [(b"u".to_vec(), HeldUnit::Stands)].into() }))] {
+        for sent in [erase(None), erase(Some(Hold { id: b"h".to_vec(), at: HoldAt::Source, on: [(b"u".to_vec(), HeldUnit::Stands)].into(), rows: [].into() }))] {
             let mut stored = mutation(&sent);
             assert_eq!(mutation_of(stored.clone()).unwrap(), sent);
             let Some(proto::mutation::Kind::Erase(erase)) = stored.kind.as_mut() else { panic!("an erase") };

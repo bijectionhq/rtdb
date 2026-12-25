@@ -408,8 +408,9 @@ impl BoundedAdd {
 /// Release its copies by erasing [`crate::erase::hold_unit`] of the ID.
 ///
 /// The hold names the units that it is `on`. Of the versions that the erase closes, those that carry one of them are copied, and
-/// every other one goes without a copy in the same commit. Several holds on what one erase closes are several erases of one
-/// batch, each with its own hold, and a version is filed under each hold that covers it.
+/// every other one goes without a copy in the same commit. A version from before its row had a unit of its own carries none that
+/// says which record it is of. So the hold also names records by table and id (`rows`), and their versions are copied whatever
+/// units they carry. Several holds on what one erase closes are several erases of one batch, each with its own hold, and a version is filed under each hold that covers it.
 ///
 /// A row with too many units carries one derived unit in their place, and RTDB cannot tell it from any other unit. So whoever
 /// orders the erase names in `on` every derived unit that has a held unit among its members, and every one whose members it does
@@ -424,6 +425,9 @@ pub struct Hold {
     pub at: HoldAt,
     /// Never empty, and ordinary units alone: no key generation, no held unit and no unit of a hold, a copy or a preparation.
     pub on: BTreeMap<Vec<u8>, HeldUnit>,
+    /// The records whose every closed version is copied, by source table and row id, at whatever place. May be empty. No unit
+    /// tells that such a version is gone, so nothing says that none was found.
+    pub rows: BTreeSet<(TableName, Vec<u8>)>,
 }
 
 /// What whoever orders an erase knows of a unit that its hold is on.
@@ -436,9 +440,11 @@ pub enum HeldUnit {
 }
 
 impl Hold {
-    /// Whether the erase copies the version with this image. The copies written ahead and the count of the decision both ask
-    /// here.
-    pub fn covers(&self, image: &Row) -> bool { image.units.iter().any(|unit| self.on.contains_key(unit)) }
+    /// Whether the erase copies the version of `table` with this image. The copies written ahead and the count of the decision
+    /// both ask here.
+    pub fn covers(&self, table: &TableName, image: &Row) -> bool {
+        image.units.iter().any(|unit| self.on.contains_key(unit)) || self.rows.iter().any(|(named, id)| named == table && *id == image.id)
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize)]

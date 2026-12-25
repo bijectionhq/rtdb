@@ -508,7 +508,7 @@ mod tests {
         let units = [vec![99; 8]].into();
         let held = history.retained_samples(&units, |unit| *unit == UnitDigest::of(&[2; 8]), &mut admission)?;
         assert_eq!(held.len(), 4);
-        let hold = Hold { id: vec![4], at: HoldAt::Source, on: [(b"unit".to_vec(), HeldUnit::MayBeGone)].into() };
+        let hold = Hold { id: vec![4], at: HoldAt::Source, on: [(b"unit".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() };
         let mut ids = std::collections::BTreeSet::new();
         for (version, key, ordinal, sample) in held {
             let item = sample.hold_version(&first.table, &key.place, &key.series_id, version.0, ordinal,
@@ -553,7 +553,7 @@ mod tests {
         let capture = |image: &InstantSeriesManifest| -> Result<_> {
             let units = [vec![99; 8]].into();
             let mut admission = rtdb_catalog::Admission::read(&MemoryBudget::new(1 << 20))?;
-            let hold = Hold { id: vec![4], at: HoldAt::Source, on: [(b"unit".to_vec(), HeldUnit::MayBeGone)].into() };
+            let hold = Hold { id: vec![4], at: HoldAt::Source, on: [(b"unit".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() };
             let mut copies = Vec::new();
             for (origin, series, ordinal, row) in image.retained_samples(&units, |_| false, &mut admission)? {
                 let item = row.hold_version(&first.table, &series.place, &series.series_id,

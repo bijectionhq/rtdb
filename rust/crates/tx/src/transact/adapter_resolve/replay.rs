@@ -854,7 +854,7 @@ mod tests {
         assert!(asked.drops(&other) && !asked.drops(&table));
         assert!(asked.erases(&[7; 32], &[b"unit".to_vec()].into()));
         assert!(!asked.erases(&[8; 32], &[b"unit".to_vec()].into()) && !asked.erases(&[7; 32], &[b"else".to_vec()].into()));
-        let holds = [erase(Some(adapter::Hold { id: vec![1; 16], at: adapter::HoldAt::Source, on: [(b"unit".to_vec(), adapter::HeldUnit::MayBeGone)].into() }))];
+        let holds = [erase(Some(adapter::Hold { id: vec![1; 16], at: adapter::HoldAt::Source, on: [(b"unit".to_vec(), adapter::HeldUnit::MayBeGone)].into(), rows: [].into() }))];
         assert_eq!(Asked::by(&holds, &[]).puts(&held, key(b"two")), Asks { copies: true, ..unasked });
 
         let bounds = rtdb_typed::bound::bounds_table().table;

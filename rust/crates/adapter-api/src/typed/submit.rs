@@ -330,7 +330,10 @@ fn hold_to_wire(hold: &rtdb_typed::submit::Hold) -> Result<proto::Hold, Status> 
     let on = hold.on.iter().map(|(unit, held)| proto::hold::On {
         unit: Bytes::copy_from_slice(unit), stands: Some(*held == HeldUnit::Stands),
     }).collect();
-    Ok(proto::Hold { id: Bytes::copy_from_slice(&hold.id), at: Some(at), on })
+    let rows = hold.rows.iter().map(|(table, id)| proto::hold::Row {
+        table: Some(table_to_wire(table)), id: Bytes::copy_from_slice(id),
+    }).collect();
+    Ok(proto::Hold { id: Bytes::copy_from_slice(&hold.id), at: Some(at), on, rows })
 }
 
 fn mutations_to_wire<'a>(

@@ -1265,6 +1265,12 @@ message LegalHold {
   }
   // Strictly ascending by unit.
   repeated On on = 4;
+  message Row {
+    optional TypedTable table = 1;
+    optional bytes id = 2;
+  }
+  // The records whose every closed version is copied, strictly ascending by table and id.
+  repeated Row rows = 5;
 }
 
 message EraseUnits {

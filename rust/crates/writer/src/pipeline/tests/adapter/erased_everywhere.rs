@@ -827,7 +827,7 @@ async fn the_records_where_the_name_of_a_unit_can_be_guessed_are_known() {
     ).await.unwrap();
     let hold = adapter::Mutation::Erase(adapter::EraseUnits {
         units: [NAME.to_vec()].into(), permit: [1; 32], requested_at: None,
-        hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source, on: [(NAME.to_vec(), adapter::HeldUnit::Stands)].into() }),
+        hold: Some(adapter::Hold { id: b"legal-hold".to_vec(), at: adapter::HoldAt::Source, on: [(NAME.to_vec(), adapter::HeldUnit::Stands)].into(), rows: [].into() }),
     });
     let hold = GuardedWrite::adapter(PRINCIPAL, submission(&world.cell, &root, 2, vec![], vec![hold]));
     let (fence, _request, _capture) = root.prepare_family_hold(&hold).await.unwrap().unwrap();

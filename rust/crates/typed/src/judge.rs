@@ -2038,7 +2038,7 @@ fn materialize<'v, V: Predecessor>(
                     losses.unfound(unfound);
                     // A copy that stands already counts here, and only if this decision would have made it. The register of the
                     // preparation compares the count, so no copy stands that an erase before this one should have taken.
-                    let covered = covered(&closed, |version| hold.covers(version.image));
+                    let covered = covered(&closed, |version| hold.covers(&version.source.table, version.image));
                     losses.outside((closed.len() - covered.len()) as u64);
                     let mut versions = Vec::with_capacity(covered.len());
                     let mut found = Vec::with_capacity(covered.len());

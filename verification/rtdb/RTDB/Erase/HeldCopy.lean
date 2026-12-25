@@ -86,7 +86,8 @@ abbrev Open (s : State) (hold : Nat) (people : List Nat) : Prop := hold ∉ s.re
 def State.unwon (s : State) (source : Nat × List Nat) : Bool := source.2.all (fun person => decide (person ∉ s.won))
 
 /-- The sources that carry one of the units `on`: `rtdb_typed::erase::hold_cover::covered` by `Hold::covers`. A person stands for
-a unit here, the own unit of a held row included. -/
+a unit here, the own unit of a held row included. So does a record that the hold names by its table and id (`Hold::rows`): its
+versions alone carry that unit. -/
 def under (on : List Nat) (sources : List (Nat × List Nat)) : List (Nat × List Nat) :=
   sources.filter (fun source => source.2.any (fun unit => decide (unit ∈ on)))
 

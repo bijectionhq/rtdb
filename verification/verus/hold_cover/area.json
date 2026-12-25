@@ -1,5 +1,5 @@
 {
-  "summary": "An erase under a hold copies exactly the versions that carry a unit which the hold is on, each once and in order. The decision counts them and the writer's copies ahead of it are picked by the same question, Hold::covers. That covers answers by the units of the image is read, not proved.",
+  "summary": "An erase under a hold copies exactly the versions that the hold covers, each once and in order. The decision counts them and the writer's copies ahead of it are picked by the same question, Hold::covers. That covers answers by the units of the image and by the records that the hold names is read, not proved.",
   "caller_sources": [
     "rust/crates/typed/src/judge.rs"
   ],

@@ -47,7 +47,7 @@ impl<'a> Copies<'a> {
         let source = &version.source;
         let Some(image) = source.row.as_ref().filter(|_| !is_system_table(&source.table)) else { return Vec::new() };
         let copies = self.erases.iter().filter(|erase| !erase.units.is_disjoint(&source.units)).filter_map(|erase| erase.hold.as_ref())
-            .filter(|hold| hold.covers(image)).map(|hold| {
+            .filter(|hold| hold.covers(&source.table, image)).map(|hold| {
                 let mut copy = held_copy(hold, source, image, &self.closing, Some(version.database));
                 copy.units.insert(self.mark.clone());
                 copy

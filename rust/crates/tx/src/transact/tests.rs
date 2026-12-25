@@ -1222,7 +1222,7 @@ fn an_erase_only_submit_s_own_change_entries_and_held_copies_leave_a_suspension_
     });
     let erase = |hold: bool| AdapterMutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [7; 32],
-        hold: hold.then(|| Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Place(b"home".to_vec()), on: [(b"unit/subject".to_vec(), rtdb_typed::submit::HeldUnit::MayBeGone)].into() }),
+        hold: hold.then(|| Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Place(b"home".to_vec()), on: [(b"unit/subject".to_vec(), rtdb_typed::submit::HeldUnit::MayBeGone)].into(), rows: [].into() }),
         requested_at: None,
     });
     let put = |table: TableRef| Effect::Put {
@@ -2670,7 +2670,7 @@ async fn a_record_of_held_copies_puts_them_under_their_byte_ids() -> Result<()> 
         table: BoundedSeats::table(), key: image.key(), version: VersionAt { system_from: Timestamp(1), version: 1, ordinal: 0 },
         units: image.units.clone(), row: None, origin: 1,
     };
-    let hold = Hold { id: b"hold".to_vec(), at: HoldAt::Source, on: [(closed.clone(), HeldUnit::MayBeGone)].into() };
+    let hold = Hold { id: b"hold".to_vec(), at: HoldAt::Source, on: [(closed.clone(), HeldUnit::MayBeGone)].into(), rows: [].into() };
     let mark = held_preparation(&[3; 32]);
     let unit = UnitDigest::of(&mark).0;
     let mut copy = rtdb_typed::judge::held_copy(&hold, &source, &image, &[closed].into(), Some(BoundedSeats::DATABASE));

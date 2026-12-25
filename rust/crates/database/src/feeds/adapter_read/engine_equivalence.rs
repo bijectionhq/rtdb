@@ -260,7 +260,7 @@ fn a_read_of_the_held_copies_between_two_of_them_shows_none_and_is_not_refused()
         }
         let closed = submit(vec![Mutation::Erase(EraseUnits {
             units: [UNIT.to_vec()].into(), permit: [8; 32], requested_at: None,
-            hold: Some(Hold { id: b"hold".to_vec(), at: HoldAt::Place(PLACE.to_vec()), on: [(UNIT.to_vec(), HeldUnit::Stands)].into() }),
+            hold: Some(Hold { id: b"hold".to_vec(), at: HoldAt::Place(PLACE.to_vec()), on: [(UNIT.to_vec(), HeldUnit::Stands)].into(), rows: [].into() }),
         })]).await;
         assert!(closed > before + 2, "copies lie in records of their own before the erase");
 

@@ -1162,6 +1162,7 @@ invariant ReplacedRegionIsOutstanding {
 -- Every put to sys.held, including one emitted by a mutation or a condition, requires its hold unit, the unit of its record and the held unit of every ordinary unit of its image, and admits only that image's exact generations alongside them. Its source id is the id of its image.
 -- Native transaction arms refuse row and catalog effects on sys.held and its backing indexes before materializing any effect.
 -- A hold names the units that it is on, at least one and ordinary units alone. An erase under it copies exactly the versions it closes that carry one of them. Every other version goes in the same commit without a copy.
+-- A hold may also name records by table and id. Of each of them the erase copies every version that it closes, whatever units it carries: a version from before its row had a unit of its own carries none that says which record it is of.
 -- Several erases of the same units under different holds in one batch file each version under each hold that is on it, and under no other.
 -- RTDB cannot tell a derived unit from any other, so the caller names each one that can stand for a held unit.
 -- A unit of the hold that is told to stand must be on a version that the erase closes. Otherwise the erase is refused before a copy is written or a unit closed. Any other unit that no closed version carries is told by its place in the counts of the erase.

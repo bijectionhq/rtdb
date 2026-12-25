@@ -916,7 +916,7 @@ fn an_erase_masks_a_delete_beside_its_put_once_and_copies_no_image_of_the_delete
     view.unit_versions = vec![carrying(put.clone(), 50), tombstone];
     let erase = Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(), permit: [1; 32],
-        hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into() }),
+        hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() }),
         requested_at: None,
     });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
@@ -939,7 +939,7 @@ fn an_erase_by_unit_erases_exactly_the_versions_carrying_it_and_copies_held_vers
     let version = carrying;
     view.unit_versions = vec![version(erased_a, 50), version(row(b"b", "old", &[b"unit/subject"]), 40)];
     let erase = Mutation::Erase(EraseUnits {
-        units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Place(b"home".to_vec()), on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into() }),
+        units: [b"unit/subject".to_vec()].into(), permit: [1; 32], hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Place(b"home".to_vec()), on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() }),
         requested_at: None,
     });
     let BatchOutcome::Writes { writes, erasures, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
@@ -988,7 +988,7 @@ fn a_hold_refuses_when_the_family_cut_is_unavailable() {
     let erase = Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(),
         permit: [1; 32],
-        hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into() }),
+        hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() }),
         requested_at: None,
     });
     assert_eq!(decide(&view, &submit(vec![erase])).unwrap_err(), Refusal::EvidenceUnavailable);
@@ -1004,7 +1004,7 @@ fn an_erase_counts_the_copies_ahead_of_it_and_writes_the_others() {
     let (ada, bob) = (b"unit/ada".to_vec(), b"unit/bob".to_vec());
     let held = |unit: &[u8]| Mutation::Erase(EraseUnits {
         units: [unit.to_vec()].into(), permit: [1; 32],
-        hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(unit.to_vec(), HeldUnit::MayBeGone)].into() }), requested_at: None,
+        hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(unit.to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() }), requested_at: None,
     });
     let mut view = defined();
     for (id, units, presence) in [
@@ -1053,7 +1053,7 @@ fn a_hold_copies_the_versions_that_carry_its_units_and_no_other() {
     }
     let held = |id: &[u8], on: &[(&[u8], HeldUnit)]| Mutation::Erase(EraseUnits {
         units: [person.clone()].into(), permit: [1; 32], requested_at: None,
-        hold: Some(Hold { id: id.to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: on.iter().map(|(unit, held)| (unit.to_vec(), *held)).collect() }),
+        hold: Some(Hold { id: id.to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: on.iter().map(|(unit, held)| (unit.to_vec(), *held)).collect(), rows: [].into() }),
     });
     let ops = || vec![
         held(b"first", &[(one.as_slice(), HeldUnit::Stands), (b"unit/gone".as_slice(), HeldUnit::MayBeGone)]), held(b"second", &[(two.as_slice(), HeldUnit::Stands)]),
@@ -1080,6 +1080,37 @@ fn a_hold_copies_the_versions_that_carry_its_units_and_no_other() {
     assert_eq!(erased(&own), rows.len(), "a version without a copy goes in the same commit");
 }
 
+/// Unrun. A record that the hold names is copied without a unit of the hold, and only in the table that the hold names it in.
+#[test]
+fn a_hold_copies_every_version_of_a_record_that_it_names() {
+    let mut view = defined();
+    for id in [b"a", b"b"] {
+        let source = row(id, "a row", &[b"unit/person"]);
+        view.rows.insert((table(), source.key()), vec![source.clone()]);
+        view.unit_versions.push(carrying(source, 50));
+    }
+    let erase = |rows: &[(TableName, &[u8])]| submit(vec![Mutation::Erase(EraseUnits {
+        units: [b"unit/person".to_vec()].into(), permit: [1; 32], requested_at: None,
+        hold: Some(Hold {
+            id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/row".to_vec(), HeldUnit::MayBeGone)].into(),
+            rows: rows.iter().map(|(table, id)| (table.clone(), id.to_vec())).collect(),
+        }),
+    })]);
+    let other = TableName::new("app", "another").unwrap();
+    for (rows, copied) in [(vec![], vec![]), (vec![(table(), &b"a"[..])], vec![b"a".to_vec()]), (vec![(other, &b"a"[..])], vec![])] {
+        let BatchOutcome::Writes { writes, held_losses, .. } = outcome(&view, &erase(&rows)) else { panic!("writes") };
+        let sources: Vec<_> = writes.iter().filter_map(|write| match write {
+            Write::Put { table, row } if table.is_legal_hold() => Some(row.columns["source_id"].clone()),
+            _ => None,
+        }).collect();
+        assert_eq!(sources, copied.iter().cloned().map(Value::Id).collect::<Vec<_>>());
+        assert_eq!(held_losses[&0].outside(), 2 - copied.len() as u64);
+    }
+    for named in [(table(), &b""[..]), (TableName::new("sys", "held").unwrap(), &b"a"[..])] {
+        assert_eq!(decide(&view, &erase(&[named])).unwrap_err(), Refusal::InvalidMutation { mutation: 0 });
+    }
+}
+
 /// Unrun. A unit that is told to stand and that no closed version carries refuses the erase, and an unmarked one does not.
 #[test]
 fn a_held_unit_that_stands_and_is_not_found_refuses_the_erase() {
@@ -1089,7 +1120,7 @@ fn a_held_unit_that_stands_and_is_not_found_refuses_the_erase() {
     view.unit_versions.push(carrying(source, 50));
     let erase = |on: &[(&[u8], HeldUnit)]| submit(vec![Mutation::Erase(EraseUnits {
         units: [b"unit/person".to_vec()].into(), permit: [1; 32], requested_at: None,
-        hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: on.iter().map(|(unit, held)| (unit.to_vec(), *held)).collect() }),
+        hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: on.iter().map(|(unit, held)| (unit.to_vec(), *held)).collect(), rows: [].into() }),
     })]);
     let standing = [(b"unit/file".as_slice(), HeldUnit::MayBeGone), (b"unit/moved".as_slice(), HeldUnit::Stands), (b"unit/row".as_slice(), HeldUnit::Stands)];
     assert_eq!(decide(&view, &erase(&standing)).unwrap_err(), Refusal::HoldUnfound { mutation: 0, places: vec![1] });
@@ -1136,7 +1167,7 @@ fn an_erase_counts_what_each_hold_loses_and_a_lift_counts_nothing() {
 
     let erase = |units: &[Vec<u8>], hold: Option<&[u8]>| Mutation::Erase(EraseUnits {
         units: units.iter().cloned().collect(), permit: [1; 32],
-        hold: hold.map(|id| Hold { id: id.to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/ada".to_vec(), HeldUnit::MayBeGone)].into() }),
+        hold: hold.map(|id| Hold { id: id.to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/ada".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() }),
         requested_at: None,
     });
     let judged = |view: &View, ops: Vec<Mutation>| {
@@ -1231,7 +1262,7 @@ fn a_source_place_hold_copies_each_erased_version_at_its_own_place() {
     let erase = Mutation::Erase(EraseUnits {
         units: [b"unit/subject".to_vec()].into(),
         permit: [1; 32],
-        hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into() }),
+        hold: Some(Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() }),
         requested_at: None,
     });
     let BatchOutcome::Writes { writes, .. } = outcome(&view, &submit(vec![erase])) else { panic!("writes") };
@@ -1270,7 +1301,7 @@ fn an_erase_that_names_a_held_unit_leaves_no_copy_of_its_versions_in_either_orde
     }
     let erase = |units: &[Vec<u8>], hold: Option<&[u8]>| Mutation::Erase(EraseUnits {
         units: units.iter().cloned().collect(), permit: [1; 32],
-        hold: hold.map(|id| Hold { id: id.to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/ada".to_vec(), HeldUnit::MayBeGone)].into() }),
+        hold: hold.map(|id| Hold { id: id.to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/ada".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() }),
         requested_at: None,
     });
     let (ada, bob) = (b"unit/ada".to_vec(), b"unit/bob".to_vec());
@@ -1326,7 +1357,7 @@ fn a_copy_of_a_row_at_the_unit_limit_is_admitted_and_an_ordinary_row_carries_no_
 
     let units: Vec<Vec<u8>> = (0..MAX_ROW_UNITS).map(|id| (id as u64).to_be_bytes().to_vec()).collect();
     let source = row(b"a", "wide", &units.iter().map(Vec::as_slice).collect::<Vec<_>>());
-    let hold = Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into() };
+    let hold = Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/subject".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() };
     let copy = held_copy(&hold, &carrying(source.clone(), 50), &source, &BTreeSet::new(), None);
     assert_eq!(copy.units.len(), MAX_ROW_UNITS + 2, "beside them the units of its hold and of its record");
     copy.conforms(&legal_hold_definition()).unwrap();
@@ -1345,7 +1376,7 @@ fn a_put_of_a_copy_carries_the_unit_of_the_record_that_its_image_and_its_row_nam
     let mut view = defined();
     view.definitions.insert(held.table.clone(), Defined::fresh(held.clone()));
     let source = row(b"a", "ada", &[b"unit/ada"]);
-    let hold = Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/ada".to_vec(), HeldUnit::MayBeGone)].into() };
+    let hold = Hold { id: b"hold".to_vec(), at: rtdb_typed::submit::HoldAt::Source, on: [(b"unit/ada".to_vec(), HeldUnit::MayBeGone)].into(), rows: [].into() };
     let copy = rtdb_typed::judge::held_copy(&hold, &carrying(source.clone(), 50), &source, &BTreeSet::new(), None);
     assert_eq!(copy.units, rtdb_typed::erase::held_attachments(b"hold", &source));
     let put = |copy: Row| submit(vec![Mutation::Put { table: held.table.clone(), row: PutRow {

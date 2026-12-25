@@ -307,7 +307,7 @@ mod tests {
     #[test]
     fn a_count_names_no_unit_that_had_to_stand_and_none_beyond_its_hold() {
         let on = [(b"a".to_vec(), HeldUnit::MayBeGone), (b"b".to_vec(), HeldUnit::Stands), (b"c".to_vec(), HeldUnit::MayBeGone)];
-        let hold = Hold { id: b"hold".to_vec(), at: crate::submit::HoldAt::Source, on: on.into() };
+        let hold = Hold { id: b"hold".to_vec(), at: crate::submit::HoldAt::Source, on: on.into(), rows: [].into() };
         let losses = |unfound: &[u32]| {
             let mut tally = LossTally::default();
             tally.unfound(unfound.to_vec());

@@ -662,7 +662,10 @@ fn lower_hold(hold: &proto::Hold) -> Result<tx::Hold, Status> {
         Ok((on.unit.to_vec(), if stands { tx::HeldUnit::Stands } else { tx::HeldUnit::MayBeGone }))
     }).collect::<Result<std::collections::BTreeMap<_, _>, Status>>()?;
     if on.len() != hold.on.len() { return Err(invalid_request_status("a hold repeats a unit that it is on")); }
-    Ok(tx::Hold { id: hold.id.to_vec(), at, on })
+    let rows = hold.rows.iter().map(|row| Ok((typed_wire::table(row.table.as_ref())?, row.id.to_vec())))
+        .collect::<Result<std::collections::BTreeSet<_>, Status>>()?;
+    if rows.len() != hold.rows.len() { return Err(invalid_request_status("a hold repeats a record that it is on")); }
+    Ok(tx::Hold { id: hold.id.to_vec(), at, on, rows })
 }
 
 /// The units a removal carries, as a canonical set names them.
@@ -1277,7 +1280,7 @@ mod tests {
     #[test]
     fn a_hold_says_where_its_copies_go() {
         use proto::hold::At;
-        let hold = |at| lower_hold(&proto::Hold { id: Bytes::from_static(b"hold"), at, on: Vec::new() });
+        let hold = |at| lower_hold(&proto::Hold { id: Bytes::from_static(b"hold"), at, on: Vec::new(), rows: Vec::new() });
         assert_eq!(hold(Some(At::Place(Bytes::from_static(b"custody")))).unwrap().at, tx::HoldAt::Place(b"custody".to_vec()));
         assert_eq!(hold(Some(At::SourcePlace(proto::Empty {}))).unwrap().at, tx::HoldAt::Source);
         assert_eq!(hold(None).unwrap_err().message(), "hold.at is missing");
@@ -1290,6 +1293,7 @@ mod tests {
         let mut hold = proto::Hold {
             id: Bytes::from_static(b"hold"), at: Some(proto::hold::At::SourcePlace(proto::Empty {})),
             on: vec![on(b"unit/row", Some(true)), on(b"unit/file", Some(false))],
+            rows: Vec::new(),
         };
         assert_eq!(lower_hold(&hold).unwrap().on,
             [(b"unit/row".to_vec(), tx::HeldUnit::Stands), (b"unit/file".to_vec(), tx::HeldUnit::MayBeGone)].into());
@@ -1297,6 +1301,18 @@ mod tests {
         assert!(lower_hold(&hold).is_err(), "a unit is named once");
         hold.on = vec![on(b"unit/row", None)];
         assert_eq!(lower_hold(&hold).unwrap_err().message(), "hold.on.stands is missing", "a hold does not guess that its unit can be gone");
+    }
+
+    #[test]
+    fn a_hold_names_each_record_once_and_with_its_table() {
+        let table = TableName::new("app", "records").unwrap();
+        let row = || proto::hold::Row { table: Some(typed_wire::table_to_wire(&table)), id: Bytes::from_static(b"row") };
+        let hold = |rows| lower_hold(&proto::Hold {
+            id: Bytes::from_static(b"hold"), at: Some(proto::hold::At::SourcePlace(proto::Empty {})), on: Vec::new(), rows,
+        });
+        assert_eq!(hold(vec![row()]).unwrap().rows, [(table.clone(), b"row".to_vec())].into());
+        assert!(hold(vec![row(), row()]).is_err());
+        assert!(hold(vec![proto::hold::Row { table: None, ..row() }]).is_err());
     }
 
     #[test]

@@ -42,6 +42,15 @@ message Hold {
   // RTDB cannot tell a derived unit, which a row carries in place of too many, from any other. Name every derived unit that
   // has a held unit among its members, and every one whose members are not known.
   repeated On on = 4;
+  // A record that the hold is on, at whatever place.
+  message Row {
+    Table table = 1;
+    bytes id = 2;
+  }
+  // The records whose every version that the erase closes is copied, whatever units it carries, each once. Name a record here
+  // in each table that has versions of it from before it had a unit of its own: no unit in on tells such a version from
+  // the others of the erased subject. Leave out a table whose id was used again for another record.
+  repeated Row rows = 5;
 }
 
 // Erase every row version carrying any of units, in every typed table, in all

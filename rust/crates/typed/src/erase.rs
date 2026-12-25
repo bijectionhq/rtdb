@@ -96,11 +96,13 @@ pub(crate) fn names_its_held_units(erase: &crate::submit::EraseUnits) -> bool {
     erase.hold.is_none() && held.all(|unit| named.contains(unit))
 }
 
-/// Whether `hold` names its id and the ordinary units that it is on. Every other kind of unit says nothing of what is held: a key
+/// Whether `hold` names its id, the ordinary units that it is on, and records of tables that an erase copies. Every other kind of unit says nothing of what is held: a key
 /// generation belongs to all that one key wraps, and the units of holds, copies and preparations stand on copies alone.
 pub(crate) fn names_what_it_is_on(hold: &crate::submit::Hold) -> bool {
     !hold.id.is_empty() && hold.id.len() <= MAX_KEY_BYTES && !hold.on.is_empty() && hold.on.keys().all(|unit| {
         !is_held_unit(unit) && !is_held_preparation(unit) && !is_shown_on_a_copy(unit) && GenerationUnit::from_unit(unit).is_none()
+    }) && hold.rows.iter().all(|(table, id)| {
+        !id.is_empty() && id.len() <= MAX_KEY_BYTES && !table.is_legal_hold() && !binding::is_system_table(table)
     })
 }
 

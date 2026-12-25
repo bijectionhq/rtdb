@@ -267,7 +267,7 @@ mod tests {
     fn an_arm_s_effects_name_every_unit_it_closes_and_every_schema_it_touches() {
         let unit = b"unit/of-no-row".to_vec();
         let effects = ArmEffects::of(&[
-            Mutation::Erase(EraseUnits { units: [unit.clone()].into(), permit: [7; 32], hold: Some(Hold { id: vec![1; 16], at: HoldAt::Source, on: [(unit.clone(), HeldUnit::MayBeGone)].into() }), requested_at: None }),
+            Mutation::Erase(EraseUnits { units: [unit.clone()].into(), permit: [7; 32], hold: Some(Hold { id: vec![1; 16], at: HoldAt::Source, on: [(unit.clone(), HeldUnit::MayBeGone)].into(), rows: [].into() }), requested_at: None }),
             Mutation::DropTable { table: TableName::new("app", "gone").unwrap(), permit: [7; 32] },
         ], &[]).unwrap();
         assert_eq!(effects.closed, [UnitDigest::of(&unit)].into());
