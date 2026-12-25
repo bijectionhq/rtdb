@@ -1929,6 +1929,27 @@ async fn bulk_ingest_and_insert_select_preserve_fixed_float_embeddings() {
 }
 
 #[tokio::test]
+async fn a_header_without_effect_is_refused_by_its_name() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    let query = FlightDescriptor::new_cmd(CommandStatementQuery { query: "SELECT 1".into(), transaction_id: None }.as_any().encode_to_vec());
+    for header in ["x-rtdb-valid_at", "x-rtdb-valid-form", "x-rtdb-require"] {
+        let mut request = client.request(query.clone());
+        request.metadata_mut().insert(header, "5".parse().unwrap());
+        let refused = client.client.get_flight_info(request).await.unwrap_err();
+        assert_eq!(refused.code(), tonic::Code::InvalidArgument, "{header}");
+        assert!(refused.message().contains(header), "{}", refused.message());
+    }
+    client.headers.insert(rtdb_flight_sql::VALID_AT_HEADER, "5".parse().unwrap());
+    let refused = client.refused("INSERT INTO docs (_id) VALUES (1)", None).await;
+    assert!(refused.message().contains(rtdb_flight_sql::VALID_AT_HEADER), "{}", refused.message());
+    client.headers.remove(rtdb_flight_sql::VALID_AT_HEADER);
+    client.update("INSERT INTO docs (_id) VALUES (2)", None).await;
+    assert_eq!(client.query("SELECT _id FROM docs").await.iter().map(RecordBatch::num_rows).sum::<usize>(), 1);
+    running.stop().await;
+}
+
+#[tokio::test]
 async fn retired_owned_actions_are_not_served() {
     let running = Running::start(None, FlightTransport::default()).await;
     let mut client = Client::connect(&running.server, None).await;
@@ -1941,9 +1962,11 @@ async fn retired_owned_actions_are_not_served() {
     for name in ["rtdb.owned.OpenRead.v3", "rtdb.owned.DecideHosted.v4", "rtdb.owned.OfferFundedMutationClock.v1", "rtdb.store.v1.Read", "rtdb.store.v1.Append", "rtdb.v1.Transact"] {
         assert_eq!(client.action(name, Bytes::new()).await.unwrap_err().code(), tonic::Code::Unimplemented);
     }
+    let exchange = client.request(futures::stream::empty::<arrow_flight::FlightData>());
+    assert_eq!(client.client.do_exchange(exchange).await.unwrap_err().code(), tonic::Code::Unimplemented);
     let mut upload = client.request(futures::stream::empty::<arrow_flight::FlightData>());
     upload.metadata_mut().insert("x-rtdb-owned-write", "rtdb.owned.DecideHostedStream.v1".parse().unwrap());
-    assert_eq!(client.client.do_exchange(upload).await.unwrap_err().code(), tonic::Code::Unimplemented);
+    assert_eq!(client.client.do_exchange(upload).await.unwrap_err().code(), tonic::Code::InvalidArgument, "a retired header");
     running.stop().await;
 }
 

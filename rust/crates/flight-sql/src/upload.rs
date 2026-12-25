@@ -9,7 +9,7 @@ use tonic::{Response, Status, Streaming};
 use rtdb_grpc::status::{after_committed_rows, cancelled, invalid, flight_unsupported as unsupported, with_write};
 use rtdb_wire::grpc::anomaly as status;
 use rtdb_grpc::arrow as wire;
-use crate::{service::{Call, Output, Service, command, result_stream}};
+use crate::{service::{Call, Output, Service, command, result_stream}, ticket::FlightReadHints};
 
 struct UploadFrame {
     data: FlightData,
@@ -88,7 +88,7 @@ impl Upload {
     }
 }
 impl Service {
-    pub async fn upload(&self, call: Call, mut input: Streaming<FlightData>) -> Result<Response<Output<PutResult>>, Status> {
+    pub(crate) async fn upload(&self, call: Call, hints: FlightReadHints, mut input: Streaming<FlightData>) -> Result<Response<Output<PutResult>>, Status> {
         // The rows of the batches that a bulk load outside a transaction has committed.
         let mut committed = None;
         let work = async {
@@ -97,6 +97,8 @@ impl Service {
             let bytes = first.command_bytes()?;
             let command_bytes = bytes.len();
             let (mut charge, command) = decode_upload_command(bytes, call.memory())?;
+            // The hints of a query have no effect on a write. A query that only uploads its arguments may carry them.
+            if !matches!(command, Command::CommandPreparedStatementQuery(_)) { hints.reject_for_dml()?; }
             let mut upload = Upload { input, first: Some(first), decoder: wire::Decoder::new(Arc::clone(self.memory())), service: self.clone() };
             match command {
                 Command::CommandStatementUpdate(CommandStatementUpdate { query, transaction_id }) => {

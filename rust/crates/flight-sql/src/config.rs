@@ -17,6 +17,23 @@ pub const VALID_TO_HEADER: &str = "x-rtdb-valid-to";
 /// lowercase hex-encoded physical label bytes (fail-closed; may only narrow, never widen).
 pub const MEMBER_SCOPE_HEADER: &str = "x-rtdb-member-scope";
 
+/// Every header with the prefix `x-rtdb-` that a Flight SQL call may carry: those above, and those by which a client or a gateway
+/// names the database, a capability chain, the pool or the way of the answer.
+const KNOWN_HEADERS: [&str; 10] = [
+    FORWARDED_PEER_HEADER, CUT_HEADER, VALID_AT_HEADER, VALID_FROM_HEADER, VALID_TO_HEADER, MEMBER_SCOPE_HEADER,
+    "x-rtdb-database", rtdb_auth::CAPABILITY_CHAIN_HEADER, rtdb_grpc::origin::GATEWAY_RELAY_WITNESS_HEADER,
+    rtdb_wire::grpc::pool::POOL_TARGET_HEADER,
+];
+
+/// Refuses a header that would have no effect, by its name.
+pub(crate) fn refuse_unknown_headers(metadata: &tonic::metadata::MetadataMap) -> Result<()> {
+    let headers: &http::HeaderMap = metadata.as_ref();
+    match headers.keys().map(|name| name.as_str()).find(|name| name.starts_with("x-rtdb-") && !KNOWN_HEADERS.contains(name)) {
+        Some(name) => Err(Anomaly::from_code(crate::errors::UNKNOWN_HEADER, format!("Flight SQL has no header {name}"))),
+        None => Ok(()),
+    }
+}
+
 /// Dynamic live router selecting stateless analytical reader endpoint URIs for one `GetFlightInfo` plan.
 ///
 /// Implementations are Passive Objects queried on every `GetFlightInfo` so newly registered,

@@ -4,7 +4,7 @@
 //! The typed settings are the database, time zone, search path, default access mode, statement timeout (its default
 //! taken from the node's configuration), pinned clock and application name; every other name a client sets is an
 //! opaque user GUC. One that PostgreSQL knows and that would change what is allowed or what an answer means is taken only with
-//! the value that holds here (`settings/known.rs`). No name is reserved and no setting is a capability chain, a retry key or an await floor.
+//! the value that holds here, and a name without a dot that nobody knows is refused (`settings/known.rs`). No setting is a capability chain, a retry key or an await floor.
 
 use std::collections::BTreeMap;
 use std::sync::{Arc, Weak};
@@ -116,6 +116,15 @@ impl SessionSettings {
                 Ok(next)
             }
         }
+    }
+
+    /// Whether `name` says something of the server or of the connection, which no client sets.
+    pub fn is_fact(name: &str) -> bool { known::FACTS.contains(&name) }
+
+    /// Keeps what the server says of itself or of the connection, for `SHOW`.
+    pub(crate) fn with_fact(mut self, name: &str, value: &str) -> Self {
+        self.user_gucs.insert(name.to_owned(), value.to_owned());
+        self
     }
 
     /// `SHOW name`: a typed setting rendered as PostgreSQL renders it, or a user GUC.
@@ -381,19 +390,20 @@ mod tests {
     }
 
     #[test]
-    fn typed_names_set_typed_fields_and_every_other_name_is_an_opaque_user_guc() {
+    fn typed_names_set_typed_fields_and_every_other_known_name_is_an_opaque_user_guc() {
         let initial = initial();
         let set = initial.clone()
             .set("statement_timeout", Some("5s"), &initial).unwrap()
             .set("search_path", Some("app, \"Other\""), &initial).unwrap()
             .set("application_name", Some("psql"), &initial).unwrap()
             .set("datestyle", Some("ISO"), &initial).unwrap()
-            .set("user", Some("mallory"), &initial).unwrap();
+            .set("app.user", Some("mallory"), &initial).unwrap();
+        assert!(set.clone().set("user", Some("mallory"), &initial).is_err());
         assert_eq!(set.statement_timeout(), Some(Duration::from_secs(5)));
         assert_eq!(set.search_path(), ["app".to_owned(), "Other".to_owned()]);
         assert_eq!(set.application_name(), Some("psql"));
         assert_eq!(set.user_guc("datestyle"), Some("ISO"));
-        assert_eq!(set.user_guc("user"), Some("mallory"));
+        assert_eq!(set.user_guc("app.user"), Some("mallory"));
         assert_eq!(set.user_guc("statement_timeout"), None);
         assert_eq!(set.show("statement_timeout").as_deref(), Some("5s"));
         assert_eq!(set.show("search_path").as_deref(), Some("app, Other"));
@@ -422,17 +432,17 @@ mod tests {
 
     #[test]
     fn a_change_is_told_by_name_and_shown_value_and_a_setting_without_a_value_is_not() {
-        let earlier = initial().set("datestyle", Some("ISO"), &initial()).unwrap().set("gone", Some("1"), &initial()).unwrap();
+        let earlier = initial().set("datestyle", Some("ISO"), &initial()).unwrap().set("app.gone", Some("1"), &initial()).unwrap();
         assert!(earlier.changed_from(&earlier).is_empty());
         let now = earlier.clone().set("statement_timeout", Some("5s"), &initial()).unwrap()
-            .set("datestyle", Some("ISO, DMY"), &initial()).unwrap().set("gone", None, &initial()).unwrap();
+            .set("datestyle", Some("ISO, DMY"), &initial()).unwrap().set("app.gone", None, &initial()).unwrap();
         assert_eq!(now.changed_from(&earlier), [("statement_timeout".into(), "5s".into()), ("datestyle".into(), "ISO, DMY".into())]);
     }
 
     #[test]
     fn a_committed_transaction_changes_only_the_settings_that_it_set() {
         let began = initial().set("datestyle", Some("ISO"), &initial()).unwrap();
-        let ended = began.clone().set("search_path", Some("app"), &began).unwrap().set("datestyle", None, &began).unwrap();
+        let ended = began.clone().set("search_path", Some("app"), &began).unwrap().set("datestyle", None, &initial()).unwrap();
         let meanwhile = began.clone().with_default_access(Some(AccessMode::ReadOnly)).set("extra_float_digits", Some("3"), &began).unwrap();
         let after = meanwhile.clone().with_changes(&began, &ended);
         assert_eq!((after.default_access(), after.user_guc("extra_float_digits")), (Some(AccessMode::ReadOnly), Some("3")), "set by the session meanwhile");
@@ -510,7 +520,7 @@ mod tests {
             }
         }
         assert_eq!(initial.applying_wire(given(&[("DateStyle", "ISO")]), None).unwrap().show("datestyle").as_deref(), Some("ISO"));
-        assert_eq!(initial.applying_wire(given(&[("App", "1"), ("app", "2")]), None).unwrap_err().code, INVALID_SETTING);
+        assert_eq!(initial.applying_wire(given(&[("App.One", "1"), ("app.one", "2")]), None).unwrap_err().code, INVALID_SETTING);
         let unnamed = rtdb_wire::session::v1::Settings { search_path: vec![String::new(), "app".into()], ..Default::default() };
         assert_eq!(initial.applying_wire(unnamed, None).unwrap_err().code, INVALID_SETTING);
     }

@@ -325,6 +325,7 @@ impl Service {
     }
     async fn admit_call<T>(&self, request: &Request<T>, body_bytes: usize, route: RouteAdmission) -> Result<Call, Status> {
         if self.0.cancellation.is_cancelled() { return Err(cancelled()); }
+        crate::config::refuse_unknown_headers(request.metadata()).map_err(status)?;
         let egress = rtdb_grpc::router::require_egress(request.extensions())?.clone();
         let transport = request.extensions().get::<rtdb_grpc::origin::RequestOrigin>();
         if transport.is_some_and(|transport| transport.relayed) {
@@ -673,7 +674,8 @@ impl FlightService for Service {
     }
     async fn do_put(&self, request: Request<Streaming<flight::FlightData>>) -> Result<Response<Self::DoPutStream>, Status> {
         let call = self.call(&request, 0).await?;
-        rtdb_budget::future::boxed(|| self.upload(call, request.into_inner())).await
+        let hints = FlightReadHints::from_metadata(request.metadata()).map_err(|error| call.error(error))?;
+        rtdb_budget::future::boxed(|| self.upload(call, hints, request.into_inner())).await
     }
     async fn do_action(&self, request: Request<flight::Action>) -> Result<Response<Self::DoActionStream>, Status> {
         let name = request.get_ref().r#type.as_str();

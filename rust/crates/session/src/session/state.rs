@@ -491,6 +491,11 @@ impl SessionState {
         let next = self.settings().clone().set(name, value.as_deref(), &self.initial.settings)?;
         self.replace_settings(next)
     }
+    /// Keeps what the server says of itself or of the connection ([`SessionSettings::is_fact`]).
+    pub fn set_fact(&mut self, name: &str, value: &str) -> Result<()> {
+        let next = self.settings().clone().with_fact(name, value);
+        self.replace_settings(next)
+    }
     /// Applies a typed `rtdb.session.v1.Settings` message whole, or refuses it and changes nothing; `database` is the
     /// catalog its database resolved to.
     pub fn apply_wire_settings(&mut self, mut wire: rtdb_wire::session::v1::Settings, database: Option<String>) -> Result<()> {

@@ -140,6 +140,11 @@ pub const UNOBEYED_SETTING: Code = Code::new(
     "rtdb.session/unobeyed-setting",
     Kind::Unsupported(UnsupportedKind::Unsupported),
 );
+/// A name that no setting has.
+pub const UNKNOWN_SETTING: Code = Code::new(
+    "rtdb.session/unknown-setting",
+    Kind::Unsupported(UnsupportedKind::Unsupported),
+);
 pub const INVALID_SETTING_VALUE: Code = Code::new(
     "rtdb.session/invalid-setting-value",
     Kind::Incorrect(IncorrectKind::Invalid),

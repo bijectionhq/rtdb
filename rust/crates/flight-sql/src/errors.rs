@@ -21,6 +21,11 @@ pub const FLIGHT_SQL_TX_CONTROL_AS_SQL: Code = Code::new(
     "rtdb.flight-sql/tx-control-as-sql",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
+/// A header under this server's names that it does not know. Without a refusal its caller would believe that it has effect.
+pub const UNKNOWN_HEADER: Code = Code::new(
+    "rtdb.flight-sql/unknown-header",
+    Kind::Incorrect(IncorrectKind::Invalid),
+);
 pub const INVALID_CUT_HEADER: Code = Code::new(
     "rtdb.flight-sql/invalid-cut-header",
     Kind::Incorrect(IncorrectKind::Invalid),

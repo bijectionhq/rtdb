@@ -3,7 +3,7 @@ use std::sync::Arc;
 use rtdb_auth::{Authenticator, ListenerAuth, Method, MethodOutcome, TrustRootLookup};
 use rtdb_net::NetStream;
 use rtdb_budget::memory::MemoryReservation;
-use rtdb_session::session::Session;
+use rtdb_session::{session::Session, settings::SessionSettings};
 use rtdb_session::host::SessionHost;
 use rtdb_pg_codec::PgType;
 use rtdb_value::error::{Anomaly, Code, Kind, NotFoundKind, Result};
@@ -356,6 +356,9 @@ async fn startup(
                     .map(|(key, value)| (key.to_ascii_lowercase(), value.clone()))
                     .collect();
                 for (key, value) in startup_params {
+                    if SessionSettings::is_fact(&key) {
+                        return Err(protocol(format!("The client cannot set \"{key}\"")));
+                    }
                     parameters.insert(key, value);
                 }
                 if let Some(user) = session.state().user() {
@@ -419,6 +422,7 @@ pub(crate) async fn apply_startup<W: AsyncWrite + Unpin>(
                 writer.parameter("application_name", current).await?;
                 continue;
             }
+            name if SessionSettings::is_fact(name) => session.state_mut().set_fact(name, value)?,
             _ => session.state_mut().set_parameter(key, Some(value.clone()))?,
         }
         let told = session.state().settings().told(key, value.clone());

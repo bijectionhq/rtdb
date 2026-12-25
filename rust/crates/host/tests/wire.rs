@@ -734,7 +734,8 @@ async fn a_read_only_session_refuses_a_write_on_both_protocols() {
     }
     assert!(!tags(&client.query("INSERT INTO docs (_id) VALUES (2)").await).contains(&b'E'));
     assert_eq!(rows(&client.query("SELECT _id FROM docs").await), vec![vec![Some(b"2".to_vec())]]);
-    for sql in ["SET row_security = off", "SET DateStyle = 'German'", "SET standard_conforming_strings = off", "SET transaction_read_only = on"] {
+    for sql in ["SET row_security = off", "SET DateStyle = 'German'", "SET standard_conforming_strings = off", "SET transaction_read_only = on",
+        "SET default_transaction_read_onyl = on", "SET fallback_output_format = 'jsonld'", "SET server_version = '9.6'"] {
         assert_eq!(tags(&client.query(sql).await), b"EZ", "{sql}");
     }
     drop(client); running.stop().await;

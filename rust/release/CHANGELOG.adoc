@@ -1081,6 +1081,17 @@ Run such queries again if a decision rests on them; stored rows were not changed
 * `RESET name` returns a setting that the client opened its connection with to that value, as `RESET ALL` did. It used to remove it.
 * `SHOW standard_conforming_strings` answers `true` in every session. It answered `false` where nobody had set it, or after a reset, although a backslash in a string is always an ordinary character here.
 
+=== A setting, an option or a header without effect is refused by its name
+
+A misspelt name used to be kept, so `SET default_transaction_read_onyl = on` left a session that writes and told nobody.
+
+* `SET` of a name that this server does not know, the same name as a start-up option or in the settings of a native client is refused with `rtdb.session/unknown-setting` (`0A000`). A name with a dot, such as `app.tenant`, belongs to the application and is kept, except under `rtdb.`.
+* The settings of PostgreSQL that only change plans, limits, messages or storage are kept as before.
+* `fallback_output_format` takes `json`, `json-ld` and `transit`. Another value used to mean `json`.
+* The start-up option `replication` is refused unless it is off, and no client sets `server_version` or `user`.
+* A Flight SQL call with a header under `x-rtdb-` that Flight SQL does not know is refused with `rtdb.flight-sql/unknown-header`. That includes `x-rtdb-require`, whose features Flight SQL does not offer.
+* `x-rtdb-cut`, `x-rtdb-valid-at`, `x-rtdb-valid-from`, `x-rtdb-valid-to` and `x-rtdb-member-scope` are refused on a Flight SQL upload that writes. They had no effect there.
+
 === A session whose time zone a node does not know can set another
 
 A native session that moves to a node with older time zone data can have a zone that this node does not know.
