@@ -11,6 +11,41 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Classification of an SQL keyword in the RTDB grammar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum KeywordClass {
+    /// Reserved SQL keyword (cannot be used as an unquoted column/table identifier without special context).
+    Reserved,
+    /// Unreserved keyword (recognized in keyword positions, usable as an identifier elsewhere).
+    Unreserved,
+    /// Built-in SQL type name keyword.
+    TypeName,
+    /// Built-in SQL keyword-syntax function name (`COALESCE`, `EXTRACT`, `POSITION`, `SUBSTRING`, `TRIM`, ...).
+    FunctionName,
+}
+
+/// Static RTDB SQL keyword vocabulary.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct Keyword {
+    pub canonical: &'static str,
+    pub class: KeywordClass,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl Keyword {
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures out <==> (self.class is Reserved),
+    ))]
+    pub const fn is_reserved(self) -> bool {
+        match self.class {
+            KeywordClass::Reserved => true,
+            KeywordClass::Unreserved | KeywordClass::TypeName | KeywordClass::FunctionName => false,
+        }
+    }
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
 
@@ -35,13 +70,18 @@ pub open spec fn spells_none(table: Seq<&[u8]>, word: Seq<u8>) -> bool {
     forall|j: int| 0 <= j < table.len() ==> !spells(word, #[trigger] table[j]@)
 }
 
+/// Every two distinct entries of `table` have distinct byte spellings.
+pub open spec fn distinct_spellings(table: Seq<&[u8]>) -> bool {
+    forall|a: int, b: int| 0 <= a < table.len() && 0 <= b < table.len() && a != b ==> table[a]@ != table[b]@
+}
+
 /// With distinct spellings, the first entry a word spells is the only one.
 pub proof fn first_is_only(table: Seq<&[u8]>, word: Seq<u8>, at: int, other: int)
     requires
         first_spelled(table, word, at),
         0 <= other < table.len(),
         spells(word, table[other]@),
-        forall|a: int, b: int| 0 <= a < table.len() && 0 <= b < table.len() && a != b ==> table[a]@ != table[b]@,
+        distinct_spellings(table),
     ensures other == at,
 {
     if other != at {
@@ -49,6 +89,81 @@ pub proof fn first_is_only(table: Seq<&[u8]>, word: Seq<u8>, at: int, other: int
     }
 }
 
+}
+
+/// Whether two spellings are the same bytes.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> a@ == b@,
+))]
+pub const fn same_spelling(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut k = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            k <= a@.len(),
+            a@.len() == b@.len(),
+            forall|j: int| 0 <= j < k ==> a@[j] == b@[j],
+        decreases a@.len() - k,
+    ))]
+    while k < a.len() {
+        if a[k] != b[k] {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(a@[k as int] != b@[k as int]); }
+            return false;
+        }
+        k += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(a@ =~= b@); }
+    true
+}
+
+/// Whether every keyword is spelled once, so the first entry a word spells is the only one (`first_is_only`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> distinct_spellings(spellings@),
+))]
+pub const fn spellings_distinct(spellings: &[&[u8]]) -> bool {
+    let mut a = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            a <= spellings@.len(),
+            forall|i: int, j: int| 0 <= i < a && i < j < spellings@.len() ==> spellings@[i]@ != spellings@[j]@,
+        decreases spellings@.len() - a,
+    ))]
+    while a < spellings.len() {
+        let mut b = a + 1;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                a < b <= spellings@.len(),
+                forall|i: int, j: int| 0 <= i < a && i < j < spellings@.len() ==> spellings@[i]@ != spellings@[j]@,
+                forall|j: int| a < j < b ==> spellings@[a as int]@ != spellings@[j]@,
+            decreases spellings@.len() - b,
+        ))]
+        while b < spellings.len() {
+            if same_spelling(spellings[a], spellings[b]) {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(0 <= a < spellings@.len() && 0 <= b < spellings@.len() && a != b && spellings@[a as int]@ == spellings@[b as int]@);
+                }
+                return false;
+            }
+            b += 1;
+        }
+        a += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int, j: int| 0 <= i < spellings@.len() && 0 <= j < spellings@.len() && i != j implies spellings@[i]@ != spellings@[j]@ by {
+            if i < j {
+                assert(spellings@[i]@ != spellings@[j]@);
+            } else {
+                assert(spellings@[j]@ != spellings@[i]@);
+            }
+        };
+    }
+    true
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -106,6 +221,39 @@ pub fn position(table: &[&[u8]], word: &[u8]) -> Option<usize> {
         at += 1;
     }
     None
+}
+
+/// The keyword entry of `keywords` spelled by `word`, given parallel `spellings`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires keywords@.len() == spellings@.len(),
+    ensures
+        match out {
+            Some(kw) => exists|at: int| first_spelled(spellings@, word@, at) && kw == keywords@[at],
+            None => spells_none(spellings@, word@),
+        },
+))]
+pub fn lookup_in(keywords: &[Keyword], spellings: &[&[u8]], word: &[u8]) -> Option<Keyword> {
+    match position(spellings, word) {
+        Some(at) => Some(keywords[at]),
+        None => None,
+    }
+}
+
+/// Whether `word` spells any entry of `spellings`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> !spells_none(spellings@, word@),
+))]
+pub fn is_keyword_in(spellings: &[&[u8]], word: &[u8]) -> bool {
+    match position(spellings, word) {
+        Some(at) => {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(spells(word@, spellings@[at as int]@));
+            }
+            true
+        }
+        None => false,
+    }
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

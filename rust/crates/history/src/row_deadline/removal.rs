@@ -124,6 +124,154 @@ fn removed_after(armed: Written, removed: Option<Written>) -> bool {
     }
 }
 
+/// Whether a deadline timestamp in microseconds is valid (non-negative).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (at_micros >= 0)))]
+pub fn valid_time(at_micros: i64) -> bool {
+    at_micros >= 0
+}
+
+/// Whether an arming recorded at `written` was written strictly above `floor` (or has no recorded write version).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match written { Some(at) => at > floor, None => true },
+))]
+pub fn written_above(written: Option<u64>, floor: u64) -> bool {
+    match written {
+        Some(at) => at > floor,
+        None => true,
+    }
+}
+
+/// The exclusive end byte of a namespace tag, or `None` for the maximum tag `u8::MAX`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if tag < u8::MAX { Some((tag + 1) as u8) } else { None },
+))]
+pub fn next_namespace_byte(tag: u8) -> Option<u8> {
+    if tag < u8::MAX { Some(tag + 1) } else { None }
+}
+
+/// Ensures a derived replacement event id is neither all-zero nor equal to `previous`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@ != [0u8; 16]@,
+    out@ != previous@,
+    (id@ != [0u8; 16]@ && id@ != previous@) ==> out@ == id@,
+))]
+#[allow(clippy::indexing_slicing, reason = "Verus proves index 0 is in bounds of [u8; 16].")]
+pub fn fallback_id_nonzero(mut id: [u8; 16], previous: [u8; 16]) -> [u8; 16] {
+    let zero = [0u8; 16];
+    let b0 = id[0];
+    let b1 = b0 ^ 1;
+    let b2 = b1 ^ 2;
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(b1 == (b0 ^ 1u8) && b2 == ((b0 ^ 1u8) ^ 2u8) && b1 != b0 && b2 != b0 && b2 != b1) by (bit_vector)
+            requires b1 == (b0 ^ 1u8), b2 == (b1 ^ 2u8);
+    }
+    let bad = id == zero || id == previous;
+    if bad {
+        id[0] = b1;
+        if id == zero || id == previous {
+            id[0] = b2;
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if id@ == zero@ { assert(id == zero); }
+        if id@ == previous@ { assert(id == previous); }
+    }
+    id
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Escapes `bytes` by doubling each `0x00` byte as `0x00 0xFF`.
+#[verifier::opaque]
+pub open spec fn escaped(bytes: Seq<u8>) -> Seq<u8>
+    decreases bytes.len(),
+{
+    if bytes.len() == 0 {
+        Seq::empty()
+    } else {
+        let last = bytes.last();
+        escaped(bytes.drop_last()) + if last == 0u8 { seq![0u8, 0xFFu8] } else { seq![last] }
+    }
+}
+
+}
+
+/// Appends the zero-escaped encoding of `bytes` (`0x00` -> `0x00 0xFF`) onto `key`.
+#[cfg_attr(verus_keep_ghost, verus_spec(
+    ensures key@ == old(key)@ + escaped(bytes@),
+))]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub fn escape_into(key: &mut Vec<u8>, bytes: &[u8]) {
+    #[cfg(verus_keep_ghost)]
+    proof! { reveal(escaped); }
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= bytes@.len(),
+            key@ == old(key)@ + escaped(bytes@.take(i as int)),
+        decreases bytes@.len() - i,
+    ))]
+    while i < bytes.len() {
+        let byte = bytes[i];
+        key.push(byte);
+        if byte == 0 {
+            key.push(0xFF);
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            reveal(escaped);
+            let next = bytes@.take((i + 1) as int);
+            assert(next.drop_last() =~= bytes@.take(i as int));
+            assert(next.last() == byte);
+            assert(key@ =~= old(key)@ + escaped(next));
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(bytes@.take(bytes@.len() as int) =~= bytes@); }
+}
+
+/// Whether a row matches a `RowRange`'s table filter and half-open `[start, end)` key bounds.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_table && ge_start && lt_end)))]
+pub fn slot_key_in_range(same_table: bool, ge_start: bool, lt_end: bool) -> bool {
+    same_table && ge_start && lt_end
+}
+
+/// Computes the exclusive end index `[first, first + n)` of a non-empty Merkle range proof within `size`, or `None`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(end) ==> n > 0 && end as int == first as int + n as int && end <= size,
+    out is None ==> n == 0 || first as int + n as int > size as int,
+))]
+pub fn range_proof_end(first: u64, n: u64, size: u64) -> Option<u64> {
+    if n == 0 {
+        return None;
+    }
+    match first.checked_add(n) {
+        Some(end) if end <= size => Some(end),
+        _ => None,
+    }
+}
+
+/// Whether a decoded Merkle `TreeRoot` respects `max_leaves` and uses the canonical empty root when empty.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (size <= max_leaves && (size != 0 || root_is_empty)),
+))]
+pub fn tree_root_valid(size: u64, max_leaves: u64, root_is_empty: bool) -> bool {
+    size <= max_leaves && (size != 0 || root_is_empty)
+}
+
+/// The exclusive end index `first + n` of a range proof over `n` leaves, or `None` on overflow.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out matches Some(end) ==> end as int == first as int + n as int,
+    out is None ==> first as int + n as int > u64::MAX as int,
+))]
+pub fn merkle_run_end(first: u64, n: usize) -> Option<u64> {
+    first.checked_add(n as u64)
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

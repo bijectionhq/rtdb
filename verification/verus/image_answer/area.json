@@ -121,6 +121,57 @@
      "category": "invariant not satisfied at end of loop body"
     }
    ]
+  },
+  "same_digest_ignores_mismatch": {
+   "defect": "Two different unit digests compare equal.",
+   "mutate": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "find": "if one[i] != other[i] { return false; }",
+     "replace": "if false && one[i] != other[i] { return false; }"
+    }
+   ],
+   "expect": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "function": "same_digest",
+     "category": "invariant not satisfied at end of loop body"
+    }
+   ]
+  },
+  "is_held_returns_false": {
+   "defect": "A held erase is reported as unheld.",
+   "mutate": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "find": "if holds_at(&closures[next], at) { return true; }",
+     "replace": "if false && holds_at(&closures[next], at) { return true; }"
+    }
+   ],
+   "expect": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "function": "is_held",
+     "category": "invariant not satisfied at end of loop body"
+    }
+   ]
+  },
+  "is_masked_returns_false": {
+   "defect": "A masked erase is reported as unmasked.",
+   "mutate": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "find": "if masks_whole(&closures[next], named) { return true; }",
+     "replace": "if false && masks_whole(&closures[next], named) { return true; }"
+    }
+   ],
+   "expect": [
+    {
+     "file": "rust/crates/erase-ledger/src/carried/answer.rs",
+     "function": "is_masked",
+     "category": "invariant not satisfied at end of loop body"
+    }
+   ]
   }
  }
 }

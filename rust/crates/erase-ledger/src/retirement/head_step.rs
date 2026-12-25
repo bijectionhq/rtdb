@@ -31,3 +31,31 @@ pub(crate) fn reached(head: Option<Retirement>, position: u64) -> bool {
 pub(crate) fn advances(observed: Option<Retirement>, next: Retirement) -> bool {
     !reached(observed, next.through)
 }
+
+/// Whether the router-surface evidence in a purge receipt matches the entry's erased router models.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == ((!has_models && !has_line) || (has_models && has_line && line_matches)),
+))]
+pub(crate) fn router_evidence_matches(has_models: bool, has_line: bool, line_matches: bool) -> bool {
+    if !has_models && !has_line {
+        true
+    } else {
+        has_models && has_line && line_matches
+    }
+}
+
+/// Whether an archived receipt satisfies every condition to admit a retirement mask.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_issuer && same_position && is_settled && covers_entry && routers_ok && digest_matches),
+))]
+pub(crate) fn settled_mask_admitted(
+    same_issuer: bool, same_position: bool, is_settled: bool, covers_entry: bool, routers_ok: bool, digest_matches: bool,
+) -> bool {
+    same_issuer && same_position && is_settled && covers_entry && routers_ok && digest_matches
+}
+
+/// Whether a decoded retirement record has its exclusive floor strictly above `through`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (through < floor)))]
+pub(crate) fn record_floor_valid(through: u64, floor: u64) -> bool {
+    through < floor
+}

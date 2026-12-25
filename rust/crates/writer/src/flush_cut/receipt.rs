@@ -32,27 +32,30 @@ pub(super) open spec fn due<E>(rows: Rows<E>, end: int, floor: Option<Timestamp>
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires count == rows@.len(), observations(read, rows@),
+    requires forall|i: usize| i < count ==> #[trigger] call_requires(read, (i,)),
     ensures
-        out is Ok <==> checked(rows@, count as int),
-        out matches Ok(h) ==> forall|w: Option<Timestamp>| #[trigger] reached(h, w)
-            == (reached(prior, w) || due(rows@, count as int, w)),
-        out matches Err(e) ==> exists|i: int| 0 <= i < count
-            && #[trigger] rows@[i] == Err(e) && checked(rows@, i),
+        forall|rows: Rows<E>| rows.len() == count && #[trigger] observations(read, rows) ==> {
+            &&& out is Ok <==> checked(rows, count as int)
+            &&& out matches Ok(h) ==> forall|w: Option<Timestamp>| #[trigger] reached(h, w)
+                == (reached(prior, w) || due(rows, count as int, w))
+            &&& out matches Err(e) ==> exists|i: int| 0 <= i < count
+                && #[trigger] rows[i] == Err(e) && checked(rows, i)
+        },
 ))]
 pub(super) fn observe<E, Read: Fn(usize) -> Result<Option<Timestamp>, E>>(
     prior: Option<Timestamp>, count: usize, read: Read,
-    #[cfg(verus_keep_ghost)] rows: Ghost<Rows<E>>,
 ) -> Result<Option<Timestamp>, E> {
     let mut at = 0;
     let mut summary = prior;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            at <= count == rows@.len(),
-            observations(read, rows@),
-            checked(rows@, at as int),
-            forall|w: Option<Timestamp>| #[trigger] reached(summary, w)
-                == (reached(prior, w) || due(rows@, at as int, w)),
+            at <= count,
+            forall|i: usize| i < count ==> #[trigger] call_requires(read, (i,)),
+            forall|rows: Rows<E>| rows.len() == count && #[trigger] observations(read, rows) ==> {
+                &&& checked(rows, at as int)
+                &&& forall|w: Option<Timestamp>| #[trigger] reached(summary, w)
+                    == (reached(prior, w) || due(rows, at as int, w))
+            },
         decreases count - at,
     ))]
     while at < count {

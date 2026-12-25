@@ -12,7 +12,7 @@ use super::partition_step::base4_bucket;
 
 #[cfg(verus_keep_ghost)]
 use super::{
-    leaf_merge_step::{iid_rank, IidAt},
+    leaf_merge_step::{iid_rank, reads_iid, IidAt},
     leaf_split_step::{
         bucket_output_preserves_the_run, callback_matches, child_follows, child_runs, count_rows, counts_add,
         factory_matches, in_bucket, row_in_path, storable, stored_runs, sum_bucket_counts, valid_path, valid_run,
@@ -713,9 +713,9 @@ where
             return Ok(out);
         }
         let waiting = pending.into_iter();
-        #[cfg(verus_keep_ghost)]
-        proof_with! { Ghost(log@ + added), Ghost(iid_at) }
         let merged = super::leaf_sort_step::merge_pending_rows(data, waiting, read_iid)?;
+        #[cfg(verus_keep_ghost)]
+        proof! { assert(reads_iid(read_iid, iid_at)); }
         merged
     };
     let buckets = node.buckets();

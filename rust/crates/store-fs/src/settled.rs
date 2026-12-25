@@ -12,7 +12,7 @@ use vstd::prelude::*;
 /// When a directory is synced for an answer.
 #[derive(Clone, Copy)]
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) enum Step {
     /// The operation has changed nothing and stands for no change.
     Before,
@@ -45,11 +45,48 @@ pub(crate) enum Flush<E> {
 
 /// An answer that cannot be given.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(crate) struct Refused<E> {
     pub(crate) error: E,
     /// A change may stand all the same.
     pub(crate) unknown: bool,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const GENERATION_BYTES: usize = 16;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const DIGEST_BYTES: usize = 32;
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+pub(crate) const METADATA_BYTES: usize = 48;
+
+/// Parsed Apple durability setting.
+#[derive(Clone, Copy)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+pub(crate) enum SyncChoice {
+    Full,
+    Fsync,
+}
+
+/// Decision for one segment while inspecting a read path on fallback platforms.
+#[derive(Clone, Copy)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+pub(crate) enum ReadPathStep {
+    Reject,
+    Descend,
+    Found,
+}
+
+/// Decision for one segment while walking an inventory prefix.
+#[derive(Clone, Copy)]
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+pub(crate) enum InventoryPathStep {
+    Found,
+    Absent,
+    Descend,
+    Invalid,
 }
 
 #[cfg(verus_keep_ghost)]
@@ -78,6 +115,32 @@ impl<E> Flush<E> {
             _ => arbitrary(),
         }
     }
+}
+
+pub(crate) open spec fn ascii_lower_spec(b: u8) -> u8 {
+    if 65 <= b <= 90 { (b + 32) as u8 } else { b }
+}
+
+pub(crate) open spec fn is_full_word(bytes: Seq<u8>) -> bool {
+    &&& bytes.len() == 4
+    &&& ascii_lower_spec(bytes[0]) == 102
+    &&& ascii_lower_spec(bytes[1]) == 117
+    &&& ascii_lower_spec(bytes[2]) == 108
+    &&& ascii_lower_spec(bytes[3]) == 108
+}
+
+pub(crate) open spec fn is_fsync_word(bytes: Seq<u8>) -> bool {
+    &&& bytes.len() == 5
+    &&& ascii_lower_spec(bytes[0]) == 102
+    &&& ascii_lower_spec(bytes[1]) == 115
+    &&& ascii_lower_spec(bytes[2]) == 121
+    &&& ascii_lower_spec(bytes[3]) == 110
+    &&& ascii_lower_spec(bytes[4]) == 99
+}
+
+pub(crate) open spec fn be_u64_spec(b: Seq<u8>) -> int {
+    (((((((b[0] as int * 256 + b[1] as int) * 256 + b[2] as int) * 256 + b[3] as int) * 256
+        + b[4] as int) * 256 + b[5] as int) * 256 + b[6] as int) * 256 + b[7] as int)
 }
 
 }
@@ -121,4 +184,261 @@ pub(crate) fn is_changed(settled: u64, count: u64) -> bool {
 ))]
 pub(crate) fn raised(count: u64) -> Option<u64> {
     if count < u64::MAX { Some(count + 1) } else { None }
+}
+
+/// Validates a half-open byte range `[start, end)` against an object of `length` bytes and returns its byte count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is None <==> start > end || end > length,
+    out matches Some(count) ==> start <= end <= length && count == end - start,
+))]
+pub(crate) fn checked_range_len(start: u64, end: u64, length: u64) -> Option<u64> {
+    if start > end || end > length {
+        None
+    } else {
+        Some(end - start)
+    }
+}
+
+/// Preallocation capacity for reading a whole file of `length` bytes without truncating or panicking.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    if length <= usize::MAX as u64 { out as u64 == length } else { out == 0 },
+))]
+pub(crate) fn read_capacity(length: u64) -> usize {
+    if length <= usize::MAX as u64 { length as usize } else { 0 }
+}
+
+/// Lowercases an ASCII uppercase byte, leaving all other bytes unchanged.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ascii_lower_spec(b)))]
+pub(crate) fn ascii_lower(b: u8) -> u8 {
+    if b >= b'A' && b <= b'Z' { b + 32 } else { b }
+}
+
+/// Parses an already-trimmed Apple durability setting: absent, empty, or `"full"` selects `Full`, `"fsync"` selects
+/// `Fsync`, and any other value is refused.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match trimmed {
+    None => out == Some(SyncChoice::Full),
+    Some(bytes) => if bytes@.len() == 0 || is_full_word(bytes@) {
+        out == Some(SyncChoice::Full)
+    } else if is_fsync_word(bytes@) {
+        out == Some(SyncChoice::Fsync)
+    } else {
+        out is None
+    },
+}))]
+#[allow(clippy::indexing_slicing, clippy::len_zero, reason = "Each branch checks exact slice length before indexing.")]
+pub(crate) fn parse_sync_setting(trimmed: Option<&[u8]>) -> Option<SyncChoice> {
+    let Some(bytes) = trimmed else {
+        return Some(SyncChoice::Full);
+    };
+    if bytes.len() == 0 {
+        return Some(SyncChoice::Full);
+    }
+    if bytes.len() == 4
+        && ascii_lower(bytes[0]) == b'f'
+        && ascii_lower(bytes[1]) == b'u'
+        && ascii_lower(bytes[2]) == b'l'
+        && ascii_lower(bytes[3]) == b'l'
+    {
+        return Some(SyncChoice::Full);
+    }
+    if bytes.len() == 5
+        && ascii_lower(bytes[0]) == b'f'
+        && ascii_lower(bytes[1]) == b's'
+        && ascii_lower(bytes[2]) == b'y'
+        && ascii_lower(bytes[3]) == b'n'
+        && ascii_lower(bytes[4]) == b'c'
+    {
+        return Some(SyncChoice::Fsync);
+    }
+    None
+}
+
+/// Decodes the lock-file change counter: empty means zero, eight bytes hold a big-endian `u64`, anything else is torn.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    bytes@.len() == 0 ==> out == Some(0u64),
+    bytes@.len() == 8 ==> (out matches Some(v) && v as int == be_u64_spec(bytes@)),
+    bytes@.len() != 0 && bytes@.len() != 8 ==> out is None,
+))]
+#[allow(clippy::indexing_slicing, clippy::len_zero, reason = "Length is checked equal to 8 before indexing bytes 0..8.")]
+pub(crate) fn decode_change_count(bytes: &[u8]) -> Option<u64> {
+    if bytes.len() == 0 {
+        return Some(0);
+    }
+    if bytes.len() != 8 {
+        return None;
+    }
+    let b0 = bytes[0] as u64;
+    let b1 = bytes[1] as u64;
+    let b2 = bytes[2] as u64;
+    let b3 = bytes[3] as u64;
+    let b4 = bytes[4] as u64;
+    let b5 = bytes[5] as u64;
+    let b6 = bytes[6] as u64;
+    let b7 = bytes[7] as u64;
+    let v = ((((((b0 * 256 + b1) * 256 + b2) * 256 + b3) * 256 + b4) * 256 + b5) * 256 + b6) * 256 + b7;
+    Some(v)
+}
+
+/// Packs a 16-byte generation UUID and 32-byte SHA-256 digest into the 48-byte xattr/stream payload.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out@.subrange(0, 16) == generation@,
+    out@.subrange(16, 48) == digest@,
+))]
+#[allow(clippy::indexing_slicing, reason = "Constant indices are statically within the fixed array length.")]
+pub(crate) fn pack_object_metadata(generation: &[u8; 16], digest: &[u8; 32]) -> [u8; 48] {
+    let raw = [
+        generation[0], generation[1], generation[2], generation[3],
+        generation[4], generation[5], generation[6], generation[7],
+        generation[8], generation[9], generation[10], generation[11],
+        generation[12], generation[13], generation[14], generation[15],
+        digest[0], digest[1], digest[2], digest[3], digest[4], digest[5], digest[6], digest[7],
+        digest[8], digest[9], digest[10], digest[11], digest[12], digest[13], digest[14], digest[15],
+        digest[16], digest[17], digest[18], digest[19], digest[20], digest[21], digest[22], digest[23],
+        digest[24], digest[25], digest[26], digest[27], digest[28], digest[29], digest[30], digest[31],
+    ];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(raw@.subrange(0, 16) =~= generation@);
+        assert(raw@.subrange(16, 48) =~= digest@);
+    }
+    raw
+}
+
+/// Unpacks the 48-byte xattr/stream payload into its 16-byte generation UUID and 32-byte SHA-256 digest.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0@ == raw@.subrange(0, 16),
+    out.1@ == raw@.subrange(16, 48),
+))]
+#[allow(clippy::indexing_slicing, reason = "Constant indices are statically within the fixed array length.")]
+pub(crate) fn unpack_object_metadata(raw: &[u8; 48]) -> ([u8; 16], [u8; 32]) {
+    let generation = [
+        raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6], raw[7],
+        raw[8], raw[9], raw[10], raw[11], raw[12], raw[13], raw[14], raw[15],
+    ];
+    let digest = [
+        raw[16], raw[17], raw[18], raw[19], raw[20], raw[21], raw[22], raw[23],
+        raw[24], raw[25], raw[26], raw[27], raw[28], raw[29], raw[30], raw[31],
+        raw[32], raw[33], raw[34], raw[35], raw[36], raw[37], raw[38], raw[39],
+        raw[40], raw[41], raw[42], raw[43], raw[44], raw[45], raw[46], raw[47],
+    ];
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(generation@ =~= raw@.subrange(0, 16));
+        assert(digest@ =~= raw@.subrange(16, 48));
+    }
+    (generation, digest)
+}
+
+/// Whether a directory entry is excluded from object inventory (dotfiles everywhere, key-home at the root).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (starts_with_dot || (at_root && is_key_home))))]
+pub(crate) fn is_hidden_inventory_name(starts_with_dot: bool, at_root: bool, is_key_home: bool) -> bool {
+    starts_with_dot || (at_root && is_key_home)
+}
+
+/// Whether an ordered inventory entry lies strictly before the continuation boundary and can be skipped.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (at_or_before_after && (!is_dir || !after_under_dir))))]
+pub(crate) fn should_skip_inventory_entry(at_or_before_after: bool, is_dir: bool, after_under_dir: bool) -> bool {
+    at_or_before_after && (!is_dir || !after_under_dir)
+}
+
+/// Caps a child-listing request limit to the provider's maximum page size.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == if requested < cap { requested } else { cap }))]
+pub(crate) fn child_page_limit(requested: usize, cap: usize) -> usize {
+    if requested < cap { requested } else { cap }
+}
+
+/// Whether a child listing reached a certified complete end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (!interrupted && certified)))]
+pub(crate) fn child_listing_ended(interrupted: bool, certified: bool) -> bool {
+    !interrupted && certified
+}
+
+/// Whether a resumed child-listing cursor belongs to the requested namespace and prefix.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (same_namespace && same_prefix)))]
+pub(crate) fn child_cursor_matches(same_namespace: bool, same_prefix: bool) -> bool {
+    same_namespace && same_prefix
+}
+
+/// Classifies one segment while walking a read path on fallback platforms: symlinks and non-directory parents are
+/// rejected; directory parents continue; the final non-symlink segment is returned.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Reject <==> is_symlink || (has_more && !is_dir),
+    out is Descend <==> !is_symlink && has_more && is_dir,
+    out is Found <==> !is_symlink && !has_more,
+))]
+pub(crate) fn inspect_path_step(is_symlink: bool, is_dir: bool, has_more: bool) -> ReadPathStep {
+    if is_symlink || (has_more && !is_dir) {
+        ReadPathStep::Reject
+    } else if has_more {
+        ReadPathStep::Descend
+    } else {
+        ReadPathStep::Found
+    }
+}
+
+/// Classifies one segment while resolving an inventory prefix: the last segment is found; an intermediate regular file
+/// means no descendant exists; an intermediate directory descends; anything else is invalid.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    is_last ==> out is Found,
+    !is_last && is_file ==> out is Absent,
+    !is_last && !is_file && is_dir ==> out is Descend,
+    !is_last && !is_file && !is_dir ==> out is Invalid,
+))]
+pub(crate) fn inventory_path_step(is_last: bool, is_file: bool, is_dir: bool) -> InventoryPathStep {
+    if is_last {
+        InventoryPathStep::Found
+    } else if is_file {
+        InventoryPathStep::Absent
+    } else if is_dir {
+        InventoryPathStep::Descend
+    } else {
+        InventoryPathStep::Invalid
+    }
+}
+
+/// Whether a Windows directory or file handle matches the expected kind and is not a reparse point.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> is_expected_kind && (attributes & reparse_flag == 0)))]
+pub(crate) fn is_plain_windows_entry(is_expected_kind: bool, attributes: u32, reparse_flag: u32) -> bool {
+    is_expected_kind && (attributes & reparse_flag == 0)
+}
+
+/// Whether two `(device, inode)` directory identities are equal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (expected.0 == observed.0 && expected.1 == observed.1)))]
+pub(crate) fn is_same_identity(expected: (u64, u64), observed: (u64, u64)) -> bool {
+    expected.0 == observed.0 && expected.1 == observed.1
+}
+
+/// Whether a POSIX directory entry name is `.` or `..`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (
+    (name@.len() == 1 && name@[0] == 46)
+    || (name@.len() == 2 && name@[0] == 46 && name@[1] == 46)
+)))]
+#[allow(clippy::indexing_slicing, reason = "Exact slice lengths 1 and 2 are checked before indexing.")]
+pub(crate) fn is_dot_entry(name: &[u8]) -> bool {
+    (name.len() == 1 && name[0] == b'.')
+        || (name.len() == 2 && name[0] == b'.' && name[1] == b'.')
+}
+
+/// Whether an opened directory handle for syncing is a real directory and not a symlink.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (is_dir && !is_symlink)))]
+pub(crate) fn is_sync_dir_valid(is_dir: bool, is_symlink: bool) -> bool {
+    is_dir && !is_symlink
+}
+
+/// Whether an observed object size satisfies an optional expected length.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> match expected {
+    Some(len) => len == actual,
+    None => true,
+}))]
+pub(crate) fn matches_expected_length(expected: Option<u64>, actual: u64) -> bool {
+    match expected {
+        Some(len) => len == actual,
+        None => true,
+    }
+}
+
+/// Whether a raw xattr read length matches the fixed 48-byte object metadata size.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> length == METADATA_BYTES as isize))]
+pub(crate) fn is_xattr_length_valid(length: isize) -> bool {
+    length == METADATA_BYTES as isize
 }

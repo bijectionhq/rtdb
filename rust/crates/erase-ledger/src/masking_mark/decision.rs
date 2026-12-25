@@ -19,7 +19,8 @@ use vstd::prelude::*;
 ///
 /// It stays true, because the mark only rises and later erases lie above the position, so it is `Copy`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ToldThrough {
     database: DatabaseId,
     through: u64,
@@ -33,7 +34,8 @@ pub struct ToldThrough {
 /// It stays true: each erase through it has its entry, and the mark only rises. So a register that takes it late says
 /// nothing false, whoever writes the database by then.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct ProvedMark {
     database: DatabaseId,
     erase: Option<u64>,
@@ -42,7 +44,8 @@ pub struct ProvedMark {
 
 /// Which of the listed entries count.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Counted {
     /// The first so many.
     First(usize),

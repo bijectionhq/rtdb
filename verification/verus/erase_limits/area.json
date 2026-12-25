@@ -9,6 +9,13 @@
   "required_functions": {
     "proof::limits::LedgerRoom::of": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
     "proof::limits::removal_due": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+    "proof::limits::cache_matches_chain": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+    "proof::limits::seal_group_valid": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+    "proof::limits::position_in_range": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+    "proof::limits::inherited_range_valid": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+    "proof::limits::should_check_whole": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+    "proof::limits::suffix_reached_through": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+    "proof::limits::ledger_lacks_runs": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
     "proof::laws::a_growing_ledger_gains_no_room": "verification/verus/erase_limits/laws.rs",
     "proof::laws::a_punctual_erase_keeps_its_deadline": "verification/verus/erase_limits/laws.rs"
   },
@@ -60,6 +67,125 @@
         {
           "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
           "function": "removal_due",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cache_with_missing_runs_matches": {
+      "defect": "A cached reading that lacks runs for retired entries is still treated as matching.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    chain_len == ledgers_len && all_serve && !any_lacks_runs\n}",
+          "replace": "    chain_len == ledgers_len && all_serve\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "cache_matches_chain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_position_seal_group_valid": {
+      "defect": "A seal preparation at position 0 is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    same_database && position > 0\n}",
+          "replace": "    same_database\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "seal_group_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "position_in_range_includes_endpoint": {
+      "defect": "An entry at the exclusive upper endpoint is treated as strictly inside the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    position > after && position < through\n}",
+          "replace": "    position > after && position <= through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "position_in_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inherited_range_allows_non_advancing": {
+      "defect": "An inherited mask range that does not advance past after is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "        Some(prev) => prev < through,",
+          "replace": "        Some(prev) => prev <= through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "inherited_range_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "should_check_whole_skips_retired": {
+      "defect": "A retired ledger skips the whole-mark confirmation check.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    has_retired || has_cached_newest\n}",
+          "replace": "    has_cached_newest\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "should_check_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "suffix_reached_ignores_missing_newest": {
+      "defect": "A chain read that found no entry satisfies a required upper bound.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "            Some(at) => at == expected,\n            None => false,",
+          "replace": "            Some(at) => at == expected,\n            None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "suffix_reached_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "lacks_runs_ignores_retired": {
+      "defect": "A ledger with retired entries and no open runs claims it lacks no runs.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "find": "    has_retired && !has_runs\n}",
+          "replace": "    false && has_retired && !has_runs\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/erase_ledger/limits.rs",
+          "function": "ledger_lacks_runs",
           "category": "postcondition not satisfied"
         }
       ]

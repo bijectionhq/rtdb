@@ -400,7 +400,7 @@ impl PinRegister {
 
     /// The slots of `class` a new key can still take.
     pub const fn free(&self, class: PinClass) -> usize {
-        self.limits.of(class).saturating_sub(self.occupancy.of_class(class))
+        pin_charge::free_slots(self.limits.of(class), self.occupancy.of_class(class))
     }
 }
 
@@ -545,7 +545,7 @@ pub fn within_arm_fence(before: Option<Timestamp>, settling: PinSettling) -> boo
 /// ordered, so the pin would be armed on nothing.
 pub fn check_arm(settling: Option<PinSettling>, witnessed_lo: Option<WitnessedLower>) -> Result<()> {
     if let Some(settling) = settling
-        && past_fence(settling, witnessed_lo)
+        && pin_charge::arm_fence_active(true, past_fence(settling, witnessed_lo))
     {
         return Err(Anomaly::from_code(OUT_OF_WINDOW, "A pin is armed on a request whose fence has already passed")
             .with_context("fence", settling.fence.0.into()));
@@ -665,7 +665,7 @@ impl CursorPinWindow {
             Anomaly::from_code(OUT_OF_WINDOW, "The cursor expiry exceeds the timestamp range")
         })?;
         let window = Self::from_expiry(expires);
-        if now >= window.warn_at {
+        if !pin_charge::window_warns_after(now.0, window.warn_at.0) {
             return Err(Anomaly::from_code(OUT_OF_WINDOW, "The retained cut cannot be held long enough to warn before expiry"));
         }
         Ok(window)
@@ -680,15 +680,16 @@ impl CursorPinWindow {
         bounds: logkeeper_contract::ClockBounds,
     ) -> Result<Self> {
         let window = Self::starting(started_lower.as_timestamp(), cut_time)?;
-        if !bounds.is_valid()
-            || !rtdb_value::lapse::renewal_notice_sufficient(
+        if !pin_charge::enrollment_notice_valid(
+            bounds.is_valid(),
+            rtdb_value::lapse::renewal_notice_sufficient(
                 CURSOR_PIN_NOTICE,
                 bounds.max_behind_us,
                 bounds.max_ahead_us,
                 Duration::ZERO,
-            )
-            || !rtdb_value::lapse::before(window.warn_at, witnessed_upper)
-        {
+            ),
+            rtdb_value::lapse::before(window.warn_at, witnessed_upper),
+        ) {
             return Err(Anomaly::from_code(
                 OUT_OF_WINDOW,
                 "The witnessed enrollment leaves no time before its warning",
@@ -805,7 +806,7 @@ fn fits_window(time: i64, expires: i64, most: i64) -> bool {
 pub fn check_window(pin: HistoryPinState, witnessed: Option<WitnessedLower>) -> Result<()> {
     let most = i64::try_from(MAX_HISTORY_WINDOW.as_micros()).unwrap_or(i64::MAX);
     if fits_window(pin.time.0, pin.expires.0, most) { return Ok(()); }
-    let early = pin.expires <= pin.time;
+    let early = pin_charge::window_early(pin.expires.0, pin.time.0);
     let refusal = Anomaly::from_code(OUT_OF_WINDOW, "A pin expires after its time and within the maximum history window of it")
         .with_context(LATEST_UNTIL, pin.time.0.saturating_add(most).into());
     Err(if early { refusal.with_remedy(later_end(pin.time, witnessed)) } else { refusal })
@@ -1249,7 +1250,7 @@ pub struct ClosedPins(imbl::OrdMap<String, Option<Timestamp>>);
 impl ClosedPins {
     /// Snapshot decoding checks duplicate names before handing over the map.
     pub fn restore(entries: imbl::OrdMap<String, Option<Timestamp>>) -> Option<Self> {
-        (entries.len() <= MAX_CLOSED_PINS).then_some(Self(entries))
+        pin_charge::fits_capacity(entries.len(), MAX_CLOSED_PINS).then_some(Self(entries))
     }
 
     pub fn entries(&self) -> impl Iterator<Item = (&String, &Option<Timestamp>)> {

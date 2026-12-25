@@ -10,7 +10,9 @@
     "--verify-module",
     "unquoted",
     "--verify-module",
-    "lexicon"
+    "lexicon",
+    "--verify-module",
+    "qualified"
   ],
   "required_functions": {
     "proof::production::quote": "rust/crates/sql-ident/src/quoting.rs",
@@ -20,12 +22,25 @@
     "proof::unquoted::skip_spaces": "rust/crates/sql-ident/src/unquoted.rs",
     "proof::unquoted::word_end": "rust/crates/sql-ident/src/unquoted.rs",
     "proof::unquoted::fold": "rust/crates/sql-ident/src/unquoted.rs",
+    "proof::unquoted::fold_range": "rust/crates/sql-ident/src/unquoted.rs",
     "proof::unquoted::simple": "rust/crates/sql-ident/src/unquoted.rs",
     "proof::unquoted::simple_reads_back": "rust/crates/sql-ident/src/unquoted.rs",
+    "proof::lexicon::Keyword::is_reserved": "rust/crates/sql-ident/src/lexicon.rs",
+    "proof::lexicon::same_spelling": "rust/crates/sql-ident/src/lexicon.rs",
+    "proof::lexicon::spellings_distinct": "rust/crates/sql-ident/src/lexicon.rs",
     "proof::lexicon::upper_byte": "rust/crates/sql-ident/src/lexicon.rs",
     "proof::lexicon::spells_keyword": "rust/crates/sql-ident/src/lexicon.rs",
     "proof::lexicon::position": "rust/crates/sql-ident/src/lexicon.rs",
-    "proof::lexicon::first_is_only": "rust/crates/sql-ident/src/lexicon.rs"
+    "proof::lexicon::lookup_in": "rust/crates/sql-ident/src/lexicon.rs",
+    "proof::lexicon::is_keyword_in": "rust/crates/sql-ident/src/lexicon.rs",
+    "proof::lexicon::first_is_only": "rust/crates/sql-ident/src/lexicon.rs",
+    "proof::qualified::spaces_end_unique": "rust/crates/sql-ident/src/qualified.rs",
+    "proof::qualified::word_tail_unique": "rust/crates/sql-ident/src/qualified.rs",
+    "proof::qualified::word_end_unique": "rust/crates/sql-ident/src/qualified.rs",
+    "proof::qualified::body_bounds": "rust/crates/sql-ident/src/qualified.rs",
+    "proof::qualified::is_unquoted_identifier": "rust/crates/sql-ident/src/qualified.rs",
+    "proof::qualified::quote_ident_bytes": "rust/crates/sql-ident/src/qualified.rs",
+    "proof::qualified::parse_qualified_bytes": "rust/crates/sql-ident/src/qualified.rs"
   },
   "controls": {
     "quote_keeps_single_quotes": {
@@ -331,6 +346,159 @@
           "file": "rust/crates/sql-ident/src/unquoted.rs",
           "function": "fold",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "fold_range_skips_last_byte": {
+      "defect": "`fold_range` stops before the last byte of the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "find": "    while i < end {",
+          "replace": "    while i + 1 < end {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/unquoted.rs",
+          "function": "fold_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reserved_treats_type_name_as_reserved": {
+      "defect": "`Keyword::is_reserved` reports every keyword class as reserved.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "KeywordClass::Unreserved | KeywordClass::TypeName | KeywordClass::FunctionName => false,",
+          "replace": "KeywordClass::Unreserved | KeywordClass::TypeName | KeywordClass::FunctionName => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "function": "Keyword::is_reserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "same_spelling_ignores_mismatch": {
+      "defect": "`same_spelling` returns true even when bytes differ.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "        if a[k] != b[k] {\n            #[cfg(verus_keep_ghost)]\n            proof! { assert(a@[k as int] != b@[k as int]); }\n            return false;\n        }",
+          "replace": "        if a[k] != b[k] {\n            return true;\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "function": "same_spelling",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "spellings_distinct_accepts_duplicate": {
+      "defect": "`spellings_distinct` returns true when two entries share a spelling.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "            if same_spelling(spellings[a], spellings[b]) {",
+          "replace": "            if false && same_spelling(spellings[a], spellings[b]) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "function": "spellings_distinct",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "lookup_in_drops_found_keyword": {
+      "defect": "`lookup_in` returns None even when the word spells an entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "        Some(at) => Some(keywords[at]),",
+          "replace": "        Some(_) => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "function": "lookup_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_keyword_in_returns_false": {
+      "defect": "`is_keyword_in` answers false for a word that spells a keyword.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "find": "                assert(spells(word@, spellings@[at as int]@));\n            }\n            true",
+          "replace": "                assert(spells(word@, spellings@[at as int]@));\n            }\n            false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/lexicon.rs",
+          "function": "is_keyword_in",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unquoted_identifier_admits_keywords": {
+      "defect": "`is_unquoted_identifier` does not exclude keywords.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/qualified.rs",
+          "find": "    unquoted::simple(ident) && !lexicon::is_keyword_in(spellings, ident)",
+          "replace": "    unquoted::simple(ident)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/qualified.rs",
+          "function": "is_unquoted_identifier",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "quote_ident_bytes_skips_quoting": {
+      "defect": "`quote_ident_bytes` returns raw bytes even when quoting is required.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/qualified.rs",
+          "find": "        quoting::quote(ident)",
+          "replace": "        let mut out = Vec::new(); out.extend_from_slice(ident); out"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/qualified.rs",
+          "function": "quote_ident_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "parse_qualified_ignores_strict": {
+      "defect": "`parse_qualified_bytes` accepts trailing garbage even when `strict` is true.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql-ident/src/qualified.rs",
+          "find": "        } else if sep < bytes.len() && strict {\n            return None;",
+          "replace": "        } else if false && sep < bytes.len() && strict {\n            return None;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql-ident/src/qualified.rs",
+          "function": "parse_qualified_bytes",
+          "category": "postcondition not satisfied"
         }
       ]
     }

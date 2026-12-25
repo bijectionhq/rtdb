@@ -24,7 +24,7 @@ impl WrittenArmings {
     pub fn retain_above(&mut self, floor: Version) {
         let written = &self.written;
         self.rows.retain(|_, roles| {
-            roles.retain(|_, armed| written.get(&armed.event_id).is_none_or(|at| *at > floor));
+            roles.retain(|_, armed| removal::written_above(written.get(&armed.event_id).map(|at| at.0), floor.0));
             !roles.is_empty()
         });
     }

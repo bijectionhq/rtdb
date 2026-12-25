@@ -71,9 +71,12 @@ impl IdleRound {
     /// Whether a quorum of the segment's members signed this round, each once.
     pub(super) fn check_members(&self, segment: &SegmentHeader, judge: RoundJudge<'_>) -> bool {
         let replication = judge.replication();
-        segment.well_formed_with_replication(replication)
-            && self.stamps.keepers() >= replication.quorum() && self.stamps.keepers() == self.stamps.stamps.len()
-            && judge.admits(&self.stamps, segment)
+        super::idle_bound::quorum_members_valid(
+            segment.well_formed_with_replication(replication),
+            self.stamps.keepers(),
+            replication.quorum(),
+            self.stamps.stamps.len(),
+        ) && judge.admits(&self.stamps, segment)
     }
 }
 
@@ -143,7 +146,7 @@ pub(super) fn decode(bytes: &[u8], segment: SegmentId) -> Result<(ClockBounds, V
     for header in headers.into_items() {
         let header = SegmentHeader::decode(&header.into_bytes()).ok_or_else(malformed)?;
         let id = header.id();
-        if id == segment || tail.last_key_value().is_some_and(|(previous, _)| *previous >= id) {
+        if !super::idle_bound::strictly_ascending_segment(tail.last_key_value().map(|(previous, _)| previous.0), id.0, segment.0) {
             return Err(malformed());
         }
         tail.insert(id, header);
@@ -185,7 +188,7 @@ pub(super) fn decode(bytes: &[u8], segment: SegmentId) -> Result<(ClockBounds, V
 /// The votes of a round that all answer `nonce`.
 fn votes(round: &IdleRound, nonce: [u8; 32]) -> Result<Listed<Vote, 1>> {
     let stamps = &round.stamps.stamps;
-    if !(1..=MEMBERS).contains(&stamps.len()) || stamps.iter().any(|stamp| stamp.nonce != nonce) {
+    if !super::idle_bound::vote_count_valid(stamps.len(), MEMBERS) || stamps.iter().any(|stamp| stamp.nonce != nonce) {
         return Err(malformed());
     }
     stamps.iter().map(|stamp| {
@@ -210,7 +213,7 @@ fn signed(
     expansion: &mut ByteBudget,
 ) -> Result<Vec<SignedPosition>> {
     let votes = votes.into_items();
-    if !(1..=MEMBERS).contains(&votes.len()) {
+    if !super::idle_bound::vote_count_valid(votes.len(), MEMBERS) {
         return Err(malformed());
     }
     votes.into_iter().map(|vote| {

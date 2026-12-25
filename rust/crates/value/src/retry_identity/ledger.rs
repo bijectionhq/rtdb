@@ -666,21 +666,22 @@ pub open spec fn survives<T>(deadlines: Deadlines<T>, floor: Option<Timestamp>) 
 /// Remove only receipts witnessed at the planning root. The order and
 /// multiplicity of the remaining rows are part of the persisted result.
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    requires column(read, deadlines@),
-    ensures final(rows)@ == old(rows)@.filter(survives(deadlines@, floor)),
+    requires forall|item: &T| #[trigger] call_requires(read, (item,)),
+    ensures forall|deadlines: Deadlines<T>| #[trigger] column(read, deadlines) ==>
+        final(rows)@ == old(rows)@.filter(survives(deadlines, floor)),
 ))]
 pub fn retain_unexpired<T, Read: Fn(&T) -> Option<Timestamp>>(
     rows: &mut Vec<T>, floor: Option<Timestamp>, read: Read,
-    #[cfg(verus_keep_ghost)] deadlines: Ghost<Deadlines<T>>,
 ) {
     let mut at = 0;
     let mut kept = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            column(read, deadlines@),
+            forall|item: &T| #[trigger] call_requires(read, (item,)),
             kept <= at <= rows@.len(),
             rows@.len() == old(rows)@.len(),
-            rows@.take(kept as int) == old(rows)@.take(at as int).filter(survives(deadlines@, floor)),
+            forall|deadlines: Deadlines<T>| #[trigger] column(read, deadlines) ==>
+                rows@.take(kept as int) == old(rows)@.take(at as int).filter(survives(deadlines, floor)),
             forall|i: int| at <= i < rows@.len() ==> #[trigger] rows@[i] == old(rows)@[i],
         decreases rows@.len() - at,
     ))]
@@ -689,7 +690,15 @@ pub fn retain_unexpired<T, Read: Fn(&T) -> Option<Timestamp>>(
         proof! {
             let prefix = old(rows)@.take(at as int);
             assert(old(rows)@.take(at + 1) =~= prefix.push(rows@[at as int]));
-            prefix.lemma_filter_push(rows@[at as int], survives(deadlines@, floor));
+            assert forall|deadlines: Deadlines<T>| #[trigger] column(read, deadlines) implies
+                old(rows)@.take(at + 1).filter(survives(deadlines, floor)) ==
+                    if survives(deadlines, floor)(rows@[at as int]) {
+                        prefix.filter(survives(deadlines, floor)).push(rows@[at as int])
+                    } else {
+                        prefix.filter(survives(deadlines, floor))
+                    } by {
+                prefix.lemma_filter_push(rows@[at as int], survives(deadlines, floor));
+            }
         }
         if !expired(read(&rows[at]), floor) {
             if kept != at { rows.swap(kept, at); }

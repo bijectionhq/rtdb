@@ -15,6 +15,11 @@ verus! {
 
 pub type OffsetOf<O> = spec_fn(O) -> int;
 
+/// `read` answers according to `meaning`.
+pub open spec fn reads_offset<O, F: Fn(&O) -> usize>(read: F, meaning: OffsetOf<O>) -> bool {
+    forall|offset: &O, said: usize| #[trigger] call_ensures(read, (offset,), said) ==> said == meaning(*offset)
+}
+
 /// No bit is set from `end` on in the byte that holds it.
 pub open spec fn clean_from(bytes: Seq<u8>, end: int) -> bool {
     end % 8 != 0 ==> end / 8 < bytes.len()
@@ -165,12 +170,12 @@ pub(crate) fn marks_are_clear(marks: Bits<'_>, rows: usize, shown: Bits<'_>) -> 
 
 /// Whether `offsets` bound the rows of `shown`, and those that are not shown have no length.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(meaning): Ghost<OffsetOf<O>>
     requires
         shown.well(),
         forall|offset: &O| #[trigger] call_requires(read, (offset,)),
-        forall|offset: &O, said: usize| #[trigger] call_ensures(read, (offset,), said) ==> said == meaning(*offset),
-    ensures out == (offsets@.len() == shown.flags().len() + 1 && empty_under_nulls(offsets@, meaning, shown.flags())),
+    ensures
+        forall|meaning: OffsetOf<O>| #[trigger] reads_offset(read, meaning) ==>
+            out == (offsets@.len() == shown.flags().len() + 1 && empty_under_nulls(offsets@, meaning, shown.flags())),
 ))]
 pub(crate) fn offsets_are_clear<O, F: Fn(&O) -> usize>(offsets: &[O], shown: Bits<'_>, read: F) -> bool {
     if offsets.len() == 0 { return false; }
@@ -181,8 +186,8 @@ pub(crate) fn offsets_are_clear<O, F: Fn(&O) -> usize>(offsets: &[O], shown: Bit
         invariant
             shown.well(), offsets@.len() == rows + 1, rows == shown.flags().len(), row <= rows,
             forall|offset: &O| #[trigger] call_requires(read, (offset,)),
-            forall|offset: &O, said: usize| #[trigger] call_ensures(read, (offset,), said) ==> said == meaning(*offset),
-            forall|r: int| 0 <= r < row && !#[trigger] shown.flags()[r] ==> meaning(offsets@[r]) == meaning(offsets@[r + 1]),
+            forall|meaning: OffsetOf<O>| #[trigger] reads_offset(read, meaning) ==>
+                forall|r: int| 0 <= r < row && !#[trigger] shown.flags()[r] ==> meaning(offsets@[r]) == meaning(offsets@[r + 1]),
         decreases rows - row,
     ))]
     while row < rows {
@@ -267,14 +272,13 @@ pub(crate) fn leg_rows(tags: &[i8], places: &[i32], leg: i8, shown: Option<Bits<
 /// Which runs hold only rows that are shown, where the column is a slice of `rows` from `start` and the ends of the runs
 /// rise. `None` where `shown` has another number of rows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(meaning): Ghost<OffsetOf<O>>
     requires
         shown.well(),
         forall|end: &O| #[trigger] call_requires(read, (end,)),
-        forall|end: &O, said: usize| #[trigger] call_ensures(read, (end,), said) ==> said == meaning(*end),
     ensures
         (out is Some) == (shown.flags().len() == rows),
-        out matches Some(out) ==> out@.len() == ends@.len() && ((forall|i: int, j: int| 0 <= i < j < ends@.len() ==> meaning(#[trigger] ends@[i]) < meaning(#[trigger] ends@[j]))
+        out matches Some(out) ==> out@.len() == ends@.len() && forall|meaning: OffsetOf<O>| #[trigger] reads_offset(read, meaning) ==>
+            ((forall|i: int, j: int| 0 <= i < j < ends@.len() ==> meaning(#[trigger] ends@[i]) < meaning(#[trigger] ends@[j]))
             ==> forall|run: int, row: int| 0 <= run < ends@.len() && 0 <= row < shown.flags().len()
                 && #[trigger] in_run(ends@, meaning, start as int, run, row) && !shown.flags()[row] ==> !out@[run]),
 ))]
@@ -282,20 +286,17 @@ pub(crate) fn shown_runs<O, F: Fn(&O) -> usize>(ends: &[O], start: usize, rows: 
     if !one_for_each(shown, rows) { return None; }
     let mut runs: Vec<bool> = Vec::new();
     let mut row = 0;
-    #[cfg(verus_keep_ghost)]
-    proof_decl! {
-        let ghost rising = forall|i: int, j: int| 0 <= i < j < ends@.len() ==> meaning(#[trigger] ends@[i]) < meaning(#[trigger] ends@[j]);
-    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             shown.well(), rows == shown.flags().len(), row <= rows, runs@.len() <= ends@.len(),
-            rising == (forall|i: int, j: int| 0 <= i < j < ends@.len() ==> meaning(#[trigger] ends@[i]) < meaning(#[trigger] ends@[j])),
             forall|end: &O| #[trigger] call_requires(read, (end,)),
-            forall|end: &O, said: usize| #[trigger] call_ensures(read, (end,), said) ==> said == meaning(*end),
             runs@.len() == 0 ==> row == 0,
-            rising && runs@.len() > 0 ==> forall|r: int| 0 <= r < row ==> #[trigger] ends_behind(start as int, r, meaning(ends@[runs@.len() - 1])),
-            rising ==> forall|run: int, r: int| 0 <= run < runs@.len() && 0 <= r < shown.flags().len()
-                && #[trigger] in_run(ends@, meaning, start as int, run, r) && !shown.flags()[r] ==> !runs@[run],
+            forall|meaning: OffsetOf<O>| #[trigger] reads_offset(read, meaning)
+                && (forall|i: int, j: int| 0 <= i < j < ends@.len() ==> meaning(#[trigger] ends@[i]) < meaning(#[trigger] ends@[j])) ==> {
+                &&& (runs@.len() > 0 ==> forall|r: int| 0 <= r < row ==> #[trigger] ends_behind(start as int, r, meaning(ends@[runs@.len() - 1])))
+                &&& (forall|run: int, r: int| 0 <= run < runs@.len() && 0 <= r < shown.flags().len()
+                    && #[trigger] in_run(ends@, meaning, start as int, run, r) && !shown.flags()[r] ==> !runs@[run])
+            },
         decreases ends@.len() - runs@.len(),
     ))]
     while runs.len() < ends.len() {
@@ -304,8 +305,6 @@ pub(crate) fn shown_runs<O, F: Fn(&O) -> usize>(ends: &[O], start: usize, rows: 
         let stop = if end > start { end - start } else { 0 };
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost first = row; }
-        #[cfg(verus_keep_ghost)]
-        proof! { if rising && run > 0 { assert(meaning(ends@[run - 1]) < meaning(ends@[run as int])); } }
         let mut all = true;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
@@ -321,13 +320,21 @@ pub(crate) fn shown_runs<O, F: Fn(&O) -> usize>(ends: &[O], start: usize, rows: 
         runs.push(all);
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert forall|r: int| rising && 0 <= r < row implies #[trigger] ends_behind(start as int, r, meaning(ends@[run as int])) by {
-                if r >= first { assert(r < stop); } else { assert(ends_behind(start as int, r, meaning(ends@[run - 1]))); }
-            }
-            assert forall|r: int| rising && 0 <= r < shown.flags().len() && #[trigger] in_run(ends@, meaning, start as int, run as int, r)
-                && !shown.flags()[r] implies !all by {
-                if r < first { assert(ends_behind(start as int, r, meaning(ends@[run - 1]))); }
-                assert(r < stop);
+            assert forall|meaning: OffsetOf<O>| #[trigger] reads_offset(read, meaning)
+                && (forall|i: int, j: int| 0 <= i < j < ends@.len() ==> meaning(#[trigger] ends@[i]) < meaning(#[trigger] ends@[j])) implies {
+                &&& (forall|r: int| 0 <= r < row ==> #[trigger] ends_behind(start as int, r, meaning(ends@[run as int])))
+                &&& (forall|r: int| 0 <= r < shown.flags().len() && #[trigger] in_run(ends@, meaning, start as int, run as int, r)
+                    && !shown.flags()[r] ==> !all)
+            } by {
+                if run > 0 { assert(meaning(ends@[run - 1]) < meaning(ends@[run as int])); }
+                assert forall|r: int| 0 <= r < row implies #[trigger] ends_behind(start as int, r, meaning(ends@[run as int])) by {
+                    if r >= first { assert(r < stop); } else { assert(ends_behind(start as int, r, meaning(ends@[run - 1]))); }
+                }
+                assert forall|r: int| 0 <= r < shown.flags().len() && #[trigger] in_run(ends@, meaning, start as int, run as int, r)
+                    && !shown.flags()[r] implies !all by {
+                    if r < first { assert(ends_behind(start as int, r, meaning(ends@[run - 1]))); }
+                    assert(r < stop);
+                }
             }
         }
     }

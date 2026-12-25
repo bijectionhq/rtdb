@@ -17,23 +17,39 @@ fn a_range_read_of_a_leaf_is_exact(keys: &[&[u8]], start: &[u8], end: &[u8]) -> 
         requires row < keys@.len(),
         ensures out.0@ == keys@[row as int]@, out.1@ == keys@[row as int]@,
     { (keys[row], keys[row]) };
-    let admitted = #[verus_spec(with Ghost(fences))] in_order(keys.len(), fences_at);
+    let admitted = in_order(keys.len(), fences_at);
     if !admitted { return None; }
-    proof {
-        assert forall|i: int, j: int| 0 <= i < j < stored.len() implies lex::before(#[trigger] stored[i], #[trigger] stored[j]) by {
-            assert(lex::before(fences[i].1, fences[j].0));
-        }
-        assert(ascending(stored));
-    }
     let key_at = |row: usize| -> (out: &[u8])
         requires row < keys@.len(),
         ensures out@ == keys@[row as int]@,
     { keys[row] };
-    let rows = #[verus_spec(with Ghost(stored))] rows_in(keys.len(), key_at, start, end);
+    proof {
+        let got_fences = fences_of(keys.len(), fences_at);
+        let got_keys = keys_of(keys.len(), key_at);
+        assert forall|row: int| 0 <= row < keys@.len() implies
+            #[trigger] got_fences[row] == fences[row] && #[trigger] got_keys[row] == stored[row] by {
+            let k = keys@[row];
+            assert(call_ensures(fences_at, (row as usize,), (k, k)));
+            assert(exists|f: (&[u8], &[u8])| call_ensures(fences_at, (row as usize,), f) && f.0@ == k@ && f.1@ == k@);
+            let f0 = choose|f: (&[u8], &[u8])| call_ensures(fences_at, (row as usize,), f) && f.0@ == got_fences[row].0 && f.1@ == got_fences[row].1;
+            assert(call_ensures(fences_at, (row as usize,), f0));
+            assert(call_ensures(key_at, (row as usize,), k));
+            assert(exists|s: &[u8]| call_ensures(key_at, (row as usize,), s) && s@ == k@);
+            let s0 = choose|s: &[u8]| call_ensures(key_at, (row as usize,), s) && s@ == got_keys[row];
+            assert(call_ensures(key_at, (row as usize,), s0));
+        }
+        assert(got_fences =~= fences);
+        assert(got_keys =~= stored);
+        assert forall|i: int, j: int| 0 <= i < j < stored.len() implies lex::before(#[trigger] stored[i], #[trigger] stored[j]) by {
+            assert(lex::before(fences[i].1, fences[j].0));
+        }
+        assert(ascending(got_keys));
+    }
+    let rows = rows_in(keys.len(), key_at, start, end);
     proof {
         assert forall|row: int| 0 <= row < keys@.len()
             implies (rows.0 <= row < rows.1) == within((#[trigger] keys@[row])@, start@, end@) by {
-            assert(stored[row] == keys@[row]@);
+            assert(keys_of(keys.len(), key_at)[row] == keys@[row]@);
         }
     }
     Some(rows)

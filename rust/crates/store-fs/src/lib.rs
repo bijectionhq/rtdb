@@ -2,6 +2,8 @@
 //!
 //! What a caller is told of an object (there, absent, gone, written) survives a loss of power. The module `names` is the one
 //! door to these answers: it syncs a directory before it tells what the directory shows, once until a name in it changes.
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![deny(unsafe_code)]
 
 #![cfg_attr(not(test), deny(clippy::disallowed_methods))]
@@ -11,6 +13,7 @@ pub mod blob_store;
 mod directory_io;
 mod names;
 mod object_metadata;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod settled;
 
 pub mod durability;

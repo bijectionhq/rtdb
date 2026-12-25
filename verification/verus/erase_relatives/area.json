@@ -11,6 +11,9 @@
   "required_functions": {
     "proof::head_step::reached": "rust/crates/erase-ledger/src/retirement/head_step.rs",
     "proof::head_step::advances": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+    "proof::head_step::router_evidence_matches": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+    "proof::head_step::settled_mask_admitted": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+    "proof::head_step::record_floor_valid": "rust/crates/erase-ledger/src/retirement/head_step.rs",
     "proof::beside_loss::has_other_reader": "rust/crates/lineage/src/lineage/beside_loss.rs",
     "proof::laws::a_retired_erase_stays_retired": "verification/verus/erase_relatives/laws.rs",
     "proof::laws::the_next_entry_retires": "verification/verus/erase_relatives/laws.rs",
@@ -142,6 +145,57 @@
         {
           "file": "verification/verus/erase_relatives/laws.rs",
           "function": "an_edge_that_goes_keeps_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mismatched_router_line_admitted": {
+      "defect": "A router line that does not match the erased models is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "        has_models && has_line && line_matches\n    }",
+          "replace": "        has_models && has_line\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "function": "router_evidence_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_mask_digest_admitted": {
+      "defect": "A retirement mask whose digest disagrees with the archive is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "    same_issuer && same_position && is_settled && covers_entry && routers_ok && digest_matches\n}",
+          "replace": "    same_issuer && same_position && is_settled && covers_entry && routers_ok\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "function": "settled_mask_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_floor_admitted": {
+      "defect": "A retirement record with floor equal to through is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "find": "    through < floor\n}",
+          "replace": "    through <= floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/retirement/head_step.rs",
+          "function": "record_floor_valid",
           "category": "postcondition not satisfied"
         }
       ]

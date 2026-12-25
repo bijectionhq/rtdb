@@ -138,3 +138,47 @@ pub(super) fn may_sign_next(installed: Option<u64>, asked: u64, well_formed: boo
 pub(super) fn policy_stands(names_a_policy: bool, version: u64, set: u64) -> bool {
     names_a_policy && version > 0 && version <= set
 }
+
+/// Whether a new configured policy digest may be recorded: nonzero digest and not already current.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (names_a_policy && !already_current)))]
+pub(super) fn may_record_policy(names_a_policy: bool, already_current: bool) -> bool {
+    names_a_policy && !already_current
+}
+
+/// Whether genesis registration may proceed: only when no root set version has been published yet.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (version == 0)))]
+pub(crate) fn genesis_needed(version: u64) -> bool {
+    version == 0
+}
+
+/// Whether a staged signer key reopened from custody matches itself and the requested activation version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_slot && opened_version == requested_version),
+))]
+pub(crate) fn signer_custody_matches(same_slot: bool, opened_version: u64, requested_version: u64) -> bool {
+    same_slot && opened_version == requested_version
+}
+
+/// Whether one root entry inside a root set is valid: stands at the set version, has a valid ceiling, and if it is
+/// the assignment root it covers the whole cell.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (stands && ceiling_valid && (!is_assignment || cell_coverage)),
+))]
+pub(super) fn root_entry_valid(
+    stands: bool, ceiling_valid: bool, is_assignment: bool, cell_coverage: bool,
+) -> bool {
+    stands && ceiling_valid && (!is_assignment || cell_coverage)
+}
+
+/// Whether a root set satisfies all structural invariants: ordered identified revocations, valid policy revision,
+/// bounded root count, and every root entry valid.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (revocations_ordered && revocations_identified && policy_ok
+        && root_count <= max_roots && all_roots_valid),
+))]
+pub(super) fn root_set_valid(
+    revocations_ordered: bool, revocations_identified: bool, policy_ok: bool,
+    root_count: usize, max_roots: usize, all_roots_valid: bool,
+) -> bool {
+    revocations_ordered && revocations_identified && policy_ok && root_count <= max_roots && all_roots_valid
+}

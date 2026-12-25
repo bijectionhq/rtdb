@@ -63,7 +63,8 @@ pub fn second_reading(joined: &[Joined], forgets_times: bool) -> bool {
 
 /// What a database of the family says of the rows that an entry names.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum NamedDeadlines {
     /// It has no deadline of one of them.
     Free,

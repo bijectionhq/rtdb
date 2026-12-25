@@ -21,8 +21,11 @@ use super::{
     purge_archive::ArchivedPurge,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod head_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod record;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod window;
 
 pub use record::Retirement;
@@ -193,7 +196,7 @@ fn head_key(domain: &str, issuer: Uuid) -> Result<ObjectKey> {
 
 fn decode(bytes: &[u8]) -> Result<Retirement> {
     let record: Retirement = rtdb_value::cbor_record::decode(format_tag::body(RECORD, bytes).ok_or_else(invalid)?).map_err(|_| invalid())?;
-    if record.through >= record.floor { return Err(invalid()); }
+    if !head_step::record_floor_valid(record.through, record.floor) { return Err(invalid()); }
     Ok(record)
 }
 
@@ -235,7 +238,7 @@ pub async fn is_retired(store: &UnitStore, domain: &str, issuer: Uuid, position:
 async fn observed_head(store: &UnitStore, key: &ObjectKey) -> Result<Option<(Head, Tag)>> {
     store.get_tagged(key).await?.map(|(bytes, tag)| {
         let head: Head = rtdb_value::cbor_record::decode(format_tag::body(HEAD, &bytes).ok_or_else(invalid)?).map_err(|_| invalid())?;
-        if head.retirement.through >= head.retirement.floor { return Err(invalid()); }
+        if !head_step::record_floor_valid(head.retirement.through, head.retirement.floor) { return Err(invalid()); }
         Ok((head, tag))
     }).transpose()
 }
@@ -303,26 +306,28 @@ pub fn retire_through(
 fn settled_mask(
     issuer: Uuid, position: u64, entry: &Entry, subjects: &ErasedSubjects, archive: &ArchivedPurge,
 ) -> Option<[u8; 32]> {
-    if archive.erased.basis.database_id() != *issuer.as_bytes() || archive.erased.basis.position() != position
-        || !archive.is_settled() || !archive.covers(entry)
-    {
-        return None;
-    }
+    let mask = erase_ledger::family_mask_digest(issuer, &entry.units, subjects);
+    let ok = head_step::settled_mask_admitted(
+        archive.erased.basis.database_id() == *issuer.as_bytes(),
+        archive.erased.basis.position() == position,
+        archive.is_settled(),
+        archive.covers(entry),
+        routers_settled(subjects, archive),
+        archive.evidence.family_mask_digest == Some(mask),
+    );
+    ok.then_some(mask)
+}
+
+fn routers_settled(subjects: &ErasedSubjects, archive: &ArchivedPurge) -> bool {
     // The mask still names the training units here. Once retired, the
     // archive alone cannot distinguish an omitted line from zero work.
     let models = subjects.reach(&rtdb_index::generation::router_models_table());
     let routers = archive.evidence.surfaces.iter().find(|line| line.surface == StoreSurface::IndexRouters);
-    match (models, routers) {
-        (None, None) => {}
-        (Some(models), Some(line)) => {
-            if *line != router_line(archive.erased, archive.evidence.audit, line.settled, models.into_keys()) {
-                return None;
-            }
-        }
-        _ => return None,
-    }
-    let mask = erase_ledger::family_mask_digest(issuer, &entry.units, subjects);
-    (archive.evidence.family_mask_digest == Some(mask)).then_some(mask)
+    let line_matches = match (&models, routers) {
+        (Some(models), Some(line)) => *line == router_line(archive.erased, archive.evidence.audit, line.settled, models.keys().copied()),
+        _ => false,
+    };
+    head_step::router_evidence_matches(models.is_some(), routers.is_some(), line_matches)
 }
 
 fn ordinary_retirement(
@@ -358,26 +363,26 @@ fn eligible(
     })
 }
 
+async fn stage_record(store: &UnitStore, domain: &str, issuer: Uuid, record: Retirement) -> Result<Retirement> {
+    let key = record_key(domain, issuer, record.through)?;
+    match store.create(&key, encode(&record)?).await? {
+        CreateOutcome::Created(_) => Ok(record),
+        CreateOutcome::Occupied => stored_record(store, domain, issuer, record.through).await?
+            .filter(|winner| winner.digest == record.digest).ok_or_else(invalid),
+    }
+}
+
 /// Publishes a record for the next eligible entry. Readers begin refusing it as soon as the record lands.
 pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetirement) -> Result<Retirement> {
     if rtdb_effects::buggify!("erase_ledger.retirement.yield_before_publish", 120_000) {
         rtdb_effects::yield_now().await;
     }
     let EligibleRetirement { issuer, previous, record, mut generations, mut windows, keeper_lower } = eligible;
-    if let Some(record) = at(store, domain, issuer, record.through).await? {
-        return Ok(record);
-    }
+    if let Some(record) = at(store, domain, issuer, record.through).await? { return Ok(record); }
     let head = head_key(domain, issuer)?;
     let observed = observed_head(store, &head).await?;
-    if observed.as_ref().map(|(head, _)| head.retirement) != previous {
-        return Err(erase_retired());
-    }
-    let key = record_key(domain, issuer, record.through)?;
-    let record = match store.create(&key, encode(&record)?).await? {
-        CreateOutcome::Created(_) => record,
-        CreateOutcome::Occupied => stored_record(store, domain, issuer, record.through).await?
-            .filter(|winner| winner.digest == record.digest).ok_or_else(invalid)?,
-    };
+    if observed.as_ref().map(|(head, _)| head.retirement) != previous { return Err(erase_retired()); }
+    let record = stage_record(store, domain, issuer, record).await?;
     if !head_step::advances(observed.as_ref().map(|(head, _)| head.retirement), record) { return Err(invalid()); }
     let mut retired_through = Some(keeper_lower);
     if let Some((old, _)) = &observed {
@@ -389,15 +394,15 @@ pub async fn publish(store: &UnitStore, domain: &str, eligible: EligibleRetireme
     // This swap makes the entry retired. Its policy moves in the same swap, before any deletion.
     ciborium::into_writer(&Head { retirement: record, generations, windows, retired_through }, &mut body).map_err(|_| invalid())?;
     let bytes = Bytes::from(body);
-    let advanced = match observed {
-        Some((_, tag)) => matches!(store.replace(&head, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
+    let advanced = swap_head(store, head, observed.map(|(_, tag)| tag), bytes).await?;
+    if advanced { Ok(record) } else { at(store, domain, issuer, record.through).await?.ok_or_else(erase_retired) }
+}
+
+async fn swap_head(store: &UnitStore, head: ObjectKey, observed: Option<Tag>, bytes: Bytes) -> Result<bool> {
+    Ok(match observed {
+        Some(tag) => matches!(store.replace(&head, &tag, bytes).await?, ReplaceOutcome::Replaced(_)),
         None => matches!(store.create(&head, bytes).await?, CreateOutcome::Created(_)),
-    };
-    if advanced {
-        Ok(record)
-    } else {
-        at(store, domain, issuer, record.through).await?.ok_or_else(erase_retired)
-    }
+    })
 }
 
 /// Moves the frontier of `issuer` to its next erase, at `position`, without the evidence that a collection needs. The entry stays.

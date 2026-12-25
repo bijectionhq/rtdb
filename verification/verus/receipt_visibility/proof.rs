@@ -237,7 +237,9 @@ fn selected(rows: &[Coordinate], valid: i64, system: Option<i64>) -> (out: Optio
     {
         *row
     };
-    select(rows, valid, system, read, Ghost(rows@))
+    let out = select(rows, valid, system, read);
+    proof { assert(selection::projects(rows@, read, rows@)); }
+    out
 }
 
 spec fn decisive(rows: Seq<Coordinate>, valid: i64, system: Option<i64>) -> bool {

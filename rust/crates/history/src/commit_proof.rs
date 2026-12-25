@@ -41,7 +41,9 @@ impl CommitProof {
     /// Decoding verifies nothing: [`Self::commits`] does.
     pub fn decode<S: AsRef<[u8]>>(links: &[S], successor: &[u8], successor_seal: &[u8], held: &[u8]) -> Result<Self, Invalid> {
         let seal = |bytes: &[u8]| BatchSeal::decode(bytes).ok_or(Invalid::Malformed);
-        if links.len() > MAX_LINKS || successor.len() > MAX_GENESIS_BYTES || held.len() > MAX_HELD_BYTES {
+        if !crate::frame_header::commitment::commit_proof_sizes_ok(
+            links.len(), MAX_LINKS, successor.len(), MAX_GENESIS_BYTES, held.len(), MAX_HELD_BYTES,
+        ) {
             return Err(Invalid::Malformed);
         }
         let successor = match (successor.is_empty(), successor_seal.is_empty()) {

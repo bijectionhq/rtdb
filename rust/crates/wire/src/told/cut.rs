@@ -17,7 +17,8 @@ pub struct NamedForm<'a> {
 
 /// One version of one database, with the time of its data if a batch gave it one.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Named {
     pub database: [u8; 16],
     pub position: u64,

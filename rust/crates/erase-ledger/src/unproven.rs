@@ -30,9 +30,11 @@ pub struct UnprovenErase {
 
 impl UnprovenErase {
     fn check(&self, issuer: Uuid, position: u64) -> Result<()> {
-        if self.erased.basis.database_id() != DatabaseId::from_uuid(issuer).0 || self.erased.basis.position() != position
-            || self.missing.is_empty()
-        {
+        if !crate::finished::unproven_erase_valid(
+            self.erased.basis.database_id() == DatabaseId::from_uuid(issuer).0,
+            self.erased.basis.position() == position,
+            !self.missing.is_empty(),
+        ) {
             return Err(Anomaly::from_code(UNPROVEN_ERASE, "The record of an unproven erase names another erase or no missing line"));
         }
         Ok(())

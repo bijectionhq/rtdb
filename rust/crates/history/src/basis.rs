@@ -143,7 +143,7 @@ impl History {
             )),
         };
         self.check_time_floor(Some(asked))?;
-        let recorded_time = if version == head { head_time } else { recorded_data_time(version).await? };
+        let recorded_time = if selection::uses_head_time(version, head) { head_time } else { recorded_data_time(version).await? };
         let mut opened = self.open_basis(BasisSelector::Exact(version), restores, |_| Ok((recorded_time, coverage)))?;
         opened.effective_cap = Some(asked);
         Ok(opened)

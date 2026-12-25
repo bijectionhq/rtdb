@@ -33,6 +33,27 @@ pub(super) open spec fn projects<K, F: Fn(K) -> u128>(id: F, view: Names<K>) -> 
     &&& forall|k: K, out: u128| #[trigger] call_ensures(id, (k,), out) ==> out == view(k)
 }
 
+pub(super) open spec fn total<K, F: Fn(K) -> u128>(id: F) -> bool {
+    &&& forall|k: K| #[trigger] call_requires(id, (k,))
+    &&& forall|k: K, a: u128, b: u128| #[trigger] call_ensures(id, (k,), a) && #[trigger] call_ensures(id, (k,), b) ==> a == b
+}
+
+pub(super) open spec fn result_of<K, F: Fn(K) -> u128>(id: F) -> Names<K> {
+    |k: K| choose|out: u128| call_ensures(id, (k,), out)
+}
+
+proof fn total_projects<K, F: Fn(K) -> u128>(id: F)
+    requires total(id),
+    ensures projects(id, result_of(id)),
+{
+    assert forall|k: K, out: u128| #[trigger] call_ensures(id, (k,), out) implies out == result_of(id)(k) by {
+        assert(exists|y: u128| call_ensures(id, (k,), y));
+        let c = choose|y: u128| call_ensures(id, (k,), y);
+        assert(call_ensures(id, (k,), c));
+        assert(result_of(id)(k) == c);
+    }
+}
+
 pub(super) open spec fn lists<K>(rows: Seq<K>, view: Names<K>, segment: u128) -> bool {
     exists|i: int| 0 <= i < rows.len() && view(#[trigger] rows[i]) == segment
 }
@@ -67,15 +88,19 @@ pub(super) fn below(base: u64, end: u64, barrier: u64, limit: u64) -> bool {
 /// Adds `one` to the keys that wait. A key that waits already keeps its place. `false` where more than `most` would wait,
 /// and nothing is stored then.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(id, view@),
+    requires total(id),
     ensures
         out <==> final(rows)@.len() <= most,
-        lists(final(rows)@, view@, (view@)(one)),
-        final(rows)@ == (if lists(old(rows)@, view@, (view@)(one)) { old(rows)@ } else { old(rows)@.push(one) }),
+        lists(final(rows)@, result_of(id), result_of(id)(one)),
+        final(rows)@ == (if lists(old(rows)@, result_of(id), result_of(id)(one)) { old(rows)@ } else { old(rows)@.push(one) }),
 ))]
 pub(super) fn add<K: Copy, F: Fn(K) -> u128 + Copy>(
-    rows: &mut Vec<K>, one: K, most: usize, id: F, #[cfg(verus_keep_ghost)] view: Ghost<Names<K>>,
+    rows: &mut Vec<K>, one: K, most: usize, id: F,
 ) -> bool {
+    #[cfg(verus_keep_ghost)]
+    let view: Ghost<Names<K>> = verus_exec_expr! { Ghost(result_of(id)) };
+    #[cfg(verus_keep_ghost)]
+    proof! { total_projects(id); }
     if !listed(rows.as_slice(), id(one), id, #[cfg(verus_keep_ghost)] view) {
         rows.push(one);
         #[cfg(verus_keep_ghost)]
@@ -86,15 +111,19 @@ pub(super) fn add<K: Copy, F: Fn(K) -> u128 + Copy>(
 
 /// `rows` with the keys of `served` last, where they are its first ones still. No key is lost and none is added.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(id, view@),
+    requires total(id),
     ensures
         out@ == rows@ || (served@.len() <= rows@.len()
             && out@ == rows@.skip(served@.len() as int) + rows@.take(served@.len() as int)
-            && forall|i: int| 0 <= i < served@.len() ==> (view@)(#[trigger] rows@[i]) == (view@)(served@[i])),
+            && forall|i: int| 0 <= i < served@.len() ==> result_of(id)(#[trigger] rows@[i]) == result_of(id)(served@[i])),
 ))]
 pub(super) fn rotated<K: Copy, F: Fn(K) -> u128>(
-    rows: &[K], served: &[K], id: F, #[cfg(verus_keep_ghost)] view: Ghost<Names<K>>,
+    rows: &[K], served: &[K], id: F,
 ) -> Vec<K> {
+    #[cfg(verus_keep_ghost)]
+    let view: Ghost<Names<K>> = verus_exec_expr! { Ghost(result_of(id)) };
+    #[cfg(verus_keep_ghost)]
+    proof! { total_projects(id); }
     let mut first = served.len() <= rows.len();
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -134,13 +163,17 @@ pub(super) fn rotated<K: Copy, F: Fn(K) -> u128>(
 
 /// The keys of `rows` that `gone` does not name.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(id, view@),
-    ensures forall|segment: u128| #[trigger] lists(out@, view@, segment)
-        <==> lists(rows@, view@, segment) && !lists(gone@, view@, segment),
+    requires total(id),
+    ensures forall|segment: u128| #[trigger] lists(out@, result_of(id), segment)
+        <==> lists(rows@, result_of(id), segment) && !lists(gone@, result_of(id), segment),
 ))]
 pub(super) fn unconfirmed<K: Copy, F: Fn(K) -> u128 + Copy>(
-    rows: &[K], gone: &[K], id: F, #[cfg(verus_keep_ghost)] view: Ghost<Names<K>>,
+    rows: &[K], gone: &[K], id: F,
 ) -> Vec<K> {
+    #[cfg(verus_keep_ghost)]
+    let view: Ghost<Names<K>> = verus_exec_expr! { Ghost(result_of(id)) };
+    #[cfg(verus_keep_ghost)]
+    proof! { total_projects(id); }
     let mut out: Vec<K> = Vec::new();
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(

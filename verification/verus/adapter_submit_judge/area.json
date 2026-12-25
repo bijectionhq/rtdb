@@ -2300,7 +2300,7 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/judge/bounds/verdict.rs",
-          "find": "        out matches Some(at) ==> leads(before, found@, at as int),",
+          "find": "        out matches Some(at) ==> at < found@.len()\n            && forall|before: Precedes<T>| #[trigger] tells_precedes(precedes, before) && strict(before)\n                ==> leads(before, found@, at as int),",
           "replace": "        out matches Some(at) ==> at < found@.len(),"
         }
       ],

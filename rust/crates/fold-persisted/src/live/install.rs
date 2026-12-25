@@ -337,27 +337,54 @@ verus! {
         &&& forall|i: int| 0 <= i < runs.len() ==> (#[trigger] runs[i]).1 == batches[i].1
             && runs[i].0 == first + rows(batches.take(i))
     }
+
+    pub open spec fn total_named<S, K, W, Named: Fn(&S) -> Vec<(K, W)>>(named: Named) -> bool {
+        &&& forall|write: &S| #[trigger] named.requires((write,))
+        &&& forall|write: &S, a: Vec<(K, W)>, b: Vec<(K, W)>|
+            #[trigger] named.ensures((write,), a) && #[trigger] named.ensures((write,), b) ==> a@ == b@
+    }
+
+    pub open spec fn names_of_fn<S, K, W, Named: Fn(&S) -> Vec<(K, W)>>(named: Named) -> NamesModel<S, K, W> {
+        |write: S| choose|list: Seq<(K, W)>| exists|v: Vec<(K, W)>| named.ensures((&write,), v) && v@ == list
+    }
+
+    proof fn total_named_projects<S, K, W, Named: Fn(&S) -> Vec<(K, W)>>(named: Named)
+        requires total_named(named),
+        ensures
+            forall|write: &S, list: Vec<(K, W)>| #[trigger] named.ensures((write,), list) ==> list@ == names_of_fn(named)(*write),
+    {
+        assert forall|write: &S, list: Vec<(K, W)>| #[trigger] named.ensures((write,), list)
+            implies list@ == names_of_fn(named)(*write) by {
+            assert(exists|v: Vec<(K, W)>| named.ensures((write,), v) && v@ == list@);
+            assert(exists|l: Seq<(K, W)>| exists|v: Vec<(K, W)>| named.ensures((write,), v) && v@ == l);
+            let c = names_of_fn(named)(*write);
+            let v0 = choose|v: Vec<(K, W)>| named.ensures((write,), v) && v@ == c;
+            assert(named.ensures((write,), v0));
+        }
+    }
 }
 
 /// Adds the rows of `writes` to `tables`: every table then shows the rows it had, followed by every row that the writes
 /// hold for it, in order. So a table that no write names shows what it showed. A refused table refuses the group, and
 /// `tables` is left as it was. `named` lists the tables of one write with what it holds for each.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    with Ghost(names_of): Ghost<NamesModel<S, K, W>>, Ghost(rows_of): Ghost<RowsModel<W>>,
-        Ghost(shows): Ghost<ShowsModel<L>>
     requires
-        decides(same), appends(append, rows_of, shows),
-        forall|write: &S| #[trigger] named.requires((write,)),
-        forall|write: &S, list: Vec<(K, W)>| #[trigger] named.ensures((write,), list) ==> list@ == names_of(*write),
+        decides(same), total_named(named),
+        forall|held: Option<&L>, table: &K, writes: &Vec<W>| #[trigger] append.requires((held, table, writes)),
     ensures
-        out is Ok ==> forall|table: K| rows_shown(#[trigger] final(tables).held(table), shows)
-            == rows_shown(old(tables).held(table), shows) + flat(written(flat(writes@, names_of), table), rows_of),
+        out is Ok ==> forall|rows_of: RowsModel<W>, shows: ShowsModel<L>| #[trigger] appends(append, rows_of, shows) ==>
+            forall|table: K| rows_shown(#[trigger] final(tables).held(table), shows)
+                == rows_shown(old(tables).held(table), shows) + flat(written(flat(writes@, names_of_fn(named)), table), rows_of),
         out is Err ==> *final(tables) == *old(tables),
 ))]
 pub(super) fn install<
     S, K: Copy, W: Copy, L, E, M: Tables<K, L>, Named: Fn(&S) -> Vec<(K, W)>,
     Same: Copy + Fn(&K, &K) -> bool, Append: Fn(Option<&L>, &K, &Vec<W>) -> Result<L, E>,
 >(tables: &mut M, writes: &[S], named: Named, same: Same, append: Append) -> Result<(), E> {
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof_decl! { let ghost names_of = names_of_fn(named); }
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! { total_named_projects(named); }
     let mut group = ByTable::new();
     let mut i = 0usize;
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -403,7 +430,8 @@ pub(super) fn install<
         let ghost given = flat(writes@, names_of);
         let ghost before = |table: K| old(tables).held(table);
         let ghost builds = |table: K, list: Seq<W>, made: L|
-            shows(made) == rows_shown(before(table), shows) + flat(list, rows_of);
+            forall|rows_of: RowsModel<W>, shows: ShowsModel<L>| #[trigger] appends(append, rows_of, shows) ==>
+                shows(made) == rows_shown(before(table), shows) + flat(list, rows_of);
     }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
@@ -455,20 +483,24 @@ pub(super) fn install<
     }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
-        assert forall|table: K| rows_shown(#[trigger] tables.held(table), shows)
-            == rows_shown(before(table), shows) + flat(written(given, table), rows_of) by {
-            if names(group.keys(), table) {
-                let k = choose|k: int| 0 <= k < group.keys().len() && #[trigger] group.keys()[k] == table;
-                assert(all[k].0 == table);
-                assert(builds(group.keys()[k], group.of(k), all[k].1));
-                assert(group.of(k) == written(given, group.keys()[k]));
-            } else {
-                assert forall|k: int| 0 <= k < all.len() implies (#[trigger] all[k]).0 != table by {
-                    assert(group.keys()[k] == all[k].0);
+        assert forall|rows_of: RowsModel<W>, shows: ShowsModel<L>| #[trigger] appends(append, rows_of, shows) implies
+            forall|table: K| rows_shown(#[trigger] tables.held(table), shows)
+                == rows_shown(before(table), shows) + flat(written(given, table), rows_of) by {
+            assert forall|table: K| rows_shown(#[trigger] tables.held(table), shows)
+                == rows_shown(before(table), shows) + flat(written(given, table), rows_of) by {
+                if names(group.keys(), table) {
+                    let k = choose|k: int| 0 <= k < group.keys().len() && #[trigger] group.keys()[k] == table;
+                    assert(all[k].0 == table);
+                    assert(builds(group.keys()[k], group.of(k), all[k].1));
+                    assert(group.of(k) == written(given, group.keys()[k]));
+                } else {
+                    assert forall|k: int| 0 <= k < all.len() implies (#[trigger] all[k]).0 != table by {
+                        assert(group.keys()[k] == all[k].0);
+                    }
+                    assert(written(given, table) == Seq::<W>::empty());
+                    assert(rows_shown(before(table), shows) + flat(written(given, table), rows_of)
+                        =~= rows_shown(before(table), shows));
                 }
-                assert(written(given, table) == Seq::<W>::empty());
-                assert(rows_shown(before(table), shows) + flat(written(given, table), rows_of)
-                    =~= rows_shown(before(table), shows));
             }
         }
     }

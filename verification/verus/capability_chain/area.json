@@ -36,7 +36,8 @@
     "proof::laws::a_chain_gives_no_more_than_any_link": "verification/verus/capability_chain/laws.rs",
     "proof::laws::a_chain_that_stands_gives_no_more_than_any_link": "verification/verus/capability_chain/laws.rs",
     "proof::laws::a_right_that_waits_for_no_birth_is_in_the_ceiling": "verification/verus/capability_chain/laws.rs",
-    "proof::laws::a_joined_demand_is_both": "verification/verus/capability_chain/laws.rs"
+    "proof::laws::a_joined_demand_is_both": "verification/verus/capability_chain/laws.rs",
+    "proof::versions::RootVersions::of_root": "rust/crates/trust/src/capability/versions.rs"
   },
   "controls": {
     "a_wider_last_link_joins": {
@@ -602,6 +603,23 @@
           "file": "verification/verus/capability_chain/laws.rs",
           "function": "a_chain_that_stands_gives_no_more_than_any_link",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "pool_signer_sets_cell_version": {
+      "defect": "A pool signer version sets cell instead of signer.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/versions.rs",
+          "find": "            Self { cell: 0, signer: version }\n        } else {\n            Self { cell: version, signer: 0 }",
+          "replace": "            Self { cell: version, signer: 0 }\n        } else {\n            Self { cell: version, signer: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/versions.rs",
+          "function": "of_root",
+          "category": "postcondition not satisfied"
         }
       ]
     }

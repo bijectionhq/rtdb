@@ -1,0 +1,350 @@
+{
+  "summary": "Pure wire decision rules of rtdb-wire: protobuf field memory estimation and traversal depth/count/saturation bounds (fields_rule), admission proof-arm matching and fixed-width byte extraction (admission_rule), and sole pool-target header cardinality (pool_rule).",
+  "caller_sources": [
+    "rust/crates/wire/src/fields.rs",
+    "rust/crates/wire/src/admission.rs",
+    "rust/crates/wire/src/grpc/pool.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "fields_rule",
+    "--verify-module",
+    "admission_rule",
+    "--verify-module",
+    "pool_rule",
+    "--verify-module",
+    "laws"
+  ],
+  "required_functions": {
+    "proof::fields_rule::field_kind_of": "rust/crates/wire/src/fields_rule.rs",
+    "proof::fields_rule::listed_bytes": "rust/crates/wire/src/fields_rule.rs",
+    "proof::fields_rule::memory_of": "rust/crates/wire/src/fields_rule.rs",
+    "proof::fields_rule::descend_depth": "rust/crates/wire/src/fields_rule.rs",
+    "proof::fields_rule::charge_each": "rust/crates/wire/src/fields_rule.rs",
+    "proof::fields_rule::charge_bytes": "rust/crates/wire/src/fields_rule.rs",
+    "proof::fields_rule::count_step": "rust/crates/wire/src/fields_rule.rs",
+    "proof::admission_rule::proof_wire_number": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::is_proved_wire": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::authority_admits": "rust/crates/wire/src/admission_rule.rs",
+    "proof::admission_rule::exact_bytes": "rust/crates/wire/src/admission_rule.rs",
+    "proof::pool_rule::check_sole_header": "rust/crates/wire/src/pool_rule.rs",
+    "proof::laws::unspecified_proof_is_always_refused": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::admission_proof_separation": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::depth_zero_refuses_and_positive_decreases": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::charges_are_monotone": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::count_step_detects_limit": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::message_type_distinguishes_map": "verification/verus/wire_rules/laws.rs",
+    "proof::laws::sole_header_requires_exactly_one": "verification/verus/wire_rules/laws.rs"
+  },
+  "controls": {
+    "field_kind_conflates_map_with_message": {
+      "defect": "`field_kind_of` ignores `map` and classifies map entries as plain messages.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "        11 => if map { WireFieldKind::Map } else { WireFieldKind::Message },\n        9 => WireFieldKind::String,\n        12 => WireFieldKind::Bytes,\n        1 | 6 | 16 => WireFieldKind::Fixed64,\n        2 | 7 | 15 => WireFieldKind::Fixed32,\n        3 | 4 | 18 => WireFieldKind::Varint64,\n        5 | 13 | 14 | 17 => WireFieldKind::Varint32,\n        8 => WireFieldKind::Bool,\n        _ => WireFieldKind::Group,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == listed_spec",
+          "replace": "        11 => WireFieldKind::Message,\n        9 => WireFieldKind::String,\n        12 => WireFieldKind::Bytes,\n        1 | 6 | 16 => WireFieldKind::Fixed64,\n        2 | 7 | 15 => WireFieldKind::Fixed32,\n        3 | 4 | 18 => WireFieldKind::Varint64,\n        5 | 13 | 14 | 17 => WireFieldKind::Varint32,\n        8 => WireFieldKind::Bool,\n        _ => WireFieldKind::Group,\n    }\n}\n\n#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == listed_spec"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "function": "field_kind_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "listed_bytes_omits_growth_factor": {
+      "defect": "`listed_bytes` forgets the repeated-list growth factor.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "    if repeated { GROWTH.saturating_mul(size) } else { 0 }",
+          "replace": "    if repeated { size } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "function": "listed_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_of_drops_text_overhead": {
+      "defect": "`memory_of` drops the base `TEXT_BYTES` allocation overhead on string fields.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "            each: listed_bytes(repeated, string_size).saturating_add(TEXT_BYTES),",
+          "replace": "            each: listed_bytes(repeated, string_size),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "function": "memory_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "memory_of_contract_is_weakened": {
+      "defect": "`memory_of` no longer binds its result to `memory_spec`.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "ensures out == memory_spec(kind, repeated, size, string_size, bytes_size)",
+          "replace": "ensures out.per_byte <= 32"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "message_type_distinguishes_map",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "descend_depth_does_not_decrement": {
+      "defect": "`descend_depth` leaves depth unchanged at zero or above.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "    depth.checked_sub(1)",
+          "replace": "    Some(depth)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "function": "descend_depth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "descend_depth_contract_omits_zero": {
+      "defect": "`descend_depth` stops promising `None` at depth 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "    out == if depth == 0 { None } else { Some((depth - 1) as usize) },",
+          "replace": "    depth > 0 ==> out == Some((depth - 1) as usize),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "depth_zero_refuses_and_positive_decreases",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "charge_each_ignores_increment": {
+      "defect": "`charge_each` ignores the field's per-occurrence memory charge.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "    memory.saturating_add(each)",
+          "replace": "    memory"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "function": "charge_each",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charge_bytes_ignores_per_byte": {
+      "defect": "`charge_bytes` drops the per-byte multiplier.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "    memory.saturating_add(per_byte.saturating_mul(consumed))",
+          "replace": "    memory.saturating_add(consumed)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "function": "charge_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "charge_each_contract_allows_shrink": {
+      "defect": "`charge_each` stops guaranteeing monotonicity.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "ensures out == sat_add(memory, each)",
+          "replace": "ensures out <= usize::MAX"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "charges_are_monotone",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "count_step_allows_over_limit": {
+      "defect": "`count_step` never signals that the entry limit was exceeded.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "    (next, next > most)",
+          "replace": "    (next, false)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "function": "count_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "count_step_contract_omits_over_flag": {
+      "defect": "`count_step` stops promising that `out.1` reflects `out.0 > most`.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/fields_rule.rs",
+          "find": "    out.0 == sat_add(prior, 1),\n    out.1 <==> (out.0 > most),",
+          "replace": "    out.0 == sat_add(prior, 1),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "count_step_detects_limit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "proof_wire_number_swaps_proved_and_named": {
+      "defect": "`proof_wire_number` encodes `Named` as `Proved`.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "        ActorProof::Proved => PROOF_PROVED,\n        ActorProof::Named => PROOF_NAMED,\n    }\n}\n\n/// Whether `wire_proof`",
+          "replace": "        ActorProof::Proved => PROOF_PROVED,\n        ActorProof::Named => PROOF_PROVED,\n    }\n}\n\n/// Whether `wire_proof`"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "proof_wire_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_proved_wire_accepts_named": {
+      "defect": "`is_proved_wire` accepts `PROOF_NAMED` as a proved actor.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "    wire_proof == PROOF_PROVED",
+          "replace": "    wire_proof == PROOF_PROVED || wire_proof == PROOF_NAMED"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "is_proved_wire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "authority_admits_nonlocal_development": {
+      "defect": "`authority_admits` allows a non-local actor for a development rule.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED && is_local,\n    }\n}\n\n/// Copies",
+          "replace": "        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED,\n    }\n}\n\n/// Copies"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "authority_admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "authority_admits_contract_is_dropped": {
+      "defect": "`authority_admits` stops promising equality with `authority_admits_spec`.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "ensures out == authority_admits_spec(arm, wire_proof, is_local)",
+          "replace": "ensures wire_proof == 0 ==> !out"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "admission_proof_separation",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "exact_bytes_skips_last_byte": {
+      "defect": "`exact_bytes` fails to copy the final byte of the slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "find": "    while i < N {",
+          "replace": "    while i + 1 < N {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/admission_rule.rs",
+          "function": "exact_bytes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "check_sole_header_accepts_duplicate": {
+      "defect": "`check_sole_header` accepts a request carrying duplicate pool-target headers.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/pool_rule.rs",
+          "find": "    if has_second {\n        return Err(SoleHeaderFault::Duplicate);\n    }",
+          "replace": "    if false && has_second {\n        return Err(SoleHeaderFault::Duplicate);\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/pool_rule.rs",
+          "function": "check_sole_header",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "check_sole_header_contract_omits_duplicate": {
+      "defect": "`check_sole_header` stops promising `Duplicate` when `has_second` is true.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/pool_rule.rs",
+          "find": "        Err(SoleHeaderFault::Duplicate) => has_first && has_second,",
+          "replace": "        Err(SoleHeaderFault::Duplicate) => has_first,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/wire_rules/laws.rs",
+          "function": "sole_header_requires_exactly_one",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

@@ -2628,6 +2628,23 @@
         }
       ]
     },
+    "a_restore_version_is_dropped": {
+      "defect": "An optional restore version is discarded instead of wrapped as Version.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "find": "fn version(at: Option<u64>) -> Option<Version> {\n    match at { Some(at) => Some(Version(at)), None => None }\n}",
+          "replace": "fn version(at: Option<u64>) -> Option<Version> {\n    match at { Some(_) => None, None => None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "function": "version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_restore_goes_back_to_its_root": {
       "defect": "A replay goes back to the marker of the restore before in place of the version that was asked for.",
       "mutate": [

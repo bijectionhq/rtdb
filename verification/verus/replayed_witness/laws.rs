@@ -65,12 +65,14 @@ pub fn a_replay_keeps_no_fact_beyond_its_head(newest: Option<i64>, head: HeadWit
         decreases lows@.len() - read,
     {
         let low = lows[read];
+        let ghost before = newest;
         proof {
             assert(lows@.take(read + 1).drop_last() =~= lows@.take(read as int));
             assert(lows@.take(read + 1).last() == low);
             assert(covered(low_of(newest, itself()), bound_of(head.0)));
+            assert(crate::newest_fact::bounds(later_of, before, low, low, itself()));
         }
-        let bound = #[verus_spec(with Ghost(itself()))] fold(&mut newest, head.0, low, low, later_of);
+        let bound = fold(&mut newest, head.0, low, low, later_of);
         head.witness(bound);
         proof {
             assert(head.0 == combine(after(began, lows@.take(read as int)), Timestamp(low)));

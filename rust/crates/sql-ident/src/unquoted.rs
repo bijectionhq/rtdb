@@ -178,6 +178,33 @@ pub fn fold(raw: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Unquoted case folding over a byte subrange `raw[start..end]`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires start <= end <= raw@.len(),
+    ensures out@ == folded(raw@.subrange(start as int, end as int)),
+))]
+pub fn fold_range(raw: &[u8], start: usize, end: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut i = start;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            start <= i <= end <= raw@.len(),
+            out@.len() == i - start,
+            forall|j: int| 0 <= j < out@.len() ==> #[trigger] out@[j] == lower(raw@[start as int + j]),
+        decreases end - i,
+    ))]
+    while i < end {
+        let byte = lower_byte(raw[i]);
+        out.push(byte);
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(out@ =~= folded(raw@.subrange(start as int, end as int)));
+    }
+    out
+}
+
 /// Whether a name can be written unquoted, as far as its bytes go: a lowercase letter or `_`, then lowercase letters,
 /// digits and `_`. A keyword is quoted besides.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

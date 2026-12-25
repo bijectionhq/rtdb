@@ -231,7 +231,7 @@
       "mutate": [
         {
           "file": "verification/verus/receipt_visibility/storage.rs",
-          "find": "        body::recover(p, fields);\n    }\n    #[verus_spec(with Ghost(Some(p)))] fields.encode(n, write)",
+          "find": "        body::recover(p, fields);\n    }\n    fields.encode(n, write)",
           "replace": "        body::recover(p, fields);\n    }\n    None"
         }
       ],
@@ -248,7 +248,7 @@
       "mutate": [
         {
           "file": "verification/verus/receipt_visibility/storage.rs",
-          "find": "    #[verus_spec(with Ghost(supplied))] fields.encode(declared, write)",
+          "find": "    fields.encode(declared, write)",
           "replace": "    None"
         }
       ],
@@ -265,7 +265,7 @@
       "mutate": [
         {
           "file": "verification/verus/receipt_visibility/storage.rs",
-          "find": "    #[verus_spec(with Ghost(Some(p)), Ghost(Some(suffix@)))]\n        recorded::encode_record(&fields.fingerprint, length, suffix.len(), receipt, tail)",
+          "find": "    recorded::encode_record(&fields.fingerprint, length, suffix.len(), receipt, tail)",
           "replace": "    None"
         }
       ],
@@ -282,7 +282,7 @@
       "mutate": [
         {
           "file": "verification/verus/receipt_visibility/storage.rs",
-          "find": "        recorded::recover(origin.stamp(), answer@);\n    }\n    #[verus_spec(with Ghost(Some(p)))] fields.encode(n, write)",
+          "find": "        recorded::recover(origin.stamp(), answer@);\n    }\n    fields.encode(n, write)",
           "replace": "        recorded::recover(origin.stamp(), answer@);\n    }\n    None"
         }
       ],
@@ -367,8 +367,8 @@
       "mutate": [
         {
           "file": "verification/verus/receipt_visibility/proof.rs",
-          "find": "    select(rows, valid, system, read, Ghost(rows@))",
-          "replace": "    None"
+          "find": "    let out = select(rows, valid, system, read);",
+          "replace": "    let out = None;"
         }
       ],
       "expect": [

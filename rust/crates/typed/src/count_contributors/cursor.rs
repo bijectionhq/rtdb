@@ -51,28 +51,22 @@ pub(super) fn in_fragment(key: &[u8], lower: Option<&[u8]>, upper: Option<&[u8]>
 /// A committed row reaches the selection only after visibility, predicate
 /// and fragment admission. Only then consult the held version custody.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(matches): Ghost<bool>, Ghost(inside): Ghost<Result<bool, E>>,
-        Ghost(origin): Ghost<Result<O, E>>
     requires
         readable ==> select.requires((&row,)),
-        readable ==> forall|value: bool| #[trigger] select.ensures((&row,), value) ==> value == matches,
-        readable && matches ==> fragment.requires((&row,)),
-        readable && matches ==> forall|value: Result<bool, E>| #[trigger] fragment.ensures((&row,), value)
-            ==> value == inside,
-        readable && matches && inside == Ok(true) ==> identify.requires(()),
-        readable && matches && inside == Ok(true) ==> forall|value: Result<O, E>|
-            #[trigger] identify.ensures((), value) ==> value == origin,
+        readable && select.ensures((&row,), true) ==> fragment.requires((&row,)),
+        readable && select.ensures((&row,), true) && fragment.ensures((&row,), Ok(true)) ==> identify.requires(()),
     ensures
-        final(rows)@ == match origin {
-            Ok(id) if readable && matches && inside == Ok(true) => old(rows)@.push((row, Some(id))),
-            _ => old(rows)@,
-        },
-        out == if !readable || !matches { Ok(()) } else {
-            match inside {
-                Err(error) => Err(error),
-                Ok(false) => Ok(()),
-                Ok(true) => match origin { Ok(_) => Ok(()), Err(error) => Err(error) },
-            }
+        !readable ==> out == Ok::<(), E>(()) && final(rows)@ == old(rows)@,
+        readable ==> {
+            ||| select.ensures((&row,), false) && out == Ok::<(), E>(()) && final(rows)@ == old(rows)@
+            ||| select.ensures((&row,), true) && fragment.ensures((&row,), Ok(false))
+                && out == Ok::<(), E>(()) && final(rows)@ == old(rows)@
+            ||| exists|error: E| select.ensures((&row,), true) && fragment.ensures((&row,), Err(error))
+                && out == Err::<(), E>(error) && final(rows)@ == old(rows)@
+            ||| exists|error: E| select.ensures((&row,), true) && fragment.ensures((&row,), Ok(true))
+                && identify.ensures((), Err(error)) && out == Err::<(), E>(error) && final(rows)@ == old(rows)@
+            ||| exists|id: O| select.ensures((&row,), true) && fragment.ensures((&row,), Ok(true))
+                && identify.ensures((), Ok(id)) && out == Ok::<(), E>(()) && final(rows)@ == old(rows)@.push((row, Some(id)))
         },
 ))]
 pub(super) fn collect<T, O, E, S, F, V>(

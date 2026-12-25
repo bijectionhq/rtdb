@@ -1,0 +1,104 @@
+//! Verified admission wire rules for [`crate::admission`].
+//!
+//! Decides proof-variant requirements for proved vs development-rule origins and exact fixed-width byte extraction.
+//! Mounted by Verus area `wire_rules`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Wire discriminant of `rtdb.admission.v1.Proof::Proved`.
+pub const PROOF_PROVED: i32 = 1;
+/// Wire discriminant of `rtdb.admission.v1.Proof::Named`.
+pub const PROOF_NAMED: i32 = 2;
+
+/// Which authority arm a recorded admission carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum AuthorityArm {
+    ConfiguredGrant,
+    ChainMember,
+    DevelopmentRule,
+}
+
+/// Which wire proof level an actor carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ActorProof {
+    Proved,
+    Named,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn proof_wire_spec(proof: ActorProof) -> i32 {
+    match proof {
+        ActorProof::Proved => PROOF_PROVED,
+        ActorProof::Named => PROOF_NAMED,
+    }
+}
+
+pub open spec fn authority_admits_spec(arm: AuthorityArm, wire_proof: i32, is_local: bool) -> bool {
+    match arm {
+        AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => wire_proof == PROOF_PROVED,
+        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED && is_local,
+    }
+}
+
+}
+
+/// Wire discriminant for `proof`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == proof_wire_spec(proof)))]
+pub fn proof_wire_number(proof: ActorProof) -> i32 {
+    match proof {
+        ActorProof::Proved => PROOF_PROVED,
+        ActorProof::Named => PROOF_NAMED,
+    }
+}
+
+/// Whether `wire_proof` is the proved actor arm (`PROOF_PROVED`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> wire_proof == PROOF_PROVED))]
+pub fn is_proved_wire(wire_proof: i32) -> bool {
+    wire_proof == PROOF_PROVED
+}
+
+/// Whether `wire_proof` and `is_local` satisfy the admission requirements of `arm`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == authority_admits_spec(arm, wire_proof, is_local)))]
+pub fn authority_admits(arm: AuthorityArm, wire_proof: i32, is_local: bool) -> bool {
+    match arm {
+        AuthorityArm::ConfiguredGrant | AuthorityArm::ChainMember => wire_proof == PROOF_PROVED,
+        AuthorityArm::DevelopmentRule => wire_proof == PROOF_NAMED && is_local,
+    }
+}
+
+/// Copies `bytes` into a fixed-size array iff `bytes.len() == N`.
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Some(arr) => bytes@.len() == N && arr@ == bytes@,
+        None => bytes@.len() != N,
+    },
+))]
+pub fn exact_bytes<const N: usize>(bytes: &[u8]) -> Option<[u8; N]> {
+    if bytes.len() != N {
+        return None;
+    }
+    let mut arr = [0u8; N];
+    let mut i = 0usize;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= N,
+            bytes@.len() == N,
+            forall|j: int| 0 <= j < i ==> arr@[j] == bytes@[j],
+        decreases N - i,
+    ))]
+    while i < N {
+        arr[i] = bytes[i];
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(arr@ =~= bytes@); }
+    Some(arr)
+}

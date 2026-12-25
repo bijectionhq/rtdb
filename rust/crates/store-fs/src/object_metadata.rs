@@ -12,8 +12,8 @@ use rtdb_blob::{
 };
 use uuid::Uuid;
 
-const GENERATION_BYTES: usize = 16;
-const METADATA_BYTES: usize = GENERATION_BYTES + 32;
+use crate::settled::{METADATA_BYTES, is_xattr_length_valid, pack_object_metadata, unpack_object_metadata};
+
 type RawMetadata = [u8; METADATA_BYTES];
 
 pub(crate) fn tag(generation: Uuid) -> Tag {
@@ -21,10 +21,7 @@ pub(crate) fn tag(generation: Uuid) -> Tag {
 }
 
 pub(crate) fn write(file: &File, path: &Path, generation: Uuid, digest: [u8; 32]) -> Result<()> {
-    let mut raw = [0; METADATA_BYTES];
-    let (generation_bytes, digest_bytes) = raw.split_at_mut(GENERATION_BYTES);
-    generation_bytes.copy_from_slice(generation.as_bytes());
-    digest_bytes.copy_from_slice(&digest);
+    let raw = pack_object_metadata(generation.as_bytes(), &digest);
     platform::write(file, path, &raw).map_err(|error| Error::io(path, error))
 }
 
@@ -36,10 +33,7 @@ pub(crate) fn read(file: &File, path: &Path, key: &ObjectKey) -> Result<BlobMeta
     let raw = platform::read(file, path).map_err(|error| Error::io(path, error))?;
     let (tag, sha256) = match raw {
         Some(raw) => {
-            let (generation_bytes, digest_bytes) = raw.split_at(GENERATION_BYTES);
-            let (mut generation, mut digest) = ([0; GENERATION_BYTES], [0; 32]);
-            generation.copy_from_slice(generation_bytes);
-            digest.copy_from_slice(digest_bytes);
+            let (generation, digest) = unpack_object_metadata(&raw);
             (tag(Uuid::from_bytes(generation)), Some(digest))
         }
         None => (existing_file_tag(&metadata, path)?, None),
@@ -161,7 +155,7 @@ mod platform {
                 Err(error)
             };
         }
-        if length as usize != raw.len() {
+        if !is_xattr_length_valid(length) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "invalid object metadata length",

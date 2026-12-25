@@ -58,22 +58,24 @@ verus! {
 /// Successful pairing lends each entry exactly once to the transaction
 /// fold. A failed pairing leaves every frame available for replay.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires obs@.describes(inspect),
+    requires forall|p: InFlight| #[trigger] call_requires(inspect, (&p,)),
     ensures
-        out.is_some() == obs@.covered(q@, old(writes)@),
         final(writes)@.len() == old(writes)@.len(),
         out.is_none() ==> final(writes)@ == old(writes)@,
         out matches Some(rows) ==> {
             &&& rows@.len() == old(writes)@.len()
             &&& order::ordered(q@) ==> order::exact(q@, rows@.len() as int,
                 old(writes)@.last().write.opened().1)
-            &&& forall|i: int| 0 <= i < rows@.len() ==>
-                obs@.bound(q@[i], old(writes)@[i], final(writes)@[i], #[trigger] rows@[i])
+        },
+        forall|obs: Observation| #[trigger] obs.describes(inspect) ==> {
+            &&& out.is_some() == obs.covered(q@, old(writes)@)
+            &&& out matches Some(rows) ==>
+                forall|i: int| 0 <= i < rows@.len() ==>
+                    obs.bound(q@[i], old(writes)@[i], final(writes)@[i], #[trigger] rows@[i])
         },
 ))]
 pub(super) fn pair<'a, I>(
     q: &'a PendingQueue, writes: &'a mut [Frame<Append>], inspect: I,
-    #[cfg(verus_keep_ghost)] obs: Ghost<Observation>,
 ) -> Option<Vec<StagedFrame<'a>>>
 where
     I: Fn(&InFlight) -> applied::Opening<'_> + Copy,
@@ -84,16 +86,21 @@ where
     let mut rest = writes;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            obs@.describes(inspect),
+            forall|p: InFlight| #[trigger] call_requires(inspect, (&p,)),
             0 < count <= q@.len(),
             old(writes)@.len() == count,
             final(writes)@.len() == rows@.len() + final(rest)@.len(),
             rows@.len() + rest@.len() == count,
             rest@ == old(writes)@.skip(rows@.len() as int),
             final(rest)@ == final(writes)@.skip(rows@.len() as int),
-            forall|i: int| #![trigger rows@[i]] #![trigger obs@.matches(q@[i], old(writes)@[i].write)]
-                0 <= i < rows@.len() ==>
-                    obs@.bound(q@[i], old(writes)@[i], final(writes)@[i], rows@[i]),
+            forall|i: int| 0 <= i < rows@.len() ==> {
+                &&& (#[trigger] q@[i]).cut_value().basis.version == old(writes)@[i].write.opened().1
+                &&& *final(rows@[i].entry) == *rows@[i].entry ==> final(writes)@[i] == old(writes)@[i]
+            },
+            forall|obs: Observation| #[trigger] obs.describes(inspect) ==>
+                forall|i: int| #![trigger rows@[i]] #![trigger obs.matches(q@[i], old(writes)@[i].write)]
+                    0 <= i < rows@.len() ==>
+                        obs.bound(q@[i], old(writes)@[i], final(writes)@[i], rows@[i]),
         decreases rest@.len(),
     ))]
     while rest.len() > 0 {
@@ -126,7 +133,8 @@ where
             assert(prior.write.opened() == (at, version, *entry));
             assert(final(writes)@[i].write.opened() == (at, version, *final(entry)));
             assert(*final(entry) == *entry ==> final(writes)@[i] == prior);
-            assert(valid == obs@.matches(q@[i], prior.write));
+            assert forall|obs: Observation| #[trigger] obs.describes(inspect) implies
+                valid == obs.matches(q@[i], prior.write) by {}
         }
         if !valid {
             #[cfg(verus_keep_ghost)]
@@ -151,19 +159,19 @@ where
         rows.push(StagedFrame { at, entry, charge: frame.charge, batch, meta });
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(obs@.paired(q@[i], prior, rows@[i]));
             assert(q@[i].cut_value().basis.version == version);
             assert(final(writes)@[i].write.opened()
                     == (rows@[i].at, q@[i].cut_value().basis.version, *final(rows@[i].entry)));
             assert(*final(rows@[i].entry) == *rows@[i].entry ==> final(writes)@[i] == prior);
-            assert(obs@.bound(q@[i], prior, final(writes)@[i], rows@[i]));
+            assert forall|obs: Observation| #[trigger] obs.describes(inspect) implies
+                obs.paired(q@[i], prior, rows@[i])
+                && obs.bound(q@[i], prior, final(writes)@[i], rows@[i]) by {}
         }
     }
     #[cfg(verus_keep_ghost)]
     proof! {
         if order::ordered(q@) {
             let last = count as int - 1;
-            assert(obs@.matches(q@[last], old(writes)@[last].write));
             let through = old(writes)@.last().write.opened().1;
             assert(q@[last].cut_value().basis.version == through);
             assert forall|i: int| 0 <= i < q@.len() implies

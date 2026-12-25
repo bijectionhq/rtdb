@@ -174,6 +174,45 @@ pub(super) fn owes(custody: Custody) -> bool {
     }
 }
 
+/// Whether the attempt is logically closed under its durable authority fence (`Owing` or `Finished`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (stage is Owing || stage is Finished)))]
+pub(super) fn is_logically_closed(stage: Stage) -> bool {
+    match stage {
+        Stage::Owing | Stage::Finished => true,
+        Stage::Preparing | Stage::Writing | Stage::Draining => false,
+    }
+}
+
+/// Whether admission or initial logical drain is still open (`Writing` or `Draining`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (stage is Writing || stage is Draining)))]
+pub(super) fn has_open_writers(stage: Stage) -> bool {
+    match stage {
+        Stage::Writing | Stage::Draining => true,
+        Stage::Preparing | Stage::Owing | Stage::Finished => false,
+    }
+}
+
+/// Whether physical reclamation obligations remain (`Writing`, `Draining`, or `Owing`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (stage is Writing || stage is Draining || stage is Owing)))]
+pub(super) fn has_physical_obligations(stage: Stage) -> bool {
+    match stage {
+        Stage::Writing | Stage::Draining | Stage::Owing => true,
+        Stage::Preparing | Stage::Finished => false,
+    }
+}
+
+/// Whether this attempt is open for active writes (`Writing`).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (stage is Writing)))]
+pub(super) fn is_writing(stage: Stage) -> bool {
+    matches!(stage, Stage::Writing)
+}
+
+/// Whether a newly admitted upload carries the unarmed initial fence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (custody is Unarmed)))]
+pub(super) fn admits_initial_fence(custody: Custody) -> bool {
+    matches!(custody, Custody::Unarmed)
+}
+
 /// The index of the upload behind `after`, or of the first one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires ids@.len() > 0,

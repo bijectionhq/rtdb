@@ -7,6 +7,24 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+/// Whether an operation can change durable state.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum OperatorEffect {
+    Read,
+    Write,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl OperatorEffect {
+    /// Whether this effect can change durable state.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is Write)))]
+    pub const fn is_write(self) -> bool {
+        matches!(self, Self::Write)
+    }
+}
+
 /// What a use of an operator's permit finds.
 #[derive(Clone, Copy)]
 pub(crate) enum Use {

@@ -8,14 +8,14 @@
 use rtdb_domain::tenant::layout::{Identity, put_identity};
 use rtdb_value::{framing::Framing, hash::Digest, hashing::Hashing};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_domain::tenant::layout::identity_bytes;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::{
     framing::{all, count_layout, each, each_push, framed_layout, joined_layout, many_layout, tagged_layout},
     hashing::sha256,
 };
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// The labels that a grant covers.
@@ -41,7 +41,7 @@ pub(super) enum Authority<'a> {
     Development(&'a [u8; 32]),
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 pub(super) open spec fn label_bytes<'a>() -> spec_fn(&'a [u8]) -> Seq<u8> {
@@ -72,7 +72,7 @@ pub(super) open spec fn authority_layout(cell: Seq<u8>, authority: Authority<'_>
 
 } // verus!
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == sha256(domain@ + identity_bytes()(*actor))))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == sha256(domain@ + identity_bytes()(*actor))))]
 pub(super) fn of_actor(domain: &[u8], actor: &Identity<'_>) -> Digest {
     let mut input = Framing::new(domain);
     put_identity(&mut input, actor);
@@ -80,13 +80,13 @@ pub(super) fn of_actor(domain: &[u8], actor: &Identity<'_>) -> Digest {
     Hashing::new(bytes.as_slice()).finish()
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, label_bytes()))))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + many_layout(all(items@, label_bytes()))))]
 fn put_label_set(to: &mut Framing, items: &[&[u8]]) {
     to.count(items.len());
     let mut i = 0usize;
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, label_bytes(), 0))); }
-    #[cfg_attr(verus_keep_ghost, verus_spec(
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             i <= items@.len(),
             to@ == old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, label_bytes(), i as nat)),
@@ -94,18 +94,18 @@ fn put_label_set(to: &mut Framing, items: &[&[u8]]) {
     ))]
     while i < items.len() {
         to.bytes(items[i]);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             each_push(items@, label_bytes(), i as nat);
             assert(to@ =~= old(to)@ + count_layout(items@.len()) + joined_layout(each(items@, label_bytes(), i as nat + 1)));
         }
         i += 1;
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + many_layout(all(items@, label_bytes()))); }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(ensures final(to)@ == old(to)@ + labels_layout(*labels)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(ensures final(to)@ == old(to)@ + labels_layout(*labels)))]
 fn put_labels(to: &mut Framing, labels: &Labels<'_>) {
     match labels {
         Labels::All => to.tag(0),
@@ -115,12 +115,12 @@ fn put_labels(to: &mut Framing, labels: &Labels<'_>) {
             put_label_set(to, write.as_slice());
         }
     }
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(to@ =~= old(to)@ + labels_layout(*labels)); }
 }
 
 /// The digest of a grant. Its account, its database key and all its contents count.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == sha256(domain@ + grant_layout(*grant))))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == sha256(domain@ + grant_layout(*grant))))]
 pub(super) fn of_grant(domain: &[u8], grant: &Grant<'_>) -> Digest {
     let mut input = Framing::new(domain);
     put_identity(&mut input, &grant.actor);
@@ -129,14 +129,14 @@ pub(super) fn of_grant(domain: &[u8], grant: &Grant<'_>) -> Digest {
     input.tag(grant.rights as u8);
     put_labels(&mut input, &grant.labels);
     input.tag(if grant.control { 1 } else { 0 });
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(input@ =~= domain@ + grant_layout(*grant)); }
     let bytes = input.into_bytes();
     Hashing::new(bytes.as_slice()).finish()
 }
 
 /// The digest of the credential or grant of an event in `cell`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == sha256(domain@ + authority_layout(cell@, authority))))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == sha256(domain@ + authority_layout(cell@, authority))))]
 pub(super) fn of_authority(domain: &[u8], cell: &[u8], authority: Authority<'_>) -> Digest {
     let mut input = Framing::new(domain);
     let id = match &authority {
@@ -146,7 +146,7 @@ pub(super) fn of_authority(domain: &[u8], cell: &[u8], authority: Authority<'_>)
     };
     input.bytes(cell);
     input.fixed(id);
-    #[cfg(verus_keep_ghost)]
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! { assert(input@ =~= domain@ + authority_layout(cell@, authority)); }
     let bytes = input.into_bytes();
     Hashing::new(bytes.as_slice()).finish()

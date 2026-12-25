@@ -2,6 +2,7 @@
 //! admits them (pass L's `ForkStaging` handle).
 
 pub mod staging;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod staging_step;
 
 use serde::{Deserialize, Serialize};

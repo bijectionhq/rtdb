@@ -155,6 +155,58 @@ pub(super) open spec fn projects<'a, E: 'a, Project: Fn(&'a E) -> Named>(
         && #[trigger] call_ensures(project, (&records[i],), reply) ==> reply == history[i]
 }
 
+pub(super) open spec fn total_named<'a, E: 'a, Project: Fn(&'a E) -> Named>(
+    records: Seq<E>, project: Project,
+) -> bool {
+    &&& forall|i: int| 0 <= i < records.len() ==> #[trigger] call_requires(project, (&records[i],))
+    &&& forall|i: int, a: Named, b: Named| 0 <= i < records.len()
+        && #[trigger] call_ensures(project, (&records[i],), a)
+        && #[trigger] call_ensures(project, (&records[i],), b) ==> a == b
+}
+
+pub(super) open spec fn named_seq<'a, E: 'a, Project: Fn(&'a E) -> Named>(
+    records: Seq<E>, project: Project,
+) -> Seq<Named> {
+    Seq::new(records.len(), |i: int| choose|reply: Named| call_ensures(project, (&records[i],), reply))
+}
+
+pub(super) proof fn total_named_projects<'a, E: 'a, Project: Fn(&'a E) -> Named>(
+    records: Seq<E>, project: Project,
+)
+    requires total_named(records, project),
+    ensures projects(records, project, named_seq(records, project)),
+{
+    let history = named_seq(records, project);
+    assert forall|i: int, reply: Named| 0 <= i < records.len()
+        && #[trigger] call_ensures(project, (&records[i],), reply) implies reply == history[i] by {
+        assert(exists|y: Named| call_ensures(project, (&records[i],), y));
+        let c = choose|y: Named| call_ensures(project, (&records[i],), y);
+        assert(call_ensures(project, (&records[i],), c));
+        assert(history[i] == c);
+    }
+}
+
+pub(super) proof fn named_seq_matches<'a, E: 'a, Project: Fn(&'a E) -> Named>(
+    records: Seq<E>, project: Project, expected: Seq<Named>,
+)
+    requires
+        total_named(records, project),
+        records.len() == expected.len(),
+        forall|i: int| 0 <= i < records.len() ==> #[trigger] call_ensures(project, (&records[i],), expected[i]),
+    ensures
+        named_seq(records, project) == expected,
+{
+    let history = named_seq(records, project);
+    assert forall|i: int| 0 <= i < records.len() implies #[trigger] history[i] == expected[i] by {
+        assert(call_ensures(project, (&records[i],), expected[i]));
+        assert(exists|y: Named| call_ensures(project, (&records[i],), y));
+        let c = choose|y: Named| call_ensures(project, (&records[i],), y);
+        assert(call_ensures(project, (&records[i],), c));
+        assert(history[i] == c);
+    }
+    assert(history =~= expected);
+}
+
 proof fn prefix(history: Seq<Named>, n: int)
     requires legal(history), 0 <= n <= history.len(),
     ensures legal(history.take(n)),
@@ -244,18 +296,23 @@ pub(super) open spec fn kept_line<A, B>(
     compact.map_values(older) + full.map_values(recent)
 }
 
+pub(super) open spec fn evicts<A, B, Evict: Fn(&B) -> A>(
+    evict: Evict, older: Naming<A>, recent: Naming<B>,
+) -> bool {
+    &&& forall|row: &B| #[trigger] call_requires(evict, (row,))
+    &&& forall|row: &B, short: A| #[trigger] call_ensures(evict, (row,), short) ==> older(short) == recent(*row)
+}
+
 } // verus!
 
 /// Adds the restore `next` to those that a fold keeps, and makes the oldest whole one compact once there are more than
 /// [`MAX_RESTORES`]. The line of restores gains exactly `next`. Gives back the record that is no longer kept whole.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(older): Ghost<Naming<A>>, Ghost(recent): Ghost<Naming<B>>
-    requires
-        forall|row: &B| #[trigger] call_requires(evict, (row,)),
-        forall|row: &B, short: A| #[trigger] call_ensures(evict, (row,), short) ==> older(short) == recent(*row),
+    requires forall|row: &B| #[trigger] call_requires(evict, (row,)),
     ensures
-        kept_line(final(compact)@, final(full)@, older, recent)
-            == kept_line(old(compact)@, old(full)@, older, recent).push(recent(next)),
+        forall|older: Naming<A>, recent: Naming<B>| #[trigger] evicts(evict, older, recent) ==>
+            kept_line(final(compact)@, final(full)@, older, recent)
+                == kept_line(old(compact)@, old(full)@, older, recent).push(recent(next)),
         old(full)@.len() <= 64 ==> final(full)@.len() <= 64,
         old(full)@.len() <= 64 && (old(compact)@.len() == 0 || old(full)@.len() == 64)
             ==> final(compact)@.len() == 0 || final(full)@.len() == 64,
@@ -271,8 +328,12 @@ pub(super) fn keep<A, B, Evict: Fn(&B) -> A>(compact: &mut Vec<A>, full: &mut Ve
     if full.len() <= MAX_RESTORES {
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(kept_line(compact@, full@, older, recent)
-                =~= kept_line(old(compact)@, old(full)@, older, recent).push(recent(next)));
+            assert forall|older: Naming<A>, recent: Naming<B>| #[trigger] evicts(evict, older, recent) implies
+                kept_line(compact@, full@, older, recent)
+                    == kept_line(old(compact)@, old(full)@, older, recent).push(recent(next)) by {
+                assert(kept_line(compact@, full@, older, recent)
+                    =~= kept_line(old(compact)@, old(full)@, older, recent).push(recent(next)));
+            }
         }
         return None;
     }
@@ -281,8 +342,12 @@ pub(super) fn keep<A, B, Evict: Fn(&B) -> A>(compact: &mut Vec<A>, full: &mut Ve
     #[cfg(verus_keep_ghost)]
     proof! {
         assert forall|j: int| 0 <= j < full@.len() implies #[trigger] full@[j] == grown@[j + 1] by {}
-        assert(kept_line(compact@, full@, older, recent)
-            =~= kept_line(old(compact)@, old(full)@, older, recent).push(recent(next)));
+        assert forall|older: Naming<A>, recent: Naming<B>| #[trigger] evicts(evict, older, recent) implies
+            kept_line(compact@, full@, older, recent)
+                == kept_line(old(compact)@, old(full)@, older, recent).push(recent(next)) by {
+            assert(kept_line(compact@, full@, older, recent)
+                =~= kept_line(old(compact)@, old(full)@, older, recent).push(recent(next)));
+        }
     }
     Some(whole)
 }
@@ -336,16 +401,25 @@ fn visit<'a, E: 'a, Project: Fn(&'a E) -> Named>(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(ok =>
-    requires projects(compact@, older, first@), projects(full@, recent, last@),
+    requires total_named(compact@, older), total_named(full@, recent),
     ensures ok == (
-        last@.len() <= 64 && (first@.len() == 0 || last@.len() == 64) && legal(first@ + last@)
+        named_seq(full@, recent).len() <= 64
+            && (named_seq(compact@, older).len() == 0 || named_seq(full@, recent).len() == 64)
+            && legal(named_seq(compact@, older) + named_seq(full@, recent))
     ),
 ))]
 pub(super) fn valid<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(&'b B) -> Named>(
     compact: &'a [A], full: &'b [B], older: Older, recent: Recent,
-    #[cfg(verus_keep_ghost)] first: Ghost<Seq<Named>>,
-    #[cfg(verus_keep_ghost)] last: Ghost<Seq<Named>>,
 ) -> bool {
+    #[cfg(verus_keep_ghost)]
+    let first: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(compact@, older)));
+    #[cfg(verus_keep_ghost)]
+    let last: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(full@, recent)));
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        total_named_projects(compact@, older);
+        total_named_projects(full@, recent);
+    }
     if full.len() > MAX_RESTORES || (!compact.is_empty() && full.len() != MAX_RESTORES) {
         return false;
     }

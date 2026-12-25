@@ -10,7 +10,7 @@ use crate::production::{
     ClaimStep, Disposal, DisposalFacts, EndingStep, Removal, claim_collectable_step, disposal_step,
     RootReach, TenuresEnded, UploadContent, UploadStep, upload_covered, upload_covered_step,
     hold_until, witness_passed, is_visited, live_through_of, loss_live_through, lost_step,
-    index_map, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
+    index_map, lists, published_roots, pushed_ids, queued, reach_step, reach_stepped, removal_step, retention_hold_step, skips_coverage,
     skips_coverage_step, coverage_settled, unread_of, unread_step, FamilyReaders, OwedFacts, OwedStep, owed_step,
     HoldOrigin, HoldRuling, LaterHolds, original_dropped_first_of, drop_fence_step, drop_writer_step, later_holds_step, SuspendWriter, suspend_writer_step,
 };
@@ -102,7 +102,7 @@ pub fn failover_window_covers_the_latest_predecessor(entries: &[bool], prior: us
         entries[i]
     };
     assert(index_map(published, entries@));
-    let found = published_roots(entries.len(), published, Ghost(entries@));
+    let found = published_roots(entries.len(), published);
     if let Some(w) = found {
         assert(entries@[w.newest as int] && entries@[w.oldest as int]);
         if w.oldest == w.newest && w.newest > 0 {
@@ -308,9 +308,9 @@ pub(crate) fn restore_selects_the_latest_usable_checkpoint(
         objects[i]
     };
     let ghost listing = RootListing { publications: published@, points: points@, holds: holds@, objects: objects@ };
+    assert(lists(published@.len(), is_published, point_at, inspect, object_at, listing));
     let decisions = rank_roots(
         published.len(), floor, is_published, point_at, inspect, object_at,
-        Ghost(published@), Ghost(points@), Ghost(holds@), Ghost(objects@),
     );
     let ghost policy = choose|p: RootRetention| #[trigger] selected_policy(listing, floor, p)
         && ranked_prefix(listing, p, decisions@);

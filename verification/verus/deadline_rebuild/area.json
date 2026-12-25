@@ -22,6 +22,15 @@
     "proof::removal::ShownRow::keeps_deadlines": "rust/crates/history/src/row_deadline/removal.rs",
     "proof::removal::stands": "rust/crates/history/src/row_deadline/removal.rs",
     "proof::removal::names_row": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::removal::valid_time": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::removal::written_above": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::removal::next_namespace_byte": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::removal::fallback_id_nonzero": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::removal::escape_into": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::removal::slot_key_in_range": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::removal::range_proof_end": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::removal::tree_root_valid": "rust/crates/history/src/row_deadline/removal.rs",
+    "proof::removal::merkle_run_end": "rust/crates/history/src/row_deadline/removal.rs",
     "proof::laws::no_slot_names_a_row_that_is_gone": "verification/verus/deadline_rebuild/laws.rs",
     "proof::laws::a_rebuild_finds_what_live_held": "verification/verus/deadline_rebuild/laws.rs",
     "proof::laws::a_restore_brings_back_no_deadline_of_an_erased_row": "verification/verus/deadline_rebuild/laws.rs",
@@ -228,6 +237,159 @@
         {
           "file": "rust/crates/history/src/row_deadline/removal.rs",
           "function": "removed_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_zero_deadline_time_is_refused": {
+      "defect": "`valid_time` rejects timestamp zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "    at_micros >= 0",
+          "replace": "    at_micros > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "valid_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_arming_at_the_floor_survives": {
+      "defect": "`written_above` keeps armings written at the floor instead of strictly above.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "        Some(at) => at > floor,",
+          "replace": "        Some(at) => at >= floor,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "written_above",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "next_namespace_byte_skips_one": {
+      "defect": "`next_namespace_byte` advances by 2 instead of 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "    if tag < u8::MAX { Some(tag + 1) } else { None }",
+          "replace": "    if tag < u8::MAX { Some(tag) } else { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "next_namespace_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fallback_id_keeps_zero_or_previous": {
+      "defect": "`fallback_id_nonzero` skips rewriting a colliding or nil id.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "    let bad = id == zero || id == previous;",
+          "replace": "    let bad = false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "fallback_id_nonzero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "escape_into_forgets_zero_escape_byte": {
+      "defect": "`escape_into` omits the 0xFF escape byte after a zero byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "        if byte == 0 {\n            key.push(0xFF);\n        }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "escape_into",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "slot_key_in_range_ignores_end": {
+      "defect": "`slot_key_in_range` ignores the upper bound `lt_end`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "    same_table && ge_start && lt_end",
+          "replace": "    same_table && ge_start"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "slot_key_in_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "range_proof_end_allows_empty_run": {
+      "defect": "`range_proof_end` accepts `n == 0`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "    if n == 0 {\n        return None;\n    }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "range_proof_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "tree_root_valid_accepts_nonempty_zero_root": {
+      "defect": "`tree_root_valid` accepts an empty tree with a forged root digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "    size <= max_leaves && (size != 0 || root_is_empty)",
+          "replace": "    size <= max_leaves"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "tree_root_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "merkle_run_end_returns_first": {
+      "defect": "`merkle_run_end` returns `Some(first)` instead of adding `n`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "find": "    first.checked_add(n as u64)",
+          "replace": "    Some(first)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/row_deadline/removal.rs",
+          "function": "merkle_run_end",
           "category": "postcondition not satisfied"
         }
       ]

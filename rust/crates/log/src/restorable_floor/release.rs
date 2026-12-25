@@ -11,6 +11,13 @@ verus! {
 
 pub(super) type Past<D> = spec_fn(D) -> bool;
 
+pub(super) open spec fn models_release<D, E, J: Fn(D) -> bool, A: Fn() -> Result<D, E>>(
+    expired: J, arm: A, past: Past<D>, armed: Result<D, E>,
+) -> bool {
+    &&& forall|d: D, b: bool| #[trigger] call_ensures(expired, (d,), b) ==> b == past(d)
+    &&& forall|r: Result<D, E>| #[trigger] call_ensures(arm, (), r) ==> r == armed
+}
+
 pub(super) open spec fn step<D, E>(
     floor: u64, before: u64, pending: Option<(u64, D)>, candidate: u64,
     invalid: E, past: Past<D>, armed: Result<D, E>,
@@ -38,12 +45,11 @@ pub(super) open spec fn step<D, E>(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         forall|d: D| #[trigger] call_requires(expired, (d,)),
-        forall|d: D, b: bool| #[trigger] call_ensures(expired, (d,), b) ==> b == past@(d),
         call_requires(arm, ()),
-        forall|r: Result<D, E>| #[trigger] call_ensures(arm, (), r) ==> r == armed@,
     ensures
-        (out, *final(collected), *final(pending)) ==
-            step(floor, *old(collected), *old(pending), candidate, invalid, past@, armed@),
+        forall|past: Past<D>, armed: Result<D, E>| #[trigger] models_release(expired, arm, past, armed) ==>
+            (out, *final(collected), *final(pending)) ==
+                step(floor, *old(collected), *old(pending), candidate, invalid, past, armed),
 ))]
 pub(super) fn advance<D: Copy, E, J: Fn(D) -> bool, A: Fn() -> Result<D, E>>(
     floor: u64,
@@ -53,8 +59,6 @@ pub(super) fn advance<D: Copy, E, J: Fn(D) -> bool, A: Fn() -> Result<D, E>>(
     invalid: E,
     expired: J,
     arm: A,
-    #[cfg(verus_keep_ghost)] past: Ghost<Past<D>>,
-    #[cfg(verus_keep_ghost)] armed: Ghost<Result<D, E>>,
 ) -> Result<bool, E> {
     if candidate > floor {
         return Err(invalid);

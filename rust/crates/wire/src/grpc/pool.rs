@@ -4,7 +4,7 @@ use prost::Message;
 use rtdb_domain::names::PoolName;
 use tonic::{Request, Status, metadata::{MetadataMap, MetadataValue}};
 
-use crate::gateway::v1::PoolTarget;
+use crate::{gateway::v1::PoolTarget, pool_rule::{self, SoleHeaderFault}};
 
 pub const POOL_TARGET_HEADER: &str = "x-rtdb-pool-target-bin";
 
@@ -41,10 +41,15 @@ pub struct PoolRoute {
 pub fn take_target(metadata: &mut MetadataMap) -> Result<PoolRoute, Status> {
     let values = metadata.get_all_bin(POOL_TARGET_HEADER);
     let mut values = values.iter();
-    let value = values.next().ok_or_else(|| Status::invalid_argument("The request must name one target pool"))?;
-    if values.next().is_some() {
-        return Err(Status::invalid_argument("The request repeats its target pool"));
+    let first = values.next();
+    let second = values.next();
+    if let Err(fault) = pool_rule::check_sole_header(first.is_some(), second.is_some()) {
+        return Err(match fault {
+            SoleHeaderFault::Missing => Status::invalid_argument("The request must name one target pool"),
+            SoleHeaderFault::Duplicate => Status::invalid_argument("The request repeats its target pool"),
+        });
     }
+    let value = first.ok_or_else(|| Status::invalid_argument("The request must name one target pool"))?;
     let bytes = value.to_bytes().map_err(|_| Status::invalid_argument("Invalid target pool metadata"))?;
     let target = if rtdb_effects::buggify!("wire::fragment_pool_target") {
         let (first, rest) = bytes.split_at(bytes.len() / 2);

@@ -6,13 +6,14 @@
 use std::time::Duration;
 
 use prost::Message;
-use rtdb_value::error::{Anomaly, FaultKind, ForbiddenKind, Kind, OutcomeEffect as NativeEffect, Remedy as NativeRemedy};
+use rtdb_value::error::{Anomaly, Kind, Remedy as NativeRemedy};
 
 use crate::error::v1::{
     Error, ErrorDiagnostics, Moved as WireMoved, Remedy as WireRemedy, ReservationStockExhausted, RouteRefusal as WireRoute,
     StagingRelease, route_refusal::Refusal as WireRouteOneof,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod table;
 
 use table::{KindForm, Release, RemedyForm, RouteForm};
@@ -56,17 +57,12 @@ fn kind_form(wire: &Error) -> KindForm {
 }
 
 fn proto_duration(delay: Duration) -> prost_types::Duration {
-    prost_types::Duration {
-        seconds: i64::try_from(delay.as_secs()).unwrap_or(i64::MAX),
-        nanos: delay.subsec_nanos() as i32,
-    }
+    let (seconds, nanos) = table::duration_to_wire(delay.as_secs(), delay.subsec_nanos());
+    prost_types::Duration { seconds, nanos }
 }
 
 fn native_duration(delay: &prost_types::Duration) -> Option<Duration> {
-    if delay.seconds < 0 || delay.nanos < 0 || delay.nanos >= 1_000_000_000 {
-        return None;
-    }
-    Some(Duration::new(delay.seconds as u64, delay.nanos as u32))
+    table::duration_from_wire(delay.seconds, delay.nanos).map(|(secs, nanos)| Duration::new(secs, nanos))
 }
 
 fn wire_remedy(remedy: NativeRemedy) -> WireRemedy {
@@ -83,7 +79,7 @@ fn native_remedy(wire: &WireRemedy) -> Option<NativeRemedy> {
         repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds, ref restore_id,
     } = wire;
     // Half an id is no id, and it does not say that no restore hides the head.
-    let restore_id = match restore_id { Some(id) => Some(<[u8; 32]>::try_from(id.as_slice()).ok()?), None => None };
+    let restore_id = table::optional_exact32(restore_id.as_deref())?;
     table::remedy_told(RemedyForm {
         repeat, cause, earliest_until_micros, greatest_position, least_position, greatest_retain_seconds, restore_id,
     })
@@ -127,23 +123,24 @@ pub fn encode_anomaly(native: &Anomaly) -> Error {
 /// Canonical single decoder from `rtdb.error.v1.Error` to Foundation `Anomaly`.
 pub fn decode_anomaly(wire: &Error) -> Anomaly {
     // An error whose kind cannot be read is a fault of the peer, and a fault never says that nothing was applied.
-    let kind = table::kind_of(kind_form(wire)).unwrap_or(Kind::Fault(FaultKind::Internal));
+    let kind = table::decoded_kind(kind_form(wire));
     // A definite kind can carry indeterminate prior use for a keyed refusal, and an error that does not say its effect
     // never says that nothing was applied.
     let mut anomaly = Anomaly::from_code(kind.code(), wire.message.clone());
-    let told = table::effect_told(wire.diagnostics.as_ref().map(|diagnostics| diagnostics.effect));
-    if anomaly.effect() == NativeEffect::NotApplied && told == NativeEffect::MayHaveApplied {
+    if table::marks_prior_use_unknown(anomaly.effect(), wire.diagnostics.as_ref().map(|diagnostics| diagnostics.effect)) {
         anomaly = anomaly.with_prior_use_unknown();
     }
     if let Some(code) = &wire.busy_code {
         anomaly = anomaly.with_busy_code(code.clone());
     }
-    if let Some(delay) = wire
-        .diagnostics
-        .as_ref()
-        .and_then(|diag| diag.retry_after.as_ref())
-        .and_then(native_duration)
-    {
+    if let Some(remedy) = wire.remedy.as_ref().and_then(native_remedy) {
+        anomaly = anomaly.with_remedy(remedy);
+    }
+    attach_diagnostics(anomaly, &kind, wire)
+}
+
+fn attach_diagnostics(mut anomaly: Anomaly, kind: &Kind, wire: &Error) -> Anomaly {
+    if let Some(delay) = wire.diagnostics.as_ref().and_then(|diag| diag.retry_after.as_ref()).and_then(native_duration) {
         anomaly = anomaly.with_retry_after(delay);
     }
     if let Some(bound) = wire.expected_calibration_bound
@@ -151,7 +148,7 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
     {
         anomaly = anomaly.with_expected_calibration_bound(bound);
     }
-    if matches!(kind, Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed))
+    if table::admits_rejected_grant_root(kind)
         && let (Some(id), Some(version)) = (wire.root_id.as_deref(), wire.root_version)
     {
         anomaly = anomaly.with_rejected_grant_root(rtdb_value::error::RejectedGrantRoot {
@@ -160,9 +157,6 @@ pub fn decode_anomaly(wire: &Error) -> Anomaly {
     }
     if let Some(feature) = &wire.feature {
         anomaly = anomaly.with_context("feature", serde_json::Value::String(feature.clone()));
-    }
-    if let Some(remedy) = wire.remedy.as_ref().and_then(native_remedy) {
-        anomaly = anomaly.with_remedy(remedy);
     }
     anomaly
 }

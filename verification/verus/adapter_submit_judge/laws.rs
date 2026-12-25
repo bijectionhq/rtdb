@@ -739,8 +739,8 @@ pub(crate) fn judged_bounds<K, R>(asked: Vec<Result<Option<(u64, u64)>, crate::e
     let precedes = |a: &(u64, u64), b: &(u64, u64)| -> (yes: bool)
         ensures yes == sooner()(*a, *b)
     { a.0 < b.0 || a.0 == b.0 && a.1 < b.1 };
-    let first = #[verus_spec(with Ghost(sooner()))]
-        crate::verdict::earliest(found.as_slice(), precedes);
+    let first = crate::verdict::earliest(found.as_slice(), precedes);
+    proof { assert(crate::verdict::tells_precedes(precedes, sooner())); }
     let Some(at) = first else {
         assert forall|i: int| 0 <= i < all.len() implies
             #[trigger] all[i] == Ok::<Option<(u64, u64)>, crate::exposure::Unread<K, R>>(None)

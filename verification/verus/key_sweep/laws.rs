@@ -1,6 +1,6 @@
 //! No key of a log is called gone that nobody saw gone.
 
-use super::key_sweep::{Names, Swept, add, after_page, below, clean, lists, projects, rotated, unconfirmed};
+use super::key_sweep::{Swept, add, after_page, below, clean, lists, result_of, rotated, total, unconfirmed};
 use vstd::prelude::*;
 
 verus! {
@@ -37,23 +37,24 @@ fn a_clean_log_was_listed_whole(pages: &[Page], again: &Page, waiting: bool) -> 
 
 /// KEY-SWEEP-2: a key that waits still waits after others were confirmed.
 fn a_waiting_key_is_not_forgotten<K: Copy, F: Fn(K) -> u128 + Copy>(
-    rows: &[K], gone: &[K], id: F, Ghost(view): Ghost<Names<K>>, Ghost(segment): Ghost<u128>,
+    rows: &[K], gone: &[K], id: F, Ghost(segment): Ghost<u128>,
 ) -> (out: Vec<K>)
-    requires projects(id, view), lists(rows@, view, segment), !lists(gone@, view, segment),
-    ensures lists(out@, view, segment),
+    requires total(id), lists(rows@, result_of(id), segment), !lists(gone@, result_of(id), segment),
+    ensures lists(out@, result_of(id), segment),
 {
-    unconfirmed(rows, gone, id, Ghost(view))
+    unconfirmed(rows, gone, id)
 }
 
 /// KEY-SWEEP-3: a turn of the row loses no key.
 fn a_turn_loses_no_key<K: Copy, F: Fn(K) -> u128>(
-    rows: &[K], served: &[K], id: F, Ghost(view): Ghost<Names<K>>, Ghost(segment): Ghost<u128>,
+    rows: &[K], served: &[K], id: F, Ghost(segment): Ghost<u128>,
 ) -> (out: Vec<K>)
-    requires projects(id, view), lists(rows@, view, segment),
-    ensures lists(out@, view, segment), out@.len() == rows@.len(),
+    requires total(id), lists(rows@, result_of(id), segment),
+    ensures lists(out@, result_of(id), segment), out@.len() == rows@.len(),
 {
-    let out = rotated(rows, served, id, Ghost(view));
+    let out = rotated(rows, served, id);
     proof {
+        let view = result_of(id);
         let i = choose|i: int| 0 <= i < rows@.len() && view(#[trigger] rows@[i]) == segment;
         let n = served@.len() as int;
         if out@ != rows@ {
@@ -66,15 +67,15 @@ fn a_turn_loses_no_key<K: Copy, F: Fn(K) -> u128>(
 
 /// KEY-SWEEP-4: a key is on record as waiting before anybody may destroy it, and never one at the barrier or above.
 fn a_key_waits_before_it_goes<K: Copy, F: Fn(K) -> u128 + Copy>(
-    rows: &mut Vec<K>, one: K, most: usize, span: Option<(u64, u64)>, barrier: u64, limit: u64, id: F, Ghost(view): Ghost<Names<K>>,
+    rows: &mut Vec<K>, one: K, most: usize, span: Option<(u64, u64)>, barrier: u64, limit: u64, id: F,
 ) -> (may: bool)
-    requires projects(id, view),
-    ensures may ==> lists(final(rows)@, view, view(one)) && (span matches Some(held) ==> held.0 < barrier && held.1 < barrier && held.1 <= limit),
+    requires total(id),
+    ensures may ==> lists(final(rows)@, result_of(id), result_of(id)(one)) && (span matches Some(held) ==> held.0 < barrier && held.1 < barrier && held.1 <= limit),
 {
     if let Some(held) = span {
         if !below(held.0, held.1, barrier, limit) { return false; }
     }
-    add(rows, one, most, id, Ghost(view))
+    add(rows, one, most, id)
 }
 
 }

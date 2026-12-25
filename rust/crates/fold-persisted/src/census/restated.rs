@@ -65,24 +65,75 @@ proof fn masks_every_instant<W>(
     if changes.len() > 0 && changes.last().0 > at { masks_every_instant(current, changes.drop_last(), erased, to, at); }
 }
 
+pub(super) open spec fn total_restate<V, Restate: Fn(i64, V) -> V>(restate: Restate) -> bool {
+    &&& forall|start: i64, version: V| #[trigger] call_requires(restate, (start, version))
+    &&& forall|start: i64, version: V, a: V, b: V|
+        #[trigger] call_ensures(restate, (start, version), a) && #[trigger] call_ensures(restate, (start, version), b) ==> a == b
+}
+
+pub(super) open spec fn to_of<V, Restate: Fn(i64, V) -> V>(restate: Restate) -> Restating<V> {
+    |start: int, version: V| choose|new: V| call_ensures(restate, (start as i64, version), new)
+}
+
+proof fn total_restate_projects<V, Restate: Fn(i64, V) -> V>(restate: Restate)
+    requires total_restate(restate),
+    ensures
+        forall|start: i64, version: V, new: V| #[trigger] call_ensures(restate, (start, version), new)
+            ==> new == to_of(restate)(start as int, version),
+{
+    assert forall|start: i64, version: V, new: V| #[trigger] call_ensures(restate, (start, version), new)
+        implies new == to_of(restate)(start as int, version) by {
+        assert(exists|y: V| call_ensures(restate, (start, version), y));
+        let c = choose|y: V| call_ensures(restate, (start, version), y);
+        assert(call_ensures(restate, (start, version), c));
+        assert(to_of(restate)(start as int, version) == c);
+    }
+}
+
+pub(super) open spec fn total_covered<W, Covered: Fn(W) -> bool>(covered: Covered) -> bool {
+    &&& forall|version: W| #[trigger] call_requires(covered, (version,))
+    &&& forall|version: W, a: bool, b: bool|
+        #[trigger] call_ensures(covered, (version,), a) && #[trigger] call_ensures(covered, (version,), b) ==> a == b
+}
+
+pub(super) open spec fn erased_of<W, Covered: Fn(W) -> bool>(covered: Covered) -> Erased<W> {
+    |version: W| choose|held: bool| call_ensures(covered, (version,), held)
+}
+
+proof fn total_covered_projects<W, Covered: Fn(W) -> bool>(covered: Covered)
+    requires total_covered(covered),
+    ensures
+        forall|version: W, held: bool| #[trigger] call_ensures(covered, (version,), held) ==> held == erased_of(covered)(version),
+{
+    assert forall|version: W, held: bool| #[trigger] call_ensures(covered, (version,), held)
+        implies held == erased_of(covered)(version) by {
+        assert(exists|y: bool| call_ensures(covered, (version,), y));
+        let c = choose|y: bool| call_ensures(covered, (version,), y);
+        assert(call_ensures(covered, (version,), c));
+        assert(erased_of(covered)(version) == c);
+    }
+}
+
 }
 
 /// The changes with each version restated for its start, for a timeline whose restated current version is `current`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(to): Ghost<Restating<V>>
     requires
         rises(changes@),
-        forall|start: i64, version: V| #[trigger] call_requires(restate, (start, version)),
-        forall|start: i64, version: V, new: V| #[trigger] call_ensures(restate, (start, version), new) ==> new == to(start as int, version),
+        total_restate(restate),
         forall|a: V, b: V| #[trigger] call_requires(same, (a, b)),
         forall|a: V, b: V, equal: bool| #[trigger] call_ensures(same, (a, b), equal) ==> equal == (a == b),
     ensures
         rises(out@),
-        forall|at: int| #[trigger] counts(current, out@, at) == restates(current, changes@, to, at),
+        forall|at: int| #[trigger] counts(current, out@, at) == restates(current, changes@, to_of(restate), at),
 ))]
 pub(super) fn restated<V: Copy, Restate: Fn(i64, V) -> V, Same: Fn(V, V) -> bool>(
     current: V, changes: &[(i64, V)], restate: Restate, same: Same,
 ) -> Vec<(i64, V)> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost to = to_of(restate); }
+    #[cfg(verus_keep_ghost)]
+    proof! { total_restate_projects(restate); }
     let mut out: Vec<(i64, V)> = Vec::new();
     let mut previous = current;
     let mut next = 0;
@@ -130,22 +181,25 @@ pub(super) fn restated<V: Copy, Restate: Fn(i64, V) -> V, Same: Fn(V, V) -> bool
 /// The current version and the changes of a timeline under a mask: what the mask covers counts at no instant, and at every
 /// instant at which another version counted, or none, the timeline counts what it did.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(erased): Ghost<Erased<W>>
     requires
         rises(changes@),
-        forall|version: W| #[trigger] call_requires(covered, (version,)),
-        forall|version: W, held: bool| #[trigger] call_ensures(covered, (version,), held) ==> held == erased(version),
+        total_covered(covered),
         forall|a: Option<W>, b: Option<W>| #[trigger] call_requires(same, (a, b)),
         forall|a: Option<W>, b: Option<W>, equal: bool| #[trigger] call_ensures(same, (a, b), equal) ==> equal == (a == b),
     ensures
         rises(out.1@),
-        forall|at: int| #[trigger] counts(out.0, out.1@, at) == left(counts(current, changes@, at), erased),
+        forall|at: int| #[trigger] counts(out.0, out.1@, at) == left(counts(current, changes@, at), erased_of(covered)),
 ))]
 pub(super) fn masked<W: Copy, Covered: Fn(W) -> bool, Same: Fn(Option<W>, Option<W>) -> bool>(
     current: Option<W>, changes: &[(i64, Option<W>)], covered: Covered, same: Same,
 ) -> (Option<W>, Vec<(i64, Option<W>)>) {
     #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost cleared = |version: Option<W>| left(version, erased); }
+    proof_decl! {
+        let ghost erased = erased_of(covered);
+        let ghost cleared = |version: Option<W>| left(version, erased);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { total_covered_projects(covered); }
     let mask = {
         #[cfg_attr(verus_keep_ghost, verus_spec(new => ensures new == cleared(version)))]
         |_start: i64, version: Option<W>| -> Option<W> {
@@ -156,13 +210,19 @@ pub(super) fn masked<W: Copy, Covered: Fn(W) -> bool, Same: Fn(Option<W>, Option
         }
     };
     let current_left = mask(0, current);
-    #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost to = |start: int, version: Option<W>| left(version, erased); }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(to) }
     let out = restated(current_left, changes, mask, same);
     #[cfg(verus_keep_ghost)]
     proof! {
+        let to = to_of(mask);
+        assert forall|start: int, version: Option<W>| #[trigger] to(start, version) == left(version, erased) by {
+            let s = start as i64;
+            let v = cleared(version);
+            assert(call_ensures(mask, (s, version), v));
+            assert(exists|y: Option<W>| call_ensures(mask, (s, version), y));
+            let c = choose|y: Option<W>| call_ensures(mask, (s, version), y);
+            assert(call_ensures(mask, (s, version), c));
+            assert(to(start, version) == c);
+        }
         assert forall|at: int| #[trigger] counts(current_left, out@, at) == left(counts(current, changes@, at), erased) by {
             masks_every_instant(current, changes@, erased, to, at);
         }

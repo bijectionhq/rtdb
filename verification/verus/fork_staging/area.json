@@ -18,6 +18,11 @@
     "proof::staging_step::aborting": "rust/crates/store/src/fork_upload/staging_step.rs",
     "proof::staging_step::expiring": "rust/crates/store/src/fork_upload/staging_step.rs",
     "proof::staging_step::owes": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::is_logically_closed": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::has_open_writers": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::has_physical_obligations": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::is_writing": "rust/crates/store/src/fork_upload/staging_step.rs",
+    "proof::staging_step::admits_initial_fence": "rust/crates/store/src/fork_upload/staging_step.rs",
     "proof::staging_step::next_turn": "rust/crates/store/src/fork_upload/staging_step.rs",
     "proof::staging_step::visiting": "rust/crates/store/src/fork_upload/staging_step.rs",
     "proof::staging_step::paying": "rust/crates/store/src/fork_upload/staging_step.rs",
@@ -26,7 +31,8 @@
     "proof::laws::an_attempt_ends_without_debt": "verification/verus/fork_staging/laws.rs",
     "proof::laws::every_debt_gets_its_turn": "verification/verus/fork_staging/laws.rs",
     "proof::laws::a_left_attempt_has_somebody_who_ends_it": "verification/verus/fork_staging/laws.rs",
-    "proof::laws::a_released_allocation_pays_no_attachment": "verification/verus/fork_staging/laws.rs"
+    "proof::laws::a_released_allocation_pays_no_attachment": "verification/verus/fork_staging/laws.rs",
+    "proof::laws::stage_predicates_partition_writers_and_closure": "verification/verus/fork_staging/laws.rs"
   },
   "controls": {
     "the_limit_of_live_uploads_is_left_out": {
@@ -262,6 +268,91 @@
           "file": "verification/verus/fork_staging/laws.rs",
           "function": "a_left_attempt_has_somebody_who_ends_it",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "draining_is_taken_for_logically_closed": {
+      "defect": "A draining attempt is treated as logically closed before physical obligations are counted.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "        Stage::Owing | Stage::Finished => true,\n        Stage::Preparing | Stage::Writing | Stage::Draining => false,",
+          "replace": "        Stage::Draining | Stage::Owing | Stage::Finished => true,\n        Stage::Preparing | Stage::Writing => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "is_logically_closed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "draining_is_not_an_open_writer": {
+      "defect": "A draining attempt is reported as having no open writers.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "        Stage::Writing | Stage::Draining => true,\n        Stage::Preparing | Stage::Owing | Stage::Finished => false,",
+          "replace": "        Stage::Writing => true,\n        Stage::Preparing | Stage::Draining | Stage::Owing | Stage::Finished => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "has_open_writers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "owing_drops_physical_obligations": {
+      "defect": "A logically closed attempt with unsettled handles reports no physical obligations.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "        Stage::Writing | Stage::Draining | Stage::Owing => true,\n        Stage::Preparing | Stage::Finished => false,",
+          "replace": "        Stage::Writing | Stage::Draining => true,\n        Stage::Preparing | Stage::Owing | Stage::Finished => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "has_physical_obligations",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "draining_counts_as_writing": {
+      "defect": "A closed draining attempt passes the open-writing guard.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "pub(super) fn is_writing(stage: Stage) -> bool {\n    matches!(stage, Stage::Writing)",
+          "replace": "pub(super) fn is_writing(stage: Stage) -> bool {\n    matches!(stage, Stage::Writing | Stage::Draining)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "is_writing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_allocated_upload_is_admitted_initially": {
+      "defect": "An already-allocated upload bypasses the unarmed admission fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "find": "pub(super) fn admits_initial_fence(custody: Custody) -> bool {\n    matches!(custody, Custody::Unarmed)",
+          "replace": "pub(super) fn admits_initial_fence(custody: Custody) -> bool {\n    matches!(custody, Custody::Unarmed | Custody::Allocated)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/fork_upload/staging_step.rs",
+          "function": "admits_initial_fence",
+          "category": "postcondition not satisfied"
         }
       ]
     }

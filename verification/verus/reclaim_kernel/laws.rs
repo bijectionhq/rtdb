@@ -1,8 +1,8 @@
 use crate::frontier::{
     Link, SegmentCopy, after_chain, blocks, clear_through, copies, distinct, ends_at, exact, expected_at,
     collection, first_in, follows, gap_stops, indexed_link, last_end, linked_indices, malformed, matched, max_deadline,
-    observed_barrier, observed_frontier, parent_at, predecessor_settled, projects, proposed, row_holds, row_links, sound_index, stopped, supported,
-    terminal_result, tight, tiled_deadline, walked,
+    observed_barrier, observed_frontier, parent_at, predecessor_settled, proposed, result_of, row_holds, row_links, sound_index, stopped, supported,
+    terminal_result, tight, tiled_deadline, total, walked,
 };
 use crate::production::{below_history_floor, certified_history_version, replacement_version};
 use crate::retirement::{
@@ -373,16 +373,17 @@ proof fn exact_release<I, D>(
 pub(crate) fn collection_receipt_matches_journal<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy, P: Fn(D) -> bool>(
     entries: &[(I, Row<D>)], key: K, expired: P,
     candidate: u64, previous: u64, archive_bound: u64, stop: usize,
-    Ghost(identity): Ghost<spec_fn(I) -> u128>, Ghost(past): Ghost<spec_fn(D) -> bool>,
 ) -> (receipt: Option<u64>)
-    requires projects(key, identity), projects(expired, past),
+    requires total(key), total(expired),
     ensures
-        (receipt is Some) == (previous < candidate && admissible_cut(entries@, identity, past, archive_bound)),
+        (receipt is Some) == (previous < candidate && admissible_cut(entries@, result_of(key), result_of(expired), archive_bound)),
         receipt matches Some(version) ==> version == candidate,
 {
-    let frontier = collection(entries, key, expired, Ghost(identity), Ghost(past));
+    let frontier = collection(entries, key, expired);
     let receipt = certified_history_version(candidate, previous, frontier, archive_bound);
     proof {
+        let identity = result_of(key);
+        let past = result_of(expired);
         exact_release(entries@, identity, past, frontier, archive_bound);
         let links = row_links(entries@, identity);
         let unsettled = row_holds(entries@, past);

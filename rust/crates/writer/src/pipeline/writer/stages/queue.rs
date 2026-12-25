@@ -73,31 +73,39 @@ verus! {
 /// Keep each waiter and write in the same slot. A malformed zero position
 /// leaves the queue untouched for the caller's ordinary stop path.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires measured(old(staged)@, stamp, cost, items@),
+    requires
+        forall|i: int| 0 <= i < old(staged)@.len() ==> #[trigger] call_requires(stamp, (&old(staged)@[i].write,)),
+        forall|i: int| 0 <= i < old(staged)@.len() ==> #[trigger] call_requires(cost, (&old(staged)@[i],)),
     ensures
-        out.is_none() == (capacity == 0 || items@.len() == 0 || items@[0].0.0 == 0),
         out.is_none() ==> final(staged)@ == old(staged)@,
         out matches Some((waiters, writes, through)) ==> {
             let n = writes@.len();
-            &&& fits(items@, capacity, limit, n as int)
-            &&& forall|k: int| #[trigger] fits(items@, capacity, limit, k) ==> k <= n
-            &&& through.0 == items@[0].0.0 + n - 1
+            &&& 0 < n <= capacity && n <= old(staged)@.len()
             &&& waiters@.len() == n
             &&& final(staged)@ == old(staged)@.skip(n as int)
             &&& forall|i: int| 0 <= i < n ==> #[trigger] writes@[i] == old(staged)@[i].write
             &&& forall|i: int| 0 <= i < n ==> #[trigger] waiters@[i] == old(staged)@[i].work
         },
+        forall|items: Seq<Item>| #[trigger] measured(old(staged)@, stamp, cost, items) ==> {
+            &&& out.is_none() == (capacity == 0 || items.len() == 0 || items[0].0.0 == 0)
+            &&& out matches Some((_, writes, through)) ==> {
+                let n = writes@.len();
+                &&& fits(items, capacity, limit, n as int)
+                &&& forall|k: int| #[trigger] fits(items, capacity, limit, k) ==> k <= n
+                &&& through.0 == items[0].0.0 + n - 1
+            }
+        },
 ))]
 pub(crate) fn drain<Q, W, Stamp: Fn(&W) -> (Lsn, WriterEpoch), Cost: Fn(&Staged<Q, W>) -> u64>(
     staged: &mut VecDeque<Staged<Q, W>>, capacity: usize, limit: u64, stamp: Stamp, cost: Cost,
-    #[cfg(verus_keep_ghost)] items: Ghost<Seq<Item>>,
 ) -> Option<(Vec<Q>, Vec<W>, Lsn)> {
     if capacity == 0 || staged.len() == 0 { return None; }
     let (first, epoch) = stamp(&staged[0].write);
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(call_ensures(stamp, (&old(staged)@[0].write,), (first, epoch)));
-        assert(first == items@[0].0 && epoch == items@[0].1);
+        assert forall|items: Seq<Item>| #[trigger] measured(old(staged)@, stamp, cost, items) implies
+            first == items[0].0 && epoch == items[0].1 by {}
     }
     if first.0 == 0 { return None; }
     let size = staged.len().min(capacity);
@@ -107,22 +115,27 @@ pub(crate) fn drain<Q, W, Stamp: Fn(&W) -> (Lsn, WriterEpoch), Cost: Fn(&Staged<
     let mut through = first;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            measured(old(staged)@, stamp, cost, items@),
-            0 < size <= items@.len(),
+            forall|i: int| 0 <= i < old(staged)@.len() ==> #[trigger] call_requires(stamp, (&old(staged)@[i].write,)),
+            forall|i: int| 0 <= i < old(staged)@.len() ==> #[trigger] call_requires(cost, (&old(staged)@[i],)),
+            0 < size <= old(staged)@.len(),
             size <= capacity,
-            size == items@.len() || size == capacity,
-            first == items@[0].0 && epoch == items@[0].1 && first.0 > 0,
+            size == old(staged)@.len() || size == capacity,
+            first.0 > 0,
             writes@.len() <= size,
             waiters@.len() == writes@.len(),
             staged@ == old(staged)@.skip(writes@.len() as int),
             writes@.len() > 0 ==> through.0 == first.0 + writes@.len() - 1,
-            total == bytes(items@, writes@.len() as int),
-            writes@.len() > 0 ==> fits(items@, capacity, limit, writes@.len() as int),
             forall|i: int| 0 <= i < writes@.len() ==> #[trigger] writes@[i] == old(staged)@[i].write,
             forall|i: int| 0 <= i < waiters@.len() ==> #[trigger] waiters@[i] == old(staged)@[i].work,
+            forall|items: Seq<Item>| #[trigger] measured(old(staged)@, stamp, cost, items) ==> {
+                &&& first == items[0].0 && epoch == items[0].1
+                &&& total == bytes(items, writes@.len() as int)
+                &&& writes@.len() > 0 ==> fits(items, capacity, limit, writes@.len() as int)
+            },
         ensures
             0 < writes@.len(),
-            !fits(items@, capacity, limit, writes@.len() as int + 1),
+            forall|items: Seq<Item>| #[trigger] measured(old(staged)@, stamp, cost, items) ==>
+                !fits(items, capacity, limit, writes@.len() as int + 1),
         decreases size - writes.len(),
     ))]
     while writes.len() < size {
@@ -133,7 +146,8 @@ pub(crate) fn drain<Q, W, Stamp: Fn(&W) -> (Lsn, WriterEpoch), Cost: Fn(&Staged<
         proof! {
             let i = writes@.len() as int;
             assert(call_ensures(stamp, (&old(staged)@[i].write,), (at, writer)));
-            assert(at == items@[i].0 && writer == items@[i].1);
+            assert forall|items: Seq<Item>| #[trigger] measured(old(staged)@, stamp, cost, items) implies
+                at == items[i].0 && writer == items[i].1 by {}
         }
         if !admits_entry(first, writes.len(), at, epoch, writer) { break; }
         let estimate = cost(&staged[0]);
@@ -141,8 +155,8 @@ pub(crate) fn drain<Q, W, Stamp: Fn(&W) -> (Lsn, WriterEpoch), Cost: Fn(&Staged<
         proof! {
             let i = writes@.len() as int;
             assert(call_ensures(cost, (&old(staged)@[i],), estimate));
-            assert(estimate == items@[i].2);
-            assert(bytes(items@, i + 1) == total + estimate);
+            assert forall|items: Seq<Item>| #[trigger] measured(old(staged)@, stamp, cost, items) implies
+                estimate == items[i].2 && bytes(items, i + 1) == total + estimate by {}
         }
         let Some(next) = total.checked_add(estimate) else { break; };
         if !writes.is_empty() && next > limit { break; }
@@ -157,7 +171,12 @@ pub(crate) fn drain<Q, W, Stamp: Fn(&W) -> (Lsn, WriterEpoch), Cost: Fn(&Staged<
         }
     }
     #[cfg(verus_keep_ghost)]
-    proof! { maximal(items@, capacity, limit, writes@.len() as int); }
+    proof! {
+        assert forall|items: Seq<Item>| #[trigger] measured(old(staged)@, stamp, cost, items) implies
+            (forall|k: int| #[trigger] fits(items, capacity, limit, k) ==> k <= writes@.len()) by {
+            maximal(items, capacity, limit, writes@.len() as int);
+        }
+    }
     Some((waiters, writes, through))
 }
 

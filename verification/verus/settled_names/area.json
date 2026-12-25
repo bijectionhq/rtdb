@@ -15,12 +15,34 @@
     "proof::settled::Unsettled::settled": "rust/crates/store-fs/src/settled.rs",
     "proof::settled::is_changed": "rust/crates/store-fs/src/settled.rs",
     "proof::settled::raised": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::checked_range_len": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::read_capacity": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::ascii_lower": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::parse_sync_setting": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::decode_change_count": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::pack_object_metadata": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::unpack_object_metadata": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::is_hidden_inventory_name": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::should_skip_inventory_entry": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::child_page_limit": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::child_listing_ended": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::child_cursor_matches": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::inspect_path_step": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::inventory_path_step": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::is_plain_windows_entry": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::is_same_identity": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::is_dot_entry": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::is_sync_dir_valid": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::matches_expected_length": "rust/crates/store-fs/src/settled.rs",
+    "proof::settled::is_xattr_length_valid": "rust/crates/store-fs/src/settled.rs",
     "proof::laws::an_answer_survives_a_loss_of_power": "verification/verus/settled_names/laws.rs",
     "proof::laws::a_failed_sync_after_a_change_is_unknown": "verification/verus/settled_names/laws.rs",
     "proof::laws::a_lock_forgets_what_others_changed": "verification/verus/settled_names/laws.rs",
     "proof::laws::an_announced_change_misleads_nobody": "verification/verus/settled_names/laws.rs",
     "proof::laws::a_synced_directory_is_remembered": "verification/verus/settled_names/laws.rs",
-    "proof::laws::a_count_that_stands_covers_what_was_seen": "verification/verus/settled_names/laws.rs"
+    "proof::laws::a_count_that_stands_covers_what_was_seen": "verification/verus/settled_names/laws.rs",
+    "proof::laws::metadata_pack_unpack_roundtrips": "verification/verus/settled_names/laws.rs",
+    "proof::laws::fs_durability_and_path_guards": "verification/verus/settled_names/laws.rs"
   },
   "controls": {
     "an_answer_follows_a_failed_sync": {
@@ -121,6 +143,431 @@
         {
           "file": "rust/crates/store-fs/src/settled.rs",
           "function": "raised",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unsettled_new_drops_found_flag": {
+      "defect": "Unsettled::new marks every observation as absent regardless of whether an object was found.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "        Self { value, found, step }",
+          "replace": "        Self { value, found: false, step }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "Unsettled::new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_answer_ignores_sync_failure": {
+      "defect": "The durability law returns the unsettled value even when settling fails.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "find": "        Err(_) => None,\n    }\n}",
+          "replace": "        Err(_) => Some(shown.shown()),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "function": "an_answer_survives_a_loss_of_power",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_lock_keeps_stale_directories": {
+      "defect": "Taking the lock retains remembered directories even when the count changed.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "find": "    if is_changed(held, count) { Ghost(Set::empty()) } else { Ghost(durable) }",
+          "replace": "    if false && is_changed(held, count) { Ghost(Set::empty()) } else { Ghost(durable) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "function": "a_lock_forgets_what_others_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_lockless_read_ignores_count_change": {
+      "defect": "A lockless read treats a stale count as unchanged.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "find": "    !is_changed(held, count)",
+          "replace": "    true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "function": "a_count_that_stands_covers_what_was_seen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "law_announce_reuses_old_count": {
+      "defect": "Announcing a change returns the unincremented count.",
+      "mutate": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "find": "    raised(count)\n}",
+          "replace": "    Some(count)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settled_names/laws.rs",
+          "function": "an_announced_change_misleads_nobody",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "range_end_past_length_accepted": {
+      "defect": "A byte range ending past the file length is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    if start > end || end > length {",
+          "replace": "    if start > end {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "checked_range_len",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_capacity_returns_zero_for_small_files": {
+      "defect": "Read capacity returns zero even when length fits in usize.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    if length <= usize::MAX as u64 { length as usize } else { 0 }",
+          "replace": "    if false && length <= usize::MAX as u64 { length as usize } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "read_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ascii_lower_skips_z": {
+      "defect": "Uppercase Z is not lowercased.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    if b >= b'A' && b <= b'Z' { b + 32 } else { b }",
+          "replace": "    if b >= b'A' && b < b'Z' { b + 32 } else { b }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "ascii_lower",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_sync_setting_defaults_to_fsync": {
+      "defect": "An unrecognized AppleSync setting is accepted as Fsync instead of refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    None\n}\n\n/// Decodes",
+          "replace": "    Some(SyncChoice::Fsync)\n}\n\n/// Decodes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "parse_sync_setting",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "torn_change_count_accepted_as_zero": {
+      "defect": "A torn lock file with wrong byte length is decoded as zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    if bytes.len() != 8 {\n        return None;\n    }",
+          "replace": "    if bytes.len() != 8 {\n        return Some(0);\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "decode_change_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pack_metadata_zeroes_first_byte": {
+      "defect": "Packing object metadata corrupts the first generation byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "        generation[0], generation[1], generation[2], generation[3],",
+          "replace": "        0, generation[1], generation[2], generation[3],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "pack_object_metadata",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unpack_metadata_zeroes_first_digest_byte": {
+      "defect": "Unpacking object metadata corrupts the first digest byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "        raw[16], raw[17], raw[18], raw[19], raw[20], raw[21], raw[22], raw[23],",
+          "replace": "        0, raw[17], raw[18], raw[19], raw[20], raw[21], raw[22], raw[23],"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "unpack_object_metadata",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "hidden_inventory_name_exposes_dotfiles": {
+      "defect": "Dotfiles are not hidden from object inventory.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    starts_with_dot || (at_root && is_key_home)",
+          "replace": "    at_root && is_key_home"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "is_hidden_inventory_name",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "inventory_skips_parent_of_continuation": {
+      "defect": "A directory that contains the continuation cursor is skipped.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    at_or_before_after && (!is_dir || !after_under_dir)",
+          "replace": "    at_or_before_after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "should_skip_inventory_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "child_page_limit_exceeds_cap": {
+      "defect": "A requested child page limit above the cap is returned uncapped.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    if requested < cap { requested } else { cap }",
+          "replace": "    requested"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "child_page_limit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "interrupted_child_listing_certifies_end": {
+      "defect": "An interrupted child listing still reports ChildTail::End.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    !interrupted && certified",
+          "replace": "    certified"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "child_listing_ended",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "foreign_cursor_accepted": {
+      "defect": "A child cursor from another namespace is accepted when prefixes match.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    same_namespace && same_prefix",
+          "replace": "    same_prefix"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "child_cursor_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "symlink_passes_read_path_inspection": {
+      "defect": "A symlink segment is not rejected during read-path inspection.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    if is_symlink || (has_more && !is_dir) {",
+          "replace": "    if has_more && !is_dir {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "inspect_path_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "intermediate_file_rejected_instead_of_absent": {
+      "defect": "An intermediate regular file returns Invalid instead of Absent.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    } else if is_file {\n        InventoryPathStep::Absent",
+          "replace": "    } else if is_file {\n        InventoryPathStep::Invalid"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "inventory_path_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "reparse_point_accepted_on_windows": {
+      "defect": "A Windows reparse point is treated as a plain entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    is_expected_kind && (attributes & reparse_flag == 0)",
+          "replace": "    is_expected_kind"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "is_plain_windows_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "different_device_same_inode_matches": {
+      "defect": "Directory identity comparison ignores the device id.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    expected.0 == observed.0 && expected.1 == observed.1",
+          "replace": "    expected.1 == observed.1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "is_same_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "dot_entry_misses_parent_dir": {
+      "defect": "The `..` parent directory entry is not skipped during readdir.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "        || (name.len() == 2 && name[0] == b'.' && name[1] == b'.')",
+          "replace": "        || false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "is_dot_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "symlink_sync_dir_accepted": {
+      "defect": "A symlink is accepted as a valid directory for syncing.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    is_dir && !is_symlink",
+          "replace": "    is_dir"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "is_sync_dir_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_expected_length_accepted": {
+      "defect": "An object whose size differs from expected length is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "        Some(len) => len == actual,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "matches_expected_length",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "short_xattr_accepted": {
+      "defect": "A truncated xattr payload passes the length check.",
+      "mutate": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "find": "    length == METADATA_BYTES as isize",
+          "replace": "    length <= METADATA_BYTES as isize"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store-fs/src/settled.rs",
+          "function": "is_xattr_length_valid",
           "category": "postcondition not satisfied"
         }
       ]

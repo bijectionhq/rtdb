@@ -10,11 +10,15 @@ pub mod erase_ledger;
 pub mod errors;
 pub mod failed_read;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod finished;
 pub mod looked_up;
 pub mod masking_mark;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mark_age;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod mark_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod operations;
 pub mod purge_archive;
 pub mod retirement;

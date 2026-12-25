@@ -166,31 +166,34 @@ pub(crate) fn claim_rows<T, F: Fn(&T) -> T>(group: &[(Lsn, T)], copy: F) -> Opti
 /// Return every boundary before the first send. A failure identifies the
 /// first invalid record, checking its position before opening its size.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires readable(size, width@),
+    requires forall |row: &T| #[trigger] size.requires((row,)),
     ensures
-        (out is Ok) == (records@.len() > 0 && admitted(records@, width@, records@.len() as int)),
-        out matches Ok(groups) ==> greedy(records@, width@, groups@, records@.len() as int)
-            && final(inspected)@ == records@.len(),
-        out matches Err(e) ==> if records@.len() == 0 {
-            e == malformed && final(inspected)@ == 0
-        } else {
-            let i = final(inspected)@ - 1;
-            &&& 0 <= i < records@.len()
-            &&& admitted(records@, width@, i)
-            &&& if !positioned(records@, i) { e == malformed }
-                else { e == large && (width@)(records@[i].1) > APPEND_BYTES }
+        out matches Ok(groups) ==> {
+            &&& final(inspected)@ == records@.len()
+            &&& groups@.len() > 0
+            &&& forall|i: int| 0 <= i < groups@.len() ==> (#[trigger] groups@[i]).start < groups@[i].end <= records@.len()
+        },
+        out matches Err(e) && records@.len() == 0 ==> e == malformed && final(inspected)@ == 0,
+        forall|width: Width<T>| #[trigger] readable(size, width) ==> {
+            &&& (out is Ok) == (records@.len() > 0 && admitted(records@, width, records@.len() as int))
+            &&& out matches Ok(groups) ==> greedy(records@, width, groups@, records@.len() as int)
+            &&& out matches Err(e) && records@.len() > 0 ==> {
+                let i = final(inspected)@ - 1;
+                &&& 0 <= i < records@.len()
+                &&& admitted(records@, width, i)
+                &&& if !positioned(records@, i) { e == malformed }
+                    else { e == large && width(records@[i].1) > APPEND_BYTES }
+            }
         },
 ))]
 pub(super) fn split<T, E, F: Fn(&T) -> usize>(
     records: &[(Lsn, T)], size: F, malformed: E, large: E,
-    #[cfg(verus_keep_ghost)] width: Ghost<Width<T>>,
     #[cfg(verus_keep_ghost)] inspected: &mut Ghost<nat>,
 ) -> Result<Vec<Range<usize>>, E> {
     #[cfg(verus_keep_ghost)]
     proof! {
         *inspected = Ghost(0nat);
         logkeeper_contract::append_claim::plain_batch_fits();
-        assert(weight(records@, width@, 0, 0) == 0);
     }
     if records.is_empty() { return Err(malformed); }
     let first = records[0].0.0;
@@ -200,17 +203,20 @@ pub(super) fn split<T, E, F: Fn(&T) -> usize>(
     let mut index = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            readable(size, width@),
+            forall |row: &T| #[trigger] size.requires((row,)),
             MAX_APPEND_RECORDS > 0,
             records@.len() > 0, first == records@[0].0.0,
             index <= records@.len(), inspected@ == index,
-            admitted(records@, width@, index as int),
-            greedy(records@, width@, groups@, start as int),
             start <= index, index > 0 ==> start < index,
             index == 0 ==> bytes == 0,
             index - start <= MAX_APPEND_RECORDS,
-            bytes == weight(records@, width@, start as int, index as int),
             bytes <= APPEND_BYTES,
+            forall|i: int| 0 <= i < groups@.len() ==> (#[trigger] groups@[i]).start < groups@[i].end <= start,
+            forall|width: Width<T>| #[trigger] readable(size, width) ==> {
+                &&& admitted(records@, width, index as int)
+                &&& greedy(records@, width, groups@, start as int)
+                &&& bytes == weight(records@, width, start as int, index as int)
+            },
         decreases records@.len() - index,
     ))]
     while index < records.len() {
@@ -221,51 +227,83 @@ pub(super) fn split<T, E, F: Fn(&T) -> usize>(
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(!positioned(records@, index as int));
-                reject(records@, width@, index as int);
+                assert forall|width: Width<T>| #[trigger] readable(size, width) implies
+                    !admitted(records@, width, records@.len() as int) by {
+                    reject(records@, width, index as int);
+                }
             }
             return Err(malformed);
         }
         let row = &records[index].1;
         let len = size(row);
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(positioned(records@, index as int));
-            assert(size.ensures((row,), len));
-            assert(len == (width@)(records@[index as int].1));
-        }
         if len > APPEND_BYTES {
             #[cfg(verus_keep_ghost)]
-            proof! { reject(records@, width@, index as int); }
+            proof! {
+                assert(positioned(records@, index as int));
+                assert(size.ensures((row,), len));
+                assert forall|width: Width<T>| #[trigger] readable(size, width) implies {
+                    &&& !admitted(records@, width, records@.len() as int)
+                    &&& width(records@[index as int].1) > APPEND_BYTES
+                } by {
+                    assert(len == width(records@[index as int].1));
+                    reject(records@, width, index as int);
+                }
+            }
             return Err(large);
         }
         if index - start == MAX_APPEND_RECORDS || bytes + len > APPEND_BYTES {
             let group = start..index;
             #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(start < index);
-                assert(fits(records@, width@, group));
-                assert(forced(records@, width@, group));
-                close(records@, width@, groups@, group);
-            }
+            proof_decl! { let ghost before_groups = groups@; }
             groups.push(group);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert(size.ensures((row,), len));
+                assert forall|width: Width<T>| #[trigger] readable(size, width) implies {
+                    &&& greedy(records@, width, groups@, index as int)
+                    &&& weight(records@, width, index as int, index as int) == 0
+                } by {
+                    assert(start < index);
+                    assert(len == width(records@[index as int].1));
+                    assert(fits(records@, width, group));
+                    assert(forced(records@, width, group));
+                    close(records@, width, before_groups, group);
+                    assert(before_groups.push(group) =~= groups@);
+                    assert(weight(records@, width, index as int, index as int) == 0);
+                }
+            }
             start = index;
             bytes = 0;
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(weight(records@, width@, index as int, index as int) == 0); }
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            admit(records@, width@, index as int);
-            more(records@, width@, start as int, index as int);
-            assert(weight(records@, width@, start as int, index as int) == bytes);
-            assert(weight(records@, width@, start as int, index + 1) == bytes + len);
+            assert(positioned(records@, index as int));
+            assert(size.ensures((row,), len));
+            assert forall|width: Width<T>| #[trigger] readable(size, width) implies {
+                &&& admitted(records@, width, index as int + 1)
+                &&& bytes + len == weight(records@, width, start as int, index as int + 1)
+            } by {
+                assert(len == width(records@[index as int].1));
+                admit(records@, width, index as int);
+                more(records@, width, start as int, index as int);
+                assert(weight(records@, width, start as int, index as int) == bytes);
+                assert(weight(records@, width, start as int, index + 1) == bytes + len);
+            }
         }
         bytes += len;
         index += 1;
     }
     let group = start..records.len();
     #[cfg(verus_keep_ghost)]
-    proof! { close(records@, width@, groups@, group); }
+    proof_decl! { let ghost before_groups = groups@; }
     groups.push(group);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|width: Width<T>| #[trigger] readable(size, width) implies
+            greedy(records@, width, groups@, records@.len() as int) by {
+            close(records@, width, before_groups, group);
+            assert(before_groups.push(group) =~= groups@);
+        }
+    }
     Ok(groups)
 }

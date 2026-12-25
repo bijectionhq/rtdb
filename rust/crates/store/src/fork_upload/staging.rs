@@ -7,8 +7,8 @@ use crate::{
     fork_upload::{
         ForkObligation, ForkUpload, ForkUploadFence, ForkUploadSettler, UploadOutcome,
         staging_step::{
-            Custody, Evidence, MAX_LIVE_UPLOADS, Next, Slot, Stage, aborting, admitting, arming, expiring, finishing, owes,
-            paying, settling, visiting,
+            Custody, Evidence, MAX_LIVE_UPLOADS, Next, Slot, Stage, aborting, admitting, admits_initial_fence, arming,
+            expiring, finishing, has_open_writers, is_logically_closed, is_writing, owes, paying, settling, visiting,
         },
     },
     register::{Attempts, CasOutcome, DEFAULT_CAS_BUDGET, Db, DeleteSendOutcome, DeleteSettlement, Expected,
@@ -51,12 +51,12 @@ impl ForkStagingPhase {
     /// Whether this attempt is logically closed under its durable authority fence
     /// (`LogicallyClosed` or `Finished`).
     pub fn is_logically_closed(&self) -> bool {
-        matches!(self, Self::LogicallyClosed { .. } | Self::Finished)
+        is_logically_closed(self.stage())
     }
 
     /// Whether admission or initial logical drain is still open (`Writing` or `Draining`).
     pub fn has_open_writers(&self) -> bool {
-        matches!(self, Self::Writing { .. } | Self::Draining { .. })
+        has_open_writers(self.stage())
     }
 
     /// Whether physical reclamation obligations remain (open writers, un-drained uploads, or
@@ -123,7 +123,11 @@ impl ForkStagingPhase {
 
     /// Closes the attempt. The collection finds what was recorded.
     fn drain(&mut self) {
-        let uploads = self.uploads_mut().map(std::mem::take).unwrap_or_default();
+        let uploads = if let Some(uploads) = self.uploads_mut() {
+            std::mem::take(uploads)
+        } else {
+            BTreeMap::new()
+        };
         *self = Self::Draining { uploads };
     }
 }
@@ -181,7 +185,7 @@ impl WritingForkStaging {
             rtdb_effects::yield_now().await;
         }
         match self.staging.observe(self.attempt).await? {
-            Some(Tagged { value: ForkStagingPhase::Writing { .. }, .. }) => Ok(()),
+            Some(Tagged { value, .. }) if is_writing(value.stage()) => Ok(()),
             _ => Err(staging_pending()),
         }
     }
@@ -196,7 +200,7 @@ impl WritingForkStaging {
 
     /// Commits the payload-free intent before any provider allocation.
     pub async fn admit(&self, upload: &ForkUpload) -> Result<()> {
-        if upload.fence != ForkUploadFence::Unarmed { return Err(staging_pending()); }
+        if !admits_initial_fence(upload.fence.custody()) { return Err(staging_pending()); }
         self.staging.update(self.attempt, |phase| {
             let ruling = admitting(phase.stage(), phase.slot(upload, None), phase.live());
             if let Ruling::Write(()) = ruling { phase.record(upload); }
@@ -227,24 +231,29 @@ impl WritingForkStaging {
             ruling
         }).await;
         if let Err(error) = result {
-            // The exchange already settled this precise WriteId. Another
-            // writer can install identical Attached bytes with a different
-            // WriteId. Only custody is idempotent across those callers.
-            if !matches!(attached.fence, ForkUploadFence::Allocated(_)) || !is_outcome_unknown(&error) {
-                return Err(error);
-            }
-            let Ok(observed) = self.staging.observe(self.attempt).await else {
-                return Err(error);
-            };
-            if !matches!(
-                observed,
-                Some(Tagged { value: ForkStagingPhase::Writing { uploads, .. }, .. })
-                    if uploads.get(&upload.id) == Some(&attached)
-            ) {
-                return Err(error);
-            }
+            self.confirm_allocated(upload, &attached, error).await?;
         }
         Ok(attached)
+    }
+
+    async fn confirm_allocated(&self, upload: &ForkUpload, attached: &ForkUpload, error: Anomaly) -> Result<()> {
+        // The exchange already settled this precise WriteId. Another
+        // writer can install identical Attached bytes with a different
+        // WriteId. Only custody is idempotent across those callers.
+        if !matches!(attached.fence, ForkUploadFence::Allocated(_)) || !is_outcome_unknown(&error) {
+            return Err(error);
+        }
+        let Ok(observed) = self.staging.observe(self.attempt).await else {
+            return Err(error);
+        };
+        if !matches!(
+            observed,
+            Some(Tagged { value: ForkStagingPhase::Writing { uploads, .. }, .. })
+                if uploads.get(&upload.id) == Some(&attached)
+        ) {
+            return Err(error);
+        }
+        Ok(())
     }
 
     /// Removes a publication only after a provider success or an observed and fenced outcome.

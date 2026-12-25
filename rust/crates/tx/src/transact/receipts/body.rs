@@ -138,15 +138,18 @@ impl Fields {
     /// Reserve exactly one complete body. Refuse a writer that fails
     /// or appends a different number of bytes from its stated length.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(payload): Ghost<Option<Seq<u8>>>
         requires
             size(length as u64, self) <= isize::MAX ==>
-                submessage::writer(write, prefix(length as u64), payload),
+                forall|v: Vec<u8>| v@ == prefix(length as u64) ==> #[trigger] call_requires(write, (v,)),
         ensures
-            out is Some <==> size(length as u64, self) <= isize::MAX &&
-                (payload matches Some(p) && p.len() == length),
-            out matches Some(bytes) ==> payload matches Some(p) &&
-                bytes@ == frame(p, self) && bytes@.len() == size(length as u64, self),
+            out is Some ==> size(length as u64, self) <= isize::MAX,
+            forall|payload: Option<Seq<u8>>|
+                size(length as u64, self) <= isize::MAX
+                && #[trigger] submessage::writer(write, prefix(length as u64), payload) ==> {
+                    &&& out is Some <==> (payload matches Some(p) && p.len() == length)
+                    &&& out matches Some(bytes) ==> payload matches Some(p) &&
+                        bytes@ == frame(p, self) && bytes@.len() == size(length as u64, self)
+                },
     ))]
     pub(super) fn encode<F: FnOnce(Vec<u8>) -> Option<Vec<u8>>>(self, length: usize, write: F) -> Option<Vec<u8>> {
         let width = varint::encoded_len(length as u64);
@@ -156,13 +159,28 @@ impl Fields {
         let mut bytes = Vec::with_capacity(size as usize);
         bytes.push(10);
         varint::append(&mut bytes, length as u64);
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before_write = bytes; }
         let mut bytes = write(bytes)?;
         if bytes.len() != 1 + width + length { return None; }
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost written = bytes; }
         submessage::append(&mut bytes, 18, &self.fingerprint);
         if let Some(namespace) = self.namespace { submessage::append(&mut bytes, 26, &namespace); }
         if let Some(intent) = self.intent { submessage::append(&mut bytes, 34, &intent); }
         #[cfg(verus_keep_ghost)]
-        proof! { assert(bytes@ =~= frame(payload.unwrap(), self)); }
+        proof! {
+            assert forall|payload: Option<Seq<u8>>|
+                #[trigger] submessage::writer(write, prefix(length as u64), payload)
+            implies
+                payload matches Some(p) && p.len() == length
+                && bytes@ == frame(p, self) && bytes@.len() == size(length as u64, self)
+            by {
+                assert(call_ensures(write, (before_write,), Some(written)));
+                assert(payload is Some);
+                assert(bytes@ =~= frame(payload.unwrap(), self));
+            }
+        }
         Some(bytes)
     }
 }

@@ -11,6 +11,7 @@
   "required_functions": {
     "proof::succession::inherit": "rust/crates/history/src/succession.rs",
     "proof::succession::timers": "rust/crates/history/src/succession.rs",
+    "proof::succession::Succession::for_fork": "rust/crates/history/src/succession.rs",
     "proof::succession::Succession::takes_over": "rust/crates/history/src/succession.rs",
     "proof::succession::Timers::with": "rust/crates/history/src/succession.rs",
     "proof::laws::the_end_of_a_database_leaves_nothing_silent": "verification/verus/succession/laws.rs",
@@ -151,6 +152,23 @@
         {
           "file": "rust/crates/history/src/succession.rs",
           "function": "timers",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fork_that_continues_is_a_branch": {
+      "defect": "A continuing fork is treated as a branch.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "find": "crate::lineage::ForkPurpose::Continue => Self::Continue,",
+          "replace": "crate::lineage::ForkPurpose::Continue => Self::Branch,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/succession.rs",
+          "function": "for_fork",
           "category": "postcondition not satisfied"
         }
       ]

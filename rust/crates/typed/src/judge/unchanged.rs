@@ -216,6 +216,46 @@ pub open spec fn hit<R>(question: Question, ask: Ask, seen: Sees<R>, chosen: Pic
     question.wants(ask, seen(row)) && chosen(row)
 }
 
+pub open spec fn total_reads<R, Reads: Fn(&R) -> Seen>(reads: Reads) -> bool {
+    &&& forall|row: R| #[trigger] call_requires(reads, (&row,))
+    &&& forall|row: R, a: Seen, b: Seen|
+        #[trigger] call_ensures(reads, (&row,), a) && #[trigger] call_ensures(reads, (&row,), b) ==> a == b
+}
+
+pub open spec fn seen_of<R, Reads: Fn(&R) -> Seen>(reads: Reads) -> Sees<R> {
+    |row: R| choose|reply: Seen| call_ensures(reads, (&row,), reply)
+}
+
+pub open spec fn total_chooses<R, E, Chooses: Fn(&R) -> Result<bool, E>>(chooses: Chooses) -> bool {
+    &&& forall|row: R| #[trigger] call_requires(chooses, (&row,))
+    &&& forall|row: R, a: bool, b: bool|
+        #[trigger] call_ensures(chooses, (&row,), Ok::<bool, E>(a))
+        && #[trigger] call_ensures(chooses, (&row,), Ok::<bool, E>(b)) ==> a == b
+}
+
+pub open spec fn chosen_of<R, E, Chooses: Fn(&R) -> Result<bool, E>>(chooses: Chooses) -> Picks<R> {
+    |row: R| choose|reply: bool| call_ensures(chooses, (&row,), Ok::<bool, E>(reply))
+}
+
+proof fn total_tells<R, E, Reads: Fn(&R) -> Seen, Chooses: Fn(&R) -> Result<bool, E>>(reads: Reads, chooses: Chooses)
+    requires total_reads(reads), total_chooses(chooses),
+    ensures tells(reads, chooses, seen_of(reads), chosen_of(chooses)),
+{
+    assert forall|row: R, reply: Seen| #[trigger] call_ensures(reads, (&row,), reply) implies reply == seen_of(reads)(row) by {
+        assert(exists|y: Seen| call_ensures(reads, (&row,), y));
+        let c = choose|y: Seen| call_ensures(reads, (&row,), y);
+        assert(call_ensures(reads, (&row,), c));
+        assert(seen_of(reads)(row) == c);
+    }
+    assert forall|row: R, reply: bool| #[trigger] call_ensures(chooses, (&row,), Ok::<bool, E>(reply))
+        implies reply == chosen_of(chooses)(row) by {
+        assert(exists|y: bool| call_ensures(chooses, (&row,), Ok::<bool, E>(y)));
+        let c = choose|y: bool| call_ensures(chooses, (&row,), Ok::<bool, E>(y));
+        assert(call_ensures(chooses, (&row,), Ok::<bool, E>(c)));
+        assert(chosen_of(chooses)(row) == c);
+    }
+}
+
 }
 
 /// The earlier of two optional positions.
@@ -259,20 +299,24 @@ impl Observed {
 /// selected image and neither the table nor the registry changed. Every version is asked, also after a conflict, so a row
 /// the caller may not read refuses the decision wherever it lies. `Err(None)` when the evidence is not of this predecessor.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires tells(reads, chooses, seen@, chosen@),
+    requires total_reads(reads), total_chooses(chooses),
     ensures out == Ok::<Option<u64>, Option<E>>(None) ==> {
         &&& none_picked(|image: (u64, R)| shown.images@.contains(image) && since < image.0,
-            |image: (u64, R)| hit(*question, Ask::Changed, seen@, chosen@, image.1))
-        &&& none_picked(|row: R| shown.expiring@.contains(row), |row: R| hit(*question, Ask::Expired, seen@, chosen@, row))
-        &&& none_picked(|row: R| shown.stored@.contains(row), |row: R| hit(*question, Ask::Moved, seen@, chosen@, row))
+            |image: (u64, R)| hit(*question, Ask::Changed, seen_of(reads), chosen_of(chooses), image.1))
+        &&& none_picked(|row: R| shown.expiring@.contains(row), |row: R| hit(*question, Ask::Expired, seen_of(reads), chosen_of(chooses), row))
+        &&& none_picked(|row: R| shown.stored@.contains(row), |row: R| hit(*question, Ask::Moved, seen_of(reads), chosen_of(chooses), row))
         &&& saw_nothing(shown.registry, shown.wholesale, shown.redacted, None, false, false, since)
     },
 ))]
 pub fn unchanged_conflict<R, E, Reads: Fn(&R) -> Seen, Chooses: Fn(&R) -> Result<bool, E>>(
     question: &Question, shown: Shown<'_, R>, since: u64, predecessor: u64, reads: Reads, chooses: Chooses,
-    #[cfg(verus_keep_ghost)] seen: Ghost<Sees<R>>,
-    #[cfg(verus_keep_ghost)] chosen: Ghost<Picks<R>>,
 ) -> Result<Option<u64>, Option<E>> {
+    #[cfg(verus_keep_ghost)]
+    let seen: Ghost<Sees<R>> = verus_exec_expr! { Ghost(seen_of(reads)) };
+    #[cfg(verus_keep_ghost)]
+    let chosen: Ghost<Picks<R>> = verus_exec_expr! { Ghost(chosen_of(chooses)) };
+    #[cfg(verus_keep_ghost)]
+    proof! { total_tells(reads, chooses); }
     let mut image: Option<u64> = None;
     let mut index: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(

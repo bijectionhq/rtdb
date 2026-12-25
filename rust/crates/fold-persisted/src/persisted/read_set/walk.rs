@@ -286,20 +286,26 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
         self.end() matches Some(end) && !comes(self.reverse(), (t.key)(iid), end)
     }
 
+    /// Structural invariants of the walk that do not depend on the store.
     #[verifier::prophetic]
-    closed spec fn stands_beside(self, t: Stored, aside: Seq<Named>) -> bool {
-        &&& t.sound()
+    pub closed spec fn well(self) -> bool {
         &&& self.waiting.stands() && self.waiting.reverse() == self.reverse
         &&& self.live.stands() && self.live.reverse() == self.reverse
         &&& btree_set_inv(&self.resolved) && btree_set_inv(&self.named)
         &&& self.read <= self.pages@.len()
         &&& in_turn(self.reverse, self.pages@)
+        &&& forall|iid: [u8; 16]| #[trigger] self.named@.contains(iid)
+            ==> self.resolved@.contains(iid) || waits(self.waiting.items(), iid)
+    }
+
+    #[verifier::prophetic]
+    closed spec fn stands_beside(self, t: Stored, aside: Seq<Named>) -> bool {
+        &&& t.sound()
+        &&& self.well()
         &&& forall|p: int| 0 <= p < self.pages@.len() ==> page_is_true(t, #[trigger] self.pages@[p])
         &&& forall|run: int, i: int| 0 <= run < self.live.count() && 0 <= i < self.live.left(run).len()
             ==> live_is_true(t, self.tag, #[trigger] self.live.left(run)[i])
         &&& keyed(t, self.waiting.items()) && keyed(t, aside)
-        &&& forall|iid: [u8; 16]| #[trigger] self.named@.contains(iid)
-            ==> self.resolved@.contains(iid) || waits(self.waiting.items(), iid)
         &&& forall|a: [u8; 16], b: [u8; 16]| #[trigger] self.resolved@.contains(a) && #[trigger] self.is_left(t, aside, b)
             ==> comes(self.reverse, (t.key)(a), (t.key)(b))
         &&& forall|iid: [u8; 16]| #[trigger] (t.stored)(iid)
@@ -801,53 +807,63 @@ fn add_names(names: &mut BTreeSet<[u8; 16]>, listed: &[Named]) {
 
 /// Notes the rows of `taken` in `given`, and leaves out those that stood there. On sound pages there are none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires
-        btree_set_inv(old(given)),
-        forall|k: int| 0 <= k < taken@.len() ==> !old(given)@.contains((#[trigger] taken@[k]).1),
-        forall|j: int, k: int| 0 <= j < k < taken@.len() ==> (#[trigger] taken@[j]).1 != (#[trigger] taken@[k]).1,
+    requires btree_set_inv(old(given)),
     ensures
-        btree_set_inv(final(given)), out@ == taken@,
+        btree_set_inv(final(given)), out@.len() <= taken@.len(),
         forall|iid: [u8; 16]| #[trigger] final(given)@.contains(iid) <==> old(given)@.contains(iid) || waits(taken@, iid),
+        (forall|k: int| 0 <= k < taken@.len() ==> !old(given)@.contains((#[trigger] taken@[k]).1))
+            && (forall|j: int, k: int| 0 <= j < k < taken@.len() ==> (#[trigger] taken@[j]).1 != (#[trigger] taken@[k]).1)
+            ==> out@ == taken@,
 ))]
 fn new_ones(given: &mut BTreeSet<[u8; 16]>, taken: Vec<Named>) -> Vec<Named> {
     #[cfg(verus_keep_ghost)]
     proof! { arrays_are_ordered::<16>(); }
     #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost all = taken@; }
+    proof_decl! {
+        let ghost all = taken@;
+        let ghost mut seen: int = 0;
+        let ghost fresh: bool =
+            (forall|k: int| 0 <= k < all.len() ==> !old(given)@.contains((#[trigger] all[k]).1))
+            && (forall|j: int, k: int| 0 <= j < k < all.len() ==> (#[trigger] all[j]).1 != (#[trigger] all[k]).1);
+    }
     let mut out: Vec<Named> = Vec::new();
     let mut rest = taken.into_iter();
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             vstd::laws_cmp::obeys_cmp::<[u8; 16]>(), vstd::laws_cmp::obeys_cmp_concrete_eq::<[u8; 16]>(),
-            all == taken@, out@.len() <= all.len(), out@ == all.take(out@.len() as int), btree_set_inv(&*given),
-            IteratorSpec::remaining(&rest) == all.skip(out@.len() as int),
+            all == taken@, 0 <= seen <= all.len(), out@.len() <= seen, btree_set_inv(&*given),
+            IteratorSpec::remaining(&rest) == all.skip(seen),
             IteratorSpec::obeys_prophetic_iter_laws(&rest),
             IteratorSpec::decrease(&rest) is Some,
-            forall|k: int| 0 <= k < all.len() ==> !old(given)@.contains((#[trigger] all[k]).1),
-            forall|j: int, k: int| 0 <= j < k < all.len() ==> (#[trigger] all[j]).1 != (#[trigger] all[k]).1,
-            forall|iid: [u8; 16]| #[trigger] given@.contains(iid) <==> old(given)@.contains(iid) || waits(out@, iid),
+            fresh <==> (
+                (forall|k: int| 0 <= k < all.len() ==> !old(given)@.contains((#[trigger] all[k]).1))
+                && (forall|j: int, k: int| 0 <= j < k < all.len() ==> (#[trigger] all[j]).1 != (#[trigger] all[k]).1)
+            ),
+            fresh ==> out@ == all.take(seen),
+            forall|iid: [u8; 16]| #[trigger] given@.contains(iid) <==> old(given)@.contains(iid) || waits(all.take(seen), iid),
         decreases IteratorSpec::decrease(&rest)->Some_0,
     ))]
     loop {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
-            let ghost n = out@.len() as int;
-            let ghost some = out@;
+            let ghost some = all.take(seen);
             let ghost before = given@;
         }
         let Some(named) = rest.next() else {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(all.take(n) =~= all); }
+            proof! { assert(all.take(seen) =~= all); }
             return out;
         };
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(named == all[n]);
-            assert(all.skip(n).drop_first() =~= all.skip(n + 1));
-            assert(!before.contains(named.1)) by {
-                if waits(some, named.1) {
-                    let i = choose|i: int| 0 <= i < some.len() && (#[trigger] some[i]).1 == named.1;
-                    assert(all[i].1 == all[n].1);
+            assert(named == all[seen]);
+            assert(all.skip(seen).drop_first() =~= all.skip(seen + 1));
+            if fresh {
+                assert(!before.contains(named.1)) by {
+                    if waits(some, named.1) {
+                        let i = choose|i: int| 0 <= i < some.len() && (#[trigger] some[i]).1 == named.1;
+                        assert(all[i].1 == all[seen].1);
+                    }
                 }
             }
         }
@@ -856,17 +872,19 @@ fn new_ones(given: &mut BTreeSet<[u8; 16]>, taken: Vec<Named>) -> Vec<Named> {
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(out@ =~= all.take(n + 1));
-            assert forall|iid: [u8; 16]| #[trigger] given@.contains(iid) <==> old(given)@.contains(iid) || waits(out@, iid) by {
+            seen = seen + 1;
+            let more = all.take(seen);
+            if fresh { assert(out@ =~= more); }
+            assert forall|iid: [u8; 16]| #[trigger] given@.contains(iid) <==> old(given)@.contains(iid) || waits(more, iid) by {
                 assert(before.contains(iid) <==> old(given)@.contains(iid) || waits(some, iid));
-                assert(out@[n] == all[n]);
+                assert(more[seen - 1] == all[seen - 1]);
                 if waits(some, iid) {
                     let i = choose|i: int| 0 <= i < some.len() && (#[trigger] some[i]).1 == iid;
-                    assert(out@[i].1 == iid);
+                    assert(more[i].1 == iid);
                 }
-                if waits(out@, iid) {
-                    let i = choose|i: int| 0 <= i < out@.len() && (#[trigger] out@[i]).1 == iid;
-                    if i < n { assert(some[i].1 == iid); }
+                if waits(more, iid) {
+                    let i = choose|i: int| 0 <= i < more.len() && (#[trigger] more[i]).1 == iid;
+                    if i < seen - 1 { assert(some[i].1 == iid); }
                 }
             }
         }
@@ -939,7 +957,7 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
                 ||| exists|run: int, i: int| 0 <= run < live@.len() && 0 <= i < IteratorSpec::remaining(&live@[run]).len()
                     && (#[trigger] IteratorSpec::remaining(&live@[run])[i]).1 == iid
             },
-        ensures out.stands(t), out.reverse() == reverse, out.given() == Set::<[u8; 16]>::empty(), out.end() is None,
+        ensures out.well(), out.stands(t), out.reverse() == reverse, out.given() == Set::<[u8; 16]>::empty(), out.end() is None,
     ))]
     pub fn new(reverse: bool, tag: u8, live: Vec<L>, found: Vec<Named>, pages: Vec<NominationPage>) -> Self {
         #[cfg(verus_keep_ghost)]
@@ -1009,9 +1027,10 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
 
     /// Whether `page` can name no row that is not named already.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(t): Ghost<Stored>
-        requires self.stands(t), page_is_true(t, *page),
-        ensures out ==> forall|iid: [u8; 16]| #[trigger] page_holds(t, *page, iid) ==> self.has_named(iid),
+        requires self.well(),
+        ensures
+            out ==> forall|t: Stored, iid: [u8; 16]| page_is_true(t, *page) && #[trigger] page_holds(t, *page, iid)
+                ==> self.has_named(iid),
     ))]
     pub fn is_named(&self, page: &NominationPage) -> bool {
         #[cfg(verus_keep_ghost)]
@@ -1024,20 +1043,19 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
 
     /// Leaves the first unread pages that name nothing new.
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        with Ghost(t): Ghost<Stored>
-        requires old(self).stands(t),
-        ensures final(self).stands(t), *final(self) == (Self { read: final(self).read, ..*old(self) }),
+        requires old(self).well(),
+        ensures
+            final(self).well(), *final(self) == (Self { read: final(self).read, ..*old(self) }),
+            forall|t: Stored| #[trigger] old(self).stands(t) ==> final(self).stands(t),
     ))]
     fn pass(&mut self) {
         #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant self.stands(t), *self == (Self { read: self.read, ..*old(self) }),
+            invariant
+                self.well(), *self == (Self { read: self.read, ..*old(self) }),
+                forall|t: Stored| #[trigger] old(self).stands(t) ==> self.stands(t),
             decreases self.pages@.len() - self.read,
         ))]
         while self.read < self.pages.len() {
-            #[cfg(verus_keep_ghost)]
-            proof! { assert(page_is_true(t, self.pages@[self.read as int])); }
-            #[cfg(verus_keep_ghost)]
-            proof_with! { Ghost(t) }
             let again = self.is_named(&self.pages[self.read]);
             if !again { return; }
             #[cfg(verus_keep_ghost)]
@@ -1046,10 +1064,14 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
             #[cfg(verus_keep_ghost)]
             proof! {
                 let (none, items) = (Seq::<Named>::empty(), before.waiting.items());
-                assert forall|i: int| 0 <= i < items.len() implies items.contains(#[trigger] items[i]) by {}
-                assert forall|p: int, iid: [u8; 16]| before.read <= p < self.read && #[trigger] page_holds(t, before.pages@[p], iid)
-                    implies before.resolved@.contains(iid) || waits(items, iid) by { assert(before.has_named(iid)); }
-                before.a_walk_stands_with_the_keys_that_joined(*self, t, none, none);
+                assert forall|t: Stored| #[trigger] old(self).stands(t) implies self.stands(t) by {
+                    assert(before.stands(t));
+                    assert(page_is_true(t, before.pages@[before.read as int]));
+                    assert forall|i: int| 0 <= i < items.len() implies items.contains(#[trigger] items[i]) by {}
+                    assert forall|p: int, iid: [u8; 16]| before.read <= p < self.read && #[trigger] page_holds(t, before.pages@[p], iid)
+                        implies before.resolved@.contains(iid) || waits(items, iid) by { assert(before.has_named(iid)); }
+                    before.a_walk_stands_with_the_keys_that_joined(*self, t, none, none);
+                }
             }
         }
     }
@@ -1088,42 +1110,63 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
 
     /// Gives out the next `count` waiting keys.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(t): Ghost<Stored>
-        requires old(self).stands(t), old(self).can_leave(count as int),
+        requires old(self).well(), old(self).can_leave(count as int),
         ensures
-            final(self).stands(t), final(self).reverse() == old(self).reverse(), final(self).end() == old(self).end(),
-            out@.len() == count, gave(t, old(self).reverse(), old(self).given(), final(self).given(), out@),
+            final(self).well(), final(self).reverse() == old(self).reverse(), final(self).end() == old(self).end(),
+            out@.len() <= count,
+            forall|t: Stored| #[trigger] old(self).stands(t) ==> final(self).stands(t)
+                && out@.len() == count
+                && gave(t, old(self).reverse(), old(self).given(), final(self).given(), out@),
     ))]
     fn give(&mut self, count: usize) -> Vec<Named> {
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = *self; }
         let taken = self.waiting.take(count);
         #[cfg(verus_keep_ghost)]
-        proof! { before.the_next_keys_are_new_and_in_order(t, taken@); }
+        proof_decl! { let ghost picked = taken@; }
         let out = new_ones(&mut self.resolved, taken);
         #[cfg(verus_keep_ghost)]
-        proof! { before.a_walk_stands_without_the_keys_it_gave(*self, t, out@); }
+        proof! {
+            let (all, rest) = (before.waiting.items(), self.waiting.items());
+            assert forall|iid: [u8; 16]| #[trigger] self.named@.contains(iid)
+                implies self.resolved@.contains(iid) || waits(rest, iid) by {
+                assert(before.resolved@.contains(iid) || waits(all, iid));
+                if waits(all, iid) {
+                    let i = choose|i: int| 0 <= i < all.len() && (#[trigger] all[i]).1 == iid;
+                    if i < rest.len() { assert(rest[i] == all[i]); } else { assert(picked[all.len() - 1 - i] == all[i]); }
+                }
+            }
+            assert forall|t: Stored| #[trigger] before.stands(t)
+                implies self.stands(t) && out@.len() == count && gave(t, before.reverse(), before.given(), self.given(), out@) by {
+                before.the_next_keys_are_new_and_in_order(t, picked);
+                before.a_walk_stands_without_the_keys_it_gave(*self, t, out@);
+            }
+        }
         out
     }
 
     /// Decides the next move, with room for `room` more keys. `took` admits each live key taken, with the bytes of a key
     /// that waits from then on.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(t): Ghost<Stored>
         requires
-            old(self).stands(t), 0 < room,
+            old(self).well(), 0 < room,
             forall|state: &mut S, bytes: Option<usize>| #[trigger] call_requires(took, (state, bytes)),
             forall|state: &mut S, bytes: Option<usize>, out: Charged| #[trigger] call_ensures(took, (state, bytes), Ok(out))
                 ==> out.waits() == bytes,
         ensures
             final(self).reverse() == old(self).reverse(), final(self).end() == old(self).end(),
-            out matches Ok(turn) ==> final(self).stands(t) && match turn {
+            out matches Ok(turn) ==> final(self).well() && match turn {
                 Turn::Page { trie, page, again } => final(self).given() == old(self).given()
                     && (final(self).unread() matches Some(next) && next.trie == trie && next.page == page
                         && again == (next.row is Some && next.row == old(self).last_row())),
+                Turn::Keys(keys) => keys@.len() <= room,
+                Turn::Drained => final(self).given() == old(self).given(),
+            },
+            forall|t: Stored| #[trigger] old(self).stands(t) ==> out matches Ok(turn) ==> final(self).stands(t) && match turn {
+                Turn::Page { .. } => true,
                 Turn::Keys(keys) => 0 < keys@.len() <= room
                     && gave(t, old(self).reverse(), old(self).given(), final(self).given(), keys@),
-                Turn::Drained => final(self).given() == old(self).given() && final(self).is_done(t),
+                Turn::Drained => final(self).is_done(t),
             },
     ))]
     pub fn turn<S, E, F: Fn(&mut S, Option<usize>) -> Result<Charged, E>>(
@@ -1133,8 +1176,9 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
         proof! { arrays_are_ordered::<16>(); }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                0 < room, self.stands(t), self.reverse == old(self).reverse, self.end == old(self).end,
+                0 < room, self.well(), self.reverse == old(self).reverse, self.end == old(self).end,
                 self.resolved == old(self).resolved, self.last_row == old(self).last_row,
+                forall|t: Stored| #[trigger] old(self).stands(t) ==> self.stands(t),
                 vstd::laws_cmp::obeys_cmp::<[u8; 16]>(), vstd::laws_cmp::obeys_cmp_concrete_eq::<[u8; 16]>(),
                 forall|state: &mut S, bytes: Option<usize>| #[trigger] call_requires(took, (state, bytes)),
                 forall|state: &mut S, bytes: Option<usize>, out: Charged| #[trigger] call_ensures(took, (state, bytes), Ok(out))
@@ -1142,8 +1186,6 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
             decreases self.live.open(), self.live.moves(),
         ))]
         loop {
-            #[cfg(verus_keep_ghost)]
-            proof_with! { Ghost(t) }
             self.pass();
             #[cfg(verus_keep_ghost)]
             proof_decl! { let ghost start = *self; }
@@ -1153,7 +1195,8 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
             let mut taken: Vec<Named> = Vec::new();
             #[cfg_attr(verus_keep_ghost, verus_spec(
                 invariant
-                    start.stands(t), self.stands_beside(t, taken@), *self == (Self { live: self.live, ..start }),
+                    start.well(), self.well(), *self == (Self { live: self.live, ..start }),
+                    forall|t: Stored| #[trigger] start.stands(t) ==> self.stands_beside(t, taken@),
                     vstd::laws_cmp::obeys_cmp::<[u8; 16]>(), vstd::laws_cmp::obeys_cmp_concrete_eq::<[u8; 16]>(),
                     settled <= room, taken@.len() <= room - settled,
                     any ==> is_less(self.live, start.live), !any ==> self.live == start.live && taken@.len() == 0,
@@ -1187,7 +1230,12 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
                 set_aside(&mut taken, (key, iid), new, &charged);
                 self.live.advance(run, charged);
                 #[cfg(verus_keep_ghost)]
-                proof! { before.a_walk_stands_with_a_live_key_aside(*self, t, some, run as int, named); }
+                proof! {
+                    assert forall|t: Stored| #[trigger] start.stands(t) implies self.stands_beside(t, taken@) by {
+                        assert(before.stands_beside(t, some));
+                        before.a_walk_stands_with_a_live_key_aside(*self, t, some, run as int, named);
+                    }
+                }
                 any = true;
             }
             if any {
@@ -1201,8 +1249,14 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     the_rows_of_a_join(self.reverse, before.waiting.items(), given, self.waiting.items());
-                    assert forall|iid: [u8; 16]| #[trigger] waits(given, iid) implies before.is_left(t, given, iid) by {}
-                    before.a_walk_stands_with_the_keys_that_joined(*self, t, given, given);
+                    assert forall|iid: [u8; 16]| #[trigger] self.named@.contains(iid)
+                        implies self.resolved@.contains(iid) || waits(self.waiting.items(), iid) by {}
+                    assert forall|t: Stored| #[trigger] old(self).stands(t) implies self.stands(t) by {
+                        assert(start.stands(t));
+                        assert(before.stands_beside(t, given));
+                        assert forall|iid: [u8; 16]| #[trigger] waits(given, iid) implies before.is_left(t, given, iid) by {}
+                        before.a_walk_stands_with_the_keys_that_joined(*self, t, given, given);
+                    }
                 }
                 continue;
             }
@@ -1215,14 +1269,17 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
                     return Ok(Turn::Page { trie: next.trie, page: next.page, again });
                 }
                 WalkStep::Resolve => {
-                    #[cfg(verus_keep_ghost)]
-                    proof_with! { Ghost(t) }
                     let keys = self.give(settled);
                     return Ok(Turn::Keys(keys));
                 }
                 WalkStep::Drained => {
                     #[cfg(verus_keep_ghost)]
-                    proof! { self.a_walk_without_settled_keys_is_done(t); }
+                    proof! {
+                        assert forall|t: Stored| #[trigger] old(self).stands(t) implies self.is_done(t) by {
+                            assert(self.stands(t));
+                            self.a_walk_without_settled_keys_is_done(t);
+                        }
+                    }
                     return Ok(Turn::Drained);
                 }
             }
@@ -1231,16 +1288,15 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
 
     /// The settled keys, `room` of them at most, for a walk that reads no more.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(t): Ghost<Stored>
-        requires old(self).stands(t),
+        requires old(self).well(),
         ensures
-            final(self).stands(t), final(self).reverse() == old(self).reverse(), final(self).end() == old(self).end(),
-            out@.len() <= room, gave(t, old(self).reverse(), old(self).given(), final(self).given(), out@),
+            final(self).well(), final(self).reverse() == old(self).reverse(), final(self).end() == old(self).end(),
+            out@.len() <= room,
+            forall|t: Stored| #[trigger] old(self).stands(t) ==> final(self).stands(t)
+                && gave(t, old(self).reverse(), old(self).given(), final(self).given(), out@),
     ))]
     pub fn ready(&mut self, room: usize) -> Vec<Named> {
         let count = self.settled(room);
-        #[cfg(verus_keep_ghost)]
-        proof_with! { Ghost(t) }
         let out = self.give(count);
         out
     }
@@ -1248,15 +1304,18 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
     /// Reads the page that [`Turn::Page`] named: asks each of its `rows` for the key it names, then leaves the page.
     /// `nominee` may leave out a row whose identity was given out.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(t): Ghost<Stored>
         requires
-            old(self).stands(t),
-            old(self).unread() matches Some(page) && tells_page::<S, E, F>(nominee, old(self).given_set(), rows, t, page),
+            old(self).well(),
+            old(self).unread() is Some,
+            forall|state: &mut S, row: usize| #[trigger] call_requires(nominee, (state, row, old(self).given_set())),
         ensures
             final(self).reverse() == old(self).reverse(), final(self).end() == old(self).end(),
             final(self).given() == old(self).given(),
-            out is Ok ==> final(self).stands(t)
+            out is Ok ==> final(self).well()
                 && final(self).last_row() == if old(self).unread()->Some_0.row is Some { old(self).unread()->Some_0.row } else { old(self).last_row() },
+            forall|t: Stored| #[trigger] old(self).stands(t)
+                && tells_page::<S, E, F>(nominee, old(self).given_set(), rows, t, old(self).unread()->Some_0)
+                ==> out is Ok ==> final(self).stands(t),
     ))]
     pub fn read_page<S, E, F: Fn(&mut S, usize, &BTreeSet<[u8; 16]>) -> Result<Option<Named>, E>>(
         &mut self, rows: usize, state: &mut S, nominee: F,
@@ -1279,23 +1338,29 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
             let (none, resolved, read) = (Seq::<Named>::empty(), before.given_set(), before.read as int);
             let page = before.pages@[read];
             the_rows_of_a_join(self.reverse, before.waiting.items(), given, self.waiting.items());
-            assert forall|k: int| 0 <= k < given.len()
-                implies (t.key)((#[trigger] given[k]).1) == given[k].0@ && page_holds(t, page, given[k].1) by {
-                assert(is_answer::<S, E, F>(nominee, resolved, given[k]));
-            }
-            assert forall|iid: [u8; 16]| #[trigger] waits(given, iid) implies before.is_left(t, none, iid) by {
-                let k = choose|k: int| 0 <= k < given.len() && (#[trigger] given[k]).1 == iid;
-                assert(page_holds(t, before.pages@[read], iid));
-            }
-            assert forall|p: int, iid: [u8; 16]| before.read <= p < self.read && #[trigger] page_holds(t, before.pages@[p], iid)
-                implies before.resolved@.contains(iid) || waits(given, iid) by {
-                assert(page_holds(t, page, iid));
-                if !before.resolved@.contains(iid) {
-                    let row = choose|row: usize| row < rows && #[trigger] tells_row::<S, E, F>(nominee, resolved, row, iid);
-                    assert(row_is_listed::<S, E, F>(nominee, resolved, row, given));
+            assert forall|iid: [u8; 16]| #[trigger] self.named@.contains(iid)
+                implies self.resolved@.contains(iid) || waits(self.waiting.items(), iid) by {}
+            assert forall|t: Stored| #[trigger] before.stands(t)
+                && tells_page::<S, E, F>(nominee, resolved, rows, t, page)
+                implies self.stands(t) by {
+                assert forall|k: int| 0 <= k < given.len()
+                    implies (t.key)((#[trigger] given[k]).1) == given[k].0@ && page_holds(t, page, given[k].1) by {
+                    assert(is_answer::<S, E, F>(nominee, resolved, given[k]));
                 }
+                assert forall|iid: [u8; 16]| #[trigger] waits(given, iid) implies before.is_left(t, none, iid) by {
+                    let k = choose|k: int| 0 <= k < given.len() && (#[trigger] given[k]).1 == iid;
+                    assert(page_holds(t, before.pages@[read], iid));
+                }
+                assert forall|p: int, iid: [u8; 16]| before.read <= p < self.read && #[trigger] page_holds(t, before.pages@[p], iid)
+                    implies before.resolved@.contains(iid) || waits(given, iid) by {
+                    assert(page_holds(t, page, iid));
+                    if !before.resolved@.contains(iid) {
+                        let row = choose|row: usize| row < rows && #[trigger] tells_row::<S, E, F>(nominee, resolved, row, iid);
+                        assert(row_is_listed::<S, E, F>(nominee, resolved, row, given));
+                    }
+                }
+                before.a_walk_stands_with_the_keys_that_joined(*self, t, none, given);
             }
-            before.a_walk_stands_with_the_keys_that_joined(*self, t, none, given);
         }
         Ok(())
     }
@@ -1303,19 +1368,19 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
     /// Notes the keys of rows that show nothing. One that every page left unread and every live key comes after can end a
     /// page of rows (`a_key_that_shows_nothing_ends_a_page`).
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        with Ghost(t): Ghost<Stored>
-        requires old(self).stands(t), forall|k: int| 0 <= k < keys@.len() ==> is_typed(t, (#[trigger] keys@[k])@),
+        requires old(self).well(),
         ensures
-            final(self).stands(t), final(self).reverse() == old(self).reverse(), final(self).end() == old(self).end(),
+            final(self).well(), final(self).reverse() == old(self).reverse(), final(self).end() == old(self).end(),
             final(self).given() == old(self).given(),
             final(self).passed() == old(self).passed()
                 || (final(self).passed() matches Some(key) && final(self).settles(key)),
             forall|k: int| 0 <= k < keys@.len() && #[trigger] final(self).settles(keys@[k]@)
                 ==> (final(self).passed() matches Some(key) && !comes(final(self).reverse(), key, keys@[k]@)),
+            forall|t: Stored| #[trigger] old(self).stands(t)
+                && (forall|k: int| 0 <= k < keys@.len() ==> is_typed(t, (#[trigger] keys@[k])@))
+                ==> final(self).stands(t),
     ))]
     pub fn pass_over(&mut self, keys: Vec<Vec<u8>>) {
-        #[cfg(verus_keep_ghost)]
-        proof_with! { Ghost(t) }
         self.pass();
         #[cfg(verus_keep_ghost)]
         proof_decl! {
@@ -1325,10 +1390,9 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
         let mut rest = keys;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                start.stands(t), *self == (Self { passed: self.passed, ..start }), all == keys@,
-                forall|k: int| 0 <= k < all.len() ==> is_typed(t, (#[trigger] all[k])@),
+                start.well(), *self == (Self { passed: self.passed, ..start }), all == keys@,
                 rest@.len() <= all.len(), rest@ == all.take(rest@.len() as int),
-                self.passed matches Some(key) ==> is_typed(t, key@),
+                self.passed == start.passed || exists|k: int| 0 <= k < all.len() && self.passed == Some(#[trigger] all[k]),
                 self.passed == start.passed || (self.passed matches Some(key) && start.settles(key@)),
                 forall|k: int| rest@.len() <= k < all.len() && start.settles((#[trigger] all[k])@)
                     ==> (self.passed matches Some(key) && !comes(start.reverse, key@, all[k]@)),
@@ -1362,6 +1426,7 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
             #[cfg(verus_keep_ghost)]
             proof! {
                 no_key_leads_itself(start.reverse, given);
+                if settled && further { assert(self.passed == Some(all[n])); }
                 assert forall|k: int| rest@.len() <= k < all.len() && start.settles((#[trigger] all[k])@)
                     implies (self.passed matches Some(key) && !comes(start.reverse, key@, all[k]@)) by {
                     if k > n && settled && further {
@@ -1378,20 +1443,29 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
         proof! {
             assert forall|key: Seq<u8>| #[trigger] self.settles(key) == start.settles(key) by {}
             let none = Seq::<Named>::empty();
-            assert forall|iid: [u8; 16]| #[trigger] self.is_left(t, none, iid) == start.is_left(t, none, iid) by {}
-            assert(self.stands(t));
+            assert forall|t: Stored| #[trigger] old(self).stands(t)
+                && (forall|k: int| 0 <= k < all.len() ==> is_typed(t, (#[trigger] all[k])@))
+                implies self.stands(t) by {
+                assert(start.stands(t));
+                assert forall|iid: [u8; 16]| #[trigger] self.is_left(t, none, iid) == start.is_left(t, none, iid) by {}
+                if self.passed != start.passed {
+                    let k = choose|k: int| 0 <= k < all.len() && self.passed == Some(#[trigger] all[k]);
+                    assert(is_typed(t, all[k]@));
+                }
+                assert(self.stands(t));
+            }
         }
     }
 
     /// The furthest key passed over, for a walk that gave none out. There is none while a waiting key is settled, since that
     /// one goes first.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(t): Ghost<Stored>
-        requires old(self).stands(t),
+        requires old(self).well(),
         ensures
-            final(self).stands(t), final(self).reverse() == old(self).reverse(), final(self).given() == old(self).given(),
-            out matches Some(key) ==> forall|iid: [u8; 16]| #[trigger] (t.stored)(iid)
-                ==> final(self).given().contains(iid) || comes(final(self).reverse(), key@, (t.key)(iid)),
+            final(self).well(), final(self).reverse() == old(self).reverse(), final(self).given() == old(self).given(),
+            forall|t: Stored| #[trigger] old(self).stands(t) ==> final(self).stands(t)
+                && (out matches Some(key) ==> forall|iid: [u8; 16]| #[trigger] (t.stored)(iid)
+                    ==> final(self).given().contains(iid) || comes(final(self).reverse(), key@, (t.key)(iid))),
     ))]
     pub fn take_passed(&mut self) -> Option<Vec<u8>> {
         if self.settled(1) > 0 { return None; }
@@ -1407,33 +1481,39 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
         proof! {
             let none = Seq::<Named>::empty();
             assert forall|key: Seq<u8>| #[trigger] self.settles(key) == before.settles(key) by {}
-            assert forall|iid: [u8; 16]| #[trigger] self.is_left(t, none, iid) == before.is_left(t, none, iid) by {}
-            assert(self.stands(t));
+            assert forall|t: Stored| #[trigger] before.stands(t) implies self.stands(t) by {
+                assert forall|iid: [u8; 16]| #[trigger] self.is_left(t, none, iid) == before.is_left(t, none, iid) by {}
+                assert(self.stands(t));
+            }
         }
         if !self.may_give(key.as_slice()) { return None; }
         #[cfg(verus_keep_ghost)]
         proof! {
             let (none, items, reverse) = (Seq::<Named>::empty(), before.waiting.items(), before.reverse);
-            assert forall|iid: [u8; 16]| #[trigger] (t.stored)(iid)
-                implies self.given().contains(iid) || comes(reverse, key@, (t.key)(iid)) by {
-                assert(before.resolved@.contains(iid) || before.is_left(t, none, iid) || before.is_past(t, iid));
-                if before.unmet(t, iid) {
-                    before.a_settled_key_comes_first(t, key@, iid);
-                } else if waits(items, iid) {
-                    let i = choose|i: int| 0 <= i < items.len() && (#[trigger] items[i]).1 == iid;
-                    let last = items.len() - 1;
-                    assert((t.key)(items[i].1) == items[i].0@ && (t.key)(items[last].1) == items[last].0@);
-                    if !comes(reverse, key@, items[last].0@) {
-                        before.a_key_up_to_a_settled_one_is_settled(t, key@, items[last].0@);
+            assert forall|t: Stored| #[trigger] before.stands(t)
+                implies forall|iid: [u8; 16]| #[trigger] (t.stored)(iid)
+                    ==> self.given().contains(iid) || comes(reverse, key@, (t.key)(iid)) by {
+                assert forall|iid: [u8; 16]| #[trigger] (t.stored)(iid)
+                    implies self.given().contains(iid) || comes(reverse, key@, (t.key)(iid)) by {
+                    assert(before.resolved@.contains(iid) || before.is_left(t, none, iid) || before.is_past(t, iid));
+                    if before.unmet(t, iid) {
+                        before.a_settled_key_comes_first(t, key@, iid);
+                    } else if waits(items, iid) {
+                        let i = choose|i: int| 0 <= i < items.len() && (#[trigger] items[i]).1 == iid;
+                        let last = items.len() - 1;
+                        assert((t.key)(items[i].1) == items[i].0@ && (t.key)(items[last].1) == items[last].0@);
+                        if !comes(reverse, key@, items[last].0@) {
+                            before.a_key_up_to_a_settled_one_is_settled(t, key@, items[last].0@);
+                        }
+                        if i < last {
+                            assert(near_list::leads(ahead(reverse), items[last], items[i]));
+                            the_nearer_key_comes_first(t, reverse, items[last], items[i]);
+                            lex::order(items[last].0@, items[i].0@);
+                            comes_before_what_does_not(reverse, key@, items[last].0@, items[i].0@);
+                        }
+                    } else if before.is_past(t, iid) {
+                        comes_before_what_does_not(reverse, key@, before.end->Some_0@, (t.key)(iid));
                     }
-                    if i < last {
-                        assert(near_list::leads(ahead(reverse), items[last], items[i]));
-                        the_nearer_key_comes_first(t, reverse, items[last], items[i]);
-                        lex::order(items[last].0@, items[i].0@);
-                        comes_before_what_does_not(reverse, key@, items[last].0@, items[i].0@);
-                    }
-                } else if before.is_past(t, iid) {
-                    comes_before_what_does_not(reverse, key@, before.end->Some_0@, (t.key)(iid));
                 }
             }
         }
@@ -1443,13 +1523,13 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
     /// Gives up the last waiting keys once there are twice as many as `keep`. A later walk that starts after a key given
     /// out before them finds them again (`a_walk_that_gives_keys_up_is_sound_before_them`).
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(t): Ghost<Stored>
-        requires old(self).stands(t),
+        requires old(self).well(),
         ensures
-            final(self).stands(t), final(self).reverse() == old(self).reverse(), final(self).given() == old(self).given(),
+            final(self).well(), final(self).reverse() == old(self).reverse(), final(self).given() == old(self).given(),
             out.keys + final(self).waits() == old(self).waits(),
             old(self).waits() > 0 ==> final(self).waits() > 0,
             out.keys == 0 ==> final(self).end() == old(self).end(),
+            forall|t: Stored| #[trigger] old(self).stands(t) ==> final(self).stands(t),
     ))]
     pub fn shed(&mut self, keep: usize) -> Shed {
         if self.waiting.len() / 2 < keep { return Shed { keys: 0, bytes: 0 }; }
@@ -1558,46 +1638,56 @@ impl<'k, L: Iterator<Item = LiveKey<'k>>> RangeWalk<'k, L> {
         #[cfg(verus_keep_ghost)]
         proof! {
             let (none, reverse) = (Seq::<Named>::empty(), before.reverse);
-            assert forall|i: int| 0 <= i < kept.len() implies (t.key)((#[trigger] kept[i]).1) == kept[i].0@ by {
-                assert(all[gone.len() + i] == kept[i]);
-            }
-            assert forall|iid: [u8; 16]| #[trigger] self.unmet(t, iid) == before.unmet(t, iid) by {}
-            assert forall|a: [u8; 16], b: [u8; 16]| #[trigger] self.resolved@.contains(a) && #[trigger] self.is_left(t, none, b)
-                implies comes(reverse, (t.key)(a), (t.key)(b)) by {
-                assert(waits(all, b) == (waits(gone, b) || waits(kept, b)));
-                assert(before.is_left(t, none, b));
-            }
-            assert forall|iid: [u8; 16]| #[trigger] (t.stored)(iid)
-                implies self.resolved@.contains(iid) || self.is_left(t, none, iid) || self.is_past(t, iid) by {
-                assert(before.resolved@.contains(iid) || before.is_left(t, none, iid) || before.is_past(t, iid));
-                assert(waits(all, iid) == (waits(gone, iid) || waits(kept, iid)));
-                if waits(gone, iid) {
-                    let k = choose|k: int| 0 <= k < gone.len() && (#[trigger] gone[k]).1 == iid;
+            assert forall|iid: [u8; 16]| #[trigger] self.named@.contains(iid)
+                implies self.resolved@.contains(iid) || waits(kept, iid) by {}
+            assert forall|t: Stored| #[trigger] before.stands(t) implies self.stands(t) by {
+                assert forall|i: int| 0 <= i < kept.len() implies (t.key)((#[trigger] kept[i]).1) == kept[i].0@ by {
+                    assert(all[gone.len() + i] == kept[i]);
+                }
+                assert forall|iid: [u8; 16]| #[trigger] self.unmet(t, iid) == before.unmet(t, iid) by {}
+                assert forall|a: [u8; 16], b: [u8; 16]| #[trigger] self.resolved@.contains(a) && #[trigger] self.is_left(t, none, b)
+                    implies comes(reverse, (t.key)(a), (t.key)(b)) by {
+                    assert(waits(all, b) == (waits(gone, b) || waits(kept, b)));
+                    assert(before.is_left(t, none, b));
+                }
+                assert forall|iid: [u8; 16]| #[trigger] (t.stored)(iid)
+                    implies self.resolved@.contains(iid) || self.is_left(t, none, iid) || self.is_past(t, iid) by {
+                    assert(before.resolved@.contains(iid) || before.is_left(t, none, iid) || before.is_past(t, iid));
+                    assert(waits(all, iid) == (waits(gone, iid) || waits(kept, iid)));
+                    if waits(gone, iid) {
+                        let k = choose|k: int| 0 <= k < gone.len() && (#[trigger] gone[k]).1 == iid;
+                        assert(all[k] == gone[k]);
+                        assert((t.key)(all[k].1) == all[k].0@);
+                    }
+                }
+                if self.end is Some && self.end != before.end {
+                    let k = choose|k: int| 0 <= k < gone.len() && self.end->Some_0@ == (#[trigger] gone[k]).0@;
                     assert(all[k] == gone[k]);
                     assert((t.key)(all[k].1) == all[k].0@);
+                    assert(before.is_left(t, none, all[k].1));
                 }
+                assert(self.stands(t));
             }
-            if self.end is Some && self.end != before.end {
-                let k = choose|k: int| 0 <= k < gone.len() && self.end->Some_0@ == (#[trigger] gone[k]).0@;
-                assert(all[k] == gone[k]);
-                assert((t.key)(all[k].1) == all[k].0@);
-                assert(before.is_left(t, none, all[k].1));
-            }
-            assert(self.stands(t));
         }
         Shed { keys, bytes }
     }
 
     /// No page, live key or waiting key is left. A page handed to a prefetch is still unread.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(t): Ghost<Stored>
-        requires self.stands(t),
-        ensures out ==> forall|iid: [u8; 16]| #[trigger] (t.stored)(iid) ==> self.given().contains(iid),
+        requires self.well(),
+        ensures
+            out ==> forall|t: Stored, iid: [u8; 16]| #[trigger] self.stands(t) && #[trigger] (t.stored)(iid)
+                ==> self.given().contains(iid),
     ))]
     pub fn exhausted(&self) -> bool {
         if self.end.is_some() || self.read < self.pages.len() || self.waiting.len() > 0 || self.live.next().is_some() { return false; }
         #[cfg(verus_keep_ghost)]
-        proof! { self.a_walk_without_settled_keys_is_done(t); }
+        proof! {
+            assert forall|t: Stored, iid: [u8; 16]| #[trigger] self.stands(t) && #[trigger] (t.stored)(iid)
+                implies self.given().contains(iid) by {
+                self.a_walk_without_settled_keys_is_done(t);
+            }
+        }
         true
     }
 }

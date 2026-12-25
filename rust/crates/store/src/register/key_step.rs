@@ -121,6 +121,78 @@ pub(super) fn scope_end(key: &[u8], before: &[u8], after: &[u8]) -> Option<usize
     if rest == key.len() || key[rest] == b'/' { Some(end) } else { None }
 }
 
+/// Whether two byte slices are equal.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left@ == right@)))]
+#[allow(clippy::indexing_slicing, reason = "Both lengths are equal and the index stays below the length.")]
+pub(super) fn same_bytes(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() { return false; }
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= left@.len(),
+            left@.len() == right@.len(),
+            forall|k: int| 0 <= k < i ==> left@[k] == right@[k],
+        decreases left@.len() - i,
+    ))]
+    while i < left.len() {
+        if left[i] != right[i] {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(left@[i as int] != right@[i as int]); }
+            return false;
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(left@ =~= right@); }
+    true
+}
+
+/// Whether a listing continuation advances: it must be non-empty and differ from the previous cursor.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> next@.len() > 0 && match previous {
+    Some(prev) => prev@ != next@,
+    None => true,
+}))]
+#[allow(clippy::len_zero)]
+pub(super) fn continuation_advances(previous: Option<&[u8]>, next: &[u8]) -> bool {
+    if next.len() == 0 { return false; }
+    match previous {
+        Some(prev) => !same_bytes(prev, next),
+        None => true,
+    }
+}
+
+/// Whether `key` strictly extends `prefix` (starts with `prefix` and has at least one byte beyond it).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> stands_at(key@, 0, prefix@) && prefix@.len() < key@.len()))]
+pub(super) fn has_proper_prefix(key: &[u8], prefix: &[u8]) -> bool {
+    prefix.len() < key.len() && has_at(key, 0, prefix)
+}
+
+/// Whether `directory` is non-empty and ends in `/`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> directory@.len() > 0 && directory@[directory@.len() - 1] == 47))]
+#[allow(clippy::indexing_slicing, clippy::len_zero, reason = "Length is checked positive before indexing the last byte.")]
+pub(super) const fn has_trailing_slash(directory: &[u8]) -> bool {
+    directory.len() > 0 && directory[directory.len() - 1] == b'/'
+}
+
+/// Whether `directory` begins with the reserved `rtdb/` family root.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out <==> (
+    directory@.len() >= 5
+    && directory@[0] == 114
+    && directory@[1] == 116
+    && directory@[2] == 100
+    && directory@[3] == 98
+    && directory@[4] == 47
+)))]
+#[allow(clippy::indexing_slicing, reason = "Length is checked >= 5 before indexing bytes 0..5.")]
+pub(super) const fn is_reserved_rtdb_root(directory: &[u8]) -> bool {
+    directory.len() >= 5
+        && directory[0] == b'r'
+        && directory[1] == b't'
+        && directory[2] == b'd'
+        && directory[3] == b'b'
+        && directory[4] == b'/'
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

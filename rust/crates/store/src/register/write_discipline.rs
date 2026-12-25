@@ -7,7 +7,8 @@ use vstd::prelude::*;
 
 /// Write discipline declared by a [`RegisterFamily`](super::RegisterFamily).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum WriteDiscipline {
     /// Written once by [`Register::create`](super::Register::create), never overwritten or deleted.
     CreateOnly,

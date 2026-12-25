@@ -71,6 +71,7 @@ impl TryFrom<String> for AssignmentRoot {
     }
 }
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bits;
 pub use bits::Access;
 pub(crate) use bits::{Asked, LeafRights};

@@ -87,7 +87,7 @@ impl Schema for Restored {
     const ID: SchemaId = RESTORED_ID;
 
     fn encode(&self) -> Result<Vec<u8>> {
-        if self.previous_marker.is_some_and(|marker| marker.0 == 0) {
+        if !crate::frame_header::commitment::nonzero_predecessor_marker(self.previous_marker.map(|m| m.0)) {
             return Err(invalid("A restore predecessor marker must be nonzero"));
         }
         let scope_change = self.scope_change.as_ref().map(encode_scope).transpose()?;
@@ -117,7 +117,7 @@ impl TryFrom<proto::Restored> for Restored {
 
     fn try_from(restored: proto::Restored) -> Result<Self> {
         let RestoredFields { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = restore_fields::restored(restored);
-        if previous_marker == Some(Version(0)) {
+        if !crate::frame_header::commitment::nonzero_predecessor_marker(previous_marker.map(|m| m.0)) {
             return Err(invalid("A restore predecessor marker must be nonzero"));
         }
         let cap = cap.ok_or_else(|| invalid("A restore section requires its cap time"))?;

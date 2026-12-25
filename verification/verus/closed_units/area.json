@@ -31,6 +31,7 @@
     "proof::runs::joined_from": "rust/crates/erase-ledger/src/closed_units/runs.rs",
     "proof::runs::is_due": "rust/crates/erase-ledger/src/closed_units/runs.rs",
     "proof::runs::reaches": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+    "proof::runs::retry_was_overtaken": "rust/crates/erase-ledger/src/closed_units/runs.rs",
     "proof::relied::relied_on": "rust/crates/erase-ledger/src/closed_units/relied.rs",
     "proof::relied::Relied::is_held": "rust/crates/erase-ledger/src/closed_units/relied.rs",
     "proof::pages::word": "rust/crates/erase-ledger/src/closed_units/pages.rs",
@@ -796,6 +797,23 @@
         {
           "file": "rust/crates/erase-ledger/src/closed_units/own.rs",
           "function": "goes_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unchanged_run_counts_as_overtaken": {
+      "defect": "An unchanged run count is treated as overtaken by another pass.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "find": "-> bool { new_entries > prev_entries }",
+          "replace": "-> bool { new_entries >= prev_entries }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/runs.rs",
+          "function": "retry_was_overtaken",
           "category": "postcondition not satisfied"
         }
       ]

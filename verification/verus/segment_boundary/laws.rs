@@ -685,7 +685,8 @@ pub fn tight_capacity(first: TransactionKey, n: usize, extra: TransactionKey)
         i += 1;
     }
     let read = |o: &BatchOrder| -> (v: BatchOrder) ensures v == *o, { *o };
-    let result = #[verus_spec(with Ghost(group@))] start.group(group.as_slice(), read);
+    let result = start.group(group.as_slice(), read);
+    proof { assert(crate::boundary::projection(group@, read, group@)); }
     if let Err(error) = result {
         proof {
             let j = choose |j: int| 0 <= j < group@.len() && start.accepted(group@, j)
@@ -750,8 +751,9 @@ pub fn pending_cut(flushed: Option<TransactionKey>, first: TransactionKey, write
     assert(empty == Some(None));
     let ghost orders = writes@;
     let read = |o: &BatchOrder| -> (v: BatchOrder) ensures v == *o, { *o };
-    let before = #[verus_spec(with Ghost(orders))] sealed.group(writes, read);
-    let after = #[verus_spec(with Ghost(orders))] early.group(writes, read);
+    let before = sealed.group(writes, read);
+    let after = early.group(writes, read);
+    proof { assert(crate::boundary::projection(writes@, read, orders)); }
     match (before, after) {
         (Err(error), result) => {
             proof { rejected(sealed, early, orders, error); }

@@ -4,6 +4,7 @@
 //! a judgment never runs back, although the host's wall clock may. The Verus area `root_watch` proves both.
 
 #![allow(unexpected_cfgs)]
+#![allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -134,4 +135,47 @@ pub(crate) fn judged(wall: i64, before: Option<Sampled>) -> Judged {
 ))]
 pub(crate) fn left(expires: i64, at: i64) -> Option<u64> {
     if at < expires { Some((expires as i128 - at as i128) as u64) } else { None }
+}
+
+/// Whether an opened pool signer may be installed into the current root observation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (is_fresh && within_refresh && slot_matches),
+))]
+pub(crate) fn signer_install_allowed(is_fresh: bool, within_refresh: bool, slot_matches: bool) -> bool {
+    is_fresh && within_refresh && slot_matches
+}
+
+/// Whether two 16-byte database identifiers are equal byte-for-byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (left@ == right@)))]
+pub(crate) fn same_id16(left: &[u8; 16], right: &[u8; 16]) -> bool {
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= 16,
+            forall|k: int| 0 <= k < i ==> #[trigger] left@[k] == right@[k],
+        decreases 16 - i,
+    ))]
+    while i < 16 {
+        if left[i] != right[i] {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(left@[i as int] != right@[i as int]); }
+            return false;
+        }
+        i += 1;
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(left@ =~= right@); }
+    true
+}
+
+/// Whether a capability's coverage may cover `asked_id`: always when covering the cell or key ranges (`None`),
+/// or only when its covered database id matches `asked_id`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match covered_id { Some(id) => id@ == asked_id@, None => true },
+))]
+pub(crate) fn may_cover_database(covered_id: Option<&[u8; 16]>, asked_id: &[u8; 16]) -> bool {
+    match covered_id {
+        Some(id) => same_id16(id, asked_id),
+        None => true,
+    }
 }

@@ -29,15 +29,26 @@ use rtdb_blob::{
     memory::MemoryBlobStore,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family;
 pub use family::{GrantClass, Owner, RegisterFamily, ScopeKind};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod exchange;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod key_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod numbered_edit;
 mod tag;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod write_discipline;
-use answer_step::{Answer, Proof, Standing, Told, proved, same_record, told};
+use answer_step::{
+    Answer, DeleteDone, DeleteProof, DeleteReply, DeleteStanding, Proof, SendKind, SettledLanding, Standing, Told,
+    cas_reply_answer, delete_proved, delete_reply_answer, is_non_nil_bytes, proved, same_record,
+    settled_landing as answer_settled_landing, told, unwritten_answer,
+};
+pub(crate) use answer_step::format_matches;
 pub use exchange::{Attempts, Ruling};
 use exchange::{After, Judged, Landing, Proposal, Rounds, judge};
 pub use key_step::MAX_REGISTER_KEY_BYTES;
@@ -271,7 +282,7 @@ impl WriteId {
 
     /// Wraps `id`, refusing the nil UUID.
     pub fn from_uuid(id: uuid::Uuid) -> Option<Self> {
-        (!id.is_nil()).then_some(Self(id))
+        is_non_nil_bytes(id.as_bytes()).then_some(Self(id))
     }
 
     pub const fn as_uuid(self) -> uuid::Uuid {
@@ -532,11 +543,18 @@ impl PreparedDelete {
     /// to [`logkeeper_law::settle_tagged_delete`], preserving the observed [`Identified<T>`]
     /// payload when present.
     pub fn settle_observed<T>(&self, observed: Option<Identified<T>>) -> DeleteSettlement<T> {
-        let Some(current) = observed else { return DeleteSettlement::Absent };
-        let same = same_record(current.tag == self.target_tag, current.write == self.target_write);
-        match settle_tagged_delete(Some(same)) {
-            logkeeper_law::DeleteSettlement::Resend => DeleteSettlement::Pending(current),
-            logkeeper_law::DeleteSettlement::Superseded | logkeeper_law::DeleteSettlement::Absent => DeleteSettlement::Superseded(current),
+        let same = observed.as_ref().map(|current| {
+            same_record(current.tag == self.target_tag, current.write == self.target_write)
+        });
+        let proof = match settle_tagged_delete(same) {
+            logkeeper_law::DeleteSettlement::Resend => DeleteProof::Resend,
+            logkeeper_law::DeleteSettlement::Absent => DeleteProof::Absent,
+            logkeeper_law::DeleteSettlement::Superseded => DeleteProof::Superseded,
+        };
+        match delete_proved(proof, observed) {
+            DeleteStanding::Pending(current) => DeleteSettlement::Pending(current),
+            DeleteStanding::Absent => DeleteSettlement::Absent,
+            DeleteStanding::Superseded(current) => DeleteSettlement::Superseded(current),
         }
     }
 }
@@ -705,18 +723,17 @@ const fn verdict(settlement: TaggedSettlement) -> Proof {
 
 /// What the settlement law says of a write whose answer was lost, once the record was read back at `shown`.
 fn settled_landing(settlement: TaggedSettlement, shown: Option<Tag>) -> Landing<Tag> {
-    match proved(verdict(settlement), shown) {
-        Standing::Applied(tag) => Landing::Landed(tag),
-        Standing::NotApplied(_) => Landing::NotLanded,
-        Standing::Pending(_) | Standing::Unknown(_) => Landing::Unknown,
+    match answer_settled_landing(verdict(settlement), shown) {
+        SettledLanding::Landed(tag) => Landing::Landed(tag),
+        SettledLanding::NotLanded => Landing::NotLanded,
+        SettledLanding::Unknown => Landing::Unknown,
     }
 }
 
 /// What came back for one conditional write.
 fn written(reply: Result<CasOutcome>) -> Answer<Tag, Anomaly> {
     match reply {
-        Ok(CasOutcome::Applied(tag)) => Answer::Done(tag),
-        Ok(CasOutcome::Conflict) => Answer::Refused,
+        Ok(outcome) => cas_reply_answer(outcome.applied()),
         Err(error) => unwritten(error),
     }
 }
@@ -724,25 +741,34 @@ fn written(reply: Result<CasOutcome>) -> Answer<Tag, Anomaly> {
 /// What came back for one tagged deletion. A missing record is as gone as a deleted one.
 fn removed(reply: Result<DeleteOutcome>) -> Answer<DeleteSendOutcome, Anomaly> {
     match reply {
-        Ok(DeleteOutcome::Deleted) => Answer::Done(DeleteSendOutcome::Deleted),
-        Ok(DeleteOutcome::Missing) => Answer::Done(DeleteSendOutcome::Absent),
-        Ok(DeleteOutcome::Conflict) => Answer::Refused,
+        Ok(outcome) => {
+            let raw = match outcome {
+                DeleteOutcome::Deleted => DeleteReply::Deleted,
+                DeleteOutcome::Missing => DeleteReply::Missing,
+                DeleteOutcome::Conflict => DeleteReply::Conflict,
+            };
+            match delete_reply_answer::<Anomaly>(raw) {
+                Answer::Done(DeleteDone::Deleted) => Answer::Done(DeleteSendOutcome::Deleted),
+                Answer::Done(DeleteDone::Absent) => Answer::Done(DeleteSendOutcome::Absent),
+                Answer::Refused => Answer::Refused,
+                Answer::Unanswered => Answer::Unanswered,
+                Answer::Failed(error) => Answer::Failed(error),
+            }
+        }
         Err(error) => unwritten(error),
     }
 }
 
 fn unwritten<D>(error: Anomaly) -> Answer<D, Anomaly> {
-    if is_outcome_unknown(&error) { Answer::Unanswered } else { Answer::Failed(error) }
+    unwritten_answer(is_outcome_unknown(&error), error)
 }
 
 /// The answer as Logkeeper's latch counts it.
 fn sent<D>(answer: &Answer<D, Anomaly>) -> Sent {
-    if answer.is_missing() {
-        Sent::Unknown
-    } else if matches!(answer, Answer::Done(_)) {
-        Sent::Committed
-    } else {
-        Sent::Refused
+    match answer.send_kind() {
+        SendKind::Unknown => Sent::Unknown,
+        SendKind::Committed => Sent::Committed,
+        SendKind::Refused => Sent::Refused,
     }
 }
 
@@ -817,7 +843,7 @@ pub fn decode_envelope_with_id<T: DeserializeOwned>(expected: u32, bytes: &[u8])
     }
     let header: FormatHeader = serde_json::from_slice(bytes)
         .map_err(|error| Anomaly::from_code(crate::errors::CODEC, error.to_string()))?;
-    if header.format != expected {
+    if !format_matches(header.format, expected) {
         return Err(Anomaly::from_code(
             crate::errors::FORMAT_UNSUPPORTED,
             format!("Register format {} is not readable here", header.format),
@@ -985,25 +1011,37 @@ impl RegisterStore {
     ) -> Result<Exchanged<T, R>> {
         let mut rounds = Rounds::begin(attempts);
         loop {
-            let held = self.read_record::<T>(place).await?;
-            let judged = judge(held, |held: Option<&Identified<T>>| step(held.map(|held| &held.value)));
-            let proposal = match judged {
-                Judged::Kept(held) => return Ok(Exchanged::Kept(held.map(Identified::into_tagged))),
-                Judged::Refused(refusal) => return Ok(Exchanged::Refused(refusal)),
-                Judged::Write(proposal) => proposal,
-            };
-            let offer = Offer::of(place, &proposal)?;
-            if rtdb_effects::buggify!("store::race_prepared_cas") {
-                rtdb_effects::yield_now().await;
-            }
-            let landing = self.offer::<T>(place, offer).await?;
-            match proposal.answered(landing, &mut rounds) {
-                After::Written { value, at } => return Ok(Exchanged::Written(Tagged { value, tag: at })),
-                After::JudgeAgain { pause_micros } => tokio::time::sleep(Duration::from_micros(pause_micros)).await,
-                After::Contended => return Ok(Exchanged::Contended),
-                After::Unsettled => return Ok(Exchanged::Unsettled),
+            match self.exchange_round(place, &mut rounds, &mut step).await? {
+                std::ops::ControlFlow::Break(done) => return Ok(done),
+                std::ops::ControlFlow::Continue(pause_micros) => {
+                    tokio::time::sleep(Duration::from_micros(pause_micros)).await;
+                }
             }
         }
+    }
+
+    async fn exchange_round<T: Serialize + DeserializeOwned, R>(
+        &self, place: RecordPlace<'_>, rounds: &mut Rounds, step: &mut impl FnMut(Option<&T>) -> Ruling<T, R>,
+    ) -> Result<std::ops::ControlFlow<Exchanged<T, R>, u64>> {
+        let held = self.read_record::<T>(place).await?;
+        let proposal = match judge(held, |held: Option<&Identified<T>>| step(held.map(|held| &held.value))) {
+            Judged::Kept(held) => {
+                return Ok(std::ops::ControlFlow::Break(Exchanged::Kept(held.map(Identified::into_tagged))));
+            }
+            Judged::Refused(refusal) => return Ok(std::ops::ControlFlow::Break(Exchanged::Refused(refusal))),
+            Judged::Write(proposal) => proposal,
+        };
+        let offer = Offer::of(place, &proposal)?;
+        if rtdb_effects::buggify!("store::race_prepared_cas") {
+            rtdb_effects::yield_now().await;
+        }
+        let landing = self.offer::<T>(place, offer).await?;
+        Ok(match proposal.answered(landing, rounds) {
+            After::Written { value, at } => std::ops::ControlFlow::Break(Exchanged::Written(Tagged { value, tag: at })),
+            After::JudgeAgain { pause_micros } => std::ops::ControlFlow::Continue(pause_micros),
+            After::Contended => std::ops::ControlFlow::Break(Exchanged::Contended),
+            After::Unsettled => std::ops::ControlFlow::Break(Exchanged::Unsettled),
+        })
     }
 
     async fn read_record<T: DeserializeOwned>(&self, place: RecordPlace<'_>) -> Result<Option<Identified<T>>> {
@@ -1030,20 +1068,24 @@ impl RegisterStore {
         match told(written(reply), false) {
             Told::Done(tag) => Ok(Landing::Landed(tag)),
             Told::NotDone => Ok(Landing::NotLanded),
-            Told::Unknown => {
-                if rtdb_effects::buggify!("store::delay_write_settlement") {
-                    rtdb_effects::yield_now().await;
-                }
-                // A read-back that fails leaves the write as unknown as it was.
-                let Ok(shown) = self.read_record::<T>(place).await else { return Ok(Landing::Unknown) };
-                let shown = shown.map(|shown| (shown.tag, shown.write));
-                let settlement = settle_identified(
-                    place.discipline, &precondition, write, shown.as_ref().map(|(tag, write)| (tag, *write)),
-                );
-                Ok(settled_landing(settlement, shown.map(|(tag, _)| tag)))
-            }
+            Told::Unknown => Ok(self.settle_unknown_offer::<T>(place, &precondition, write).await),
             Told::Failed(error) => Err(error),
         }
+    }
+
+    async fn settle_unknown_offer<T: DeserializeOwned>(
+        &self, place: RecordPlace<'_>, precondition: &WritePrecondition, write: WriteId,
+    ) -> Landing<Tag> {
+        if rtdb_effects::buggify!("store::delay_write_settlement") {
+            rtdb_effects::yield_now().await;
+        }
+        // A read-back that fails leaves the write as unknown as it was.
+        let Ok(shown) = self.read_record::<T>(place).await else { return Landing::Unknown };
+        let shown = shown.map(|shown| (shown.tag, shown.write));
+        let settlement = settle_identified(
+            place.discipline, precondition, write, shown.as_ref().map(|(tag, write)| (tag, *write)),
+        );
+        settled_landing(settlement, shown.map(|(tag, _)| tag))
     }
 
     /// Removes the register's current value, or confirms it absent: a value replaced between the read and the tagged
@@ -1162,7 +1204,7 @@ pub fn advance(walk: &mut ListingWalk, next: Option<ListContinuation>, prefix: &
 }
 
 fn check_continuation(previous: Option<&ListContinuation>, next: &ListContinuation) -> Result<()> {
-    if next.as_str().is_empty() || previous == Some(next) {
+    if !key_step::continuation_advances(previous.map(|c| c.as_str().as_bytes()), next.as_str().as_bytes()) {
         return Err(Anomaly::from_code(crate::errors::STORE, "The register listing did not advance"));
     }
     Ok(())
@@ -1364,15 +1406,16 @@ impl RemovableRoot {
     /// Declares `directory`, which ends in `/`. For a `const`: a directory of the families does not compile there.
     pub const fn new(directory: &'static str) -> Self {
         let bytes = directory.as_bytes();
-        assert!(matches!(bytes, [_, .., b'/']), "A directory ends in a slash");
-        assert!(!matches!(bytes, [b'r', b't', b'd', b'b', b'/', ..]), "The families declare their own deletion");
+        assert!(key_step::has_trailing_slash(bytes), "A directory ends in a slash");
+        assert!(!key_step::is_reserved_rtdb_root(bytes), "The families declare their own deletion");
         Self(directory)
     }
 
     pub fn removable_key(self, key: &str) -> Result<RemovableKey> {
-        match key.strip_prefix(self.0) {
-            Some(name) if !name.is_empty() => Ok(RemovableKey(key.to_owned())),
-            _ => Err(invalid_key(key)),
+        if key_step::has_proper_prefix(key.as_bytes(), self.0.as_bytes()) {
+            Ok(RemovableKey(key.to_owned()))
+        } else {
+            Err(invalid_key(key))
         }
     }
 
@@ -1455,7 +1498,7 @@ impl<T> RemovableRegister<T> {
         let doubt = prepared.sends.in_doubt();
         let pending = prepared.sends.begin();
         let answer = removed(self.store.remove_tagged(&prepared.target_tag).await);
-        let _ = pending.finish(sent(&answer));
+        drop(pending.finish(sent(&answer)));
         match told(answer, doubt) {
             Told::Done(outcome) => Ok(outcome),
             Told::NotDone => Ok(DeleteSendOutcome::Conflict),
@@ -1520,28 +1563,31 @@ impl<T: Serialize> Register<T> {
     /// because an earlier send may have applied; call [`Self::settle`] to classify by read-back.
     pub async fn send(&self, prepared: &mut PreparedWrite<T>) -> Result<SendOutcome> {
         self.check_family(prepared.key.1)?;
-        if matches!(prepared.precondition, WritePrecondition::Matches { .. }) {
-            self.require_replace()?;
-        }
+        self.check_prepared_discipline(&prepared.precondition)?;
         let doubt = prepared.sends.in_doubt();
         let pending = prepared.sends.begin();
+        let reply = self.dispatch_prepared(prepared).await;
+        let answer = written(reply);
+        drop(pending.finish(sent(&answer)));
+        told_send_outcome(told(answer, doubt))
+    }
+
+    fn check_prepared_discipline(&self, precondition: &WritePrecondition) -> Result<()> {
+        if matches!(precondition, WritePrecondition::Matches { .. }) {
+            self.require_replace()?;
+        }
+        Ok(())
+    }
+
+    async fn dispatch_prepared(&self, prepared: &PreparedWrite<T>) -> Result<CasOutcome> {
         let reply = match &prepared.precondition {
             WritePrecondition::Absent => self.store.create(prepared.key.as_str(), prepared.bytes.clone()).await,
-            WritePrecondition::Matches { tag, .. } => {
-                self.store.replace(tag, prepared.bytes.clone()).await
-            }
+            WritePrecondition::Matches { tag, .. } => self.store.replace(tag, prepared.bytes.clone()).await,
         };
         if rtdb_effects::buggify!("store::delay_cas_ack") {
             rtdb_effects::yield_now().await;
         }
-        let answer = written(reply);
-        let _ = pending.finish(sent(&answer));
-        match told(answer, doubt) {
-            Told::Done(tag) => Ok(SendOutcome::Applied(tag)),
-            Told::NotDone => Ok(SendOutcome::NotApplied),
-            Told::Unknown => Ok(SendOutcome::Unknown),
-            Told::Failed(error) => Err(error),
-        }
+        reply
     }
 
     /// Creates the register conditionally on absence with a fresh [`WriteId`].
@@ -1593,15 +1639,28 @@ impl<T: Serialize + DeserializeOwned> Register<T> {
                 Ruling::Refuse(()) => Ruling::Refuse(held.cloned()),
             }
         }).await?;
-        match ended {
-            Exchanged::Written(record) | Exchanged::Kept(Some(record)) => Ok(NumberedEdit::Recorded(record.value)),
-            Exchanged::Kept(None) => Ok(NumberedEdit::Moved(None)),
-            Exchanged::Refused(held) => Ok(NumberedEdit::Moved(held)),
-            Exchanged::Contended => Err(Anomaly::from_code(
-                crate::errors::CONTENDED, format!("The edit of {key} was contended, and nothing was written"),
-            )),
-            Exchanged::Unsettled => Err(unsettled(key.as_str())),
-        }
+        numbered_result(key, ended)
+    }
+}
+
+fn told_send_outcome(outcome: Told<Tag, Anomaly>) -> Result<SendOutcome> {
+    match outcome {
+        Told::Done(tag) => Ok(SendOutcome::Applied(tag)),
+        Told::NotDone => Ok(SendOutcome::NotApplied),
+        Told::Unknown => Ok(SendOutcome::Unknown),
+        Told::Failed(error) => Err(error),
+    }
+}
+
+fn numbered_result<T>(key: &RegisterKey, ended: Exchanged<T, Option<T>>) -> Result<NumberedEdit<T>> {
+    match ended {
+        Exchanged::Written(record) | Exchanged::Kept(Some(record)) => Ok(NumberedEdit::Recorded(record.value)),
+        Exchanged::Kept(None) => Ok(NumberedEdit::Moved(None)),
+        Exchanged::Refused(held) => Ok(NumberedEdit::Moved(held)),
+        Exchanged::Contended => Err(Anomaly::from_code(
+            crate::errors::CONTENDED, format!("The edit of {key} was contended, and nothing was written"),
+        )),
+        Exchanged::Unsettled => Err(unsettled(key.as_str())),
     }
 }
 

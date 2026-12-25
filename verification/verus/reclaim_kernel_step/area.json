@@ -17,7 +17,9 @@
     "--verify-module",
     "condemned",
     "--verify-module",
-    "reading_order"
+    "reading_order",
+    "--verify-module",
+    "reach_walk"
   ],
   "foreign_contracts": [
     "logkeeper-witness-passed"

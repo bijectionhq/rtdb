@@ -39,7 +39,7 @@ pub fn every_nonempty_page_contributes_exactly_one_head<L: Fn(usize) -> usize, K
         count == pages@.len(), readable_lengths(length_of, pages@), readable(key_of, pages@),
         ordered_pages(pages@, pages@.len() as int),
 {
-    let heads = from_pages(count, length_of, key_of, pages).unwrap();
+    let heads = from_pages(count, length_of, key_of).unwrap();
     assert(initialized(heads@, pages@, count as int) && minimum(heads@, pages@));
 }
 
@@ -52,7 +52,7 @@ pub fn extraction_reports_the_selected_occurrence<K: Fn(Head) -> Key + Copy>(hea
         ordered_from(old(heads)@, pages@, 0), page_length == pages@[old(heads)@[0].0 as int].len(),
 {
     let ghost original = heads@;
-    let emitted = take_minimum(heads, page_length, key_of, pages);
+    let emitted = take_minimum(heads, page_length, key_of);
     assert(emitted == original[0]);
 }
 
@@ -103,7 +103,7 @@ pub fn every_remaining_head_is_at_or_after_the_minimum<K: Fn(Head) -> Key + Copy
         ordered_pages(pages@, pages@.len() as int),
 {
     let ghost original = heads@;
-    let emitted = take_minimum(heads, page_length, key_of, pages);
+    let emitted = take_minimum(heads, page_length, key_of);
     proof {
         assert(emitted == original[0]);
         heads@.to_multiset_ensures();
@@ -307,7 +307,7 @@ pub fn a_run_holds_each_row_once_in_order<L: Fn(usize) -> usize + Copy, K: Fn(He
         (out is Some) == ordered_pages(pages@, pages@.len() as int),
         out matches Some(run) ==> (each_row_once(run@, pages@) && runs_in_order(run@, pages@)),
 {
-    let mut heads = match from_pages(count, length_of, key_of, pages) {
+    let mut heads = match from_pages(count, length_of, key_of) {
         Some(heads) => heads,
         None => return None,
     };
@@ -335,7 +335,7 @@ pub fn a_run_holds_each_row_once_in_order<L: Fn(usize) -> usize + Copy, K: Fn(He
         assert(crate::production::valid_head(pages@, before[0]));
         let stream = heads[0].0;
         let length = length_of(stream);
-        let head = take_minimum(&mut heads, length, key_of, pages);
+        let head = take_minimum(&mut heads, length, key_of);
         proof {
             the_heads_move_on(before, heads@, pages@, next);
             the_run_takes_the_least_row(run@, before, pages@, next);

@@ -12,7 +12,8 @@ use super::WriteDiscipline;
 
 /// The durable `<owner>` key segment of a [`RegisterFamily`], declared by [`register_owner!`](crate::register_owner).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Owner {
     pub(super) segment: &'static str,
 }
@@ -34,7 +35,8 @@ impl Owner {
 
 /// Scope kind leading every register key: `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ScopeKind {
     Pool,
     Cell,
@@ -56,7 +58,8 @@ impl ScopeKind {
 /// IAM grant class carried in every register key so Terraform writes one statement per
 /// `(role, scope kind, class)` without enumerating families (T45).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum GrantClass {
     /// Process-owned key confined by a principal-tag IAM variable (e.g. member presence). Control may replace the value
     /// it observed, and neither creates nor deletes one.
@@ -116,7 +119,8 @@ impl GrantClass {
 /// Its [`key`](Self::key) and [`prefix`](Self::prefix) methods are the sole key builders, emitting
 /// `rtdb/<scope-kind>/<scope>/<class>/<owner>/<family>/...` with no format-version segment.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RegisterFamily {
     pub(super) grant_class: GrantClass,
     pub(super) write_discipline: WriteDiscipline,

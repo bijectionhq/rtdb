@@ -17,7 +17,10 @@ mod bound_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod placed;
 
-use bound_step::{Shows, anchor_holds, frame_shows, proves_every_row};
+use bound_step::{
+    Shows, anchor_for_database, anchor_holds, canonical_f32_bits, canonical_f64_bits, catalog_path_links_ok,
+    frame_shows, proof_starts_at, proves_every_row, row_matches_slot,
+};
 use placed::contains_at;
 use logkeeper_contract::EvidenceVerifier;
 use rtdb_value::codec::image;
@@ -149,13 +152,13 @@ impl CanonicalRowEncoder {
 
     pub fn write_f64(&mut self, value: f64) {
         self.bytes.push(VALUE_TAG_FLOAT64);
-        let bits = if value.is_nan() { f64::NAN.to_bits() } else { value.to_bits() };
+        let bits = canonical_f64_bits(value.to_bits(), value.is_nan(), f64::NAN.to_bits());
         self.bytes.extend_from_slice(&bits.to_be_bytes());
     }
 
     pub fn write_f32(&mut self, value: f32) {
         self.bytes.push(VALUE_TAG_FLOAT32);
-        let bits = if value.is_nan() { f32::NAN.to_bits() } else { value.to_bits() };
+        let bits = canonical_f32_bits(value.to_bits(), value.is_nan(), f32::NAN.to_bits());
         self.bytes.extend_from_slice(&bits.to_be_bytes());
     }
 
@@ -375,23 +378,16 @@ fn verify_catalog_path(
     let mut field = [0u8; 34];
     field[..2].copy_from_slice(&PUBLICATION_DIR_COMMITMENT_PREFIX);
     field[2..].copy_from_slice(expected_dir_commitment);
-    if !contains_at(&path.file_descriptor_bytes, path.dir_commitment_offset, &field) {
-        return Err(Invalid::Seal);
-    }
-    if path.file_descriptor_bytes.is_empty()
-        || !contains_at(&path.leaf_page_bytes, path.file_in_leaf_offset, &path.file_descriptor_bytes)
-    {
-        return Err(Invalid::Seal);
-    }
     let leaf_digest = catalog_page_digest(&path.leaf_page_bytes);
-    if !contains_at(&path.table_page_bytes, path.leaf_digest_in_table_offset, &leaf_digest) {
-        return Err(Invalid::Seal);
-    }
     let table_digest = catalog_page_digest(&path.table_page_bytes);
-    if !contains_at(&path.top_page_bytes, path.table_digest_in_top_offset, &table_digest) {
-        return Err(Invalid::Seal);
-    }
-    if catalog_page_digest(&path.top_page_bytes) != path.top_digest {
+    if !catalog_path_links_ok(
+        contains_at(&path.file_descriptor_bytes, path.dir_commitment_offset, &field),
+        !path.file_descriptor_bytes.is_empty(),
+        contains_at(&path.leaf_page_bytes, path.file_in_leaf_offset, &path.file_descriptor_bytes),
+        contains_at(&path.table_page_bytes, path.leaf_digest_in_table_offset, &leaf_digest),
+        contains_at(&path.top_page_bytes, path.table_digest_in_top_offset, &table_digest),
+        catalog_page_digest(&path.top_page_bytes) == path.top_digest,
+    ) {
         return Err(Invalid::Seal);
     }
     open_frame(&path.root_publish_frame, Shows::Root, scope, cut_version)?;
@@ -405,7 +401,7 @@ fn verify_catalog_path(
 /// the answer unsaid.
 fn anchored(anchor: Option<&QuorumAnchor>, frame: &SealedFrame, at: u64, scope: AuditScope<'_>) -> Result<bool, Invalid> {
     let Some(anchor) = anchor else { return Ok(false) };
-    if anchor.claim.database != scope.database {
+    if !anchor_for_database(&anchor.claim.database, &scope.database) {
         return Err(Invalid::Identity);
     }
     let checkpoint = FencedCheckpoint::bind(anchor.claim, anchor.claim.writer_epoch, &anchor.checkpoint_bytes)?.into_checkpoint();
@@ -431,19 +427,19 @@ pub fn verify_read_audit(
     let quorum_holds_cut = anchored(evidence.quorum_anchor.as_ref(), &evidence.cut_frame, cut.at, scope)?;
 
     for (indexed, row) in evidence.row_proofs.iter().zip(returned_rows.iter()) {
-        if indexed.answer_index != row.answer_index || indexed.row_ordinal != row.row_ordinal {
+        if !row_matches_slot(indexed.answer_index, indexed.row_ordinal, row.answer_index, row.row_ordinal) {
             return Err(Invalid::Malformed);
         }
         match &indexed.proof {
             RowAuditProof::Persisted(proof) => {
-                if proof.row_proof.first != u64::from(proof.row_index) {
+                if !proof_starts_at(proof.row_proof.first, proof.row_index) {
                     return Err(Invalid::Seal);
                 }
                 let row_leaf = audit_row_leaf(&proof.page_salt, proof.row_index, row.canonical_bytes);
                 if !proof.row_proof.verifies(&[row_leaf], &proof.row_root) {
                     return Err(Invalid::Seal);
                 }
-                if proof.dir_proof.first != u64::from(proof.page_index) {
+                if !proof_starts_at(proof.dir_proof.first, proof.page_index) {
                     return Err(Invalid::Seal);
                 }
                 let page_leaf = audit_page_leaf(proof.page_index, &proof.page_digest, &proof.page_salt, &proof.row_root);
@@ -455,7 +451,7 @@ pub fn verify_read_audit(
             }
             RowAuditProof::Live(proof) => {
                 open_frame(&proof.origin_frame, Shows::Origin(row.origin_version), scope, cut_version)?;
-                if proof.row_proof.first != u64::from(proof.row_index) {
+                if !proof_starts_at(proof.row_proof.first, proof.row_index) {
                     return Err(Invalid::Seal);
                 }
                 let row_leaf = audit_row_leaf(&proof.row_salt, proof.row_index, row.canonical_bytes);

@@ -32,6 +32,67 @@ pub open spec fn within(key: Seq<u8>, start: Seq<u8>, end: Seq<u8>) -> bool {
     !lex::before(key, start) && lex::before(key, end)
 }
 
+pub open spec fn total_fences<'a, F: Fn(usize) -> (&'a [u8], &'a [u8])>(count: usize, fences_at: F) -> bool {
+    &&& forall|row: usize| row < count ==> #[trigger] call_requires(fences_at, (row,))
+    &&& forall|row: usize, a: (&'a [u8], &'a [u8]), b: (&'a [u8], &'a [u8])|
+        row < count && #[trigger] call_ensures(fences_at, (row,), a) && #[trigger] call_ensures(fences_at, (row,), b)
+        ==> a.0@ == b.0@ && a.1@ == b.1@
+}
+
+pub open spec fn fences_of<'a, F: Fn(usize) -> (&'a [u8], &'a [u8])>(count: usize, fences_at: F) -> Fences {
+    Seq::new(count as nat, |row: int| choose|pair: (Seq<u8>, Seq<u8>)|
+        exists|f: (&'a [u8], &'a [u8])| call_ensures(fences_at, (row as usize,), f) && f.0@ == pair.0 && f.1@ == pair.1)
+}
+
+proof fn total_fences_projects<'a, F: Fn(usize) -> (&'a [u8], &'a [u8])>(count: usize, fences_at: F)
+    requires total_fences(count, fences_at),
+    ensures
+        fences_of(count, fences_at).len() == count,
+        forall|row: usize, fences: (&'a [u8], &'a [u8])| row < count && #[trigger] call_ensures(fences_at, (row,), fences)
+            ==> fences.0@ == fences_of(count, fences_at)[row as int].0 && fences.1@ == fences_of(count, fences_at)[row as int].1,
+{
+    let rows = fences_of(count, fences_at);
+    assert forall|row: usize, fences: (&'a [u8], &'a [u8])| row < count && #[trigger] call_ensures(fences_at, (row,), fences)
+        implies fences.0@ == rows[row as int].0 && fences.1@ == rows[row as int].1 by {
+        let pair = (fences.0@, fences.1@);
+        assert(exists|f: (&'a [u8], &'a [u8])| call_ensures(fences_at, (row,), f) && f.0@ == pair.0 && f.1@ == pair.1);
+        assert(exists|p: (Seq<u8>, Seq<u8>)| exists|f: (&'a [u8], &'a [u8])| call_ensures(fences_at, (row,), f) && f.0@ == p.0 && f.1@ == p.1);
+        let c = rows[row as int];
+        let f0 = choose|f: (&'a [u8], &'a [u8])| call_ensures(fences_at, (row,), f) && f.0@ == c.0 && f.1@ == c.1;
+        assert(call_ensures(fences_at, (row,), f0));
+    }
+}
+
+pub open spec fn total_keys<'a, F: Fn(usize) -> &'a [u8]>(count: usize, key_at: F) -> bool {
+    &&& forall|row: usize| row < count ==> #[trigger] call_requires(key_at, (row,))
+    &&& forall|row: usize, a: &'a [u8], b: &'a [u8]|
+        row < count && #[trigger] call_ensures(key_at, (row,), a) && #[trigger] call_ensures(key_at, (row,), b)
+        ==> a@ == b@
+}
+
+pub open spec fn keys_of<'a, F: Fn(usize) -> &'a [u8]>(count: usize, key_at: F) -> Seq<Seq<u8>> {
+    Seq::new(count as nat, |row: int| choose|k: Seq<u8>|
+        exists|s: &'a [u8]| call_ensures(key_at, (row as usize,), s) && s@ == k)
+}
+
+proof fn total_keys_projects<'a, F: Fn(usize) -> &'a [u8]>(count: usize, key_at: F)
+    requires total_keys(count, key_at),
+    ensures
+        keys_of(count, key_at).len() == count,
+        forall|row: usize, stored: &'a [u8]| row < count && #[trigger] call_ensures(key_at, (row,), stored)
+            ==> stored@ == keys_of(count, key_at)[row as int],
+{
+    let keys = keys_of(count, key_at);
+    assert forall|row: usize, stored: &'a [u8]| row < count && #[trigger] call_ensures(key_at, (row,), stored)
+        implies stored@ == keys[row as int] by {
+        assert(exists|s: &'a [u8]| call_ensures(key_at, (row,), s) && s@ == stored@);
+        assert(exists|k: Seq<u8>| exists|s: &'a [u8]| call_ensures(key_at, (row,), s) && s@ == k);
+        let c = keys[row as int];
+        let s0 = choose|s: &'a [u8]| call_ensures(key_at, (row,), s) && s@ == c;
+        assert(call_ensures(key_at, (row,), s0));
+    }
+}
+
 }
 
 #[inline]
@@ -40,15 +101,14 @@ fn less(left: &[u8], right: &[u8]) -> bool { matches!(lex_native::compare(left, 
 
 /// Whether the rows of a page are in order. `fences_at` reads the first and the last key of a row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(rows): Ghost<Fences>
-    requires
-        rows.len() == count,
-        forall|row: usize| row < count ==> #[trigger] call_requires(fences_at, (row,)),
-        forall|row: usize, fences: (&'a [u8], &'a [u8])| row < count && #[trigger] call_ensures(fences_at, (row,), fences)
-            ==> fences.0@ == rows[row as int].0 && fences.1@ == rows[row as int].1,
-    ensures out == ordered(rows),
+    requires total_fences(count, fences_at),
+    ensures out == ordered(fences_of(count, fences_at)),
 ))]
 pub(super) fn in_order<'a, F: Fn(usize) -> (&'a [u8], &'a [u8])>(count: usize, fences_at: F) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost rows = fences_of(count, fences_at); }
+    #[cfg(verus_keep_ghost)]
+    proof! { total_fences_projects(count, fences_at); }
     if count == 0 { return true; }
     let (first, last) = fences_at(0);
     if less(last, first) { return false; }
@@ -142,17 +202,18 @@ fn below<'a, F: Fn(usize) -> &'a [u8] + Copy>(count: usize, key_at: F, key: &[u8
 
 /// Where the rows of `start..end` begin and end in a leaf of ascending keys.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(keys): Ghost<Seq<Seq<u8>>>
     requires
-        ascending(keys), keys.len() == count,
-        forall|row: usize| row < count ==> #[trigger] call_requires(key_at, (row,)),
-        forall|row: usize, stored: &'a [u8]| row < count && #[trigger] call_ensures(key_at, (row,), stored)
-            ==> stored@ == keys[row as int],
+        total_keys(count, key_at),
+        ascending(keys_of(count, key_at)),
     ensures
         out.0 <= count, out.1 <= count,
-        forall|row: int| 0 <= row < count ==> (out.0 <= row < out.1) == within(#[trigger] keys[row], start@, end@),
+        forall|row: int| 0 <= row < count ==> (out.0 <= row < out.1) == within(#[trigger] keys_of(count, key_at)[row], start@, end@),
 ))]
 pub(super) fn rows_in<'a, F: Fn(usize) -> &'a [u8] + Copy>(count: usize, key_at: F, start: &[u8], end: &[u8]) -> (usize, usize) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost keys = keys_of(count, key_at); }
+    #[cfg(verus_keep_ghost)]
+    proof! { total_keys_projects(count, key_at); }
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(keys) }
     let first = below(count, key_at, start);

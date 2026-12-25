@@ -1,7 +1,10 @@
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod grant_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod set;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod write_step;
 
 pub use grant_step::Grant;
@@ -36,14 +39,7 @@ impl Serialize for RightSet {
 impl<'de> Deserialize<'de> for RightSet {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         let rights = Vec::<Right>::deserialize(deserializer)?;
-        let mut set = Self::NONE;
-        for right in rights {
-            if set.contains(right) {
-                return Err(serde::de::Error::custom("duplicate right in right set"));
-            }
-            set = set.with(right);
-        }
-        Ok(set)
+        Self::from_distinct(&rights).ok_or_else(|| serde::de::Error::custom("duplicate right in right set"))
     }
 }
 

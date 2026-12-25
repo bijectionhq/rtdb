@@ -20,7 +20,12 @@
     "proof::laws::a_root_that_stands_can_be_rotated": "verification/verus/root_change/laws.rs",
     "proof::laws::a_rotation_told_twice_is_made_once": "verification/verus/root_change/laws.rs",
     "proof::laws::a_name_is_registered_or_changed_never_both": "verification/verus/root_change/laws.rs",
-    "proof::laws::the_key_that_follows_is_another": "verification/verus/root_change/laws.rs"
+    "proof::laws::the_key_that_follows_is_another": "verification/verus/root_change/laws.rs",
+    "proof::root_change::may_record_policy": "rust/crates/trust/src/capability/root_change.rs",
+    "proof::root_change::genesis_needed": "rust/crates/trust/src/capability/root_change.rs",
+    "proof::root_change::signer_custody_matches": "rust/crates/trust/src/capability/root_change.rs",
+    "proof::root_change::root_entry_valid": "rust/crates/trust/src/capability/root_change.rs",
+    "proof::root_change::root_set_valid": "rust/crates/trust/src/capability/root_change.rs"
   },
   "controls": {
     "an_edit_names_any_later_version": {
@@ -189,6 +194,91 @@
         {
           "file": "rust/crates/trust/src/capability/root_change.rs",
           "function": "policy_stands",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rerecording_same_policy_allowed": {
+      "defect": "Recording a policy digest that is already current is allowed.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "    names_a_policy && !already_current\n}",
+          "replace": "    names_a_policy\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "may_record_policy",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_runs_after_version_zero": {
+      "defect": "Genesis runs even after version 0 has been published.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "    version == 0\n}",
+          "replace": "    version <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "genesis_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mismatched_custody_version_accepted": {
+      "defect": "A reopened signer key with the wrong version passes custody check.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "    same_slot && opened_version == requested_version\n}",
+          "replace": "    same_slot\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "signer_custody_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "assignment_root_without_cell_coverage_valid": {
+      "defect": "An assignment root that does not cover the cell passes root_entry_valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "    stands && ceiling_valid && (!is_assignment || cell_coverage)\n}",
+          "replace": "    stands && ceiling_valid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "root_entry_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "too_many_roots_valid": {
+      "defect": "A root set exceeding max_roots passes root_set_valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "find": "    revocations_ordered && revocations_identified && policy_ok && root_count <= max_roots && all_roots_valid\n}",
+          "replace": "    revocations_ordered && revocations_identified && policy_ok && all_roots_valid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/root_change.rs",
+          "function": "root_set_valid",
           "category": "postcondition not satisfied"
         }
       ]

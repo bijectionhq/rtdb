@@ -90,3 +90,57 @@ pub fn earliest_end(refused: i64, witnessed: Option<i64>) -> i64 {
     let passed = match witnessed { Some(lo) => if refused < lo { lo } else { refused }, None => refused };
     if passed < i64::MAX { passed + 1 } else { passed }
 }
+
+/// The slots of a class a new key can still take: zero when occupancy has reached or exceeded `limit`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if used < limit { (limit - used) as usize } else { 0usize },
+))]
+pub const fn free_slots(limit: usize, used: usize) -> usize {
+    if used < limit { limit - used } else { 0 }
+}
+
+/// Whether `count` entries fit within an inclusive capacity `limit`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (count <= limit)))]
+pub const fn fits_capacity(count: usize, limit: usize) -> bool {
+    count <= limit
+}
+
+/// Whether an enrollment window starting at `now` still leaves positive time before its warning at `warn_at`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (now < warn_at)))]
+pub const fn window_warns_after(now: i64, warn_at: i64) -> bool {
+    now < warn_at
+}
+
+/// Whether a pin's requested expiry `expires` is not strictly after the pinned cut `time`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (expires <= time)))]
+pub const fn window_early(expires: i64, time: i64) -> bool {
+    expires <= time
+}
+
+/// Whether a pin arming is already past its request fence.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (has_arm && past)))]
+pub const fn arm_fence_active(has_arm: bool, past: bool) -> bool {
+    has_arm && past
+}
+
+/// Whether a held schema digest matches the required schema digest.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == match held { Some(id) => id@ == expected@, None => false },
+))]
+pub fn schema_id_matches(held: Option<&[u8; 32]>, expected: &[u8; 32]) -> bool {
+    match held {
+        Some(id) => {
+            let same = *id == *expected;
+            #[cfg(verus_keep_ghost)]
+            proof! { if id@ == expected@ { assert(*id =~= *expected); } }
+            same
+        }
+        None => false,
+    }
+}
+
+/// Whether a cursor enrollment's witnessed clock bounds and notice leave positive progress time before warning.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (bounds_valid && notice_ok && before_warn)))]
+pub const fn enrollment_notice_valid(bounds_valid: bool, notice_ok: bool, before_warn: bool) -> bool {
+    bounds_valid && notice_ok && before_warn
+}

@@ -127,8 +127,8 @@
       "mutate": [
         {
           "file": "rust/crates/format/src/page_bounds.rs",
-          "find": "    let mut after = held;\n    let mut row = from;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            from <= row <= to, to <= cells.len(),\n            forall|row: usize| from <= row < to ==> #[trigger] call_requires(cell, (row,)),\n            forall|row: usize, found: Result<Option<&'a [u8]>",
-          "replace": "    let mut after = held;\n    let mut row = if from < to { from + 1 } else { from };\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            from <= row <= to, to <= cells.len(),\n            forall|row: usize| from <= row < to ==> #[trigger] call_requires(cell, (row,)),\n            forall|row: usize, found: Result<Option<&'a [u8]>"
+          "find": "    let mut after = held;\n    let mut row = from;\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            from <= row <= to,\n            forall|row: usize| from <= row < to ==> #[trigger] call_requires(cell, (row,)),\n            forall|value: Seq<u8>| #[trigger] holds_bytes(before, value)",
+          "replace": "    let mut after = held;\n    let mut row = if from < to { from + 1 } else { from };\n    #[cfg_attr(verus_keep_ghost, verus_spec(\n        invariant\n            from <= row <= to,\n            forall|row: usize| from <= row < to ==> #[trigger] call_requires(cell, (row,)),\n            forall|value: Seq<u8>| #[trigger] holds_bytes(before, value)"
         }
       ],
       "expect": [

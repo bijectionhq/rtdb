@@ -42,6 +42,37 @@ proof fn a_block_is_not_empty(end: u64)
     assert((end & sub(end, 1)) < end) by (bit_vector) requires 0 < end;
 }
 
+pub open spec fn total_block<Block: Fn(usize) -> ((i64, i64), (i64, i64))>(count: usize, block: Block) -> bool {
+    &&& forall|at: usize| at < count ==> #[trigger] call_requires(block, (at,))
+    &&& forall|at: usize, a: ((i64, i64), (i64, i64)), b: ((i64, i64), (i64, i64))|
+        at < count && #[trigger] call_ensures(block, (at,), a) && #[trigger] call_ensures(block, (at,), b) ==> a == b
+}
+
+pub open spec fn spans_of<Block: Fn(usize) -> ((i64, i64), (i64, i64))>(count: usize, block: Block) -> Seq<(i64, i64)> {
+    Seq::new(count as nat, |at: int| (choose|out: ((i64, i64), (i64, i64))| call_ensures(block, (at as usize,), out)).0)
+}
+
+pub open spec fn envelopes_of<Block: Fn(usize) -> ((i64, i64), (i64, i64))>(count: usize, block: Block) -> Seq<(i64, i64)> {
+    Seq::new(count as nat, |at: int| (choose|out: ((i64, i64), (i64, i64))| call_ensures(block, (at as usize,), out)).1)
+}
+
+proof fn total_block_projects<Block: Fn(usize) -> ((i64, i64), (i64, i64))>(count: usize, block: Block)
+    requires total_block(count, block),
+    ensures
+        spans_of(count, block).len() == count,
+        envelopes_of(count, block).len() == count,
+        forall|at: usize, out: ((i64, i64), (i64, i64))| at < count && #[trigger] call_ensures(block, (at,), out)
+            ==> out == (spans_of(count, block)[at as int], envelopes_of(count, block)[at as int]),
+{
+    assert forall|at: usize, out: ((i64, i64), (i64, i64))| at < count && #[trigger] call_ensures(block, (at,), out)
+        implies out == (spans_of(count, block)[at as int], envelopes_of(count, block)[at as int]) by {
+        assert(exists|p: ((i64, i64), (i64, i64))| call_ensures(block, (at,), p));
+        let c = choose|p: ((i64, i64), (i64, i64))| call_ensures(block, (at,), p);
+        assert(call_ensures(block, (at,), c));
+        assert(out == c);
+    }
+}
+
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -61,18 +92,22 @@ fn before_block(end: usize) -> usize {
 /// The envelope of a version that is appended to the `count` older ones. `block` gives the valid time of a version and the
 /// envelope that a store keeps beside it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(spans): Ghost<Seq<(i64, i64)>>, Ghost(envelopes): Ghost<Seq<(i64, i64)>>
     requires
-        forall|at: usize| at < spans.len() ==> #[trigger] call_requires(block, (at,)),
-        forall|at: usize, out: ((i64, i64), (i64, i64))| at < spans.len() && #[trigger] call_ensures(block, (at,), out)
-            ==> out == (spans[at as int], envelopes[at as int]),
-        count == spans.len(), count < usize::MAX,
-        enveloped(spans, envelopes),
-    ensures enveloped(spans.push(span), envelopes.push(out)),
+        count < usize::MAX,
+        total_block(count, block),
+        enveloped(spans_of(count, block), envelopes_of(count, block)),
+    ensures enveloped(spans_of(count, block).push(span), envelopes_of(count, block).push(out)),
 ))]
 pub fn appended<Block: Fn(usize) -> ((i64, i64), (i64, i64))>(
     count: usize, block: Block, span: (i64, i64),
 ) -> (i64, i64) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost spans = spans_of(count, block);
+        let ghost envelopes = envelopes_of(count, block);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { total_block_projects(count, block); }
     let start = before_block(count + 1);
     let mut envelope = span;
     let mut end = count;
@@ -119,22 +154,25 @@ pub fn appended<Block: Fn(usize) -> ((i64, i64), (i64, i64))>(
 
 /// The newest version from `from` on and before `below` that meets `[lo, hi)`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(spans): Ghost<Seq<(i64, i64)>>, Ghost(envelopes): Ghost<Seq<(i64, i64)>>
     requires
-        forall|at: usize| at < spans.len() ==> #[trigger] call_requires(block, (at,)),
-        forall|at: usize, out: ((i64, i64), (i64, i64))| at < spans.len() && #[trigger] call_ensures(block, (at,), out)
-            ==> out == (spans[at as int], envelopes[at as int]),
-        below <= spans.len(),
-        enveloped(spans, envelopes),
+        total_block(below, block),
+        enveloped(spans_of(below, block), envelopes_of(below, block)),
     ensures match out {
-        Some(at) => from <= at < below && meets(spans[at as int], lo as int, hi as int)
-            && none_meets(spans, at + 1, below as int, lo as int, hi as int),
-        None => none_meets(spans, from as int, below as int, lo as int, hi as int),
+        Some(at) => from <= at < below && meets(spans_of(below, block)[at as int], lo as int, hi as int)
+            && none_meets(spans_of(below, block), at + 1, below as int, lo as int, hi as int),
+        None => none_meets(spans_of(below, block), from as int, below as int, lo as int, hi as int),
     },
 ))]
 pub fn newest_meeting<Block: Fn(usize) -> ((i64, i64), (i64, i64))>(
     block: Block, from: usize, below: usize, lo: i64, hi: i64,
 ) -> Option<usize> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost spans = spans_of(below, block);
+        let ghost envelopes = envelopes_of(below, block);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! { total_block_projects(below, block); }
     let mut end = below;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant

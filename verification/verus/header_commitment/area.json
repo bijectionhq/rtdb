@@ -16,6 +16,18 @@
     "proof::commitment::decision": "rust/crates/history/src/frame_header/commitment.rs",
     "proof::commitment::names_decision": "rust/crates/history/src/frame_header/commitment.rs",
     "proof::commitment::of_decision": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::commitment::record_opening_matches": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::commitment::owner_frame_witness_valid": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::commitment::is_create_segment": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::commitment::holds_exact_position": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::commitment::commits_through_position": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::commitment::segment_starts_with": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::commitment::commit_proof_sizes_ok": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::commitment::genesis_section_count_valid": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::commitment::nonzero_predecessor_marker": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::commitment::segment_identity_matches": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::commitment::certified_segment_fits": "rust/crates/history/src/frame_header/commitment.rs",
+    "proof::commitment::birth_matches_database": "rust/crates/history/src/frame_header/commitment.rs",
     "proof::laws::opened_names_recorded": "verification/verus/header_commitment/laws.rs",
     "proof::laws::written_opens": "verification/verus/header_commitment/laws.rs",
     "proof::laws::foreign_is_refused": "verification/verus/header_commitment/laws.rs",
@@ -266,6 +278,210 @@
         {
           "file": "rust/crates/tx/src/replay/decided.rs",
           "function": "seal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "record_opening_ignores_hiding_digest": {
+      "defect": "`record_opening_matches` ignores whether the hiding digest matches.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "    leaf_eq && digest_eq",
+          "replace": "    leaf_eq"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "record_opening_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "owner_frame_witness_accepts_same_version": {
+      "defect": "`owner_frame_witness_valid` accepts an owner frame at `through` instead of strictly below.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "    opened_v < through && !(judge_at >= incarnation && opened_at < incarnation)",
+          "replace": "    opened_v <= through && !(judge_at >= incarnation && opened_at < incarnation)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "owner_frame_witness_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "is_create_segment_accepts_position_zero": {
+      "defect": "`is_create_segment` accepts any first position when predecessor is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "    empty_predecessor && first_position == 1",
+          "replace": "    empty_predecessor"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "is_create_segment",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "holds_exact_position_accepts_zero": {
+      "defect": "`holds_exact_position` accepts position zero.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "    position != 0 && batch_holds",
+          "replace": "    batch_holds"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "holds_exact_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commits_through_position_ignores_commit": {
+      "defect": "`commits_through_position` treats any held position as committed.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "    holds && position <= commit",
+          "replace": "    holds"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "commits_through_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "segment_starts_with_ignores_chain": {
+      "defect": "`segment_starts_with` ignores whether the batch links onto the genesis chain.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "    batch_seg == seg_id && prev_end == before_first && same_chain",
+          "replace": "    batch_seg == seg_id && prev_end == before_first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "segment_starts_with",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "commit_proof_sizes_ignores_held_cap": {
+      "defect": "`commit_proof_sizes_ok` ignores `max_held`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "    links_len <= max_links && succ_len <= max_genesis && held_len <= max_held",
+          "replace": "    links_len <= max_links && succ_len <= max_genesis"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "commit_proof_sizes_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "genesis_section_count_ignores_opening": {
+      "defect": "`genesis_section_count_valid` expects 1 section even when an opening is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "    let expected: usize = if has_opening { 2 } else { 1 };",
+          "replace": "    let expected: usize = 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "genesis_section_count_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nonzero_predecessor_marker_accepts_zero": {
+      "defect": "`nonzero_predecessor_marker` accepts Some(0).",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "        Some(v) => v != 0,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "nonzero_predecessor_marker",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "segment_identity_matches_ignores_db": {
+      "defect": "`segment_identity_matches` checks only the segment id and ignores the database id.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "    seg_ok && db_ok",
+          "replace": "    seg_ok"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "segment_identity_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "certified_segment_fits_refuses_exact_max": {
+      "defect": "`certified_segment_fits` rejects a genesis of length exactly `max_bytes`.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "    genesis_len <= max_bytes",
+          "replace": "    genesis_len < max_bytes"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "certified_segment_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "birth_matches_database_always_true": {
+      "defect": "`birth_matches_database` accepts a birth for another database.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "find": "    let same = *birth_db == *genesis_db;",
+          "replace": "    let same = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/commitment.rs",
+          "function": "birth_matches_database",
           "category": "postcondition not satisfied"
         }
       ]

@@ -37,6 +37,30 @@ verus! {
 pub(super) type KeyOf<T> = spec_fn(T) -> Seq<u8>;
 pub(super) type OffsetOf = spec_fn(u64) -> u64;
 
+/// `below` and `reached` judge `key_of` against `[low, high)`.
+pub(super) open spec fn judges_range<T, B: Fn(&T) -> bool, R: Fn(&T) -> bool>(
+    below: B, reached: R, key_of: KeyOf<T>, low: Seq<u8>, high: Seq<u8>,
+) -> bool {
+    &&& forall|item: &T, held: bool| #[trigger] call_ensures(below, (item,), held) ==> held == lex::before(key_of(*item), low)
+    &&& forall|item: &T, held: bool| #[trigger] call_ensures(reached, (item,), held) ==> held == ends_above(high, key_of(*item))
+}
+
+/// `key_at` reads the `count` keys of `keys`.
+pub(super) open spec fn reads_keys<'a, E, F: Fn(usize) -> Result<&'a [u8], E>>(
+    key_at: F, count: usize, keys: Seq<Seq<u8>>,
+) -> bool {
+    &&& keys.len() == count
+    &&& forall|slot: usize, key: Result<&'a [u8], E>| #[trigger] call_ensures(key_at, (slot,), key) && key is Ok
+        ==> key->Ok_0@ == keys[slot as int]
+}
+
+/// `offset` reads the restart offsets of `offsets`.
+pub(super) open spec fn reads_offsets<E, F: Fn(u64) -> Result<u64, E>>(
+    offset: F, offsets: OffsetOf,
+) -> bool {
+    forall|slot: u64, at: Result<u64, E>| #[trigger] call_ensures(offset, (slot,), at) && at is Ok ==> at->Ok_0 == offsets(slot)
+}
+
 /// The keys do not fall.
 pub(super) open spec fn in_key_order<T>(items: Seq<T>, key_of: spec_fn(T) -> Seq<u8>) -> bool {
     forall|i: int, j: int| 0 <= i <= j < items.len() ==> !lex::before(key_of(#[trigger] items[j]), key_of(#[trigger] items[i]))
@@ -92,50 +116,48 @@ proof fn a_fence_between(fences: Seq<Fence>, at: int, new: Fence)
 /// Where the items of a range start and end among items in key order. `below` tells that a key lies before the start of the
 /// range, and `reached` that it lies before its end.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(key_of): Ghost<KeyOf<T>>, Ghost(low): Ghost<Seq<u8>>, Ghost(high): Ghost<Seq<u8>>
     requires
-        in_key_order(items@, key_of),
         forall|item: &T| #[trigger] call_requires(below, (item,)),
-        forall|item: &T, held: bool| #[trigger] call_ensures(below, (item,), held) ==> held == lex::before(key_of(*item), low),
         forall|item: &T| #[trigger] call_requires(reached, (item,)),
-        forall|item: &T, held: bool| #[trigger] call_ensures(reached, (item,), held) ==> held == ends_above(high, key_of(*item)),
     ensures
         out.0 <= out.1 <= items@.len(),
-        forall|i: int| 0 <= i < items@.len() ==> (out.0 <= i < out.1)
-            == (!lex::before(key_of(#[trigger] items@[i]), low) && ends_above(high, key_of(items@[i]))),
+        forall|key_of: KeyOf<T>, low: Seq<u8>, high: Seq<u8>|
+            #[trigger] judges_range(below, reached, key_of, low, high) && in_key_order(items@, key_of) ==>
+            forall|i: int| 0 <= i < items@.len() ==> (out.0 <= i < out.1)
+                == (!lex::before(key_of(#[trigger] items@[i]), low) && ends_above(high, key_of(items@[i]))),
 ))]
 pub(super) fn run<T, B: Fn(&T) -> bool, R: Fn(&T) -> bool>(items: &[T], below: B, reached: R) -> (usize, usize) {
     #[cfg(verus_keep_ghost)]
-    proof_decl! {
-        let ghost starts = |item: T| lex::before(key_of(item), low);
-        let ghost goes_on = |item: T| ends_above(high, key_of(item));
-    }
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert forall|i: int, j: int| 0 <= i < j < items@.len() && starts(#[trigger] items@[j])
-            implies starts(#[trigger] items@[i]) by { lex::trails(key_of(items@[i]), key_of(items@[j]), low); }
-        assert forall|i: int, j: int| 0 <= i < j < items@.len() && goes_on(#[trigger] items@[j])
-            implies goes_on(#[trigger] items@[i]) by {
-            if high.len() > 0 { lex::trails(key_of(items@[i]), key_of(items@[j]), high); }
-        }
-    }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(starts) }
+    proof_with! { Ghost(|_item: T| false) }
     let first = cut::partition_point(items, below);
     #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(cut::descends(items@, goes_on, first as int, items@.len() as int));
-    }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(goes_on) }
+    proof_with! { Ghost(|_item: T| false) }
     let past = cut::partition_within(items, first, items.len(), reached);
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|i: int| 0 <= i < items@.len() implies (first <= i < past)
-            == (!lex::before(key_of(#[trigger] items@[i]), low) && ends_above(high, key_of(items@[i]))) by {
-            if i < first { assert(starts(items@[i])); } else { assert(!starts(items@[i])); }
-            if first <= i {
-                if i < past { assert(goes_on(items@[i])); } else { assert(!goes_on(items@[i])); }
+        assert forall|key_of: KeyOf<T>, low: Seq<u8>, high: Seq<u8>|
+            #[trigger] judges_range(below, reached, key_of, low, high) && in_key_order(items@, key_of) implies
+            forall|i: int| 0 <= i < items@.len() ==> (first <= i < past)
+                == (!lex::before(key_of(#[trigger] items@[i]), low) && ends_above(high, key_of(items@[i]))) by {
+            let starts = |item: T| lex::before(key_of(item), low);
+            let goes_on = |item: T| ends_above(high, key_of(item));
+            assert(cut::tests(below, starts));
+            assert(cut::tests(reached, goes_on));
+            assert forall|i: int, j: int| 0 <= i < j < items@.len() && starts(#[trigger] items@[j])
+                implies starts(#[trigger] items@[i]) by { lex::trails(key_of(items@[i]), key_of(items@[j]), low); }
+            assert forall|i: int, j: int| 0 <= i < j < items@.len() && goes_on(#[trigger] items@[j])
+                implies goes_on(#[trigger] items@[i]) by {
+                if high.len() > 0 { lex::trails(key_of(items@[i]), key_of(items@[j]), high); }
+            }
+            assert(cut::descends(items@, goes_on, first as int, items@.len() as int));
+            assert(cut::cut(items@, starts, 0, first as int, items@.len() as int));
+            assert(cut::cut(items@, goes_on, first as int, past as int, items@.len() as int));
+            assert forall|i: int| 0 <= i < items@.len() implies (first <= i < past)
+                == (!lex::before(key_of(#[trigger] items@[i]), low) && ends_above(high, key_of(items@[i]))) by {
+                if i < first { assert(starts(items@[i])); } else { assert(!starts(items@[i])); }
+                if first <= i {
+                    if i < past { assert(goes_on(items@[i])); } else { assert(!goes_on(items@[i])); }
+                }
             }
         }
     }
@@ -247,26 +269,23 @@ pub(super) fn joins(fences: &[Fence], slot: u64, key: &[u8], last: &[u8]) -> Pla
 /// The restart from which a reader finds every entry at or after `lo`: the last whose key lies below it, or the first.
 /// `key_at` reads the key of a restart from the stored bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(keys): Ghost<Seq<Seq<u8>>>
     requires
-        keys.len() == count,
         forall|slot: usize| slot < count ==> #[trigger] call_requires(key_at, (slot,)),
-        forall|slot: usize, key: Result<&'a [u8], E>| #[trigger] call_ensures(key_at, (slot,), key) && key is Ok
-            ==> key->Ok_0@ == keys[slot as int],
     ensures out matches Ok(slot) ==> {
         &&& slot < count || slot == 0
-        &&& slot > 0 ==> forall|entry: Seq<u8>| !#[trigger] lex::before(keys[slot as int], entry) ==> lex::before(entry, lo@)
-        &&& slot + 1 < count ==> !lex::before(keys[slot + 1], lo@)
+        &&& forall|keys: Seq<Seq<u8>>| #[trigger] reads_keys(key_at, count, keys) ==> {
+            &&& slot > 0 ==> forall|entry: Seq<u8>| !#[trigger] lex::before(keys[slot as int], entry) ==> lex::before(entry, lo@)
+            &&& slot + 1 < count ==> !lex::before(keys[slot + 1], lo@)
+        }
     },
 ))]
 pub(super) fn seek<'a, E, F: Fn(usize) -> Result<&'a [u8], E>>(count: usize, key_at: F, lo: &[u8]) -> Result<usize, E> {
     let to = if count == 0 { 1 } else { count };
-    #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost starts = |slot: usize| lex::before(keys[slot as int], lo@); let ghost keys_g = Ghost(keys); }
     let starts_below = {
         #[cfg_attr(verus_keep_ghost, verus_spec(held =>
             requires slot < count,
-            ensures held is Ok ==> held->Ok_0 == lex::before(keys_g@[slot as int], lo@),
+            ensures forall|keys: Seq<Seq<u8>>| #[trigger] reads_keys(key_at, count, keys) && held is Ok
+                ==> held->Ok_0 == lex::before(keys[slot as int], lo@),
         ))]
         |slot: usize| -> Result<bool, E> {
             match key_at(slot) {
@@ -276,22 +295,30 @@ pub(super) fn seek<'a, E, F: Fn(usize) -> Result<&'a [u8], E>>(count: usize, key
         }
     };
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(starts) }
+    proof_with! { Ghost(|_slot: usize| false) }
     let found = cut::try_partition_places(1, to, starts_below);
     let past = match found { Ok(past) => past, Err(error) => return Err(error) };
     #[cfg(verus_keep_ghost)]
     proof! {
         let all = cut::places(to as int);
-        if past > 1 {
-            assert(all[past - 1] == (past - 1) as usize);
-            assert(starts((past - 1) as usize));
-            assert forall|entry: Seq<u8>| !#[trigger] lex::before(keys[past - 1], entry) implies lex::before(entry, lo@) by {
-                lex::trails(entry, keys[past - 1], lo@);
+        assert forall|keys: Seq<Seq<u8>>| #[trigger] reads_keys(key_at, count, keys) implies {
+            &&& past - 1 > 0 ==> forall|entry: Seq<u8>| !#[trigger] lex::before(keys[past - 1], entry) ==> lex::before(entry, lo@)
+            &&& past < count ==> !lex::before(keys[past as int], lo@)
+        } by {
+            let starts = |slot: usize| lex::before(keys[slot as int], lo@);
+            assert(cut::tries_places(starts_below, starts));
+            assert(cut::boundary(all, starts, 1, past as int, to as int));
+            if past > 1 {
+                assert(all[past - 1] == (past - 1) as usize);
+                assert(starts((past - 1) as usize));
+                assert forall|entry: Seq<u8>| !#[trigger] lex::before(keys[past - 1], entry) implies lex::before(entry, lo@) by {
+                    lex::trails(entry, keys[past - 1], lo@);
+                }
             }
-        }
-        if past < to {
-            assert(all[past as int] == past);
-            assert(!starts(past));
+            if past < to {
+                assert(all[past as int] == past);
+                assert(!starts(past));
+            }
         }
     }
     Ok(past - 1)
@@ -301,13 +328,11 @@ pub(super) fn seek<'a, E, F: Fn(usize) -> Result<&'a [u8], E>>(count: usize, key
 /// it in reverse. `slots` are the first restart of the part and the one past it, `span` is where its bytes stand, and
 /// `offset` reads where a restart stands. Both sides keep a restart, so the two together are the part.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(offsets): Ghost<OffsetOf>
     requires
         forall|slot: u64| slots.0 < slot < slots.1 ==> #[trigger] call_requires(offset, (slot,)),
-        forall|slot: u64, at: Result<u64, E>| #[trigger] call_ensures(offset, (slot,), at) && at is Ok ==> at->Ok_0 == offsets(slot),
     ensures out matches Ok(Some(cut)) ==> {
         &&& slots.0 < cut.0 < slots.1
-        &&& cut.1 == offsets(cut.0)
+        &&& forall|offsets: OffsetOf| #[trigger] reads_offsets(offset, offsets) ==> cut.1 == offsets(cut.0)
         &&& if reverse { cut.1 + bytes <= span.1 } else { span.0 + bytes <= cut.1 }
     },
 ))]

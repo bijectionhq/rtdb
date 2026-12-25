@@ -59,20 +59,42 @@ pub proof fn a_count_speaks_of_each_row(present: Seq<bool>, from: int, to: int)
 /// A row that ends at `end` ends no later than `latest`, the latest end of the rows of a part. A part without a row has none.
 pub open spec fn over_by(latest: Option<i64>, end: int) -> bool { latest matches Some(last) && end <= last }
 
+pub open spec fn reads_bytes<'a, E, F: Fn(usize) -> Result<Option<&'a [u8]>, E>>(
+    from: usize, to: usize, cell: F, cells: Seq<Option<Seq<u8>>>,
+) -> bool {
+    &&& to <= cells.len()
+    &&& forall|row: usize, found: Result<Option<&'a [u8]>, E>| from <= row < to && #[trigger] call_ensures(cell, (row,), found)
+        && found is Ok ==> shown(found->Ok_0) == cells[row as int]
+}
+
+pub open spec fn reads_numbers<E, F: Fn(usize) -> Result<Option<u64>, E>>(
+    from: usize, to: usize, cell: F, cells: Seq<Option<u64>>,
+) -> bool {
+    &&& to <= cells.len()
+    &&& forall|row: usize, found: Result<Option<u64>, E>| from <= row < to && #[trigger] call_ensures(cell, (row,), found)
+        && found is Ok ==> found->Ok_0 == cells[row as int]
+}
+
+pub open spec fn reads_present<E, F: Fn(usize) -> Result<bool, E>>(
+    from: usize, to: usize, is_present: F, present: Seq<bool>,
+) -> bool {
+    &&& to <= present.len()
+    &&& forall|row: usize, found: Result<bool, E>| from <= row < to && #[trigger] call_ensures(is_present, (row,), found)
+        && found is Ok ==> found->Ok_0 == present[row as int]
+}
+
 }
 
 /// The bounds of a byte column once the rows from `from` up to `to` are on the page as well. `cell` gives the value of a row,
 /// or None where it has none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(cells): Ghost<Seq<Option<Seq<u8>>>>
     requires
-        from <= to, to <= cells.len(),
+        from <= to,
         forall|row: usize| from <= row < to ==> #[trigger] call_requires(cell, (row,)),
-        forall|row: usize, found: Result<Option<&'a [u8]>, E>| from <= row < to && #[trigger] call_ensures(cell, (row,), found)
-            && found is Ok ==> shown(found->Ok_0) == cells[row as int],
     ensures out matches Ok(after) ==> {
         &&& forall|value: Seq<u8>| #[trigger] holds_bytes(known(held), value) ==> holds_bytes(known(after), value)
-        &&& forall|row: int| from <= row < to && (#[trigger] cells[row]) is Some ==> holds_bytes(known(after), cells[row]->Some_0)
+        &&& forall|cells: Seq<Option<Seq<u8>>>| #[trigger] reads_bytes(from, to, cell, cells) ==>
+            forall|row: int| from <= row < to && (#[trigger] cells[row]) is Some ==> holds_bytes(known(after), cells[row]->Some_0)
     },
 ))]
 pub(crate) fn byte_bounds<'a, E, F: Fn(usize) -> Result<Option<&'a [u8]>, E>>(
@@ -84,12 +106,11 @@ pub(crate) fn byte_bounds<'a, E, F: Fn(usize) -> Result<Option<&'a [u8]>, E>>(
     let mut row = from;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            from <= row <= to, to <= cells.len(),
+            from <= row <= to,
             forall|row: usize| from <= row < to ==> #[trigger] call_requires(cell, (row,)),
-            forall|row: usize, found: Result<Option<&'a [u8]>, E>| from <= row < to && #[trigger] call_ensures(cell, (row,), found)
-                && found is Ok ==> shown(found->Ok_0) == cells[row as int],
             forall|value: Seq<u8>| #[trigger] holds_bytes(before, value) ==> holds_bytes(known(after), value),
-            forall|seen: int| from <= seen < row && (#[trigger] cells[seen]) is Some ==> holds_bytes(known(after), cells[seen]->Some_0),
+            forall|cells: Seq<Option<Seq<u8>>>| #[trigger] reads_bytes(from, to, cell, cells) ==>
+                forall|seen: int| from <= seen < row && (#[trigger] cells[seen]) is Some ==> holds_bytes(known(after), cells[seen]->Some_0),
         decreases to - row,
     ))]
     while row < to {
@@ -100,12 +121,23 @@ pub(crate) fn byte_bounds<'a, E, F: Fn(usize) -> Result<Option<&'a [u8]>, E>>(
             let wider = ByteBounds::with(after, value);
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(cells[row as int] == Some(value@));
                 assert forall|other: Seq<u8>| #[trigger] holds_bytes(last, other) implies holds_bytes(Some(wider.bounds()), other) by {
                     assert(encloses(last->Some_0, other));
                 }
+                assert forall|cells: Seq<Option<Seq<u8>>>| #[trigger] reads_bytes(from, to, cell, cells) implies
+                    forall|seen: int| from <= seen < row + 1 && (#[trigger] cells[seen]) is Some ==> holds_bytes(Some(wider.bounds()), cells[seen]->Some_0) by {
+                    assert(cells[row as int] == Some(value@));
+                }
             }
             after = Some(wider);
+        } else {
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|cells: Seq<Option<Seq<u8>>>| #[trigger] reads_bytes(from, to, cell, cells) implies
+                    forall|seen: int| from <= seen < row + 1 && (#[trigger] cells[seen]) is Some ==> holds_bytes(known(after), cells[seen]->Some_0) by {
+                    assert(cells[row as int] is None);
+                }
+            }
         }
         row += 1;
     }
@@ -133,15 +165,13 @@ fn with_number(held: Option<(u64, u64)>, value: u64) -> (u64, u64) {
 /// The bounds of a column of numbers once the rows from `from` up to `to` are on the page as well. `cell` gives the bits of
 /// the double of a row, or None where it has none.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(cells): Ghost<Seq<Option<u64>>>
     requires
-        from <= to, to <= cells.len(),
+        from <= to,
         forall|row: usize| from <= row < to ==> #[trigger] call_requires(cell, (row,)),
-        forall|row: usize, found: Result<Option<u64>, E>| from <= row < to && #[trigger] call_ensures(cell, (row,), found)
-            && found is Ok ==> found->Ok_0 == cells[row as int],
     ensures out matches Ok(after) ==> {
         &&& forall|value: u64| #[trigger] holds_number(held, value) ==> holds_number(after, value)
-        &&& forall|row: int| from <= row < to && (#[trigger] cells[row]) is Some ==> holds_number(after, cells[row]->Some_0)
+        &&& forall|cells: Seq<Option<u64>>| #[trigger] reads_numbers(from, to, cell, cells) ==>
+            forall|row: int| from <= row < to && (#[trigger] cells[row]) is Some ==> holds_number(after, cells[row]->Some_0)
     },
 ))]
 pub(crate) fn number_bounds<E, F: Fn(usize) -> Result<Option<u64>, E>>(
@@ -151,17 +181,23 @@ pub(crate) fn number_bounds<E, F: Fn(usize) -> Result<Option<u64>, E>>(
     let mut row = from;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            from <= row <= to, to <= cells.len(),
+            from <= row <= to,
             forall|row: usize| from <= row < to ==> #[trigger] call_requires(cell, (row,)),
-            forall|row: usize, found: Result<Option<u64>, E>| from <= row < to && #[trigger] call_ensures(cell, (row,), found)
-                && found is Ok ==> found->Ok_0 == cells[row as int],
             forall|value: u64| #[trigger] holds_number(held, value) ==> holds_number(after, value),
-            forall|seen: int| from <= seen < row && (#[trigger] cells[seen]) is Some ==> holds_number(after, cells[seen]->Some_0),
+            forall|cells: Seq<Option<u64>>| #[trigger] reads_numbers(from, to, cell, cells) ==>
+                forall|seen: int| from <= seen < row && (#[trigger] cells[seen]) is Some ==> holds_number(after, cells[seen]->Some_0),
         decreases to - row,
     ))]
     while row < to {
         let found = match cell(row) { Ok(found) => found, Err(error) => return Err(error) };
         if let Some(value) = found { after = Some(with_number(after, value)); }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|cells: Seq<Option<u64>>| #[trigger] reads_numbers(from, to, cell, cells) implies
+                forall|seen: int| from <= seen < row + 1 && (#[trigger] cells[seen]) is Some ==> holds_number(after, cells[seen]->Some_0) by {
+                assert(cells[row as int] == found);
+            }
+        }
         row += 1;
     }
     Ok(after)
@@ -170,30 +206,34 @@ pub(crate) fn number_bounds<E, F: Fn(usize) -> Result<Option<u64>, E>>(
 /// How many of the rows from `from` up to `to` hold a value. A reader takes a count of none for a column without values, and a
 /// count of all of them for one without a gap.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(present): Ghost<Seq<bool>>
     requires
-        from <= to, to <= present.len(),
+        from <= to,
         forall|row: usize| from <= row < to ==> #[trigger] call_requires(is_present, (row,)),
-        forall|row: usize, found: Result<bool, E>| from <= row < to && #[trigger] call_ensures(is_present, (row,), found)
-            && found is Ok ==> found->Ok_0 == present[row as int],
-    ensures out matches Ok(count) ==> count == present_among(present, from as int, to as int),
+    ensures out matches Ok(count) ==> forall|present: Seq<bool>| #[trigger] reads_present(from, to, is_present, present) ==>
+        count == present_among(present, from as int, to as int),
 ))]
 pub(crate) fn count_present<E, F: Fn(usize) -> Result<bool, E>>(from: usize, to: usize, is_present: F) -> Result<usize, E> {
     let mut count = 0usize;
     let mut row = from;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            from <= row <= to, to <= present.len(),
+            from <= row <= to,
             forall|row: usize| from <= row < to ==> #[trigger] call_requires(is_present, (row,)),
-            forall|row: usize, found: Result<bool, E>| from <= row < to && #[trigger] call_ensures(is_present, (row,), found)
-                && found is Ok ==> found->Ok_0 == present[row as int],
-            count == present_among(present, from as int, row as int),
+            forall|present: Seq<bool>| #[trigger] reads_present(from, to, is_present, present) ==>
+                count == present_among(present, from as int, row as int),
             count <= row - from,
         decreases to - row,
     ))]
     while row < to {
         let found = match is_present(row) { Ok(found) => found, Err(error) => return Err(error) };
         if found { count += 1; }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|present: Seq<bool>| #[trigger] reads_present(from, to, is_present, present) implies
+                count == present_among(present, from as int, row + 1) by {
+                assert(present[row as int] == found);
+            }
+        }
         row += 1;
     }
     Ok(count)

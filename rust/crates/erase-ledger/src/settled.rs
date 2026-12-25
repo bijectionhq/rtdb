@@ -27,11 +27,16 @@ use uuid::Uuid;
 
 use crate::{erase_ledger::{corrupt, put_unit}, retirement::window::following};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod family;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod opening;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod order;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod page;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod roots;
 
 pub use family::{Joined, NamedDeadlines, all_answered, deadline_passes, second_reading};

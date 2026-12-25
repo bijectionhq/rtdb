@@ -699,6 +699,43 @@ pub(super) open spec fn projects<I, O, F: Fn(I) -> O>(f: F, view: Projection<I, 
     &&& forall|x: I, y: O| #[trigger] call_ensures(f, (x,), y) ==> y == view(x)
 }
 
+pub(super) open spec fn total<I, O, F: Fn(I) -> O>(f: F) -> bool {
+    &&& forall|x: I| #[trigger] call_requires(f, (x,))
+    &&& forall|x: I, a: O, b: O| #[trigger] call_ensures(f, (x,), a) && #[trigger] call_ensures(f, (x,), b) ==> a == b
+}
+
+pub(super) open spec fn result_of<I, O, F: Fn(I) -> O>(f: F) -> Projection<I, O> {
+    |x: I| choose|y: O| call_ensures(f, (x,), y)
+}
+
+proof fn total_projects<I, O, F: Fn(I) -> O>(f: F)
+    requires total(f),
+    ensures projects(f, result_of(f)),
+{
+    assert forall|x: I, y: O| #[trigger] call_ensures(f, (x,), y) implies y == result_of(f)(x) by {
+        assert(exists|z: O| call_ensures(f, (x,), z));
+        let c = choose|z: O| call_ensures(f, (x,), z);
+        assert(call_ensures(f, (x,), c));
+        assert(result_of(f)(x) == c);
+    }
+}
+
+pub(super) proof fn result_matches<I, O, F: Fn(I) -> O>(f: F, view: Projection<I, O>)
+    requires
+        total(f),
+        forall|x: I| #[trigger] call_ensures(f, (x,), view(x)),
+    ensures
+        forall|x: I| #[trigger] result_of(f)(x) == view(x),
+{
+    assert forall|x: I| #[trigger] result_of(f)(x) == view(x) by {
+        assert(call_ensures(f, (x,), view(x)));
+        assert(exists|z: O| call_ensures(f, (x,), z));
+        let c = choose|z: O| call_ensures(f, (x,), z);
+        assert(call_ensures(f, (x,), c));
+        assert(result_of(f)(x) == c);
+    }
+}
+
 pub(super) open spec fn row_links<I, D>(
     rows: Seq<(I, Row<D>)>, identity: Projection<I, u128>,
 ) -> Seq<Link> {
@@ -755,15 +792,22 @@ pub(super) fn link_reader<'a, I: Copy, D: Copy, K: Fn(I) -> u128 + Copy + 'a>(
 
 /// Only settlement followed by positive expiry releases a copy.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(key, identity@), projects(expired, past@),
-    ensures observed_frontier(row_links(rows@, identity@),
-        copies(row_links(rows@, identity@), row_holds(rows@, past@)), out),
+    requires total(key), total(expired),
+    ensures observed_frontier(row_links(rows@, result_of(key)),
+        copies(row_links(rows@, result_of(key)), row_holds(rows@, result_of(expired))), out),
 ))]
 pub(super) fn collection<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy, P: Fn(D) -> bool>(
     rows: &[(I, Row<D>)], key: K, expired: P,
-    #[cfg(verus_keep_ghost)] identity: Ghost<Projection<I, u128>>,
-    #[cfg(verus_keep_ghost)] past: Ghost<Projection<D, bool>>,
 ) -> u64 {
+    #[cfg(verus_keep_ghost)]
+    let identity: Ghost<Projection<I, u128>> = verus_exec_expr! { Ghost(result_of(key)) };
+    #[cfg(verus_keep_ghost)]
+    let past: Ghost<Projection<D, bool>> = verus_exec_expr! { Ghost(result_of(expired)) };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        total_projects(key);
+        total_projects(expired);
+    }
     let link_at = link_reader(rows, key, #[cfg(verus_keep_ghost)] identity);
     let held = {
         #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -786,13 +830,16 @@ pub(super) fn collection<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy, P: Fn(D) -> 
 
 /// Live admission requires settlement alone, including unexpired leases.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(key, identity@),
-    ensures admission(row_links(rows@, identity@), row_settled(rows@), id, base, end, out),
+    requires total(key),
+    ensures admission(row_links(rows@, result_of(key)), row_settled(rows@), id, base, end, out),
 ))]
 pub(super) fn predecessor<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy>(
     id: u128, base: u64, end: u64, rows: &[(I, Row<D>)], key: K,
-    #[cfg(verus_keep_ghost)] identity: Ghost<Projection<I, u128>>,
 ) -> bool {
+    #[cfg(verus_keep_ghost)]
+    let identity: Ghost<Projection<I, u128>> = verus_exec_expr! { Ghost(result_of(key)) };
+    #[cfg(verus_keep_ghost)]
+    proof! { total_projects(key); }
     let link_at = link_reader(rows, key, #[cfg(verus_keep_ghost)] identity);
     let is_settled = {
         #[cfg_attr(verus_keep_ghost, verus_spec(out =>
@@ -810,14 +857,21 @@ pub(super) fn predecessor<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy>(
 
 /// The terminal receipt needs the greatest deadline on the exact chain.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(key, identity@), projects(micros, view@),
-    ensures terminal_result(row_links(rows@, identity@), row_deadlines(rows@, view@), last, end, out),
+    requires total(key), total(micros),
+    ensures terminal_result(row_links(rows@, result_of(key)), row_deadlines(rows@, result_of(micros)), last, end, out),
 ))]
 pub(super) fn terminal<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy, M: Fn(D) -> i64>(
     last: u128, end: u64, rows: &[(I, Row<D>)], key: K, micros: M,
-    #[cfg(verus_keep_ghost)] identity: Ghost<Projection<I, u128>>,
-    #[cfg(verus_keep_ghost)] view: Ghost<Projection<D, i64>>,
 ) -> Option<i64> {
+    #[cfg(verus_keep_ghost)]
+    let identity: Ghost<Projection<I, u128>> = verus_exec_expr! { Ghost(result_of(key)) };
+    #[cfg(verus_keep_ghost)]
+    let view: Ghost<Projection<D, i64>> = verus_exec_expr! { Ghost(result_of(micros)) };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        total_projects(key);
+        total_projects(micros);
+    }
     let link_at = link_reader(rows, key, #[cfg(verus_keep_ghost)] identity);
     let read_deadline = {
         #[cfg_attr(verus_keep_ghost, verus_spec(out =>

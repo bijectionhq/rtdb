@@ -230,19 +230,18 @@ impl RestoreContinuation {
 impl<'a> ChainPage<'a> {
     /// Bind a page to its database and to the walk it starts or resumes.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires start.after(origin@, before@),
         ensures
-            out is Some <==> starts(origin@, before@) && start.for_database(database),
-            out matches Some(page) ==> {
-                &&& page.holds(origin@, before@)
-                &&& page.owner() == database
-                &&& page.read_so_far().len() == 0
+            forall|origin: Origin, before: Seq<Fields>| #[trigger] start.after(origin, before) ==> {
+                &&& (out is Some <==> starts(origin, before) && start.for_database(database))
+                &&& out matches Some(page) ==> {
+                    &&& page.holds(origin, before)
+                    &&& page.owner() == database
+                    &&& page.read_so_far().len() == 0
+                }
             },
     ))]
     pub(super) fn open(
         database: DatabaseId, start: RestoreChainStart<'a>,
-        #[cfg(verus_keep_ghost)] origin: Ghost<Origin>,
-        #[cfg(verus_keep_ghost)] before: Ghost<Seq<Fields>>,
     ) -> Option<Self> {
         let expected = match start {
             RestoreChainStart::FromHead(Some(head)) => {
@@ -264,7 +263,16 @@ impl<'a> ChainPage<'a> {
         };
         let page = Self { database, expected, entries: Vec::new() };
         #[cfg(verus_keep_ghost)]
-        proof! { assert(before@ + page.entries@ =~= before@); }
+        proof! {
+            assert forall|origin: Origin, before: Seq<Fields>| #[trigger] start.after(origin, before) implies {
+                &&& starts(origin, before) && start.for_database(database)
+                &&& page.holds(origin, before)
+                &&& page.owner() == database
+                &&& page.read_so_far().len() == 0
+            } by {
+                assert(before + page.entries@ =~= before);
+            }
+        }
         Some(page)
     }
 
@@ -281,28 +289,31 @@ impl<'a> ChainPage<'a> {
 
     /// Accept the next older entry against everything newer in the walk.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.holds(origin@, before@),
+        requires exists|origin: Origin, before: Seq<Fields>| self.holds(origin, before),
         ensures
-            out is Some <==> chain(origin@, (before@ + self.read_so_far()).push(fields)),
-            out matches Some(page) ==> {
-                &&& page.holds(origin@, before@)
-                &&& page.owner() == self.owner()
-                &&& page.read_so_far() == self.read_so_far().push(fields)
+            forall|origin: Origin, before: Seq<Fields>| #[trigger] self.holds(origin, before) ==> {
+                &&& (out is Some <==> chain(origin, (before + self.read_so_far()).push(fields)))
+                &&& out matches Some(page) ==> {
+                    &&& page.holds(origin, before)
+                    &&& page.owner() == self.owner()
+                    &&& page.read_so_far() == self.read_so_far().push(fields)
+                }
             },
     ))]
     fn take(
         self, fields: RestoredControlFields,
-        #[cfg(verus_keep_ghost)] origin: Ghost<Origin>,
-        #[cfg(verus_keep_ghost)] before: Ghost<Seq<Fields>>,
     ) -> Option<Self> {
         let Self { database, expected, mut entries } = self;
         #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost rows = before@ + entries@; }
+        proof_decl! {
+            let ghost (w_origin, w_before) = choose|origin: Origin, before: Seq<Fields>| self.holds(origin, before);
+            let ghost w_rows = w_before + entries@;
+        }
         #[cfg(verus_keep_ghost)]
         proof! {
-            extend_chain(origin@, rows, fields);
-            assert(before@ + entries@.push(fields) =~= rows.push(fields));
-            assert(rows.len() == 0 ==> caps(rows) =~= Seq::empty());
+            extend_chain(w_origin, w_rows, fields);
+            assert(w_before + entries@.push(fields) =~= w_rows.push(fields));
+            assert(w_rows.len() == 0 ==> caps(w_rows) =~= Seq::empty());
         }
         let newer = match expected {
             ExpectedLink::UnanchoredFirst => None,
@@ -318,10 +329,50 @@ impl<'a> ChainPage<'a> {
             ExpectedLink::Birth => return None,
         };
         #[cfg(verus_keep_ghost)]
-        proof! { decided(newer, rows, fields); }
+        proof! { decided(newer, w_rows, fields); }
         #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost all = caps(rows); }
-        let expected = match fields.backlink(newer, #[cfg(verus_keep_ghost)] verus_exec_expr!(Ghost(all))) {
+        proof_decl! { let ghost all = caps(w_rows); }
+        let step = fields.backlink(newer, #[cfg(verus_keep_ghost)] verus_exec_expr!(Ghost(all)));
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|origin: Origin, before: Seq<Fields>| #[trigger] self.holds(origin, before) implies {
+                let rows = before + entries@;
+                let other_all = caps(rows);
+                &&& before + entries@.push(fields) =~= rows.push(fields)
+                &&& (rows.len() == 0 ==> other_all =~= Seq::empty())
+                &&& (!(step is Discontinuous) <==> chain(origin, rows.push(fields)))
+                &&& (step is Birth <==> (fields.previous_marker is None && chain(origin, rows.push(fields))))
+                &&& (step matches RestoreStep::Earlier(next) ==> remains(next, rows.push(fields)))
+            } by {
+                let rows = before + entries@;
+                let other_all = caps(rows);
+                extend_chain(origin, rows, fields);
+                assert(before + entries@.push(fields) =~= rows.push(fields));
+                assert(rows.len() == 0 ==> other_all =~= Seq::empty());
+                decided(newer, rows, fields);
+                if let Some(b) = newer {
+                    assert forall|q: u64| 0 < q < b.bounds().0 implies
+                        (#[trigger] other_all.contains(q) <==> all.contains(q)) by {
+                        assert(b.unresolved().contains(q) <==> (0 < q < b.bounds().0 && all.contains(q)));
+                        assert(b.unresolved().contains(q) <==> (0 < q < b.bounds().0 && other_all.contains(q)));
+                    }
+                    if let RestoreStep::Earlier(next) = step {
+                        assert(next.bounds().0 < b.bounds().0);
+                        assert forall|q: u64| #[trigger] next.unresolved().contains(q)
+                            <==> (0 < q < next.bounds().0 && other_all.push(fields.cap_position.0).contains(q)) by {
+                            assert(next.unresolved().contains(q)
+                                <==> (0 < q < next.bounds().0 && all.push(fields.cap_position.0).contains(q)));
+                            if 0 < q < next.bounds().0 && q != fields.cap_position.0 {
+                                assert(other_all.contains(q) <==> all.contains(q));
+                            }
+                        }
+                    }
+                } else {
+                    assert(other_all =~= all);
+                }
+            }
+        }
+        let expected = match step {
             RestoreStep::Discontinuous => return None,
             RestoreStep::Earlier(boundary) => ExpectedLink::Earlier(boundary),
             RestoreStep::Birth => ExpectedLink::Birth,
@@ -332,40 +383,44 @@ impl<'a> ChainPage<'a> {
 
     /// Open and check every record in page order. None is skipped.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.holds(origin@, before@), opens(records@, open, rows@),
+        requires
+            exists|origin: Origin, before: Seq<Fields>| self.holds(origin, before),
+            forall|i: int| 0 <= i < records@.len() ==> #[trigger] call_requires(open, (&records@[i],)),
         ensures
-            out is Ok <==> whole(rows@) && chain(origin@, before@ + self.read_so_far() + opened(rows@)),
-            out matches Ok(page) ==> {
-                &&& page.holds(origin@, before@)
-                &&& page.owner() == self.owner()
-                &&& page.read_so_far() == self.read_so_far() + opened(rows@)
-            },
+            forall|origin: Origin, before: Seq<Fields>, rows: Seq<Option<Fields>>|
+                #[trigger] self.holds(origin, before) && #[trigger] opens(records@, open, rows) ==> {
+                    &&& (out is Ok <==> whole(rows) && chain(origin, before + self.read_so_far() + opened(rows)))
+                    &&& out matches Ok(page) ==> {
+                        &&& page.holds(origin, before)
+                        &&& page.owner() == self.owner()
+                        &&& page.read_so_far() == self.read_so_far() + opened(rows)
+                    }
+                },
     ))]
     pub(super) fn read<R, E, Open: Fn(&R) -> Result<RestoredControlFields, E>>(
         self, records: &[R], open: Open,
-        #[cfg(verus_keep_ghost)] origin: Ghost<Origin>,
-        #[cfg(verus_keep_ghost)] before: Ghost<Seq<Fields>>,
-        #[cfg(verus_keep_ghost)] rows: Ghost<Seq<Option<Fields>>>,
     ) -> Result<Self, Refused<E>> {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
             let ghost first = self.read_so_far();
-            let ghost all = before@ + first + opened(rows@);
+            let ghost mut taken: Seq<Fields> = Seq::empty();
         }
         let mut page = self;
         let mut i = 0;
         #[cfg(verus_keep_ghost)]
-        proof! { assert(first + opened(rows@).take(0) =~= first); }
+        proof! { assert(first + taken =~= first); }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 i <= records@.len(),
-                opens(records@, open, rows@),
+                forall|j: int| 0 <= j < records@.len() ==> #[trigger] call_requires(open, (&records@[j],)),
                 first == self.read_so_far(),
-                all == before@ + first + opened(rows@),
-                page.holds(origin@, before@),
+                taken.len() == i,
+                exists|origin: Origin, before: Seq<Fields>| page.holds(origin, before),
                 page.owner() == self.owner(),
-                page.read_so_far() == first + opened(rows@).take(i as int),
-                forall|j: int| 0 <= j < i ==> (#[trigger] rows@[j]) is Some,
+                page.read_so_far() == first + taken,
+                forall|j: int| 0 <= j < i ==> #[trigger] call_ensures(open, (&records@[j],), Ok::<Fields, E>(taken[j])),
+                forall|origin: Origin, before: Seq<Fields>| #[trigger] self.holds(origin, before)
+                    ==> page.holds(origin, before),
             decreases records@.len() - i,
         ))]
         while i < records.len() {
@@ -373,31 +428,66 @@ impl<'a> ChainPage<'a> {
                 Ok(fields) => fields,
                 Err(error) => {
                     #[cfg(verus_keep_ghost)]
-                    proof! { assert(rows@[i as int] is None); }
+                    proof! {
+                        assert forall|origin: Origin, before: Seq<Fields>, rows: Seq<Option<Fields>>|
+                            #[trigger] self.holds(origin, before) && #[trigger] opens(records@, open, rows)
+                            implies !(whole(rows) && chain(origin, before + first + opened(rows))) by {
+                            assert(rows[i as int] is None);
+                        }
+                    }
                     return Err(Refused::Entry(error));
+                }
+            };
+            page = match page.take(fields) {
+                Some(page) => page,
+                None => {
+                    #[cfg(verus_keep_ghost)]
+                    proof! {
+                        assert forall|origin: Origin, before: Seq<Fields>, rows: Seq<Option<Fields>>|
+                            #[trigger] self.holds(origin, before) && #[trigger] opens(records@, open, rows)
+                            implies !(whole(rows) && chain(origin, before + first + opened(rows))) by {
+                            if whole(rows) && chain(origin, before + first + opened(rows)) {
+                                let all = before + first + opened(rows);
+                                let count = before.len() + first.len() + i + 1;
+                                assert forall|j: int| 0 <= j < i implies opened(rows)[j] == taken[j] by {
+                                    assert(call_ensures(open, (&records@[j],), Ok::<Fields, E>(taken[j])));
+                                    assert(rows[j] == Some(taken[j]));
+                                }
+                                assert(rows[i as int] == Some(fields));
+                                assert(all.take(count as int) =~= (before + page.read_so_far()).push(fields));
+                                prefix(origin, all, count as int);
+                                assert(page.holds(origin, before));
+                            }
+                        }
+                    }
+                    return Err(Refused::Chain);
                 }
             };
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(rows@[i as int] == Some(fields));
-                let count = before@.len() + first.len() + i + 1;
-                assert(all.take(count as int) =~= (before@ + page.read_so_far()).push(fields));
-                if chain(origin@, all) { prefix(origin@, all, count as int); }
-                assert(opened(rows@).take(i + 1) =~= opened(rows@).take(i as int).push(fields));
-                assert(first + opened(rows@).take(i + 1) =~= page.read_so_far().push(fields));
+                taken = taken.push(fields);
+                assert(first + taken =~= (first + taken.drop_last()).push(fields));
+                let (o, b) = choose|origin: Origin, before: Seq<Fields>| self.holds(origin, before);
+                assert(page.holds(o, b));
             }
-            page = match page.take(
-                fields, #[cfg(verus_keep_ghost)] origin, #[cfg(verus_keep_ghost)] before,
-            ) {
-                Some(page) => page,
-                None => return Err(Refused::Chain),
-            };
             i += 1;
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert(opened(rows@).take(i as int) =~= opened(rows@));
-            assert(before@ + page.read_so_far() =~= all);
+            assert forall|origin: Origin, before: Seq<Fields>, rows: Seq<Option<Fields>>|
+                #[trigger] self.holds(origin, before) && #[trigger] opens(records@, open, rows) implies {
+                &&& whole(rows) && chain(origin, before + first + opened(rows))
+                &&& page.holds(origin, before)
+                &&& page.owner() == self.owner()
+                &&& page.read_so_far() == first + opened(rows)
+            } by {
+                assert forall|j: int| 0 <= j < rows.len() implies (#[trigger] rows[j]) == Some(taken[j]) by {
+                    assert(call_ensures(open, (&records@[j],), Ok::<Fields, E>(taken[j])));
+                }
+                assert(whole(rows));
+                assert(opened(rows) =~= taken);
+                assert(page.holds(origin, before));
+            }
         }
         Ok(page)
     }

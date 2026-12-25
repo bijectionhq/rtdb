@@ -23,6 +23,28 @@ verus! {
 /// What a test decides about an item.
 pub type Test<T> = spec_fn(T) -> bool;
 
+/// `test` answers as `passes` does on every item.
+pub open spec fn tests<T, P: Fn(&T) -> bool>(test: P, passes: Test<T>) -> bool {
+    forall|item: &T, held: bool| #[trigger] call_ensures(test, (item,), held) ==> held == passes(*item)
+}
+
+/// `test` answers as `passes` does whenever it succeeds.
+pub open spec fn tries<T, E, P: Fn(&T) -> Result<bool, E>>(test: P, passes: Test<T>) -> bool {
+    forall|item: &T, held: Result<bool, E>| #[trigger] call_ensures(test, (item,), held) && held is Ok
+        ==> held->Ok_0 == passes(*item)
+}
+
+/// `test` answers as `passes` does on every place.
+pub open spec fn tests_places<P: Fn(usize) -> bool>(test: P, passes: Test<usize>) -> bool {
+    forall|place: usize, held: bool| #[trigger] call_ensures(test, (place,), held) ==> held == passes(place)
+}
+
+/// `test` answers as `passes` does on every place it reads.
+pub open spec fn tries_places<E, P: Fn(usize) -> Result<bool, E>>(test: P, passes: Test<usize>) -> bool {
+    forall|place: usize, held: Result<bool, E>| #[trigger] call_ensures(test, (place,), held) && held is Ok
+        ==> held->Ok_0 == passes(place)
+}
+
 /// An item that passes has only passing items before it.
 pub open spec fn descends<T>(items: Seq<T>, passes: Test<T>, from: int, to: int) -> bool {
     forall|i: int, j: int| from <= i < j < to && passes(#[trigger] items[j]) ==> passes(#[trigger] items[i])
@@ -133,10 +155,16 @@ pub proof fn pages_join<T>(items: Seq<T>, passes: Test<T>, at: int)
     requires
         from <= to <= items@.len(),
         forall|item: &T| #[trigger] call_requires(test, (item,)),
-        forall|item: &T, held: bool| #[trigger] call_ensures(test, (item,), held) ==> held == passes(*item),
     ensures
-        boundary(items@, passes, from as int, at as int, to as int),
-        descends(items@, passes, from as int, to as int) ==> cut(items@, passes, from as int, at as int, to as int),
+        from <= at <= to,
+        tests(test, passes) ==> {
+            &&& boundary(items@, passes, from as int, at as int, to as int)
+            &&& descends(items@, passes, from as int, to as int) ==> cut(items@, passes, from as int, at as int, to as int)
+        },
+        forall|other: Test<T>| #[trigger] tests(test, other) ==> {
+            &&& boundary(items@, other, from as int, at as int, to as int)
+            &&& descends(items@, other, from as int, to as int) ==> cut(items@, other, from as int, at as int, to as int)
+        },
 ))]
 pub fn partition_within<T, P: Fn(&T) -> bool>(items: &[T], from: usize, to: usize, test: P) -> usize {
     let mut low = from;
@@ -145,9 +173,10 @@ pub fn partition_within<T, P: Fn(&T) -> bool>(items: &[T], from: usize, to: usiz
         invariant
             from <= low <= high <= to <= items@.len(),
             forall|item: &T| #[trigger] call_requires(test, (item,)),
-            forall|item: &T, held: bool| #[trigger] call_ensures(test, (item,), held) ==> held == passes(*item),
-            from < low ==> passes(items@[low - 1]),
-            high < to ==> !passes(items@[high as int]),
+            forall|other: Test<T>| #[trigger] tests(test, other) ==> {
+                &&& (from < low ==> other(items@[low - 1]))
+                &&& (high < to ==> !other(items@[high as int]))
+            },
         decreases high - low,
     ))]
     while low < high {
@@ -156,7 +185,15 @@ pub fn partition_within<T, P: Fn(&T) -> bool>(items: &[T], from: usize, to: usiz
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        if descends(items@, passes, from as int, to as int) {
+        assert forall|other: Test<T>| #[trigger] tests(test, other) implies {
+            &&& boundary(items@, other, from as int, low as int, to as int)
+            &&& descends(items@, other, from as int, to as int) ==> cut(items@, other, from as int, low as int, to as int)
+        } by {
+            if descends(items@, other, from as int, to as int) {
+                boundary_cuts(items@, other, from as int, low as int, to as int);
+            }
+        }
+        if tests(test, passes) && descends(items@, passes, from as int, to as int) {
             boundary_cuts(items@, passes, from as int, low as int, to as int);
         }
     }
@@ -169,10 +206,16 @@ pub fn partition_within<T, P: Fn(&T) -> bool>(items: &[T], from: usize, to: usiz
     with Ghost(passes): Ghost<Test<T>>
     requires
         forall|item: &T| #[trigger] call_requires(test, (item,)),
-        forall|item: &T, held: bool| #[trigger] call_ensures(test, (item,), held) ==> held == passes(*item),
     ensures
-        boundary(items@, passes, 0, at as int, items@.len() as int),
-        descends(items@, passes, 0, items@.len() as int) ==> cut(items@, passes, 0, at as int, items@.len() as int),
+        at <= items@.len(),
+        tests(test, passes) ==> {
+            &&& boundary(items@, passes, 0, at as int, items@.len() as int)
+            &&& descends(items@, passes, 0, items@.len() as int) ==> cut(items@, passes, 0, at as int, items@.len() as int)
+        },
+        forall|other: Test<T>| #[trigger] tests(test, other) ==> {
+            &&& boundary(items@, other, 0, at as int, items@.len() as int)
+            &&& descends(items@, other, 0, items@.len() as int) ==> cut(items@, other, 0, at as int, items@.len() as int)
+        },
 ))]
 pub fn partition_point<T, P: Fn(&T) -> bool>(items: &[T], test: P) -> usize {
     #[cfg(verus_keep_ghost)]
@@ -185,24 +228,26 @@ pub fn partition_point<T, P: Fn(&T) -> bool>(items: &[T], test: P) -> usize {
 /// below a floor folds these into the next one, and no read at the floor or above it can tell (`the_last_is_seen`).
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(passes): Ghost<Test<T>>
     requires
         forall|item: &T| #[trigger] call_requires(test, (item,)),
-        forall|item: &T, held: bool| #[trigger] call_ensures(test, (item,), held) ==> held == passes(*item),
     ensures
         out <= items@.len(),
-        descends(items@, passes, 0, items@.len() as int) ==> exists|at: int| {
+        forall|passes: Test<T>| #[trigger] tests(test, passes) && descends(items@, passes, 0, items@.len() as int) ==> exists|at: int| {
             &&& #[trigger] cut(items@, passes, 0, at, items@.len() as int)
             &&& out as int == if at == 0 { 0 } else { at - 1 }
         },
 ))]
 pub fn superseded<T, P: Fn(&T) -> bool>(items: &[T], test: P) -> usize {
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(passes) }
+    proof_with! { Ghost(|_item: T| false) }
     let at = partition_point(items, test);
     #[cfg(verus_keep_ghost)]
     proof! {
-        if descends(items@, passes, 0, items@.len() as int) {
+        assert forall|passes: Test<T>| #[trigger] tests(test, passes) && descends(items@, passes, 0, items@.len() as int)
+            implies exists|cut_at: int| {
+                &&& #[trigger] cut(items@, passes, 0, cut_at, items@.len() as int)
+                &&& (if at == 0 { 0usize } else { (at - 1) as usize }) as int == if cut_at == 0 { 0 } else { cut_at - 1 }
+            } by {
             assert(cut(items@, passes, 0, at as int, items@.len() as int));
         }
     }
@@ -215,11 +260,16 @@ pub fn superseded<T, P: Fn(&T) -> bool>(items: &[T], test: P) -> usize {
     with Ghost(passes): Ghost<Test<T>>
     requires
         forall|item: &T| #[trigger] call_requires(test, (item,)),
-        forall|item: &T, held: Result<bool, E>| #[trigger] call_ensures(test, (item,), held) && held is Ok
-            ==> held->Ok_0 == passes(*item),
     ensures out matches Ok(at) ==> {
-        &&& boundary(items@, passes, 0, at as int, items@.len() as int)
-        &&& descends(items@, passes, 0, items@.len() as int) ==> cut(items@, passes, 0, at as int, items@.len() as int)
+        &&& at <= items@.len()
+        &&& (tries(test, passes) ==> {
+            &&& boundary(items@, passes, 0, at as int, items@.len() as int)
+            &&& descends(items@, passes, 0, items@.len() as int) ==> cut(items@, passes, 0, at as int, items@.len() as int)
+        })
+        &&& forall|other: Test<T>| #[trigger] tries(test, other) ==> {
+            &&& boundary(items@, other, 0, at as int, items@.len() as int)
+            &&& descends(items@, other, 0, items@.len() as int) ==> cut(items@, other, 0, at as int, items@.len() as int)
+        }
     },
 ))]
 pub fn try_partition_point<T, E, P: Fn(&T) -> Result<bool, E>>(items: &[T], test: P) -> Result<usize, E> {
@@ -229,10 +279,10 @@ pub fn try_partition_point<T, E, P: Fn(&T) -> Result<bool, E>>(items: &[T], test
         invariant
             low <= high <= items@.len(),
             forall|item: &T| #[trigger] call_requires(test, (item,)),
-            forall|item: &T, held: Result<bool, E>| #[trigger] call_ensures(test, (item,), held) && held is Ok
-                ==> held->Ok_0 == passes(*item),
-            0 < low ==> passes(items@[low - 1]),
-            high < items@.len() ==> !passes(items@[high as int]),
+            forall|other: Test<T>| #[trigger] tries(test, other) ==> {
+                &&& (0 < low ==> other(items@[low - 1]))
+                &&& (high < items@.len() ==> !other(items@[high as int]))
+            },
         decreases high - low,
     ))]
     while low < high {
@@ -242,7 +292,15 @@ pub fn try_partition_point<T, E, P: Fn(&T) -> Result<bool, E>>(items: &[T], test
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        if descends(items@, passes, 0, items@.len() as int) {
+        assert forall|other: Test<T>| #[trigger] tries(test, other) implies {
+            &&& boundary(items@, other, 0, low as int, items@.len() as int)
+            &&& descends(items@, other, 0, items@.len() as int) ==> cut(items@, other, 0, low as int, items@.len() as int)
+        } by {
+            if descends(items@, other, 0, items@.len() as int) {
+                boundary_cuts(items@, other, 0, low as int, items@.len() as int);
+            }
+        }
+        if tries(test, passes) && descends(items@, passes, 0, items@.len() as int) {
             boundary_cuts(items@, passes, 0, low as int, items@.len() as int);
         }
     }
@@ -256,11 +314,18 @@ pub fn try_partition_point<T, E, P: Fn(&T) -> Result<bool, E>>(items: &[T], test
     requires
         from <= to,
         forall|place: usize| from <= place < to ==> #[trigger] call_requires(test, (place,)),
-        forall|place: usize, held: bool| #[trigger] call_ensures(test, (place,), held) ==> held == passes(place),
     ensures
-        boundary(places(to as int), passes, from as int, at as int, to as int),
-        descends(places(to as int), passes, from as int, to as int)
-            ==> cut(places(to as int), passes, from as int, at as int, to as int),
+        from <= at <= to,
+        tests_places(test, passes) ==> {
+            &&& boundary(places(to as int), passes, from as int, at as int, to as int)
+            &&& descends(places(to as int), passes, from as int, to as int)
+                ==> cut(places(to as int), passes, from as int, at as int, to as int)
+        },
+        forall|other: Test<usize>| #[trigger] tests_places(test, other) ==> {
+            &&& boundary(places(to as int), other, from as int, at as int, to as int)
+            &&& descends(places(to as int), other, from as int, to as int)
+                ==> cut(places(to as int), other, from as int, at as int, to as int)
+        },
 ))]
 pub fn partition_places<P: Fn(usize) -> bool>(from: usize, to: usize, test: P) -> usize {
     let mut low = from;
@@ -269,9 +334,10 @@ pub fn partition_places<P: Fn(usize) -> bool>(from: usize, to: usize, test: P) -
         invariant
             from <= low <= high <= to,
             forall|place: usize| from <= place < to ==> #[trigger] call_requires(test, (place,)),
-            forall|place: usize, held: bool| #[trigger] call_ensures(test, (place,), held) ==> held == passes(place),
-            from < low ==> passes((low - 1) as usize),
-            high < to ==> !passes(high),
+            forall|other: Test<usize>| #[trigger] tests_places(test, other) ==> {
+                &&& (from < low ==> other((low - 1) as usize))
+                &&& (high < to ==> !other(high))
+            },
         decreases high - low,
     ))]
     while low < high {
@@ -283,7 +349,15 @@ pub fn partition_places<P: Fn(usize) -> bool>(from: usize, to: usize, test: P) -
         let all = places(to as int);
         if from < low { assert(all[low - 1] == (low - 1) as usize); }
         if low < to { assert(all[low as int] == low); }
-        if descends(all, passes, from as int, to as int) {
+        assert forall|other: Test<usize>| #[trigger] tests_places(test, other) implies {
+            &&& boundary(all, other, from as int, low as int, to as int)
+            &&& descends(all, other, from as int, to as int) ==> cut(all, other, from as int, low as int, to as int)
+        } by {
+            if descends(all, other, from as int, to as int) {
+                boundary_cuts(all, other, from as int, low as int, to as int);
+            }
+        }
+        if tests_places(test, passes) && descends(all, passes, from as int, to as int) {
             boundary_cuts(all, passes, from as int, low as int, to as int);
         }
     }
@@ -297,12 +371,18 @@ pub fn partition_places<P: Fn(usize) -> bool>(from: usize, to: usize, test: P) -
     requires
         from <= to,
         forall|place: usize| from <= place < to ==> #[trigger] call_requires(test, (place,)),
-        forall|place: usize, held: Result<bool, E>| #[trigger] call_ensures(test, (place,), held) && held is Ok
-            ==> held->Ok_0 == passes(place),
     ensures out matches Ok(at) ==> {
-        &&& boundary(places(to as int), passes, from as int, at as int, to as int)
-        &&& descends(places(to as int), passes, from as int, to as int)
-            ==> cut(places(to as int), passes, from as int, at as int, to as int)
+        &&& from <= at <= to
+        &&& (tries_places(test, passes) ==> {
+            &&& boundary(places(to as int), passes, from as int, at as int, to as int)
+            &&& descends(places(to as int), passes, from as int, to as int)
+                ==> cut(places(to as int), passes, from as int, at as int, to as int)
+        })
+        &&& forall|other: Test<usize>| #[trigger] tries_places(test, other) ==> {
+            &&& boundary(places(to as int), other, from as int, at as int, to as int)
+            &&& descends(places(to as int), other, from as int, to as int)
+                ==> cut(places(to as int), other, from as int, at as int, to as int)
+        }
     },
 ))]
 pub fn try_partition_places<E, P: Fn(usize) -> Result<bool, E>>(from: usize, to: usize, test: P) -> Result<usize, E> {
@@ -312,10 +392,10 @@ pub fn try_partition_places<E, P: Fn(usize) -> Result<bool, E>>(from: usize, to:
         invariant
             from <= low <= high <= to,
             forall|place: usize| from <= place < to ==> #[trigger] call_requires(test, (place,)),
-            forall|place: usize, held: Result<bool, E>| #[trigger] call_ensures(test, (place,), held) && held is Ok
-                ==> held->Ok_0 == passes(place),
-            from < low ==> passes((low - 1) as usize),
-            high < to ==> !passes(high),
+            forall|other: Test<usize>| #[trigger] tries_places(test, other) ==> {
+                &&& (from < low ==> other((low - 1) as usize))
+                &&& (high < to ==> !other(high))
+            },
         decreases high - low,
     ))]
     while low < high {
@@ -328,7 +408,15 @@ pub fn try_partition_places<E, P: Fn(usize) -> Result<bool, E>>(from: usize, to:
         let all = places(to as int);
         if from < low { assert(all[low - 1] == (low - 1) as usize); }
         if low < to { assert(all[low as int] == low); }
-        if descends(all, passes, from as int, to as int) {
+        assert forall|other: Test<usize>| #[trigger] tries_places(test, other) implies {
+            &&& boundary(all, other, from as int, low as int, to as int)
+            &&& descends(all, other, from as int, to as int) ==> cut(all, other, from as int, low as int, to as int)
+        } by {
+            if descends(all, other, from as int, to as int) {
+                boundary_cuts(all, other, from as int, low as int, to as int);
+            }
+        }
+        if tries_places(test, passes) && descends(all, passes, from as int, to as int) {
             boundary_cuts(all, passes, from as int, low as int, to as int);
         }
     }

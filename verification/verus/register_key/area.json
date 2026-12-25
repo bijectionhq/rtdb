@@ -15,9 +15,15 @@
     "proof::key_step::fits": "rust/crates/store/src/register/key_step.rs",
     "proof::key_step::has_at": "rust/crates/store/src/register/key_step.rs",
     "proof::key_step::scope_end": "rust/crates/store/src/register/key_step.rs",
+    "proof::key_step::same_bytes": "rust/crates/store/src/register/key_step.rs",
+    "proof::key_step::continuation_advances": "rust/crates/store/src/register/key_step.rs",
+    "proof::key_step::has_proper_prefix": "rust/crates/store/src/register/key_step.rs",
+    "proof::key_step::has_trailing_slash": "rust/crates/store/src/register/key_step.rs",
+    "proof::key_step::is_reserved_rtdb_root": "rust/crates/store/src/register/key_step.rs",
     "proof::laws::a_key_has_one_family": "verification/verus/register_key/laws.rs",
     "proof::laws::a_key_of_another_family_is_refused": "verification/verus/register_key/laws.rs",
-    "proof::laws::a_word_cannot_reach_another_family": "verification/verus/register_key/laws.rs"
+    "proof::laws::a_word_cannot_reach_another_family": "verification/verus/register_key/laws.rs",
+    "proof::laws::key_guards_enforce_progress_and_root_boundaries": "verification/verus/register_key/laws.rs"
   },
   "controls": {
     "a_word_holds_a_slash": {
@@ -118,6 +124,91 @@
         {
           "file": "rust/crates/store/src/register/key_step.rs",
           "function": "scope_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "distinct_keys_compare_equal": {
+      "defect": "Two byte slices of equal length are treated as equal without comparing bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "find": "        if left[i] != right[i] {\n",
+          "replace": "        if false && left[i] != right[i] {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "function": "same_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "stalled_cursor_accepted": {
+      "defect": "A repeated continuation cursor is accepted as advancing.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "find": "        Some(prev) => !same_bytes(prev, next),",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "function": "continuation_advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "bare_prefix_counted_as_proper": {
+      "defect": "A key equal to its removable root prefix is accepted as a child key.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "find": "    prefix.len() < key.len() && has_at(key, 0, prefix)",
+          "replace": "    prefix.len() <= key.len() && has_at(key, 0, prefix)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "function": "has_proper_prefix",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unslashed_root_accepted": {
+      "defect": "A removable root without a trailing slash is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "find": "    directory.len() > 0 && directory[directory.len() - 1] == b'/'",
+          "replace": "    directory.len() > 0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "function": "has_trailing_slash",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rtdb_root_escapes_reservation": {
+      "defect": "A directory under rtdb/ is not recognized as the reserved family root.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "find": "        && directory[4] == b'/'",
+          "replace": "        && directory[4] == b'x'"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/key_step.rs",
+          "function": "is_reserved_rtdb_root",
           "category": "postcondition not satisfied"
         }
       ]

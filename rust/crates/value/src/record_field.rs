@@ -13,6 +13,11 @@ verus! {
 /// Whether one item may stand directly before another.
 pub type Order<T> = spec_fn(T, T) -> bool;
 
+/// `before` answers according to `order`.
+pub open spec fn orders<T, Before: Fn(&T, &T) -> bool>(before: Before, order: Order<T>) -> bool {
+    forall|a: &T, b: &T, held: bool| #[trigger] call_ensures(before, (a, b), held) ==> held == order(*a, *b)
+}
+
 /// Each of the first `through` items may stand after the one before it.
 pub open spec fn chained<T>(items: Seq<T>, order: Order<T>, through: int) -> bool {
     forall|i: int| 0 < i < through && i < items.len() ==> order(items[i - 1], #[trigger] items[i])
@@ -56,26 +61,27 @@ pub fn fixed<const N: usize>(bytes: &[u8]) -> Option<[u8; N]> {
 /// Whether each item may stand after the one before it.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(order): Ghost<Order<T>>
     requires
         forall|a: &T, b: &T| #[trigger] call_requires(before, (a, b)),
-        forall|a: &T, b: &T, held: bool| #[trigger] call_ensures(before, (a, b), held) ==> held == order(*a, *b),
-    ensures out == chained(items@, order, items@.len() as int),
+    ensures
+        forall|order: Order<T>| #[trigger] orders(before, order) ==> out == chained(items@, order, items@.len() as int),
 ))]
 pub fn ascends<T, Before: Fn(&T, &T) -> bool>(items: &[T], before: Before) -> bool {
     let mut at: usize = 1;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             1 <= at,
-            chained(items@, order, at as int),
+            forall|order: Order<T>| #[trigger] orders(before, order) ==> chained(items@, order, at as int),
             forall|a: &T, b: &T| #[trigger] call_requires(before, (a, b)),
-            forall|a: &T, b: &T, held: bool| #[trigger] call_ensures(before, (a, b), held) ==> held == order(*a, *b),
         decreases items@.len() - at,
     ))]
     while at < items.len() {
         if !before(&items[at - 1], &items[at]) {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(!order(items@[at - 1], items@[at as int])); }
+            proof! {
+                assert forall|order: Order<T>| #[trigger] orders(before, order) implies
+                    !order(items@[at - 1], items@[at as int]) by {}
+            }
             return false;
         }
         at += 1;

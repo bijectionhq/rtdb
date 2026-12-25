@@ -10,6 +10,13 @@
     "proof::production::admits": "rust/crates/history/src/pin_charge.rs",
     "proof::production::stands_until": "rust/crates/history/src/pin_charge.rs",
     "proof::production::earliest_end": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::free_slots": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::fits_capacity": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::window_warns_after": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::window_early": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::arm_fence_active": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::schema_id_matches": "rust/crates/history/src/pin_charge.rs",
+    "proof::production::enrollment_notice_valid": "rust/crates/history/src/pin_charge.rs",
     "proof::laws::a_later_witness_below_every_fence_never_raises_the_count": "verification/verus/pin_charge/laws.rs",
     "proof::laws::what_the_writer_orders_the_fold_accepts": "verification/verus/pin_charge/laws.rs"
   },
@@ -86,6 +93,125 @@
         {
           "file": "rust/crates/history/src/pin_charge.rs",
           "function": "admits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "free_slots_ignores_used": {
+      "defect": "`free_slots` returns the whole limit even when slots are occupied.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "    if used < limit { limit - used } else { 0 }",
+          "replace": "    if used < limit { limit } else { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "free_slots",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "fits_capacity_refuses_exact_limit": {
+      "defect": "`fits_capacity` refuses a count equal to the inclusive limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "    count <= limit",
+          "replace": "    count < limit"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "fits_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_warns_after_accepts_zero_headroom": {
+      "defect": "`window_warns_after` accepts a warning instant equal to now.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "    now < warn_at",
+          "replace": "    now <= warn_at"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "window_warns_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "window_early_misses_equal_expiry": {
+      "defect": "`window_early` treats an expiry equal to the cut time as not early.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "    expires <= time",
+          "replace": "    expires < time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "window_early",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "arm_fence_active_ignores_past": {
+      "defect": "`arm_fence_active` treats every arming as already past its fence.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "    has_arm && past",
+          "replace": "    has_arm"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "arm_fence_active",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "schema_id_matches_accepts_any_present": {
+      "defect": "`schema_id_matches` accepts any held schema id without comparing bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "            let same = *id == *expected;",
+          "replace": "            let same = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "schema_id_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "enrollment_notice_valid_ignores_bounds": {
+      "defect": "`enrollment_notice_valid` ignores invalid clock bounds.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "find": "    bounds_valid && notice_ok && before_warn",
+          "replace": "    notice_ok && before_warn"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/pin_charge.rs",
+          "function": "enrollment_notice_valid",
           "category": "postcondition not satisfied"
         }
       ]

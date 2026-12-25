@@ -94,7 +94,7 @@ impl<R: RootRegisterWrite> TrustRootAdmin<R> {
     /// concurrent control process leaves the set as it is.
     pub async fn genesis(&self, root: &AssignmentRoot) -> Result<Genesis> {
         let held = self.register.current().await?;
-        if held.value.version() != 0 {
+        if !root_change::genesis_needed(held.value.version()) {
             return Ok(Genesis::Past);
         }
         let next = held.value.apply(root.registration()?);
@@ -186,7 +186,7 @@ impl<R: SignerRegisterWrite> TrustRootAdmin<R> {
         }
         let staged = custody.stage(version).await?.slot();
         let opened = custody.open(version).await?.slot();
-        if staged != opened || opened.version() != version {
+        if !root_change::signer_custody_matches(staged == opened, opened.version(), version) {
             return Err(Anomaly::from_code(crate::errors::GRANT_ROOTS, "The staged signing key changed when opened from custody"));
         }
         still_home.await?;

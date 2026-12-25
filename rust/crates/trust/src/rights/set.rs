@@ -4,6 +4,7 @@
 //! mounts this file.
 
 #![allow(unexpected_cfgs)]
+#![allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -11,8 +12,9 @@ use vstd::prelude::*;
 use super::{grant_step::{self, Grant}, write_step::{self, WritePath, WriteUse}};
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, Ord, PartialOrd, Hash, serde::Serialize, serde::Deserialize))]
-#[cfg_attr(not(verus_keep_ghost), serde(rename_all = "kebab-case"))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Ord, PartialOrd, Hash, serde::Serialize, serde::Deserialize))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), serde(rename_all = "kebab-case"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify(external_derive(Serialize), external_derive(Deserialize)))]
 #[repr(u8)]
 pub enum Right {
     Read = 0,
@@ -27,7 +29,7 @@ pub enum Right {
     Export = 10,
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl Right {
     pub const ALL: [Self; 9] = [
         Self::Read,
@@ -43,10 +45,11 @@ impl Right {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, PartialEq, Eq, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, PartialEq, Eq, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RightSet(u16);
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl RightSet {
     pub const NONE: Self = Self(0);
     pub const ALL: Self = Self(0x7f);
@@ -59,7 +62,7 @@ impl RightSet {
 /// The bits of all rights that there are: ordinals 0 to 6, 9 and 10.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 const KNOWN_BITS: u16 = 0x67f;
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 const _: () = assert!(KNOWN_BITS == RightSet::ALL.with(Right::Erase).with(Right::Export).bits());
 
 #[cfg(verus_keep_ghost)]
@@ -301,4 +304,63 @@ impl RightSet {
 
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == ceiling.covers(self)))]
     pub const fn is_subset_of(self, ceiling: Self) -> bool { ceiling.0 & self.0 == self.0 }
+
+    /// Builds a right set from a list of distinct rights, refusing any duplicate right.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            out is Some <==> (forall|i: int, j: int| 0 <= i < j < rights@.len() ==> #[trigger] rights@[i] != #[trigger] rights@[j]),
+            out matches Some(set) ==> (forall|r: Right| #[trigger] set.holds(r)
+                <==> exists|k: int| 0 <= k < rights@.len() && #[trigger] rights@[k] == r),
+    ))]
+    pub fn from_distinct(rights: &[Right]) -> Option<Self> {
+        let mut set = Self::empty();
+        let mut i: usize = 0;
+        #[cfg_attr(verus_keep_ghost, verus_spec(
+            invariant
+                i <= rights@.len(),
+                forall|a: int, b: int| 0 <= a < b < i ==> #[trigger] rights@[a] != #[trigger] rights@[b],
+                forall|r: Right| #[trigger] set.holds(r) <==> exists|k: int| 0 <= k < i && #[trigger] rights@[k] == r,
+            decreases rights@.len() - i,
+        ))]
+        while i < rights.len() {
+            let right = rights[i];
+            if set.contains(right) {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    let k = choose|k: int| 0 <= k < i && rights@[k] == right;
+                    assert(0 <= k && k < i as int && (i as int) < rights@.len() && rights@[k] == rights@[i as int]);
+                }
+                return None;
+            }
+            let next = set.with(right);
+            #[cfg(verus_keep_ghost)]
+            proof! {
+                assert forall|a: int, b: int| 0 <= a < b < i + 1 ==> #[trigger] rights@[a] != #[trigger] rights@[b] by {
+                    if b == i as int && rights@[a] == right {
+                        assert(0 <= a < i && rights@[a] == right);
+                        assert(set.holds(right));
+                    }
+                };
+                assert forall|r: Right| #[trigger] next.holds(r) <==> exists|k: int| 0 <= k < i + 1 && #[trigger] rights@[k] == r by {
+                    if set.holds(r) {
+                        let k = choose|k: int| 0 <= k < i && rights@[k] == r;
+                        assert(0 <= k && k < i + 1 && rights@[k] == r);
+                    } else if r == right {
+                        assert(0 <= i as int && (i as int) < i + 1 && rights@[i as int] == r);
+                    }
+                    if exists|k: int| 0 <= k < i + 1 && #[trigger] rights@[k] == r {
+                        let k = choose|k: int| 0 <= k < i + 1 && rights@[k] == r;
+                        if k < i {
+                            assert(set.holds(r));
+                        } else {
+                            assert(k == i as int && r == right);
+                        }
+                    }
+                };
+            }
+            set = next;
+            i += 1;
+        }
+        Some(set)
+    }
 }

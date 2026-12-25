@@ -25,13 +25,19 @@ use crate::{
 };
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod narrowing;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod chain_step;
-mod link_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod link_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod root_change;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod threshold_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod versions;
 pub use chain_step::MAX_CHAIN_BYTES;
 pub use narrowing::{DUE_TICKET_MICROS, MAX_LEAF_MICROS};
@@ -331,8 +337,8 @@ impl<T: Signable> From<Signed<T>> for RootSigned<T> {
 impl<T: Signable> RootSigned<T> {
     pub fn new(mut signatures: Vec<Signed<T>>) -> Result<Self> {
         signatures.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-        let repeated = !signatures.is_sorted_by(|left, right| left != right);
-        if signatures.is_empty() || signatures.len() > MAX_KEYS || repeated {
+        let distinct = signatures.is_sorted_by(|left, right| left != right);
+        if !link_step::root_signed_new_valid(signatures.len(), MAX_KEYS, distinct) {
             return Err(invalid_capability());
         }
         Ok(Self { signatures })
@@ -374,15 +380,15 @@ impl<T: Signable> RootSigned<T> {
     /// Decodes the canonical form only: an array holds at least two signatures, in strictly ascending byte order.
     fn decode(decoder: &mut Reader<'_>) -> Option<Self> {
         if decoder.at_bytes()? {
-            return Some(Signed::<T>::from_bytes(decoder.bytes()?).ok()?.into());
+            return Some(decode_signed::<T>(decoder)?.into());
         }
-        let count = usize::try_from(decoder.array()?).ok()?;
-        if !(2..=MAX_KEYS).contains(&count) {
+        let count = decode_usize(decoder.array()?)?;
+        if !link_step::root_signed_count_valid(count, MAX_KEYS) {
             return None;
         }
         let mut signatures: Vec<Signed<T>> = Vec::with_capacity(count);
         for _ in 0..count {
-            let signed = Signed::<T>::from_bytes(decoder.bytes()?).ok()?;
+            let signed = decode_signed::<T>(decoder)?;
             if signatures.last().is_some_and(|prior| prior.as_bytes() >= signed.as_bytes()) {
                 return None;
             }
@@ -402,7 +408,7 @@ pub struct RootCeiling {
 
 impl RootCeiling {
     pub fn valid(&self) -> bool {
-        self.coverage.valid() && !self.rights.is_empty()
+        link_step::ceiling_valid(self.coverage.valid(), self.rights.is_empty())
     }
 
     pub fn contains(&self, narrower: &Self) -> bool {
@@ -411,7 +417,7 @@ impl RootCeiling {
     }
 
     pub fn strictly_wider_than(&self, prior: &Self) -> bool {
-        self.contains(prior) && self != prior
+        link_step::strictly_wider(self.contains(prior), self == prior)
     }
 }
 
@@ -529,7 +535,7 @@ impl PoolSignerSlot {
     }
 
     fn valid(&self) -> bool {
-        self.version > 0 && self.key.algorithm() == SignatureAlgorithm::Ed25519
+        link_step::pool_signer_valid(self.version, self.key.algorithm() == SignatureAlgorithm::Ed25519)
     }
 }
 
@@ -673,7 +679,8 @@ impl RootSet {
     /// The successor that records `digest` as the cell's configured access policy at the next version. Recording the
     /// policy already current is refused, so each revision is created once.
     pub fn record_policy(&self, digest: [u8; 32]) -> Result<Self> {
-        if digest == [0; 32] || self.configured_policy.is_some_and(|current| current.digest == digest) {
+        let already = self.configured_policy.is_some_and(|current| current.digest == digest);
+        if !root_change::may_record_policy(digest != [0; 32], already) {
             return Err(invalid_transition());
         }
         let version = rtdb_value::counter::next_u64(self.version, invalid_transition)?;
@@ -712,32 +719,51 @@ impl RootSet {
     }
 
     pub fn valid(&self) -> bool {
-        self.revocations.is_sorted_by(|left, right| left.principal() < right.principal() && left.cell() == right.cell())
-            && self.revocations.iter().all(|row| !row.revocation_id().is_nil())
-            && self.configured_policy.is_none_or(|policy| root_change::policy_stands(policy.digest != [0; 32], policy.version, self.version))
-            && self.roots.len() <= MAX_ROOTS
-            && self.roots.iter().all(|(id, root)| {
-                let before = root.rotated_from.as_ref()
-                    .map(|prior| versions::Before { version: prior.version, same_rule: prior.rule == root.rule });
-                versions::root_stands(root.version, self.version, before)
-                    && root.ceiling.valid()
-                    && (id.as_str() != ASSIGNMENT_ROOT || root.ceiling.coverage == Coverage::Cell)
-            })
+        let (ordered, identified) = self.revocations_valid();
+        let policy_ok = self.configured_policy.is_none_or(|policy| {
+            root_change::policy_stands(policy.digest != [0; 32], policy.version, self.version)
+        });
+        root_change::root_set_valid(ordered, identified, policy_ok, self.roots.len(), MAX_ROOTS, self.roots_valid())
+    }
+
+    fn revocations_valid(&self) -> (bool, bool) {
+        let ordered = self.revocations.is_sorted_by(|left, right| left.principal() < right.principal() && left.cell() == right.cell());
+        let identified = self.revocations.iter().all(|row| !row.revocation_id().is_nil());
+        (ordered, identified)
+    }
+
+    fn roots_valid(&self) -> bool {
+        self.roots.iter().all(|(id, root)| {
+            let before = root.rotated_from.as_ref()
+                .map(|prior| versions::Before { version: prior.version, same_rule: prior.rule == root.rule });
+            let stands = versions::root_stands(root.version, self.version, before);
+            root_change::root_entry_valid(
+                stands, root.ceiling.valid(), id.as_str() == ASSIGNMENT_ROOT, root.ceiling.coverage == Coverage::Cell,
+            )
+        })
     }
 
     pub fn apply(&self, transition: RootTransition) -> Result<Self> {
         let version = rtdb_value::counter::next_u64(self.version, invalid_transition)?;
         let mut next = self.clone();
         next.version = version;
+        next.apply_edit(version, transition)?;
+        if !next.valid() {
+            return Err(invalid_transition());
+        }
+        Ok(next)
+    }
+
+    fn apply_edit(&mut self, version: u64, transition: RootTransition) -> Result<()> {
         match transition {
             RootTransition::Register { id, ceiling, rule } => {
                 if !root_change::may_edit(self.roots.contains_key(&id), Edit::Register { valid: ceiling.valid() }) {
                     return Err(invalid_transition());
                 }
-                next.roots.insert(id, Root { version, ceiling, rule, rotated_from: None });
+                self.roots.insert(id, Root { version, ceiling, rule, rotated_from: None });
             }
             RootTransition::Widen { id, ceiling } => {
-                let root = next.roots.get_mut(&id).ok_or_else(invalid_transition)?;
+                let root = self.roots.get_mut(&id).ok_or_else(invalid_transition)?;
                 let edit = Edit::Widen { valid: ceiling.valid(), wider: ceiling.strictly_wider_than(&root.ceiling) };
                 if !root_change::may_edit(true, edit) {
                     return Err(invalid_transition());
@@ -747,15 +773,12 @@ impl RootSet {
                 root.rotated_from = None;
             }
             RootTransition::Remove { id } => {
-                if !root_change::may_edit(next.roots.remove(&id).is_some(), Edit::Remove) {
+                if !root_change::may_edit(self.roots.remove(&id).is_some(), Edit::Remove) {
                     return Err(invalid_transition());
                 }
             }
         }
-        if !next.valid() {
-            return Err(invalid_transition());
-        }
-        Ok(next)
+        Ok(())
     }
 
     pub(crate) fn rotate(&self, cell: &CellName, rotation: &Rotation) -> Result<RotationDecision> {
@@ -803,10 +826,7 @@ impl RootSet {
 impl RootVersions {
     /// The least versions at which `root`'s definition at `version` can be observed.
     pub fn naming(root: &RootRef, version: u64) -> Self {
-        match root {
-            RootRef::PoolSigner { .. } => Self { cell: 0, signer: version },
-            RootRef::Operator(_) => Self { cell: version, signer: 0 },
-        }
+        Self::of_root(matches!(root, RootRef::PoolSigner { .. }), version)
     }
 }
 
@@ -822,7 +842,7 @@ impl RootStream {
     pub const EPOCH: u64 = 1;
 
     pub fn new(source: [u8; 32], incarnation: [u8; 16]) -> Result<Self> {
-        if source == [0; 32] || incarnation == [0; 16] {
+        if !link_step::root_stream_valid(&source, &incarnation) {
             return Err(invalid_transition());
         }
         Ok(Self { source, incarnation })
@@ -1109,7 +1129,7 @@ struct Coordinates {
 
 impl Coordinates {
     fn new(cell: CellName, root: RootRef, root_version: u64) -> Result<Self> {
-        if root_version == 0 {
+        if !link_step::coordinates_valid(root_version) {
             return Err(invalid_capability());
         }
         Ok(Self { cell, root, root_version })
@@ -1177,7 +1197,7 @@ struct Delegations {
 
 impl Delegations {
     fn new(first: RootSigned<Delegation>, rest: Vec<Signed<Delegation>>) -> Result<Self> {
-        if rest.len() >= MAX_DELEGATIONS {
+        if !link_step::delegations_count_valid(1usize.saturating_add(rest.len()), MAX_DELEGATIONS) {
             return Err(invalid_capability());
         }
         Ok(Self { first, rest })
@@ -1209,13 +1229,13 @@ impl Delegations {
     }
 
     fn decode(decoder: &mut Reader<'_>, count: usize) -> Option<Self> {
-        if !(1..=MAX_DELEGATIONS).contains(&count) {
+        if !link_step::delegations_count_valid(count, MAX_DELEGATIONS) {
             return None;
         }
         let first = RootSigned::decode(decoder)?;
         let mut rest = Vec::with_capacity(count - 1);
         for _ in 1..count {
-            rest.push(Signed::<Delegation>::from_bytes(decoder.bytes()?).ok()?);
+            rest.push(decode_signed::<Delegation>(decoder)?);
         }
         Some(Self { first, rest })
     }
@@ -1466,23 +1486,7 @@ impl Chain {
 
     pub fn decode_cbor(bytes: &[u8]) -> Result<Self> {
         check_chain_size(bytes.len())?;
-        let parsed = (|| -> Option<Self> {
-            let mut decoder = Reader::new(bytes);
-            if decoder.array()? != 5 {
-                return None;
-            }
-            let coordinates = Coordinates::decode(&mut decoder)?;
-            let delegation_count = usize::try_from(decoder.array()?).ok()?;
-            let links = if delegation_count == 0 {
-                Links::Leaf(RootSigned::decode(&mut decoder)?)
-            } else {
-                let delegations = Delegations::decode(&mut decoder, delegation_count)?;
-                let leaf = Signed::<Leaf>::from_bytes(decoder.bytes()?).ok()?;
-                Links::Delegated { delegations, leaf }
-            };
-            decoder.finished().then_some(Self { coordinates, links })
-        })()
-        .ok_or_else(invalid_capability)?;
+        let parsed = decode_chain_body(bytes).ok_or_else(invalid_capability)?;
         if parsed.encode_cbor().as_slice() != bytes {
             return Err(invalid_capability());
         }
@@ -1551,13 +1555,7 @@ impl Chain {
             }
         };
 
-        let issuer = match self.root() {
-            RootRef::Operator(_) => Issuer::Operator,
-            RootRef::PoolSigner { .. } => Issuer::PoolSigner {
-                direct: self.delegation_count() == 0,
-                one_database: matches!(leaf.coverage, Coverage::Database { .. }),
-            },
-        };
+        let issuer = self.issuer_for(&leaf);
         let assigned = self.coordinates.assigned();
         let root = Listed::root(&ceiling, assigned);
         let checked = Checked::every(&links);
@@ -1577,6 +1575,37 @@ impl Chain {
             RootRef::PoolSigner { .. } => None,
         };
         Ok((leaf, member))
+    }
+
+    fn issuer_for(&self, leaf: &Leaf) -> Issuer {
+        match self.root() {
+            RootRef::Operator(_) => Issuer::Operator,
+            RootRef::PoolSigner { .. } => Issuer::PoolSigner {
+                direct: self.delegation_count() == 0,
+                one_database: matches!(leaf.coverage, Coverage::Database { .. }),
+            },
+        }
+    }
+}
+
+fn decode_chain_body(bytes: &[u8]) -> Option<Chain> {
+    let mut decoder = Reader::new(bytes);
+    if decoder.array()? != 5 {
+        return None;
+    }
+    let coordinates = Coordinates::decode(&mut decoder)?;
+    let links = decode_chain_links(&mut decoder)?;
+    decoder.finished().then_some(Chain { coordinates, links })
+}
+
+fn decode_chain_links(decoder: &mut Reader<'_>) -> Option<Links> {
+    let delegation_count = decode_usize(decoder.array()?)?;
+    if delegation_count == 0 {
+        Some(Links::Leaf(RootSigned::decode(decoder)?))
+    } else {
+        let delegations = Delegations::decode(decoder, delegation_count)?;
+        let leaf = decode_signed::<Leaf>(decoder)?;
+        Some(Links::Delegated { delegations, leaf })
     }
 }
 
@@ -1617,7 +1646,7 @@ impl<S: Attestable> Signable for Attestation<S> {
         let activation = decoder.u64()?;
         let expires_at = Timestamp(decoder.i64()?);
         let encoded = decoder.bytes()?;
-        if encoded.len() > S::MAX_PAYLOAD_BYTES || !decoder.finished() {
+        if !link_step::attestation_payload_valid(encoded.len(), S::MAX_PAYLOAD_BYTES, decoder.finished()) {
             return None;
         }
         let statement = S::decode_cbor(encoded)?;
@@ -1745,10 +1774,9 @@ pub(crate) fn encode_root_ref(
 
 pub(crate) fn decode_root_ref(decoder: &mut Reader<'_>) -> Option<RootRef> {
     let count = decoder.array()?;
-    match (decoder.u8()?, count) {
-        (0, 2) => Some(RootRef::PoolSigner { pool: PoolName::try_from(decoder.str()?.to_owned()).ok()? }),
-        (1, 2) => Some(RootRef::Operator(RootId::try_from(decoder.str()?.to_owned()).ok()?)),
-        _ => None,
+    match link_step::root_ref_kind(decoder.u8()?, count)? {
+        link_step::RootRefKind::PoolSigner => Some(RootRef::PoolSigner { pool: decode_pool_name(decoder)? }),
+        link_step::RootRefKind::Operator => Some(RootRef::Operator(decode_root_id(decoder)?)),
     }
 }
 
@@ -1776,20 +1804,19 @@ pub(crate) fn encode_label_coverage(
 
 pub(crate) fn decode_label_coverage(decoder: &mut Reader<'_>) -> Option<LabelCoverage> {
     let count = decoder.array()?;
-    match (decoder.u8()?, count) {
-        (0, 1) => Some(LabelCoverage::All),
-        (1, 3) => {
+    match link_step::label_coverage_kind(decoder.u8()?, count)? {
+        link_step::LabelCoverageKind::All => Some(LabelCoverage::All),
+        link_step::LabelCoverageKind::Only => {
             let read = decode_label_set(decoder)?;
             let write = decode_label_set(decoder)?;
             let labels = LabelCoverage::Only(LabelScope { read, write });
             labels.valid().then_some(labels)
         }
-        _ => None,
     }
 }
 
 fn decode_label_set(decoder: &mut Reader<'_>) -> Option<BTreeSet<Vec<u8>>> {
-    let len = usize::try_from(decoder.array()?).ok()?;
+    let len = decode_usize(decoder.array()?)?;
     if len > MAX_LABELS {
         return None;
     }
@@ -1797,10 +1824,8 @@ fn decode_label_set(decoder: &mut Reader<'_>) -> Option<BTreeSet<Vec<u8>>> {
     let mut previous: Option<Vec<u8>> = None;
     for _ in 0..len {
         let label = decoder.bytes()?.to_vec();
-        if label.is_empty() || label.len() > MAX_LABEL_BYTES {
-            return None;
-        }
-        if previous.as_ref().is_some_and(|prior| prior.as_slice() >= label.as_slice()) {
+        let strictly_after = previous.as_ref().is_none_or(|prior| prior.as_slice() < label.as_slice());
+        if !link_step::label_item_valid(label.len(), MAX_LABEL_BYTES, strictly_after) {
             return None;
         }
         previous = Some(label.clone());
@@ -1839,35 +1864,38 @@ pub(crate) fn encode_coverage(
 
 pub(crate) fn decode_coverage(decoder: &mut Reader<'_>) -> Option<Coverage> {
     let count = decoder.array()?;
-    match (decoder.u8()?, count) {
-        (0, 1) => Some(Coverage::Cell),
-        (1, 2) => {
-            let len = usize::try_from(decoder.array()?).ok()?;
-            if !(1..=MAX_COVERAGE_RANGES).contains(&len) {
-                return None;
-            }
-            let mut ranges = Vec::with_capacity(len);
-            for _ in 0..len {
-                let bounds = decoder.array()?;
-                let start = decoder.bytes()?.to_vec();
-                let end = match bounds {
-                    1 => None,
-                    2 => Some(decoder.bytes()?.to_vec()),
-                    _ => return None,
-                };
-                ranges.push(KeyRange::new(start, end).ok()?);
-            }
-            Some(Coverage::KeyRanges { ranges })
-        }
-        (2, 4) => {
-            let id = decoder.bytes()?.try_into().ok()?;
-            let birth_key = decoder.bytes()?.to_vec();
-            let labels = decode_label_coverage(decoder)?;
-            let coverage = Coverage::Database { id, birth_key, labels };
-            coverage.valid().then_some(coverage)
-        }
-        _ => None,
+    match link_step::coverage_kind(decoder.u8()?, count)? {
+        link_step::CoverageKind::Cell => Some(Coverage::Cell),
+        link_step::CoverageKind::KeyRanges => Some(Coverage::KeyRanges { ranges: decode_key_ranges(decoder)? }),
+        link_step::CoverageKind::Database => decode_database_coverage(decoder),
     }
+}
+
+fn decode_key_ranges(decoder: &mut Reader<'_>) -> Option<Vec<KeyRange>> {
+    let len = decode_usize(decoder.array()?)?;
+    if !link_step::range_count_valid(len, MAX_COVERAGE_RANGES) {
+        return None;
+    }
+    let mut ranges = Vec::with_capacity(len);
+    for _ in 0..len {
+        ranges.push(decode_key_range(decoder)?);
+    }
+    Some(ranges)
+}
+
+fn decode_key_range(decoder: &mut Reader<'_>) -> Option<KeyRange> {
+    let has_end = link_step::range_bound_has_end(decoder.array()?)?;
+    let start = decoder.bytes()?.to_vec();
+    let end = if has_end { Some(decoder.bytes()?.to_vec()) } else { None };
+    KeyRange::new(start, end).ok()
+}
+
+fn decode_database_coverage(decoder: &mut Reader<'_>) -> Option<Coverage> {
+    let id = decode_fixed::<16>(decoder)?;
+    let birth_key = decoder.bytes()?.to_vec();
+    let labels = decode_label_coverage(decoder)?;
+    let coverage = Coverage::Database { id, birth_key, labels };
+    coverage.valid().then_some(coverage)
 }
 
 pub(crate) fn encode_ceiling(
@@ -1907,16 +1935,16 @@ pub(crate) fn encode_pool_ceiling(
 
 fn decode_pool_ceiling(decoder: &mut Reader<'_>) -> Option<PoolCeiling> {
     let length = decoder.array()?;
-    match (decoder.u8()?, length) {
-        (0, 1) => Some(PoolCeiling::CellWide),
-        (1, 2) => {
+    match link_step::pool_ceiling_kind(decoder.u8()?, length)? {
+        link_step::PoolCeilingKind::CellWide => Some(PoolCeiling::CellWide),
+        link_step::PoolCeilingKind::Pools => {
             let count = usize::try_from(decoder.array()?).ok()?;
             if count == 0 {
                 return None;
             }
             let mut pools = Vec::new();
             for _ in 0..count {
-                let pool = PoolName::try_from(decoder.str()?.to_owned()).ok()?;
+                let pool = decode_pool_name(decoder)?;
                 if pools.last().is_some_and(|prior| prior >= &pool) {
                     return None;
                 }
@@ -1924,7 +1952,6 @@ fn decode_pool_ceiling(decoder: &mut Reader<'_>) -> Option<PoolCeiling> {
             }
             Some(PoolCeiling::Pools { pools: NonemptyPools(pools) })
         }
-        _ => None,
     }
 }
 
@@ -1947,26 +1974,51 @@ pub(crate) fn encode_rule(
 
 pub(crate) fn decode_rule(decoder: &mut Reader<'_>) -> Option<RootRule> {
     let count = decoder.array()?;
-    match (decoder.u8()?, count) {
-        (0, 2) => Some(RootRule::Single { key: PublicKey::from_spki(decoder.bytes()?).ok()? }),
-        (1, 3) => {
-            let k = usize::try_from(decoder.u64()?).ok()?;
-            let key_count = usize::try_from(decoder.array()?).ok()?;
-            if key_count > MAX_KEYS {
-                return None;
-            }
-            let mut keys = Vec::with_capacity(key_count);
-            for _ in 0..key_count {
-                let key = PublicKey::from_spki(decoder.bytes()?).ok()?;
-                if keys.last().is_some_and(|prior: &PublicKey| prior.spki() >= key.spki()) {
-                    return None;
-                }
-                keys.push(key);
-            }
-            Some(RootRule::Threshold(ThresholdRule::new(k, keys).ok()?))
-        }
-        _ => None,
+    match link_step::rule_kind(decoder.u8()?, count)? {
+        link_step::RuleKind::Single => Some(RootRule::Single { key: decode_public_key(decoder)? }),
+        link_step::RuleKind::Threshold => decode_threshold_rule(decoder).map(RootRule::Threshold),
     }
+}
+
+fn decode_threshold_rule(decoder: &mut Reader<'_>) -> Option<ThresholdRule> {
+    let k = decode_usize(decoder.u64()?)?;
+    let key_count = decode_usize(decoder.array()?)?;
+    if key_count > MAX_KEYS {
+        return None;
+    }
+    let mut keys = Vec::with_capacity(key_count);
+    for _ in 0..key_count {
+        let key = decode_public_key(decoder)?;
+        if keys.last().is_some_and(|prior: &PublicKey| prior.spki() >= key.spki()) {
+            return None;
+        }
+        keys.push(key);
+    }
+    ThresholdRule::new(k, keys).ok()
+}
+
+fn decode_usize(value: u64) -> Option<usize> {
+    usize::try_from(value).ok()
+}
+
+fn decode_fixed<const N: usize>(decoder: &mut Reader<'_>) -> Option<[u8; N]> {
+    decoder.bytes()?.try_into().ok()
+}
+
+fn decode_signed<T: Signable>(decoder: &mut Reader<'_>) -> Option<Signed<T>> {
+    Signed::<T>::from_bytes(decoder.bytes()?).ok()
+}
+
+fn decode_public_key(decoder: &mut Reader<'_>) -> Option<PublicKey> {
+    PublicKey::from_spki(decoder.bytes()?).ok()
+}
+
+fn decode_pool_name(decoder: &mut Reader<'_>) -> Option<PoolName> {
+    PoolName::try_from(decoder.str()?.to_owned()).ok()
+}
+
+fn decode_root_id(decoder: &mut Reader<'_>) -> Option<RootId> {
+    RootId::try_from(decoder.str()?.to_owned()).ok()
 }
 
 fn invalid_transition() -> Anomaly {

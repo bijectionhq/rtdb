@@ -12,7 +12,7 @@ use super::leaf_sort_step::{self, KeyedRow};
 #[cfg(verus_keep_ghost)]
 use super::laws::{rank_is_unsigned_iid_then_descending_index, row_rank};
 #[cfg(verus_keep_ghost)]
-use super::leaf_merge_step::{iid_rank, iid_rank_exposes_the_row_key, ordered, IidAt};
+use super::leaf_merge_step::{iid_at_of, iid_rank, iid_rank_exposes_the_row_key, ordered, reads_iid, total_iid, total_iid_reads, IidAt};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -101,18 +101,14 @@ where
 ///
 /// `stored` is the leaf's ordered part, `pending` its log with each row's IID.
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
-    with Ghost(iid_at): Ghost<IidAt>
     requires
-        ordered(stored@, iid_rank(iid_at)),
-        keyed(pending@, iid_at),
+        total_iid(read_iid),
+        ordered(stored@, iid_rank(iid_at_of(read_iid))),
+        keyed(pending@, iid_at_of(read_iid)),
         stored@.len() + pending@.len() <= usize::MAX,
-        forall |row: u32| (#[trigger] iid_at(row)).len() == 16,
-        forall |row: u32| #[trigger] read_iid.requires((row,)),
-        forall |row: u32, found: Result<[u8; 16], E>|
-            #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid_at(row),
     ensures result matches Ok(rows) ==> {
         &&& forall|row: u32| #[trigger] rows@.contains(row)
-            <==> leaf_holds(stored@, pending@, row) && iid_at(row) == iid@
+            <==> leaf_holds(stored@, pending@, row) && iid_at_of(read_iid)(row) == iid@
         &&& forall|i: int, j: int| 0 <= i < j < rows@.len() ==> #[trigger] rows@[i] >= #[trigger] rows@[j]
     },
 ))]
@@ -122,6 +118,10 @@ pub(crate) fn rows_of_iid<F, E>(
 where
     F: Copy + Fn(u32) -> Result<[u8; 16], E>,
 {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost iid_at = iid_at_of(read_iid); }
+    #[cfg(verus_keep_ghost)]
+    proof! { total_iid_reads(read_iid); }
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(iid_at) }
     let searched = first_candidate(stored, iid, read_iid);
@@ -234,11 +234,10 @@ where
         #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(found) && found@ == iid@))]
         |_row: u32| -> Result<[u8; 16], E> { Ok(*iid) }
     };
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(added), Ghost(ours) }
     let merged = leaf_sort_step::merge_pending_rows(&run, logged.into_iter(), same);
     #[cfg(verus_keep_ghost)]
     proof! {
+        assert(reads_iid(same, ours));
         if merged is Ok {
             let rows = merged->Ok_0;
             rows@.to_multiset_ensures();

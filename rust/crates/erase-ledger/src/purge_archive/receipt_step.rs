@@ -64,12 +64,9 @@ pub(super) struct Standing<P, L> {
     pub(super) owed: u64,
     pub(super) receipt: Receipt<P>,
     /// Who owed a root after the receipt was given up. Whoever is told the last word is told this beside it.
-    #[cfg_attr(not(verus_keep_ghost), serde(default = "none_late", skip_serializing_if = "Option::is_none"))]
+    #[cfg_attr(not(verus_keep_ghost), serde(default = "Option::default", skip_serializing_if = "Option::is_none"))]
     pub(super) late: Option<L>,
 }
-
-#[cfg(not(verus_keep_ghost))]
-fn none_late<L>() -> Option<L> { None }
 
 /// Why a receipt is not given up.
 pub(super) enum Stays {

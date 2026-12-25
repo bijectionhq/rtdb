@@ -1,0 +1,206 @@
+//! Verified field-memory and traversal-limit decisions for [`crate::fields`].
+//!
+//! Computes what Prost may allocate for a protobuf field by its descriptor type number and repetition label,
+//! and decides traversal recursion depth, saturating memory charges, and per-field entry count limits.
+//! Mounted by Verus area `wire_rules`.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// A list grows by doubling, and holds its former part while it moves. Its first entry makes room for up to four.
+pub const GROWTH: usize = 4;
+/// A map also keeps places free and a byte for each place, which this covers in every entry.
+pub const MAP_ENTRY_BYTES: usize = 24;
+/// What the allocation of a string or of bytes takes beside them.
+pub const TEXT_BYTES: usize = 64;
+/// Bound schema traversal before Prost's own recursion checks run.
+pub const RECURSION_LIMIT: usize = 100;
+
+/// Protobuf field category for allocation estimation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum WireFieldKind {
+    Map,
+    Message,
+    String,
+    Bytes,
+    Fixed64,
+    Fixed32,
+    Varint64,
+    Varint32,
+    Bool,
+    Group,
+}
+
+/// What Prost may allocate for one occurrence of a field, beside what the messages in it take themselves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct FieldMemory {
+    pub each: usize,
+    /// For each byte of a body that is no message: the copy of a string, or the numbers of a packed list.
+    pub per_byte: usize,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+pub open spec fn sat_add(a: usize, b: usize) -> usize {
+    if a as int + b as int <= usize::MAX as int { (a + b) as usize } else { usize::MAX }
+}
+
+pub open spec fn sat_mul(a: usize, b: usize) -> usize {
+    if a as int * b as int <= usize::MAX as int { (a * b) as usize } else { usize::MAX }
+}
+
+pub open spec fn ceil_div(n: usize, d: usize) -> usize
+    recommends d > 0,
+{
+    if n == 0 { 0usize } else { ((((n as int) - 1) / (d as int)) + 1) as usize }
+}
+
+pub open spec fn listed_spec(repeated: bool, size: usize) -> usize {
+    if repeated { sat_mul(GROWTH, size) } else { 0usize }
+}
+
+pub open spec fn field_kind_spec(proto_type: i32, map: bool) -> WireFieldKind {
+    match proto_type {
+        11 => if map { WireFieldKind::Map } else { WireFieldKind::Message },
+        9 => WireFieldKind::String,
+        12 => WireFieldKind::Bytes,
+        1 | 6 | 16 => WireFieldKind::Fixed64,
+        2 | 7 | 15 => WireFieldKind::Fixed32,
+        3 | 4 | 18 => WireFieldKind::Varint64,
+        5 | 13 | 14 | 17 => WireFieldKind::Varint32,
+        8 => WireFieldKind::Bool,
+        _ => WireFieldKind::Group,
+    }
+}
+
+pub open spec fn memory_spec(
+    kind: WireFieldKind,
+    repeated: bool,
+    size: usize,
+    string_size: usize,
+    bytes_size: usize,
+) -> FieldMemory {
+    match kind {
+        WireFieldKind::Map => FieldMemory { each: listed_spec(repeated, sat_add(size, MAP_ENTRY_BYTES)), per_byte: 0 },
+        WireFieldKind::Message => {
+            let l = listed_spec(repeated, size);
+            FieldMemory { each: if l >= size { l } else { size }, per_byte: 0 }
+        },
+        WireFieldKind::String => FieldMemory { each: sat_add(listed_spec(repeated, string_size), TEXT_BYTES), per_byte: 2 },
+        WireFieldKind::Bytes => FieldMemory { each: sat_add(listed_spec(repeated, bytes_size), TEXT_BYTES), per_byte: 2 },
+        WireFieldKind::Fixed64 => FieldMemory { each: listed_spec(repeated, 8), per_byte: ceil_div(listed_spec(repeated, 8), 8) },
+        WireFieldKind::Fixed32 => FieldMemory { each: listed_spec(repeated, 4), per_byte: ceil_div(listed_spec(repeated, 4), 4) },
+        WireFieldKind::Varint64 => FieldMemory { each: listed_spec(repeated, 8), per_byte: listed_spec(repeated, 8) },
+        WireFieldKind::Varint32 => FieldMemory { each: listed_spec(repeated, 4), per_byte: listed_spec(repeated, 4) },
+        WireFieldKind::Bool => FieldMemory { each: listed_spec(repeated, 2), per_byte: listed_spec(repeated, 1) },
+        WireFieldKind::Group => FieldMemory { each: 0, per_byte: 0 },
+    }
+}
+
+}
+
+/// Maps a protobuf `FieldDescriptorProto::Type` integer discriminant (1..=18) and map-entry flag to a [`WireFieldKind`].
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == field_kind_spec(proto_type, map)))]
+pub fn field_kind_of(proto_type: i32, map: bool) -> WireFieldKind {
+    match proto_type {
+        11 => if map { WireFieldKind::Map } else { WireFieldKind::Message },
+        9 => WireFieldKind::String,
+        12 => WireFieldKind::Bytes,
+        1 | 6 | 16 => WireFieldKind::Fixed64,
+        2 | 7 | 15 => WireFieldKind::Fixed32,
+        3 | 4 | 18 => WireFieldKind::Varint64,
+        5 | 13 | 14 | 17 => WireFieldKind::Varint32,
+        8 => WireFieldKind::Bool,
+        _ => WireFieldKind::Group,
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == listed_spec(repeated, size)))]
+fn listed_bytes(repeated: bool, size: usize) -> usize {
+    if repeated { GROWTH.saturating_mul(size) } else { 0 }
+}
+
+/// Computes the memory budget for a field of `kind`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == memory_spec(kind, repeated, size, string_size, bytes_size)))]
+pub fn memory_of(
+    kind: WireFieldKind,
+    repeated: bool,
+    size: usize,
+    string_size: usize,
+    bytes_size: usize,
+) -> FieldMemory {
+    match kind {
+        WireFieldKind::Map => FieldMemory {
+            each: listed_bytes(repeated, size.saturating_add(MAP_ENTRY_BYTES)),
+            per_byte: 0,
+        },
+        WireFieldKind::Message => {
+            let l = listed_bytes(repeated, size);
+            FieldMemory { each: if l >= size { l } else { size }, per_byte: 0 }
+        }
+        WireFieldKind::String => FieldMemory {
+            each: listed_bytes(repeated, string_size).saturating_add(TEXT_BYTES),
+            per_byte: 2,
+        },
+        WireFieldKind::Bytes => FieldMemory {
+            each: listed_bytes(repeated, bytes_size).saturating_add(TEXT_BYTES),
+            per_byte: 2,
+        },
+        WireFieldKind::Fixed64 => {
+            let l = listed_bytes(repeated, 8);
+            FieldMemory { each: l, per_byte: if l == 0 { 0 } else { (l - 1) / 8 + 1 } }
+        }
+        WireFieldKind::Fixed32 => {
+            let l = listed_bytes(repeated, 4);
+            FieldMemory { each: l, per_byte: if l == 0 { 0 } else { (l - 1) / 4 + 1 } }
+        }
+        WireFieldKind::Varint64 => {
+            let l = listed_bytes(repeated, 8);
+            FieldMemory { each: l, per_byte: l }
+        }
+        WireFieldKind::Varint32 => {
+            let l = listed_bytes(repeated, 4);
+            FieldMemory { each: l, per_byte: l }
+        }
+        WireFieldKind::Bool => FieldMemory {
+            each: listed_bytes(repeated, 2),
+            per_byte: listed_bytes(repeated, 1),
+        },
+        WireFieldKind::Group => FieldMemory { each: 0, per_byte: 0 },
+    }
+}
+
+/// Consumes one nesting level; returns `None` when depth is exhausted.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == if depth == 0 { None } else { Some((depth - 1) as usize) },
+))]
+pub fn descend_depth(depth: usize) -> Option<usize> {
+    depth.checked_sub(1)
+}
+
+/// Adds a fixed per-occurrence charge without overflowing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == sat_add(memory, each)))]
+pub fn charge_each(memory: usize, each: usize) -> usize {
+    memory.saturating_add(each)
+}
+
+/// Adds a length-delimited per-byte charge without overflowing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == sat_add(memory, sat_mul(per_byte, consumed))))]
+pub fn charge_bytes(memory: usize, per_byte: usize, consumed: usize) -> usize {
+    memory.saturating_add(per_byte.saturating_mul(consumed))
+}
+
+/// Advances a repeated field's occurrence counter and reports whether it exceeds `most`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.0 == sat_add(prior, 1),
+    out.1 <==> (out.0 > most),
+))]
+pub fn count_step(prior: usize, most: usize) -> (usize, bool) {
+    let next = prior.saturating_add(1);
+    (next, next > most)
+}

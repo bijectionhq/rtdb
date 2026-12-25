@@ -24,7 +24,8 @@ pub(crate) const OWN_BYTES: usize = 256;
 
 /// An answer, and the last position that it speaks of.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Own {
     pub(crate) closed: bool,
     pub(crate) through: u64,
@@ -32,7 +33,8 @@ pub(crate) struct Own {
 
 /// What comes after a refusal because of units that are not known.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Next {
     /// Read the pages of the units that are lacking.
     Read,

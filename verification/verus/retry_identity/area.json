@@ -174,8 +174,8 @@
       "mutate": [
         {
           "file": "verification/verus/retry_identity/proof.rs",
-          "find": "ledger::retain_unexpired(rows, recovered, read, deadlines);",
-          "replace": "ledger::retain_unexpired(rows, None, read, deadlines);"
+          "find": "ledger::retain_unexpired(rows, recovered, read);",
+          "replace": "ledger::retain_unexpired(rows, None, read);"
         }
       ],
       "expect": [

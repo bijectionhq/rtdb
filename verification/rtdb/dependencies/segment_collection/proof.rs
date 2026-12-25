@@ -179,7 +179,7 @@ mod rollback;
 
 use deadline::WitnessedDeadline;
 use annex_step::History;
-use frontier::{ends_at, first_in, follows, projects, row_deadlines, row_links, terminal};
+use frontier::{ends_at, first_in, follows, result_matches, result_of, row_deadlines, row_links, terminal};
 use laws::{
     Scan, admissible_cut, backed_range, collection_receipt_matches_journal, released_range, sampled, sampled_range, terminal_trace,
 };
@@ -2289,18 +2289,20 @@ fn witnessed_candidate(
     {
         matches!(until.judge_interval(lower, upper), DeadlineVerdict::Past)
     };
-    proof {
-        assert(projects(key, |id: u128| id));
-        assert(projects(expired, |until: WitnessedDeadline| until.instant().0 <= lower.0));
-    }
     let accepted = collection_receipt_matches_journal(
         entries, key, expired, candidate, previous, archive_bound, 0,
-        Ghost(|id: u128| id), Ghost(|until: WitnessedDeadline| until.instant().0 <= lower.0),
     );
     proof {
+        let id_fn = |id: u128| id;
+        let past = |d: WitnessedDeadline| d.instant().0 <= lower.0;
+        result_matches(key, id_fn);
+        result_matches(expired, past);
+        assert(row_links(entries@, result_of(key)) =~= row_links(entries@, id_fn));
+        assert(frontier::row_holds(entries@, result_of(expired)) =~= frontier::row_holds(entries@, past));
+        assert(admissible_cut(entries@, result_of(key), result_of(expired), archive_bound)
+            == admissible_cut(entries@, id_fn, past, archive_bound));
         if accepted is Some && archive_bound > 1 {
-            let links = row_links(entries@, |id: u128| id);
-            let past = |d: WitnessedDeadline| d.instant().0 <= lower.0;
+            let links = row_links(entries@, id_fn);
             let (base, order) = choose|b: u64, o: Seq<usize>| {
                 &&& first_in(links, links.len() as int, Some(b))
                 &&& #[trigger] follows(links, Some(b), o)
@@ -2405,8 +2407,12 @@ fn record(
     let mut pending = held;
     let reply = release::advance(
         floor, &mut collected, &mut pending, candidate, Denial::InvalidBasis, expired, arm,
-        Ghost(|until: WitnessedDeadline| until.instant().0 <= lower.0), Ghost(arm_at(upper, length, rate)),
     );
+    proof {
+        assert(release::models_release(
+            expired, arm, |until: WitnessedDeadline| until.instant().0 <= lower.0, arm_at(upper, length, rate),
+        ));
+    }
     (reply, collected, pending)
 }
 
@@ -2676,16 +2682,19 @@ fn witnessed_terminal(
         ensures value == d.instant().0,
     { d.as_micros() };
     let count = entries.len();
-    let Some(maximum) = terminal(
-        last, end, entries, key, micros,
-        Ghost(|id: u128| id), Ghost(|d: WitnessedDeadline| d.instant().0),
-    ) else {
+    let Some(maximum) = terminal(last, end, entries, key, micros) else {
         return None;
     };
     let (until, past) = read_terminal(maximum, lower, upper);
     proof {
-        let links = row_links(entries@, |id: u128| id);
-        let deadlines = row_deadlines(entries@, |d: WitnessedDeadline| d.instant().0);
+        let id_fn = |id: u128| id;
+        let view_fn = |d: WitnessedDeadline| d.instant().0;
+        result_matches(key, id_fn);
+        result_matches(micros, view_fn);
+        let links = row_links(entries@, id_fn);
+        let deadlines = row_deadlines(entries@, view_fn);
+        assert(row_links(entries@, result_of(key)) =~= links);
+        assert(row_deadlines(entries@, result_of(micros)) =~= deadlines);
         assert(links.len() == count);
         terminal_trace(links, deadlines, last, end, Some(maximum));
         let at = choose|i: int| 0 <= i < deadlines.len() && #[trigger] deadlines[i] == Some(maximum);

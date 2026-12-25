@@ -104,7 +104,7 @@ mod platform {
                 };
                 // SAFETY: POSIX dirent names are NUL-terminated. Copy the name before another read.
                 let name = unsafe { CStr::from_ptr(entry.d_name.as_ptr()) };
-                if matches!(name.to_bytes(), b"." | b"..") {
+                if crate::settled::is_dot_entry(name.to_bytes()) {
                     continue;
                 }
                 return Ok(Some(Entry {
@@ -212,7 +212,7 @@ mod platform {
         let Some(current) = open_directory(root, prefix, caller)? else { return Ok(false); };
         require_read_caller(caller)?;
         let observed = identity(&current).map_err(|error| Error::io(root.join(prefix), error))?;
-        Ok(observed == expected)
+        Ok(crate::settled::is_same_identity(expected, observed))
     }
 
     fn open_directory(root: &Path, prefix: &str, caller: &Weak<()>) -> Result<Option<File>> {
@@ -240,7 +240,8 @@ mod platform {
                 require_read_caller(caller)?;
                 let expected = identity(&parent).map_err(|error| Error::io(&path, error))?;
                 require_read_caller(caller)?;
-                if identity(&current).map_err(|error| Error::io(&path, error))? == expected {
+                let observed = identity(&current).map_err(|error| Error::io(&path, error))?;
+                if crate::settled::is_same_identity(expected, observed) {
                     return Ok(None);
                 }
             }
@@ -387,10 +388,11 @@ mod platform {
 
         pub(crate) fn is_regular(&self, entry: &Entry) -> io::Result<bool> {
             let metadata = entry.0.metadata()?;
-            Ok(
-                metadata.is_file()
-                    && metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT == 0,
-            )
+            Ok(crate::settled::is_plain_windows_entry(
+                metadata.is_file(),
+                metadata.file_attributes(),
+                FILE_ATTRIBUTE_REPARSE_POINT,
+            ))
         }
 
         pub(crate) fn certifies_complete(
@@ -434,7 +436,11 @@ mod platform {
         };
         require_read_caller(caller)?;
         let metadata = file.metadata().map_err(|error| Error::io(&path, error))?;
-        if !metadata.is_file() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0 {
+        if !crate::settled::is_plain_windows_entry(
+            metadata.is_file(),
+            metadata.file_attributes(),
+            FILE_ATTRIBUTE_REPARSE_POINT,
+        ) {
             return Err(Error::InvalidKey(key.to_string()));
         }
         Ok(Some(file))
@@ -472,6 +478,32 @@ mod platform {
         }
     }
 
+    fn open_locked_directory(path: &Path, is_root: bool, caller: &Weak<()>) -> Result<Option<File>> {
+        require_read_caller(caller)?;
+        // While held, these handles deny write and delete access to the
+        // directory objects themselves, including renames and reparse changes.
+        let opened = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(path);
+        let directory = match opened {
+            Ok(directory) => directory,
+            Err(error) if !is_root && error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(Error::io(path, error)),
+        };
+        require_read_caller(caller)?;
+        let metadata = directory.metadata().map_err(|error| Error::io(path, error))?;
+        if !crate::settled::is_plain_windows_entry(
+            metadata.is_dir(),
+            metadata.file_attributes(),
+            FILE_ATTRIBUTE_REPARSE_POINT,
+        ) {
+            return Err(Error::InvalidKey(path.display().to_string()));
+        }
+        Ok(Some(directory))
+    }
+
     fn lock_directories(root: &Path, prefix: &str, caller: &Weak<()>) -> Result<Option<Vec<File>>> {
         let mut path = root.to_path_buf();
         let mut directories = Vec::new();
@@ -481,29 +513,9 @@ mod platform {
             if !component.is_empty() {
                 path.push(component);
             }
-            require_read_caller(caller)?;
-            // While held, these handles deny write and delete access to the
-            // directory objects themselves, including renames and reparse changes.
-            let opened = OpenOptions::new()
-                .read(true)
-                .share_mode(FILE_SHARE_READ)
-                .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-                .open(&path);
-            let directory = match opened {
-                Ok(directory) => directory,
-                Err(error) if !component.is_empty() && error.kind() == io::ErrorKind::NotFound => {
-                    return Ok(None);
-                }
-                Err(error) => return Err(Error::io(&path, error)),
+            let Some(directory) = open_locked_directory(&path, component.is_empty(), caller)? else {
+                return Ok(None);
             };
-            require_read_caller(caller)?;
-            let metadata = directory
-                .metadata()
-                .map_err(|error| Error::io(&path, error))?;
-            if !metadata.is_dir() || metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
-            {
-                return Err(Error::InvalidKey(path.display().to_string()));
-            }
             directories.push(directory);
         }
         Ok(Some(directories))

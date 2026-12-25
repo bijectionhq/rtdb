@@ -1,4 +1,5 @@
 #![allow(unexpected_cfgs)]
+#![allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -15,6 +16,11 @@ verus! {
         same_use: bool, accepted: (u64, u64), observed: (u64, u64),
     ) -> bool {
         same_use && accepted.0 <= observed.0 && accepted.1 <= observed.1
+    }
+
+    /// Whether a fixed identifier carries at least one nonzero byte.
+    pub open spec fn nonzero(bytes: Seq<u8>) -> bool {
+        exists|i: int| 0 <= i < bytes.len() && #[trigger] bytes[i] != 0
     }
 }
 
@@ -45,7 +51,8 @@ pub(crate) fn root_live(current: u64, issued: u64, now: i64, expires_at: i64) ->
 /// `Anomalous` is permanent and fails the firing; `Lagging` is a transient wait; `Revoked` is definite.
 // Verus compares the decision with spec equality; only the compiled crate derives the comparison and display traits.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Eq, PartialEq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum ReactionDecision {
     Anomalous,
     Lagging,
@@ -87,4 +94,61 @@ pub(crate) fn reaction_decision(
 ))]
 pub(crate) fn write_admission(writes: bool, exact_actor: bool, recorded: u64, observed: u64) -> bool {
     writes && exact_actor && recorded == observed
+}
+
+/// Whether `bytes` contains at least one nonzero byte.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == nonzero(bytes@)))]
+pub(crate) fn is_nonzero(bytes: &[u8]) -> bool {
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= bytes@.len(),
+            forall|k: int| 0 <= k < i ==> #[trigger] bytes@[k] == 0,
+        decreases bytes@.len() - i,
+    ))]
+    while i < bytes.len() {
+        if bytes[i] != 0 {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(bytes@[i as int] != 0); }
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+/// Whether a keyed reaction target carries a positive transaction id and nonzero enrollment, firing and effect ids.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (tx > 0 && nonzero(enrollment@) && nonzero(firing@) && nonzero(effect@)),
+))]
+pub(crate) fn valid_reaction_target(
+    tx: u64, enrollment: &[u8; 16], firing: &[u8; 16], effect: &[u8; 32],
+) -> bool {
+    tx > 0 && is_nonzero(enrollment) && is_nonzero(firing) && is_nonzero(effect)
+}
+
+/// Whether a database authorization that asks for Export satisfies the copy-export access and whole-label requirements.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!needs_export || (admits_copy_export && all_labels)),
+))]
+pub(crate) fn export_admitted(needs_export: bool, admits_copy_export: bool, all_labels: bool) -> bool {
+    !needs_export || (admits_copy_export && all_labels)
+}
+
+/// Whether a copy-export permit binds the required rights, unrestricted reader scope, and matching member key.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (needed_bits == expected_bits && unrestricted && key_matches),
+))]
+pub(crate) fn copy_actor_bound(
+    needed_bits: u16, expected_bits: u16, unrestricted: bool, key_matches: bool,
+) -> bool {
+    needed_bits == expected_bits && unrestricted && key_matches
+}
+
+/// Whether a family member page is admitted: nonzero member id and strictly before chain expiry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (nonzero(member@) && now < expires_at),
+))]
+pub(crate) fn member_page_admitted(member: &[u8; 16], now: i64, expires_at: i64) -> bool {
+    is_nonzero(member) && expires_at > now
 }

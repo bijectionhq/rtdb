@@ -9,38 +9,20 @@
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod lexicon;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+pub mod qualified;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod quoting;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod unquoted;
 
-/// Classification of an SQL keyword in the RTDB grammar.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum KeywordClass {
-    /// Reserved SQL keyword (cannot be used as an unquoted column/table identifier without special context).
-    Reserved,
-    /// Unreserved keyword (recognized in keyword positions, usable as an identifier elsewhere).
-    Unreserved,
-    /// Built-in SQL type name keyword.
-    TypeName,
-    /// Built-in SQL keyword-syntax function name (`COALESCE`, `EXTRACT`, `POSITION`, `SUBSTRING`, `TRIM`, ...).
-    FunctionName,
-}
-
-/// Static RTDB SQL keyword vocabulary.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct Keyword {
-    pub canonical: &'static str,
-    pub class: KeywordClass,
-}
-
-impl Keyword {
-    pub const fn is_reserved(self) -> bool {
-        matches!(self.class, KeywordClass::Reserved)
-    }
-}
+pub use lexicon::{Keyword, KeywordClass};
 
 /// The single immutable RTDB SQL lexicon.
 pub struct Lexicon;
@@ -164,68 +146,30 @@ lexicon_table! {
     ],
 }
 
-/// Whether two spellings are the same bytes.
-#[allow(clippy::indexing_slicing, reason = "The lengths are equal, and it runs only at compile time, where a bad index fails the build.")]
-const fn same_spelling(a: &[u8], b: &[u8]) -> bool {
-    if a.len() != b.len() {
-        return false;
-    }
-    let mut k = 0;
-    while k < a.len() {
-        if a[k] != b[k] {
-            return false;
-        }
-        k += 1;
-    }
-    true
-}
-
-/// Whether every keyword is spelled once, so the first entry a word spells is the only one (`lexicon::first_is_only`).
-#[allow(clippy::indexing_slicing, reason = "Both loops stop at the length, and it runs only at compile time, where a bad index fails the build.")]
-const fn spellings_distinct(spellings: &[&[u8]]) -> bool {
-    let mut a = 0;
-    while a < spellings.len() {
-        let mut b = a + 1;
-        while b < spellings.len() {
-            if same_spelling(spellings[a], spellings[b]) {
-                return false;
-            }
-            b += 1;
-        }
-        a += 1;
-    }
-    true
-}
-
-const _: () = assert!(SPELLINGS.len() == ALL_KEYWORDS.len() && spellings_distinct(SPELLINGS));
+const _: () = assert!(SPELLINGS.len() == ALL_KEYWORDS.len() && lexicon::spellings_distinct(SPELLINGS));
 
 impl Lexicon {
     /// Looks up an SQL keyword case-insensitively.
-    /// The keyword is the table entry the word spells (verified `lexicon::position`).
+    /// The keyword is the table entry the word spells (verified `lexicon::lookup_in`).
     pub fn lookup(word: &str) -> Option<Keyword> {
-        lexicon::position(SPELLINGS, word.as_bytes()).and_then(|at| ALL_KEYWORDS.get(at)).copied()
+        lexicon::lookup_in(ALL_KEYWORDS, SPELLINGS, word.as_bytes())
     }
 
     /// Returns `true` if `word` is an RTDB SQL keyword.
     pub fn is_keyword(word: &str) -> bool {
-        Self::lookup(word).is_some()
+        lexicon::is_keyword_in(SPELLINGS, word.as_bytes())
     }
 
     /// Returns `true` if `ident` can be written unquoted in rendered SQL without case-folding change (`quote_ident`).
     pub fn is_unquoted_identifier(ident: &str) -> bool {
-        unquoted::simple(ident.as_bytes()) && !Self::is_keyword(ident)
+        qualified::is_unquoted_identifier(SPELLINGS, ident.as_bytes())
     }
-
 }
 
 /// Quotes `ident` using the single RTDB SQL lexicon, escaping embedded `"` as `""`.
-#[allow(clippy::expect_used, reason = "`quoting::quote` is verified to add only the one-byte `\"` to a UTF-8 text.")]
+#[allow(clippy::expect_used, reason = "`qualified::quote_ident_bytes` is verified to leave UTF-8 text valid.")]
 pub fn quote_ident(ident: &str) -> String {
-    if Lexicon::is_unquoted_identifier(ident) {
-        ident.to_owned()
-    } else {
-        String::from_utf8(quoting::quote(ident.as_bytes())).expect("A quoted identifier is UTF-8")
-    }
+    String::from_utf8(qualified::quote_ident_bytes(SPELLINGS, ident.as_bytes())).expect("A quoted identifier is UTF-8")
 }
 
 /// Applies RTDB SQL unquoted identifier case folding (ASCII lowercase, the verified `unquoted::fold`).
@@ -241,32 +185,10 @@ pub fn fold_unquoted_ident(raw: &str) -> String {
 /// SQL whitespace around a part is ignored.
 /// Refuses a part that starts no identifier, and an unterminated quote. Other text after an identifier is refused where
 /// `strict`, and else ends the name before it, as in PostgreSQL's `parse_ident`.
-/// Every decision is a verified one of [`quoting`] and [`unquoted`] (Verus area `sql_ident`).
+/// Every decision is a verified one of [`qualified`], [`quoting`], and [`unquoted`] (Verus area `sql_ident`).
 pub fn parse_qualified(text: &str, strict: bool) -> Option<Vec<String>> {
-    let bytes = text.as_bytes();
-    let mut names = Vec::new();
-    let mut at = 0;
-    loop {
-        at = unquoted::skip_spaces(bytes, at);
-        if bytes.get(at) == Some(&quoting::QUOTE) {
-            // The verified reader stops just after the closing quote.
-            let (name, end) = quoting::read_quoted(bytes, at + 1)?;
-            names.push(String::from_utf8(name).ok()?);
-            at = end;
-        } else {
-            let end = unquoted::word_end(bytes, at);
-            if end == at { return None; }
-            // The word ends beside an ASCII byte or the text's end, and folding keeps UTF-8.
-            names.push(String::from_utf8(unquoted::fold(bytes.get(at..end)?)).ok()?);
-            at = end;
-        }
-        at = unquoted::skip_spaces(bytes, at);
-        match bytes.get(at) {
-            Some(b'.') => at += 1,
-            Some(_) if strict => return None,
-            _ => return Some(names),
-        }
-    }
+    let parts = qualified::parse_qualified_bytes(text.as_bytes(), strict)?;
+    parts.into_iter().map(String::from_utf8).collect::<Result<Vec<_>, _>>().ok()
 }
 
 #[cfg(test)]

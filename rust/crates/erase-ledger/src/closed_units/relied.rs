@@ -24,7 +24,8 @@ use crate::retirement::gone_of;
 
 /// How many entries left the ledger of `issuer`, the first ones, as one reading found it. Only [`relied_on`] makes one.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Relied {
     issuer: DatabaseId,
     entries: u64,
@@ -32,7 +33,8 @@ pub struct Relied {
 
 /// Why a reading gives no count.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) enum Uncounted {
     /// The ledger moved on while it was read. The next reading can count.
     Moved,

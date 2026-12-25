@@ -75,11 +75,12 @@ pub(crate) fn entries<'a>(
     let ghost rows = records@.map_values(|f: Fields| Some(f));
     proof {
         assert(whole(rows));
+        assert(chain_page::opens(records@, open, rows));
         assert(opened(rows) =~= records@);
         assert(page.read_so_far() + records@ =~= records@);
         assert(before + page.read_so_far() + records@ =~= before + records@);
     }
-    match page.read(records, open, Ghost(origin), Ghost(before), Ghost(rows)) {
+    match page.read(records, open) {
         Ok(read) => Some(read),
         Err(_) => None,
     }
@@ -97,7 +98,7 @@ fn single(
         assert(none + records@ =~= records@);
         if chain(origin, records@) { chain_page::prefix(origin, records@, 0); assert(records@.take(0) =~= none); }
     }
-    let Some(page) = ChainPage::open(database, start, Ghost(origin), Ghost(none)) else { return false };
+    let Some(page) = ChainPage::open(database, start) else { return false };
     let Some(page) = entries(page, records, Ghost(origin), Ghost(none)) else { return false };
     page.finish(end, Ghost(origin), Ghost(none)).is_some()
 }
@@ -149,7 +150,7 @@ fn paged<'a>(
         let same = page.database.0 == database.0;
         proof { if same { assert(page.database.0 =~= database.0); } }
         if i == 0 && !same { return false; }
-        let Some(open) = ChainPage::open(page.database, start, Ghost(origin), Ghost(before)) else {
+        let Some(open) = ChainPage::open(page.database, start) else {
             return false;
         };
         let Some(read) = entries(open, &page.entries, Ghost(origin), Ghost(before)) else { return false };
@@ -165,7 +166,7 @@ fn paged<'a>(
     }
     let ghost before = flat(pages@);
     proof { assert(pages@.take(i as int) =~= pages@); }
-    let Some(open) = ChainPage::open(database, start, Ghost(origin), Ghost(before)) else { return false };
+    let Some(open) = ChainPage::open(database, start) else { return false };
     let Some(read) = entries(open, last, Ghost(origin), Ghost(before)) else { return false };
     read.finish(end, Ghost(origin), Ghost(before)).is_some()
 }
@@ -198,7 +199,7 @@ fn same_verdict<'a>(
 fn foreign(next: RestoreContinuation, other: DatabaseId, Ghost(origin): Ghost<Origin>, Ghost(before): Ghost<Seq<Fields>>)
     requires next.issued(origin, before), next.owner() != other,
 {
-    let page = ChainPage::open(other, RestoreChainStart::Continue(next), Ghost(origin), Ghost(before));
+    let page = ChainPage::open(other, RestoreChainStart::Continue(next));
     assert(page is None);
 }
 
@@ -236,7 +237,7 @@ fn pending(
     }
     let one = [entry];
     assert(one@ =~= seq![entry]);
-    let Some(page) = ChainPage::open(database, RestoreChainStart::Continue(next), Ghost(origin), Ghost(before)) else {
+    let Some(page) = ChainPage::open(database, RestoreChainStart::Continue(next)) else {
         return false;
     };
     entries(page, &one, Ghost(origin), Ghost(before)).is_some()

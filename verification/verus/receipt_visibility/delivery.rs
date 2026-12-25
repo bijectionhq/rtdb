@@ -71,7 +71,8 @@ pub(super) fn read<B, U>(
         }
     };
     let ghost history = coordinates(rows@);
-    let winner = select(rows, valid, system, project, Ghost(history));
+    let winner = select(rows, valid, system, project);
+    proof { assert(crate::selection::projects(rows@, project, history)); }
     if let Some(event) = winner {
         let ghost i = choose|i: int| wins(history, valid, system, i);
         assert(event == &rows@[i]);

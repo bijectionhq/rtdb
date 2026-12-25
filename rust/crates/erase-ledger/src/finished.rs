@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// An erase that the ledger lists. `owes` is its legal deadline while no receipt of it is published.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Listed {
     pub at: u64,
     pub owes: Option<i64>,
@@ -17,7 +18,8 @@ pub struct Listed {
 
 /// What a ledger says of the erases through one position.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Through {
     /// Each of them settled.
     Settled,
@@ -29,7 +31,8 @@ pub enum Through {
 
 /// The kind of evidence that a member database is done with an erase.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Evidence {
     /// Its files are audited through the erase.
     Covered,
@@ -40,7 +43,8 @@ pub enum Evidence {
 
 /// One database of the scope of an erase.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Member {
     pub issuer: bool,
     pub evidence: Option<Evidence>,
@@ -172,7 +176,8 @@ pub fn is_discharged(claims: bool, members: &[Member]) -> bool {
 
 /// What is still to be written before the log of a database shows the punctures of an erase.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PunctureLeft {
     Nothing,
     /// The record in the log. The writer finds it by the marker.
@@ -204,6 +209,55 @@ pub fn puncture_left(marked: bool, swept: u64, unfinished: bool, carried: bool) 
     } else {
         PunctureLeft::MarkerAndRecord
     }
+}
+
+/// The checked facts of an archived purge receipt. Every fact must hold before the receipt counts as settled.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub struct ReceiptCheck {
+    pub same_erase: bool,
+    pub replica_matches: bool,
+    pub issuer_first: bool,
+    pub rest_sorted: bool,
+    pub log_line_settled: bool,
+    pub has_family_mask: bool,
+    pub not_retired: bool,
+    pub settlement_covers: bool,
+    pub observed_after_erased: bool,
+    pub record_before_observed: bool,
+}
+
+/// Whether an archived receipt satisfies every settlement requirement.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (
+        c.same_erase && c.replica_matches && c.issuer_first && c.rest_sorted
+        && c.log_line_settled && c.has_family_mask && c.not_retired
+        && c.settlement_covers && c.observed_after_erased && c.record_before_observed
+    ),
+))]
+pub fn receipt_is_valid(c: ReceiptCheck) -> bool {
+    c.same_erase && c.replica_matches && c.issuer_first && c.rest_sorted
+        && c.log_line_settled && c.has_family_mask && c.not_retired
+        && c.settlement_covers && c.observed_after_erased && c.record_before_observed
+}
+
+/// Whether a settled receipt covers its committed erase ledger entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_ops_and_times && same_metadata && same_routers && discharged),
+))]
+pub fn receipt_covers_entry(
+    same_ops_and_times: bool, same_metadata: bool, same_routers: bool, discharged: bool,
+) -> bool {
+    same_ops_and_times && same_metadata && same_routers && discharged
+}
+
+/// Whether a record of an unproven erase names the expected erase and at least one missing line.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (same_issuer && same_position && has_missing),
+))]
+pub fn unproven_erase_valid(same_issuer: bool, same_position: bool, has_missing: bool) -> bool {
+    same_issuer && same_position && has_missing
 }
 
 #[cfg(test)]

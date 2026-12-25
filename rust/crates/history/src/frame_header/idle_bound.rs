@@ -150,6 +150,34 @@ fn same(one: &[u8; 32], other: &[u8; 32]) -> bool {
     same
 }
 
+/// Whether the number of votes in an idle round is at least one and at most `max_members`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (1 <= count && count <= max_members)))]
+pub(super) fn vote_count_valid(count: usize, max_members: usize) -> bool {
+    1 <= count && count <= max_members
+}
+
+/// Whether a predecessor segment id in an idle tail is distinct from `own` and strictly greater than `previous`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (next != own && match previous { Some(prev) => prev < next, None => true }),
+))]
+pub(super) fn strictly_ascending_segment(previous: Option<u128>, next: u128, own: u128) -> bool {
+    if next == own {
+        return false;
+    }
+    match previous {
+        Some(prev) => prev < next,
+        None => true,
+    }
+}
+
+/// Whether a round's quorum membership satisfies well-formedness, quorum size, and distinct-keeper count.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (well_formed && keepers >= quorum && keepers == stamps),
+))]
+pub(super) fn quorum_members_valid(well_formed: bool, keepers: usize, quorum: usize, stamps: usize) -> bool {
+    well_formed && keepers >= quorum && keepers == stamps
+}
+
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == unasked(*nonce)))]
 fn is_unasked(nonce: &Option<[u8; 32]>) -> bool {
     match nonce {

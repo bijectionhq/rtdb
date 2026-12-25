@@ -1474,8 +1474,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/persisted/read_set/walk.rs",
-          "find": "a_walk_stands_without_the_keys_it_gave(*self, t, out@); }\n        out\n",
-          "replace": "a_walk_stands_without_the_keys_it_gave(*self, t, out@); }\n        let mut short = out;\n        let _ = short.pop();\n        short\n"
+          "find": "before.a_walk_stands_without_the_keys_it_gave(*self, t, out@);\n            }\n        }\n        out\n",
+          "replace": "before.a_walk_stands_without_the_keys_it_gave(*self, t, out@);\n            }\n        }\n        let mut short = out;\n        let _ = short.pop();\n        short\n"
         }
       ],
       "expect": [

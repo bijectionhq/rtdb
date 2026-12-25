@@ -11,7 +11,8 @@
 use vstd::prelude::*;
 
 /// What came back for one send. `D` is what stands now, and `E` the error of the store.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Answer<D, E> {
     /// The store did what it was asked for, or found that it stands already, as after the deletion of a missing record.
     Done(D),
@@ -24,7 +25,8 @@ pub(super) enum Answer<D, E> {
 }
 
 /// What the caller may be told of the whole mutation.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Told<D, E> {
     Done(D),
     /// No send of it was carried out.
@@ -37,7 +39,8 @@ pub(super) enum Told<D, E> {
 
 /// What the settlement law of Logkeeper says of a mutation without an answer, once the record was read.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Proof {
     /// The record carries the identity of this write.
     Landed,
@@ -50,7 +53,8 @@ pub(super) enum Proof {
 }
 
 /// What a reading that found `S` says of a write without an answer.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Standing<S> {
     Applied(S),
     NotApplied(Option<S>),
@@ -59,11 +63,92 @@ pub(super) enum Standing<S> {
     Unknown(Option<S>),
 }
 
+/// How an individual send outcome feeds the doubt latch.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum SendKind {
+    Committed,
+    Refused,
+    Unknown,
+}
+
+/// What the deletion settlement law says of a tagged delete without an answer.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum DeleteProof {
+    Resend,
+    Absent,
+    Superseded,
+}
+
+/// What a reading that found `S` says of a tagged delete without an answer.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum DeleteStanding<S> {
+    Pending(S),
+    Absent,
+    Superseded(S),
+}
+
+/// How a settled write maps back into an exchange landing.
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum SettledLanding<L> {
+    Landed(L),
+    NotLanded,
+    Unknown,
+}
+
+/// Raw provider reply to a tagged deletion.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum DeleteReply {
+    Deleted,
+    Missing,
+    Conflict,
+}
+
+/// Definite post-state of a completed tagged deletion send.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(super) enum DeleteDone {
+    Deleted,
+    Absent,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Whether a 16-byte write identity has at least one non-zero byte.
+pub open spec fn non_nil_bytes(bytes: Seq<u8>) -> bool {
+    exists|i: int| 0 <= i < bytes.len() && bytes[i] != 0
+}
+
+}
+
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<D, E> Answer<D, E> {
     /// Whether this send leaves a doubt that no later answer takes away.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (self is Unanswered)))]
     pub(super) fn is_missing(&self) -> bool { matches!(self, Self::Unanswered) }
+
+    /// Classifies this send answer for the mutation doubt latch.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match self {
+        Answer::Done(_) => out is Committed,
+        Answer::Unanswered => out is Unknown,
+        Answer::Refused | Answer::Failed(_) => out is Refused,
+    }))]
+    pub(super) fn send_kind(&self) -> SendKind {
+        match self {
+            Self::Done(_) => SendKind::Committed,
+            Self::Unanswered => SendKind::Unknown,
+            Self::Refused | Self::Failed(_) => SendKind::Refused,
+        }
+    }
 }
 
 /// What the answer to the last send says of the mutation. `doubt` says that an earlier send of it has no answer.
@@ -108,6 +193,105 @@ pub(super) fn proved<S>(proof: Proof, shown: Option<S>) -> Standing<S> {
         Proof::Resend => Standing::Pending(shown),
         Proof::Superseded => Standing::Unknown(shown),
     }
+}
+
+/// Converts a transport or provider error into an `Answer`: unknown-write errors stay unanswered,
+/// while definite errors remain failures.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    unknown_write ==> out is Unanswered,
+    !unknown_write ==> out == Answer::<D, E>::Failed(error),
+))]
+pub(super) fn unwritten_answer<D, E>(unknown_write: bool, error: E) -> Answer<D, E> {
+    if unknown_write { Answer::Unanswered } else { Answer::Failed(error) }
+}
+
+/// Converts an optional CAS tag into an `Answer`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match applied {
+    Some(tag) => out == Answer::<T, E>::Done(tag),
+    None => out is Refused,
+}))]
+pub(super) fn cas_reply_answer<T, E>(applied: Option<T>) -> Answer<T, E> {
+    match applied {
+        Some(tag) => Answer::Done(tag),
+        None => Answer::Refused,
+    }
+}
+
+/// Converts a provider tagged-delete reply into an `Answer`. A missing record is as gone as a deleted one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match reply {
+    DeleteReply::Deleted => out == Answer::<DeleteDone, E>::Done(DeleteDone::Deleted),
+    DeleteReply::Missing => out == Answer::<DeleteDone, E>::Done(DeleteDone::Absent),
+    DeleteReply::Conflict => out is Refused,
+}))]
+pub(super) fn delete_reply_answer<E>(reply: DeleteReply) -> Answer<DeleteDone, E> {
+    match reply {
+        DeleteReply::Deleted => Answer::Done(DeleteDone::Deleted),
+        DeleteReply::Missing => Answer::Done(DeleteDone::Absent),
+        DeleteReply::Conflict => Answer::Refused,
+    }
+}
+
+/// Projects a settled write proof and optional read-back tag into an exchange landing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match proof {
+    Proof::Landed => match shown {
+        Some(tag) => out == SettledLanding::Landed(tag),
+        None => out is Unknown,
+    },
+    Proof::Lost => out is NotLanded,
+    Proof::Resend | Proof::Superseded => out is Unknown,
+}))]
+pub(super) fn settled_landing<L>(proof: Proof, shown: Option<L>) -> SettledLanding<L> {
+    match proved(proof, shown) {
+        Standing::Applied(tag) => SettledLanding::Landed(tag),
+        Standing::NotApplied(_) => SettledLanding::NotLanded,
+        Standing::Pending(_) | Standing::Unknown(_) => SettledLanding::Unknown,
+    }
+}
+
+/// Classifies a fresh read-back of a register against a prepared tagged delete.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures match shown {
+    None => out is Absent,
+    Some(record) => match proof {
+        DeleteProof::Resend => out == DeleteStanding::Pending(record),
+        DeleteProof::Absent | DeleteProof::Superseded => out == DeleteStanding::Superseded(record),
+    },
+}))]
+pub(super) fn delete_proved<S>(proof: DeleteProof, shown: Option<S>) -> DeleteStanding<S> {
+    match shown {
+        None => DeleteStanding::Absent,
+        Some(record) => match proof {
+            DeleteProof::Resend => DeleteStanding::Pending(record),
+            DeleteProof::Absent | DeleteProof::Superseded => DeleteStanding::Superseded(record),
+        },
+    }
+}
+
+/// Whether an envelope's declared format version matches the reader's expected version.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (found == expected)))]
+pub(crate) fn format_matches(found: u32, expected: u32) -> bool {
+    found == expected
+}
+
+/// Whether a 16-byte UUID representation is non-nil (has at least one non-zero byte).
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == non_nil_bytes(bytes@)))]
+#[allow(clippy::indexing_slicing, reason = "The loop index stays below the fixed 16-byte length.")]
+pub(super) fn is_non_nil_bytes(bytes: &[u8; 16]) -> bool {
+    let mut i: usize = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant
+            i <= 16,
+            forall|k: int| 0 <= k < i ==> bytes@[k] == 0,
+        decreases 16 - i,
+    ))]
+    while i < 16 {
+        if bytes[i] != 0 {
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(bytes@[i as int] != 0); }
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 #[cfg(all(test, not(verus_keep_ghost)))]

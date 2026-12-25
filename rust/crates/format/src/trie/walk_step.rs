@@ -279,21 +279,28 @@ verus! {
 /// Takes the next leaf of a walk over a tree, which starts with the root alone in `nodes`. A walk that is left early has
 /// opened no node behind the leaf that it stands at.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(iid_at): Ghost<IidAt>
-    requires all_well(old(nodes)@, iid_at),
+    requires exists|iid_at: IidAt| #[trigger] all_well(old(nodes)@, iid_at),
     ensures
-        all_well(final(nodes)@, iid_at),
-        match out {
-            Some(leaf) => leaf.shape() is Leaf && well(*leaf, iid_at)
-                && unread(old(nodes)@) == runs_of(*leaf) + unread(final(nodes)@),
-            None => unread(old(nodes)@).len() == 0 && final(nodes)@.len() == 0,
+        forall|iid_at: IidAt| #[trigger] all_well(old(nodes)@, iid_at) ==> {
+            &&& all_well(final(nodes)@, iid_at)
+            &&& match out {
+                Some(leaf) => leaf.shape() is Leaf && well(*leaf, iid_at)
+                    && unread(old(nodes)@) == runs_of(*leaf) + unread(final(nodes)@),
+                None => unread(old(nodes)@).len() == 0 && final(nodes)@.len() == 0,
+            }
         },
 ))]
 pub(crate) fn next_leaf<'a, N: Node>(nodes: &mut Vec<&'a N>) -> Option<&'a N> {
     #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost all = nodes@; }
+    proof_decl! {
+        let ghost all = nodes@;
+        let ghost witness = choose|iid_at: IidAt| #[trigger] all_well(all, iid_at);
+    }
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant all_well(nodes@, iid_at), unread(nodes@) == unread(all),
+        invariant
+            all_well(nodes@, witness),
+            forall|iid_at: IidAt| #[trigger] all_well(all, iid_at) ==> all_well(nodes@, iid_at),
+            unread(nodes@) == unread(all),
         decreases nodes_left(nodes@),
     ))]
     loop {
@@ -303,7 +310,12 @@ pub(crate) fn next_leaf<'a, N: Node>(nodes: &mut Vec<&'a N>) -> Option<&'a N> {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(before.last() == node && nodes@ == before.drop_last());
-            assert(well(*before[before.len() - 1], iid_at));
+            assert(well(*before[before.len() - 1], witness));
+            assert forall|iid_at: IidAt| #[trigger] all_well(all, iid_at) implies
+                all_well(nodes@, iid_at) && well(*node, iid_at) by {
+                assert(all_well(before, iid_at));
+                assert(well(*before[before.len() - 1], iid_at));
+            }
         }
         let Opened::Branch(children) = node.open() else { return Some(node); };
         #[cfg(verus_keep_ghost)]
@@ -312,20 +324,20 @@ pub(crate) fn next_leaf<'a, N: Node>(nodes: &mut Vec<&'a N>) -> Option<&'a N> {
             let ghost rest = nodes@;
         }
         #[cfg(verus_keep_ghost)]
-        proof_with! { Ghost(iid_at), Ghost(path.len()) }
+        proof_with! { Ghost(path.len()) }
         push_child(nodes, &children[3]);
         #[cfg(verus_keep_ghost)]
-        proof_with! { Ghost(iid_at), Ghost(path.len()) }
+        proof_with! { Ghost(path.len()) }
         push_child(nodes, &children[2]);
         #[cfg(verus_keep_ghost)]
-        proof_with! { Ghost(iid_at), Ghost(path.len()) }
+        proof_with! { Ghost(path.len()) }
         push_child(nodes, &children[1]);
         #[cfg(verus_keep_ghost)]
-        proof_with! { Ghost(iid_at), Ghost(path.len()) }
+        proof_with! { Ghost(path.len()) }
         push_child(nodes, &children[0]);
         #[cfg(verus_keep_ghost)]
         proof! {
-            layer_runs(*node, path, children@, iid_at);
+            layer_runs(*node, path, children@, witness);
             assert(unread(nodes@) =~= runs_of(*node) + unread(rest));
         }
     }
@@ -333,12 +345,13 @@ pub(crate) fn next_leaf<'a, N: Node>(nodes: &mut Vec<&'a N>) -> Option<&'a N> {
 
 /// Puts `child` before the nodes that wait, where there is one.
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    with Ghost(iid_at): Ghost<IidAt>, Ghost(depth): Ghost<nat>
+    with Ghost(depth): Ghost<nat>
     requires
-        depth < 64, all_well(old(nodes)@, iid_at),
-        *child matches Some(node) ==> path_of(node).len() == depth + 1 && well(node, iid_at),
+        depth < 64,
+        *child matches Some(node) ==> path_of(node).len() == depth + 1,
     ensures
-        all_well(final(nodes)@, iid_at),
+        forall|iid_at: IidAt| #[trigger] all_well(old(nodes)@, iid_at)
+            && (*child matches Some(node) ==> well(node, iid_at)) ==> all_well(final(nodes)@, iid_at),
         unread(final(nodes)@) == below(*child) + unread(old(nodes)@),
         nodes_left(final(nodes)@) == nodes_below(*child, depth) + nodes_left(old(nodes)@),
 ))]
@@ -351,8 +364,11 @@ fn push_child<'a, N: Node>(nodes: &mut Vec<&'a N>, child: &'a Option<N>) {
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(nodes@.last() == node && nodes@.drop_last() =~= before);
-                assert forall |i: int| 0 <= i < nodes@.len() implies well(*#[trigger] nodes@[i], iid_at) by {
-                    if i < before.len() { assert(nodes@[i] == before[i]); }
+                assert forall |iid_at: IidAt| #[trigger] all_well(before, iid_at) && well(*node, iid_at)
+                    implies all_well(nodes@, iid_at) by {
+                    assert forall |i: int| 0 <= i < nodes@.len() implies well(*#[trigger] nodes@[i], iid_at) by {
+                        if i < before.len() { assert(nodes@[i] == before[i]); }
+                    }
                 }
             }
         }
@@ -365,14 +381,15 @@ fn push_child<'a, N: Node>(nodes: &mut Vec<&'a N>, child: &'a Option<N>) {
 
 /// Every node of the tree at `root`, children first.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(iid_at): Ghost<IidAt>
-    requires well(*root, iid_at),
+    requires exists|iid_at: IidAt| #[trigger] well(*root, iid_at),
     ensures
         out@.len() > 0,
         stands(out@, out@.len() - 1, *root),
         runs_listed(out@) == runs_of(*root),
 ))]
 pub(crate) fn nodes_of<'a, N: Node>(root: &'a N) -> Vec<Listed<'a, N>> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost iid_at = choose|iid_at: IidAt| #[trigger] well(*root, iid_at); }
     let mut listed = Vec::new();
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(iid_at) }

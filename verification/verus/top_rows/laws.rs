@@ -104,9 +104,9 @@ fn first_rows(rows: &Vec<u64>, limit: usize) -> (out: (Vec<u64>, Ghost<Multiset<
         let ghost was = gone;
         let key_of = |row: u64| -> (key: u64) ensures key == row { row };
         let later = |left: u64, right: u64| -> (out: bool) ensures out == (left > right) { left > right };
-        let out = #[verus_spec(with Ghost(order))]
-            crate::top_rows::offer(&mut kept, limit, item, key_of, later);
+        let out = crate::top_rows::offer(&mut kept, limit, item, key_of, later);
         proof {
+            assert(crate::algebra_heap::matches_order(key_of, later, order));
             an_offer_keeps_the_split(order, before, was, limit as nat, item, kept@, out);
             gone = gone_after(was, item, out);
             rows@.take(at as int).to_multiset_ensures();

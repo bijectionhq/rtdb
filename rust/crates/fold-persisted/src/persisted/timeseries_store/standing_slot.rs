@@ -45,26 +45,80 @@ pub open spec fn alone(
     &&& forall|i: int| 0 <= i < chain.len() && i != at ==> !open_slot(births((#[trigger] chain[i]).0), hidden(chain[i]), cut)
 }
 
+pub open spec fn total_created<C: Fn(usize) -> Version>(created: C) -> bool {
+    &&& forall|block: usize| #[trigger] call_requires(created, (block,))
+    &&& forall|block: usize, a: Version, b: Version|
+        #[trigger] call_ensures(created, (block,), a) && #[trigger] call_ensures(created, (block,), b) ==> a.0 == b.0
+}
+
+pub open spec fn births_of<C: Fn(usize) -> Version>(created: C) -> Births {
+    |block: usize| choose|v: u64| exists|at: Version| call_ensures(created, (block,), at) && at.0 == v
+}
+
+proof fn total_created_projects<C: Fn(usize) -> Version>(created: C)
+    requires total_created(created),
+    ensures
+        forall|block: usize, at: Version| #[trigger] call_ensures(created, (block,), at) ==> at.0 == births_of(created)(block),
+{
+    assert forall|block: usize, at: Version| #[trigger] call_ensures(created, (block,), at)
+        implies at.0 == births_of(created)(block) by {
+        assert(exists|a: Version| call_ensures(created, (block,), a) && a.0 == at.0);
+        assert(exists|v: u64| exists|a: Version| call_ensures(created, (block,), a) && a.0 == v);
+        let c = births_of(created)(block);
+        let a0 = choose|a: Version| call_ensures(created, (block,), a) && a.0 == c;
+        assert(call_ensures(created, (block,), a0));
+    }
+}
+
+pub open spec fn total_masked<M: Fn(Slot) -> bool>(masked: M) -> bool {
+    &&& forall|slot: Slot| #[trigger] call_requires(masked, (slot,))
+    &&& forall|slot: Slot, a: bool, b: bool|
+        #[trigger] call_ensures(masked, (slot,), a) && #[trigger] call_ensures(masked, (slot,), b) ==> a == b
+}
+
+pub open spec fn hidden_of<M: Fn(Slot) -> bool>(masked: M) -> Hidden {
+    |slot: Slot| choose|held: bool| call_ensures(masked, (slot,), held)
+}
+
+proof fn total_masked_projects<M: Fn(Slot) -> bool>(masked: M)
+    requires total_masked(masked),
+    ensures
+        forall|slot: Slot, held: bool| #[trigger] call_ensures(masked, (slot,), held) ==> held == hidden_of(masked)(slot),
+{
+    assert forall|slot: Slot, held: bool| #[trigger] call_ensures(masked, (slot,), held)
+        implies held == hidden_of(masked)(slot) by {
+        assert(exists|y: bool| call_ensures(masked, (slot,), y));
+        let c = choose|y: bool| call_ensures(masked, (slot,), y);
+        assert(call_ensures(masked, (slot,), c));
+        assert(hidden_of(masked)(slot) == c);
+    }
+}
+
 }
 
 /// The slot that a read at `cut` shows, or none. `created` gives the creation of a block, and `masked` whether a slot is
 /// hidden at `cut`.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(births): Ghost<Births>, Ghost(hidden): Ghost<Hidden>
-    requires
-        forall|block: usize| #[trigger] call_requires(created, (block,)),
-        forall|block: usize, at: Version| #[trigger] call_ensures(created, (block,), at) ==> at.0 == births(block),
-        forall|slot: Slot| #[trigger] call_requires(masked, (slot,)),
-        forall|slot: Slot, held: bool| #[trigger] call_ensures(masked, (slot,), held) ==> held == hidden(slot),
+    requires total_created(created), total_masked(masked),
     ensures
-        handed_over(chain@, births, hidden, cut.0) ==> {
-            &&& out matches Some(slot) ==> exists|at: int| #[trigger] alone(chain@, births, hidden, cut.0, at) && chain@[at] == slot
+        handed_over(chain@, births_of(created), hidden_of(masked), cut.0) ==> {
+            &&& out matches Some(slot) ==> exists|at: int| #[trigger] alone(chain@, births_of(created), hidden_of(masked), cut.0, at) && chain@[at] == slot
             &&& out is None ==> forall|i: int| 0 <= i < chain@.len()
-                ==> !open_slot(births((#[trigger] chain@[i]).0), hidden(chain@[i]), cut.0)
+                ==> !open_slot(births_of(created)((#[trigger] chain@[i]).0), hidden_of(masked)(chain@[i]), cut.0)
         },
 ))]
 pub fn standing<C: Fn(usize) -> Version, M: Fn(Slot) -> bool>(chain: &[Slot], created: C, masked: M, cut: Version) -> Option<Slot> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost births = births_of(created);
+        let ghost hidden = hidden_of(masked);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        total_created_projects(created);
+        total_masked_projects(masked);
+    }
     let made = {
         #[cfg_attr(verus_keep_ghost, verus_spec(held =>
             ensures held == (births(slot.0) <= cut.0),

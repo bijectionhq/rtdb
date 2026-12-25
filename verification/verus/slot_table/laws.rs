@@ -11,8 +11,7 @@ fn a_stored_cell_is_found(table: &SlotTable<u64>, of: Ghost<spec_fn(u64) -> u32>
     ensures found == Some(cell),
 {
     let same = |other: u64| -> (out: bool) ensures out == (other == cell) { other == cell };
-    let answer = #[verus_spec(with of)]
-        table.find(hash, same);
+    let answer = table.find(hash, same);
     match answer {
         Ok(found) => Some(found),
         Err(_) => {
@@ -34,15 +33,13 @@ fn growth_forgets_nothing(
 {
     let mut table = table;
     let same = |other: u64| -> (out: bool) ensures out == (other == cell) { other == cell };
-    let answer = #[verus_spec(with of)]
-        table.find(hash, same);
+    let answer = table.find(hash, same);
     match answer {
         Ok(_) => None,
         Err(vacancy) => {
             #[verus_spec(with of)]
             table.store(vacancy, cell);
-            let wide = #[verus_spec(with of)]
-                table.doubled(hash_of);
+            let wide = table.doubled(hash_of);
             match wide {
                 Some(wide) => Some(a_stored_cell_is_found(&wide, of, hash, cell)),
                 None => None,

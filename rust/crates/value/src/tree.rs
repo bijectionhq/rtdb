@@ -39,6 +39,20 @@ pub type Rule<H> = spec_fn(H, H) -> Option<Order>;
 
 pub type TruthRule<H> = spec_fn(H, H) -> Option<Option<bool>>;
 
+pub open spec fn orders_heads<T: Node, E, F: Fn(&T, &T) -> Result<Option<Order>, E>>(
+    step: F, rule: Rule<T::Head>,
+) -> bool {
+    forall|a: &T, b: &T, said: Result<Option<Order>, E>| #[trigger] call_ensures(step, (a, b), said) && said is Ok
+        ==> said->Ok_0 == rule(a.tree().head, b.tree().head)
+}
+
+pub open spec fn agrees_heads<T: Node, F: Fn(&T, &T) -> Option<Option<bool>>>(
+    step: F, rule: TruthRule<T::Head>,
+) -> bool {
+    forall|a: &T, b: &T, said: Option<Option<bool>>| #[trigger] call_ensures(step, (a, b), said)
+        ==> said == rule(a.tree().head, b.tree().head)
+}
+
 pub open spec fn order<H>(rule: Rule<H>, a: Tree<H>, b: Tree<H>) -> Order
     decreases a, 0int,
 {
@@ -229,13 +243,11 @@ pub trait Node: Shape + Sized {
 /// The order of two values by `step`, which says of two heads what they decide, leaves the answer to the members with
 /// `None`, or refuses the pair.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(rule): Ghost<Rule<T::Head>>
     requires
         forall|a: &T, b: &T| #[trigger] call_requires(step, (a, b)),
-        forall|a: &T, b: &T, said: Result<Option<Order>, E>| #[trigger] call_ensures(step, (a, b), said) && said is Ok
-            ==> said->Ok_0 == rule(a.tree().head, b.tree().head),
     ensures
-        out matches Ok(said) ==> said == order(rule, left.tree(), right.tree()),
+        forall|rule: Rule<T::Head>| #[trigger] orders_heads(step, rule) ==>
+            (out matches Ok(said) ==> said == order(rule, left.tree(), right.tree())),
         out matches Err(refusal) ==> exists|a: &T, b: &T| #[trigger] call_ensures(step, (a, b), Err(refusal)),
     decreases left.tree(),
 ))]
@@ -251,19 +263,21 @@ pub fn walk<T: Node, E, F: Fn(&T, &T) -> Result<Option<Order>, E> + Copy>(left: 
         invariant
             many == left.tree().members.len(), more == right.tree().members.len(),
             at <= many, at <= more,
-            order(rule, left.tree(), right.tree()) == order_from(rule, left.tree().members, right.tree().members, at as int),
+            forall|rule: Rule<T::Head>| #[trigger] orders_heads(step, rule) ==>
+                order(rule, left.tree(), right.tree()) == order_from(rule, left.tree().members, right.tree().members, at as int),
             forall|a: &T, b: &T| #[trigger] call_requires(step, (a, b)),
-            forall|a: &T, b: &T, said: Result<Option<Order>, E>| #[trigger] call_ensures(step, (a, b), said) && said is Ok
-                ==> said->Ok_0 == rule(a.tree().head, b.tree().head),
         decreases many - at,
     ))]
     while at < many && at < more {
         let (one, other) = (left.member(at), right.member(at));
         #[cfg(verus_keep_ghost)]
         proof! { assert(decreases_to!(left.tree() => left.tree().members[at as int])); }
-        #[cfg(verus_keep_ghost)]
-        proof_with! { Ghost(rule) }
         let said = walk(&one, &other, step);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|rule: Rule<T::Head>| #[trigger] orders_heads(step, rule) implies
+                (said matches Ok(o) ==> o == order(rule, one.tree(), other.tree())) by {}
+        }
         match said {
             Ok(Order::Equal) => {}
             _ => return said,
@@ -276,12 +290,11 @@ pub fn walk<T: Node, E, F: Fn(&T, &T) -> Result<Option<Order>, E> + Copy>(left: 
 /// Whether two values agree by `step`, which says of two heads what is true, or leaves it to the members with `None`.
 /// Members of two lengths do not agree.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(rule): Ghost<TruthRule<T::Head>>
     requires
         forall|a: &T, b: &T| #[trigger] call_requires(step, (a, b)),
-        forall|a: &T, b: &T, said: Option<Option<bool>>| #[trigger] call_ensures(step, (a, b), said)
-            ==> said == rule(a.tree().head, b.tree().head),
-    ensures out == truth(rule, left.tree(), right.tree()),
+    ensures
+        forall|rule: TruthRule<T::Head>| #[trigger] agrees_heads(step, rule) ==>
+            out == truth(rule, left.tree(), right.tree()),
     decreases left.tree(),
 ))]
 pub fn agree<T: Node, F: Fn(&T, &T) -> Option<Option<bool>> + Copy>(left: &T, right: &T, step: F) -> Option<bool> {
@@ -294,21 +307,24 @@ pub fn agree<T: Node, F: Fn(&T, &T) -> Option<Option<bool>> + Copy>(left: &T, ri
         invariant
             many == left.tree().members.len() == right.tree().members.len(),
             at <= many,
-            truth(rule, left.tree(), right.tree())
-                == conjunction(all, truth_from(rule, left.tree().members, right.tree().members, at as int)),
+            forall|rule: TruthRule<T::Head>| #[trigger] agrees_heads(step, rule) ==>
+                truth(rule, left.tree(), right.tree())
+                    == conjunction(all, truth_from(rule, left.tree().members, right.tree().members, at as int)),
             forall|a: &T, b: &T| #[trigger] call_requires(step, (a, b)),
-            forall|a: &T, b: &T, said: Option<Option<bool>>| #[trigger] call_ensures(step, (a, b), said)
-                ==> said == rule(a.tree().head, b.tree().head),
         decreases many - at,
     ))]
     while at < many {
         let (one, other) = (left.member(at), right.member(at));
         #[cfg(verus_keep_ghost)]
         proof! { assert(decreases_to!(left.tree() => left.tree().members[at as int])); }
-        #[cfg(verus_keep_ghost)]
-        proof_with! { Ghost(rule) }
         let said = agree(&one, &other, step);
         all = and(all, said);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|rule: TruthRule<T::Head>| #[trigger] agrees_heads(step, rule) implies
+                truth(rule, left.tree(), right.tree())
+                    == conjunction(all, truth_from(rule, left.tree().members, right.tree().members, at as int + 1)) by {}
+        }
         if let Some(false) = all { return all; }
         at += 1;
     }

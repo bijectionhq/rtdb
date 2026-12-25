@@ -220,7 +220,8 @@ pub fn move_cause_of(number: i32) -> Option<PublicationMoveCause> {
 }
 
 /// What the number of an error's kind says: the kind, or which detail names the rest of it.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Row {
     Plain(Kind),
     Limit,
@@ -240,7 +241,8 @@ pub enum Row {
 
 /// How a staged publication ended, as an error carries it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Release {
     pub position: u64,
     pub cap: Option<u64>,
@@ -248,7 +250,8 @@ pub struct Release {
 }
 
 /// Where the route of an error points.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RouteForm {
     Gone,
     Moved { pool: String, route_generation: u64 },
@@ -260,7 +263,8 @@ pub enum RouteForm {
 }
 
 /// The fields of an error that say its kind.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Debug, Default, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct KindForm {
     pub number: i32,
     pub limit: Option<i32>,
@@ -275,7 +279,8 @@ pub struct KindForm {
 
 /// The fields of a remedy.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RemedyForm {
     pub repeat: i32,
     pub cause: i32,
@@ -953,5 +958,219 @@ pub fn remedy_told(told: RemedyForm) -> Option<Remedy> {
         12 => Some(Remedy::BoundLowered),
         13 => Some(Remedy::HoldsOverRestore { restore: told.restore_id }),
         _ => None,
+    }
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Canonical gRPC status code number (1..=16) for each RTDB `Kind`.
+pub open spec fn grpc_code_spec(kind: Kind) -> i32 {
+    match kind {
+        Kind::Incorrect(_) => 3,
+        Kind::Unsupported(_) => 12,
+        Kind::NotFound(_) | Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => 5,
+        Kind::Forbidden(ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule) => 16,
+        Kind::Forbidden(_) => 7,
+        Kind::Conflict(
+            ConflictKind::Duplicate
+            | ConflictKind::CapacityExceeded
+            | ConflictKind::GenerationEnded
+            | ConflictKind::GenerationBelowFloor
+            | ConflictKind::RetryBirthRebound
+            | ConflictKind::RetryHistoryLost
+            | ConflictKind::RetryAnotherPlace
+            | ConflictKind::ReactionSourcesRetired,
+        ) => 9,
+        Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => 8,
+        Kind::Conflict(_) => 10,
+        Kind::Busy(BusyKind::EraseStagingHeld | BusyKind::ErasureFenced) => 9,
+        Kind::Busy(
+            BusyKind::FencesUnenrolled
+            | BusyKind::FenceRegistersUnavailable
+            | BusyKind::FenceRegisterBehind
+            | BusyKind::FenceRegisterRebuilt
+            | BusyKind::FenceCensusUnsettled
+            | BusyKind::NoBirthPool,
+        ) => 14,
+        Kind::Busy(_) => 8,
+        Kind::Unavailable(_)
+        | Kind::Route(
+            RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat,
+        ) => 14,
+        Kind::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::Equivocated) => 1,
+        Kind::Interrupted(InterruptedKind::DeadlineExceeded) => 4,
+        Kind::Interrupted(InterruptedKind::CompletionUnknown) => 2,
+        Kind::Fault(_) => 13,
+    }
+}
+
+}
+
+/// Canonical gRPC status code number (matching `tonic::Code::from_i32`) for `kind`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == grpc_code_spec(*kind),
+    1 <= out <= 16,
+))]
+pub fn grpc_code_number(kind: &Kind) -> i32 {
+    match kind {
+        Kind::Incorrect(_) => 3,
+        Kind::Unsupported(_) => 12,
+        Kind::NotFound(_) | Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => 5,
+        Kind::Forbidden(ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule) => 16,
+        Kind::Forbidden(
+            ForbiddenKind::PermissionDenied
+            | ForbiddenKind::OutOfScope
+            | ForbiddenKind::IdTaken
+            | ForbiddenKind::LedgerClass
+            | ForbiddenKind::NotOwner
+            | ForbiddenKind::GrantRootRotationNotAuthorized
+            | ForbiddenKind::ProtectedRowUnreadable
+            | ForbiddenKind::ConstraintAboveWriter
+            | ForbiddenKind::FenceEnrolledCellMove
+            | ForbiddenKind::ReactionAuthorityRevoked
+            | ForbiddenKind::NoStableActor
+            | ForbiddenKind::ConfigurationDrift,
+        ) => 7,
+        Kind::Conflict(
+            ConflictKind::Duplicate
+            | ConflictKind::CapacityExceeded
+            | ConflictKind::GenerationEnded
+            | ConflictKind::GenerationBelowFloor
+            | ConflictKind::RetryBirthRebound
+            | ConflictKind::RetryHistoryLost
+            | ConflictKind::RetryAnotherPlace
+            | ConflictKind::ReactionSourcesRetired,
+        ) => 9,
+        Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => 8,
+        Kind::Conflict(_) => 10,
+        Kind::Busy(BusyKind::EraseStagingHeld | BusyKind::ErasureFenced) => 9,
+        Kind::Busy(
+            BusyKind::FencesUnenrolled
+            | BusyKind::FenceRegistersUnavailable
+            | BusyKind::FenceRegisterBehind
+            | BusyKind::FenceRegisterRebuilt
+            | BusyKind::FenceCensusUnsettled
+            | BusyKind::NoBirthPool,
+        ) => 14,
+        Kind::Busy(_) => 8,
+        Kind::Unavailable(_)
+        | Kind::Route(
+            RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat,
+        ) => 14,
+        Kind::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::Equivocated) => 1,
+        Kind::Interrupted(InterruptedKind::DeadlineExceeded) => 4,
+        Kind::Interrupted(InterruptedKind::CompletionUnknown) => 2,
+        Kind::Fault(_) => 13,
+    }
+}
+
+/// Converts a non-negative duration's `(secs, nanos)` into protobuf `(seconds, nanos)`, saturating `seconds` at `i64::MAX`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires nanos < 1_000_000_000,
+    ensures
+        out.0 == if secs <= i64::MAX as u64 { secs as i64 } else { i64::MAX },
+        out.1 == nanos as i32,
+        0 <= out.0,
+        0 <= out.1 < 1_000_000_000,
+))]
+pub fn duration_to_wire(secs: u64, nanos: u32) -> (i64, i32) {
+    let seconds = if secs <= i64::MAX as u64 { secs as i64 } else { i64::MAX };
+    (seconds, nanos as i32)
+}
+
+/// Validates protobuf `(seconds, nanos)` into a non-negative `(secs, nanos)` pair.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match out {
+        Some((s, n)) => seconds >= 0 && 0 <= nanos < 1_000_000_000 && s == seconds as u64 && n == nanos as u32,
+        None => seconds < 0 || nanos < 0 || nanos >= 1_000_000_000,
+    },
+))]
+pub fn duration_from_wire(seconds: i64, nanos: i32) -> Option<(u64, u32)> {
+    if seconds < 0 || nanos < 0 || nanos >= 1_000_000_000 {
+        return None;
+    }
+    Some((seconds as u64, nanos as u32))
+}
+
+/// Decodes an optional 32-byte digest: `None` stays `Some(None)`, an exact 32-byte slice becomes `Some(Some(arr))`,
+/// and any other length is refused as `None`.
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    match bytes {
+        None => out == Some(None),
+        Some(slice) => if slice@.len() == 32 {
+            out matches Some(Some(arr)) && arr@ == slice@
+        } else {
+            out is None
+        },
+    },
+))]
+pub fn optional_exact32(bytes: Option<&[u8]>) -> Option<Option<[u8; 32]>> {
+    match bytes {
+        None => Some(None),
+        Some(slice) => {
+            if slice.len() != 32 {
+                return None;
+            }
+            let mut arr = [0u8; 32];
+            let mut i = 0usize;
+            #[cfg_attr(verus_keep_ghost, verus_spec(
+                invariant
+                    i <= 32,
+                    slice@.len() == 32,
+                    forall|j: int| 0 <= j < i ==> arr@[j] == slice@[j],
+                decreases 32 - i,
+            ))]
+            while i < 32 {
+                arr[i] = slice[i];
+                i += 1;
+            }
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(arr@ =~= slice@); }
+            Some(Some(arr))
+        }
+    }
+}
+
+/// Decodes `form` into a `Kind`; an unreadable kind falls back to `FaultKind::Internal`, which never says NotApplied.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    forall|kind: Kind| #[trigger] form.says(kind) && tellable(kind) ==> one_kind(out, kind),
+    tellable(out),
+    {
+        ||| form.says(out)
+        ||| row_of(form.number) is Overload && out == Kind::Busy(BusyKind::Busy)
+        ||| row_of(form.number) is NotHere && out == Kind::Route(RouteRefusal::NotHere { redirect: None })
+        ||| out == Kind::Fault(FaultKind::Internal)
+    },
+))]
+pub fn decoded_kind(form: KindForm) -> Kind {
+    match kind_of(form) {
+        Some(kind) => kind,
+        None => Kind::Fault(FaultKind::Internal),
+    }
+}
+
+/// Whether a decoded anomaly whose default effect is `native_effect` must be marked `prior_use_unknown` from `wire_effect`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (native_effect is NotApplied && wire_effect != Some(1i32)),
+))]
+pub fn marks_prior_use_unknown(native_effect: OutcomeEffect, wire_effect: Option<i32>) -> bool {
+    let told = effect_told(wire_effect);
+    match (native_effect, told) {
+        (OutcomeEffect::NotApplied, OutcomeEffect::MayHaveApplied) => true,
+        _ => false,
+    }
+}
+
+/// Whether `kind` admits a rejected grant root diagnostic on the wire.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out <==> (*kind matches Kind::Forbidden(ForbiddenKind::PermissionDenied)
+        || *kind matches Kind::Forbidden(ForbiddenKind::AuthenticationFailed)),
+))]
+pub fn admits_rejected_grant_root(kind: &Kind) -> bool {
+    match kind {
+        Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed) => true,
+        _ => false,
     }
 }

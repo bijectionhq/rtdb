@@ -391,8 +391,10 @@ pub fn audit_row_salt(record_salt: &[u8; 32]) -> [u8; 32] {
 
 /// Verifies that `(record_salt, record_plaintext)` opens both `opening.record_leaf` and `opening.header.digest()`.
 pub fn verify_record_opening(opening: &FrameOpening, record_salt: &[u8; 32], record_plaintext: &[u8]) -> bool {
-    record_leaf(record_salt, record_plaintext) == opening.record_leaf
-        && hiding_digest(record_salt, record_plaintext) == opening.header.digest()
+    commitment::record_opening_matches(
+        record_leaf(record_salt, record_plaintext) == opening.record_leaf,
+        hiding_digest(record_salt, record_plaintext) == opening.header.digest(),
+    )
 }
 
 fn hash(domain: &[u8], parts: &[&[u8]]) -> [u8; 32] {

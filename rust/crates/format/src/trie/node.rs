@@ -13,8 +13,8 @@ use super::leaf_split_step::SplitContents;
 
 #[cfg(verus_keep_ghost)]
 use super::{
-    insert_step::{all_in_path, grown, model_of, path_of, replaced, well, Layer, ReadIid, Shape},
-    leaf_merge_step::IidAt,
+    insert_step::{all_in_path, grown, model_of, path_of, replaced, well, Layer, Shape},
+    leaf_merge_step::{iid_at_of, read_of, total_read, total_read_projects},
     leaf_split_step::{callback_matches, row_in_path},
 };
 #[cfg(verus_keep_ghost)]
@@ -177,11 +177,12 @@ impl<S: Memo> Node for Arc<TrieNode<S>> {
 
 /// The tree at `root` with `rows` added ([`insert_step::insert_rows`]). Its new nodes are made by [`stored`].
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(read): Ghost<ReadIid<E>>, Ghost(iid_at): Ghost<IidAt>
     requires
-        well(*root, iid_at), all_in_path(rows@, path_of(*root), iid_at),
-        callback_matches(insert.read_iid, model_of::<E, Arc<TrieNode<S>>>(read, iid_at)), insert.size_error.requires(()),
-    ensures out matches Ok(next) ==> grown(*root, rows@, next, iid_at),
+        insert.size_error.requires(()),
+        total_read(insert.read_iid),
+        well(*root, iid_at_of(insert.read_iid)),
+        all_in_path(rows@, path_of(*root), iid_at_of(insert.read_iid)),
+    ensures out matches Ok(next) ==> grown(*root, rows@, next, iid_at_of(insert.read_iid)),
 ))]
 pub(super) fn insert_rows<S, E, F, D, G>(
     root: &Arc<TrieNode<S>>, rows: Vec<u32>, insert: Insert<F, D, G, ()>,
@@ -192,21 +193,28 @@ where
     D: Copy + FnOnce() -> E,
     G: Copy + FnOnce() -> E,
 {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        total_read_projects(insert.read_iid);
+        assert(callback_matches(insert.read_iid, model_of::<E, Arc<TrieNode<S>>>(read_of(insert.read_iid), iid_at_of(insert.read_iid))));
+    }
     let Insert { read_iid, depth_error, size_error, log_limit, page_limit, .. } = insert;
     let insert = Insert { read_iid, depth_error, size_error, store: stored::<S>, log_limit, page_limit };
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(read), Ghost(iid_at) }
+    proof_with! { Ghost(read_of(read_iid)), Ghost(iid_at_of(read_iid)) }
     let out = insert_step::insert_rows(root, rows, insert);
     out
 }
 
 /// The tree at `root` with one row added, whose IID the caller has read ([`insert_step::insert_row`]).
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(read): Ghost<ReadIid<E>>, Ghost(iid_at): Ghost<IidAt>
     requires
-        well(*root, iid_at), iid@ == iid_at(row), row_in_path(row, path_of(*root), iid_at),
-        callback_matches(insert.read_iid, model_of::<E, Arc<TrieNode<S>>>(read, iid_at)), insert.size_error.requires(()),
-    ensures out matches Ok(next) ==> grown(*root, seq![row], next, iid_at),
+        insert.size_error.requires(()),
+        total_read(insert.read_iid),
+        well(*root, iid_at_of(insert.read_iid)),
+        iid@ == iid_at_of(insert.read_iid)(row),
+        row_in_path(row, path_of(*root), iid_at_of(insert.read_iid)),
+    ensures out matches Ok(next) ==> grown(*root, seq![row], next, iid_at_of(insert.read_iid)),
 ))]
 pub(super) fn insert_row<S, E, F, D, G>(
     root: &Arc<TrieNode<S>>, row: u32, iid: &[u8; 16], insert: Insert<F, D, G, ()>,
@@ -217,10 +225,15 @@ where
     D: Copy + FnOnce() -> E,
     G: Copy + FnOnce() -> E,
 {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        total_read_projects(insert.read_iid);
+        assert(callback_matches(insert.read_iid, model_of::<E, Arc<TrieNode<S>>>(read_of(insert.read_iid), iid_at_of(insert.read_iid))));
+    }
     let Insert { read_iid, depth_error, size_error, log_limit, page_limit, .. } = insert;
     let insert = Insert { read_iid, depth_error, size_error, store: stored::<S>, log_limit, page_limit };
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(read), Ghost(iid_at) }
+    proof_with! { Ghost(read_of(read_iid)), Ghost(iid_at_of(read_iid)) }
     let out = insert_step::insert_row(root, row, iid, insert);
     out
 }

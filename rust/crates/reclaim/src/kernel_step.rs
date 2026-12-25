@@ -214,6 +214,16 @@ pub(crate) struct RootListing<K> {
     pub objects: Seq<(K, u64, Replacement)>,
 }
 
+pub(crate) open spec fn lists<K, P: Fn(usize) -> bool, H: Fn(usize) -> RootPoint, C: Fn(usize) -> RootHolds, O: Fn(usize) -> (K, u64, Replacement)>(
+    count: nat, is_published: P, point_at: H, inspect: C, object_at: O, listing: RootListing<K>,
+) -> bool {
+    &&& count == listing.points.len() == listing.publications.len() == listing.holds.len() == listing.objects.len()
+    &&& index_map(is_published, listing.publications)
+    &&& index_map(point_at, listing.points)
+    &&& index_map(inspect, listing.holds)
+    &&& index_map(object_at, listing.objects)
+}
+
 pub(crate) open spec fn selected_policy<K>(
     listing: RootListing<K>, floor: RestoreFloor, policy: RootRetention,
 ) -> bool {
@@ -538,18 +548,22 @@ pub(crate) struct PublishedRoots {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires end <= entries@.len(), index_map(published, entries@),
-    ensures last_in(entries@, end, out),
+    requires forall|i: usize| i < end ==> #[trigger] call_requires(published, (i,)),
+    ensures
+        out matches Some(at) ==> at < end,
+        forall|entries: Seq<bool>| end <= entries.len() && #[trigger] index_map(published, entries)
+            ==> last_in(entries, end, out),
 ))]
 fn latest_publication<P: Fn(usize) -> bool + Copy>(
-    end: usize, published: P, #[cfg(verus_keep_ghost)] entries: Ghost<Seq<bool>>,
+    end: usize, published: P,
 ) -> Option<usize> {
     let mut i = end;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= end <= entries@.len(),
-            index_map(published, entries@),
-            forall|k: int| i <= k < end ==> !#[trigger] entries@[k],
+            i <= end,
+            forall|k: usize| k < end ==> #[trigger] call_requires(published, (k,)),
+            forall|entries: Seq<bool>| end <= entries.len() && #[trigger] index_map(published, entries)
+                ==> forall|k: int| i <= k < end ==> !#[trigger] entries[k],
         decreases i,
     ))]
     while i > 0 {
@@ -564,23 +578,33 @@ fn latest_publication<P: Fn(usize) -> bool + Copy>(
 /// Scan from the ends without copying the listing or reading its interior
 /// once the first and the last two publications are known.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires count == entries@.len(), index_map(published, entries@),
-    ensures publication_bounds(entries@, out),
+    requires forall|i: usize| i < count ==> #[trigger] call_requires(published, (i,)),
+    ensures
+        out matches Some(roots) ==> roots.oldest <= roots.newest < count,
+        forall|entries: Seq<bool>| count == entries.len() && #[trigger] index_map(published, entries)
+            ==> publication_bounds(entries, out),
 ))]
 pub(crate) fn published_roots<P: Fn(usize) -> bool + Copy>(
-    count: usize, published: P, #[cfg(verus_keep_ghost)] entries: Ghost<Seq<bool>>,
+    count: usize, published: P,
 ) -> Option<PublishedRoots> {
-    let newest = latest_publication(count, published, #[cfg(verus_keep_ghost)] entries)?;
-    let previous = match latest_publication(newest, published, #[cfg(verus_keep_ghost)] entries) {
+    let newest = latest_publication(count, published)?;
+    let previous = match latest_publication(newest, published) {
         Some(at) => Some(at),
         None => newest.checked_sub(1),
     };
     let mut oldest = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            oldest <= newest < entries@.len(),
-            index_map(published, entries@),
-            forall|i: int| 0 <= i < oldest ==> !#[trigger] entries@[i],
+            oldest <= newest < count,
+            forall|k: usize| k < count ==> #[trigger] call_requires(published, (k,)),
+            forall|entries: Seq<bool>| count == entries.len() && #[trigger] index_map(published, entries) ==> {
+                &&& last_in(entries, count, Some(newest))
+                &&& match previous {
+                    Some(p) => last_in(entries, newest, Some(p)) || (last_in(entries, newest, None) && newest > 0 && p + 1 == newest),
+                    None => last_in(entries, newest, None) && newest == 0,
+                }
+                &&& forall|i: int| 0 <= i < oldest ==> !#[trigger] entries[i]
+            },
         decreases newest - oldest,
     ))]
     while oldest < newest && !published(oldest) {
@@ -653,24 +677,33 @@ pub(crate) fn below_restorable(point: RootPoint, floor: RestoreFloor) -> bool {
 /// only before the oldest known publication and without an upload claim.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        publication_bounds(publications@, Some(roots)),
-        points@.len() == publications@.len() == holds@.len(),
-        index_map(point_at, points@), index_map(published, publications@), index_map(inspect, holds@),
-    ensures latest_anchor(points@, publications@, holds@, roots, floor, out),
+        forall|i: usize| i <= roots.newest ==> #[trigger] call_requires(point_at, (i,))
+            && #[trigger] call_requires(published, (i,)) && #[trigger] call_requires(inspect, (i,)),
+    ensures
+        forall|points: Seq<RootPoint>, publications: Seq<bool>, holds: Seq<RootHolds>|
+            publication_bounds(publications, Some(roots))
+            && points.len() == publications.len() == holds.len()
+            && #[trigger] index_map(point_at, points)
+            && #[trigger] index_map(published, publications)
+            && #[trigger] index_map(inspect, holds)
+            ==> latest_anchor(points, publications, holds, roots, floor, out),
 ))]
 pub(crate) fn restore_anchor<H: Fn(usize) -> RootPoint, P: Fn(usize) -> bool, C: Fn(usize) -> RootHolds>(
     roots: PublishedRoots, floor: RestoreFloor, point_at: H, published: P, inspect: C,
-    #[cfg(verus_keep_ghost)] points: Ghost<Seq<RootPoint>>,
-    #[cfg(verus_keep_ghost)] publications: Ghost<Seq<bool>>,
-    #[cfg(verus_keep_ghost)] holds: Ghost<Seq<RootHolds>>,
 ) -> Option<usize> {
     let mut i = roots.newest;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            i <= roots.newest < publications@.len(),
-            points@.len() == publications@.len() == holds@.len(),
-            index_map(point_at, points@), index_map(published, publications@), index_map(inspect, holds@),
-            forall|k: int| #[trigger] candidate(points@, publications@, holds@, roots, floor, k) ==> k <= i,
+            i <= roots.newest,
+            forall|k: usize| k <= roots.newest ==> #[trigger] call_requires(point_at, (k,))
+                && #[trigger] call_requires(published, (k,)) && #[trigger] call_requires(inspect, (k,)),
+            forall|points: Seq<RootPoint>, publications: Seq<bool>, holds: Seq<RootHolds>|
+                publication_bounds(publications, Some(roots))
+                && points.len() == publications.len() == holds.len()
+                && #[trigger] index_map(point_at, points)
+                && #[trigger] index_map(published, publications)
+                && #[trigger] index_map(inspect, holds)
+                ==> forall|k: int| #[trigger] candidate(points, publications, holds, roots, floor, k) ==> k <= i,
         decreases i,
     ))]
     loop {
@@ -743,15 +776,16 @@ pub(crate) struct Replacement {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires
-        index < holds@.len(), index_map(inspect, holds@),
+    requires call_requires(inspect, (index,)),
     ensures
-        (out is Delete) == root_may_retire(policy, index, point, through, mark, holds@[index as int]),
-        out == root_reason(policy, index, point, through, mark, holds@[index as int]),
+        forall|holds: Seq<RootHolds>| index < holds.len() && #[trigger] index_map(inspect, holds) ==> {
+            &&& (out is Delete) == root_may_retire(policy, index, point, through, mark, holds[index as int])
+            &&& out == root_reason(policy, index, point, through, mark, holds[index as int])
+        },
 ))]
 pub(crate) fn rank_root<H: Fn(usize) -> RootHolds>(
     policy: RootRetention, index: usize, point: RootPoint, through: u64, mark: Replacement,
-    inspect: H, #[cfg(verus_keep_ghost)] holds: Ghost<Seq<RootHolds>>,
+    inspect: H,
 ) -> RootDecision {
     let superseded = match policy.superseding {
         None => false,
@@ -800,24 +834,19 @@ pub(crate) fn rank_root<H: Fn(usize) -> RootHolds>(
 /// the same projections. Independent holds remain lazy for the failover window.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        count == points@.len() == publications@.len() == holds@.len() == objects@.len(),
-        index_map(is_published, publications@), index_map(point_at, points@),
-        index_map(inspect, holds@), index_map(object_at, objects@),
+        forall|i: usize| i < count ==> #[trigger] call_requires(is_published, (i,))
+            && #[trigger] call_requires(point_at, (i,))
+            && #[trigger] call_requires(inspect, (i,))
+            && #[trigger] call_requires(object_at, (i,)),
     ensures
         out@.len() == count,
-        ({
-            let listing = RootListing { publications: publications@, points: points@, holds: holds@, objects: objects@ };
+        forall|listing: RootListing<K>| #[trigger] lists(count as nat, is_published, point_at, inspect, object_at, listing) ==>
             exists|policy: RootRetention| #[trigger] selected_policy(listing, floor, policy)
-                && ranked_prefix(listing, policy, out@)
-        }),
+                && ranked_prefix(listing, policy, out@),
 ))]
 pub(crate) fn rank_roots<K, P, H, C, O>(
     count: usize, floor: RestoreFloor,
     is_published: P, point_at: H, inspect: C, object_at: O,
-    #[cfg(verus_keep_ghost)] publications: Ghost<Seq<bool>>,
-    #[cfg(verus_keep_ghost)] points: Ghost<Seq<RootPoint>>,
-    #[cfg(verus_keep_ghost)] holds: Ghost<Seq<RootHolds>>,
-    #[cfg(verus_keep_ghost)] objects: Ghost<Seq<(K, u64, Replacement)>>,
 ) -> Vec<(K, RootDecision)>
 where
     P: Fn(usize) -> bool + Copy,
@@ -825,19 +854,10 @@ where
     C: Fn(usize) -> RootHolds + Copy,
     O: Fn(usize) -> (K, u64, Replacement),
 {
-    #[cfg(verus_keep_ghost)]
-    proof_decl! {
-        let ghost listing = RootListing { publications: publications@, points: points@, holds: holds@, objects: objects@ };
-    }
-    let published = published_roots(count, is_published, #[cfg(verus_keep_ghost)] publications);
+    let published = published_roots(count, is_published);
     let anchor = match published {
         None => None,
-        Some(roots) => restore_anchor(
-            roots, floor, point_at, is_published, inspect,
-            #[cfg(verus_keep_ghost)] points,
-            #[cfg(verus_keep_ghost)] publications,
-            #[cfg(verus_keep_ghost)] holds,
-        ),
+        Some(roots) => restore_anchor(roots, floor, point_at, is_published, inspect),
     };
     // A basis checked against any other publication (a later one, or another
     // root at a tied position) supersedes nothing.
@@ -852,22 +872,28 @@ where
     let mut decisions = Vec::with_capacity(count);
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            listing == (RootListing { publications: publications@, points: points@, holds: holds@, objects: objects@ }),
-            selected_policy(listing, floor, policy),
             decisions@.len() <= count,
-            count == listing.points.len() == listing.holds.len() == listing.objects.len(),
-            index_map(point_at, listing.points), index_map(inspect, listing.holds), index_map(object_at, listing.objects),
-            ranked_prefix(listing, policy, decisions@),
+            forall|i: usize| i < count ==> #[trigger] call_requires(is_published, (i,))
+                && #[trigger] call_requires(point_at, (i,))
+                && #[trigger] call_requires(inspect, (i,))
+                && #[trigger] call_requires(object_at, (i,)),
+            forall|listing: RootListing<K>| #[trigger] lists(count as nat, is_published, point_at, inspect, object_at, listing) ==>
+                selected_policy(listing, floor, policy) && ranked_prefix(listing, policy, decisions@),
         decreases count - decisions@.len(),
     ))]
     while decisions.len() < count {
         let i = decisions.len();
         let (key, through, mark) = object_at(i);
-        let decision = rank_root(
-            policy, i, point_at(i), through, mark, inspect,
-            #[cfg(verus_keep_ghost)] holds,
-        );
+        let decision = rank_root(policy, i, point_at(i), through, mark, inspect);
         decisions.push((key, decision));
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|listing: RootListing<K>| #[trigger] lists(count as nat, is_published, point_at, inspect, object_at, listing)
+            implies exists|p: RootRetention| #[trigger] selected_policy(listing, floor, p)
+                && ranked_prefix(listing, p, decisions@) by {
+            assert(selected_policy(listing, floor, policy) && ranked_prefix(listing, policy, decisions@));
+        }
     }
     decisions
 }

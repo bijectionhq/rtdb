@@ -178,8 +178,8 @@
       "mutate": [
         {
           "file": "verification/verus/drop_gate/laws.rs",
-          "find": "    owed(standing, rows, key, Ghost(id))\n",
-          "replace": "    owed(&[], rows, key, Ghost(id))\n"
+          "find": "    owed(standing, rows, key)\n",
+          "replace": "    owed(&[], rows, key)\n"
         }
       ],
       "expect": [

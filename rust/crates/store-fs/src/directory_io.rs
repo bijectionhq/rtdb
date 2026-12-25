@@ -17,7 +17,7 @@ pub fn open_for_sync(path: &Path) -> io::Result<File> {
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
             .open(path)?;
         let kind = directory.metadata()?.file_type();
-        if !kind.is_dir() || kind.is_symlink() {
+        if !crate::settled::is_sync_dir_valid(kind.is_dir(), kind.is_symlink()) {
             return Err(io::Error::new(
                 io::ErrorKind::NotADirectory,
                 "expected a directory for flushing",

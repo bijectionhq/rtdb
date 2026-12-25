@@ -47,40 +47,60 @@ pub struct ArchivedPurge {
 }
 
 impl ArchivedPurge {
-    fn check(&self, issuer: Uuid, position: u64) -> Result<()> {
-        let database = DatabaseId::from_uuid(issuer);
-        if self.erased.basis.database_id() != database.0 || self.erased.basis.position() != position
-            || self.recovery_bucket.is_some() != self.evidence.surfaces.iter().any(|line| line.surface == StoreSurface::Replica)
-            || self.evidence.databases.first() != Some(&database)
-            || !self.evidence.databases.iter().skip(1).is_sorted()
-            || !self.evidence.surfaces.iter().any(|line| line.surface == StoreSurface::Log
+    fn has_destroyed_log_line(&self) -> bool {
+        self.evidence.surfaces.iter().any(|line| {
+            line.surface == StoreSurface::Log
                 && line.settled.is_some_and(|at| *line == destroyed_log_line(
                     self.erased, self.evidence.audit, self.evidence.key_posture, &self.evidence.databases, at,
-                )))
-            || self.evidence.family_mask_digest.is_none()
-            || self.evidence.retired.is_some()
-            || self.evidence.durable_settlement.as_ref().is_none_or(|settlement| {
-                !settlement.settles(database, position)
-            })
-            || self.observed < self.erased.system_time
-            || self.evidence.record_at().is_none_or(|at| at > self.observed)
-        {
+                ))
+        })
+    }
+
+    fn has_valid_settlement(&self, database: DatabaseId, position: u64) -> bool {
+        self.evidence.durable_settlement.as_ref().is_some_and(|settlement| settlement.settles(database, position))
+    }
+
+    fn record_within_observed(&self) -> bool {
+        self.evidence.record_at().is_some_and(|at| at <= self.observed)
+    }
+
+    fn check(&self, issuer: Uuid, position: u64) -> Result<()> {
+        let database = DatabaseId::from_uuid(issuer);
+        let replica_mismatch = self.recovery_bucket.is_some() != self.evidence.surfaces.iter().any(|line| line.surface == StoreSurface::Replica);
+        let valid = crate::finished::receipt_is_valid(crate::finished::ReceiptCheck {
+            same_erase: self.erased.basis.database_id() == database.0 && self.erased.basis.position() == position,
+            replica_matches: !replica_mismatch,
+            issuer_first: self.evidence.databases.first() == Some(&database),
+            rest_sorted: self.evidence.databases.iter().skip(1).is_sorted(),
+            log_line_settled: self.has_destroyed_log_line(),
+            has_family_mask: self.evidence.family_mask_digest.is_some(),
+            not_retired: self.evidence.retired.is_none(),
+            settlement_covers: self.has_valid_settlement(database, position),
+            observed_after_erased: self.observed >= self.erased.system_time,
+            record_before_observed: self.record_within_observed(),
+        });
+        if !valid {
             return Err(Anomaly::from_code(PURGE_ARCHIVE, "The receipt does not settle the archived erase"));
         }
         Ok(())
     }
 
+    fn routers_match(&self, entry: &Entry) -> bool {
+        let has_routers = self.evidence.surfaces.iter().any(|line| line.surface == StoreSurface::IndexRouters);
+        has_routers == entry.tables.iter().any(|(table, _)| *table == rtdb_index::generation::router_models_table())
+    }
+
     /// Compare the installed winner with the immutable ledger before discarding the selector.
     pub(crate) fn covers(&self, entry: &Entry) -> bool {
-        let has = |surface| self.evidence.surfaces.iter().any(|line| line.surface == surface);
-        crate::operations::same(self.erased.system_time, &self.erase_ordinals, entry.t_e, &entry.erase_ordinals)
-            && self.erase_by == entry.erase_by && self.requested_at == entry.requested_at
+        let same_ops_and_times = crate::operations::same(self.erased.system_time, &self.erase_ordinals, entry.t_e, &entry.erase_ordinals)
+            && self.erase_by == entry.erase_by;
+        let same_metadata = self.requested_at == entry.requested_at
             && self.evidence.kept_totals == entry.kept_totals
-            && self.held_losses == entry.held_losses && self.recovery_bucket == entry.recovery_bucket
-            && has(StoreSurface::IndexRouters) == entry.tables.iter().any(|(table, _)| *table == rtdb_index::generation::router_models_table())
-            && self.evidence.durable_settlement.as_ref().is_some_and(|settlement| {
-                entry.discharged_by(self.erased.basis.database_id(), settlement)
-            })
+            && self.held_losses == entry.held_losses && self.recovery_bucket == entry.recovery_bucket;
+        let discharged = self.evidence.durable_settlement.as_ref().is_some_and(|settlement| {
+            entry.discharged_by(self.erased.basis.database_id(), settlement)
+        });
+        crate::finished::receipt_covers_entry(same_ops_and_times, same_metadata, self.routers_match(entry), discharged)
     }
 
     /// Only a whole, durably settled family receipt can be archived.

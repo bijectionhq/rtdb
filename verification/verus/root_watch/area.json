@@ -15,7 +15,10 @@
     "proof::root_watch::left": "rust/crates/trust/src/root_watch.rs",
     "proof::laws::a_superseded_set_is_never_taken": "verification/verus/root_watch/laws.rs",
     "proof::laws::what_the_registers_hold_is_taken": "verification/verus/root_watch/laws.rs",
-    "proof::laws::a_proof_that_ended_stays_ended": "verification/verus/root_watch/laws.rs"
+    "proof::laws::a_proof_that_ended_stays_ended": "verification/verus/root_watch/laws.rs",
+    "proof::root_watch::signer_install_allowed": "rust/crates/trust/src/root_watch.rs",
+    "proof::root_watch::same_id16": "rust/crates/trust/src/root_watch.rs",
+    "proof::root_watch::may_cover_database": "rust/crates/trust/src/root_watch.rs"
   },
   "controls": {
     "a_late_read_replaces_what_was_told": {
@@ -150,6 +153,57 @@
         {
           "file": "rust/crates/trust/src/root_watch.rs",
           "function": "left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "mismatched_slot_installs_signer": {
+      "defect": "An opened signer whose slot does not match the observation is installed.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "find": "    is_fresh && within_refresh && slot_matches\n}",
+          "replace": "    is_fresh && within_refresh\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "function": "signer_install_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "differing_id16_counts_equal": {
+      "defect": "Two differing 16-byte database ids compare equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "find": "            return false;\n        }\n        i += 1;\n    }\n    #[cfg(verus_keep_ghost)]",
+          "replace": "            return true;\n        }\n        i += 1;\n    }\n    #[cfg(verus_keep_ghost)]"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "function": "same_id16",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_database_id_may_be_covered": {
+      "defect": "A single-database leaf counts as covering any database id.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "find": "        Some(id) => same_id16(id, asked_id),\n        None => true,",
+          "replace": "        Some(_) => true,\n        None => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/root_watch.rs",
+          "function": "may_cover_database",
           "category": "postcondition not satisfied"
         }
       ]

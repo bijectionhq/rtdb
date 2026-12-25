@@ -690,7 +690,7 @@ fn summarize(prior: Option<Timestamp>, values: &[Option<Timestamp>]) -> (out: Op
     { Ok(values[i]) };
     let ghost rows = page(values@);
     assert(flush::observations(read, rows));
-    let found = flush::observe(prior, values.len(), read, Ghost(rows));
+    let found = flush::observe(prior, values.len(), read);
     assert(found is Ok);
     assert forall|w: Option<Timestamp>| flush::due(rows, rows.len() as int, w)
         == #[trigger] eligible(values@, w) by {
@@ -818,7 +818,7 @@ fn summary_drives_filter(values: &mut Vec<Option<Timestamp>>, floor: Option<Time
     let ghost view = |t: Option<Timestamp>| t;
     proof { filter_changes(values@, floor); }
     assert(ledger::column(read, view));
-    ledger::retain_unexpired(values, floor, read, Ghost(view));
+    ledger::retain_unexpired(values, floor, read);
     assert(due == (values@ != old(values)@));
     assert(due == (values@.len() < old(values)@.len()));
     let remaining = summarize(None, values.as_slice());
@@ -847,7 +847,7 @@ fn catalog(files: &[Option<Timestamp>], floor: Option<Timestamp>) -> (out: jobs:
     { *t };
     let ghost view = |t: Option<Timestamp>| t;
     assert(ledger::column(read, view));
-    let work = jobs::from_summaries(files, floor, read, Ghost(view));
+    let work = jobs::from_summaries(files, floor, read);
     assert forall|w: Option<Timestamp>| ledger::reached(work.next_witness, w)
         == #[trigger] newly_due(files@, floor, w) by {
         if newly_due(files@, floor, w) {
@@ -1022,10 +1022,10 @@ fn successive_jobs<T, Read: Fn(&T) -> Option<Timestamp> + Copy>(
         decreases plans@.len() - at,
     {
         proof { absorb_rewrite(rows@, deadlines@, plans@[at as int], recovered); }
-        ledger::retain_unexpired(rows, plans[at], read, deadlines);
+        ledger::retain_unexpired(rows, plans[at], read);
         at += 1;
     }
-    ledger::retain_unexpired(rows, recovered, read, deadlines);
+    ledger::retain_unexpired(rows, recovered, read);
 }
 
 /// The covering condition is necessary for nonnegative planning roots.
@@ -1053,8 +1053,8 @@ fn rollback_loses_a_live_receipt(h: Timestamp, nonce: &[u8], restored: Option<Ti
             Seq::<Option<Timestamp>>::empty().lemma_filter_push(column, ledger::survives(view, Some(h)));
             Seq::<Option<Timestamp>>::empty().lemma_filter_push(column, ledger::survives(view, restored));
         }
-        ledger::retain_unexpired(&mut compacted, Some(h), read, Ghost(view));
-        ledger::retain_unexpired(&mut uninterrupted, restored, read, Ghost(view));
+        ledger::retain_unexpired(&mut compacted, Some(h), read);
+        ledger::retain_unexpired(&mut uninterrupted, restored, read);
         let refused = key.expired(restored);
         assert(!refused && compacted@.len() == 0 && uninterrupted@.len() == 1);
     }

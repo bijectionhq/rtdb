@@ -44,4 +44,26 @@ fn an_equal_tag_is_not_the_same_record(same_tag: bool) {
     assert(!same);
 }
 
+/// REGISTER-ANSWER-5: send classification, delete settlement, exchange landing, envelope format checks, and non-nil
+/// write identity checks agree with their specifications.
+fn answer_helpers_preserve_doubt_and_identity(
+    unknown_write: bool, err: u64, tag: Option<u64>, del_reply: DeleteReply,
+    proof: Proof, del_proof: DeleteProof, shown: Option<u64>,
+    found_fmt: u32, expected_fmt: u32, id: &[u8; 16],
+) {
+    let ans = unwritten_answer::<u64, u64>(unknown_write, err);
+    assert(ans.send_kind() is Unknown <==> unknown_write);
+    assert(cas_reply_answer::<u64, u64>(tag).send_kind() is Committed <==> tag is Some);
+    let del_ans = delete_reply_answer::<u64>(del_reply);
+    assert(del_ans.send_kind() is Refused <==> del_reply is Conflict);
+    let land = settled_landing(proof, shown);
+    assert(land is Landed ==> proof is Landed && shown is Some);
+    assert(land is NotLanded ==> proof is Lost);
+    let del_standing = delete_proved(del_proof, shown);
+    assert(del_standing is Absent <==> shown is None);
+    assert(del_standing is Pending ==> shown is Some && del_proof is Resend);
+    assert(format_matches(found_fmt, expected_fmt) <==> found_fmt == expected_fmt);
+    assert(is_non_nil_bytes(id) <==> non_nil_bytes(id@));
+}
+
 }

@@ -29,9 +29,10 @@ fn a_written_block_hides_no_row(page: &[[u8; 16]], row: usize) -> (found: Option
         requires row < page@.len(),
         ensures id == Ok::<[u8; 16], ()>(page@[row as int]),
     { Ok(page[row]) };
-    let written = #[verus_spec(with Ghost(page@))] of_page(page.len(), id_at);
+    let written = of_page(page.len(), id_at);
     match written {
         Ok(keys) => {
+            assert(reads_page(page.len(), id_at, page@));
             assert(covers(keys@, page@));
             assert(holds(keys@, page@[row as int]@));
             if in_order(keys.as_slice()) { Some(contains(keys.as_slice(), &page[row])) } else { None }

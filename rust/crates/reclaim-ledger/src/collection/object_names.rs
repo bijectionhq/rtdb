@@ -36,6 +36,27 @@ pub(super) open spec fn names<T, K, F: Fn(T) -> K>(f: F, name: Names<T, K>) -> b
     &&& forall|item: T, out: K| #[trigger] call_ensures(f, (item,), out) ==> out == name(item)
 }
 
+pub(super) open spec fn total<T, K, F: Fn(T) -> K>(f: F) -> bool {
+    &&& forall|item: T| #[trigger] call_requires(f, (item,))
+    &&& forall|item: T, a: K, b: K| #[trigger] call_ensures(f, (item,), a) && #[trigger] call_ensures(f, (item,), b) ==> a == b
+}
+
+pub(super) open spec fn result_of<T, K, F: Fn(T) -> K>(f: F) -> Names<T, K> {
+    |item: T| choose|out: K| call_ensures(f, (item,), out)
+}
+
+proof fn total_names<T, K, F: Fn(T) -> K>(f: F)
+    requires total(f),
+    ensures names(f, result_of(f)),
+{
+    assert forall|item: T, out: K| #[trigger] call_ensures(f, (item,), out) implies out == result_of(f)(item) by {
+        assert(exists|y: K| call_ensures(f, (item,), y));
+        let c = choose|y: K| call_ensures(f, (item,), y);
+        assert(call_ensures(f, (item,), c));
+        assert(result_of(f)(item) == c);
+    }
+}
+
 pub(super) open spec fn in_either<T>(one: Seq<T>, other: Seq<T>, item: T) -> bool { one.contains(item) || other.contains(item) }
 
 proof fn one_more<T>(items: Seq<T>, at: int)
@@ -106,12 +127,16 @@ pub(super) fn take_unadded<T: Copy, S: Members<T>>(into: &mut S, items: &[T], ad
 
 /// Whether no one of `items` is reserved.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires names(name, by@),
-    ensures out <==> forall|i: int| 0 <= i < items@.len() ==> !reserved.has((by@)(#[trigger] items@[i])),
+    requires total(name),
+    ensures out <==> forall|i: int| 0 <= i < items@.len() ==> !reserved.has(result_of(name)(#[trigger] items@[i])),
 ))]
 pub(super) fn none_reserved<T: Copy, K, R: Members<K>, F: Fn(T) -> K + Copy>(
-    items: &[T], reserved: &R, name: F, #[cfg(verus_keep_ghost)] by: Ghost<Names<T, K>>,
+    items: &[T], reserved: &R, name: F,
 ) -> bool {
+    #[cfg(verus_keep_ghost)]
+    let by: Ghost<Names<T, K>> = verus_exec_expr! { Ghost(result_of(name)) };
+    #[cfg(verus_keep_ghost)]
+    proof! { total_names(name); }
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -130,26 +155,28 @@ pub(super) fn none_reserved<T: Copy, K, R: Members<K>, F: Fn(T) -> K + Copy>(
 /// The record that holds what `one` and `other` hold. An object that either adds is not retired. None if one adds what is
 /// reserved for its erase.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires names(name, by@),
+    requires total(name),
     ensures
         out matches Some(all) ==> {
             &&& forall|x: T| #[trigger] all.added.has(x) == in_either(one.added@, other.added@, x)
             &&& forall|x: T| #[trigger] all.retired.has(x) == (in_either(one.retired@, other.retired@, x) && !all.added.has(x))
             &&& forall|k: K| #[trigger] all.reserved.has(k) == in_either(one.reserved@, other.reserved@, k)
             &&& forall|u: U| #[trigger] all.seals.has(u) == in_either(one.seals@, other.seals@, u)
-            &&& forall|x: T| #[trigger] all.added.has(x) ==> !all.reserved.has((by@)(x))
+            &&& forall|x: T| #[trigger] all.added.has(x) ==> !all.reserved.has(result_of(name)(x))
         },
         out is None ==> exists|x: T| #[trigger] in_either(one.added@, other.added@, x)
-            && in_either(one.reserved@, other.reserved@, (by@)(x)),
+            && in_either(one.reserved@, other.reserved@, result_of(name)(x)),
 ))]
 pub(super) fn join<T: Copy, K: Copy, U: Copy, S: Grouped<T>, R: Grouped<K>, V: Grouped<U>, F: Fn(T) -> K + Copy>(
-    one: Side<'_, T, K, U>, other: Side<'_, T, K, U>, name: F, #[cfg(verus_keep_ghost)] by: Ghost<Names<T, K>>,
+    one: Side<'_, T, K, U>, other: Side<'_, T, K, U>, name: F,
 ) -> Option<Joined<S, R, V>> {
+    #[cfg(verus_keep_ghost)]
+    let by: Ghost<Names<T, K>> = verus_exec_expr! { Ghost(result_of(name)) };
     let mut reserved = R::none();
     take_in(&mut reserved, one.reserved);
     take_in(&mut reserved, other.reserved);
-    let first = none_reserved(one.added, &reserved, name, #[cfg(verus_keep_ghost)] by);
-    let second = none_reserved(other.added, &reserved, name, #[cfg(verus_keep_ghost)] by);
+    let first = none_reserved(one.added, &reserved, name);
+    let second = none_reserved(other.added, &reserved, name);
     if !first || !second {
         #[cfg(verus_keep_ghost)]
         proof! {

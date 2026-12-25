@@ -32,7 +32,7 @@ pub fn decode_value<T: DeserializeOwned>(expected: u32, bytes: &[u8]) -> Result<
     }
     let header: FormatHeader = serde_json::from_slice(bytes)
         .map_err(|error| Anomaly::from_code(crate::errors::CODEC, error.to_string()))?;
-    if header.format != expected {
+    if !crate::register::format_matches(header.format, expected) {
         return Err(Anomaly::from_code(
             crate::errors::FORMAT_UNSUPPORTED,
             format!("Value format {} is not readable here", header.format),

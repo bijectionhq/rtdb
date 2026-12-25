@@ -50,8 +50,8 @@
       "mutate": [
         {
           "file": "verification/verus/paging/laws.rs",
-          "find": "proof_with! { Ghost(down()) }\n    let out = left.merge(right, size, before);\n    out\n",
-          "replace": "proof_with! { Ghost(down()) }\n    let out = left.merge(right, size, before);\n    Part { rows: Vec::new(), stop: out.stop }\n"
+          "find": "    proof! { assert(merge_order(left.rows@, right.rows@, before, down())); }\n    let out = left.merge(right, size, before);\n    out\n",
+          "replace": "    proof! { assert(merge_order(left.rows@, right.rows@, before, down())); }\n    let out = left.merge(right, size, before);\n    Part { rows: Vec::new(), stop: out.stop }\n"
         }
       ],
       "expect": [
@@ -67,8 +67,8 @@
       "mutate": [
         {
           "file": "verification/verus/paging/laws.rs",
-          "find": "proof_with! { Ghost(up()) }\n    let out = left.merge(right, size, before);\n    out\n",
-          "replace": "proof_with! { Ghost(up()) }\n    let out = left.merge(right, size, before);\n    Part { rows: Vec::new(), stop: out.stop }\n"
+          "find": "    proof! { assert(merge_order(left.rows@, right.rows@, before, up())); }\n    let out = left.merge(right, size, before);\n    out\n",
+          "replace": "    proof! { assert(merge_order(left.rows@, right.rows@, before, up())); }\n    let out = left.merge(right, size, before);\n    Part { rows: Vec::new(), stop: out.stop }\n"
         }
       ],
       "expect": [

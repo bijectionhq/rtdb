@@ -114,8 +114,9 @@ fn a_record_is_read_back<
         assert(bytes@ =~= v@ + tail@);
         Some(bytes)
     };
-    let encoded = #[verus_spec(with Ghost(Some(receipt@)), Ghost(Some(tail@)))]
-        recorded::encode_record(&fp, receipt.len(), tail.len(), first, next);
+    assert(recorded::charge(receipt@.len() as u64, tail@.len() as u64) <= isize::MAX ==>
+        recorded::writes_record(fp, receipt.len(), first, next, Some(receipt@), Some(tail@)));
+    let encoded = recorded::encode_record(&fp, receipt.len(), tail.len(), first, next);
     // The writer refuses a record that no vector holds, before its append.
     let Some(body) = encoded else { return };
     let ghost record = body@;

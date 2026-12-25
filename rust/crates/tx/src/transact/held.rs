@@ -103,12 +103,11 @@ impl<H> Held<H> {
 
     /// `next` in this head's place, at the same cut.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(at): Ghost<CutModel<H>>
         requires
-            reads(cut, at),
+            forall|head: &H| #[trigger] cut.requires((head,)),
             keep.requires((next, &self.image())),
         ensures
-            out is Some <==> at(next) == at(self.image()),
+            forall|at: CutModel<H>| #[trigger] reads(cut, at) ==> (out is Some <==> at(next) == at(self.image())),
             out matches Some(held) ==> keep.ensures((next, &self.image()), held.image()),
     ))]
     pub(super) fn replaced<Cut: Fn(&H) -> TimedCut, Keep: FnOnce(H, &H) -> H>(
@@ -120,15 +119,16 @@ impl<H> Held<H> {
 
     /// `next`, which applies `records` to this head.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(at): Ghost<CutModel<H>>
         requires
-            reads(cut, at),
+            forall|head: &H| #[trigger] cut.requires((head,)),
             keep.requires((next, &self.image())),
         ensures
-            out is Some <==> records.span() == (at(self.image()), at(next)),
-            out matches Some(held) ==> keep.ensures((next, &self.image()), held.image())
-                && at(self.image()).basis.version.0 < at(next).basis.version.0
-                && at(next).after(at(self.image())),
+            forall|at: CutModel<H>| #[trigger] reads(cut, at) ==> {
+                &&& out is Some <==> records.span() == (at(self.image()), at(next))
+                &&& out matches Some(_) ==> at(self.image()).basis.version.0 < at(next).basis.version.0
+                    && at(next).after(at(self.image()))
+            },
+            out matches Some(held) ==> keep.ensures((next, &self.image()), held.image()),
     ))]
     pub(super) fn appended<Cut: Fn(&H) -> TimedCut, Keep: FnOnce(H, &H) -> H>(
         &self, records: Records, next: H, cut: Cut, keep: Keep,
@@ -143,12 +143,11 @@ impl<H> Held<H> {
     /// nothing moves the cut: a control record goes through [`Self::replaced`], which refuses a moved one. The caller
     /// owes that the log decides nothing after this head through `record`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(at): Ghost<CutModel<H>>
         requires
-            reads(cut, at),
+            forall|head: &H| #[trigger] cut.requires((head,)),
             keep.requires((next, &self.image())),
         ensures
-            out is Some <==> moved_to(at(self.image()), record, at(next)),
+            forall|at: CutModel<H>| #[trigger] reads(cut, at) ==> (out is Some <==> moved_to(at(self.image()), record, at(next))),
             out matches Some(held) ==> keep.ensures((next, &self.image()), held.image()),
     ))]
     pub(super) fn restored_to_its_end<Cut: Fn(&H) -> TimedCut, Keep: FnOnce(H, &H) -> H>(

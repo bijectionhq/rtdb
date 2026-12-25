@@ -34,6 +34,12 @@ verus! {
             _ => false,
         }
     }
+
+    pub(crate) open spec fn encodes_body<F: Fn() -> Option<RecordedRequest>>(
+        body: F, encoded: Option<RecordedRequest>,
+    ) -> bool {
+        forall|r: Option<RecordedRequest>| #[trigger] call_ensures(body, (), r) ==> r == encoded
+    }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (a@ == b@)))]
@@ -47,15 +53,14 @@ fn same_bytes(a: &[u8], b: &[u8]) -> bool {
 /// All stored evidence is binding. A refusal with no application event may
 /// omit the admission. Both sides must still carry the same recorded body.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires
-        call_requires(waiter.body, ()),
-        forall|r: Option<RecordedRequest>| #[trigger] call_ensures(waiter.body, (), r) ==> r == encoded@,
-    ensures out == bound(database, version, *staged, *waiter, encoded@),
+    requires call_requires(waiter.body, ()),
+    ensures
+        forall|encoded: Option<RecordedRequest>| #[trigger] encodes_body(waiter.body, encoded) ==>
+            out == bound(database, version, *staged, *waiter, encoded),
 ))]
 pub(crate) fn matches<F: Fn() -> Option<RecordedRequest>>(
     database: [u8; 16], version: u64,
     staged: &Request<Receipt, Option<&RecordedRequest>>, waiter: &Request<RetryIdentity, F>,
-    #[cfg(verus_keep_ghost)] encoded: Ghost<Option<RecordedRequest>>,
 ) -> bool {
     if !staged.source.original_at(database, version)
         || !same_slot(waiter.source.as_bytes(), waiter.namespace, staged.source.key.as_bytes(), staged.namespace)

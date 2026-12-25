@@ -14,8 +14,10 @@
 //! erase stays pending. The record outlives the image, so it holds no digest of a unit.
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod answer;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod naming;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -74,7 +76,7 @@ pub fn units_digest(units: &BTreeSet<[u8; 32]>) -> [u8; 32] {
 
 impl CarriedErase {
     fn check(&self) -> Result<()> {
-        if self.erase_ordinals.is_empty() || !self.held_losses.values().all(HeldLosses::holds_digested) {
+        if !naming::carried_erase_valid(!self.erase_ordinals.is_empty(), self.held_losses.values().all(HeldLosses::holds_digested)) {
             return Err(malformed("A carried erase names no operation or a hold in clear"));
         }
         Ok(())
@@ -121,7 +123,9 @@ impl ImageErases {
 
     pub fn decode(bytes: &[u8]) -> Result<Self> {
         let erases: Self = decode_value(FORMAT, bytes)?;
-        if !erases.own.is_sorted_by(|a, b| a.erase.position < b.erase.position) { return Err(malformed("The erases of an image are not in order")); }
+        if !erases.own.is_sorted_by(|a, b| naming::positions_ascending(a.erase.position, b.erase.position)) {
+            return Err(malformed("The erases of an image are not in order"));
+        }
         for open in &erases.own { open.erase.check()?; }
         Ok(erases)
     }
@@ -157,6 +161,38 @@ pub struct WholeRows {
     pub erase_by: Timestamp,
 }
 
+async fn acknowledged_mark(marks: Option<&MaskingMarks>, issuer: Uuid) -> Result<Option<u64>> {
+    match marks {
+        Some(marks) => Ok(marks.read(issuer).await?.erase),
+        None => Ok(None),
+    }
+}
+
+async fn read_open_entry(
+    store: &UnitStore, domain: &str, archive: &crate::purge_archive::PurgeArchive<'_>, issuer: Uuid, position: u64,
+) -> Result<Option<Entry>> {
+    if archive.read(issuer, position).await?.is_some() { return Ok(None); }
+    match written_entry(store, domain, issuer, position).await {
+        Ok(Some(entry)) => Ok(Some(entry)),
+        Ok(None) => Err(Anomaly::from_code(crate::errors::ERASE_LEDGER, "An open erase lost its ledger entry while an image was made")),
+        // Only an erase with a receipt is retired.
+        Err(error) if error.code == crate::errors::ERASE_RETIRED => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+fn eligible_positions(listed: Vec<u64>, through: u64, acknowledged: Option<u64>) -> Vec<u64> {
+    listed.into_iter().filter(|&position| naming::should_include_position(position, through, acknowledged)).collect()
+}
+
+async fn record_unsettled_masked(
+    archive: &crate::purge_archive::PurgeArchive<'_>, erase: answer::At, resolved: &mut BTreeSet<([u8; 16], u64)>,
+) -> Result<()> {
+    let database = Uuid::from_u128(erase.issuer);
+    if archive.read(database, erase.position).await?.is_none() { resolved.insert((database.into_bytes(), erase.position)); }
+    Ok(())
+}
+
 /// The erases that `issuer` committed, resolved or continued at or below `through` and that have no receipt, encoded for its image. An image that
 /// cannot name them all is not made: a ledger that lost an entry is an error, and so is a list of more than `room` bytes.
 /// An erase above the mark was not acknowledged yet, and the next image carries it. If the region is lost before that image,
@@ -165,43 +201,34 @@ pub async fn open_erases(
     store: &UnitStore, domain: &str, marks: Option<&MaskingMarks>, issuer: Uuid, through: Version, room: u64,
 ) -> Result<OpenErases> {
     // Read before the listing, so the listing holds each entry that the mark counts.
-    let acknowledged = match marks {
-        Some(marks) => marks.read(issuer).await?.erase,
-        None => None,
-    };
+    let acknowledged = acknowledged_mark(marks, issuer).await?;
     let ActiveErases { listed, short, .. } = active_erases(store, domain, marks, issuer).await?;
     if let Some(short) = short { return Err(short); }
     let (mut open, mut whole_rows) = (ImageErases::default(), Vec::new());
-    for position in listed.to_vec().into_iter().filter(|position| *position <= through.0 && Some(*position) <= acknowledged) {
+    for position in eligible_positions(listed.to_vec(), through.0, acknowledged) {
         let archive = marks.ok_or_else(|| unmarked_domain(issuer))?.purge_archive(store);
-        if archive.read(issuer, position).await?.is_some() { continue; }
-        let entry = match written_entry(store, domain, issuer, position).await {
-            Ok(Some(entry)) => entry,
-            Ok(None) => return Err(Anomaly::from_code(crate::errors::ERASE_LEDGER, "An open erase lost its ledger entry while an image was made")),
-            // Only an erase with a receipt is retired.
-            Err(error) if error.code == crate::errors::ERASE_RETIRED => continue,
-            Err(error) => return Err(error),
-        };
+        let Some(entry) = read_open_entry(store, domain, &archive, issuer, position).await? else { continue };
         let place = |(database, position): ([u8; 16], u64)| answer::At { issuer: u128::from_be_bytes(database), position };
         let resolves: Vec<_> = entry.resolves.iter().copied().map(place).collect();
         let names = naming::names(naming::Says {
             own: place((issuer.into_bytes(), position)), has_operation: !entry.erase_ordinals.is_empty(), closes: !entry.units.is_empty(),
             resolves: &resolves, part_of: entry.part_of.map(place),
         });
-        for erase in names.masked {
-            let database = Uuid::from_u128(erase.issuer);
-            if archive.read(database, erase.position).await?.is_none() { open.resolved.insert((database.into_bytes(), erase.position)); }
-        }
+        for erase in names.masked { record_unsettled_masked(&archive, erase, &mut open.resolved).await?; }
         if names.whole_rows { whole_rows.push(WholeRows { position, erase_by: entry.erase_by }); }
         if names.own { open.own.push(ImagedErase::of(issuer, position, entry)); }
     }
-    let encoded = open.encode()?;
+    let encoded = check_image_room(issuer, open.encode()?, room)?;
+    Ok(OpenErases { encoded, whole_rows })
+}
+
+fn check_image_room(issuer: Uuid, encoded: Vec<u8>, room: u64) -> Result<Vec<u8>> {
     if encoded.len() as u64 > room {
         return Err(Anomaly::from_code(crate::errors::ERASE_LEDGER_BUDGET, format!(
             "The open erases of {issuer} take {} bytes in its recovery image and {room} are allowed. Raise domainStorage.eraseLedgerBytes", encoded.len(),
         )));
     }
-    Ok(OpenErases { encoded, whole_rows })
+    Ok(encoded)
 }
 
 /// Passive access to what the images brought here, by the issuer that was lost. Each record is written once, and it outlives

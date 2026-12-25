@@ -53,6 +53,11 @@ verus! {
     pub open spec fn masked(base: bool, stamps: Seq<u64>, names: Seq<bool>, cut: u64) -> bool {
         base || (exists|i: int| 0 <= i && i < stamps.len() && names[i] && (#[trigger] stamps[i]) <= cut)
     }
+
+    pub open spec fn reads_names<T, F: Fn(&T) -> bool>(names_row: F, names: Names<T>) -> bool {
+        &&& forall|mask: &T| #[trigger] call_requires(names_row, (mask,))
+        &&& forall|mask: &T, held: bool| #[trigger] call_ensures(names_row, (mask,), held) ==> held == names(*mask)
+    }
 }
 
 /// The number of leading deltas committed at or before `cut`: every delta before it is seen at `cut`, and none
@@ -89,12 +94,11 @@ pub fn seen_at<T>(deltas: &[(Version, T)], cut: Version) -> usize {
 /// a delta does.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(names): Ghost<Names<T>>
     requires
         ascending(deltas@),
         forall|mask: &T| #[trigger] call_requires(names_row, (mask,)),
-        forall|mask: &T, held: bool| #[trigger] call_ensures(names_row, (mask,), held) ==> held == names(*mask),
-    ensures out == masked(base, stamps(deltas@), naming(deltas@, names), cut.0),
+    ensures forall|names: Names<T>| #[trigger] reads_names(names_row, names) ==>
+        out == masked(base, stamps(deltas@), naming(deltas@, names), cut.0),
 ))]
 pub fn masked_at<T, F: Fn(&T) -> bool>(base: bool, deltas: &[(Version, T)], cut: Version, names_row: F) -> bool {
     if base { return true; }
@@ -105,16 +109,19 @@ pub fn masked_at<T, F: Fn(&T) -> bool>(base: bool, deltas: &[(Version, T)], cut:
             at <= seen <= deltas@.len(),
             seen_prefix(stamps(deltas@), cut.0, seen as int),
             forall|mask: &T| #[trigger] call_requires(names_row, (mask,)),
-            forall|mask: &T, held: bool| #[trigger] call_ensures(names_row, (mask,), held) ==> held == names(*mask),
-            forall|i: int| 0 <= i < at ==> !(#[trigger] naming(deltas@, names)[i]),
+            forall|names: Names<T>| #[trigger] reads_names(names_row, names) ==>
+                forall|i: int| 0 <= i < at ==> !(#[trigger] naming(deltas@, names)[i]),
         decreases seen - at,
     ))]
     while at < seen {
         if names_row(&deltas[at].1) {
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(naming(deltas@, names)[at as int]);
-                assert(stamps(deltas@)[at as int] <= cut.0);
+                assert forall|names: Names<T>| #[trigger] reads_names(names_row, names) implies
+                    masked(base, stamps(deltas@), naming(deltas@, names), cut.0) by {
+                    assert(naming(deltas@, names)[at as int]);
+                    assert(stamps(deltas@)[at as int] <= cut.0);
+                }
             }
             return true;
         }
@@ -122,9 +129,12 @@ pub fn masked_at<T, F: Fn(&T) -> bool>(base: bool, deltas: &[(Version, T)], cut:
     }
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|i: int| 0 <= i && i < stamps(deltas@).len() && naming(deltas@, names)[i]
-            implies !((#[trigger] stamps(deltas@)[i]) <= cut.0) by {
-            if i < seen { assert(!naming(deltas@, names)[i]); }
+        assert forall|names: Names<T>| #[trigger] reads_names(names_row, names) implies
+            !masked(base, stamps(deltas@), naming(deltas@, names), cut.0) by {
+            assert forall|i: int| 0 <= i && i < stamps(deltas@).len() && naming(deltas@, names)[i]
+                implies !((#[trigger] stamps(deltas@)[i]) <= cut.0) by {
+                if i < seen { assert(!naming(deltas@, names)[i]); }
+            }
         }
     }
     false

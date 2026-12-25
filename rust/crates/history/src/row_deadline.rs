@@ -33,7 +33,7 @@ pub const DEFAULT_FIRED_PAGE_SIZE: usize = 64;
 pub const MAX_FIRED_PAGE_SIZE: u32 = 128;
 pub const REACTION_PURPOSE: &str = "reaction";
 
-pub fn valid_time(at_micros: i64) -> bool { at_micros >= 0 }
+pub use removal::valid_time;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct Armed {
@@ -346,9 +346,7 @@ pub fn restored_deadline_event_id(previous: Uuid, restore_at: u64, cap_position:
     let bytes: [u8; 32] = digest.finalize().into();
     let mut id = [0; 16];
     id.copy_from_slice(&bytes[..16]);
-    if id == [0; 16] || id == *previous.as_bytes() {
-        id[0] ^= 1;
-    }
+    let id = removal::fallback_id_nonzero(id, *previous.as_bytes());
     uuid::Builder::from_custom_bytes(id).into_uuid()
 }
 
@@ -489,7 +487,7 @@ impl KeyNamespace {
 
     /// The exclusive end of a namespace with a following tag.
     pub fn end(self) -> Vec<u8> {
-        self.byte().checked_add(1).map_or_else(Vec::new, |next| vec![next])
+        removal::next_namespace_byte(self.byte()).map_or_else(Vec::new, |next| vec![next])
     }
 }
 
@@ -518,17 +516,10 @@ impl FiredKey {
     pub fn into_bytes(self) -> Vec<u8> { self.0 }
 }
 
-fn escape_into(key: &mut Vec<u8>, bytes: &[u8]) {
-    for &byte in bytes {
-        key.push(byte);
-        if byte == 0 { key.push(0xFF); }
-    }
-}
-
 pub fn table_prefix(table: &TableRef) -> Vec<u8> {
     let mut key = KeyNamespace::Row.key();
     for part in [table.schema.as_bytes(), table.table.as_bytes()] {
-        escape_into(&mut key, part);
+        removal::escape_into(&mut key, part);
         key.extend_from_slice(&[0, 0]);
     }
     key
@@ -538,7 +529,7 @@ pub fn table_prefix(table: &TableRef) -> Vec<u8> {
 /// rows are one contiguous range of these keys, and no row's prefix is a prefix of another row's.
 pub fn row_prefix(row: &RowAddress) -> Vec<u8> {
     let mut key = table_prefix(&row.table);
-    escape_into(&mut key, &row.row_key);
+    removal::escape_into(&mut key, &row.row_key);
     key.extend_from_slice(&[0, 0]);
     key
 }
@@ -554,9 +545,11 @@ pub struct RowRange<'a> {
 
 impl RowRange<'_> {
     pub fn contains(&self, row: &RowAddress) -> bool {
-        !self.table.is_some_and(|table| *table != row.table)
-            && row.row_key.as_slice() >= self.start
-            && !self.end.is_some_and(|end| row.row_key.as_slice() >= end)
+        removal::slot_key_in_range(
+            !self.table.is_some_and(|table| *table != row.table),
+            row.row_key.as_slice() >= self.start,
+            !self.end.is_some_and(|end| row.row_key.as_slice() >= end),
+        )
     }
 
     /// The fired keys this range's rows can hold. Named a table, exactly that table's `[start, end)`; with no table,
@@ -565,11 +558,11 @@ impl RowRange<'_> {
         let Some(table) = self.table else { return KeyNamespace::Row.key()..KeyNamespace::Row.end() };
         let prefix = table_prefix(table);
         let mut start = prefix.clone();
-        escape_into(&mut start, self.start);
+        removal::escape_into(&mut start, self.start);
         let end = match self.end {
             Some(end) => {
                 let mut bound = prefix;
-                escape_into(&mut bound, end);
+                removal::escape_into(&mut bound, end);
                 bound
             }
             // Past every key of the table: its prefix ends `0x00 0x00`, and no key of it reaches `.. 0x00 0x01`.

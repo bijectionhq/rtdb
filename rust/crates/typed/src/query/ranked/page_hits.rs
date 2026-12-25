@@ -12,7 +12,7 @@
 use rtdb_value::algebra::cut;
 
 #[cfg(verus_keep_ghost)]
-use crate::read::first_rows::{Before, compares, follows, ranks, tells_later};
+use crate::read::first_rows::{Before, before_of, compares, follows, ranks, tells_later, total_later, total_later_tells};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -92,6 +92,8 @@ impl<K, T> PageHits<K, T> {
     pub(super) closed spec fn hits(self) -> Seq<Hit<K, T>> { self.kept@ }
 
     pub(super) closed spec fn turned_away(self) -> Option<K> { self.next }
+
+    pub(super) closed spec fn counted(self) -> bool { self.bytes == total(self.kept@) }
 
     pub(super) closed spec fn sound(self, before: Before<K>) -> bool {
         &&& self.bytes == total(self.kept@)
@@ -272,18 +274,25 @@ pub(super) fn no_hits<K, T>() -> PageHits<K, T> { PageHits { kept: Vec::new(), n
 ///
 /// `earlier` tells whether the position of the hit stands before another.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(before): Ghost<Before<K>>, Ghost(position): Ghost<K>
-    requires ranks(before), page.sound(before), tells(earlier, |other: K| !before(other, position)),
-    ensures
-        out ==> page.open_to(before, position),
-        !out ==> forall|seen: Seen<K>| #[trigger] page.knows(before, seen) ==> page.knows(before, joined(seen, position)),
+    requires forall|p: &K| #[trigger] call_requires(earlier, (p,)),
+    ensures forall|before: Before<K>, position: K| ranks(before) && #[trigger] page.sound(before)
+        && #[trigger] tells(earlier, |other: K| !before(other, position)) ==> {
+        &&& out ==> page.open_to(before, position)
+        &&& !out ==> forall|seen: Seen<K>| #[trigger] page.knows(before, seen) ==> page.knows(before, joined(seen, position))
+    },
 ))]
 pub(super) fn may_enter<K, T, E: Fn(&K) -> bool>(page: &PageHits<K, T>, earlier: E) -> bool {
     let out = match &page.next { Some(next) => earlier(next), None => true };
     #[cfg(verus_keep_ghost)]
     proof! {
-        if out {
-            if let Some(next) = page.next { compares(before, position, next); }
+        assert forall|before: Before<K>, position: K| ranks(before) && #[trigger] page.sound(before)
+            && #[trigger] tells(earlier, |other: K| !before(other, position)) implies {
+            &&& out ==> page.open_to(before, position)
+            &&& !out ==> forall|seen: Seen<K>| #[trigger] page.knows(before, seen) ==> page.knows(before, joined(seen, position))
+        } by {
+            if out {
+                if let Some(next) = page.next { compares(before, position, next); }
+            }
         }
     }
     out
@@ -294,11 +303,12 @@ pub(super) fn may_enter<K, T, E: Fn(&K) -> bool>(page: &PageHits<K, T>, earlier:
 ///
 /// `later` tells whether the position of the hit stands behind another.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(before): Ghost<Before<K>>, Ghost(position): Ghost<K>
-    requires ranks(before), page.sound(before), tells(later, |other: K| !before(position, other)),
-    ensures out ==> (capacity matches Some(most) && page_bytes > most) || (
-        over(page.hits().len() + 1, total(page.hits()) + page_bytes as nat, limit as nat, capacity)
-        && forall|i: int| 0 <= i < page.hits().len() ==> before((#[trigger] page.hits()[i]).position, position)),
+    requires page.counted(), forall|p: &K| #[trigger] call_requires(later, (p,)),
+    ensures forall|before: Before<K>, position: K| ranks(before) && #[trigger] page.sound(before)
+        && #[trigger] tells(later, |other: K| !before(position, other)) ==>
+        (out ==> (capacity matches Some(most) && page_bytes > most) || (
+            over(page.hits().len() + 1, total(page.hits()) + page_bytes as nat, limit as nat, capacity)
+            && forall|i: int| 0 <= i < page.hits().len() ==> before((#[trigger] page.hits()[i]).position, position))),
 ))]
 pub(super) fn has_no_room<K, T, L: Fn(&K) -> bool>(
     page: &PageHits<K, T>, later: L, page_bytes: u64, limit: usize, capacity: Option<u64>,
@@ -312,9 +322,13 @@ pub(super) fn has_no_room<K, T, L: Fn(&K) -> bool>(
     proof! {
         a_hit_can_be_counted(page.kept@, page_bytes);
         let last = page.kept@[held - 1].position;
-        compares(before, last, position);
-        assert forall|i: int| 0 <= i < page.kept@.len() implies before((#[trigger] page.kept@[i]).position, position) by {
-            if i < held - 1 { follows(before, page.kept@[i].position, last, position); }
+        assert forall|before: Before<K>, position: K| ranks(before) && #[trigger] page.sound(before)
+            && #[trigger] tells(later, |other: K| !before(position, other)) implies
+            forall|i: int| 0 <= i < page.kept@.len() ==> before((#[trigger] page.kept@[i]).position, position) by {
+            compares(before, last, position);
+            assert forall|i: int| 0 <= i < page.kept@.len() implies before((#[trigger] page.kept@[i]).position, position) by {
+                if i < held - 1 { follows(before, page.kept@[i].position, last, position); }
+            }
         }
     }
     if held >= limit { return true; }
@@ -323,26 +337,28 @@ pub(super) fn has_no_room<K, T, L: Fn(&K) -> bool>(
 
 /// Turns a position away. The held hits behind it leave the page, and so does the position turned away before.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(before): Ghost<Before<K>>
-    requires ranks(before), tells_later(later, before), old(page).sound(before), old(page).open_to(before, position),
+    requires total_later(later), ranks(before_of(later)), old(page).sound(before_of(later)), old(page).open_to(before_of(later), position),
     ensures
-        final(page).sound(before),
+        final(page).sound(before_of(later)),
         final(page).turned_away() == Some(position),
         out.1 == old(page).turned_away(),
         final(page).hits().len() + out.0@.len() == old(page).hits().len(),
         final(page).hits() == old(page).hits().take(final(page).hits().len() as int),
-        forall|seen: Seen<K>| #[trigger] old(page).knows(before, seen) ==>
-            final(page).knows(before, joined(seen, position)),
+        forall|seen: Seen<K>| #[trigger] old(page).knows(before_of(later), seen) ==>
+            final(page).knows(before_of(later), joined(seen, position)),
 ))]
 pub(super) fn turn_away<K, T, P: Fn(&K, &K) -> bool>(
     page: &mut PageHits<K, T>, position: K, later: P,
 ) -> (Vec<Hit<K, T>>, Option<K>) {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
+        let ghost before = before_of(later);
         let ghost was = *page;
         let ghost all = page.kept@;
         let ghost place = position;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { total_later_tells(later); }
     let mut gone: Vec<Hit<K, T>> = Vec::new();
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -399,20 +415,20 @@ pub(super) fn turn_away<K, T, P: Fn(&K, &K) -> bool>(
 
 /// Takes a hit in at its place.
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    with Ghost(before): Ghost<Before<K>>
     requires
-        ranks(before), tells_later(later, before), old(page).sound(before), old(page).open_to(before, hit.position),
+        total_later(later), ranks(before_of(later)), old(page).sound(before_of(later)), old(page).open_to(before_of(later), hit.position),
         old(page).hits().len() < usize::MAX,
     ensures
-        final(page).sound(before),
+        final(page).sound(before_of(later)),
         final(page).turned_away() == old(page).turned_away(),
         final(page).hits().len() == old(page).hits().len() + 1,
-        forall|seen: Seen<K>| #[trigger] old(page).knows(before, seen) ==>
-            final(page).knows(before, joined(seen, hit.position)),
+        forall|seen: Seen<K>| #[trigger] old(page).knows(before_of(later), seen) ==>
+            final(page).knows(before_of(later), joined(seen, hit.position)),
 ))]
 pub(super) fn take_in<K, T, P: Fn(&K, &K) -> bool>(page: &mut PageHits<K, T>, hit: Hit<K, T>, later: P) {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
+        let ghost before = before_of(later);
         let ghost was = *page;
         let ghost all = page.kept@;
         let ghost new = hit;
@@ -420,6 +436,7 @@ pub(super) fn take_in<K, T, P: Fn(&K, &K) -> bool>(page: &mut PageHits<K, T>, hi
     }
     #[cfg(verus_keep_ghost)]
     proof! {
+        total_later_tells(later);
         a_hit_can_be_counted(all, hit.page_bytes);
         assert forall|i: int, j: int| 0 <= i < j < all.len() && leads(#[trigger] all[j]) implies leads(#[trigger] all[i]) by {
             follows(before, all[i].position, all[j].position, new.position);
@@ -485,8 +502,7 @@ pub(super) fn take_in<K, T, P: Fn(&K, &K) -> bool>(page: &mut PageHits<K, T>, hi
 
 /// Whether the held hits are more than the page may have, or take more bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(before): Ghost<Before<K>>
-    requires page.sound(before),
+    requires page.counted(),
     ensures out == over(page.hits().len(), total(page.hits()), limit as nat, capacity),
 ))]
 pub(super) fn is_over<K, T>(page: &PageHits<K, T>, limit: usize, capacity: Option<u64>) -> bool {
@@ -495,10 +511,9 @@ pub(super) fn is_over<K, T>(page: &PageHits<K, T>, limit: usize, capacity: Optio
 
 /// Lets the last hit leave the page. No other held hit stands behind it, so it is the first position turned away.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(before): Ghost<Before<K>>
-    requires ranks(before), old(page).sound(before),
+    requires old(page).counted(),
     ensures
-        final(page).sound(before),
+        final(page).counted(),
         out is None ==> old(page).hits().len() == 0,
         out matches Some(gone) ==> {
             &&& old(page).hits().len() > 0
@@ -507,7 +522,10 @@ pub(super) fn is_over<K, T>(page: &PageHits<K, T>, limit: usize, capacity: Optio
             &&& gone.next == old(page).turned_away()
             &&& gone.charged == old(page).hits().last().charged
         },
-        forall|seen: Seen<K>| #[trigger] old(page).knows(before, seen) ==> final(page).knows(before, seen),
+        forall|before: Before<K>| ranks(before) && #[trigger] old(page).sound(before) ==> {
+            &&& final(page).sound(before)
+            &&& forall|seen: Seen<K>| #[trigger] old(page).knows(before, seen) ==> final(page).knows(before, seen)
+        },
 ))]
 pub(super) fn evict_last<K, T>(page: &mut PageHits<K, T>) -> Option<Evicted<K, T>> {
     #[cfg(verus_keep_ghost)]
@@ -529,17 +547,22 @@ pub(super) fn evict_last<K, T>(page: &mut PageHits<K, T>) -> Option<Evicted<K, T
                 let kept = page.kept@;
                 assert(kept =~= all.drop_last());
                 assert(all[all.len() - 1].position == last);
-                compares(before, last, last);
-                assert forall|seen: Seen<K>| #[trigger] was.knows(before, seen) implies page.knows(before, seen) by {
-                    assert forall|i: int| 0 <= i < kept.len() implies seen((#[trigger] kept[i]).position) by {
-                        assert(kept[i] == all[i]);
-                    }
-                    assert forall|p: K| #[trigger] seen(p) implies held_at(kept, p) || before(last, p) by {
-                        if held_at(all, p) {
-                            let i = choose|i: int| 0 <= i < all.len() && (#[trigger] all[i]).position == p;
-                            if i < kept.len() { assert(kept[i].position == p); }
-                        } else if let Some(old) = was.next {
-                            follows(before, last, old, p);
+                assert forall|before: Before<K>| ranks(before) && #[trigger] was.sound(before) implies {
+                    &&& page.sound(before)
+                    &&& forall|seen: Seen<K>| #[trigger] was.knows(before, seen) ==> page.knows(before, seen)
+                } by {
+                    compares(before, last, last);
+                    assert forall|seen: Seen<K>| #[trigger] was.knows(before, seen) implies page.knows(before, seen) by {
+                        assert forall|i: int| 0 <= i < kept.len() implies seen((#[trigger] kept[i]).position) by {
+                            assert(kept[i] == all[i]);
+                        }
+                        assert forall|p: K| #[trigger] seen(p) implies held_at(kept, p) || before(last, p) by {
+                            if held_at(all, p) {
+                                let i = choose|i: int| 0 <= i < all.len() && (#[trigger] all[i]).position == p;
+                                if i < kept.len() { assert(kept[i].position == p); }
+                            } else if let Some(old) = was.next {
+                                follows(before, last, old, p);
+                            }
                         }
                     }
                 }
@@ -552,12 +575,11 @@ pub(super) fn evict_last<K, T>(page: &mut PageHits<K, T>) -> Option<Evicted<K, T
 /// Ends the page. The hits behind `stop`, up to which the read has looked, wait for the next page. The last hits also wait
 /// until the hits and the cursor fit in `room`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(before): Ghost<Before<K>>
     requires
-        ranks(before), tells_later(later, before), page.sound(before),
+        total_later(later), ranks(before_of(later)), page.sound(before_of(later)),
         forall|at: &K| #[trigger] call_requires(cursor_bytes, (at,)),
     ensures out matches Ended::Page { hits, more } ==> {
-        &&& forall|seen: Seen<K>| #[trigger] page.knows(before, seen) ==> whole(before, seen, hits@, stop, more)
+        &&& forall|seen: Seen<K>| #[trigger] page.knows(before_of(later), seen) ==> whole(before_of(later), seen, hits@, stop, more)
         &&& fits(hits@, stop, more, room, cursor_bytes)
     },
 ))]
@@ -566,9 +588,12 @@ pub(super) fn end<K, T, C: Fn(&K) -> Option<u64>, P: Fn(&K, &K) -> bool>(
 ) -> Ended<K, T> {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
+        let ghost before = before_of(later);
         let ghost was = page;
         let ghost all = page.kept@;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { total_later_tells(later); }
     let mut hits = page.kept;
     let next = page.next;
     let mut bytes = page.bytes;

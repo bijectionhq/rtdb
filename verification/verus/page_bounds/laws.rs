@@ -1,7 +1,7 @@
 //! From the cells of a page to the choice of a read: a page that the read leaves out holds no row that it looks for.
 
 use crate::key_bound::{self, known};
-use crate::page_bounds::{a_count_speaks_of_each_row, byte_bounds, count_present, holds_bytes, holds_number, latest_end, later_end, may_close, over_by, shown};
+use crate::page_bounds::{a_count_speaks_of_each_row, byte_bounds, count_present, holds_bytes, holds_number, latest_end, later_end, may_close, over_by, reads_bytes, reads_present, shown};
 use crate::page_choice::{current_until, IdSummary, Looks, PageSeen, Stored};
 use crate::page_ids;
 use crate::page_instants::{enclosed, within, LeafTimes};
@@ -51,9 +51,14 @@ fn a_page_left_out_holds_no_wanted_row<'a, E, I, K, P>(
     let ghost ids = Seq::new(count as nat, |row: int| Some(rows@[row].id));
     let ghost keys = Seq::new(count as nat, |row: int| rows@[row].key);
     let ghost named = Seq::new(count as nat, |row: int| rows@[row].key is Some);
-    let id_ends = #[verus_spec(with Ghost(ids))] byte_bounds(None, 0, count, row_id);
-    let key_ends = #[verus_spec(with Ghost(keys))] byte_bounds(None, 0, count, key);
-    let with_key = #[verus_spec(with Ghost(named))] count_present(0, count, has_key);
+    let id_ends = byte_bounds(None, 0, count, row_id);
+    let key_ends = byte_bounds(None, 0, count, key);
+    let with_key = count_present(0, count, has_key);
+    proof {
+        assert(reads_bytes(0, count, row_id, ids));
+        assert(reads_bytes(0, count, key, keys));
+        assert(reads_present(0, count, has_key, named));
+    }
     let id_ends = match id_ends { Ok(ends) => ends, Err(_) => return None };
     let key_ends = match key_ends { Ok(ends) => ends, Err(_) => return None };
     let with_key = match with_key { Ok(found) => found, Err(_) => return None };

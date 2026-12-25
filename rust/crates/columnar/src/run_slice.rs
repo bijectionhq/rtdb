@@ -17,6 +17,11 @@ verus! {
 
 pub type EndOf<T> = spec_fn(T) -> int;
 
+/// `end_of` answers according to `meaning`.
+pub open spec fn reads_end<T, E: Fn(&T) -> usize>(end_of: E, meaning: EndOf<T>) -> bool {
+    forall|run: &T, said: usize| #[trigger] call_ensures(end_of, (run,), said) ==> said == meaning(*run)
+}
+
 /// Each run ends behind the one before it.
 pub open spec fn rising<T>(ends: Seq<T>, meaning: spec_fn(T) -> int) -> bool {
     forall|i: int, j: int| 0 <= i < j < ends.len() ==> meaning(#[trigger] ends[i]) < meaning(#[trigger] ends[j])
@@ -38,43 +43,48 @@ pub open spec fn within(run_end: int, start: int, end: int) -> int { (if run_end
 
 /// The runs that hold the rows `start..end`. No runs hold no rows. `None` where the last run ends before `end`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(meaning): Ghost<EndOf<T>>
     requires
         forall|run: &T| #[trigger] call_requires(end_of, (run,)),
-        forall|run: &T, said: usize| #[trigger] call_ensures(end_of, (run,), said) ==> said == meaning(*run),
     ensures
         out matches Some(runs) ==> runs.end <= ends@.len(),
         start >= end ==> (out matches Some(runs) && runs.start == 0 && runs.end == 0),
-        start < end && rising(ends@, meaning) ==> match out {
+        forall|meaning: EndOf<T>| #[trigger] reads_end(end_of, meaning) && start < end && rising(ends@, meaning) ==> match out {
             Some(runs) => selects(ends@, meaning, start as int, end as int, runs.start as int, runs.end as int),
             None => forall|i: int| 0 <= i < ends@.len() ==> meaning(#[trigger] ends@[i]) < end,
         },
 ))]
 pub fn runs_of_rows<T, E: Fn(&T) -> usize>(ends: &[T], start: usize, end: usize, end_of: E) -> Option<Range<usize>> {
     if start >= end { return Some(0..0); }
-    #[cfg(verus_keep_ghost)]
-    proof_decl! {
-        let ghost ended = |run: T| meaning(run) <= start;
-        let ghost within = |run: T| meaning(run) < end;
-    }
     let before = {
-        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == (meaning(*run) <= start)))]
+        #[cfg_attr(verus_keep_ghost, verus_spec(held =>
+            ensures forall|meaning: EndOf<T>| #[trigger] reads_end(end_of, meaning) ==> held == (meaning(*run) <= start)
+        ))]
         |run: &T| -> bool { end_of(run) <= start }
     };
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(ended) }
+    proof_with! { Ghost(|_run: T| false) }
     let first = cut::partition_point(ends, before);
     let inside = {
-        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == (meaning(*run) < end)))]
+        #[cfg_attr(verus_keep_ghost, verus_spec(held =>
+            ensures forall|meaning: EndOf<T>| #[trigger] reads_end(end_of, meaning) ==> held == (meaning(*run) < end)
+        ))]
         |run: &T| -> bool { end_of(run) < end }
     };
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(within) }
+    proof_with! { Ghost(|_run: T| false) }
     let last = cut::partition_point(ends, inside);
     #[cfg(verus_keep_ghost)]
     proof! {
-        if rising(ends@, meaning) {
+        assert forall|meaning: EndOf<T>| #[trigger] reads_end(end_of, meaning) && rising(ends@, meaning) implies {
             let count = ends@.len() as int;
+            &&& (last >= ends@.len() || first > last ==> forall|i: int| 0 <= i < count ==> meaning(#[trigger] ends@[i]) < end)
+            &&& (last < ends@.len() && first <= last ==> selects(ends@, meaning, start as int, end as int, first as int, last as int + 1))
+        } by {
+            let count = ends@.len() as int;
+            let ended = |run: T| meaning(run) <= start;
+            let within = |run: T| meaning(run) < end;
+            assert(cut::tests(before, ended));
+            assert(cut::tests(inside, within));
             assert(cut::descends(ends@, ended, 0, count)) by {
                 assert forall|i: int, j: int| 0 <= i < j < count && ended(#[trigger] ends@[j])
                     implies ended(#[trigger] ends@[i]) by { assert(meaning(ends@[i]) < meaning(ends@[j])); }
@@ -114,18 +124,18 @@ pub fn run_end_within(run_end: usize, start: usize, end: usize) -> usize {
 /// Where each of `ends`, the runs that [`runs_of_rows`] takes, ends in the slice `start..end`, in the form that `kept` gives
 /// it. `None` where `kept` refuses one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(meaning): Ghost<EndOf<T>>
     requires
         start <= end,
         forall|run: &T| #[trigger] call_requires(end_of, (run,)),
-        forall|run: &T, said: usize| #[trigger] call_ensures(end_of, (run,), said) ==> said == meaning(*run),
-        forall|i: int| 0 <= i < ends@.len() ==> start <= meaning(#[trigger] ends@[i]),
+        forall|i: int, said: usize| 0 <= i < ends@.len() && #[trigger] call_ensures(end_of, (&ends@[i],), said) ==> start <= said,
         forall|run_end: usize| #[trigger] call_requires(kept, (run_end,)),
     ensures
-        out matches Some(own) ==> (own@.len() == ends@.len() && forall|i: int| 0 <= i < ends@.len()
-            ==> #[trigger] call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), Some(own@[i]))),
-        out is None ==> (exists|i: int| 0 <= i < ends@.len()
-            && #[trigger] call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), None::<K>)),
+        forall|meaning: EndOf<T>| #[trigger] reads_end(end_of, meaning) ==> {
+            &&& out matches Some(own) ==> (own@.len() == ends@.len() && forall|i: int| 0 <= i < ends@.len()
+                ==> #[trigger] call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), Some(own@[i])))
+            &&& out is None ==> (exists|i: int| 0 <= i < ends@.len()
+                && #[trigger] call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), None::<K>))
+        },
 ))]
 pub fn run_ends_within<T, K, E: Fn(&T) -> usize, F: Fn(usize) -> Option<K>>(
     ends: &[T], start: usize, end: usize, end_of: E, kept: F,
@@ -135,26 +145,29 @@ pub fn run_ends_within<T, K, E: Fn(&T) -> usize, F: Fn(usize) -> Option<K>>(
         invariant
             own@.len() <= ends@.len(), start <= end,
             forall|run: &T| #[trigger] call_requires(end_of, (run,)),
-            forall|run: &T, said: usize| #[trigger] call_ensures(end_of, (run,), said) ==> said == meaning(*run),
-            forall|i: int| 0 <= i < ends@.len() ==> start <= meaning(#[trigger] ends@[i]),
+            forall|i: int, said: usize| 0 <= i < ends@.len() && #[trigger] call_ensures(end_of, (&ends@[i],), said) ==> start <= said,
             forall|run_end: usize| #[trigger] call_requires(kept, (run_end,)),
-            forall|i: int| 0 <= i < own@.len()
-                ==> #[trigger] call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), Some(own@[i])),
+            forall|meaning: EndOf<T>| #[trigger] reads_end(end_of, meaning) ==>
+                forall|i: int| 0 <= i < own@.len()
+                    ==> #[trigger] call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), Some(own@[i])),
         decreases ends@.len() - own@.len(),
     ))]
     while own.len() < ends.len() {
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost before = own@; }
         let run_end = end_of(&ends[own.len()]);
-        #[cfg(verus_keep_ghost)]
-        proof! { assert(run_end == meaning(ends@[before.len() as int])); }
         let one = match kept(run_end_within(run_end, start, end)) {
             Some(one) => one,
             None => {
                 #[cfg(verus_keep_ghost)]
                 proof! {
                     let i = before.len() as int;
-                    assert(call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), None::<K>));
+                    assert forall|meaning: EndOf<T>| #[trigger] reads_end(end_of, meaning) implies
+                        exists|j: int| 0 <= j < ends@.len()
+                            && #[trigger] call_ensures(kept, (within(meaning(ends@[j]), start as int, end as int) as usize,), None::<K>) by {
+                        assert(run_end == meaning(ends@[i]));
+                        assert(call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), None::<K>));
+                    }
                 }
                 return None;
             }
@@ -163,9 +176,14 @@ pub fn run_ends_within<T, K, E: Fn(&T) -> usize, F: Fn(usize) -> Option<K>>(
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(own@ == before.push(one));
-            assert forall|i: int| 0 <= i < own@.len() implies
-                #[trigger] call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), Some(own@[i])) by {
-                if i < before.len() { assert(own@[i] == before[i]); }
+            assert forall|meaning: EndOf<T>| #[trigger] reads_end(end_of, meaning) implies
+                forall|i: int| 0 <= i < own@.len()
+                    ==> #[trigger] call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), Some(own@[i])) by {
+                assert(run_end == meaning(ends@[before.len() as int]));
+                assert forall|i: int| 0 <= i < own@.len() implies
+                    #[trigger] call_ensures(kept, (within(meaning(ends@[i]), start as int, end as int) as usize,), Some(own@[i])) by {
+                    if i < before.len() { assert(own@[i] == before[i]); }
+                }
             }
         }
     }

@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// The path by which a write reaches its database.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: write_rights
 pub enum WritePath {
     /// Native Transact, which names its effects. One without effects only validates.
@@ -22,7 +23,8 @@ pub enum WritePath {
 
 /// What a write does, as far as its rights depend on it.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: write_rights
 pub struct WriteUse {
     /// An effect of either branch erases.
@@ -43,7 +45,8 @@ impl WriteUse {
 
 /// The rights that a write needs, all of them.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 // lean-link: write_rights
 pub(super) struct WriteNeeds {
     pub(super) erase: bool,

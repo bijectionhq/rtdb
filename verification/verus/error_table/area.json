@@ -37,6 +37,13 @@
     "proof::table::kind_of": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::remedy_form": "rust/crates/wire/src/error_codec/table.rs",
     "proof::table::remedy_told": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::grpc_code_number": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::duration_to_wire": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::duration_from_wire": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::optional_exact32": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::decoded_kind": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::marks_prior_use_unknown": "rust/crates/wire/src/error_codec/table.rs",
+    "proof::table::admits_rejected_grant_root": "rust/crates/wire/src/error_codec/table.rs",
     "proof::cure::Remedy::repeat": "rust/crates/value/src/error/cure.rs",
     "proof::laws::a_kind_crosses": "verification/verus/error_table/laws.rs",
     "proof::laws::an_effect_crosses": "verification/verus/error_table/laws.rs",
@@ -45,7 +52,10 @@
     "proof::laws::one_number_names_one_kind": "verification/verus/error_table/laws.rs",
     "proof::laws::an_unknown_number_is_no_kind": "verification/verus/error_table/laws.rs",
     "proof::laws::a_missing_number_names_nothing": "verification/verus/error_table/laws.rs",
-    "proof::laws::a_refused_limit_crosses": "verification/verus/error_table/laws.rs"
+    "proof::laws::a_refused_limit_crosses": "verification/verus/error_table/laws.rs",
+    "proof::laws::a_duration_crosses": "verification/verus/error_table/laws.rs",
+    "proof::laws::interrupted_has_three_grpc_codes": "verification/verus/error_table/laws.rs",
+    "proof::laws::an_unreadable_kind_is_internal_fault": "verification/verus/error_table/laws.rs"
   },
   "controls": {
     "an_unsaid_effect_is_not_applied": {
@@ -463,6 +473,176 @@
           "file": "verification/verus/error_table/laws.rs",
           "function": "an_unknown_number_is_no_kind",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "grpc_code_maps_deadline_to_cancelled": {
+      "defect": "`grpc_code_number` conflates `DeadlineExceeded` with `Cancelled`.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        Kind::Interrupted(InterruptedKind::DeadlineExceeded) => 4,\n        Kind::Interrupted(InterruptedKind::CompletionUnknown) => 2,\n        Kind::Fault(_) => 13,\n    }\n}\n\n/// Converts a non-negative duration",
+          "replace": "        Kind::Interrupted(InterruptedKind::DeadlineExceeded) => 1,\n        Kind::Interrupted(InterruptedKind::CompletionUnknown) => 2,\n        Kind::Fault(_) => 13,\n    }\n}\n\n/// Converts a non-negative duration"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "grpc_code_number",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "grpc_code_contract_is_silent": {
+      "defect": "`grpc_code_number` drops its equality with `grpc_code_spec`.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "    out == grpc_code_spec(*kind),\n    1 <= out <= 16,",
+          "replace": "    1 <= out <= 16,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "interrupted_has_three_grpc_codes",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "duration_to_wire_drops_nanos": {
+      "defect": "`duration_to_wire` zeroes out the subsecond nanoseconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "    (seconds, nanos as i32)",
+          "replace": "    (seconds, 0i32)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "duration_to_wire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duration_from_wire_accepts_negative_seconds": {
+      "defect": "`duration_from_wire` accepts negative seconds.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "    if seconds < 0 || nanos < 0 || nanos >= 1_000_000_000 {",
+          "replace": "    if nanos < 0 || nanos >= 1_000_000_000 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "duration_from_wire",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duration_to_wire_contract_drops_seconds": {
+      "defect": "`duration_to_wire` stops promising its seconds value.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        out.0 == if secs <= i64::MAX as u64 { secs as i64 } else { i64::MAX },\n        out.1 == nanos as i32,",
+          "replace": "        out.1 == nanos as i32,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "a_duration_crosses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "optional_exact32_accepts_wrong_length": {
+      "defect": "`optional_exact32` turns a malformed digest length into absent instead of refusing it.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "            if slice.len() != 32 {\n                return None;\n            }",
+          "replace": "            if slice.len() != 32 {\n                return Some(None);\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "optional_exact32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decoded_kind_falls_back_to_invalid": {
+      "defect": "`decoded_kind` falls back to `IncorrectKind::Invalid` instead of `FaultKind::Internal`.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        None => Kind::Fault(FaultKind::Internal),",
+          "replace": "        None => Kind::Incorrect(IncorrectKind::Invalid),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "decoded_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "decoded_kind_contract_omits_internal_fallback": {
+      "defect": "`decoded_kind` stops promising its fallback kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        ||| out == Kind::Fault(FaultKind::Internal)\n    },",
+          "replace": "        ||| true\n    },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/error_table/laws.rs",
+          "function": "an_unreadable_kind_is_internal_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "marks_prior_use_unknown_never_marks": {
+      "defect": "`marks_prior_use_unknown` returns false even when the wire effect is indeterminate.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        (OutcomeEffect::NotApplied, OutcomeEffect::MayHaveApplied) => true,",
+          "replace": "        (OutcomeEffect::NotApplied, OutcomeEffect::MayHaveApplied) => false,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "marks_prior_use_unknown",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "admits_rejected_grant_root_admits_all_forbidden": {
+      "defect": "`admits_rejected_grant_root` admits any `ForbiddenKind`, not only permission denied or authentication failed.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "find": "        Kind::Forbidden(ForbiddenKind::PermissionDenied | ForbiddenKind::AuthenticationFailed) => true,",
+          "replace": "        Kind::Forbidden(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/error_codec/table.rs",
+          "function": "admits_rejected_grant_root",
+          "category": "postcondition not satisfied"
         }
       ]
     }

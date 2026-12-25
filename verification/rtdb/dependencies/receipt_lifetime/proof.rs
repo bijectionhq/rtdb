@@ -341,7 +341,12 @@ impl<'a> Restores<'a> {
         {
             *row
         };
-        chain::valid(self.older, self.kept, id, id, Ghost(self.older@), Ghost(self.kept@))
+        let ok = chain::valid(self.older, self.kept, id, id);
+        proof {
+            chain::named_seq_matches(self.older@, id, self.older@);
+            chain::named_seq_matches(self.kept@, id, self.kept@);
+        }
+        ok
     }
 }
 
@@ -398,8 +403,12 @@ fn retry_after_reopen<'a, U>(
     let mask = |p: u64| -> (hidden: bool)
         ensures hidden == restores.undone(p),
     {
-        lookup::done(restores.older, restores.kept, named, named, restores.inherited, lookup::Asked::Undone(p),
-            Ghost(restores.older@), Ghost(restores.kept@))
+        let out = lookup::done(restores.older, restores.kept, named, named, restores.inherited, lookup::Asked::Undone(p));
+        proof {
+            chain::named_seq_matches(restores.older@, named, restores.older@);
+            chain::named_seq_matches(restores.kept@, named, restores.kept@);
+        }
+        out
     };
     let ghost hidden = |p: u64| restores.undone(p);
     assert(delivery::observes(mask, hidden));

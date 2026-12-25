@@ -43,19 +43,27 @@ verus! {
         &&& later.requires((held, next))
         &&& forall|out: F| #[trigger] later.ensures((held, next), out) ==> at(out) == raised(Some(at(held)), at(next))
     }
+
+    /// `at` gives `fact` the lower bound `low` and `later` joins any held fact with `fact` under `at`.
+    pub open spec fn bounds<F, Later: FnOnce(F, F) -> F>(
+        later: Later, newest: Option<F>, fact: F, low: i64, at: LowerBound<F>,
+    ) -> bool {
+        &&& at(fact) == low
+        &&& newest matches Some(held) ==> joins(later, held, fact, at)
+    }
 }
 
 /// Folds `fact`, whose lower bound is `low`, into `newest`, and answers the bound of a head that held `bound` before.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(at): Ghost<LowerBound<F>>
     requires
-        at(fact) == low,
-        old(newest) matches Some(held) ==> joins(later, held, fact, at),
+        old(newest) matches Some(held) ==> later.requires((held, fact)),
     ensures
         out.0 == raised(bound_of(bound), low as int),
-        low_of(*final(newest), at) == Some(raised(low_of(*old(newest), at), low as int)),
-        covered(low_of(*old(newest), at), bound_of(bound))
-            ==> covered(low_of(*final(newest), at), Some(out.0 as int)),
+        forall|at: LowerBound<F>| #[trigger] bounds(later, *old(newest), fact, low, at) ==> {
+            &&& low_of(*final(newest), at) == Some(raised(low_of(*old(newest), at), low as int))
+            &&& covered(low_of(*old(newest), at), bound_of(bound))
+                ==> covered(low_of(*final(newest), at), Some(out.0 as int))
+        },
 ))]
 pub(super) fn fold<F: Copy, Later: FnOnce(F, F) -> F>(
     newest: &mut Option<F>, bound: Option<Timestamp>, fact: F, low: i64, later: Later,

@@ -10,6 +10,12 @@
     "proof::bound_step::frame_shows": "rust/crates/history/src/audit/bound_step.rs",
     "proof::bound_step::proves_every_row": "rust/crates/history/src/audit/bound_step.rs",
     "proof::bound_step::anchor_holds": "rust/crates/history/src/audit/bound_step.rs",
+    "proof::bound_step::row_matches_slot": "rust/crates/history/src/audit/bound_step.rs",
+    "proof::bound_step::proof_starts_at": "rust/crates/history/src/audit/bound_step.rs",
+    "proof::bound_step::anchor_for_database": "rust/crates/history/src/audit/bound_step.rs",
+    "proof::bound_step::canonical_f64_bits": "rust/crates/history/src/audit/bound_step.rs",
+    "proof::bound_step::canonical_f32_bits": "rust/crates/history/src/audit/bound_step.rs",
+    "proof::bound_step::catalog_path_links_ok": "rust/crates/history/src/audit/bound_step.rs",
     "proof::laws::no_frame_after_the_cut_shows_anything": "verification/verus/audit_bound/laws.rs",
     "proof::laws::a_frame_shows_one_origin": "verification/verus/audit_bound/laws.rs",
     "proof::laws::nothing_to_prove_is_no_proof": "verification/verus/audit_bound/laws.rs",
@@ -63,6 +69,108 @@
         {
           "file": "rust/crates/history/src/audit/bound_step.rs",
           "function": "frame_shows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_row_proof_ignores_ordinal": {
+      "defect": "A proof for another row ordinal in the same answer passes.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "find": "    answer_index == expected_answer && row_ordinal == expected_row",
+          "replace": "    answer_index == expected_answer"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "function": "row_matches_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_proof_ignores_start_index": {
+      "defect": "A proof starting at a later index passes for the claimed leaf.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "find": "    proof_first == index as u64",
+          "replace": "    proof_first >= index as u64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "function": "proof_starts_at",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_anchor_for_another_database_passes": {
+      "defect": "An anchor from another database is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "find": "    let same = *claim_db == *scope_db;",
+          "replace": "    let same = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "function": "anchor_for_database",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_nan_f64_keeps_payload_bits": {
+      "defect": "Non-canonical NaN payload bits leak into the canonical row digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "find": "pub(super) fn canonical_f64_bits(bits: u64, is_nan: bool, canonical_nan: u64) -> u64 {\n    if is_nan { canonical_nan } else { bits }\n}",
+          "replace": "pub(super) fn canonical_f64_bits(bits: u64, is_nan: bool, canonical_nan: u64) -> u64 {\n    let _ = (is_nan, canonical_nan); bits\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "function": "canonical_f64_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_nan_f32_keeps_payload_bits": {
+      "defect": "Non-canonical f32 NaN payload bits leak into the canonical row digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "find": "pub(super) fn canonical_f32_bits(bits: u32, is_nan: bool, canonical_nan: u32) -> u32 {\n    if is_nan { canonical_nan } else { bits }\n}",
+          "replace": "pub(super) fn canonical_f32_bits(bits: u32, is_nan: bool, canonical_nan: u32) -> u32 {\n    let _ = (is_nan, canonical_nan); bits\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "function": "canonical_f32_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_catalog_path_ignores_top_digest": {
+      "defect": "A catalog path passes without matching the top page digest.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "find": "    dir_ok && file_nonempty && file_in_leaf && leaf_in_table && table_in_top && top_matches",
+          "replace": "    dir_ok && file_nonempty && file_in_leaf && leaf_in_table && table_in_top"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/audit/bound_step.rs",
+          "function": "catalog_path_links_ok",
           "category": "postcondition not satisfied"
         }
       ]

@@ -267,13 +267,13 @@ impl<C: Copy> SlotTable<C> {
     /// A walk also meets cells of other hashes, so `same` must tell a wanted cell from every other one.
     #[inline]
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(of): Ghost<HashModel<C>>
-        requires self.sound(of), forall|cell: C| #[trigger] call_requires(same, (cell,)),
+        requires exists|of: HashModel<C>| self.sound(of), forall|cell: C| #[trigger] call_requires(same, (cell,)),
         ensures
             out matches Ok(cell) ==> self.holds(cell) && call_ensures(same, (cell,), true),
             out matches Err(vacancy) ==> {
                 &&& self.takes(vacancy) && self.leads_to(vacancy) && vacancy.under() == hash
-                &&& forall|cell: C| #[trigger] self.holds(cell) && of(cell) == hash ==> call_ensures(same, (cell,), false)
+                &&& forall|of: HashModel<C>| #[trigger] self.sound(of) ==>
+                    forall|cell: C| #[trigger] self.holds(cell) && of(cell) == hash ==> call_ensures(same, (cell,), false)
             },
     ))]
     pub fn find<S: Fn(C) -> bool>(&self, hash: u32, same: S) -> Result<C, Vacancy> {
@@ -283,7 +283,7 @@ impl<C: Copy> SlotTable<C> {
         proof_decl! { let ghost from = at as int; }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                self.sound(of), size == self.cells@.len(), from == home(hash, size as int), 0 <= from < size, at < size,
+                exists|of: HashModel<C>| self.sound(of), size == self.cells@.len(), from == home(hash, size as int), 0 <= from < size, at < size,
                 forall|cell: C| #[trigger] call_requires(same, (cell,)),
                 full_between(self.cells@, from, at as int),
                 forall|met: int| 0 <= met < size && on_the_way(from, met, at as int) && #[trigger] taken(self.cells@, met)
@@ -304,11 +304,15 @@ impl<C: Copy> SlotTable<C> {
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(!taken(self.cells@, at as int));
-            assert forall|cell: C| #[trigger] self.holds(cell) && of(cell) == hash
-                implies call_ensures(same, (cell,), false) by {
-                let met = choose|met: int| 0 <= met < size && #[trigger] taken(self.cells@, met)
-                    && self.cells@[met]->0 == cell;
-                a_vacant_cell_ends_the_search(self.cells@, from, at as int, met);
+            assert forall|of: HashModel<C>| #[trigger] self.sound(of) implies
+                forall|cell: C| #[trigger] self.holds(cell) && of(cell) == hash
+                    ==> call_ensures(same, (cell,), false) by {
+                assert forall|cell: C| #[trigger] self.holds(cell) && of(cell) == hash
+                    implies call_ensures(same, (cell,), false) by {
+                    let met = choose|met: int| 0 <= met < size && #[trigger] taken(self.cells@, met)
+                        && self.cells@[met]->0 == cell;
+                    a_vacant_cell_ends_the_search(self.cells@, from, at as int, met);
+                }
             }
         }
         Err(Vacancy { at, hash })
@@ -316,9 +320,8 @@ impl<C: Copy> SlotTable<C> {
 
     /// The first free slot for `hash`, whatever is stored under it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(of): Ghost<HashModel<C>>
-        requires self.sound(of),
-        ensures self.takes(out), out.under() == hash,
+        requires exists|of: HashModel<C>| self.sound(of),
+        ensures self.takes(out), self.leads_to(out), out.under() == hash,
     ))]
     fn vacancy(&self, hash: u32) -> Vacancy {
         let size = self.cells.len();
@@ -327,7 +330,7 @@ impl<C: Copy> SlotTable<C> {
         proof_decl! { let ghost from = at as int; }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                self.sound(of), size == self.cells@.len(), from == home(hash, size as int), 0 <= from < size, at < size,
+                exists|of: HashModel<C>| self.sound(of), size == self.cells@.len(), from == home(hash, size as int), 0 <= from < size, at < size,
                 full_between(self.cells@, from, at as int),
             decreases size - steps(from, at as int, size as int),
         ))]
@@ -356,6 +359,8 @@ impl<C: Copy> SlotTable<C> {
                 &&& final(self).sound(of) && final(self).size() == old(self).size()
                 &&& final(self).pairs() == old(self).pairs() + 1
                 &&& forall|other: C| #[trigger] final(self).holds(other) <==> old(self).holds(other) || other == cell
+                &&& forall|o: HashModel<C>| #[trigger] old(self).sound(o) && o(cell) == vacancy.under()
+                    ==> final(self).sound(o)
             },
             forall|other: Vacancy| old(self).leads_to(other) ==> #[trigger] final(self).leads_to(other),
     ))]
@@ -374,11 +379,14 @@ impl<C: Copy> SlotTable<C> {
             counted_one_more(before, at as int, cell, before.len());
             assert forall|met: int| 0 <= met < size implies
                 #[trigger] taken(now, met) == (taken(before, met) || met == at) by {}
-            assert forall|met: int| 0 <= met < size && #[trigger] taken(now, met) implies
-                full_between(now, home(of(now[met]->0), size), met) by {
-                if met != at { assert(taken(before, met)); }
-                assert forall|other: int| 0 <= other < size && on_the_way(home(of(now[met]->0), size), other, met) implies
-                    #[trigger] taken(now, other) by { assert(taken(before, other)); }
+            assert forall|o: HashModel<C>| #[trigger] old(self).sound(o) && o(cell) == vacancy.under()
+                implies self.sound(o) by {
+                assert forall|met: int| 0 <= met < size && #[trigger] taken(now, met) implies
+                    full_between(now, home(o(now[met]->0), size), met) by {
+                    if met != at { assert(taken(before, met)); }
+                    assert forall|other: int| 0 <= other < size && on_the_way(home(o(now[met]->0), size), other, met) implies
+                        #[trigger] taken(now, other) by { assert(taken(before, other)); }
+                }
             }
             assert forall|other: Vacancy| old(self).leads_to(other) implies #[trigger] self.leads_to(other) by {
                 assert forall|met: int| 0 <= met < size && on_the_way(home(other.hash, size), met, other.at as int) implies
@@ -414,13 +422,16 @@ impl<C: Copy> SlotTable<C> {
     /// The same cells in twice the slots, or `None` when a hash can not tell that many homes apart. `hash_of` gives the
     /// hash that a stored cell was searched for with.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(of): Ghost<HashModel<C>>
         requires
-            self.sound(of), forall|cell: C| #[trigger] call_requires(hash_of, (cell,)),
-            forall|cell: C, hash: u32| #[trigger] call_ensures(hash_of, (cell,), hash) && self.holds(cell) ==> hash == of(cell),
+            exists|of: HashModel<C>| self.sound(of)
+                && forall|cell: C, hash: u32| #[trigger] call_ensures(hash_of, (cell,), hash) && self.holds(cell) ==> hash == of(cell),
+            forall|cell: C| #[trigger] call_requires(hash_of, (cell,)),
         ensures out matches Some(wide) ==> {
-            &&& wide.sound(of) && wide.size() == 2 * self.size() && wide.pairs() == self.pairs()
+            &&& wide.size() == 2 * self.size() && wide.pairs() == self.pairs()
             &&& forall|cell: C| #[trigger] wide.holds(cell) <==> self.holds(cell)
+            &&& forall|of: HashModel<C>| #[trigger] self.sound(of)
+                && (forall|cell: C, hash: u32| #[trigger] call_ensures(hash_of, (cell,), hash) && self.holds(cell) ==> hash == of(cell))
+                ==> wide.sound(of)
         },
     ))]
     pub fn doubled<H: Fn(C) -> u32>(&self, hash_of: H) -> Option<Self> {
@@ -429,14 +440,22 @@ impl<C: Copy> SlotTable<C> {
         if room as u64 > 0x1_0000_0000 { return None; }
         let mut wide = Self::sized(room);
         let mut at = 0;
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost w_of = choose|of: HashModel<C>| self.sound(of)
+                && forall|cell: C, hash: u32| #[trigger] call_ensures(hash_of, (cell,), hash) && self.holds(cell) ==> hash == of(cell);
+        }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                self.sound(of), size == self.cells@.len(), at <= size,
+                self.sound(w_of),
+                forall|cell: C, hash: u32| #[trigger] call_ensures(hash_of, (cell,), hash) && self.holds(cell) ==> hash == w_of(cell),
+                size == self.cells@.len(), at <= size,
                 forall|cell: C| #[trigger] call_requires(hash_of, (cell,)),
-                forall|cell: C, hash: u32| #[trigger] call_ensures(hash_of, (cell,), hash) && self.holds(cell)
-                    ==> hash == of(cell),
-                wide.sound(of), wide.size() == 2 * size, wide.pairs() == count(self.cells@, at as nat),
+                wide.sound(w_of), wide.size() == 2 * size, wide.pairs() == count(self.cells@, at as nat),
                 forall|cell: C| #[trigger] wide.holds(cell) <==> stored(self.cells@, at as int, cell),
+                forall|of: HashModel<C>| #[trigger] self.sound(of)
+                    && (forall|cell: C, hash: u32| #[trigger] call_ensures(hash_of, (cell,), hash) && self.holds(cell) ==> hash == of(cell))
+                    ==> wide.sound(of),
             decreases size - at,
         ))]
         while at < size {
@@ -448,11 +467,9 @@ impl<C: Copy> SlotTable<C> {
                 #[cfg(verus_keep_ghost)]
                 proof! { assert(taken(self.cells@, at as int)); assert(self.holds(cell)); }
                 let hash = hash_of(cell);
-                #[cfg(verus_keep_ghost)]
-                proof_with! { Ghost(of) }
                 let vacancy = wide.vacancy(hash);
                 #[cfg(verus_keep_ghost)]
-                proof_with! { Ghost(of) }
+                proof_with! { Ghost(w_of) }
                 let kept = wide.store(vacancy, cell);
                 if !kept { return None; }
             }

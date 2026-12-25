@@ -47,6 +47,30 @@ pub(crate) open spec fn tells_later<T, P: Fn(&T, &T) -> bool>(later: P, before: 
     &&& forall|a: &T, b: &T, out: bool| #[trigger] call_ensures(later, (a, b), out) ==> out == !before(*a, *b)
 }
 
+pub(crate) open spec fn total_later<T, P: Fn(&T, &T) -> bool>(later: P) -> bool {
+    &&& forall|a: &T, b: &T| #[trigger] call_requires(later, (a, b))
+    &&& forall|a: &T, b: &T, x: bool, y: bool|
+        #[trigger] call_ensures(later, (a, b), x) && #[trigger] call_ensures(later, (a, b), y) ==> x == y
+}
+
+pub(crate) open spec fn before_of<T, P: Fn(&T, &T) -> bool>(later: P) -> Before<T> {
+    |a: T, b: T| !(choose|out: bool| call_ensures(later, (&a, &b), out))
+}
+
+pub(crate) proof fn total_later_tells<T, P: Fn(&T, &T) -> bool>(later: P)
+    requires total_later(later),
+    ensures tells_later(later, before_of(later)),
+{
+    assert forall|a: &T, b: &T, out: bool| #[trigger] call_ensures(later, (a, b), out)
+        implies out == !before_of(later)(*a, *b) by {
+        assert(exists|y: bool| call_ensures(later, (a, b), y));
+        let c = choose|y: bool| call_ensures(later, (a, b), y);
+        assert(call_ensures(later, (a, b), c));
+        assert(out == c);
+        assert(before_of(later)(*a, *b) == !c);
+    }
+}
+
 /// The places of `rows`, the latest row first.
 spec fn by_latest<'a, T>(rows: Seq<T>, before: Before<T>) -> Order<usize, &'a T> {
     Order {
@@ -260,13 +284,12 @@ pub(super) fn no_rows<T>(room: usize) -> FirstRows<T> {
 
 /// Offers `item`. Whatever rows were offered before, the first of them and `item` are held.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(before): Ghost<Before<T>>
-    requires ranks(before), tells_later(later, before), old(first).sound(before),
+    requires total_later(later), ranks(before_of(later)), old(first).sound(before_of(later)),
     ensures
-        final(first).sound(before),
+        final(first).sound(before_of(later)),
         final(first).holds_up_to() == old(first).holds_up_to(),
-        forall|seen: Multiset<T>| #[trigger] firsts(before, old(first).held(), old(first).holds_up_to(), seen) ==>
-            firsts(before, final(first).held(), old(first).holds_up_to(), seen.insert(item)),
+        forall|seen: Multiset<T>| #[trigger] firsts(before_of(later), old(first).held(), old(first).holds_up_to(), seen) ==>
+            firsts(before_of(later), final(first).held(), old(first).holds_up_to(), seen.insert(item)),
         match out {
             Offered::Held => final(first).held() == old(first).held().push(item),
             Offered::Replaced(gone) => old(first).held().contains(gone),
@@ -276,11 +299,14 @@ pub(super) fn no_rows<T>(room: usize) -> FirstRows<T> {
 pub(super) fn offer<T, P: Fn(&T, &T) -> bool + Copy>(first: &mut FirstRows<T>, item: T, later: P) -> Offered<T> {
     #[cfg(verus_keep_ghost)]
     proof_decl! {
+        let ghost before = before_of(later);
         let ghost held = first.rows@;
         let ghost heap = first.heap@;
         let ghost room = first.room as nat;
         let ghost offered = item;
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { total_later_tells(later); }
     if first.rows.len() < first.room {
         first.heap.push(first.rows.len());
         first.rows.push(item);

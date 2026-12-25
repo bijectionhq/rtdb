@@ -157,6 +157,18 @@ fn filled(word: u64, count: usize) -> Vec<u64> {
     ))]
     while words.len() < count { words.push(word); }
     words
+/// `test` answers according to `means`.
+pub open spec fn tests_rows<T: Fn(usize) -> bool>(test: T, means: RowModel) -> bool {
+    forall|row: usize, yes: bool| #[trigger] call_ensures(test, (row,), yes) ==> yes == means(row)
+}
+
+/// `pack` packs the words of `means`.
+pub open spec fn packs_rows<W: Fn(usize, usize) -> u64>(pack: W, means: RowModel) -> bool {
+    forall|start: usize, end: usize, word: u64, j: int|
+        #[trigger] call_ensures(pack, (start, end), word) && 0 <= j < 64
+            ==> #[trigger] one(word, j) == (start + j < end && means((start + j) as usize))
+}
+
 }
 
 /// Packs the answers of `test` about `count` rows into one word. No branch depends on an answer.
@@ -166,8 +178,11 @@ fn filled(word: u64, count: usize) -> Vec<u64> {
     requires
         count <= 64,
         forall|row: usize| row < count ==> #[trigger] call_requires(test, (row,)),
-        forall|row: usize, yes: bool| #[trigger] call_ensures(test, (row,), yes) ==> yes == means(row),
-    ensures forall|j: int| 0 <= j < 64 ==> #[trigger] one(out, j) == (j < count && means(j as usize)),
+    ensures
+        tests_rows(test, means) ==>
+            forall|j: int| 0 <= j < 64 ==> #[trigger] one(out, j) == (j < count && means(j as usize)),
+        forall|m: RowModel| #[trigger] tests_rows(test, m) ==>
+            forall|j: int| 0 <= j < 64 ==> #[trigger] one(out, j) == (j < count && m(j as usize)),
 ))]
 pub fn packed<T: Fn(usize) -> bool>(count: usize, test: T) -> u64 {
     let mut word = 0u64;
@@ -180,8 +195,8 @@ pub fn packed<T: Fn(usize) -> bool>(count: usize, test: T) -> u64 {
         invariant
             row <= count <= 64,
             forall|row: usize| row < count ==> #[trigger] call_requires(test, (row,)),
-            forall|row: usize, yes: bool| #[trigger] call_ensures(test, (row,), yes) ==> yes == means(row),
-            forall|j: int| 0 <= j < 64 ==> #[trigger] one(word, j) == (j < row && means(j as usize)),
+            forall|m: RowModel| #[trigger] tests_rows(test, m) ==>
+                forall|j: int| 0 <= j < 64 ==> #[trigger] one(word, j) == (j < row && m(j as usize)),
         decreases count - row,
     ))]
     while row < count {
@@ -193,10 +208,13 @@ pub fn packed<T: Fn(usize) -> bool>(count: usize, test: T) -> u64 {
         #[cfg(verus_keep_ghost)]
         proof! {
             if !yes { assert(before | (0u64 << place) == before) by (bit_vector) requires place < 64u64; }
-            assert forall|j: int| 0 <= j < 64 implies
-                #[trigger] one(word, j) == (j < row + 1 && means(j as usize)) by {
-                assert(one(before, j) == (j < row && means(j as usize)));
-                word_bits::marked(before, place, j as u64);
+            assert forall|m: RowModel| #[trigger] tests_rows(test, m) implies
+                forall|j: int| 0 <= j < 64 ==> #[trigger] one(word, j) == (j < row + 1 && m(j as usize)) by {
+                assert forall|j: int| 0 <= j < 64 implies
+                    #[trigger] one(word, j) == (j < row + 1 && m(j as usize)) by {
+                    assert(one(before, j) == (j < row && m(j as usize)));
+                    word_bits::marked(before, place, j as u64);
+                }
             }
         }
         row += 1;
@@ -212,13 +230,12 @@ pub fn packed<T: Fn(usize) -> bool>(count: usize, test: T) -> u64 {
     requires
         forall|start: usize, end: usize| start < end <= len && end - start <= 64
             ==> #[trigger] call_requires(pack, (start, end)),
-        forall|start: usize, end: usize, word: u64, j: int|
-            #[trigger] call_ensures(pack, (start, end), word) && 0 <= j < 64
-                ==> #[trigger] one(word, j) == (start + j < end && means((start + j) as usize)),
         call_requires(pulse, ()),
     ensures out matches Ok(words) ==> {
         &&& words@.len() == needed(len as int)
-        &&& forall|at: int| 0 <= at < len ==> #[trigger] bit(words@, at) == means(at as usize)
+        &&& (packs_rows(pack, means) ==> forall|at: int| 0 <= at < len ==> #[trigger] bit(words@, at) == means(at as usize))
+        &&& forall|m: RowModel| #[trigger] packs_rows(pack, m) ==>
+            forall|at: int| 0 <= at < len ==> #[trigger] bit(words@, at) == m(at as usize)
     },
 ))]
 pub fn decided_words<E, W: Fn(usize, usize) -> u64, P: Fn() -> Result<(), E>>(
@@ -233,11 +250,9 @@ pub fn decided_words<E, W: Fn(usize, usize) -> u64, P: Fn() -> Result<(), E>>(
             start == len ==> words@.len() == needed(len as int),
             forall|start: usize, end: usize| start < end <= len && end - start <= 64
                 ==> #[trigger] call_requires(pack, (start, end)),
-            forall|start: usize, end: usize, word: u64, j: int|
-                #[trigger] call_ensures(pack, (start, end), word) && 0 <= j < 64
-                    ==> #[trigger] one(word, j) == (start + j < end && means((start + j) as usize)),
             call_requires(pulse, ()),
-            forall|at: int| 0 <= at < start ==> #[trigger] bit(words@, at) == means(at as usize),
+            forall|m: RowModel| #[trigger] packs_rows(pack, m) ==>
+                forall|at: int| 0 <= at < start ==> #[trigger] bit(words@, at) == m(at as usize),
         decreases len - start,
     ))]
     while start < len {
@@ -254,13 +269,16 @@ pub fn decided_words<E, W: Fn(usize, usize) -> u64, P: Fn() -> Result<(), E>>(
         words.push(word);
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert forall|at: int| 0 <= at < end implies #[trigger] bit(words@, at) == means(at as usize) by {
-                if at < start {
-                    assert(words@[at / 64] == earlier[at / 64]);
-                    assert(bit(earlier, at) == means(at as usize));
-                } else {
-                    assert(at / 64 == earlier.len() && at % 64 == at - start);
-                    assert(one(word, at - start) == means(at as usize));
+            assert forall|m: RowModel| #[trigger] packs_rows(pack, m) implies
+                forall|at: int| 0 <= at < end ==> #[trigger] bit(words@, at) == m(at as usize) by {
+                assert forall|at: int| 0 <= at < end implies #[trigger] bit(words@, at) == m(at as usize) by {
+                    if at < start {
+                        assert(words@[at / 64] == earlier[at / 64]);
+                        assert(bit(earlier, at) == m(at as usize));
+                    } else {
+                        assert(at / 64 == earlier.len() && at % 64 == at - start);
+                        assert(one(word, at - start) == m(at as usize));
+                    }
                 }
             }
         }

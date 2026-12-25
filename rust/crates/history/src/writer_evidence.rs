@@ -85,7 +85,9 @@ impl WriterSegment {
     pub fn decode(database: [u8; 16], segment: [u8; 16], bytes: &[u8]) -> Result<Self, Invalid> {
         let genesis = SegmentGenesis::decode(bytes).ok_or(Invalid::Malformed)?;
         let replication = segment_replication(&genesis)?;
-        if genesis.id().0.to_be_bytes() != segment || genesis.db.db.0.to_be_bytes() != database {
+        if !crate::frame_header::commitment::segment_identity_matches(
+            &genesis.id().0.to_be_bytes(), &segment, &genesis.db.db.0.to_be_bytes(), &database,
+        ) {
             return Err(Invalid::Identity);
         }
         Ok(Self(genesis, replication))
@@ -110,8 +112,10 @@ impl WriterSegment {
         chain_base(self.0.id())
     }
     pub fn is_create(&self) -> bool {
-        matches!(self.0.predecessor, logkeeper_contract::Predecessor::Empty)
-            && self.first_position() == 1
+        crate::frame_header::commitment::is_create_segment(
+            matches!(self.0.predecessor, logkeeper_contract::Predecessor::Empty),
+            self.first_position(),
+        )
     }
 
     /// Checks that `trust` certified this segment's writer key at the time its genesis was issued.
@@ -131,16 +135,17 @@ impl WriterSegment {
 
     pub fn verify_exact(&self, position: u64, bytes: &[u8]) -> Result<VerifiedBatch, Invalid> {
         let batch = self.verify(bytes)?;
-        if position == 0 || !batch.holds(position) {
+        if !crate::frame_header::commitment::holds_exact_position(position, batch.holds(position)) {
             return Err(Invalid::Seal);
         }
         Ok(batch)
     }
 
     pub fn starts_with(&self, batch: &VerifiedBatch) -> bool {
-        batch.seal.segment_id() == self.0.id()
-            && batch.previous_end() == self.before_first_batch()
-            && batch.seal.seal().previous == self.genesis_chain()
+        crate::frame_header::commitment::segment_starts_with(
+            batch.seal.segment_id().0, self.0.id().0, batch.previous_end(), self.before_first_batch(),
+            &batch.seal.seal().previous, &self.genesis_chain(),
+        )
     }
 
     /// Opens a receipt from a verified writer batch. Unlike a single-log
@@ -198,7 +203,9 @@ impl VerifiedBatch {
         self.seal.holds(Lsn(position))
     }
     pub fn commits_through(&self, position: u64) -> bool {
-        self.holds(position) && Lsn(position) <= self.seal.seal().commit
+        crate::frame_header::commitment::commits_through_position(
+            self.holds(position), position, self.seal.seal().commit.0,
+        )
     }
 
     pub fn signed_bytes(&self) -> Vec<u8> {

@@ -12,7 +12,8 @@ use rtdb_value::needed::{exact, present, Lack, Refused};
 
 /// A decision over a drop, with the two databases that it names.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Statement {
     pub dropped: [u8; 16],
     pub listed: [u8; 16],
@@ -22,7 +23,8 @@ pub struct Statement {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Ruling {
     NoneStands { database: [u8; 16], position: u64, fence_version: Option<u64> },
     Released { statement: [u8; 32], fence_version: Option<u64> },
@@ -49,7 +51,8 @@ pub enum RulingForm<'a> {
 
 /// A decision over everything that a lost cell held above its certified cut.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RegionRuling {
     NoneStands { readings: [u8; 32], read_micros: i64 },
     Released { statement: [u8; 32] },
@@ -66,7 +69,8 @@ pub enum RegionForm<'a> {
 
 /// Where a copy under a hold goes: to one named place, or to the place of each erased version.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Placement<'a> {
     At(&'a [u8]),
     Source,

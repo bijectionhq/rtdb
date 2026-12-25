@@ -197,7 +197,7 @@ impl ForkGenesis {
     pub fn decode(origin: ForkedBirth, body: &Entry) -> Result<(Self, Option<ForkFilterOpening>)> {
         let catalog = body.section(ForkCatalog::NAME).ok_or_else(|| invalid("A fork genesis requires its catalog"))?.decode()?;
         let opening: Option<ForkFilterOpening> = body.section(ForkFilterOpening::NAME).map(|section| section.decode()).transpose()?;
-        if body.sections().len() != 1 + usize::from(opening.is_some()) {
+        if !crate::frame_header::commitment::genesis_section_count_valid(body.sections().len(), opening.is_some()) {
             return Err(invalid("A fork genesis contains an unexpected section"));
         }
         let genesis = Self::check(origin, catalog, shown(opening.as_ref())?)?;

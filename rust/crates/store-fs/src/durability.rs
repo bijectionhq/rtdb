@@ -21,11 +21,10 @@ impl AppleSync {
     /// Absent or blank keeps `Full`; trimmed, case-insensitive `full` or `fsync` selects a policy.
     /// - Errors: any other value, so that a typo cannot choose a durability policy.
     pub fn from_setting(setting: Option<&str>) -> rtdb_value::error::Result<Self> {
-        match setting.map(str::trim) {
-            None | Some("") => Ok(Self::Full),
-            Some(value) if value.eq_ignore_ascii_case("full") => Ok(Self::Full),
-            Some(value) if value.eq_ignore_ascii_case("fsync") => Ok(Self::Fsync),
-            Some(_) => Err(rtdb_value::error::Anomaly::from_code(
+        match crate::settled::parse_sync_setting(setting.map(str::trim).map(str::as_bytes)) {
+            Some(crate::settled::SyncChoice::Full) => Ok(Self::Full),
+            Some(crate::settled::SyncChoice::Fsync) => Ok(Self::Fsync),
+            None => Err(rtdb_value::error::Anomaly::from_code(
                 crate::errors::APPLE_SYNC,
                 "The Apple sync policy must be 'full' or 'fsync'",
             )),

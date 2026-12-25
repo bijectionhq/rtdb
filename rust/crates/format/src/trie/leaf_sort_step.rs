@@ -8,7 +8,7 @@ use super::leaf_merge_step::compare_row_keys;
 use super::laws::{ordered_by, row_rank};
 #[cfg(verus_keep_ghost)]
 use super::leaf_merge_step::{
-    declined_row, iid_rank, iid_rank_exposes_the_row_key, ordered, record_iid_error, widen_iid_error,
+    declined_row, iid_rank, iid_rank_exposes_the_row_key, ordered, reads_iid, record_iid_error, widen_iid_error,
     IidAt,
 };
 #[cfg(verus_keep_ghost)]
@@ -244,23 +244,22 @@ fn project_row_indices(keys: Vec<KeyedRow>) -> Vec<u32> {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
-    with Ghost(source): Ghost<Seq<u32>>, Ghost(iid_at): Ghost<IidAt>
     requires
         rows.obeys_prophetic_iter_laws(),
-        rows.remaining() == source,
         forall |row: u32| #[trigger] read_iid.requires((row,)),
-        forall |row: u32, found: Result<[u8; 16], E>|
-            #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid_at(row),
     ensures
-        result is Ok ==> carries_stable_iids(result->Ok_0@, iid_at)
-            && row_projection(result->Ok_0@) == source,
-        result is Err ==> declined_row(source, Seq::empty(), &read_iid, result->Err_0),
+        result is Ok ==> row_projection(result->Ok_0@) == rows.remaining()
+            && (forall |iid_at: IidAt| #[trigger] reads_iid(read_iid, iid_at)
+                ==> carries_stable_iids(result->Ok_0@, iid_at)),
+        result is Err ==> declined_row(rows.remaining(), Seq::empty(), &read_iid, result->Err_0),
 ))]
 fn read_keyed_run<I, F, E>(mut rows: I, read_iid: F) -> Result<Vec<KeyedRow>, E>
 where
     I: ExactSizeIterator<Item = u32>,
     F: Fn(u32) -> Result<[u8; 16], E>,
 {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost source = rows.remaining(); }
     #[cfg(verus_keep_ghost)]
     let _ = rows.len();
     let mut keyed = Vec::new();
@@ -269,10 +268,8 @@ where
             rows.obeys_prophetic_iter_laws(),
             rows.exact_len() == rows.remaining().len(),
             row_projection(keyed@) + rows.remaining() == source,
-            carries_stable_iids(keyed@, iid_at),
             forall |row: u32| #[trigger] read_iid.requires((row,)),
-            forall |row: u32, found: Result<[u8; 16], E>|
-                #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid_at(row),
+            forall |iid_at: IidAt| #[trigger] reads_iid(read_iid, iid_at) ==> carries_stable_iids(keyed@, iid_at),
         decreases rows.exact_len(),
     ))]
     loop {
@@ -310,23 +307,23 @@ where
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(row_projection(keyed@) =~= row_projection(previous).push(row));
-            assert(carries_stable_iids(keyed@, iid_at));
+            assert forall |iid_at: IidAt| #[trigger] reads_iid(read_iid, iid_at)
+                implies carries_stable_iids(keyed@, iid_at) by {
+                assert(key.0@ == iid_at(key.1));
+            }
         }
     }
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
-    with Ghost(source): Ghost<Seq<u32>>, Ghost(iid_at): Ghost<IidAt>
     requires
         rows.obeys_prophetic_iter_laws(),
-        rows.remaining() == source,
         forall |row: u32| #[trigger] read_iid.requires((row,)),
-        forall |row: u32, found: Result<[u8; 16], E>|
-            #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid_at(row),
     ensures
-        result is Ok ==> ordered(result->Ok_0@, iid_rank(iid_at))
-            && result->Ok_0@.to_multiset() == source.to_multiset(),
-        result is Err ==> declined_row(source, Seq::empty(), &read_iid, result->Err_0),
+        result is Ok ==> result->Ok_0@.to_multiset() == rows.remaining().to_multiset()
+            && (forall |iid_at: IidAt| #[trigger] reads_iid(read_iid, iid_at)
+                ==> ordered(result->Ok_0@, iid_rank(iid_at))),
+        result is Err ==> declined_row(rows.remaining(), Seq::empty(), &read_iid, result->Err_0),
 ))]
 fn sort_rows_by_iid<I, F, E>(rows: I, read_iid: F) -> Result<Vec<u32>, E>
 where
@@ -334,50 +331,49 @@ where
     F: Fn(u32) -> Result<[u8; 16], E>,
 {
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(source), Ghost(iid_at) }
+    proof_decl! { let ghost source = rows.remaining(); }
     let mut keyed = read_keyed_run(rows, read_iid)?;
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost before = keyed@; }
     order_keyed_run(keyed.as_mut_slice());
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall |i: int| 0 <= i < keyed@.len() implies #[trigger] keyed@[i].0@ == iid_at(keyed@[i].1) by {
-            let key = keyed@[i];
-            assert(keyed@.contains(key));
-            assert(keyed@.to_multiset().count(key) > 0);
-            assert(before.contains(key));
-            let j = choose |j: int| 0 <= j < before.len() && #[trigger] before[j] == key;
-            assert(before[j].0@ == iid_at(before[j].1));
+        assert forall |iid_at: IidAt| #[trigger] reads_iid(read_iid, iid_at)
+            implies ordered(row_projection(keyed@), iid_rank(iid_at)) by {
+            assert forall |i: int| 0 <= i < keyed@.len() implies #[trigger] keyed@[i].0@ == iid_at(keyed@[i].1) by {
+                let key = keyed@[i];
+                assert(keyed@.contains(key));
+                assert(keyed@.to_multiset().count(key) > 0);
+                assert(before.contains(key));
+                let j = choose |j: int| 0 <= j < before.len() && #[trigger] before[j] == key;
+                assert(before[j].0@ == iid_at(before[j].1));
+            }
+            assert forall |i: int, j: int| 0 <= i < j < keyed@.len() implies
+                iid_rank(iid_at)(#[trigger] row_projection(keyed@)[i]) <=
+                    iid_rank(iid_at)(#[trigger] row_projection(keyed@)[j]) by {
+                let l = keyed@[i];
+                let r = keyed@[j];
+                assert(key_rank(l) <= key_rank(r));
+                iid_rank_exposes_the_row_key(iid_at, l.1);
+                iid_rank_exposes_the_row_key(iid_at, r.1);
+            }
         }
-        matching_bags_preserve_ordinal_multiplicity(before, keyed@, iid_at);
-        assert forall |i: int, j: int| 0 <= i < j < keyed@.len() implies
-            iid_rank(iid_at)(#[trigger] row_projection(keyed@)[i]) <=
-                iid_rank(iid_at)(#[trigger] row_projection(keyed@)[j]) by {
-            let l = keyed@[i];
-            let r = keyed@[j];
-            assert(key_rank(l) <= key_rank(r));
-            iid_rank_exposes_the_row_key(iid_at, l.1);
-            iid_rank_exposes_the_row_key(iid_at, r.1);
-        }
-        assert(ordered(row_projection(keyed@), iid_rank(iid_at)));
+        let any_iid: IidAt = |_row: u32| Seq::new(16nat, |_i: int| 0u8);
+        matching_bags_preserve_ordinal_multiplicity(before, keyed@, any_iid);
     }
     Ok(project_row_indices(keyed))
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
-    with Ghost(source): Ghost<Seq<u32>>, Ghost(iid_at): Ghost<IidAt>
     requires
         pending.obeys_prophetic_iter_laws(),
-        pending.remaining() == source,
-        ordered(stored@, iid_rank(iid_at)),
-        stored@.len() + source.len() <= usize::MAX,
+        stored@.len() + pending.remaining().len() <= usize::MAX,
         forall |row: u32| #[trigger] read_iid.requires((row,)),
-        forall |row: u32, found: Result<[u8; 16], E>|
-            #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid_at(row),
     ensures
-        result is Ok ==> ordered(result->Ok_0@, iid_rank(iid_at))
-            && result->Ok_0@.to_multiset() == (stored@ + source).to_multiset(),
-        result is Err ==> declined_row(stored@ + source, Seq::empty(), &read_iid, result->Err_0),
+        result is Ok ==> result->Ok_0@.to_multiset() == (stored@ + pending.remaining()).to_multiset()
+            && (forall |iid_at: IidAt| #[trigger] reads_iid(read_iid, iid_at) && ordered(stored@, iid_rank(iid_at))
+                ==> ordered(result->Ok_0@, iid_rank(iid_at))),
+        result is Err ==> declined_row(stored@ + pending.remaining(), Seq::empty(), &read_iid, result->Err_0),
 ))]
 pub(crate) fn merge_pending_rows<I, F, E>(stored: &[u32], pending: I, read_iid: F) -> Result<Vec<u32>, E>
 where
@@ -385,7 +381,7 @@ where
     F: Copy + Fn(u32) -> Result<[u8; 16], E>,
 {
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(source), Ghost(iid_at) }
+    proof_decl! { let ghost source = pending.remaining(); }
     let sorted = sort_rows_by_iid(pending, read_iid);
     let sorted = match sorted {
         Ok(sorted) => sorted,
@@ -402,8 +398,6 @@ where
         assert(sorted@.len() == sorted@.to_multiset().len());
         assert(source.len() == source.to_multiset().len());
     }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(iid_at) }
     let result = super::leaf_merge_step::merge_sorted_rows(stored, &sorted, read_iid);
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -441,8 +435,6 @@ where
 {
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost all_pending = pending_source + inserted_source; }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(inserted_source), Ghost(iid_at) }
     let sorted_inserted = sort_rows_by_iid(inserted, read_iid);
     let sorted_inserted = match sorted_inserted {
         Ok(sorted) => sorted,
@@ -454,8 +446,6 @@ where
             return Err(error);
         }
     };
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(pending_source), Ghost(iid_at) }
     let sorted_pending = sort_rows_by_iid(pending, read_iid);
     let sorted_pending = match sorted_pending {
         Ok(sorted) => sorted,
@@ -469,13 +459,12 @@ where
     };
     #[cfg(verus_keep_ghost)]
     proof! {
+        assert(reads_iid(read_iid, iid_at));
         assert(sorted_pending@.len() == sorted_pending@.to_multiset().len());
         assert(pending_source.len() == pending_source.to_multiset().len());
         assert(sorted_inserted@.len() == sorted_inserted@.to_multiset().len());
         assert(inserted_source.len() == inserted_source.to_multiset().len());
     }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(iid_at) }
     let combined = super::leaf_merge_step::merge_sorted_rows(&sorted_pending, &sorted_inserted, read_iid);
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -498,8 +487,6 @@ where
         assert(combined@.len() == combined@.to_multiset().len());
         assert(all_pending.len() == all_pending.to_multiset().len());
     }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(iid_at) }
     let result = super::leaf_merge_step::merge_sorted_rows(stored, &combined, read_iid);
     #[cfg(verus_keep_ghost)]
     proof! {

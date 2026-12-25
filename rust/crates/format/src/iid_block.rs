@@ -56,6 +56,12 @@ pub open spec fn holds(keys: Seq<[u8; 16]>, key: Seq<u8>) -> bool {
     exists|i: int| 0 <= i < keys.len() && #[trigger] keys[i]@ == key
 }
 
+pub open spec fn reads_page<E, F: Fn(usize) -> Result<[u8; 16], E>>(rows: usize, id_at: F, page: Seq<[u8; 16]>) -> bool {
+    &&& page.len() == rows
+    &&& forall|row: usize, id: Result<[u8; 16], E>| row < rows && #[trigger] call_ensures(id_at, (row,), id) && id is Ok
+        ==> id->Ok_0 == page[row as int]
+}
+
 impl SelectionWalk<'_> {
     pub closed spec fn selection(self) -> Seq<Iid> { self.probes@ }
 
@@ -89,13 +95,9 @@ fn rank(left: &[u8; 16], right: &[u8; 16]) -> Ordering {
 /// The order is the premise that `sort_unstable_by` sorts. A reader checks it again ([`in_order`]) and refuses a block out
 /// of order, so a wrong order hides no row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(page): Ghost<Seq<[u8; 16]>>
     requires
-        page.len() == rows,
         forall|row: usize| row < rows ==> #[trigger] call_requires(id_at, (row,)),
-        forall|row: usize, id: Result<[u8; 16], E>| row < rows && #[trigger] call_ensures(id_at, (row,), id) && id is Ok
-            ==> id->Ok_0 == page[row as int],
-    ensures out matches Ok(keys) ==> {
+    ensures out matches Ok(keys) ==> forall|page: Seq<[u8; 16]>| #[trigger] reads_page(rows, id_at, page) ==> {
         &&& keys@.to_multiset() == page.to_multiset()
         &&& forall|row: int| 0 <= row < page.len() ==> holds(keys@, #[trigger] page[row]@)
     },
@@ -103,26 +105,22 @@ fn rank(left: &[u8; 16], right: &[u8; 16]) -> Ordering {
 pub(crate) fn of_page<E, F: Fn(usize) -> Result<[u8; 16], E>>(rows: usize, id_at: F) -> Result<Vec<[u8; 16]>, E> {
     let mut keys: Vec<[u8; 16]> = Vec::with_capacity(rows);
     let mut row = 0usize;
-    #[cfg(verus_keep_ghost)]
-    proof! { assert(keys@ =~= page.take(0)); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            row <= rows, page.len() == rows, keys@ == page.take(row as int),
-            forall|row: usize| row < rows ==> #[trigger] call_requires(id_at, (row,)),
-            forall|row: usize, id: Result<[u8; 16], E>| row < rows && #[trigger] call_ensures(id_at, (row,), id) && id is Ok
-                ==> id->Ok_0 == page[row as int],
+            row <= rows, keys@.len() == row,
+            forall|r: usize| r < rows ==> #[trigger] call_requires(id_at, (r,)),
+            forall|r: int| 0 <= r < row ==> #[trigger] call_ensures(id_at, (r as usize,), Ok::<[u8; 16], E>(keys@[r])),
         decreases rows - row,
     ))]
     while row < rows {
         let id = match id_at(row) { Ok(id) => id, Err(error) => return Err(error) };
         keys.push(id);
         row += 1;
-        #[cfg(verus_keep_ghost)]
-        proof! { assert(keys@ =~= page.take(row as int)); }
     }
     #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost raw = keys@; }
+    #[cfg(verus_keep_ghost)]
     proof! {
-        assert(keys@ =~= page);
         let ids = keys@;
         assert forall|i: int, j: int, o1: Ordering, o2: Ordering|
             #![trigger call_ensures(rank, (&ids[i], &ids[j]), o1), call_ensures(rank, (&ids[j], &ids[i]), o2)]
@@ -153,14 +151,23 @@ pub(crate) fn of_page<E, F: Fn(usize) -> Result<[u8; 16], E>>(rows: usize, id_at
     keys.as_mut_slice().sort_unstable_by(rank);
     #[cfg(verus_keep_ghost)]
     proof! {
-        page.to_multiset_ensures();
-        keys@.to_multiset_ensures();
-        assert forall|row: int| 0 <= row < page.len() implies holds(keys@, #[trigger] page[row]@) by {
-            assert(page.contains(page[row]));
-            assert(keys@.to_multiset().count(page[row]) > 0);
-            assert(keys@.contains(page[row]));
-            let at = choose|at: int| 0 <= at < keys@.len() && keys@[at] == page[row];
-            assert(keys@[at]@ == page[row]@);
+        assert forall|page: Seq<[u8; 16]>| #[trigger] reads_page(rows, id_at, page) implies {
+            &&& keys@.to_multiset() == page.to_multiset()
+            &&& forall|row: int| 0 <= row < page.len() ==> holds(keys@, #[trigger] page[row]@)
+        } by {
+            assert forall|r: int| 0 <= r < rows implies raw[r] == page[r] by {
+                assert(call_ensures(id_at, (r as usize,), Ok::<[u8; 16], E>(raw[r])));
+            }
+            assert(raw =~= page);
+            page.to_multiset_ensures();
+            keys@.to_multiset_ensures();
+            assert forall|row: int| 0 <= row < page.len() implies holds(keys@, #[trigger] page[row]@) by {
+                assert(page.contains(page[row]));
+                assert(keys@.to_multiset().count(page[row]) > 0);
+                assert(keys@.contains(page[row]));
+                let at = choose|at: int| 0 <= at < keys@.len() && keys@[at] == page[row];
+                assert(keys@[at]@ == page[row]@);
+            }
         }
     }
     Ok(keys)

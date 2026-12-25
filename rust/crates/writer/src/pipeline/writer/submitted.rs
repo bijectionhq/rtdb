@@ -111,18 +111,18 @@ fn on_line(frames: &[Frame<Append>], offset: i64) -> bool {
 /// sealed from the frame at its place, so the entry acknowledged is the entry judged. Each frame must also hold its granted
 /// version on the cut's own line.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(model): Ghost<acknowledged::RecordReader<R>>
-    requires acknowledged::reads(records@, read, model),
+    requires forall|i: int| 0 <= i < records@.len() ==> #[trigger] call_requires(read, (&records@[i],)),
     ensures
-        out.is_some() == (frames@.len() == records@.len()
-            && (forall|i: int| 0 <= i < frames@.len() ==>
-                model(#[trigger] records@[i]) == (frames@[i].write.opened().0, frames@[i].commit))
-            && head == cut.through && 0 < frames@.len() <= cut.through.0
-            && forall|i: int| 0 <= i < frames@.len() ==> {
-                &&& (#[trigger] frames@[i]).write.opened().0.0 + frames@.len() == cut.through.0 + i + 1
-                &&& frames@[i].write.opened().2.epoch == cut.epoch
-                &&& placed(frames@[i].write, cut.offset)
-            }),
+        forall|model: acknowledged::RecordReader<R>| #[trigger] acknowledged::reads(records@, read, model) ==>
+            out.is_some() == (frames@.len() == records@.len()
+                && (forall|i: int| 0 <= i < frames@.len() ==>
+                    model(#[trigger] records@[i]) == (frames@[i].write.opened().0, frames@[i].commit))
+                && head == cut.through && 0 < frames@.len() <= cut.through.0
+                && forall|i: int| 0 <= i < frames@.len() ==> {
+                    &&& (#[trigger] frames@[i]).write.opened().0.0 + frames@.len() == cut.through.0 + i + 1
+                    &&& frames@[i].write.opened().2.epoch == cut.epoch
+                    &&& placed(frames@[i].write, cut.offset)
+                }),
         out matches Some(batch) ==> batch.cut_value() == cut
             && batch.frame_values() == frames@ && batch.tail_bytes() == tail@,
 ))]
@@ -140,12 +140,13 @@ pub(super) fn bind_settled<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
             == ((#[trigger] frames@[i]).write.opened().0, frames@[i].write.opened().2.epoch) by {}
     }
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(stamps), Ghost(model) }
+    proof_with! { Ghost(stamps) }
     let same = acknowledged::stored(frames.as_slice(), records, Append::stamp, read);
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(same == (frames@.len() == records@.len() && forall|i: int| 0 <= i < frames@.len() ==>
-            model(#[trigger] records@[i]) == (frames@[i].write.opened().0, frames@[i].commit)));
+        assert forall|model: acknowledged::RecordReader<R>| #[trigger] acknowledged::reads(records@, read, model) implies
+            same == (frames@.len() == records@.len() && forall|i: int| 0 <= i < frames@.len() ==>
+                model(#[trigger] records@[i]) == (frames@[i].write.opened().0, frames@[i].commit)) by {}
     }
     if !same { return None; }
     if !on_line(frames.as_slice(), cut.offset) { return None; }

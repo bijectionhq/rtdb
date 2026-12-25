@@ -187,8 +187,8 @@
       "mutate": [
         {
           "file": "verification/verus/key_sweep/laws.rs",
-          "find": "    unconfirmed(rows, gone, id, Ghost(view))\n",
-          "replace": "    unconfirmed(rows, rows, id, Ghost(view))\n"
+          "find": "    unconfirmed(rows, gone, id)\n",
+          "replace": "    unconfirmed(rows, rows, id)\n"
         }
       ],
       "expect": [

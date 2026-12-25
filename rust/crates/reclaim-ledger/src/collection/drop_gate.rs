@@ -43,6 +43,27 @@ pub(super) open spec fn projects<I, F: Fn(I) -> u128>(key: F, id: Names<I>) -> b
     &&& forall|i: I, out: u128| #[trigger] call_ensures(key, (i,), out) ==> out == id(i)
 }
 
+pub(super) open spec fn total<I, F: Fn(I) -> u128>(key: F) -> bool {
+    &&& forall|i: I| #[trigger] call_requires(key, (i,))
+    &&& forall|i: I, a: u128, b: u128| #[trigger] call_ensures(key, (i,), a) && #[trigger] call_ensures(key, (i,), b) ==> a == b
+}
+
+pub(super) open spec fn result_of<I, F: Fn(I) -> u128>(key: F) -> Names<I> {
+    |i: I| choose|out: u128| call_ensures(key, (i,), out)
+}
+
+proof fn total_projects<I, F: Fn(I) -> u128>(key: F)
+    requires total(key),
+    ensures projects(key, result_of(key)),
+{
+    assert forall|i: I, out: u128| #[trigger] call_ensures(key, (i,), out) implies out == result_of(key)(i) by {
+        assert(exists|y: u128| call_ensures(key, (i,), y));
+        let c = choose|y: u128| call_ensures(key, (i,), y);
+        assert(call_ensures(key, (i,), c));
+        assert(result_of(key)(i) == c);
+    }
+}
+
 /// A row among the first `n` names `segment`, and is settled or not as `settled` says.
 pub(super) open spec fn row_of<I, D>(rows: Seq<(I, Row<D>)>, n: int, id: Names<I>, segment: u128, settled: bool) -> bool {
     exists|j: int| 0 <= j < n && id((#[trigger] rows[j]).0) == segment && (rows[j].1.state is Settled) == settled
@@ -133,12 +154,16 @@ fn named<I: Copy, D: Copy, K: Fn(I) -> u128>(
 
 /// The segments that `standing` or a row names and that no settled row ended. One can be named twice.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(key, id@),
-    ensures forall|segment: u128| #[trigger] out@.contains(segment) <==> owes(standing@, rows@, id@, segment),
+    requires total(key),
+    ensures forall|segment: u128| #[trigger] out@.contains(segment) <==> owes(standing@, rows@, result_of(key), segment),
 ))]
 pub(super) fn owed<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy>(
-    standing: &[u128], rows: &[(I, Row<D>)], key: K, #[cfg(verus_keep_ghost)] id: Ghost<Names<I>>,
+    standing: &[u128], rows: &[(I, Row<D>)], key: K,
 ) -> Vec<u128> {
+    #[cfg(verus_keep_ghost)]
+    let id: Ghost<Names<I>> = verus_exec_expr! { Ghost(result_of(key)) };
+    #[cfg(verus_keep_ghost)]
+    proof! { total_projects(key); }
     let mut out: Vec<u128> = Vec::new();
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(

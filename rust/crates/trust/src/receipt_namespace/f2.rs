@@ -14,7 +14,9 @@ use crate::{
 use super::ReceiptNamespace;
 use birth_step::Holder;
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod birth_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod preimage;
 
 /// Authenticated birth facts supplied by the settlement owner.

@@ -14,7 +14,27 @@
     "proof::link_step::well_formed": "rust/crates/trust/src/capability/link_step.rs",
     "proof::link_step::statement_counts": "rust/crates/trust/src/capability/link_step.rs",
     "proof::laws::a_link_keeps_its_access": "verification/verus/signed_link/laws.rs",
-    "proof::laws::an_ended_signer_states_nothing": "verification/verus/signed_link/laws.rs"
+    "proof::laws::an_ended_signer_states_nothing": "verification/verus/signed_link/laws.rs",
+    "proof::link_step::root_ref_kind": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::label_coverage_kind": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::coverage_kind": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::range_bound_has_end": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::range_count_valid": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::pool_ceiling_kind": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::rule_kind": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::selector_kind": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::label_item_valid": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::rotation_statement_valid": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::attestation_payload_valid": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::delegations_count_valid": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::root_signed_count_valid": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::root_signed_new_valid": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::pool_signer_valid": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::coordinates_valid": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::ceiling_valid": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::strictly_wider": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::has_nonzero_byte": "rust/crates/trust/src/capability/link_step.rs",
+    "proof::link_step::root_stream_valid": "rust/crates/trust/src/capability/link_step.rs"
   },
   "controls": {
     "a_link_forgets_that_it_has_an_access": {
@@ -132,6 +152,346 @@
         {
           "file": "rust/crates/trust/src/capability/link_step.rs",
           "function": "statement_counts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_root_ref_tag_decodes": {
+      "defect": "An unknown root reference tag decodes as Operator.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "        (1, 2) => Some(RootRefKind::Operator),\n        _ => None,\n    }\n}",
+          "replace": "        (_, 2) => Some(RootRefKind::Operator),\n        _ => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "root_ref_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_label_coverage_arity_decodes": {
+      "defect": "A label coverage tag 1 with any field count decodes as Only.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "        (1, 3) => Some(LabelCoverageKind::Only),\n        _ => None,\n    }\n}",
+          "replace": "        (1, _) => Some(LabelCoverageKind::Only),\n        _ => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "label_coverage_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_coverage_arity_decodes": {
+      "defect": "A database coverage with wrong field count decodes.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "        (2, 4) => Some(CoverageKind::Database),\n        _ => None,\n    }\n}",
+          "replace": "        (2, _) => Some(CoverageKind::Database),\n        _ => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "coverage_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "three_bound_range_decodes": {
+      "defect": "A key range with three fields decodes as bounded.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "        2 => Some(true),\n        _ => None,\n    }\n}\n\n/// Whether a key-range",
+          "replace": "        _ => Some(true),\n    }\n}\n\n/// Whether a key-range"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "range_bound_has_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_range_list_valid": {
+      "defect": "An empty key range list passes range_count_valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    len >= 1 && len <= max_ranges\n}",
+          "replace": "    len <= max_ranges\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "range_count_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_pool_ceiling_arity_decodes": {
+      "defect": "A pool ceiling tag 1 with wrong field count decodes as Pools.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "        (1, 2) => Some(PoolCeilingKind::Pools),\n        _ => None,\n    }\n}",
+          "replace": "        (1, _) => Some(PoolCeilingKind::Pools),\n        _ => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "pool_ceiling_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_rule_arity_decodes": {
+      "defect": "A threshold rule with wrong field count decodes.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "        (1, 3) => Some(RuleKind::Threshold),\n        _ => None,\n    }\n}",
+          "replace": "        (1, _) => Some(RuleKind::Threshold),\n        _ => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "rule_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_selector_arity_decodes": {
+      "defect": "A capability key selector with wrong field count decodes.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "        (2, 3) => Some(SelectorKind::CapabilityKey),\n        _ => None,\n    }\n}",
+          "replace": "        (2, _) => Some(SelectorKind::CapabilityKey),\n        _ => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "selector_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unsorted_label_accepted": {
+      "defect": "An out-of-order label passes label_item_valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    len >= 1 && len <= max_len && strictly_after_prev\n}",
+          "replace": "    len >= 1 && len <= max_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "label_item_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rotation_version_zero_accepted": {
+      "defect": "A rotation statement from version zero passes validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    ends && from_version > 0 && ceiling_valid\n}",
+          "replace": "    ends && ceiling_valid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "rotation_statement_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "trailing_attestation_bytes_accepted": {
+      "defect": "An attestation with trailing bytes passes validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    len <= max_bytes && ends\n}",
+          "replace": "    len <= max_bytes\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "attestation_payload_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_delegations_valid": {
+      "defect": "Zero delegations pass delegations_count_valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    count >= 1 && count <= max_delegations\n}",
+          "replace": "    count <= max_delegations\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "delegations_count_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "singleton_multisig_array_valid": {
+      "defect": "A 1-element signature array passes multi-signature validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    count >= 2 && count <= max_keys\n}",
+          "replace": "    count >= 1 && count <= max_keys\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "root_signed_count_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duplicate_root_signatures_valid": {
+      "defect": "Duplicate signatures pass root_signed_new_valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    count >= 1 && count <= max_keys && distinct\n}",
+          "replace": "    count >= 1 && count <= max_keys\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "root_signed_new_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "non_ed25519_pool_signer_valid": {
+      "defect": "A non-Ed25519 pool signer passes validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    version > 0 && is_ed25519\n}",
+          "replace": "    version > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "pool_signer_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_root_version_coordinates_valid": {
+      "defect": "Root version zero passes coordinates_valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    root_version > 0\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "coordinates_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_rights_ceiling_valid": {
+      "defect": "A ceiling with empty rights passes ceiling_valid.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    coverage_valid && !rights_empty\n}",
+          "replace": "    coverage_valid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "ceiling_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_ceiling_counts_as_strictly_wider": {
+      "defect": "An unchanged ceiling passes strictly_wider.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    contains && !equal\n}",
+          "replace": "    contains\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "strictly_wider",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "all_zero_stream_bytes_pass": {
+      "defect": "All-zero bytes pass has_nonzero_byte.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "        i += 1;\n    }\n    false\n}\n\n/// Whether a grant-root stream",
+          "replace": "        i += 1;\n    }\n    true\n}\n\n/// Whether a grant-root stream"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "has_nonzero_byte",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_incarnation_stream_valid": {
+      "defect": "A root stream with zero incarnation passes validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "find": "    has_nonzero_byte(source) && has_nonzero_byte(incarnation)\n}",
+          "replace": "    has_nonzero_byte(source)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/capability/link_step.rs",
+          "function": "root_stream_valid",
           "category": "postcondition not satisfied"
         }
       ]

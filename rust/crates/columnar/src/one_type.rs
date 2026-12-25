@@ -66,39 +66,37 @@ impl<T> OneType<T> {
 
     /// Tells of one more cell. `false` where no one column holds it with the cells before it.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(cells): Ghost<Seq<Told<T>>>
         requires
-            old(self).tells(cells),
             forall|a: &T, b: &T| #[trigger] call_requires(same, (a, b)),
             forall|a: &T, b: &T, said: bool| #[trigger] call_ensures(same, (a, b), said) ==> said == (*a == *b),
         ensures
-            out == one_column(cells.push((cell, bytes as int))),
-            out ==> final(self).tells(cells.push((cell, bytes as int))),
+            forall|cells: Seq<Told<T>>| #[trigger] old(self).tells(cells) ==> {
+                &&& out == one_column(cells.push((cell, bytes as int)))
+                &&& out ==> final(self).tells(cells.push((cell, bytes as int)))
+            },
     ))]
     pub fn take<F: Fn(&T, &T) -> bool>(&mut self, cell: Option<T>, bytes: usize, same: F) -> bool {
         #[cfg(verus_keep_ghost)]
         proof_decl! {
-            let ghost all = cells.push((cell, bytes as int));
             let ghost before = *self;
             let ghost told = cell;
-        }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(all.drop_last() =~= cells);
-            assert(all.last() == (cell, bytes as int));
-            assert forall|at: int| 0 <= at < cells.len() implies #[trigger] all[at] == cells[at] by {}
         }
         if bytes > self.room { return false; }
         let fits = match (&self.ty, &cell) { (Some(ty), Some(own)) => same(ty, own), _ => true };
         if !fits {
             #[cfg(verus_keep_ghost)]
             proof! {
-                let ty = before.ty->0;
-                let at = choose|at: int| 0 <= at < cells.len() && (#[trigger] cells[at]).0 == Some(ty);
-                assert(all[at].0 == Some(ty));
-                assert(has(ty, all));
-                assert(all[cells.len() as int].0 == told);
-                assert(!all_of(ty, all));
+                assert forall|cells: Seq<Told<T>>| #[trigger] before.tells(cells) implies
+                    !one_column(cells.push((told, bytes as int))) by {
+                    let all = cells.push((told, bytes as int));
+                    assert(all.drop_last() =~= cells);
+                    let ty = before.ty->0;
+                    let at = choose|at: int| 0 <= at < cells.len() && (#[trigger] cells[at]).0 == Some(ty);
+                    assert(all[at].0 == Some(ty));
+                    assert(has(ty, all));
+                    assert(all[cells.len() as int].0 == told);
+                    assert(!all_of(ty, all));
+                }
             }
             return false;
         }
@@ -109,20 +107,27 @@ impl<T> OneType<T> {
         }
         #[cfg(verus_keep_ghost)]
         proof! {
-            let last = cells.len() as int;
-            assert(all[last].0 == told);
-            if has_null(cells) {
-                let at = choose|at: int| 0 <= at < cells.len() && (#[trigger] cells[at]).0 is None;
-                assert(all[at].0 is None);
-            }
-            if before.ty is Some && told is None {
-                let at = choose|at: int| 0 <= at < cells.len() && (#[trigger] cells[at]).0 == before.ty;
-                assert(all[at].0 == before.ty);
-            }
-            assert(self.tells(all));
-            assert forall|ty: T| #[trigger] has(ty, all) implies all_of(ty, all) by {
-                let at = choose|at: int| 0 <= at < all.len() && (#[trigger] all[at]).0 == Some(ty);
-                assert(self.ty == Some(ty));
+            assert forall|cells: Seq<Told<T>>| #[trigger] before.tells(cells) implies
+                self.tells(cells.push((told, bytes as int))) && one_column(cells.push((told, bytes as int))) by {
+                let all = cells.push((told, bytes as int));
+                assert(all.drop_last() =~= cells);
+                assert(all.last() == (told, bytes as int));
+                assert forall|at: int| 0 <= at < cells.len() implies #[trigger] all[at] == cells[at] by {}
+                let last = cells.len() as int;
+                assert(all[last].0 == told);
+                if has_null(cells) {
+                    let at = choose|at: int| 0 <= at < cells.len() && (#[trigger] cells[at]).0 is None;
+                    assert(all[at].0 is None);
+                }
+                if before.ty is Some && told is None {
+                    let at = choose|at: int| 0 <= at < cells.len() && (#[trigger] cells[at]).0 == before.ty;
+                    assert(all[at].0 == before.ty);
+                }
+                assert(self.tells(all));
+                assert forall|ty: T| #[trigger] has(ty, all) implies all_of(ty, all) by {
+                    let at = choose|at: int| 0 <= at < all.len() && (#[trigger] all[at]).0 == Some(ty);
+                    assert(self.ty == Some(ty));
+                }
             }
         }
         true
@@ -130,12 +135,12 @@ impl<T> OneType<T> {
 
     /// The type of the cells, or none where all are null, and whether one is null.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(cells): Ghost<Seq<Told<T>>>
-        requires self.tells(cells),
         ensures
-            out.1 == has_null(cells),
-            out.0 matches Some(ty) ==> has(ty, cells) && all_of(ty, cells),
-            out.0 is None ==> forall|at: int| 0 <= at < cells.len() ==> (#[trigger] cells[at]).0 is None,
+            forall|cells: Seq<Told<T>>| #[trigger] self.tells(cells) ==> {
+                &&& out.1 == has_null(cells)
+                &&& out.0 matches Some(ty) ==> has(ty, cells) && all_of(ty, cells)
+                &&& out.0 is None ==> forall|at: int| 0 <= at < cells.len() ==> (#[trigger] cells[at]).0 is None
+            },
     ))]
     pub fn told(self) -> (Option<T>, bool) { (self.ty, self.nullable) }
 }

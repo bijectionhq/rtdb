@@ -15,7 +15,12 @@ use prost_types::{
     DescriptorProto, FieldDescriptorProto, FileDescriptorSet, field_descriptor_proto::{Label, Type},
 };
 
-use crate::told::table::{Outside, field_at};
+use crate::{
+    fields_rule::{self, FieldMemory, RECURSION_LIMIT},
+    told::table::{Outside, field_at},
+};
+
+pub use crate::fields_rule::TEXT_BYTES;
 
 /// Judges the bytes of a whole message, after its fields were found in its table.
 pub type Admit<E> = fn(&[u8]) -> Result<(), E>;
@@ -52,42 +57,14 @@ struct FieldSchema {
     most: Option<usize>,
 }
 
-/// What Prost may allocate for one occurrence of a field, beside what the messages in it take themselves.
-#[derive(Clone, Copy, Default)]
-struct FieldMemory {
-    each: usize,
-    /// For each byte of a body that is no message: the copy of a string, or the numbers of a packed list.
-    per_byte: usize,
-}
-
-/// A list grows by doubling, and holds its former part while it moves. Its first entry makes room for up to four. So the list
-/// takes at most four times its entries.
-const GROWTH: usize = 4;
-/// A map also keeps places free and a byte for each place, which this covers in every entry.
-const MAP_ENTRY_BYTES: usize = 24;
-/// What the allocation of a string or of bytes takes beside them.
-pub const TEXT_BYTES: usize = 64;
-
-impl FieldMemory {
-    /// `size` is that of the message in the field, or zero.
-    fn of(field: &FieldDescriptorProto, size: usize, map: bool) -> Self {
-        let listed = |size: usize| if field.label() == Label::Repeated { GROWTH * size } else { 0 };
-        let text = |size| Self { each: listed(size) + TEXT_BYTES, per_byte: 2 };
-        let number = |size: usize, wire: usize| Self { each: listed(size.max(2)), per_byte: listed(size).div_ceil(wire) };
-        match field.r#type() {
-            Type::Message if map => Self { each: listed(size + MAP_ENTRY_BYTES), per_byte: 0 },
-            // A message that leads back to its own type is boxed.
-            Type::Message => Self { each: listed(size).max(size), per_byte: 0 },
-            Type::String => text(size_of::<String>()),
-            Type::Bytes => text(size_of::<bytes::Bytes>()),
-            Type::Double | Type::Fixed64 | Type::Sfixed64 => number(8, 8),
-            Type::Float | Type::Fixed32 | Type::Sfixed32 => number(4, 4),
-            Type::Int64 | Type::Uint64 | Type::Sint64 => number(8, 1),
-            Type::Int32 | Type::Uint32 | Type::Sint32 | Type::Enum => number(4, 1),
-            Type::Bool => number(1, 1),
-            Type::Group => Self::default(),
-        }
-    }
+fn field_memory(field: &FieldDescriptorProto, size: usize, map: bool) -> FieldMemory {
+    fields_rule::memory_of(
+        fields_rule::field_kind_of(field.r#type() as i32, map),
+        field.label() == Label::Repeated,
+        size,
+        size_of::<String>(),
+        size_of::<bytes::Bytes>(),
+    )
 }
 
 /// What the walk through a message found.
@@ -131,23 +108,12 @@ impl<E: fmt::Display> fmt::Display for Fault<'_, E> {
     }
 }
 
-// Bound this traversal before Prost's own recursion checks run.
-const RECURSION_LIMIT: usize = 100;
-
 impl<E> Schemas<E> {
     /// The schemas of `descriptors`, each beside the sizes that the build wrote for its messages.
-    #[allow(clippy::expect_used, reason = "The build embeds the descriptor, so a bad one fails the first check of any build.")]
     pub fn of(descriptors: &[(&[u8], &[(&str, usize)])], rules: &Rules<'_, E>) -> Self {
         let mut messages = BTreeMap::new();
         for (descriptor, _) in descriptors {
-            let files = FileDescriptorSet::decode(*descriptor).expect("Prost emits each descriptor and its messages from the same schema").file;
-            for file in files {
-                let package = file.package.unwrap_or_default();
-                let package = if package.is_empty() { package } else { format!(".{package}") };
-                for message in file.message_type {
-                    collect(&mut messages, &package, message);
-                }
-            }
+            collect_descriptor(&mut messages, descriptor);
         }
         let sizes: BTreeMap<&str, usize> = descriptors.iter().flat_map(|(_, sizes)| sizes.iter()).copied().collect();
         let places: BTreeMap<String, usize> = messages.keys().cloned().zip(0..).collect();
@@ -181,35 +147,62 @@ impl<E> Schemas<E> {
                 Err(Outside::NoField) => return Err(Fault::NoField { message: &schema.name, number: tag }),
             };
             let memory = field.memory;
-            walked.memory = walked.memory.saturating_add(memory.each);
-            if let Some(most) = field.most {
-                let count = entries.entry(tag).or_default();
-                *count += 1;
-                walked.too_many |= *count > most;
-            }
+            walked.memory = fields_rule::charge_each(walked.memory, memory.each);
+            record_limit(&mut entries, tag, field.most, &mut walked.too_many);
             if wire == WireType::LengthDelimited
                 && let Some(nested) = field.child
             {
-                let remaining = depth.checked_sub(1).ok_or(Fault::TooDeep)?;
+                let remaining = fields_rule::descend_depth(depth).ok_or(Fault::TooDeep)?;
                 let length = usize::try_from(decode_varint(&mut fields).map_err(Fault::Malformed)?).map_err(|_| Fault::TooLarge)?;
                 let (body, rest) = fields.split_at_checked(length).ok_or(Fault::Truncated)?;
                 let inner = self.check(body, &self.messages[nested], admits, remaining)?;
-                walked.memory = walked.memory.saturating_add(inner.memory);
+                walked.memory = fields_rule::charge_each(walked.memory, inner.memory);
                 walked.too_many |= inner.too_many;
                 fields = rest;
             } else {
-                let before = fields.len();
-                skip_field(wire, tag, &mut fields, DecodeContext::default()).map_err(Fault::Malformed)?;
-                if wire == WireType::LengthDelimited {
-                    walked.memory = walked.memory.saturating_add(memory.per_byte.saturating_mul(before - fields.len()));
-                }
+                skip_value(wire, tag, &mut fields, memory, &mut walked.memory)?;
             }
         }
-        if let (true, Some(admit)) = (admits, schema.admit) {
-            admit(bytes).map_err(Fault::Refused)?;
-        }
+        admit_message(admits, schema.admit, bytes)?;
         Ok(walked)
     }
+}
+
+#[allow(clippy::expect_used, reason = "The build embeds the descriptor, so a bad one fails the first check of any build.")]
+fn collect_descriptor(messages: &mut BTreeMap<String, DescriptorProto>, descriptor: &[u8]) {
+    let files = FileDescriptorSet::decode(descriptor).expect("Prost emits each descriptor and its messages from the same schema").file;
+    for file in files {
+        let package = file.package();
+        let package = if package.is_empty() { String::new() } else { format!(".{package}") };
+        for message in file.message_type {
+            collect(messages, &package, message);
+        }
+    }
+}
+
+fn record_limit(entries: &mut BTreeMap<u32, usize>, tag: u32, most: Option<usize>, too_many: &mut bool) {
+    if let Some(most) = most {
+        let count = entries.entry(tag).or_default();
+        let (next, over) = fields_rule::count_step(*count, most);
+        *count = next;
+        *too_many |= over;
+    }
+}
+
+fn skip_value<'a, E>(wire: WireType, tag: u32, fields: &mut &[u8], memory: FieldMemory, total: &mut usize) -> Result<(), Fault<'a, E>> {
+    let before = fields.len();
+    skip_field(wire, tag, fields, DecodeContext::default()).map_err(Fault::Malformed)?;
+    if wire == WireType::LengthDelimited {
+        *total = fields_rule::charge_bytes(*total, memory.per_byte, before - fields.len());
+    }
+    Ok(())
+}
+
+fn admit_message<'a, E>(admits: bool, admit: Option<Admit<E>>, bytes: &[u8]) -> Result<(), Fault<'a, E>> {
+    if let (true, Some(admit)) = (admits, admit) {
+        admit(bytes).map_err(Fault::Refused)?;
+    }
+    Ok(())
 }
 
 /// Takes `message` and the messages declared in it, each under its full name.
@@ -235,7 +228,7 @@ impl<E> MessageSchema<E> {
             let child = (field.r#type() == Type::Message)
                 .then(|| *children.places.get(field.type_name()).expect("a message field has a declared type"));
             let size = child.map_or(0, |_| *children.sizes.get(field.type_name()).expect("a declared message has a size"));
-            let memory = FieldMemory::of(&field, size, children.maps.contains(field.type_name()));
+            let memory = field_memory(&field, size, children.maps.contains(field.type_name()));
             (field.number() as u32, FieldSchema { child, memory, most: (rules.most)(name, field.name()) })
         }).unzip();
         Self {

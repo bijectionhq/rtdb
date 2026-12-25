@@ -62,6 +62,13 @@ pub open spec fn tells<K, F: Fn(&K, &K) -> bool>(before: F, first: First<K>) -> 
     &&& forall|a: K, b: K, out: bool| #[trigger] before.ensures((&a, &b), out) ==> out == less(first, a, b)
 }
 
+/// `before` tells a total order `first` under which both input sequences are ordered.
+pub open spec fn merge_order<K, R, F: Fn(&K, &K) -> bool>(
+    left: Seq<(K, R)>, right: Seq<(K, R)>, before: F, first: First<K>,
+) -> bool {
+    orders(first) && tells(before, first) && in_order(left, first) && in_order(right, first)
+}
+
 pub open spec fn copies<K: Clone>() -> bool { forall|a: K, b: K| #[trigger] cloned(a, b) ==> a == b }
 
 pub open spec fn in_order<K, R>(rows: Seq<(K, R)>, first: First<K>) -> bool {
@@ -275,9 +282,8 @@ proof fn split_at<K, R>(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(first): Ghost<First<K>>
-    requires tells(*before, first),
-    ensures out == less(first, *a, *b),
+    requires forall|x: K, y: K| #[trigger] before.requires((&x, &y)),
+    ensures forall|first: First<K>| #[trigger] tells(*before, first) ==> out == less(first, *a, *b),
 ))]
 fn comes_first<K, F: Fn(&K, &K) -> bool>(before: &F, a: &K, b: &K) -> bool {
     let out = before(a, b);
@@ -288,18 +294,17 @@ fn comes_first<K, F: Fn(&K, &K) -> bool>(before: &F, a: &K, b: &K) -> bool {
 
 /// The first of two stops.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(first): Ghost<First<K>>
-    requires orders(first), tells(*before, first),
+    requires forall|x: K, y: K| #[trigger] before.requires((&x, &y)),
     ensures
         out == left || out == right,
-        left matches Some(stop) ==> out is Some && !less(first, stop, out->0),
-        right matches Some(stop) ==> out is Some && !less(first, stop, out->0),
+        forall|first: First<K>| orders(first) && #[trigger] tells(*before, first) ==> {
+            &&& left matches Some(stop) ==> out is Some && !less(first, stop, out->0)
+            &&& right matches Some(stop) ==> out is Some && !less(first, stop, out->0)
+        },
 ))]
 fn first_stop<K, F: Fn(&K, &K) -> bool>(left: Option<K>, right: Option<K>, before: &F) -> Option<K> {
     match (left, right) {
         (Some(left), Some(right)) => {
-            #[cfg(verus_keep_ghost)]
-            proof_with! { Ghost(first) }
             let is_right = comes_first(before, &right, &left);
             if is_right { Some(right) } else { Some(left) }
         }
@@ -309,15 +314,12 @@ fn first_stop<K, F: Fn(&K, &K) -> bool>(left: Option<K>, right: Option<K>, befor
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(first): Ghost<First<K>>
-    requires tells(*before, first),
-    ensures out == !within(*at, *stop, first),
+    requires forall|x: K, y: K| #[trigger] before.requires((&x, &y)),
+    ensures forall|first: First<K>| #[trigger] tells(*before, first) ==> out == !within(*at, *stop, first),
 ))]
 fn is_behind<K, F: Fn(&K, &K) -> bool>(stop: &Option<K>, at: &K, before: &F) -> bool {
     match stop {
         Some(stop) => {
-            #[cfg(verus_keep_ghost)]
-            proof_with! { Ghost(first) }
             let out = comes_first(before, stop, at);
             out
         }
@@ -327,18 +329,17 @@ fn is_behind<K, F: Fn(&K, &K) -> bool>(stop: &Option<K>, at: &K, before: &F) -> 
 
 /// The last position of a full page that ends before `at`. A row at that same position belongs to the page.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(first): Ghost<First<K>>
-    requires tells(*before, first), copies::<K>(),
-    ensures match out {
-        Some(stop) => rows@.len() > 0 && stop == rows@.last().0 && less(first, stop, *at),
-        None => rows@.len() < size || rows@.len() == 0 || !less(first, rows@.last().0, *at),
-    },
+    requires forall|x: K, y: K| #[trigger] before.requires((&x, &y)), copies::<K>(),
+    ensures
+        out matches Some(stop) ==> rows@.len() > 0 && stop == rows@.last().0,
+        forall|first: First<K>| #[trigger] tells(*before, first) ==> match out {
+            Some(stop) => rows@.len() > 0 && stop == rows@.last().0 && less(first, stop, *at),
+            None => rows@.len() < size || rows@.len() == 0 || !less(first, rows@.last().0, *at),
+        },
 ))]
 fn full_before<K: Clone, R, F: Fn(&K, &K) -> bool>(rows: &[(K, R)], size: usize, at: &K, before: &F) -> Option<K> {
     let last = rows.last()?;
     if rows.len() < size { return None; }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(first) }
     let is_past = comes_first(before, &last.0, at);
     if !is_past { return None; }
     let stop = last.0.clone();
@@ -351,12 +352,13 @@ fn full_before<K: Clone, R, F: Fn(&K, &K) -> bool>(rows: &[(K, R)], size: usize,
 impl<K, R> Part<K, R> {
     /// The page itself, where it moved on from the position `after` that it was read after. A first page has none.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(first): Ghost<First<K>>
-        requires orders(first), tells(before, first), in_order(self.rows@, first),
-        ensures match out {
-            Ok(page) => page == self && (after is Some ==> self.advances(*after->0, first)),
-            Err(_) => after is Some && !self.advances(*after->0, first),
-        },
+        requires forall|x: K, y: K| #[trigger] before.requires((&x, &y)),
+        ensures
+            out matches Ok(page) ==> page == self,
+            forall|first: First<K>| orders(first) && #[trigger] tells(before, first) && in_order(self.rows@, first) ==> match out {
+                Ok(page) => page == self && (after is Some ==> self.advances(*after->0, first)),
+                Err(_) => after is Some && !self.advances(*after->0, first),
+            },
     ))]
     pub fn moved_on<F: Fn(&K, &K) -> bool>(self, after: Option<&K>, before: F) -> Result<Self, Stands> {
         let after = match after {
@@ -364,23 +366,27 @@ impl<K, R> Part<K, R> {
             None => return Ok(self),
         };
         if let Some(stop) = &self.stop {
-            #[cfg(verus_keep_ghost)]
-            proof_with! { Ghost(first) }
             let stop_moved = comes_first(&before, after, stop);
             if !stop_moved { return Err(Stands::Stop); }
         }
         if let Some(row) = self.rows.as_slice().first() {
-            #[cfg(verus_keep_ghost)]
-            proof_with! { Ghost(first) }
             let row_moved = comes_first(&before, after, &row.0);
             if !row_moved {
                 #[cfg(verus_keep_ghost)]
-                proof! { assert(!less(first, *after, self.rows@[0].0)); }
+                proof! {
+                    assert forall|first: First<K>| orders(first) && #[trigger] tells(before, first) && in_order(self.rows@, first)
+                        implies !less(first, *after, self.rows@[0].0) by {}
+                }
                 return Err(Stands::Row);
             }
         }
         #[cfg(verus_keep_ghost)]
-        proof! { all_past(self.rows@, *after, first); }
+        proof! {
+            assert forall|first: First<K>| orders(first) && #[trigger] tells(before, first) && in_order(self.rows@, first)
+                implies past(self.rows@, *after, first) by {
+                all_past(self.rows@, *after, first);
+            }
+        }
         Ok(self)
     }
 }
@@ -393,15 +399,16 @@ impl<K: Clone, R> Part<K, R> {
     /// The page ends at the first stop of a part, or once it is full. Rows of one position stay together, so a page can hold
     /// more than `size` rows where the last ones share their position.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(first): Ghost<First<K>>
         requires
-            orders(first), tells(before, first), copies::<K>(),
-            in_order(self.rows@, first), in_order(other.rows@, first),
+            forall|x: K, y: K| #[trigger] before.requires((&x, &y)),
+            copies::<K>(),
         ensures
-            out.merges(self, other, first),
-            fits(out.rows@, size.holds(), first),
-            forall|after: K| #[trigger] self.advances(after, first) && #[trigger] other.advances(after, first)
-                ==> out.advances(after, first),
+            forall|first: First<K>| #[trigger] merge_order(self.rows@, other.rows@, before, first) ==> {
+                &&& out.merges(self, other, first)
+                &&& fits(out.rows@, size.holds(), first)
+                &&& forall|after: K| #[trigger] self.advances(after, first) && #[trigger] other.advances(after, first)
+                    ==> out.advances(after, first)
+            },
     ))]
     pub fn merge<F: Fn(&K, &K) -> bool>(self, other: Self, size: PageSize, before: F) -> Self {
         let Self { rows: left_rows, stop: left_stop } = self;
@@ -413,8 +420,6 @@ impl<K: Clone, R> Part<K, R> {
             let ghost mut n: int = 0;
             let ghost mut m: int = 0;
         }
-        #[cfg(verus_keep_ghost)]
-        proof_with! { Ghost(first) }
         let stop = first_stop(left_stop, right_stop, &before);
         let most = size.most();
         let mut left = left_rows.into_iter();
@@ -434,119 +439,153 @@ impl<K: Clone, R> Part<K, R> {
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
                 l == self.rows@, r == other.rows@,
-                orders(first), tells(before, first), copies::<K>(), in_order(l, first), in_order(r, first),
+                forall|x: K, y: K| #[trigger] before.requires((&x, &y)),
+                copies::<K>(),
                 most == size.holds(), most >= 1,
                 stop == self.stop || stop == other.stop,
-                self.stop matches Some(held) ==> stop is Some && !less(first, held, stop->0),
-                other.stop matches Some(held) ==> stop is Some && !less(first, held, stop->0),
+                0 <= n <= l.len(), 0 <= m <= r.len(),
                 next_left == head(l, n), IteratorSpec::remaining(&left) == after_head(l, n),
                 next_right == head(r, m), IteratorSpec::remaining(&right) == after_head(r, m),
-                placed(l, n, rows@, stop, first), placed(r, m, rows@, stop, first),
-                in_order(rows@, first),
-                fits(rows@, most as int, first),
-                forall|i: int| 0 <= i < rows@.len() ==> within((#[trigger] rows@[i]).0, stop, first),
                 shared(l.take(n), r.take(m), rows@),
-                forall|after: K| #[trigger] past(l, after, first) && #[trigger] past(r, after, first)
-                    ==> past(rows@, after, first),
+                forall|first: First<K>| #[trigger] merge_order(l, r, before, first) ==> {
+                    &&& self.stop matches Some(held) ==> stop is Some && !less(first, held, stop->0)
+                    &&& other.stop matches Some(held) ==> stop is Some && !less(first, held, stop->0)
+                    &&& placed(l, n, rows@, stop, first)
+                    &&& placed(r, m, rows@, stop, first)
+                    &&& in_order(rows@, first)
+                    &&& fits(rows@, most as int, first)
+                    &&& forall|i: int| 0 <= i < rows@.len() ==> within((#[trigger] rows@[i]).0, stop, first)
+                    &&& forall|after: K| #[trigger] past(l, after, first) && #[trigger] past(r, after, first)
+                        ==> past(rows@, after, first)
+                },
             decreases l.len() - n + r.len() - m,
         ))]
         loop {
             #[cfg(verus_keep_ghost)]
             proof_decl! {
-                let ghost from_left = n < l.len() && (m < r.len() ==> !less(first, r[m].0, l[n].0));
+                let ghost mut from_left: bool = false;
                 let ghost told = rows@;
             }
             let row = match (next_left, next_right) {
                 (Some(a), Some(b)) => {
-                    #[cfg(verus_keep_ghost)]
-                    proof_with! { Ghost(first) }
                     let is_right = comes_first(&before, &b.0, &a.0);
                     if is_right {
                         next_left = Some(a);
                         next_right = right.next();
+                        #[cfg(verus_keep_ghost)]
+                        proof! { from_left = false; }
                         b
                     } else {
                         next_right = Some(b);
                         next_left = left.next();
+                        #[cfg(verus_keep_ghost)]
+                        proof! { from_left = true; }
                         a
                     }
                 }
                 (Some(a), None) => {
                     next_right = None;
                     next_left = left.next();
+                    #[cfg(verus_keep_ghost)]
+                    proof! { from_left = true; }
                     a
                 }
                 (None, Some(b)) => {
                     next_left = None;
                     next_right = right.next();
+                    #[cfg(verus_keep_ghost)]
+                    proof! { from_left = false; }
                     b
                 }
                 (None, None) => {
                     #[cfg(verus_keep_ghost)]
                     proof! {
-                        assert(splits(l, n, stop, first));
-                        assert(splits(r, m, stop, first));
+                        assert forall|first: First<K>| #[trigger] merge_order(l, r, before, first) implies
+                            splits(l, n, stop, first) && splits(r, m, stop, first) by {}
                     }
                     return Self { rows, stop };
                 }
             };
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert(row == if from_left { l[n] } else { r[m] });
-                assert(n < l.len() ==> !less(first, l[n].0, row.0));
-                assert(m < r.len() ==> !less(first, r[m].0, row.0));
+                assert(from_left ==> n < l.len() && row == l[n]);
+                assert(!from_left ==> m < r.len() && row == r[m]);
+                assert forall|first: First<K>| #[trigger] merge_order(l, r, before, first) implies
+                    (n < l.len() ==> !less(first, l[n].0, row.0))
+                    && (m < r.len() ==> !less(first, r[m].0, row.0)) by {}
             }
-            #[cfg(verus_keep_ghost)]
-            proof_with! { Ghost(first) }
             let behind = is_behind(&stop, &row.0, &before);
             if behind {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    split_at(l, n, rows@, stop, stop, row.0, first);
-                    split_at(r, m, rows@, stop, stop, row.0, first);
+                    assert forall|first: First<K>| #[trigger] merge_order(l, r, before, first) implies
+                        splits(l, n, stop, first) && splits(r, m, stop, first) by {
+                        split_at(l, n, rows@, stop, stop, row.0, first);
+                        split_at(r, m, rows@, stop, stop, row.0, first);
+                    }
                 }
                 return Self { rows, stop };
             }
-            #[cfg(verus_keep_ghost)]
-            proof_with! { Ghost(first) }
             let full = full_before(rows.as_slice(), most, &row.0, &before);
             if full.is_some() {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    split_at(l, n, rows@, stop, full, row.0, first);
-                    split_at(r, m, rows@, stop, full, row.0, first);
-                    assert(rows@[rows@.len() - 1] == rows@.last());
-                    assert(within(rows@[rows@.len() - 1].0, stop, first));
-                    if self.stop is Some { not_after(first, full->0, stop->0, self.stop->0); }
-                    if other.stop is Some { not_after(first, full->0, stop->0, other.stop->0); }
+                    assert forall|first: First<K>| #[trigger] merge_order(l, r, before, first) implies {
+                        &&& splits(l, n, full, first)
+                        &&& splits(r, m, full, first)
+                        &&& self.stop matches Some(held) ==> !less(first, held, full->0)
+                        &&& other.stop matches Some(held) ==> !less(first, held, full->0)
+                        &&& forall|after: K| #[trigger] self.advances(after, first) && #[trigger] other.advances(after, first)
+                            ==> less(first, after, full->0)
+                    } by {
+                        split_at(l, n, rows@, stop, full, row.0, first);
+                        split_at(r, m, rows@, stop, full, row.0, first);
+                        assert(rows@[rows@.len() - 1] == rows@.last());
+                        assert(within(rows@[rows@.len() - 1].0, stop, first));
+                        if self.stop is Some { not_after(first, full->0, stop->0, self.stop->0); }
+                        if other.stop is Some { not_after(first, full->0, stop->0, other.stop->0); }
+                    }
                 }
                 return Self { rows, stop: full };
             }
             #[cfg(verus_keep_ghost)]
             proof! {
-                if from_left { takes(l, n, r, m, told, stop, first); } else { takes(r, m, l, n, told, stop, first); }
-                assert forall|after: K| #[trigger] past(l, after, first) && #[trigger] past(r, after, first)
-                    implies past(told.push(row), after, first) by {
-                    assert(past(told, after, first));
-                    assert(less(first, after, row.0));
-                    assert forall|i: int| 0 <= i < told.len() + 1
-                        implies less(first, after, (#[trigger] told.push(row)[i]).0) by {
-                        if i < told.len() { assert(told.push(row)[i] == told[i]); }
+                assert forall|first: First<K>| #[trigger] merge_order(l, r, before, first) implies {
+                    &&& in_order(told.push(row), first)
+                    &&& placed(l, if from_left { n + 1 } else { n }, told.push(row), stop, first)
+                    &&& placed(r, if from_left { m } else { m + 1 }, told.push(row), stop, first)
+                    &&& fits(told.push(row), most as int, first)
+                    &&& forall|i: int| 0 <= i < told.push(row).len() ==> within((#[trigger] told.push(row)[i]).0, stop, first)
+                    &&& forall|after: K| #[trigger] past(l, after, first) && #[trigger] past(r, after, first)
+                        ==> past(told.push(row), after, first)
+                } by {
+                    if from_left { takes(l, n, r, m, told, stop, first); } else { takes(r, m, l, n, told, stop, first); }
+                    assert forall|after: K| #[trigger] past(l, after, first) && #[trigger] past(r, after, first)
+                        implies past(told.push(row), after, first) by {
+                        assert(past(told, after, first));
+                        assert(less(first, after, row.0));
+                        assert forall|i: int| 0 <= i < told.len() + 1
+                            implies less(first, after, (#[trigger] told.push(row)[i]).0) by {
+                            if i < told.len() { assert(told.push(row)[i] == told[i]); }
+                        }
                     }
+                    still_fits(told, row, most as int, first);
                 }
-                still_fits(told, row, most as int, first);
             }
             rows.push(row);
             #[cfg(verus_keep_ghost)]
             proof! {
                 broadcast use vstd::multiset::group_multiset_axioms;
+                broadcast use vstd::seq_lib::group_to_multiset_ensures;
                 if from_left {
+                    assert(l.take(n + 1) =~= l.take(n).push(row));
                     assert(l.take(n + 1).to_multiset().add(r.take(m).to_multiset())
                         =~= l.take(n).to_multiset().add(r.take(m).to_multiset()).insert(row));
                     assert(after_head(l, n).len() > 0 ==> after_head(l, n)[0] == l[n + 1]);
                     n = n + 1;
                     assert(IteratorSpec::remaining(&left) =~= after_head(l, n));
                 } else {
+                    assert(r.take(m + 1) =~= r.take(m).push(row));
                     assert(l.take(n).to_multiset().add(r.take(m + 1).to_multiset())
                         =~= l.take(n).to_multiset().add(r.take(m).to_multiset()).insert(row));
                     assert(after_head(r, m).len() > 0 ==> after_head(r, m)[0] == r[m + 1]);

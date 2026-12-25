@@ -191,8 +191,8 @@
       "mutate": [
         {
           "file": "rust/crates/fold-persisted/src/live/relation.rs",
-          "find": "    starts.add(start);\n    true\n",
-          "replace": "    true\n"
+          "find": "    batches.add((start, joined));\n    starts.add(start);\n",
+          "replace": "    batches.add((start, joined));\n"
         }
       ],
       "expect": [

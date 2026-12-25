@@ -12,7 +12,8 @@
     "proof::operator_step::is_live": "rust/crates/trust/src/operator_step.rs",
     "proof::operator_step::permit_use": "rust/crates/trust/src/operator_step.rs",
     "proof::laws::an_ended_certificate_permits_nothing": "verification/verus/operator_permit/laws.rs",
-    "proof::laws::what_stands_is_live": "verification/verus/operator_permit/laws.rs"
+    "proof::laws::what_stands_is_live": "verification/verus/operator_permit/laws.rs",
+    "proof::operator_step::OperatorEffect::is_write": "rust/crates/trust/src/operator_step.rs"
   },
   "controls": {
     "a_certificate_is_live_at_its_end": {
@@ -79,6 +80,23 @@
         {
           "file": "rust/crates/trust/src/operator_step.rs",
           "function": "permit_use",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "read_effect_counts_as_write": {
+      "defect": "OperatorEffect::Read counts as a write effect.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "find": "        matches!(self, Self::Write)\n    }",
+          "replace": "        true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/operator_step.rs",
+          "function": "is_write",
           "category": "postcondition not satisfied"
         }
       ]

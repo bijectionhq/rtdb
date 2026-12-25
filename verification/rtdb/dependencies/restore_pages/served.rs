@@ -126,7 +126,7 @@ fn serve(h: &[Fields], marker: Version, floor: u64, max: usize, Ghost(i): Ghost<
                     assert(h@.subrange(i, j + 1) =~= rows@.push(fields));
                     if j + 1 < h@.len() { step(h@, j); } else { assert(edge(h@, j)); }
                 }
-                let Some(next) = walk.take(&fields, Ghost(rows@)) else { return None };
+                let Some(next) = walk.take(&fields) else { return None };
                 walk = next;
                 rows.push(fields);
             }
@@ -190,7 +190,7 @@ fn follow(database: DatabaseId, h: &[Fields], floors: &[u64], max: usize) -> (ou
             }
             assert(ends(origin, h@.take(j), reply.end));
         }
-        let page = ChainPage::open(database, start, Ghost(origin), Ghost(all@))?;
+        let page = ChainPage::open(database, start)?;
         let page = entries(page, &reply.rows, Ghost(origin), Ghost(all@))?;
         let (mut rows, end) = page.finish(reply.end, Ghost(origin), Ghost(all@))?;
         let ghost before = all@;

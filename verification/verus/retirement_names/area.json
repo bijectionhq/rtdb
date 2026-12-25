@@ -234,8 +234,8 @@
       "mutate": [
         {
           "file": "verification/verus/retirement_names/laws.rs",
-          "find": "    join(one, other, name, Ghost(by))",
-          "replace": "    join(one, one, name, Ghost(by))"
+          "find": "    join(one, other, name)",
+          "replace": "    join(one, one, name)"
         }
       ],
       "expect": [
@@ -251,8 +251,8 @@
       "mutate": [
         {
           "file": "verification/verus/retirement_names/laws.rs",
-          "find": "join(side(other), side(one), name, Ghost(by))",
-          "replace": "join(side(other), side(other), name, Ghost(by))"
+          "find": "join(side(other), side(one), name)",
+          "replace": "join(side(other), side(other), name)"
         }
       ],
       "expect": [
@@ -268,8 +268,8 @@
       "mutate": [
         {
           "file": "verification/verus/retirement_names/laws.rs",
-          "find": "join(stands, later, name, Ghost(by))",
-          "replace": "join(later, later, name, Ghost(by))"
+          "find": "join(stands, later, name)",
+          "replace": "join(later, later, name)"
         }
       ],
       "expect": [

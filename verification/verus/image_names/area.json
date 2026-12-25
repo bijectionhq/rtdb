@@ -12,6 +12,9 @@
   ],
   "required_functions": {
     "proof::naming::names": "rust/crates/erase-ledger/src/carried/naming.rs",
+    "proof::naming::should_include_position": "rust/crates/erase-ledger/src/carried/naming.rs",
+    "proof::naming::positions_ascending": "rust/crates/erase-ledger/src/carried/naming.rs",
+    "proof::naming::carried_erase_valid": "rust/crates/erase-ledger/src/carried/naming.rs",
     "proof::laws::an_answer_covers_every_erase_whose_rows_an_entry_names": "verification/verus/image_names/laws.rs"
   },
   "controls": {
@@ -85,6 +88,57 @@
           "file": "verification/verus/image_names/laws.rs",
           "function": "an_answer_covers_every_erase_whose_rows_an_entry_names",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "unacknowledged_position_included": {
+      "defect": "An entry above the masking mark is included in the recovery image.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "find": "Some(ack) => position <= through && position <= ack,",
+          "replace": "Some(_ack) => position <= through,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "function": "should_include_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "equal_positions_count_as_ascending": {
+      "defect": "Duplicate erase positions pass the strictly ascending order check.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "find": "    prev < next\n}",
+          "replace": "    prev <= next\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "function": "positions_ascending",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "undigested_carried_erase_passes": {
+      "defect": "A carried erase with plaintext holds is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "find": "    has_ordinals && all_holds_digested\n}",
+          "replace": "    has_ordinals\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/carried/naming.rs",
+          "function": "carried_erase_valid",
+          "category": "postcondition not satisfied"
         }
       ]
     }

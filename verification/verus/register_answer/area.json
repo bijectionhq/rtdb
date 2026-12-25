@@ -12,13 +12,22 @@
   ],
   "required_functions": {
     "proof::answer_step::Answer::is_missing": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::Answer::send_kind": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::told": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::same_record": "rust/crates/store/src/register/answer_step.rs",
     "proof::answer_step::proved": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::unwritten_answer": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::cas_reply_answer": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::delete_reply_answer": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::settled_landing": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::delete_proved": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::format_matches": "rust/crates/store/src/register/answer_step.rs",
+    "proof::answer_step::is_non_nil_bytes": "rust/crates/store/src/register/answer_step.rs",
     "proof::laws::a_refusal_is_told_only_where_nothing_was_written": "verification/verus/register_answer/laws.rs",
     "proof::laws::a_lost_answer_stays_unknown": "verification/verus/register_answer/laws.rs",
     "proof::laws::a_reading_tells_no_more_than_it_shows": "verification/verus/register_answer/laws.rs",
-    "proof::laws::an_equal_tag_is_not_the_same_record": "verification/verus/register_answer/laws.rs"
+    "proof::laws::an_equal_tag_is_not_the_same_record": "verification/verus/register_answer/laws.rs",
+    "proof::laws::answer_helpers_preserve_doubt_and_identity": "verification/verus/register_answer/laws.rs"
   },
   "controls": {
     "a_lost_answer_leaves_no_doubt": {
@@ -136,6 +145,142 @@
         {
           "file": "rust/crates/store/src/register/answer_step.rs",
           "function": "proved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unanswered_send_classified_as_refused": {
+      "defect": "An unanswered send is recorded as refused instead of unknown in the doubt latch.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "            Self::Unanswered => SendKind::Unknown,",
+          "replace": "            Self::Unanswered => SendKind::Refused,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "send_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unknown_write_error_dropped_to_failed": {
+      "defect": "An unknown-write transport error is treated as a definite failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "if unknown_write { Answer::Unanswered } else { Answer::Failed(error) }",
+          "replace": "if false { Answer::Unanswered } else { Answer::Failed(error) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "unwritten_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "cas_conflict_treated_as_unanswered": {
+      "defect": "A CAS conflict is turned into an unanswered send instead of a refusal.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "        Some(tag) => Answer::Done(tag),\n        None => Answer::Refused,",
+          "replace": "        Some(tag) => Answer::Done(tag),\n        None => Answer::Unanswered,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "cas_reply_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "delete_conflict_treated_as_absent": {
+      "defect": "A tagged delete conflict is reported as an absent record.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "        DeleteReply::Conflict => Answer::Refused,",
+          "replace": "        DeleteReply::Conflict => Answer::Done(DeleteDone::Absent),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "delete_reply_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "pending_settlement_treated_as_not_landed": {
+      "defect": "A pending write settlement is told to exchange as not landed.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "        Standing::Pending(_) | Standing::Unknown(_) => SettledLanding::Unknown,",
+          "replace": "        Standing::Pending(_) => SettledLanding::NotLanded,\n        Standing::Unknown(_) => SettledLanding::Unknown,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "settled_landing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "superseded_delete_treated_as_pending": {
+      "defect": "A superseded tagged delete is treated as pending for resend.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "            DeleteProof::Absent | DeleteProof::Superseded => DeleteStanding::Superseded(record),",
+          "replace": "            DeleteProof::Absent | DeleteProof::Superseded => DeleteStanding::Pending(record),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "delete_proved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "wrong_format_accepted": {
+      "defect": "An envelope with a mismatched format version is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "    found == expected\n}",
+          "replace": "    found <= expected\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "format_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nil_write_id_accepted": {
+      "defect": "An all-zero write identity is accepted as non-nil.",
+      "mutate": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "find": "    false\n}\n",
+          "replace": "    true\n}\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/store/src/register/answer_step.rs",
+          "function": "is_non_nil_bytes",
           "category": "postcondition not satisfied"
         }
       ]

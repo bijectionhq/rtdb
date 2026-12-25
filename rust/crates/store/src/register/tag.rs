@@ -46,7 +46,7 @@ impl Tag {
 
     /// This tag, where it is of the register `key`. For a caller that has the key from names and the tag from another place.
     pub fn at(&self, key: &(impl AsRef<str> + ?Sized)) -> Result<&Self> {
-        if *self.key == *key.as_ref() { return Ok(self); }
+        if super::key_step::same_bytes(self.key.as_bytes(), key.as_ref().as_bytes()) { return Ok(self); }
         Err(Anomaly::from_code(crate::errors::KEY, format!("A tag of {} is not one of {}", self.key, key.as_ref())))
     }
 }

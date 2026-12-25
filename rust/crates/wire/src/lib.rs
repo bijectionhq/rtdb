@@ -1,3 +1,5 @@
+#![allow(unexpected_cfgs)]
+#![cfg_attr(verus_keep_ghost, feature(proc_macro_hygiene))]
 #![cfg_attr(not(test), deny(clippy::disallowed_types))]
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 #![forbid(unsafe_code)]
@@ -18,6 +20,8 @@ pub mod error {
 }
 
 pub mod admission;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod admission_rule;
 
 pub mod session {
     pub mod v1 {
@@ -61,6 +65,11 @@ pub mod birth {
 
 pub mod error_codec;
 pub mod fields;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod fields_rule;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod pool_rule;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod told;
 
 #[cfg(feature = "grpc")]

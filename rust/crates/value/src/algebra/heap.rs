@@ -66,6 +66,13 @@ pub open spec fn compares<T, K, P: Fn(K, K) -> bool>(precedes: P, order: Order<T
         ==> out == !(order.no_later)(right, left)
 }
 
+/// `key_of` and `precedes` implement the lawful order `order`.
+pub open spec fn matches_order<T, K, F: Fn(T) -> K, P: Fn(K, K) -> bool>(
+    key_of: F, precedes: P, order: Order<T, K>,
+) -> bool {
+    lawful(order) && reads(key_of, order) && compares(precedes, order)
+}
+
 pub open spec fn all_valid<T, K>(order: Order<T, K>, heads: Seq<T>) -> bool {
     forall|i: int| 0 <= i < heads.len() ==> (order.valid)(#[trigger] heads[i])
 }
@@ -225,21 +232,26 @@ pub proof fn least_survives<T, K>(order: Order<T, K>, head: T, from: Seq<T>, to:
     with Ghost(order): Ghost<Order<T, K>>
     requires
         start < old(heads)@.len(),
-        lawful(order), reads(key_of, order), compares(precedes, order),
-        all_valid(order, old(heads)@),
-        ordered_from(order, old(heads)@, start as int + 1),
+        forall|i: int| 0 <= i < old(heads)@.len() ==> #[trigger] call_requires(key_of, (old(heads)@[i],)),
+        forall|left: K, right: K| #[trigger] call_requires(precedes, (left, right)),
     ensures
         final(heads)@.len() == old(heads)@.len(),
         final(heads)@.to_multiset() =~= old(heads)@.to_multiset(),
-        all_valid(order, final(heads)@),
-        ordered_from(order, final(heads)@, start as int),
+        matches_order(key_of, precedes, order) && all_valid(order, old(heads)@)
+            && ordered_from(order, old(heads)@, start as int + 1) ==> {
+            &&& all_valid(order, final(heads)@)
+            &&& ordered_from(order, final(heads)@, start as int)
+        },
+        forall|o: Order<T, K>| #[trigger] matches_order(key_of, precedes, o) && all_valid(o, old(heads)@)
+            && ordered_from(o, old(heads)@, start as int + 1) ==> {
+            &&& all_valid(o, final(heads)@)
+            &&& ordered_from(o, final(heads)@, start as int)
+        },
 ))]
 pub fn sift<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>(
     heads: &mut Vec<T>, start: usize, key_of: F, precedes: P,
 ) {
     let node = heads[start];
-    #[cfg(verus_keep_ghost)]
-    proof! { assert((order.valid)(heads@[start as int])); }
     let node_key = key_of(node);
     let mut index = start;
     let len = heads.len();
@@ -250,12 +262,16 @@ pub fn sift<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>(
         invariant
             len == heads@.len() == old(heads)@.len(),
             start <= index < len,
-            lawful(order), reads(key_of, order), compares(precedes, order),
-            node_key == (order.key)(node),
-            all_valid(order, heads@.update(index as int, node)),
-            ordered_except(order, heads@.update(index as int, node), start as int, index as int),
-            bounded_at_hole(order, heads@.update(index as int, node), start as int, index as int),
+            forall|i: int| 0 <= i < len ==> #[trigger] call_requires(key_of, (heads@.update(index as int, node)[i],)),
+            forall|left: K, right: K| #[trigger] call_requires(precedes, (left, right)),
             heads@.update(index as int, node).to_multiset() =~= old(heads)@.to_multiset(),
+            forall|o: Order<T, K>| #[trigger] matches_order(key_of, precedes, o) && all_valid(o, old(heads)@)
+                && ordered_from(o, old(heads)@, start as int + 1) ==> {
+                &&& node_key == (o.key)(node)
+                &&& all_valid(o, heads@.update(index as int, node))
+                &&& ordered_except(o, heads@.update(index as int, node), start as int, index as int)
+                &&& bounded_at_hole(o, heads@.update(index as int, node), start as int, index as int)
+            },
         decreases len - index,
     ))]
     while index < len / 2 {
@@ -265,21 +281,12 @@ pub fn sift<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>(
         let mut child = left;
         let mut child_head = heads[left];
         #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(child_head == before[left as int]);
-            assert((order.valid)(before[left as int]));
-            comparable(order, child_head, child_head);
-        }
+        proof! { assert(child_head == before[left as int]); }
         let mut child_key = key_of(child_head);
         if left + 1 < len {
             let right_head = heads[left + 1];
             #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(right_head == before[left as int + 1]);
-                assert((order.valid)(before[left as int + 1]));
-                comparable(order, right_head, child_head);
-                comparable(order, right_head, right_head);
-            }
+            proof! { assert(right_head == before[left as int + 1]); }
             let right_key = key_of(right_head);
             if precedes(right_key, child_key) {
                 child = left + 1;
@@ -291,25 +298,42 @@ pub fn sift<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>(
         proof! {
             assert(parent(child as int) == index);
             assert(child_head == before[child as int]);
-            assert(child_key == (order.key)(child_head));
-            assert forall|sibling: int| 0 < sibling < before.len() && parent(sibling) == index
-                implies no_later(order, child_head, #[trigger] before[sibling]) by {
-                assert(sibling == left || sibling == left + 1);
+            assert forall|o: Order<T, K>| #[trigger] matches_order(key_of, precedes, o) && all_valid(o, old(heads)@)
+                && ordered_from(o, old(heads)@, start as int + 1) implies {
+                &&& child_key == (o.key)(child_head)
+                &&& forall|sibling: int| 0 < sibling < before.len() && parent(sibling) == index
+                    ==> no_later(o, child_head, #[trigger] before[sibling])
+            } by {
+                comparable(o, before[left as int], before[left as int]);
+                if left + 1 < len {
+                    comparable(o, before[left as int + 1], before[left as int]);
+                    comparable(o, before[left as int + 1], before[left as int + 1]);
+                }
+                assert forall|sibling: int| 0 < sibling < before.len() && parent(sibling) == index
+                    implies no_later(o, child_head, #[trigger] before[sibling]) by {
+                    assert(sibling == left || sibling == left + 1);
+                }
             }
-            comparable(order, child_head, node);
         }
         if !precedes(child_key, node_key) {
             heads[index] = node;
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(heads@ =~= before);
-                assert forall|i: int| 0 < i < heads@.len() && start <= parent(i)
-                    implies no_later(order, heads@[parent(i)], #[trigger] heads@[i]) by {
-                    if parent(i) == index {
-                        assert(no_later(order, child_head, before[i]));
-                        chained(order, node, child_head, before[i]);
-                    } else {
-                        assert(no_later(order, before[parent(i)], before[i]));
+                assert forall|o: Order<T, K>| #[trigger] matches_order(key_of, precedes, o) && all_valid(o, old(heads)@)
+                    && ordered_from(o, old(heads)@, start as int + 1) implies {
+                    &&& all_valid(o, heads@)
+                    &&& ordered_from(o, heads@, start as int)
+                } by {
+                    comparable(o, child_head, node);
+                    assert forall|i: int| 0 < i < heads@.len() && start <= parent(i)
+                        implies no_later(o, heads@[parent(i)], #[trigger] heads@[i]) by {
+                        if parent(i) == index {
+                            assert(no_later(o, child_head, before[i]));
+                            chained(o, node, child_head, before[i]);
+                        } else {
+                            assert(no_later(o, before[parent(i)], before[i]));
+                        }
                     }
                 }
             }
@@ -321,11 +345,25 @@ pub fn sift<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>(
             assert(before[index as int] == node);
             assert(heads@.update(child as int, node) =~= swapped(before, index as int, child as int));
             swap_keeps_occurrences(before, index as int, child as int);
-            move_hole(order, before, start as int, index as int, child as int);
-            assert forall|i: int| 0 <= i < heads@.len()
-                implies (order.valid)(#[trigger] heads@.update(child as int, node)[i]) by {
+            assert forall|i: int| 0 <= i < len
+                implies #[trigger] call_requires(key_of, (heads@.update(child as int, node)[i],)) by {
                 let origin = if i == index { child as int } else if i == child { index as int } else { i };
-                assert((order.valid)(before[origin]));
+                assert(heads@.update(child as int, node)[i] == before[origin]);
+            }
+            assert forall|o: Order<T, K>| #[trigger] matches_order(key_of, precedes, o) && all_valid(o, old(heads)@)
+                && ordered_from(o, old(heads)@, start as int + 1) implies {
+                &&& node_key == (o.key)(node)
+                &&& all_valid(o, heads@.update(child as int, node))
+                &&& ordered_except(o, heads@.update(child as int, node), start as int, child as int)
+                &&& bounded_at_hole(o, heads@.update(child as int, node), start as int, child as int)
+            } by {
+                comparable(o, child_head, node);
+                move_hole(o, before, start as int, index as int, child as int);
+                assert forall|i: int| 0 <= i < heads@.len()
+                    implies (o.valid)(#[trigger] heads@.update(child as int, node)[i]) by {
+                    let origin = if i == index { child as int } else if i == child { index as int } else { i };
+                    assert((o.valid)(before[origin]));
+                }
             }
         }
         index = child;
@@ -333,9 +371,15 @@ pub fn sift<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>(
     heads[index] = node;
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert forall|i: int| 0 < i < len && start <= parent(i)
-            implies no_later(order, heads@[parent(i)], #[trigger] heads@[i]) by {
-            assert(parent(i) < len / 2);
+        assert forall|o: Order<T, K>| #[trigger] matches_order(key_of, precedes, o) && all_valid(o, old(heads)@)
+            && ordered_from(o, old(heads)@, start as int + 1) implies {
+            &&& all_valid(o, heads@)
+            &&& ordered_from(o, heads@, start as int)
+        } by {
+            assert forall|i: int| 0 < i < len && start <= parent(i)
+                implies no_later(o, heads@[parent(i)], #[trigger] heads@[i]) by {
+                assert(parent(i) < len / 2);
+            }
         }
     }
 }
@@ -344,13 +388,19 @@ pub fn sift<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>(
 #[cfg_attr(verus_keep_ghost, verus_spec(
     with Ghost(order): Ghost<Order<T, K>>
     requires
-        lawful(order), reads(key_of, order), compares(precedes, order),
-        all_valid(order, old(heads)@),
+        forall|i: int| 0 <= i < old(heads)@.len() ==> #[trigger] call_requires(key_of, (old(heads)@[i],)),
+        forall|left: K, right: K| #[trigger] call_requires(precedes, (left, right)),
     ensures
         final(heads)@.len() == old(heads)@.len(),
         final(heads)@.to_multiset() =~= old(heads)@.to_multiset(),
-        all_valid(order, final(heads)@),
-        ordered_from(order, final(heads)@, 0),
+        matches_order(key_of, precedes, order) && all_valid(order, old(heads)@) ==> {
+            &&& all_valid(order, final(heads)@)
+            &&& ordered_from(order, final(heads)@, 0)
+        },
+        forall|o: Order<T, K>| #[trigger] matches_order(key_of, precedes, o) && all_valid(o, old(heads)@) ==> {
+            &&& all_valid(o, final(heads)@)
+            &&& ordered_from(o, final(heads)@, 0)
+        },
 ))]
 pub fn arrange<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>(
     heads: &mut Vec<T>, key_of: F, precedes: P,
@@ -365,16 +415,33 @@ pub fn arrange<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Cop
             start <= heads@.len(),
             heads@.len() == old(heads)@.len(),
             heads@.to_multiset() =~= old(heads)@.to_multiset(),
-            lawful(order), reads(key_of, order), compares(precedes, order),
-            all_valid(order, heads@),
-            ordered_from(order, heads@, start as int),
+            forall|i: int| 0 <= i < heads@.len() ==> #[trigger] call_requires(key_of, (heads@[i],)),
+            forall|left: K, right: K| #[trigger] call_requires(precedes, (left, right)),
+            forall|o: Order<T, K>| #[trigger] matches_order(key_of, precedes, o) && all_valid(o, old(heads)@) ==> {
+                &&& all_valid(o, heads@)
+                &&& ordered_from(o, heads@, start as int)
+            },
         decreases start,
     ))]
     while start > 0 {
         start -= 1;
         #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost before = heads@; }
+        #[cfg(verus_keep_ghost)]
         proof_with! { Ghost(order) }
         sift(heads, start, key_of, precedes);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            before.to_multiset_ensures();
+            heads@.to_multiset_ensures();
+            assert forall|i: int| 0 <= i < heads@.len() implies #[trigger] call_requires(key_of, (heads@[i],)) by {
+                assert(heads@.contains(heads@[i]));
+                assert(before.to_multiset().count(heads@[i]) > 0);
+                assert(before.contains(heads@[i]));
+                let j = choose|j: int| 0 <= j < before.len() && before[j] == heads@[i];
+                assert(call_requires(key_of, (before[j],)));
+            }
+        }
     }
 }
 
@@ -383,17 +450,28 @@ pub fn arrange<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Cop
     with Ghost(order): Ghost<Order<T, K>>
     requires
         old(heads)@.len() > 0,
-        lawful(order), reads(key_of, order), compares(precedes, order),
-        all_valid(order, old(heads)@),
-        next matches Some(follower) ==> (order.valid)(follower),
-        ordered_from(order, old(heads)@, 0),
+        forall|i: int| 0 <= i < old(heads)@.len() ==> #[trigger] call_requires(key_of, (old(heads)@[i],)),
+        next matches Some(follower) ==> call_requires(key_of, (follower,)),
+        forall|left: K, right: K| #[trigger] call_requires(precedes, (left, right)),
     ensures
         out == old(heads)@[0],
-        least(order, out, old(heads)@),
         final(heads)@.to_multiset() =~= succeeded(old(heads)@, next),
-        all_valid(order, final(heads)@),
-        ordered_from(order, final(heads)@, 0),
-        continues(order, out, next) ==> least(order, out, final(heads)@),
+        matches_order(key_of, precedes, order) && all_valid(order, old(heads)@)
+            && (next matches Some(follower) ==> (order.valid)(follower))
+            && ordered_from(order, old(heads)@, 0) ==> {
+            &&& least(order, out, old(heads)@)
+            &&& all_valid(order, final(heads)@)
+            &&& ordered_from(order, final(heads)@, 0)
+            &&& continues(order, out, next) ==> least(order, out, final(heads)@)
+        },
+        forall|o: Order<T, K>| #[trigger] matches_order(key_of, precedes, o) && all_valid(o, old(heads)@)
+            && (next matches Some(follower) ==> (o.valid)(follower))
+            && ordered_from(o, old(heads)@, 0) ==> {
+            &&& least(o, out, old(heads)@)
+            &&& all_valid(o, final(heads)@)
+            &&& ordered_from(o, final(heads)@, 0)
+            &&& continues(o, out, next) ==> least(o, out, final(heads)@)
+        },
 ))]
 pub fn replace_least<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>(
     heads: &mut Vec<T>, next: Option<T>, key_of: F, precedes: P,
@@ -401,8 +479,6 @@ pub fn replace_least<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool
     let head = heads[0];
     #[cfg(verus_keep_ghost)]
     proof_decl! { let ghost original = heads@; }
-    #[cfg(verus_keep_ghost)]
-    proof! { root_is_least(order, original); }
     match next {
         Some(follower) => {
             heads[0] = follower;
@@ -448,26 +524,43 @@ pub fn replace_least<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(placed.to_multiset() =~= succeeded(original, next));
-        assert forall|i: int| 0 <= i < placed.len() implies (order.valid)(#[trigger] placed[i]) by {
+        assert forall|i: int| 0 <= i < placed.len() implies #[trigger] call_requires(key_of, (placed[i],)) by {
             if i != 0 {
                 assert(placed[i] == original[i]);
             } else if next is None {
                 assert(placed[0] == original[original.len() - 1]);
             }
         }
-        if continues(order, head, next) {
-            assert forall|i: int| 0 <= i < placed.len() implies no_later(order, head, #[trigger] placed[i]) by {
+        assert forall|o: Order<T, K>| #[trigger] matches_order(key_of, precedes, o) && all_valid(o, original)
+            && (next matches Some(follower) ==> (o.valid)(follower))
+            && ordered_from(o, original, 0) implies {
+            &&& least(o, head, original)
+            &&& all_valid(o, placed)
+            &&& ordered_from(o, placed, 1)
+            &&& continues(o, head, next) ==> least(o, head, placed)
+        } by {
+            root_is_least(o, original);
+            assert forall|i: int| 0 <= i < placed.len() implies (o.valid)(#[trigger] placed[i]) by {
                 if i != 0 {
                     assert(placed[i] == original[i]);
                 } else if next is None {
                     assert(placed[0] == original[original.len() - 1]);
                 }
             }
-        }
-        assert forall|i: int| 0 < i < placed.len() && 1 <= parent(i)
-            implies no_later(order, placed[parent(i)], #[trigger] placed[i]) by {
-            assert(placed[i] == original[i]);
-            assert(placed[parent(i)] == original[parent(i)]);
+            if continues(o, head, next) {
+                assert forall|i: int| 0 <= i < placed.len() implies no_later(o, head, #[trigger] placed[i]) by {
+                    if i != 0 {
+                        assert(placed[i] == original[i]);
+                    } else if next is None {
+                        assert(placed[0] == original[original.len() - 1]);
+                    }
+                }
+            }
+            assert forall|i: int| 0 < i < placed.len() && 1 <= parent(i)
+                implies no_later(o, placed[parent(i)], #[trigger] placed[i]) by {
+                assert(placed[i] == original[i]);
+                assert(placed[parent(i)] == original[parent(i)]);
+            }
         }
     }
     if !heads.is_empty() {
@@ -476,8 +569,11 @@ pub fn replace_least<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool
         sift(heads, 0, key_of, precedes);
         #[cfg(verus_keep_ghost)]
         proof! {
-            if continues(order, head, next) {
-                least_survives(order, head, placed, heads@);
+            assert forall|o: Order<T, K>| #[trigger] matches_order(key_of, precedes, o) && all_valid(o, original)
+                && (next matches Some(follower) ==> (o.valid)(follower))
+                && ordered_from(o, original, 0) && continues(o, head, next)
+                implies least(o, head, heads@) by {
+                least_survives(o, head, placed, heads@);
             }
         }
     }

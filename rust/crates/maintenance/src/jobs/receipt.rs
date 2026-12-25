@@ -35,20 +35,21 @@ pub(crate) open spec fn obligations<T>(
 } // verus!
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires column(read, deadlines@),
-    ensures obligations(files@, deadlines@, files@.len() as int, floor, out),
+    requires forall|item: &T| #[trigger] call_requires(read, (item,)),
+    ensures forall|deadlines: Deadlines<T>| #[trigger] column(read, deadlines)
+        ==> obligations(files@, deadlines, files@.len() as int, floor, out),
 ))]
 pub(super) fn from_summaries<T, Read: Fn(&T) -> Option<Timestamp>>(
     files: &[T], floor: Option<Timestamp>, read: Read,
-    #[cfg(verus_keep_ghost)] deadlines: Ghost<Deadlines<T>>,
 ) -> ReceiptWork {
     let mut work = ReceiptWork { rewrite_pending: false, next_witness: None };
     let mut at = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= files@.len(),
-            column(read, deadlines@),
-            obligations(files@, deadlines@, at as int, floor, work),
+            forall|item: &T| #[trigger] call_requires(read, (item,)),
+            forall|deadlines: Deadlines<T>| #[trigger] column(read, deadlines)
+                ==> obligations(files@, deadlines, at as int, floor, work),
         decreases files@.len() - at,
     ))]
     while at < files.len() {

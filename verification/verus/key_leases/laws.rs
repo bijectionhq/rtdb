@@ -1,6 +1,6 @@
 //! No erase is called done while a process can still hold a key that reads what it erased.
 
-use super::key_leases::{Lease, LeaseScope, Reading, covered, covers, erase_waits, every_erase_waits, latest, merged, projects, reaches};
+use super::key_leases::{Lease, LeaseScope, covered, covers, erase_waits, every_erase_waits, latest, merged, reaches, result_of, total};
 use vstd::prelude::*;
 
 verus! {
@@ -10,18 +10,20 @@ verus! {
 fn a_merge_frees_no_erase<D: Copy, P: Fn(D) -> bool, Q: Fn(D) -> bool, M: Fn(D) -> i64 + Copy>(
     held: &[Lease<D>], incoming: &[Lease<D>], then: P, now: Q, micros: M, reflected_at: u64, bound: u64,
     Ghost(which): Ghost<Lease<D>>,
-    Ghost(ended): Ghost<Reading<D, bool>>, Ghost(over): Ghost<Reading<D, bool>>, Ghost(at): Ghost<Reading<D, i64>>,
 )
     requires
-        projects(then, ended), projects(now, over), projects(micros, at),
-        forall|d: D| #[trigger] ended(d) ==> over(d),
-        forall|a: D, b: D| at(a) <= at(b) && #[trigger] over(b) ==> #[trigger] over(a),
+        total(then), total(now), total(micros),
+        forall|d: D| #[trigger] result_of(then)(d) ==> result_of(now)(d),
+        forall|a: D, b: D| result_of(micros)(a) <= result_of(micros)(b) && #[trigger] result_of(now)(b) ==> #[trigger] result_of(now)(a),
         held@.contains(which) || incoming@.contains(which),
-        reaches(which.scope, reflected_at, bound), !over(which.lease_deadline),
+        reaches(which.scope, reflected_at, bound), !result_of(now)(which.lease_deadline),
 {
-    let rows = merged(held, incoming, then, micros, Ghost(ended), Ghost(at));
-    let waits = erase_waits(false, rows.as_slice(), reflected_at, bound, now, Ghost(over));
+    let rows = merged(held, incoming, then, micros);
+    let waits = erase_waits(false, rows.as_slice(), reflected_at, bound, now);
     proof {
+        let ended = result_of(then);
+        let over = result_of(now);
+        let at = result_of(micros);
         if held@.contains(which) {
             let i = choose|i: int| 0 <= i < held@.len() && held@[i] == which;
             assert(!ended(held@[i].lease_deadline));
@@ -39,24 +41,25 @@ fn a_merge_frees_no_erase<D: Copy, P: Fn(D) -> bool, Q: Fn(D) -> bool, M: Fn(D) 
 
 /// KEY-LEASES-2: a segment key whose end nobody confirmed holds every erase, whatever the clock says.
 fn an_unconfirmed_key_holds_everything<D: Copy, P: Fn(D) -> bool + Copy>(
-    rows: &[Lease<D>], reflected_at: u64, bound: u64, past: P, Ghost(ended): Ghost<Reading<D, bool>>,
+    rows: &[Lease<D>], reflected_at: u64, bound: u64, past: P,
 )
-    requires projects(past, ended),
+    requires total(past),
 {
-    let erase = erase_waits(true, rows, reflected_at, bound, past, Ghost(ended));
-    let every = every_erase_waits(true, rows, past, Ghost(ended));
+    let erase = erase_waits(true, rows, reflected_at, bound, past);
+    let every = every_erase_waits(true, rows, past);
     assert(erase && every);
 }
 
 /// KEY-LEASES-3: a lease that holds every erase also holds each single one, wherever that one stands.
 fn a_lease_without_a_place_holds_every_erase<D: Copy, P: Fn(D) -> bool + Copy>(
-    rows: &[Lease<D>], reflected_at: u64, bound: u64, past: P, Ghost(ended): Ghost<Reading<D, bool>>,
+    rows: &[Lease<D>], reflected_at: u64, bound: u64, past: P,
 )
-    requires projects(past, ended),
+    requires total(past),
 {
-    let every = every_erase_waits(false, rows, past, Ghost(ended));
-    let erase = erase_waits(false, rows, reflected_at, bound, past, Ghost(ended));
+    let every = every_erase_waits(false, rows, past);
+    let erase = erase_waits(false, rows, reflected_at, bound, past);
     proof {
+        let ended = result_of(past);
         if every {
             let i = choose|i: int| 0 <= i < rows@.len() && (#[trigger] rows@[i]).scope is Unbounded && !ended(rows@[i].lease_deadline);
             assert(reaches(rows@[i].scope, reflected_at, bound));
@@ -68,15 +71,14 @@ fn a_lease_without_a_place_holds_every_erase<D: Copy, P: Fn(D) -> bool + Copy>(
 /// KEY-LEASES-4: after the latest deadline no lease holds anything, so a receipt that names it says when the last key is gone.
 fn after_the_latest_deadline_nothing_is_held<D: Copy, P: Fn(D) -> bool, M: Fn(D) -> i64>(
     rows: &[Lease<D>], reflected_at: u64, bound: u64, past: P, micros: M,
-    Ghost(ended): Ghost<Reading<D, bool>>, Ghost(at): Ghost<Reading<D, i64>>,
 )
     requires
-        projects(past, ended), projects(micros, at),
-        forall|a: D, b: D| at(a) <= at(b) && #[trigger] ended(b) ==> #[trigger] ended(a),
+        total(past), total(micros),
+        forall|a: D, b: D| result_of(micros)(a) <= result_of(micros)(b) && #[trigger] result_of(past)(b) ==> #[trigger] result_of(past)(a),
 {
-    let last = latest(rows, micros, Ghost(at));
-    let waits = erase_waits(false, rows, reflected_at, bound, past, Ghost(ended));
-    assert((last matches Some(last) ==> ended(last)) ==> !waits);
+    let last = latest(rows, micros);
+    let waits = erase_waits(false, rows, reflected_at, bound, past);
+    assert((last matches Some(last) ==> result_of(past)(last)) ==> !waits);
 }
 
 /// KEY-LEASES-5: a caller that names no scope holds every erase.

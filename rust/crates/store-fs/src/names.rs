@@ -134,7 +134,7 @@ impl RootLock {
 
 /// The count of changes in the lock file, which is created empty before the first one. `None`: these bytes are no count.
 fn count_of(bytes: &[u8]) -> Option<u64> {
-    if bytes.is_empty() { Some(0) } else { Some(u64::from_be_bytes(bytes.try_into().ok()?)) }
+    crate::settled::decode_change_count(bytes)
 }
 
 fn directory_of(root: &Path, key: &ObjectKey) -> Result<PathBuf> {
@@ -208,12 +208,16 @@ impl RootGuard<'_> {
         };
         match shown.settled(flush) {
             Ok((told, durable)) => {
-                if durable {
-                    self.names.lock().directories.insert(directory.to_owned());
-                }
+                self.remember_durable(directory, durable);
                 Ok(told)
             }
-            Err(Refused { error, unknown }) => Err(if unknown { error.after_change() } else { error }),
+            Err(refused) => Err(refused_error(refused)),
+        }
+    }
+
+    fn remember_durable(&self, directory: &Path, durable: bool) {
+        if durable {
+            self.names.lock().directories.insert(directory.to_owned());
         }
     }
 
@@ -271,6 +275,10 @@ impl RootGuard<'_> {
         };
         self.settle(&directory, gone)
     }
+}
+
+fn refused_error(refused: Refused<Error>) -> Error {
+    if refused.unknown { refused.error.after_change() } else { refused.error }
 }
 
 fn is_missing(error: &Error) -> bool {

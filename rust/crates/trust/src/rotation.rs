@@ -4,7 +4,7 @@ use rtdb_crypto::signed::{Signable, Signed, SigningDomain};
 use rtdb_domain::names::{CellName, RootId};
 use serde::{Deserialize, Serialize};
 
-use crate::capability::{RootCeiling, RootRule, RootSigned, decode_ceiling, decode_rule, encode_ceiling, encode_rule, MAX_KEYS};
+use crate::capability::{RootCeiling, RootRule, RootSigned, decode_ceiling, decode_rule, encode_ceiling, encode_rule, link_step, MAX_KEYS};
 
 /// An in-band rotation of one root of the cell's grant root set, signed under the root's current rule: every pool of
 /// the cell adopts it.
@@ -29,7 +29,7 @@ impl Rotation {
         8 * RotationStatement::MAX_PAYLOAD_BYTES + MAX_KEYS * (Self::MAX_SIGNATURE_BYTES + 8) + 1024;
 
     pub fn statement(&self, cell: &CellName) -> Option<RotationStatement> {
-        if self.from_version == 0 || !self.ceiling.valid() {
+        if !link_step::rotation_statement_valid(true, self.from_version, self.ceiling.valid()) {
             return None;
         }
         let statement = RotationStatement {
@@ -43,8 +43,8 @@ impl Rotation {
     }
 
     pub fn has_bounded_signatures(&self) -> bool {
-        (1..=MAX_KEYS).contains(&self.signatures.len())
-            && self.signatures.iter().all(|signature| signature.len() <= Self::MAX_SIGNATURE_BYTES)
+        let within_cap = self.signatures.iter().all(|signature| signature.len() <= Self::MAX_SIGNATURE_BYTES);
+        link_step::root_signed_new_valid(self.signatures.len(), MAX_KEYS, within_cap)
     }
 
     pub(crate) fn authorized_by(&self, rule: &RootRule, cell: &CellName) -> bool {
@@ -95,16 +95,24 @@ impl Signable for RotationStatement {
         if decoder.array()? != 5 {
             return None;
         }
-        let cell = CellName::try_from(decoder.str()?.to_owned()).ok()?;
-        let root_id = RootId::try_from(decoder.str()?.to_owned()).ok()?;
+        let cell = decode_cell_name(&mut decoder)?;
+        let root_id = decode_root_id(&mut decoder)?;
         let from_version = decoder.u64()?;
         let ceiling = decode_ceiling(&mut decoder)?;
         let rule = decode_rule(&mut decoder)?;
-        if !decoder.finished() || from_version == 0 || !ceiling.valid() {
+        if !link_step::rotation_statement_valid(decoder.finished(), from_version, ceiling.valid()) {
             return None;
         }
         Some(Self { cell, root_id, from_version, ceiling, rule })
     }
+}
+
+fn decode_cell_name(decoder: &mut Reader<'_>) -> Option<CellName> {
+    CellName::try_from(decoder.str()?.to_owned()).ok()
+}
+
+fn decode_root_id(decoder: &mut Reader<'_>) -> Option<RootId> {
+    RootId::try_from(decoder.str()?.to_owned()).ok()
 }
 
 // The peer frame carries the ceiling once in its compact signed representation.

@@ -26,17 +26,42 @@ pub open spec fn under<V>(versions: Seq<V>, covers: spec_fn(V) -> bool) -> Seq<V
     }
 }
 
+pub open spec fn total_covers<V, C: Fn(&V) -> bool>(covers: C) -> bool {
+    &&& forall|version: &V| #[trigger] call_requires(covers, (version,))
+    &&& forall|version: &V, a: bool, b: bool|
+        #[trigger] call_ensures(covers, (version,), a) && #[trigger] call_ensures(covers, (version,), b) ==> a == b
+}
+
+pub open spec fn held_of<V, C: Fn(&V) -> bool>(covers: C) -> Held<V> {
+    |version: V| choose|answer: bool| call_ensures(covers, (&version,), answer)
+}
+
+proof fn total_covers_projects<V, C: Fn(&V) -> bool>(covers: C)
+    requires total_covers(covers),
+    ensures
+        forall|version: &V, answer: bool| #[trigger] call_ensures(covers, (version,), answer) ==> answer == held_of(covers)(*version),
+{
+    assert forall|version: &V, answer: bool| #[trigger] call_ensures(covers, (version,), answer)
+        implies answer == held_of(covers)(*version) by {
+        assert(exists|y: bool| call_ensures(covers, (version,), y));
+        let c = choose|y: bool| call_ensures(covers, (version,), y);
+        assert(call_ensures(covers, (version,), c));
+        assert(held_of(covers)(*version) == c);
+    }
+}
+
 }
 
 /// The versions that `covers` answers for, in order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(held): Ghost<Held<V>>
-    requires
-        forall|version: &V| #[trigger] call_requires(covers, (version,)),
-        forall|version: &V, answer: bool| #[trigger] call_ensures(covers, (version,), answer) ==> answer == held(*version),
-    ensures out@ == under(versions@, held),
+    requires total_covers(covers),
+    ensures out@ == under(versions@, held_of(covers)),
 ))]
 pub fn covered<V: Copy, C: Fn(&V) -> bool>(versions: &[V], covers: C) -> Vec<V> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost held = held_of(covers); }
+    #[cfg(verus_keep_ghost)]
+    proof! { total_covers_projects(covers); }
     let mut out: Vec<V> = Vec::new();
     let mut next = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(

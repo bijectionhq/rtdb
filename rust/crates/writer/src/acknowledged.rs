@@ -144,14 +144,17 @@ impl<W> Acknowledged<W> {
     /// A frame awaiting Apply still carries its receipt namespace and
     /// request. Pair every occurrence here, while both are available.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires compares(self.frame_values(), waiters@, test, relation@),
-        ensures out == (self.frame_values().len() == waiters@.len() &&
-            forall|i: int| 0 <= i < waiters@.len() ==>
-                (relation@)((#[trigger] self.frame_values()[i]).write, waiters@[i])),
+        requires
+            forall|i: int| 0 <= i < self.frame_values().len() && i < waiters@.len() ==>
+                #[trigger] call_requires(test, (&self.frame_values()[i].write, &waiters@[i])),
+        ensures
+            forall|relation: Relation<W, A>| #[trigger] compares(self.frame_values(), waiters@, test, relation) ==>
+                out == (self.frame_values().len() == waiters@.len() &&
+                    forall|i: int| 0 <= i < waiters@.len() ==>
+                        relation((#[trigger] self.frame_values()[i]).write, waiters@[i])),
     ))]
     pub(crate) fn for_waiters<A, F: Fn(&W, &A) -> bool>(
         &self, waiters: &[A], test: F,
-        #[cfg(verus_keep_ghost)] relation: Ghost<Relation<W, A>>,
     ) -> bool {
         let frames = self.frames();
         if frames.len() != waiters.len() { return false; }
@@ -160,8 +163,10 @@ impl<W> Acknowledged<W> {
             invariant
                 frames@ == self.frame_values(),
                 i <= frames@.len() == waiters@.len(),
-                compares(frames@, waiters@, test, relation@),
-                forall|j: int| 0 <= j < i ==> (relation@)((#[trigger] frames@[j]).write, waiters@[j]),
+                forall|j: int| 0 <= j < frames@.len() && j < waiters@.len() ==>
+                    #[trigger] call_requires(test, (&frames@[j].write, &waiters@[j])),
+                forall|relation: Relation<W, A>| #[trigger] compares(frames@, waiters@, test, relation) ==>
+                    forall|j: int| 0 <= j < i ==> relation((#[trigger] frames@[j]).write, waiters@[j]),
             decreases frames@.len() - i,
         ))]
         while i < frames.len() {
@@ -171,7 +176,8 @@ impl<W> Acknowledged<W> {
             #[cfg(verus_keep_ghost)]
             proof! {
                 assert(call_ensures(test, (frame, waiter), paired));
-                assert((relation@)(*frame, *waiter) == paired);
+                assert forall|relation: Relation<W, A>| #[trigger] compares(frames@, waiters@, test, relation) implies
+                    relation(*frame, *waiter) == paired by {}
             }
             if !paired { return false; }
             i += 1;
@@ -261,11 +267,13 @@ verus! {
 /// Whether the frames are exactly the records the log settled, in order. The position and the epoch of a frame say
 /// which entry was judged; only the commitment says that this entry's bytes are the ones the keepers hold.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(stamps): Ghost<Seq<Stamp>>, Ghost(model): Ghost<RecordReader<R>>
+    with Ghost(stamps): Ghost<Seq<Stamp>>
     requires
         projects(frames@, project, stamps),
-        reads(records@, read, model),
-    ensures out == same_records(frames@, stamps, records@, model),
+        forall|i: int| 0 <= i < records@.len() ==> #[trigger] call_requires(read, (&records@[i],)),
+    ensures
+        forall|model: RecordReader<R>| #[trigger] reads(records@, read, model) ==>
+            out == same_records(frames@, stamps, records@, model),
 ))]
 pub(crate) fn stored<W, R, Project: Fn(&W) -> (Lsn, WriterEpoch), Read: Fn(&R) -> (Lsn, [u8; 32])>(
     frames: &[Frame<W>], records: &[R], project: Project, read: Read,
@@ -276,8 +284,9 @@ pub(crate) fn stored<W, R, Project: Fn(&W) -> (Lsn, WriterEpoch), Read: Fn(&R) -
         invariant
             i <= frames@.len() == records@.len(),
             projects(frames@, project, stamps),
-            reads(records@, read, model),
-            forall|j: int| 0 <= j < i ==> model(#[trigger] records@[j]) == (stamps[j].0, frames@[j].commit),
+            forall|j: int| 0 <= j < records@.len() ==> #[trigger] call_requires(read, (&records@[j],)),
+            forall|model: RecordReader<R>| #[trigger] reads(records@, read, model) ==>
+                forall|j: int| 0 <= j < i ==> model(#[trigger] records@[j]) == (stamps[j].0, frames@[j].commit),
         decreases frames@.len() - i,
     ))]
     while i < frames.len() {
@@ -290,7 +299,8 @@ pub(crate) fn stored<W, R, Project: Fn(&W) -> (Lsn, WriterEpoch), Read: Fn(&R) -
             assert(call_ensures(project, (&frames@[i as int].write,), (at, epoch)));
             assert(stamps[i as int] == (at, epoch));
             assert(call_ensures(read, (&records@[i as int],), (stored_at, held)));
-            assert(model(records@[i as int]) == (stored_at, held));
+            assert forall|model: RecordReader<R>| #[trigger] reads(records@, read, model) implies
+                model(records@[i as int]) == (stored_at, held) by {}
         }
         if at.0 != stored_at.0 || !same_commit(&frame.commit, &held) { return false; }
         i += 1;

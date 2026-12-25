@@ -90,6 +90,11 @@ verus! {
         &&& forall|j: int| 0 <= j < found.len() ==> !before(#[trigger] found[j], found[at])
     }
 
+    pub(crate) open spec fn tells_precedes<T, P: Fn(&T, &T) -> bool>(precedes: P, before: Precedes<T>) -> bool {
+        &&& forall|a: &T, b: &T| #[trigger] precedes.requires((a, b))
+        &&& forall|a: &T, b: &T, yes: bool| #[trigger] precedes.ensures((a, b), yes) ==> yes == before(*a, *b)
+    }
+
     /// What an owner's rows add up to: gross spent less the credit beyond a full refund.
     pub(crate) open spec fn stock(spent: int, credit: int) -> int { spent - credit }
 }
@@ -159,14 +164,12 @@ pub(crate) fn gathered<T, K, R>(asked: Vec<Result<Option<T>, Unread<K, R>>>) -> 
 
 /// The place of the row that no other precedes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(before): Ghost<Precedes<T>>
-    requires
-        strict(before),
-        forall|a: &T, b: &T| #[trigger] precedes.requires((a, b)),
-        forall|a: &T, b: &T, yes: bool| #[trigger] precedes.ensures((a, b), yes) ==> yes == before(*a, *b),
+    requires forall|a: &T, b: &T| #[trigger] precedes.requires((a, b)),
     ensures
         out is None ==> found@.len() == 0,
-        out matches Some(at) ==> leads(before, found@, at as int),
+        out matches Some(at) ==> at < found@.len()
+            && forall|before: Precedes<T>| #[trigger] tells_precedes(precedes, before) && strict(before)
+                ==> leads(before, found@, at as int),
 ))]
 pub(crate) fn earliest<T, P: Fn(&T, &T) -> bool>(found: &[T], precedes: P) -> Option<usize> {
     if found.is_empty() { return None; }
@@ -174,21 +177,23 @@ pub(crate) fn earliest<T, P: Fn(&T, &T) -> bool>(found: &[T], precedes: P) -> Op
     let mut next = 1;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            strict(before),
             forall|a: &T, b: &T| #[trigger] precedes.requires((a, b)),
-            forall|a: &T, b: &T, yes: bool| #[trigger] precedes.ensures((a, b), yes) ==> yes == before(*a, *b),
             at < next <= found@.len(),
-            forall|j: int| 0 <= j < next ==> !before(#[trigger] found@[j], found@[at as int]),
+            forall|before: Precedes<T>| #[trigger] tells_precedes(precedes, before) && strict(before) ==>
+                forall|j: int| 0 <= j < next ==> !before(#[trigger] found@[j], found@[at as int]),
         decreases found@.len() - next,
     ))]
     while next < found.len() {
         if precedes(&found[next], &found[at]) {
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert forall|j: int| 0 <= j <= next implies !before(#[trigger] found@[j], found@[next as int]) by {
-                    if j < next && before(found@[j], found@[next as int]) {
-                        assert(before(found@[next as int], found@[at as int]));
-                        assert(before(found@[j], found@[at as int]));
+                assert forall|before: Precedes<T>| #[trigger] tells_precedes(precedes, before) && strict(before) implies
+                    forall|j: int| 0 <= j <= next ==> !before(#[trigger] found@[j], found@[next as int]) by {
+                    assert forall|j: int| 0 <= j <= next implies !before(#[trigger] found@[j], found@[next as int]) by {
+                        if j < next && before(found@[j], found@[next as int]) {
+                            assert(before(found@[next as int], found@[at as int]));
+                            assert(before(found@[j], found@[at as int]));
+                        }
                     }
                 }
             }

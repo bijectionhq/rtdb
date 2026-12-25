@@ -121,4 +121,23 @@ fn a_word_cannot_reach_another_family(word: &[u8], length: usize) {
     assert(fitting ==> 0 < length <= 1024);
 }
 
+/// REGISTER-KEY-4: cursors never stall or accept empty continuations, proper prefixes strictly extend their root,
+/// and removable roots require a trailing slash outside `rtdb/`.
+fn key_guards_enforce_progress_and_root_boundaries(
+    left: &[u8], right: &[u8], previous: Option<&[u8]>, next: &[u8], key: &[u8], prefix: &[u8], directory: &[u8],
+) {
+    assert(same_bytes(left, right) <==> left@ == right@);
+    let adv = continuation_advances(previous, next);
+    assert(adv ==> next@.len() > 0);
+    if let Some(prev) = previous {
+        assert(adv ==> prev@ != next@);
+    }
+    let under = has_proper_prefix(key, prefix);
+    assert(under ==> prefix@.len() < key@.len() && stands_at(key@, 0, prefix@));
+    let slashed = has_trailing_slash(directory);
+    assert(slashed ==> directory@.len() > 0 && directory@[directory@.len() - 1] == 47);
+    let reserved = is_reserved_rtdb_root(directory);
+    assert(reserved ==> directory@.len() >= 5 && directory@[4] == 47);
+}
+
 }

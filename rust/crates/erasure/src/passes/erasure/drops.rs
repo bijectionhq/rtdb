@@ -31,6 +31,11 @@ verus! {
 /// Whether a lease deadline is over.
 pub(super) type Past = spec_fn(WitnessedDeadline) -> bool;
 
+/// `expired` answers according to `past`.
+pub(super) open spec fn judges_expiry<P: Fn(WitnessedDeadline) -> bool>(expired: P, past: Past) -> bool {
+    forall|until: WitnessedDeadline, over: bool| #[trigger] call_ensures(expired, (until,), over) ==> over == past(until)
+}
+
 /// The segment starts at `through` or before, so it can hold a frame that the erase covers.
 pub(super) open spec fn reaches(row: SegmentRetirement, through: u64) -> bool { row.extent.base <= through }
 
@@ -66,14 +71,13 @@ pub(super) open spec fn explains<I>(
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         forall|until: WitnessedDeadline| #[trigger] call_requires(expired, (until,)),
-        forall|until: WitnessedDeadline, over: bool| #[trigger] call_ensures(expired, (until,), over) ==> over == (past@)(until),
     ensures
         out is Ok <==> through < frontier,
-        out matches Err(held) ==> explains(held, rows@, rows@.len() as int, through, past@),
+        out matches Err(held) ==> forall|past: Past| #[trigger] judges_expiry(expired, past)
+            ==> explains(held, rows@, rows@.len() as int, through, past),
 ))]
 pub(super) fn judge<I: Copy, P: Fn(WitnessedDeadline) -> bool>(
     through: u64, frontier: u64, rows: &[(I, SegmentRetirement)], expired: P,
-    #[cfg(verus_keep_ghost)] past: Ghost<Past>,
 ) -> Result<(), Held> {
     if extent::destroyed(Evidence::Dropped { through, standing: frontier }).is_ok() { return Ok(()); }
     let mut held = Held::Undropped;
@@ -83,9 +87,8 @@ pub(super) fn judge<I: Copy, P: Fn(WitnessedDeadline) -> bool>(
             read <= rows@.len(),
             frontier <= through,
             !(held is Tombstone),
-            explains(held, rows@, read as int, through, past@),
+            forall|past: Past| #[trigger] judges_expiry(expired, past) ==> explains(held, rows@, read as int, through, past),
             forall|until: WitnessedDeadline| #[trigger] call_requires(expired, (until,)),
-            forall|until: WitnessedDeadline, over: bool| #[trigger] call_ensures(expired, (until,), over) ==> over == (past@)(until),
         decreases rows@.len() - read,
     ))]
     while read < rows.len() {

@@ -33,9 +33,13 @@ use uuid::Uuid;
 
 use crate::{
     durability::{AppleSync, Publication, probe_full_sync, sync_directory, sync_file},
-    names::{Custody, RootLock},
+    names::{Custody, RootGuard, RootLock},
     object_metadata,
-    settled::{Step, Unsettled},
+    settled::{
+        InventoryPathStep, ReadPathStep, Step, Unsettled, checked_range_len, child_cursor_matches,
+        child_listing_ended, child_page_limit, inspect_path_step, inventory_path_step,
+        is_hidden_inventory_name, matches_expected_length, read_capacity, should_skip_inventory_entry,
+    },
 };
 
 const STAGE_DIR: &str = ".stage";
@@ -315,14 +319,10 @@ pub(super) fn inspect_read_path(
             Err(error) => return Err(Error::io(&path, error)),
         };
         let kind = metadata.file_type();
-        if kind.is_symlink() {
-            return Err(Error::InvalidKey(prefix.to_string()));
-        }
-        if segments.peek().is_some() && !kind.is_dir() {
-            return Err(Error::InvalidKey(prefix.to_string()));
-        }
-        if segments.peek().is_none() {
-            return Ok(Some((path, kind)));
+        match inspect_path_step(kind.is_symlink(), kind.is_dir(), segments.peek().is_some()) {
+            ReadPathStep::Reject => return Err(Error::InvalidKey(prefix.to_string())),
+            ReadPathStep::Descend => {}
+            ReadPathStep::Found => return Ok(Some((path, kind))),
         }
     }
     Ok(None)
@@ -340,14 +340,11 @@ fn inventory_kind(root: &Path, prefix: &ObjectKey) -> Result<(PathBuf, Option<fs
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((directory, None)),
             Err(error) => return Err(Error::io(&path, error)),
         };
-        if components.peek().is_none() {
-            return Ok((directory, Some(kind)));
-        }
-        if kind.is_file() {
-            return Ok((directory, None));
-        }
-        if !kind.is_dir() {
-            return Err(Error::InvalidKey(prefix.to_string()));
+        match inventory_path_step(components.peek().is_none(), kind.is_file(), kind.is_dir()) {
+            InventoryPathStep::Found => return Ok((directory, Some(kind))),
+            InventoryPathStep::Absent => return Ok((directory, None)),
+            InventoryPathStep::Descend => {}
+            InventoryPathStep::Invalid => return Err(Error::InvalidKey(prefix.to_string())),
         }
     }
     Ok((path, None))
@@ -389,27 +386,44 @@ impl Inventory<'_> {
             }
             Err(error) => return Err(Error::io(&path, error)),
         };
+        let ordered = self.read_directory_entries(&path, key, children)?;
+        let mut ordered = guard.settle(&path, Unsettled::new(ordered, true, Step::Before))?;
+        drop(guard);
+        ordered.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        self.visit_ordered_entries(ordered)
+    }
+
+    fn read_directory_entries(
+        &self, path: &Path, key: Option<&ObjectKey>, children: fs::ReadDir,
+    ) -> Result<Vec<(String, fs::FileType)>> {
         let mut ordered = Vec::new();
         for entry in children {
             require_read_caller(self.caller)?;
-            let entry = entry.map_err(|error| Error::io(&path, error))?;
+            let entry = entry.map_err(|error| Error::io(path, error))?;
             let name = entry.file_name();
             let name = name.to_str().ok_or_else(|| Error::InvalidKey(entry.path().display().to_string()))?;
-            if name.starts_with('.') || (key.is_none() && name == rtdb_blob::key::KEY_HOME_PREFIX) {
+            if is_hidden_inventory_name(
+                name.starts_with('.'),
+                key.is_none(),
+                name == rtdb_blob::key::KEY_HOME_PREFIX,
+            ) {
                 continue;
             }
             let name = key.map_or_else(|| name.to_owned(), |parent| format!("{parent}/{name}"));
             let kind = entry.file_type().map_err(|error| Error::io(entry.path(), error))?;
             ordered.push((if kind.is_dir() { format!("{name}/") } else { name }, kind));
         }
-        let mut ordered = guard.settle(&path, Unsettled::new(ordered, true, Step::Before))?;
-        drop(guard);
-        ordered.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        Ok(ordered)
+    }
+
+    fn visit_ordered_entries(&mut self, ordered: Vec<(String, fs::FileType)>) -> Result<()> {
         for (name, kind) in ordered {
             if self.entries.len() >= self.bound {
                 break;
             }
-            if self.after.is_some_and(|after| name.as_str() <= after && (!kind.is_dir() || !after.starts_with(&name))) {
+            if let Some(after) = self.after
+                && should_skip_inventory_entry(name.as_str() <= after, kind.is_dir(), after.starts_with(&name))
+            {
                 continue;
             }
             if kind.is_dir() {
@@ -437,6 +451,141 @@ struct ChildDirectory {
     prefix: ObjectKey,
     entries: crate::member_directory::Directory,
     interrupted: bool,
+}
+
+fn check_matching_tag(guard: &mut RootGuard<'_>, key: &ObjectKey, tag: &Tag) -> Result<bool> {
+    let caller = Arc::new(());
+    match guard.meta(key, &Arc::downgrade(&caller), Step::Before) {
+        Ok(meta) => Ok(meta.tag == *tag),
+        Err(Error::MissingObject(_)) => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+fn write_ephemeral_replacement(dest: &Path, key: &ObjectKey, generation: Uuid, bytes: &Bytes) -> Result<()> {
+    // Switch the reservation to a new, empty inode before writing any payload.
+    // Even a process death with another root holder leaves no unlisted payload in .stage.
+    let parent = dest.parent().ok_or_else(|| Error::InvalidKey(key.to_string()))?;
+    let empty = tempfile::NamedTempFile::new_in(parent).map_err(|error| Error::io(parent, error))?;
+    object_metadata::write(empty.as_file(), empty.path(), generation, sha256(bytes))?;
+    #[cfg_attr(not(test), expect(clippy::disallowed_methods, reason = "an ephemeral object may be lost, and a lease write takes no barrier"))]
+    let mut file = empty.persist(dest).map_err(|error| Error::io(dest, error.error))?;
+    file.write_all(bytes).map_err(|error| Error::io(dest, error).after_change())
+}
+
+fn read_whole_file(file: &mut File, path: &Path, length: u64) -> Result<Bytes> {
+    let mut buf = Vec::with_capacity(read_capacity(length));
+    file.read_to_end(&mut buf).map_err(|error| Error::io(path, error))?;
+    Ok(Bytes::from(buf))
+}
+
+fn read_file_range(file: &mut File, path: &Path, key: &ObjectKey, range: Range<u64>, length: u64) -> Result<Bytes> {
+    let invalid = || Error::InvalidRange { key: key.to_string(), start: range.start, end: range.end, length };
+    let count = checked_range_len(range.start, range.end, length)
+        .and_then(|len| usize::try_from(len).ok())
+        .ok_or_else(invalid)?;
+    file.seek(SeekFrom::Start(range.start)).map_err(|error| Error::io(path, error))?;
+    let mut buf = vec![0u8; count];
+    if rtdb_effects::buggify!("store_fs::split_range_read") && count > 1 {
+        let (first, rest) = buf.split_at_mut(count / 2);
+        file.read_exact(first).map_err(|error| Error::io(path, error))?;
+        file.read_exact(rest).map_err(|error| Error::io(path, error))?;
+    } else {
+        file.read_exact(&mut buf).map_err(|error| Error::io(path, error))?;
+    }
+    Ok(Bytes::from(buf))
+}
+
+fn read_all_interruptible(file: &mut File, path: &Path, worker: &Weak<()>) -> Result<Bytes> {
+    let mut bytes = Vec::new();
+    let mut chunk = [0; 16 * 1024];
+    let mut interrupt = rtdb_effects::buggify!("store_fs::interrupt_tagged_read");
+    loop {
+        require_read_caller(worker)?;
+        let read = if std::mem::take(&mut interrupt) {
+            Err(std::io::ErrorKind::Interrupted.into())
+        } else {
+            file.read(&mut chunk)
+        };
+        match read {
+            Ok(0) => break,
+            Ok(size) => bytes.extend(chunk.iter().take(size)),
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(Error::io(path, error)),
+        }
+    }
+    require_read_caller(worker)?;
+    Ok(Bytes::from(bytes))
+}
+
+fn open_child_cursor(
+    namespace: &NamespaceId, prefix: &ObjectKey, cursor: Option<ChildCursor>,
+) -> Result<Option<(crate::member_directory::Directory, bool)>> {
+    let Some(cursor) = cursor else { return Ok(None) };
+    let ChildCursor::Local(cursor) = cursor else { return Err(Error::InvalidKey(prefix.to_string())) };
+    let cursor = cursor.downcast::<ChildDirectory>().map_err(|_| Error::InvalidKey(prefix.to_string()))?;
+    if !child_cursor_matches(cursor.namespace == *namespace, cursor.prefix == *prefix) {
+        return Err(Error::InvalidKey(prefix.to_string()));
+    }
+    Ok(Some((cursor.entries, cursor.interrupted)))
+}
+
+fn parse_child_entry(
+    entries: &crate::member_directory::Directory, entry: crate::member_directory::Entry, prefix: &ObjectKey,
+) -> Option<ObjectKey> {
+    if !entries.is_regular(&entry).is_ok_and(|regular| regular) {
+        return None;
+    }
+    let name = entry.name();
+    let name = name.to_str()?;
+    if name.starts_with('.') {
+        return None;
+    }
+    ObjectKey::new(format!("{}/{}", prefix.as_str(), name)).ok()
+}
+
+fn collect_child_page(
+    root: &Path, prefix: ObjectKey, namespace: NamespaceId, limit: usize, worker: &Weak<()>,
+    mut entries: crate::member_directory::Directory, mut interrupted: bool,
+) -> Result<ChildPage> {
+    let mut page = ChildPage {
+        keys: Vec::new(), child_prefixes: Vec::new(), unreadable: 0, missing_names: false, tail: ChildTail::Unknown,
+    };
+    for _ in 0..limit {
+        require_read_caller(worker)?;
+        match entries.next(worker) {
+            Ok(Some(entry)) => {
+                require_read_caller(worker)?;
+                match parse_child_entry(&entries, entry, &prefix) {
+                    Some(child) => page.keys.push(child),
+                    None => page.unreadable += 1,
+                }
+            }
+            Ok(None) => {
+                if child_listing_ended(interrupted, entries.certifies_complete(root, &prefix, worker)) {
+                    page.tail = ChildTail::End;
+                }
+                return Ok(page);
+            }
+            Err(_read_error) => {
+                interrupted = true;
+                page.missing_names = true;
+            }
+        }
+    }
+    page.tail = ChildTail::More(ChildCursor::Local(Box::new(ChildDirectory { namespace, prefix, entries, interrupted })));
+    Ok(page)
+}
+
+fn open_staged_for_complete(root: &Path, key: &ObjectKey, generation: Uuid, apple_sync: AppleSync) -> Result<File> {
+    let staged = stage_path(root, generation);
+    File::options().write(true).open(&staged).map_err(|error| {
+        if error.kind() == std::io::ErrorKind::NotFound {
+            ended(root, format!("staged upload for {key} was aborted or already ended"), apple_sync)
+        } else {
+            Error::io(&staged, error)
+        }
+    })
 }
 
 #[async_trait]
@@ -499,24 +648,12 @@ impl BlobStore for FsBlobStore {
                 Custody::Ephemeral => None,
             };
             let mut guard = lock.lock(custody)?;
-            let caller = Arc::new(());
-            match guard.meta(&key, &Arc::downgrade(&caller), Step::Before) {
-                Ok(meta) if meta.tag == tag => (),
-                Ok(_) | Err(Error::MissingObject(_)) => return Ok(ReplaceOutcome::Conflict),
-                Err(error) => return Err(error),
+            if !check_matching_tag(&mut guard, &key, &tag)? {
+                return Ok(ReplaceOutcome::Conflict);
             }
             match durable {
                 Some(staged) => guard.replace(&key, staged.file)?,
-                None => {
-                    // Switch the reservation to a new, empty inode before writing any payload.
-                    // Even a process death with another root holder leaves no unlisted payload in .stage.
-                    let parent = dest.parent().ok_or_else(|| Error::InvalidKey(key.to_string()))?;
-                    let empty = tempfile::NamedTempFile::new_in(parent).map_err(|error| Error::io(parent, error))?;
-                    object_metadata::write(empty.as_file(), empty.path(), generation, sha256(&bytes))?;
-                    #[cfg_attr(not(test), expect(clippy::disallowed_methods, reason = "an ephemeral object may be lost, and a lease write takes no barrier"))]
-                    let mut file = empty.persist(&dest).map_err(|error| Error::io(&dest, error.error))?;
-                    file.write_all(&bytes).map_err(|error| Error::io(&dest, error).after_change())?;
-                }
+                None => write_ephemeral_replacement(&dest, &key, generation, &bytes)?,
             }
             Ok(ReplaceOutcome::Replaced(object_metadata::tag(generation)))
         }).await
@@ -565,36 +702,10 @@ impl BlobStore for FsBlobStore {
                 let mut file = lock.find(&key, &worker, custody)?
                     .ok_or_else(|| Error::MissingObject(key.to_string()))?;
                 let length = file.metadata().map_err(|error| Error::io(&path, error))?.len();
-                let Some(range) = range else {
-                    let mut buf = Vec::with_capacity(usize::try_from(length).unwrap_or(0));
-                    file.read_to_end(&mut buf).map_err(|error| Error::io(&path, error))?;
-                    return Ok(Bytes::from(buf));
-                };
-                if range.start > range.end || range.end > length {
-                    return Err(Error::InvalidRange {
-                        key: key.to_string(),
-                        start: range.start,
-                        end: range.end,
-                        length,
-                    });
+                match range {
+                    None => read_whole_file(&mut file, &path, length),
+                    Some(range) => read_file_range(&mut file, &path, &key, range, length),
                 }
-                let count = usize::try_from(range.end - range.start).map_err(|_| Error::InvalidRange {
-                    key: key.to_string(),
-                    start: range.start,
-                    end: range.end,
-                    length,
-                })?;
-                file.seek(SeekFrom::Start(range.start))
-                    .map_err(|error| Error::io(&path, error))?;
-                let mut buf = vec![0u8; count];
-                if rtdb_effects::buggify!("store_fs::split_range_read") && count > 1 {
-                    let (first, rest) = buf.split_at_mut(count / 2);
-                    file.read_exact(first).map_err(|error| Error::io(&path, error))?;
-                    file.read_exact(rest).map_err(|error| Error::io(&path, error))?;
-                } else {
-                    file.read_exact(&mut buf).map_err(|error| Error::io(&path, error))?;
-                }
-                Ok(Bytes::from(buf))
             })
             .await
     }
@@ -630,25 +741,8 @@ impl BlobStore for FsBlobStore {
                     return Ok(None);
                 };
                 let tag = object_metadata::read(&file, &path, &key)?.tag;
-                let mut bytes = Vec::new();
-                let mut chunk = [0; 16 * 1024];
-                let mut interrupt = rtdb_effects::buggify!("store_fs::interrupt_tagged_read");
-                loop {
-                    require_read_caller(&worker)?;
-                    let read = if std::mem::take(&mut interrupt) {
-                        Err(std::io::ErrorKind::Interrupted.into())
-                    } else {
-                        file.read(&mut chunk)
-                    };
-                    match read {
-                        Ok(0) => break,
-                        Ok(size) => bytes.extend(chunk.iter().take(size)),
-                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
-                        Err(error) => return Err(Error::io(&path, error)),
-                    }
-                }
-                require_read_caller(&worker)?;
-                Ok(Some((Bytes::from(bytes), tag)))
+                let bytes = read_all_interruptible(&mut file, &path, &worker)?;
+                Ok(Some((bytes, tag)))
             })
             .await
     }
@@ -694,18 +788,8 @@ impl BlobStore for FsBlobStore {
     async fn list_children(
         &self, prefix: &ObjectKey, request: ChildRequest, ctx: &ReadContext,
     ) -> Result<ChildPage> {
-        let limit = request.limit.get().min(rtdb_blob::DEFAULT_LIST_PAGE_LIMIT);
-        let cursor = match request.cursor {
-            None => None,
-            Some(ChildCursor::Local(cursor)) => {
-                let cursor = cursor.downcast::<ChildDirectory>().map_err(|_| Error::InvalidKey(prefix.to_string()))?;
-                if cursor.namespace != self.namespace || cursor.prefix != *prefix {
-                    return Err(Error::InvalidKey(prefix.to_string()));
-                }
-                Some((cursor.entries, cursor.interrupted))
-            }
-            Some(_) => return Err(Error::InvalidKey(prefix.to_string())),
-        };
+        let limit = child_page_limit(request.limit.get(), rtdb_blob::DEFAULT_LIST_PAGE_LIMIT);
+        let cursor = open_child_cursor(&self.namespace, prefix, request.cursor)?;
         let root = Arc::clone(&self.root);
         let prefix = prefix.clone();
         let namespace = self.namespace.clone();
@@ -718,52 +802,24 @@ impl BlobStore for FsBlobStore {
             let path = root.join(prefix.as_str());
             // The names of a page were read before this. So each change that they show is one that the sync covers.
             let settled = |page: ChildPage, found| lock.lock(custody)?.settle(&path, Unsettled::new(page, found, Step::Before));
-            let mut page = ChildPage { keys: Vec::new(), child_prefixes: Vec::new(), unreadable: 0, missing_names: false, tail: ChildTail::Unknown };
-            let (mut entries, mut interrupted) = match cursor {
+            let (entries, interrupted) = match cursor {
                 Some(held) => held,
-                None => {
-                    let Some(entries) = crate::member_directory::Directory::open(&root, &prefix, &worker)? else {
-                        if cfg!(any(target_os = "linux", target_vendor = "apple", windows)) {
-                            page.tail = ChildTail::End;
-                        }
+                None => match crate::member_directory::Directory::open(&root, &prefix, &worker)? {
+                    Some(entries) => (entries, false),
+                    None => {
+                        let tail = if cfg!(any(target_os = "linux", target_vendor = "apple", windows)) {
+                            ChildTail::End
+                        } else {
+                            ChildTail::Unknown
+                        };
+                        let page = ChildPage {
+                            keys: Vec::new(), child_prefixes: Vec::new(), unreadable: 0, missing_names: false, tail,
+                        };
                         return settled(page, false);
-                    };
-                    (entries, false)
-                }
+                    }
+                },
             };
-            for _ in 0..limit {
-                require_read_caller(&worker)?;
-                let entry = match entries.next(&worker) {
-                    Ok(Some(entry)) => entry,
-                    Ok(None) => {
-                        if !interrupted && entries.certifies_complete(&root, &prefix, &worker) {
-                            page.tail = ChildTail::End;
-                        }
-                        return settled(page, true);
-                    }
-                    Err(_) => {
-                        interrupted = true;
-                        page.missing_names = true;
-                        continue;
-                    }
-                };
-                require_read_caller(&worker)?;
-                if !entries.is_regular(&entry).is_ok_and(|regular| regular) {
-                    page.unreadable += 1;
-                    continue;
-                }
-                let name = entry.name();
-                let Some(name) = name.to_str() else { page.unreadable += 1; continue };
-                if name.starts_with('.') {
-                    page.unreadable += 1;
-                    continue;
-                }
-                match ObjectKey::new(format!("{}/{}", prefix.as_str(), name)) {
-                    Ok(child) => page.keys.push(child),
-                    Err(_) => page.unreadable += 1,
-                }
-            }
-            page.tail = ChildTail::More(ChildCursor::Local(Box::new(ChildDirectory { namespace, prefix, entries, interrupted })));
+            let page = collect_child_page(&root, prefix, namespace, limit, &worker, entries, interrupted)?;
             settled(page, true)
         }).await
     }
@@ -813,13 +869,7 @@ impl BlobStore for FsBlobStore {
                 Err(error) => return Err(error),
             }
             let staged = stage_path(&root, generation);
-            let file = File::options().write(true).open(&staged).map_err(|error| {
-                if error.kind() == std::io::ErrorKind::NotFound {
-                    ended(&root, format!("staged upload for {key} was aborted or already ended"), apple_sync)
-                } else {
-                    Error::io(&staged, error)
-                }
-            })?;
+            let file = open_staged_for_complete(&root, &key, generation, apple_sync)?;
             // `stage` synced these bytes. No state outlives the call that made it, so this one syncs the unchanged file again.
             let objects = Publication { root: &root, apple_sync };
             let synced = Written::<Publication<'_>>::opened(objects, &staged, &dest, file)
@@ -949,7 +999,7 @@ impl BlobStore for FsBlobStore {
                 let mut guard = lock.lock(Custody::Durable)?;
                 let Some(mut file) = guard.find(&key, &Arc::downgrade(&caller), Step::Before)? else { return Ok(None) };
                 let meta = object_metadata::read(&file, &path, &key)?;
-                if meta.tag != object_metadata::tag(stage_id) || expected.length.is_some_and(|length| meta.size != length) {
+                if meta.tag != object_metadata::tag(stage_id) || !matches_expected_length(expected.length, meta.size) {
                     return Ok(None);
                 }
                 let mut bytes = Vec::new();

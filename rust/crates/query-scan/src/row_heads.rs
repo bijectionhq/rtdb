@@ -115,53 +115,77 @@ pub open spec fn reads_ids<E, F: Fn(usize) -> Result<u128, E>>(id_at: F, ids: Se
 
 /// The first row after `row` of another id in a page of `rows` rows.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(ids): Ghost<Seq<u128>>
-    requires row < rows, rows == ids.len(), ascending(ids), ids[row as int] == id, reads_ids(id_at, ids),
+    requires
+        row < rows,
+        forall|r: usize| #[trigger] call_requires(id_at, (r,)),
     ensures
-        out matches Ok(Some(next)) ==> row < next < rows && id < ids[next as int]
-            && forall|i: int| row <= i < next ==> #[trigger] ids[i] == id,
-        out matches Ok(None) ==> forall|i: int| row <= i < rows ==> #[trigger] ids[i] == id,
+        forall|ids: Seq<u128>|
+            rows == ids.len() && ascending(ids) && ids[row as int] == id && #[trigger] reads_ids(id_at, ids) ==> {
+                &&& out matches Ok(Some(next)) ==> row < next < rows && id < ids[next as int]
+                    && forall|i: int| row <= i < next ==> #[trigger] ids[i] == id
+                &&& out matches Ok(None) ==> forall|i: int| row <= i < rows ==> #[trigger] ids[i] == id
+            },
 ))]
 pub(crate) fn later_row<E, F: Fn(usize) -> Result<u128, E>>(row: usize, rows: usize, id: u128, id_at: F) -> Result<Option<usize>, E> {
     // Most rows have few versions, so the next two places are read before the search.
     let mut from = row + 1;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            row < from <= rows, rows == ids.len(), ascending(ids), reads_ids(id_at, ids),
-            forall|i: int| row <= i < from ==> #[trigger] ids[i] == id,
+            row < from <= rows,
+            forall|r: usize| #[trigger] call_requires(id_at, (r,)),
+            forall|ids: Seq<u128>|
+                rows == ids.len() && ascending(ids) && ids[row as int] == id && #[trigger] reads_ids(id_at, ids) ==>
+                forall|i: int| row <= i < from ==> #[trigger] ids[i] == id,
         decreases rows - from,
     ))]
     while from < rows && from - row < 3 {
         let here = match id_at(from) { Ok(here) => here, Err(refusal) => return Err(refusal) };
-        #[cfg(verus_keep_ghost)]
-        proof! { assert(ids[row as int] <= ids[from as int]); }
         if id < here { return Ok(Some(from)); }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|ids: Seq<u128>|
+                rows == ids.len() && ascending(ids) && ids[row as int] == id && #[trigger] reads_ids(id_at, ids)
+                implies ids[from as int] == id by {
+                assert(ids[row as int] <= ids[from as int]);
+            }
+        }
         from += 1;
     }
-    #[cfg(verus_keep_ghost)]
-    proof_decl! { let ghost still = |place: usize| ids[place as int] <= id; let ghost ids_g = Ghost(ids); }
     let same = {
-        #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out matches Ok(held) ==> held == (ids_g@[place as int] <= id)))]
+        #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+            ensures forall|ids: Seq<u128>| rows == ids.len() && #[trigger] reads_ids(id_at, ids)
+                && out matches Ok(held) ==> held == (ids[place as int] <= id)
+        ))]
         |place: usize| -> Result<bool, E> { match id_at(place) { Ok(here) => Ok(here <= id), Err(refusal) => Err(refusal) } }
     };
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(still) }
+    proof_with! { Ghost(|_place: usize| false) }
     let found = cut::try_partition_places(from, rows, same);
     match found {
         Ok(next) => {
             #[cfg(verus_keep_ghost)]
             proof! {
                 let all = cut::places(rows as int);
-                assert forall|i: int, j: int| from <= i < j < rows && still(#[trigger] all[j]) implies still(#[trigger] all[i]) by {
-                    assert(all[i] == i as usize && all[j] == j as usize);
-                    assert(ids[i] <= ids[j]);
+                assert forall|ids: Seq<u128>|
+                    rows == ids.len() && ascending(ids) && ids[row as int] == id && #[trigger] reads_ids(id_at, ids) implies {
+                    &&& (next < rows ==> row < next < rows && id < ids[next as int]
+                        && forall|i: int| row <= i < next ==> #[trigger] ids[i] == id)
+                    &&& (next >= rows ==> forall|i: int| row <= i < rows ==> #[trigger] ids[i] == id)
+                } by {
+                    let still = |place: usize| ids[place as int] <= id;
+                    assert(cut::tries_places(same, still));
+                    assert forall|i: int, j: int| from <= i < j < rows && still(#[trigger] all[j]) implies still(#[trigger] all[i]) by {
+                        assert(all[i] == i as usize && all[j] == j as usize);
+                        assert(ids[i] <= ids[j]);
+                    }
+                    assert(cut::descends(all, still, from as int, rows as int));
+                    assert(cut::cut(all, still, from as int, next as int, rows as int));
+                    assert forall|i: int| row <= i < next implies #[trigger] ids[i] == id by {
+                        assert(ids[row as int] <= ids[i]);
+                        if from <= i { assert(still(all[i]) && all[i] == i as usize); }
+                    }
+                    if next < rows { assert(!still(all[next as int]) && all[next as int] == next); }
                 }
-                assert(cut::descends(all, still, from as int, rows as int));
-                assert forall|i: int| row <= i < next implies #[trigger] ids[i] == id by {
-                    assert(ids[row as int] <= ids[i]);
-                    if from <= i { assert(still(all[i]) && all[i] == i as usize); }
-                }
-                if next < rows { assert(!still(all[next as int]) && all[next as int] == next); }
             }
             Ok(if next < rows { Some(next) } else { None })
         }
@@ -221,9 +245,11 @@ pub(crate) fn take(heads: &mut Vec<Head>, next: Option<Head>) -> Head {
 /// Leaves the versions of `row` that are not read yet. Each page that stood at one goes on to what `after` gives it, and no
 /// other page moves.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(next): Ghost<NextHead>
     requires
-        arranged(old(heads)@), goes_past(after, next),
+        arranged(old(heads)@),
+        forall|head: Head| #[trigger] call_requires(after, (head,)),
+        forall|head: Head, res: Result<Option<Head>, E>| #[trigger] call_ensures(after, (head,), res)
+            ==> (res matches Ok(Some(following)) ==> head.rank.0 < following.rank.0),
         forall|i: int| 0 <= i < old(heads)@.len() ==> row <= (#[trigger] old(heads)@[i]).rank.0,
     ensures
         out is Ok ==> {
@@ -231,20 +257,25 @@ pub(crate) fn take(heads: &mut Vec<Head>, next: Option<Head>) -> Head {
             &&& forall|i: int| 0 <= i < final(heads)@.len() ==> row < (#[trigger] final(heads)@[i]).rank.0
             &&& forall|head: Head| head.rank.0 != row ==>
                 #[trigger] old(heads)@.to_multiset().count(head) <= final(heads)@.to_multiset().count(head)
-            &&& forall|head: Head| head.rank.0 == row && #[trigger] old(heads)@.to_multiset().count(head) > 0 ==>
-                (next(head) matches Some(following) ==> final(heads)@.to_multiset().count(following) > 0)
+            &&& forall|next: NextHead| #[trigger] goes_past(after, next) ==>
+                forall|head: Head| head.rank.0 == row && #[trigger] old(heads)@.to_multiset().count(head) > 0 ==>
+                    (next(head) matches Some(following) ==> final(heads)@.to_multiset().count(following) > 0)
         },
 ))]
 pub(crate) fn leave_row<E, F: Fn(Head) -> Result<Option<Head>, E>>(heads: &mut Vec<Head>, row: u128, after: F) -> Result<(), E> {
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            arranged(heads@), goes_past(after, next),
+            arranged(heads@),
+            forall|head: Head| #[trigger] call_requires(after, (head,)),
+            forall|head: Head, res: Result<Option<Head>, E>| #[trigger] call_ensures(after, (head,), res)
+                ==> (res matches Ok(Some(following)) ==> head.rank.0 < following.rank.0),
             forall|i: int| 0 <= i < heads@.len() ==> row <= (#[trigger] heads@[i]).rank.0,
             forall|head: Head| head.rank.0 != row ==>
                 #[trigger] old(heads)@.to_multiset().count(head) <= heads@.to_multiset().count(head),
-            forall|head: Head| head.rank.0 == row && #[trigger] old(heads)@.to_multiset().count(head) > 0 ==>
-                heads@.to_multiset().count(head) > 0
-                || (next(head) matches Some(following) ==> heads@.to_multiset().count(following) > 0),
+            forall|next: NextHead| #[trigger] goes_past(after, next) ==>
+                forall|head: Head| head.rank.0 == row && #[trigger] old(heads)@.to_multiset().count(head) > 0 ==>
+                    heads@.to_multiset().count(head) > 0
+                    || (next(head) matches Some(following) ==> heads@.to_multiset().count(following) > 0),
         decreases standing_at(heads@, row),
     ))]
     while !heads.is_empty() && heads[0].rank.0 == row {
@@ -259,7 +290,6 @@ pub(crate) fn leave_row<E, F: Fn(Head) -> Result<Option<Head>, E>>(heads: &mut V
         #[cfg(verus_keep_ghost)]
         proof! {
             broadcast use vstd::multiset::group_multiset_axioms;
-            assert(following == next(head));
             one_fewer_stands(before, head, following, heads@);
             before.to_multiset_ensures();
             heads@.to_multiset_ensures();
@@ -292,9 +322,13 @@ pub(crate) fn leave_row<E, F: Fn(Head) -> Result<Option<Head>, E>>(heads: &mut V
             }
         }
         heads@.to_multiset_ensures();
-        assert forall|head: Head| head.rank.0 == row && #[trigger] old(heads)@.to_multiset().count(head) > 0 implies
-            (next(head) matches Some(following) ==> heads@.to_multiset().count(following) > 0) by {
-            if heads@.to_multiset().count(head) > 0 { assert(heads@.contains(head)); }
+        assert forall|next: NextHead| #[trigger] goes_past(after, next) implies
+            forall|head: Head| head.rank.0 == row && #[trigger] old(heads)@.to_multiset().count(head) > 0 ==>
+                (next(head) matches Some(following) ==> heads@.to_multiset().count(following) > 0) by {
+            assert forall|head: Head| head.rank.0 == row && #[trigger] old(heads)@.to_multiset().count(head) > 0 implies
+                (next(head) matches Some(following) ==> heads@.to_multiset().count(following) > 0) by {
+                if heads@.to_multiset().count(head) > 0 { assert(heads@.contains(head)); }
+            }
         }
     }
     Ok(())

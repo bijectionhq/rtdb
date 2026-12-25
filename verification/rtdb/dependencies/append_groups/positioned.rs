@@ -149,7 +149,7 @@ fn packet<B, C, W, L, N>(
         },
 {
     let mut inspected = Ghost(0nat);
-    let ranges = groups::split(records, size, false, true, width, &mut inspected)?;
+    let ranges = groups::split(records, size, false, true, &mut inspected)?;
     if ordinal >= ranges.len() { return Ok((ranges, None, None)); }
     let g = &ranges[ordinal];
     proof { assert(joined(records@, width@, ranges@, ordinal as int)); }
@@ -281,7 +281,7 @@ fn submission<B, P, F, A, R, S, L, N>(
         },
 {
     let mut inspected = Ghost(0nat);
-    let sent = groups::split(records, size, false, true, width, &mut inspected);
+    let sent = groups::split(records, size, false, true, &mut inspected);
     let mut reconstructed = Ghost(Seq::empty());
     let mut matched = Ghost(0nat);
     let caller = |segment: SegmentId, group: &[(Lsn, Record<B>)], limit: Option<i64>|
@@ -291,9 +291,12 @@ fn submission<B, P, F, A, R, S, L, N>(
         received(segment, group, limit, &leaf, &node)
     };
     let model = Ghost(origin(order@, packet@, chain@, leaf, node));
-    proof { assert(prepared::projections(model@, read, caller)); }
+    proof {
+        assert(prepared::projections(model@, read, caller));
+        assert(prepared::binds_model(packets, size, ordered, read, caller, step, width@, model@));
+    }
     let accepts = prepared::bind(records, packets, seed, ceiling, size, ordered, read, caller, step,
-        width, model, &mut reconstructed, &mut matched);
+        &mut reconstructed, &mut matched);
     proof {
         if sent is Ok {
             let original = sent.unwrap()@;

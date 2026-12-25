@@ -24,7 +24,12 @@
     "proof::production::write_admission": "rust/crates/trust/src/authorization/decision.rs",
     "proof::laws::write_provenance_needs_a_write_permit_its_exact_actor_and_observed_position": "verification/verus/capability_admission/laws.rs",
     "proof::laws::reaction_waits_for_a_lagging_observation_and_fails_other_authority": "verification/verus/capability_admission/laws.rs",
-    "proof::laws::a_recorded_withdrawal_revokes_a_configured_source": "verification/verus/capability_admission/laws.rs"
+    "proof::laws::a_recorded_withdrawal_revokes_a_configured_source": "verification/verus/capability_admission/laws.rs",
+    "proof::production::is_nonzero": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::production::valid_reaction_target": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::production::export_admitted": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::production::copy_actor_bound": "rust/crates/trust/src/authorization/decision.rs",
+    "proof::production::member_page_admitted": "rust/crates/trust/src/authorization/decision.rs"
   },
   "controls": {
     "use_foreign_pool": {
@@ -431,6 +436,91 @@
         {
           "file": "rust/crates/trust/src/authorization/decision.rs",
           "function": "write_admission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_bytes_count_as_nonzero": {
+      "defect": "An all-zero identifier passes the nonzero check.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "        i += 1;\n    }\n    false\n}\n\n/// Whether a keyed reaction",
+          "replace": "        i += 1;\n    }\n    true\n}\n\n/// Whether a keyed reaction"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "is_nonzero",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "zero_transaction_reaction_admitted": {
+      "defect": "A reaction target with transaction id zero is accepted.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    tx > 0 && is_nonzero(enrollment) && is_nonzero(firing) && is_nonzero(effect)\n}",
+          "replace": "    is_nonzero(enrollment) && is_nonzero(firing) && is_nonzero(effect)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "valid_reaction_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "export_without_all_labels_admitted": {
+      "defect": "An export request without whole-label coverage is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    !needs_export || (admits_copy_export && all_labels)\n}",
+          "replace": "    !needs_export || admits_copy_export\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "export_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "copy_actor_bound_with_mismatched_key": {
+      "defect": "A copy export binds an actor whose key does not match the verified member.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    needed_bits == expected_bits && unrestricted && key_matches\n}",
+          "replace": "    needed_bits == expected_bits && unrestricted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "copy_actor_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "member_page_admitted_at_expiry": {
+      "defect": "A member page is admitted at its exact expiry instant.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "find": "    is_nonzero(member) && expires_at > now\n}",
+          "replace": "    is_nonzero(member) && expires_at >= now\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/authorization/decision.rs",
+          "function": "member_page_admitted",
           "category": "postcondition not satisfied"
         }
       ]

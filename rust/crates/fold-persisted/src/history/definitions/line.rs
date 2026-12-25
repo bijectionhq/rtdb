@@ -156,21 +156,22 @@ impl Asked {
 /// The definition that a read resolves to: the newest one that it has reached. Of the definitions that one commit set, the
 /// last one counts.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires placed(defined@, place, lines@),
-    ensures
-        out is None ==> forall|k: int| 0 <= k < lines@.len() ==> !asked.has_reached(#[trigger] lines@[k]),
-        out is Some ==> exists|k: int| #[trigger] asked.resolves(lines@, k) && *out->Some_0 == defined@[k],
+    requires forall|i: int| 0 <= i < defined@.len() ==> #[trigger] call_requires(place, (&defined@[i],)),
+    ensures forall|lines: Seq<Line>| #[trigger] placed(defined@, place, lines) ==> {
+        &&& out is None ==> forall|k: int| 0 <= k < lines.len() ==> !asked.has_reached(#[trigger] lines[k])
+        &&& out is Some ==> exists|k: int| #[trigger] asked.resolves(lines, k) && *out->Some_0 == defined@[k]
+    },
 ))]
 pub(crate) fn newest<'a, E: 'a, Place: Fn(&'a E) -> Line>(
     defined: &'a [E], asked: Asked, place: Place,
-    #[cfg(verus_keep_ghost)] lines: Ghost<Seq<Line>>,
 ) -> Option<&'a E> {
     let mut at = defined.len();
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             at <= defined@.len(),
-            placed(defined@, place, lines@),
-            forall|j: int| at <= j < lines@.len() ==> !asked.has_reached(#[trigger] lines@[j]),
+            forall|i: int| 0 <= i < defined@.len() ==> #[trigger] call_requires(place, (&defined@[i],)),
+            forall|lines: Seq<Line>| #[trigger] placed(defined@, place, lines) ==>
+                forall|j: int| at <= j < lines.len() ==> !asked.has_reached(#[trigger] lines[j]),
         decreases at,
     ))]
     while at > 0 {
@@ -178,7 +179,12 @@ pub(crate) fn newest<'a, E: 'a, Place: Fn(&'a E) -> Line>(
         let candidate = &defined[at];
         if asked.reached(place(candidate)) {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(asked.resolves(lines@, at as int)); }
+            proof! {
+                assert forall|lines: Seq<Line>| #[trigger] placed(defined@, place, lines) implies
+                    exists|k: int| #[trigger] asked.resolves(lines, k) && *candidate == defined@[k] by {
+                    assert(asked.resolves(lines, at as int));
+                }
+            }
             return Some(candidate);
         }
     }
@@ -188,24 +194,27 @@ pub(crate) fn newest<'a, E: 'a, Place: Fn(&'a E) -> Line>(
 /// The first version whose rows a read at `position` shows. It is 0 where the read resolves to no definition, and the last
 /// version, which no row has, while the name is dropped.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires placed(defined@, place, lines@),
-    ensures
-        (forall|k: int| 0 <= k < lines@.len() ==> position < (#[trigger] lines@[k]).position) ==> out == 0,
-        forall|k: int, version: u64| #[trigger] shown_to(lines@, position, k) && version < u64::MAX
-            ==> (out <= version <==> #[trigger] lines@[k].shows_row(version)),
+    requires forall|i: int| 0 <= i < defined@.len() ==> #[trigger] call_requires(place, (&defined@[i],)),
+    ensures forall|lines: Seq<Line>| #[trigger] placed(defined@, place, lines) ==> {
+        &&& (forall|k: int| 0 <= k < lines.len() ==> position < (#[trigger] lines[k]).position) ==> out == 0
+        &&& forall|k: int, version: u64| #[trigger] shown_to(lines, position, k) && version < u64::MAX
+            ==> (out <= version <==> #[trigger] lines[k].shows_row(version))
+    },
 ))]
 pub(crate) fn shown_from<'a, E: 'a, Place: Fn(&'a E) -> Line + Copy>(
     defined: &'a [E], position: u64, place: Place,
-    #[cfg(verus_keep_ghost)] lines: Ghost<Seq<Line>>,
 ) -> u64 {
     let asked = Asked::Position(position);
-    let found = match newest(defined, asked, place, #[cfg(verus_keep_ghost)] lines) {
+    let found = match newest(defined, asked, place) {
         Some(found) => found,
         None => {
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert forall|k: int| !#[trigger] shown_to(lines@, position, k) by {
-                    if shown_to(lines@, position, k) { assert(asked.has_reached(lines@[k])); }
+                assert forall|lines: Seq<Line>| #[trigger] placed(defined@, place, lines) implies
+                    forall|k: int| !#[trigger] shown_to(lines, position, k) by {
+                    assert forall|k: int| !#[trigger] shown_to(lines, position, k) by {
+                        if shown_to(lines, position, k) { assert(asked.has_reached(lines[k])); }
+                    }
                 }
             }
             return 0;
@@ -214,13 +223,19 @@ pub(crate) fn shown_from<'a, E: 'a, Place: Fn(&'a E) -> Line + Copy>(
     let line = place(found);
     #[cfg(verus_keep_ghost)]
     proof! {
-        let at = choose|at: int| #[trigger] asked.resolves(lines@, at) && *found == defined@[at];
-        assert(shown_to(lines@, position, at));
-        assert(call_ensures(place, (&defined@[at],), line));
-        assert(line == lines@[at]);
-        assert forall|k: int| #[trigger] shown_to(lines@, position, k) implies k == at by {
-            if k < at { assert(position < lines@[at].position); }
-            if at < k { assert(position < lines@[k].position); }
+        assert forall|lines: Seq<Line>| #[trigger] placed(defined@, place, lines) implies {
+            &&& (forall|k: int| 0 <= k < lines.len() ==> position < (#[trigger] lines[k]).position) ==> line.rows_from() == 0
+            &&& forall|k: int, version: u64| #[trigger] shown_to(lines, position, k) && version < u64::MAX
+                ==> (line.rows_from() <= version <==> #[trigger] lines[k].shows_row(version))
+        } by {
+            let at = choose|at: int| #[trigger] asked.resolves(lines, at) && *found == defined@[at];
+            assert(shown_to(lines, position, at));
+            assert(call_ensures(place, (&defined@[at],), line));
+            assert(line == lines[at]);
+            assert forall|k: int| #[trigger] shown_to(lines, position, k) implies k == at by {
+                if k < at { assert(position < lines[at].position); }
+                if at < k { assert(position < lines[k].position); }
+            }
         }
     }
     line.rows_from()

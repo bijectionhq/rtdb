@@ -33,7 +33,8 @@
     "proof::laws::no_question_adds_a_right": "verification/verus/leaf_rights/laws.rs",
     "proof::laws::a_birth_that_extends_nothing_is_no_birth": "verification/verus/leaf_rights/laws.rs",
     "proof::laws::the_extension_of_one_right_leaves_the_other": "verification/verus/leaf_rights/laws.rs",
-    "proof::laws::who_orders_acts_alone_reads_and_writes_nothing": "verification/verus/leaf_rights/laws.rs"
+    "proof::laws::who_orders_acts_alone_reads_and_writes_nothing": "verification/verus/leaf_rights/laws.rs",
+    "proof::set::RightSet::from_distinct": "rust/crates/trust/src/rights/set.rs"
   },
   "controls": {
     "an_unknown_access_bit_is_read": {
@@ -423,6 +424,23 @@
         {
           "file": "rust/crates/trust/src/rights/set.rs",
           "function": "without",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "duplicate_right_accepted_in_from_distinct": {
+      "defect": "A duplicate right is silently accepted instead of refused.",
+      "mutate": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "find": "            if set.contains(right) {\n                #[cfg(verus_keep_ghost)]\n                proof! {",
+          "replace": "            if false && set.contains(right) {\n                #[cfg(verus_keep_ghost)]\n                proof! {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/trust/src/rights/set.rs",
+          "function": "from_distinct",
           "category": "postcondition not satisfied"
         }
       ]

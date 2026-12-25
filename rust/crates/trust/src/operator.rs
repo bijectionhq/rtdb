@@ -15,6 +15,8 @@ use sha2::{Digest, Sha256};
 
 use crate::{errors::OPERATOR_DENIED, operator_step::{self, Use}};
 
+pub use crate::operator_step::OperatorEffect;
+
 /// A named operator of one cell, as its admitted mTLS channel proved it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OperatorActor {
@@ -61,13 +63,6 @@ impl OperatorActor {
     pub fn cell(&self) -> &CellName {
         &self.cell
     }
-}
-
-/// Whether an operation can change durable state.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum OperatorEffect {
-    Read,
-    Write,
 }
 
 /// The exact Cell, founder, fence, database, route or extension target an operation names.
@@ -172,7 +167,7 @@ impl Permit {
     }
 
     pub fn writes(&self) -> bool {
-        self.operation.effect == OperatorEffect::Write
+        self.operation.effect.is_write()
     }
 }
 

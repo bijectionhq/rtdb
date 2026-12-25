@@ -333,6 +333,17 @@ impl Succession {
             Fate::Lost(_) | Fate::Ended(_) | Fate::Refused => false,
         }
     }
+
+    /// A fork takes the parent's place or stands beside it, as its birth says.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+        out == if purpose == crate::lineage::ForkPurpose::Continue { Self::Continue } else { Self::Branch },
+    ))]
+    pub fn for_fork(purpose: crate::lineage::ForkPurpose) -> Self {
+        match purpose {
+            crate::lineage::ForkPurpose::Branch => Self::Branch,
+            crate::lineage::ForkPurpose::Continue => Self::Continue,
+        }
+    }
 }
 
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
@@ -352,10 +363,7 @@ impl vstd::std_specs::convert::FromSpecImpl<crate::lineage::ForkPurpose> for Suc
 #[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl From<crate::lineage::ForkPurpose> for Succession {
     fn from(purpose: crate::lineage::ForkPurpose) -> Self {
-        match purpose {
-            crate::lineage::ForkPurpose::Branch => Self::Branch,
-            crate::lineage::ForkPurpose::Continue => Self::Continue,
-        }
+        Self::for_fork(purpose)
     }
 }
 

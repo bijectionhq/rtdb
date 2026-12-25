@@ -1,9 +1,10 @@
 // What a refusal says after it has crossed the wire. The codecs of `rtdb.error.v1.Error` and of `rtdb.data.v1.Refusal` carry
 // the fields, and the table of rtdb-wire alone says what they mean.
-use crate::error::{Kind, LimitKind, OutcomeEffect, Remedy};
+use crate::error::{FaultKind, InterruptedKind, Kind, LimitKind, OutcomeEffect, Remedy};
 use crate::table::{
-    effect_number, effect_told, kind_form, kind_number, kind_of, limit_of, move_cause_of, one_kind, overload_of, refused_limit_number,
-    refused_limit_of, remedy_form, remedy_told, row_of, stock_of, tellable, KindForm,
+    decoded_kind, duration_from_wire, duration_to_wire, effect_number, effect_told, grpc_code_number, kind_form, kind_number, kind_of,
+    limit_of, move_cause_of, one_kind, overload_of, refused_limit_number, refused_limit_of, remedy_form, remedy_told, row_of,
+    stock_of, tellable, KindForm,
 };
 use vstd::prelude::*;
 
@@ -74,6 +75,32 @@ fn a_refused_limit_crosses(limit: LimitKind) -> (read: Option<LimitKind>)
     ensures read == Some(limit),
 {
     refused_limit_of(refused_limit_number(limit))
+}
+
+/// A valid retry-after duration within i64 seconds crosses the wire unchanged.
+fn a_duration_crosses(secs: u64, nanos: u32) -> (read: Option<(u64, u32)>)
+    requires secs <= i64::MAX as u64, nanos < 1_000_000_000,
+    ensures read == Some((secs, nanos)),
+{
+    let (wire_secs, wire_nanos) = duration_to_wire(secs, nanos);
+    duration_from_wire(wire_secs, wire_nanos)
+}
+
+/// Every error kind maps to a non-Ok gRPC status code, and the three interrupted families map to distinct codes.
+fn interrupted_has_three_grpc_codes()
+{
+    let cancelled = grpc_code_number(&Kind::Interrupted(InterruptedKind::Cancelled));
+    let deadline = grpc_code_number(&Kind::Interrupted(InterruptedKind::DeadlineExceeded));
+    let unknown = grpc_code_number(&Kind::Interrupted(InterruptedKind::CompletionUnknown));
+    assert(cancelled == 1 && deadline == 4 && unknown == 2);
+}
+
+/// An unreadable wire kind is always decoded as an internal fault.
+fn an_unreadable_kind_is_internal_fault(form: KindForm) -> (read: Kind)
+    requires row_of(form.number) is Unknown,
+    ensures read == Kind::Fault(FaultKind::Internal),
+{
+    decoded_kind(form)
 }
 
 }

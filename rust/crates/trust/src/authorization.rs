@@ -15,6 +15,7 @@ use crate::{
     trust_roots::{AdmittedCapability, CapabilityRootObservation, TrustRootFreshness, invalid_grant},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod decision;
 mod reaction;
 
@@ -184,9 +185,10 @@ impl Authorized<DatabaseTarget> {
         let database = self.target;
         let needed = RightSet::only(Right::Read).with(Right::ReadProtected).with(Right::Export);
         let member = actor.member_in(&database.cell).ok_or_else(invalid_grant)?;
-        if database.needed != needed || *database.visibility.read_scope() != ReaderScope::Unrestricted
-            || matches!(member, TenantMember::CapabilityKey { key_digest, .. } if key_digest != verified_member)
-        {
+        let key_mismatch = matches!(member, TenantMember::CapabilityKey { key_digest, .. } if key_digest != verified_member);
+        if !decision::copy_actor_bound(
+            database.needed.bits(), needed.bits(), *database.visibility.read_scope() == ReaderScope::Unrestricted, !key_mismatch,
+        ) {
             return Err(invalid_grant());
         }
         Ok(Authorized { target: CopyExportTarget { database, actor } })
@@ -290,7 +292,7 @@ pub(crate) fn authorize_member_page(
     observation: CapabilityRootObservation<'_>, member: [u8; 16], now: WallTime,
 ) -> Result<Authorized<MemberPageTarget>> {
     let capability = observation.capability();
-    if member == [0; 16] || capability.expires_at() <= now {
+    if !decision::member_page_admitted(&member, now.as_micros(), capability.expires_at().as_micros()) {
         return Err(invalid_grant());
     }
     Ok(Authorized {
@@ -309,9 +311,8 @@ pub(crate) fn authorize(
     let labels = capability.label_coverage();
     let target = AccessTarget::Database { id, birth_key, labels };
     let rights = capability.rights_at_birth(ceilings);
-    if needed.contains(Right::Export) && (!capability.access().is_some_and(crate::access::Access::admits_copy_export)
-        || labels != &crate::capability::LabelCoverage::All)
-    {
+    let admits_export = capability.access().is_some_and(crate::access::Access::admits_copy_export);
+    if !decision::export_admitted(needed.contains(Right::Export), admits_export, labels == &crate::capability::LabelCoverage::All) {
         return Err(invalid_grant());
     }
     if !decision::authorize(

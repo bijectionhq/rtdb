@@ -2,11 +2,15 @@
 
 #[path = "../../../rust/crates/sql-ident/src/quoting.rs"]
 mod production;
+pub use production as quoting;
 
 #[path = "../../../rust/crates/sql-ident/src/unquoted.rs"]
 mod unquoted;
 
 #[path = "../../../rust/crates/sql-ident/src/lexicon.rs"]
 mod lexicon;
+
+#[path = "../../../rust/crates/sql-ident/src/qualified.rs"]
+mod qualified;
 
 fn main() {}

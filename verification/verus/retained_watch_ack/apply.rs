@@ -24,7 +24,7 @@ fn installed<B, M, F, E, D, H>(
     let ghost prior = *durable;
     let ghost before = (obs@.head)(prior).2;
     let ghost (applied, folded, after) = (obs@.head)(next);
-    let result = applied::commit(q, receipts, through, durable, next, view, inspect, same, obs);
+    let result = applied::commit(q, receipts, through, durable, next, view, inspect, same);
     assert(result.is_ok() == obs@.accepts(pending, receipts@, through, applied, folded, before, after));
     assert((result == Err(applied::Failure::Predecessor)) ==
         (applied::ready(pending, n, through, applied, folded) &&

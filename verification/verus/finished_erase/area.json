@@ -19,6 +19,9 @@
     "proof::laws::a_receipt_waits_for_every_database": "verification/verus/finished_erase/laws.rs",
     "proof::finished::may_have_punctured": "rust/crates/erase-ledger/src/finished.rs",
     "proof::finished::puncture_left": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::finished::receipt_is_valid": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::finished::receipt_covers_entry": "rust/crates/erase-ledger/src/finished.rs",
+    "proof::finished::unproven_erase_valid": "rust/crates/erase-ledger/src/finished.rs",
     "proof::laws::no_puncture_is_forgotten": "verification/verus/finished_erase/laws.rs"
   },
   "controls": {
@@ -273,6 +276,57 @@
         {
           "file": "rust/crates/erase-ledger/src/finished.rs",
           "function": "puncture_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "unsettled_receipt_passes_check": {
+      "defect": "A receipt without durable settlement passes validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "        && c.settlement_covers && c.observed_after_erased && c.record_before_observed\n}",
+          "replace": "        && c.observed_after_erased && c.record_before_observed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "receipt_is_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "undischarged_receipt_covers_entry": {
+      "defect": "A receipt whose scope is not discharged still covers its entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    same_ops_and_times && same_metadata && same_routers && discharged\n}",
+          "replace": "    same_ops_and_times && same_metadata && same_routers\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "receipt_covers_entry",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "empty_unproven_erase_accepted": {
+      "defect": "An unproven erase with no missing line passes validation.",
+      "mutate": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "find": "    same_issuer && same_position && has_missing\n}",
+          "replace": "    same_issuer && same_position\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erase-ledger/src/finished.rs",
+          "function": "unproven_erase_valid",
           "category": "postcondition not satisfied"
         }
       ]

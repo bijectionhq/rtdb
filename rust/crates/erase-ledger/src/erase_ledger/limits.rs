@@ -17,7 +17,8 @@ pub const SUBJECT_BYTES: u64 = 192;
 /// alone. Every read goes on above it, and so does an entry that resolves an ancestor's erase: a fork reads the ledgers of its
 /// ancestors, whose erases it can neither refuse nor foresee.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum LedgerRoom {
     Free,
     /// Past half of the limit: the operator is told, and erases still pass.
@@ -59,4 +60,66 @@ pub(super) fn removal_due(erase_by: i64, earlier: bool, window: Option<i64>) -> 
         Some(window) => if earlier && window > erase_by { window } else { erase_by },
         None => erase_by,
     }
+}
+
+/// Whether the cached reading covers the requested `chain` with every ledger serving the open root and no missing runs.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (chain_len == ledgers_len && all_serve && !any_lacks_runs),
+))]
+pub(super) fn cache_matches_chain(
+    chain_len: usize, ledgers_len: usize, all_serve: bool, any_lacks_runs: bool,
+) -> bool {
+    chain_len == ledgers_len && all_serve && !any_lacks_runs
+}
+
+/// Whether a seal preparation request names this database and a non-zero position.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (same_database && position > 0)))]
+pub(super) fn seal_group_valid(same_database: bool, position: u64) -> bool {
+    same_database && position > 0
+}
+
+/// Whether an entry at `position` lies strictly between `after` and `through`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (after < position && position < through)))]
+pub(super) fn position_in_range(position: u64, after: u64, through: u64) -> bool {
+    position > after && position < through
+}
+
+/// Whether an inherited mask range names a distinct foreign issuer and advances strictly past `after`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (!is_own && is_new && match after { Some(prev) => prev < through, None => true }),
+))]
+pub(super) fn inherited_range_valid(is_own: bool, is_new: bool, after: Option<u64>, through: u64) -> bool {
+    if is_own || !is_new {
+        return false;
+    }
+    match after {
+        Some(prev) => prev < through,
+        None => true,
+    }
+}
+
+/// Whether a refresh must confirm a mark over a ledger that has already retired entries or cached entries.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (has_retired || has_cached_newest)))]
+pub(super) fn should_check_whole(has_retired: bool, has_cached_newest: bool) -> bool {
+    has_retired || has_cached_newest
+}
+
+/// Whether a chain read reached the expected upper bound `through`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == match through { Some(expected) => newest == Some(expected), None => true },
+))]
+pub(super) fn suffix_reached_through(through: Option<u64>, newest: Option<u64>) -> bool {
+    match through {
+        Some(expected) => match newest {
+            Some(at) => at == expected,
+            None => false,
+        },
+        None => true,
+    }
+}
+
+/// Whether a database can still use cached runs: it has retired entries and no runs are open yet.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (has_retired && !has_runs)))]
+pub(super) fn ledger_lacks_runs(has_retired: bool, has_runs: bool) -> bool {
+    has_retired && !has_runs
 }

@@ -6,7 +6,11 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.verus]
+verify = true
+
 [features]
+verus = ["rtdb-value/verus", "rtdb-domain/verus"]
 test-support = []
 relay = ["dep:rtdb-identity"]
 

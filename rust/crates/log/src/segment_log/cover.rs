@@ -274,27 +274,33 @@ proof fn stopped<T>(m: Stream<T>, packets: Seq<T>, n: int)
         stopped(m, packets, n + 1);
     }
 }
+pub(super) open spec fn reads_stream<'a, T: 'a, L: Fn(&'a T) -> &'a [BatchSeal]>(
+    read: L, model: Stream<T>,
+) -> bool {
+    forall |p: &'a T, path: &'a [BatchSeal]| #[trigger] read.ensures((p,), path)
+        ==> path@ == (model.links)(*p)
+}
 }
 
 /// Both deferred and already observed groups can split off the last
 /// packet. Borrow the original reply that still covers this position.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
-        covering <= earlier@.len() ==> represents(model@, earlier@.push(*last), covering as int),
-        edge == (model@.edge)(*last, incoming@),
-        links@ == (model@.links)(incoming@),
         forall |p: &'a T| #[trigger] read.requires((p,)),
-        forall |p: &'a T, path: &'a [BatchSeal]| #[trigger] read.ensures((p,), path)
-            ==> path@ == (model@.links)(*p),
     ensures
         covering > earlier@.len() ==> out is None && final(scanned)@ == 0,
-        covering <= earlier@.len() ==> {
+        forall|model: Stream<T>, incoming: T|
+            #[trigger] reads_stream(read, model)
+            && edge == (model.edge)(*last, incoming)
+            && links@ == (model.links)(incoming)
+            && covering <= earlier@.len()
+            && #[trigger] represents(model, earlier@.push(*last), covering as int) ==> {
             let old = earlier@.push(*last);
-            let packets = old.push(incoming@);
-            let held = history(model@, old, old.len() as int).unwrap();
-            let next = history(model@, packets, packets.len() as int);
+            let packets = old.push(incoming);
+            let held = history(model, old, old.len() as int).unwrap();
+            let next = history(model, packets, packets.len() as int);
             &&& (out is Some) == (earlier@.len() < usize::MAX && next is Some)
-            &&& out matches Some(index) ==> represents(model@, packets, index as int)
+            &&& out matches Some(index) ==> represents(model, packets, index as int)
             &&& final(scanned)@ <= held.len()
             &&& edge is None || !edge.unwrap().0 ==> final(scanned)@ == 0
             &&& out is Some ==> {
@@ -306,25 +312,14 @@ proof fn stopped<T>(m: Stream<T>, packets: Seq<T>, n: int)
 pub(super) fn extend<'a, T: 'a, L: Fn(&'a T) -> &'a [BatchSeal]>(
     earlier: &'a [T], last: &'a T, covering: usize, read: L,
     edge: Option<(bool, VerifiedPacket)>, links: &[BatchSeal],
-    #[cfg(verus_keep_ghost)] model: Ghost<Stream<T>>,
-    #[cfg(verus_keep_ghost)] incoming: Ghost<T>,
     #[cfg(verus_keep_ghost)] scanned: &mut Ghost<nat>,
 ) -> Option<usize> {
     #[cfg(verus_keep_ghost)]
-    proof! {
-        *scanned = Ghost(0nat);
-        prefix(model@, earlier@.push(*last), incoming@, earlier@.len() as int + 1);
-    }
+    proof! { *scanned = Ghost(0nat); }
     let (same, packet) = edge?;
     if covering > earlier.len() { return None; }
     let owner = if covering == earlier.len() { last } else { &earlier[covering] };
     let source = read(owner);
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(read.ensures((owner,), source));
-        assert(*owner == earlier@.push(*last)[covering as int]);
-        assert(source@ == (model@.links)(*owner));
-    }
     let selected = advance_index(
         source, covering, earlier.len(), same, packet, links, #[cfg(verus_keep_ghost)] scanned,
     );
@@ -335,6 +330,29 @@ pub(super) fn extend<'a, T: 'a, L: Fn(&'a T) -> &'a [BatchSeal]>(
             assert(held.skip(1) =~= source@.skip(earlier@.len() + 1 - covering));
         }
         assert(links@.skip(0) =~= links@);
+        assert forall|model: Stream<T>, incoming: T|
+            #[trigger] reads_stream(read, model)
+            && edge == (model.edge)(*last, incoming)
+            && links@ == (model.links)(incoming)
+            && #[trigger] represents(model, earlier@.push(*last), covering as int) implies {
+            let old = earlier@.push(*last);
+            let packets = old.push(incoming);
+            let h = history(model, old, old.len() as int).unwrap();
+            let next = history(model, packets, packets.len() as int);
+            &&& (selected is Some) == (earlier@.len() < usize::MAX && next is Some)
+            &&& selected matches Some(index) ==> represents(model, packets, index as int)
+            &&& scanned@ <= h.len()
+            &&& edge is None || !edge.unwrap().0 ==> scanned@ == 0
+            &&& selected is Some ==> {
+                let retired = if edge.unwrap().0 { 0nat } else { h.len() };
+                scanned@ + retired + next.unwrap().len() == h.len() + links@.len()
+            }
+        } by {
+            prefix(model, earlier@.push(*last), incoming, earlier@.len() as int + 1);
+            assert(read.ensures((owner,), source));
+            assert(*owner == earlier@.push(*last)[covering as int]);
+            assert(source@ == (model.links)(*owner));
+        }
     }
     selected
 }
@@ -342,18 +360,21 @@ pub(super) fn extend<'a, T: 'a, L: Fn(&'a T) -> &'a [BatchSeal]>(
 /// Check the ordered submission once. The caller supplies the path on
 /// each verified reply and checks each adjacent edge before its path is used.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires bound(model@, links, edge),
+    requires
+        forall |p: &'a T| #[trigger] links.requires((p,)),
+        forall |a: &T, b: &T| #[trigger] edge.requires((a, b)),
     ensures
-        (out is Some) == (history(model@, packets@, packets@.len() as int) is Some),
-        out matches Some(path) ==> history(model@, packets@, packets@.len() as int) == Some(path@),
-        final(scanned)@ + final(retired)@ <= supplied(model@, packets@, packets@.len() as int),
-        out matches Some(path) ==> final(scanned)@ + final(retired)@ + path@.len()
-            == supplied(model@, packets@, packets@.len() as int),
+        forall|model: Stream<T>| #[trigger] bound(model, links, edge) ==> {
+            &&& (out is Some) == (history(model, packets@, packets@.len() as int) is Some)
+            &&& out matches Some(path) ==> history(model, packets@, packets@.len() as int) == Some(path@)
+            &&& final(scanned)@ + final(retired)@ <= supplied(model, packets@, packets@.len() as int)
+            &&& out matches Some(path) ==> final(scanned)@ + final(retired)@ + path@.len()
+                == supplied(model, packets@, packets@.len() as int)
+        },
 ))]
 pub(super) fn remaining<'a, T: 'a, L: Fn(&'a T) -> &'a [BatchSeal],
     E: Fn(&T, &T) -> Option<(bool, VerifiedPacket)>>(
     packets: &'a [T], links: L, edge: E,
-    #[cfg(verus_keep_ghost)] model: Ghost<Stream<T>>,
     #[cfg(verus_keep_ghost)] scanned: &mut Ghost<nat>,
     #[cfg(verus_keep_ghost)] retired: &mut Ghost<nat>,
 ) -> Option<&'a [BatchSeal]> {
@@ -368,40 +389,47 @@ pub(super) fn remaining<'a, T: 'a, L: Fn(&'a T) -> &'a [BatchSeal],
     #[cfg(verus_keep_ghost)]
     proof! {
         assert(links.ensures((first,), path));
-        assert(path@ == (model@.links)(*first));
-        assert(supplied(model@, packets@, 0) == 0);
+        assert forall|model: Stream<T>| #[trigger] bound(model, links, edge) implies {
+            &&& history(model, packets@, 1) == Some(path@)
+            &&& scanned@ + retired@ + path@.len() == supplied(model, packets@, 1)
+        } by {
+            assert(path@ == (model.links)(*first));
+            assert(supplied(model, packets@, 0) == 0);
+        }
     }
     let mut i = 1;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
             1 <= i <= packets.len(),
-            bound(model@, links, edge),
-            history(model@, packets@, i as int) == Some(path@),
-            scanned@ + retired@ + path@.len() == supplied(model@, packets@, i as int),
+            forall |p: &'a T| #[trigger] links.requires((p,)),
+            forall |a: &T, b: &T| #[trigger] edge.requires((a, b)),
+            forall|model: Stream<T>| #[trigger] bound(model, links, edge) ==> {
+                &&& history(model, packets@, i as int) == Some(path@)
+                &&& scanned@ + retired@ + path@.len() == supplied(model, packets@, i as int)
+            },
         decreases packets.len() - i,
     ))]
     while i < packets.len() {
         let before = &packets[i - 1];
         let next = &packets[i];
         let adjacent = edge(before, next);
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(edge.ensures((before, next), adjacent));
-            assert(adjacent == (model@.edge)(*before, *next));
-            assert(supplied(model@, packets@, i + 1)
-                == supplied(model@, packets@, i as int) + (model@.links)(*next).len());
-        }
         let Some((same, receipt)) = adjacent else {
             #[cfg(verus_keep_ghost)]
-            proof! { stopped(model@, packets@, i + 1); }
+            proof! {
+                assert forall|model: Stream<T>| #[trigger] bound(model, links, edge) implies {
+                    &&& history(model, packets@, packets@.len() as int) is None
+                    &&& scanned@ + retired@ <= supplied(model, packets@, packets@.len() as int)
+                } by {
+                    assert(edge.ensures((before, next), adjacent));
+                    assert(adjacent == (model.edge)(*before, *next));
+                    assert(supplied(model, packets@, i + 1)
+                        == supplied(model, packets@, i as int) + (model.links)(*next).len());
+                    stopped(model, packets@, i + 1);
+                }
+            }
             return None;
         };
         let incoming = links(next);
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(links.ensures((next,), incoming));
-            assert(incoming@ == (model@.links)(*next));
-        }
         if same {
             #[cfg(verus_keep_ghost)]
             let mut cost = *scanned;
@@ -410,7 +438,18 @@ pub(super) fn remaining<'a, T: 'a, L: Fn(&'a T) -> &'a [BatchSeal],
             proof! { *scanned = Ghost(scanned@ + cost@); }
             let Some(winner) = winner else {
                 #[cfg(verus_keep_ghost)]
-                proof! { stopped(model@, packets@, i + 1); }
+                proof! {
+                    assert forall|model: Stream<T>| #[trigger] bound(model, links, edge) implies {
+                        &&& history(model, packets@, packets@.len() as int) is None
+                        &&& scanned@ + retired@ <= supplied(model, packets@, packets@.len() as int)
+                    } by {
+                        assert(edge.ensures((before, next), adjacent));
+                        assert(links.ensures((next,), incoming));
+                        assert(supplied(model, packets@, i + 1)
+                            == supplied(model, packets@, i as int) + (model.links)(*next).len());
+                        stopped(model, packets@, i + 1);
+                    }
+                }
                 return None;
             };
             path = winner.seals();
@@ -418,6 +457,18 @@ pub(super) fn remaining<'a, T: 'a, L: Fn(&'a T) -> &'a [BatchSeal],
             #[cfg(verus_keep_ghost)]
             proof! { *retired = Ghost(retired@ + path@.len()); }
             path = incoming;
+        }
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|model: Stream<T>| #[trigger] bound(model, links, edge) implies {
+                &&& history(model, packets@, i + 1) == Some(path@)
+                &&& scanned@ + retired@ + path@.len() == supplied(model, packets@, i + 1)
+            } by {
+                assert(edge.ensures((before, next), adjacent));
+                assert(links.ensures((next,), incoming));
+                assert(supplied(model, packets@, i + 1)
+                    == supplied(model, packets@, i as int) + (model.links)(*next).len());
+            }
         }
         i += 1;
     }

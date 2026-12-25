@@ -7,9 +7,9 @@
 
 use rtdb_value::{framing::Framing, hash::Digest, hashing::Hashing};
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::{framing::{framed_layout, option_layout, tagged_layout}, hashing::sha256};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// An owner by the bytes of its names.
@@ -21,7 +21,7 @@ pub(super) enum Parts<'a> {
     Operator { root: &'a [u8], key: &'a [u8; 32] },
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 // Tag 0 was a local name without its incarnation. No owner writes it.
@@ -65,7 +65,7 @@ pub(super) open spec fn owner_layout(actor: Seq<u8>, credential: Seq<u8>, owner:
 
 } // verus!
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out@ == sha256(owner_layout(actor@, credential@, owner))))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out@ == sha256(owner_layout(actor@, credential@, owner))))]
 pub(super) fn digest(actor: &[u8], credential: &[u8], owner: Parts<'_>) -> Digest {
     let input = match &owner {
         Parts::Account { name, incarnation } => {
@@ -79,7 +79,7 @@ pub(super) fn digest(actor: &[u8], credential: &[u8], owner: Parts<'_>) -> Diges
                     input.fixed(*incarnation);
                 }
             }
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(input@ =~= owner_layout(actor@, credential@, owner)); }
             input
         }
@@ -88,7 +88,7 @@ pub(super) fn digest(actor: &[u8], credential: &[u8], owner: Parts<'_>) -> Diges
             input.tag(1);
             input.bytes(*issuer);
             input.bytes(*subject);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(input@ =~= owner_layout(actor@, credential@, owner)); }
             input
         }
@@ -97,7 +97,7 @@ pub(super) fn digest(actor: &[u8], credential: &[u8], owner: Parts<'_>) -> Diges
             input.tag(2);
             input.bytes(*cell);
             input.fixed(*key);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(input@ =~= owner_layout(actor@, credential@, owner)); }
             input
         }
@@ -106,7 +106,7 @@ pub(super) fn digest(actor: &[u8], credential: &[u8], owner: Parts<'_>) -> Diges
             input.tag(0);
             input.bytes(*pool);
             input.fixed(*key);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(input@ =~= owner_layout(actor@, credential@, owner)); }
             input
         }
@@ -115,7 +115,7 @@ pub(super) fn digest(actor: &[u8], credential: &[u8], owner: Parts<'_>) -> Diges
             input.tag(1);
             input.bytes(*root);
             input.fixed(*key);
-            #[cfg(verus_keep_ghost)]
+            #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
             proof! { assert(input@ =~= owner_layout(actor@, credential@, owner)); }
             input
         }

@@ -22,7 +22,8 @@ pub(crate) const DUE_ENTRIES: u64 = 1024;
 
 /// The entries that a run holds, by their numbers, and the position of the last one.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Span {
     pub from: u64,
     pub to: u64,
@@ -30,7 +31,8 @@ pub struct Span {
 }
 
 /// The chosen runs in the order of their entries, each by its place among the markers, and the last entry they hold.
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Cover {
     pub runs: Vec<usize>,
     pub entries: u64,
@@ -156,6 +158,10 @@ pub(crate) fn is_due(held: u64, settled: u64, awaited: bool) -> bool {
 /// nobody else knows, or will know once an entry left the ledger. Where they do not, a marker is lost, and no unit is answered.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (relied <= entries)))]
 pub(crate) fn reaches(entries: u64, relied: u64) -> bool { relied <= entries }
+
+/// Whether another pass advanced the runs past `prev_entries` while this pass was collecting units.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (new_entries > prev_entries)))]
+pub(crate) fn retry_was_overtaken(new_entries: u64, prev_entries: u64) -> bool { new_entries > prev_entries }
 
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {

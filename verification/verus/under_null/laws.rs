@@ -2,7 +2,7 @@
 // depends on a value that a row does not show.
 
 use crate::page::Bits;
-use crate::under_null::{_VERUS_VERIFIED_offsets_are_clear, cells_are_clear, leg_rows, marks_are_clear, marks_only, named, offsets_are_clear, packed, shown_of, zero_under_nulls};
+use crate::under_null::{cells_are_clear, leg_rows, marks_are_clear, marks_only, named, offsets_are_clear, packed, reads_offset, shown_of, zero_under_nulls};
 use vstd::arithmetic::div_mod::{lemma_fundamental_div_mod, lemma_mod_pos_bound};
 use vstd::prelude::*;
 
@@ -108,17 +108,17 @@ fn equal_rows_have_equal_offsets(a: &[usize], b: &[usize], shown: Bits<'_>) -> b
         #[verus_spec(said => ensures said == *offset)]
         |offset: &usize| -> usize { *offset }
     };
-    proof_with! { Ghost(itself()) }
     let clear = offsets_are_clear(a, shown, own);
+    proof! { assert(reads_offset(own, itself())); }
     if !clear { return false; }
     let own = {
         #[verus_spec(said => ensures said == *offset)]
         |offset: &usize| -> usize { *offset }
     };
-    proof_with! { Ghost(itself()) }
     let clear = offsets_are_clear(b, shown, own);
     if !clear { return false; }
     proof! {
+        assert(reads_offset(own, itself()));
         assert forall|end: int| 0 <= end < a@.len() implies a@[end] == b@[end] by {
             clear_offsets_follow_from_the_rows(a@, b@, shown.flags(), end);
         }

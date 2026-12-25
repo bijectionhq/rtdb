@@ -48,24 +48,29 @@ pub open spec fn in_order(declared: int, given: int, names: spec_fn(int, int) ->
 
 pub type SameName = spec_fn(int, int) -> bool;
 
+/// `same` answers according to `names`.
+pub open spec fn tells_name<F: Fn(usize, usize) -> bool>(same: F, names: SameName) -> bool {
+    forall|d: usize, s: usize, said: bool| #[trigger] call_ensures(same, (d, s), said) ==> said == names(d as int, s as int)
+}
+
 }
 
 /// The given column of each of the `declared` columns. `same` says whether a declared and a given column have one name.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(names): Ghost<SameName>
     requires
         forall|d: usize, s: usize| d < declared && s < given ==> #[trigger] call_requires(same, (d, s)),
-        forall|d: usize, s: usize, said: bool| #[trigger] call_ensures(same, (d, s), said) ==> said == names(d as int, s as int),
     ensures
-        match out {
-            Placed::All(places) => {
-                &&& places@.len() == declared
-                &&& placed(places@, Seq::new(given as nat, |s: int| true), names)
-            },
-            Placed::Undeclared(s) => s < given && forall|d: int| 0 <= d < declared ==> !#[trigger] names(d, s as int),
-            Placed::Ambiguous(s) => s < given && two_meanings(declared as int, given as int, names, s as int),
+        forall|names: SameName| #[trigger] tells_name(same, names) ==> {
+            &&& match out {
+                Placed::All(places) => {
+                    &&& places@.len() == declared
+                    &&& placed(places@, Seq::new(given as nat, |s: int| true), names)
+                },
+                Placed::Undeclared(s) => s < given && forall|d: int| 0 <= d < declared ==> !#[trigger] names(d, s as int),
+                Placed::Ambiguous(s) => s < given && two_meanings(declared as int, given as int, names, s as int),
+            }
+            &&& in_order(declared as int, given as int, names) ==> out is All
         },
-        in_order(declared as int, given as int, names) ==> out is All,
 ))]
 pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usize, same: F) -> Placed {
     let mut taken: Vec<bool> = Vec::new();
@@ -79,9 +84,8 @@ pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usiz
         invariant
             places@.len() <= declared,
             taken@.len() == given,
-            placed(places@, taken@, names),
+            forall|names: SameName| #[trigger] tells_name(same, names) ==> placed(places@, taken@, names),
             forall|d: usize, s: usize| d < declared && s < given ==> #[trigger] call_requires(same, (d, s)),
-            forall|d: usize, s: usize, said: bool| #[trigger] call_ensures(same, (d, s), said) ==> said == names(d as int, s as int),
         decreases declared - places@.len(),
     ))]
     while places.len() < declared {
@@ -95,11 +99,12 @@ pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usiz
                 invariant
                     at <= given,
                     own < declared,
-                    own < given ==> !names(own as int, own as int),
-                    found matches Some(s) ==> s < at && names(own as int, s as int),
-                    found is None ==> forall|s: int| 0 <= s < at ==> !#[trigger] names(own as int, s),
+                    forall|names: SameName| #[trigger] tells_name(same, names) ==> {
+                        &&& own < given ==> !names(own as int, own as int)
+                        &&& found matches Some(s) ==> s < at && names(own as int, s as int)
+                        &&& found is None ==> forall|s: int| 0 <= s < at ==> !#[trigger] names(own as int, s)
+                    },
                     forall|d: usize, s: usize| d < declared && s < given ==> #[trigger] call_requires(same, (d, s)),
-                    forall|d: usize, s: usize, said: bool| #[trigger] call_ensures(same, (d, s), said) ==> said == names(d as int, s as int),
                 decreases given - at,
             ))]
             while at < given {
@@ -107,8 +112,12 @@ pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usiz
                     if let Some(other) = found {
                         #[cfg(verus_keep_ghost)]
                         proof! {
-                            assert(names(own as int, at as int) && names(own as int, other as int));
-                            assert(!in_order(declared as int, given as int, names));
+                            assert forall|names: SameName| #[trigger] tells_name(same, names) implies {
+                                &&& two_meanings(declared as int, given as int, names, at as int)
+                                &&& !in_order(declared as int, given as int, names)
+                            } by {
+                                assert(names(own as int, at as int) && names(own as int, other as int));
+                            }
                         }
                         return Placed::Ambiguous(at);
                     }
@@ -120,23 +129,28 @@ pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usiz
         #[cfg(verus_keep_ghost)]
         proof! {
             // A page in order never needs the scan to name a column.
-            if in_order(declared as int, given as int, names) {
+            assert forall|names: SameName| #[trigger] tells_name(same, names) && in_order(declared as int, given as int, names)
+                implies (found is Some ==> own < given && found == Some(own)) by {
                 if own < given { assert(names(own as int, own as int)); }
-                assert(found is Some ==> own < given && found == Some(own));
             }
         }
         if let Some(s) = found {
             if taken[s] {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    assert(places@.contains(Some(s)));
-                    let first = choose|d: int| 0 <= d < places@.len() && places@[d] == Some(s);
-                    assert(places@[first] == Some(s));
-                    assert(names(first, s as int) && names(own as int, s as int));
-                    if in_order(declared as int, given as int, names) {
-                        assert(own < given && s == own);
-                        assert(names(first, first));
-                        assert(places@[first] == Some(first as usize));
+                    assert forall|names: SameName| #[trigger] tells_name(same, names) implies {
+                        &&& two_meanings(declared as int, given as int, names, s as int)
+                        &&& !in_order(declared as int, given as int, names)
+                    } by {
+                        assert(places@.contains(Some(s)));
+                        let first = choose|d: int| 0 <= d < places@.len() && places@[d] == Some(s);
+                        assert(places@[first] == Some(s));
+                        assert(names(first, s as int) && names(own as int, s as int));
+                        if in_order(declared as int, given as int, names) {
+                            assert(own < given && s == own);
+                            assert(names(first, first));
+                            assert(places@[first] == Some(first as usize));
+                        }
                     }
                 }
                 return Placed::Ambiguous(s);
@@ -149,13 +163,15 @@ pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usiz
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(places@[own as int] == found);
-            assert forall|s: int| 0 <= s < taken@.len() && #[trigger] taken@[s] implies places@.contains(Some(s as usize)) by {
-                if found == Some(s as usize) {
-                    assert(places@[own as int] == Some(s as usize));
-                } else {
-                    assert(before.contains(Some(s as usize)));
-                    let d = choose|d: int| 0 <= d < before.len() && before[d] == Some(s as usize);
-                    assert(places@[d] == Some(s as usize));
+            assert forall|names: SameName| #[trigger] tells_name(same, names) implies placed(places@, taken@, names) by {
+                assert forall|s: int| 0 <= s < taken@.len() && #[trigger] taken@[s] implies places@.contains(Some(s as usize)) by {
+                    if found == Some(s as usize) {
+                        assert(places@[own as int] == Some(s as usize));
+                    } else {
+                        assert(before.contains(Some(s as usize)));
+                        let d = choose|d: int| 0 <= d < before.len() && before[d] == Some(s as usize);
+                        assert(places@[d] == Some(s as usize));
+                    }
                 }
             }
         }
@@ -166,10 +182,9 @@ pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usiz
             left <= given,
             taken@.len() == given,
             places@.len() == declared,
-            placed(places@, taken@, names),
+            forall|names: SameName| #[trigger] tells_name(same, names) ==> placed(places@, taken@, names),
             forall|s: int| 0 <= s < left ==> #[trigger] taken@[s],
             forall|d: usize, s: usize| d < declared && s < given ==> #[trigger] call_requires(same, (d, s)),
-            forall|d: usize, s: usize, said: bool| #[trigger] call_ensures(same, (d, s), said) ==> said == names(d as int, s as int),
         decreases given - left,
     ))]
     while left < given {
@@ -182,23 +197,29 @@ pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usiz
                     taken@.len() == given,
                     !taken@[left as int],
                     places@.len() == declared,
-                    placed(places@, taken@, names),
-                    forall|d: int| 0 <= d < by ==> !#[trigger] names(d, left as int),
+                    forall|names: SameName| #[trigger] tells_name(same, names) ==> {
+                        &&& placed(places@, taken@, names)
+                        &&& forall|d: int| 0 <= d < by ==> !#[trigger] names(d, left as int)
+                    },
                     forall|d: usize, s: usize| d < declared && s < given ==> #[trigger] call_requires(same, (d, s)),
-                    forall|d: usize, s: usize, said: bool| #[trigger] call_ensures(same, (d, s), said) ==> said == names(d as int, s as int),
                 decreases declared - by,
             ))]
             while by < declared {
                 if same(by, left) {
                     #[cfg(verus_keep_ghost)]
                     proof! {
-                        assert(names(by as int, left as int));
-                        let other = places@[by as int];
-                        assert(other is Some);
-                        assert(names(by as int, other->0 as int));
-                        if in_order(declared as int, given as int, names) {
-                            assert(names(left as int, left as int));
-                            assert(places@[left as int] == Some(left));
+                        assert forall|names: SameName| #[trigger] tells_name(same, names) implies {
+                            &&& two_meanings(declared as int, given as int, names, left as int)
+                            &&& !in_order(declared as int, given as int, names)
+                        } by {
+                            assert(names(by as int, left as int));
+                            let other = places@[by as int];
+                            assert(other is Some);
+                            assert(names(by as int, other->0 as int));
+                            if in_order(declared as int, given as int, names) {
+                                assert(names(left as int, left as int));
+                                assert(places@[left as int] == Some(left));
+                            }
                         }
                     }
                     return Placed::Ambiguous(left);
@@ -206,7 +227,14 @@ pub fn declared_places<F: Fn(usize, usize) -> bool>(declared: usize, given: usiz
                 by += 1;
             }
             #[cfg(verus_keep_ghost)]
-            proof! { assert(in_order(declared as int, given as int, names) ==> names(left as int, left as int)); }
+            proof! {
+                assert forall|names: SameName| #[trigger] tells_name(same, names) implies {
+                    &&& forall|d: int| 0 <= d < declared ==> !#[trigger] names(d, left as int)
+                    &&& !in_order(declared as int, given as int, names)
+                } by {
+                    if in_order(declared as int, given as int, names) { assert(names(left as int, left as int)); }
+                }
+            }
             return Placed::Undeclared(left);
         }
         left += 1;

@@ -149,10 +149,7 @@ impl TrustRootFreshness {
                 }
                 Offered::Taken => {}
             }
-            let signer = match observation {
-                Observation::Fresh { set, signer, .. } if set.pool_signer() == roots.pool_signer() => signer.clone(),
-                _ => None,
-            };
+            let signer = carried_signer(observation, &roots);
             *observation = Observation::Fresh { set: Arc::new(roots), started, signer };
             true
         });
@@ -191,7 +188,8 @@ impl TrustRootFreshness {
             let Observation::Fresh { set, started, signer } = observation else {
                 return false;
             };
-            if started.until(ROOT_SET_REFRESH, &self.monotonic).is_none() || set.pool_signer() != Some(&slot) {
+            let fresh = started.until(ROOT_SET_REFRESH, &self.monotonic).is_some();
+            if !root_watch::signer_install_allowed(true, fresh, set.pool_signer() == Some(&slot)) {
                 return false;
             }
             *signer = Some(Arc::new(opened));
@@ -430,10 +428,11 @@ impl AdmittedCapability {
     /// Whether the leaf can cover the database `id` under some birth key. An id is never used again, so this is all that can
     /// be compared once disposal has deleted the birth record.
     pub fn may_cover_database(&self, id: [u8; 16]) -> bool {
-        match &self.leaf.coverage {
-            Coverage::Database { id: covered, .. } => *covered == id,
-            Coverage::Cell | Coverage::KeyRanges { .. } => true,
-        }
+        let covered = match &self.leaf.coverage {
+            Coverage::Database { id: covered, .. } => Some(covered),
+            Coverage::Cell | Coverage::KeyRanges { .. } => None,
+        };
+        root_watch::may_cover_database(covered, &id)
     }
 
     /// Whether an order under this leaf may bind the new name `name`. Names belong to the whole cell, so a leaf over one
@@ -563,6 +562,13 @@ impl std::fmt::Debug for AdmittedCapability {
 
 pub fn unavailable() -> Anomaly {
     Anomaly::from_code(crate::errors::GRANT_ROOTS, "The cell's grant roots or the pool's signer are unavailable")
+}
+
+fn carried_signer(observation: &Observation, roots: &PoolRoots) -> Option<Arc<PoolSigner>> {
+    match observation {
+        Observation::Fresh { set, signer, .. } if set.pool_signer() == roots.pool_signer() => signer.clone(),
+        _ => None,
+    }
 }
 
 pub(crate) fn invalid_grant() -> Anomaly {

@@ -171,53 +171,59 @@ impl BuildKeys {
 
     /// These keys and one more.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(nulls): Ghost<Seq<bool>>
-        requires self.of(nulls),
-        ensures out.of(nulls.push(null)),
+        ensures forall|nulls: Seq<bool>| #[trigger] self.of(nulls) ==> out.of(nulls.push(null)),
     ))]
     pub fn with(self, null: bool) -> Self {
+        let out = Self { empty: false, null: self.null || null };
         #[cfg(verus_keep_ghost)]
         proof! {
-            let more = nulls.push(null);
-            if null { assert(more[nulls.len() as int]); }
-            if nulls.contains(true) {
-                let at = choose|at: int| 0 <= at < nulls.len() && nulls[at];
-                assert(more[at]);
-            }
-            if more.contains(true) && !null {
-                let at = choose|at: int| 0 <= at < more.len() && more[at];
-                assert(nulls[at]);
+            assert forall|nulls: Seq<bool>| #[trigger] self.of(nulls) implies out.of(nulls.push(null)) by {
+                let more = nulls.push(null);
+                if null { assert(more[nulls.len() as int]); }
+                if nulls.contains(true) {
+                    let at = choose|at: int| 0 <= at < nulls.len() && nulls[at];
+                    assert(more[at]);
+                }
+                if more.contains(true) && !null {
+                    let at = choose|at: int| 0 <= at < more.len() && more[at];
+                    assert(nulls[at]);
+                }
             }
         }
-        Self { empty: false, null: self.null || null }
+        out
     }
 
     /// The truth of `probe IN (build rows)`, given whether a build key equals the probe's, or `None` for a NULL probe key.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(nulls): Ghost<Seq<bool>>, Ghost(truths): Ghost<Seq<Option<bool>>>
-        requires
-            self.of(nulls),
-            truths.len() == nulls.len(),
-            equal matches Some(found) ==> found == truths.contains(Some(true))
-                && forall|i: int| 0 <= i < truths.len() ==> (#[trigger] truths[i] is None) == nulls[i],
-            equal is None ==> forall|i: int| 0 <= i < truths.len() ==> #[trigger] truths[i] is None,
         ensures
             out == marked(equal, self.has_none(), self.has_null()),
-            out == any_equal(truths),
+            forall|nulls: Seq<bool>, truths: Seq<Option<bool>>|
+                #[trigger] self.of(nulls) && #[trigger] truths.len() == nulls.len()
+                && (equal matches Some(found) ==> found == truths.contains(Some(true))
+                    && forall|i: int| 0 <= i < truths.len() ==> (#[trigger] truths[i] is None) == nulls[i])
+                && (equal is None ==> forall|i: int| 0 <= i < truths.len() ==> #[trigger] truths[i] is None)
+                ==> out == any_equal(truths),
     ))]
     pub fn membership(self, equal: Option<bool>) -> Option<bool> {
         #[cfg(verus_keep_ghost)]
         proof! {
-            if truths.len() > 0 && equal is None { assert(truths[0] is None && truths.contains(truths[0])); }
-            if equal is Some {
-                if nulls.contains(true) {
-                    let at = choose|at: int| 0 <= at < nulls.len() && nulls[at];
-                    assert(truths[at] is None);
-                    assert(truths.contains(truths[at]));
-                }
-                if truths.contains(None) {
-                    let at = choose|at: int| 0 <= at < truths.len() && truths[at] == None::<bool>;
-                    assert(truths[at] is None && nulls[at]);
+            assert forall|nulls: Seq<bool>, truths: Seq<Option<bool>>|
+                #[trigger] self.of(nulls) && #[trigger] truths.len() == nulls.len()
+                && (equal matches Some(found) ==> found == truths.contains(Some(true))
+                    && forall|i: int| 0 <= i < truths.len() ==> (#[trigger] truths[i] is None) == nulls[i])
+                && (equal is None ==> forall|i: int| 0 <= i < truths.len() ==> #[trigger] truths[i] is None)
+                implies marked(equal, self.has_none(), self.has_null()) == any_equal(truths) by {
+                if truths.len() > 0 && equal is None { assert(truths[0] is None && truths.contains(truths[0])); }
+                if equal is Some {
+                    if nulls.contains(true) {
+                        let at = choose|at: int| 0 <= at < nulls.len() && nulls[at];
+                        assert(truths[at] is None);
+                        assert(truths.contains(truths[at]));
+                    }
+                    if truths.contains(None) {
+                        let at = choose|at: int| 0 <= at < truths.len() && truths[at] == None::<bool>;
+                        assert(truths[at] is None && nulls[at]);
+                    }
                 }
             }
         }

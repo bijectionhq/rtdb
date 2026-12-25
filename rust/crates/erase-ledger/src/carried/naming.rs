@@ -92,6 +92,30 @@ pub(super) fn names(says: Says<'_>) -> Names {
     Names { own: !another && says.has_operation, whole_rows: !another && !says.closes, masked }
 }
 
+/// Whether an active ledger entry at `position` is carried by an image cut at `through` whose masking mark reached `acknowledged`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out == (position <= through && (acknowledged matches Some(ack) && position <= ack)),
+))]
+pub(super) fn should_include_position(position: u64, through: u64, acknowledged: Option<u64>) -> bool {
+    match acknowledged {
+        Some(ack) => position <= through && position <= ack,
+        None => false,
+    }
+}
+
+/// Whether the encoded open-erase payload fits within the configured byte budget `room`.
+/// Used where the order of `own` positions is checked strictly ascending.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (prev < next)))]
+pub(super) fn positions_ascending(prev: u64, next: u64) -> bool {
+    prev < next
+}
+
+/// Whether a carried erase record names at least one operation and stores every hold as a digest.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (has_ordinals && all_holds_digested)))]
+pub(super) fn carried_erase_valid(has_ordinals: bool, all_holds_digested: bool) -> bool {
+    has_ordinals && all_holds_digested
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

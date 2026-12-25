@@ -185,9 +185,8 @@ impl BatchClock {
     /// Assign every batch position before modifying tables. On failure,
     /// the first invalid link refuses the group without publishing a prefix.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(orders): Ghost<Seq<BatchOrder>>
-        requires projection(writes@, read, orders),
-        ensures match out {
+        requires forall|i: int| 0 <= i < writes@.len() ==> #[trigger] read.requires((&writes@[i],)),
+        ensures forall|orders: Seq<BatchOrder>| #[trigger] projection(writes@, read, orders) ==> match out {
             Ok((next, positions)) => self.accepted(orders, orders.len() as int)
                 && next.marks() == (self.marks().0, self.head_at(orders, orders.len() as int))
                 && positions@.len() == orders.len() && assigned(orders, positions@),
@@ -202,27 +201,33 @@ impl BatchClock {
         let mut positions = Vec::with_capacity(writes.len());
         let mut i = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(invariant
-            projection(writes@, read, orders),
+            forall|k: int| 0 <= k < writes@.len() ==> #[trigger] read.requires((&writes@[k],)),
             i <= writes@.len(),
-            self.accepted(orders, i as int),
-            clock.marks() == (self.marks().0, self.head_at(orders, i as int)),
             positions@.len() == i,
-            assigned(orders, positions@),
+            forall|orders: Seq<BatchOrder>| #[trigger] projection(writes@, read, orders) ==> {
+                &&& self.accepted(orders, i as int)
+                &&& clock.marks() == (self.marks().0, self.head_at(orders, i as int))
+                &&& assigned(orders, positions@)
+            },
             decreases writes@.len() - i,
         ))]
         while i < writes.len() {
             let item = &writes[i];
             let order = read(item);
             #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(read.ensures((item,), order));
-                assert(order == orders[i as int]);
-            }
+            proof! { assert(read.ensures((item,), order)); }
             let (next, at) = match clock.advance(order) {
                 Ok(step) => step,
                 Err(error) => {
                     #[cfg(verus_keep_ghost)]
-                    proof! { assert(self.refusal(orders, i as int) == Some(error)); }
+                    proof! {
+                        assert forall|orders: Seq<BatchOrder>| #[trigger] projection(writes@, read, orders) implies
+                            exists |k: int| 0 <= k < orders.len() && self.accepted(orders, k)
+                                && #[trigger] self.refusal(orders, k) == Some(error) by {
+                            assert(order == orders[i as int]);
+                            assert(self.refusal(orders, i as int) == Some(error));
+                        }
+                    }
                     return Err(error);
                 }
             };

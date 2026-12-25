@@ -72,6 +72,30 @@ pub(super) open spec fn reads<E, Project: Fn(&E) -> Offer>(project: Project, vie
     &&& forall|event: &E, found: Offer| #[trigger] project.ensures((event,), found) ==> found == view(*event)
 }
 
+/// `project` reads every event deterministically.
+pub(super) open spec fn total_project<E, Project: Fn(&E) -> Offer>(project: Project) -> bool {
+    &&& forall|event: &E| #[trigger] project.requires((event,))
+    &&& forall|event: &E, a: Offer, b: Offer|
+        #[trigger] project.ensures((event,), a) && #[trigger] project.ensures((event,), b) ==> a == b
+}
+
+/// The offer `project` reads from each event.
+pub(super) open spec fn view_of<E, Project: Fn(&E) -> Offer>(project: Project) -> View<E> {
+    |event: E| choose|found: Offer| #[trigger] project.ensures((&event,), found)
+}
+
+proof fn total_project_reads<E, Project: Fn(&E) -> Offer>(project: Project)
+    requires total_project(project),
+    ensures reads(project, view_of(project)),
+{
+    let view = view_of(project);
+    assert forall|event: &E, found: Offer| #[trigger] project.ensures((event,), found) implies found == view(*event) by {
+        assert(project.ensures((&*event,), found));
+        let chosen = view(*event);
+        assert(project.ensures((&*event,), chosen));
+    }
+}
+
 }
 
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == offer.newer(other)))]
@@ -209,14 +233,17 @@ fn place<E, Project: Fn(&E) -> Offer>(events: &[E], offer: Offer, project: Proje
 
 /// How many of the versions, newest first, settle the window. `None` when they leave an instant of it undefined.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    with Ghost(view): Ghost<View<E>>
-    requires reads(project, view),
+    requires total_project(project),
     ensures
         out matches Some(count) ==> 0 < count <= events@.len()
-            && forall|at: int| from <= at < to ==> #[trigger] defined(events@.map_values(view), count as int, at),
-        out is None && events@.len() > 0 ==> !covers(events@.map_values(view), from as int, to as int),
+            && forall|at: int| from <= at < to ==> #[trigger] defined(events@.map_values(view_of(project)), count as int, at),
+        out is None && events@.len() > 0 ==> !covers(events@.map_values(view_of(project)), from as int, to as int),
 ))]
 pub(super) fn settles<E, Project: Fn(&E) -> Offer>(events: &[E], from: i64, to: i64, project: Project) -> Option<usize> {
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof_decl! { let ghost view = view_of(project); }
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! { total_project_reads(project); }
     let mut timeline = Timeline::new();
     let mut count: usize = 0;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
@@ -278,13 +305,16 @@ pub(super) fn settles<E, Project: Fn(&E) -> Offer>(events: &[E], from: i64, to: 
 /// Puts `event` among the versions held and drops each one that newer versions leave spare. Answers whether the window
 /// `[from, to)` is settled.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(settled =>
-    with Ghost(view): Ghost<View<E>>
-    requires reads(project, view), descends(old(events)@.map_values(view)),
-    ensures gathers(old(events)@.map_values(view), view(event), final(events)@.map_values(view), settled, from as int, to as int),
+    requires total_project(project), descends(old(events)@.map_values(view_of(project))),
+    ensures gathers(old(events)@.map_values(view_of(project)), view_of(project)(event), final(events)@.map_values(view_of(project)), settled, from as int, to as int),
 ))]
 pub(super) fn gather<E, Project: Fn(&E) -> Offer + Copy>(
     events: &mut Vec<E>, event: E, from: i64, to: i64, project: Project,
 ) -> bool {
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof_decl! { let ghost view = view_of(project); }
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! { total_project_reads(project); }
     let offer = project(&event);
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof_decl! { let ghost held = events@.map_values(view); }
@@ -301,8 +331,6 @@ pub(super) fn gather<E, Project: Fn(&E) -> Offer + Copy>(
         assert(whole =~= held.insert(at as int, offer));
         joined(held, at as int, offer, whole);
     }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof_with! { Ghost(view) }
     let count = settles(events.as_slice(), from, to, project);
     match count {
         Some(count) => {

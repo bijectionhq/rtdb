@@ -295,12 +295,14 @@ fn bound_waiters<'a, F: Fn() -> Option<canonical::RecordedRequest>>(
         ensures yes == attributed(database, *write, *waiter),
     {
         let Some(tx) = write else { return false; };
+        assert(binding::encodes_body(waiter.request.body, waiter.encoded@));
         binding::matches(database, tx.version,
-            &tx.receipt, &waiter.request, waiter.encoded)
+            &tx.receipt, &waiter.request)
     };
     let ghost relation = |w: Option<Staged<'a>>, q: Submitted<'a, F>| attributed(database, w, q);
     let confirmed = accepted.confirms(epoch, through, waiters.len());
-    let bound = accepted.for_waiters(waiters, test, Ghost(relation));
+    assert(acknowledged::compares(accepted.frame_values(), waiters@, test, relation));
+    let bound = accepted.for_waiters(waiters, test);
     let ghost frames = accepted.frame_values();
     assert((confirmed && bound) == (
         epoch == accepted.cut_value().epoch && through == accepted.cut_value().through
@@ -331,8 +333,9 @@ fn retained_probe<F: Fn() -> Option<canonical::RecordedRequest>>(
 )
     requires encodes(*caller),
 {
+    assert(binding::encodes_body(caller.request.body, caller.encoded@));
     let valid = binding::matches(database, tx.version,
-        &tx.receipt, &caller.request, caller.encoded);
+        &tx.receipt, &caller.request);
     let supplied = caller.request.source.as_bytes();
     let recorded = tx.receipt.source.key.as_bytes();
     let namespace = caller.request.namespace;
@@ -382,8 +385,9 @@ fn staged_origin<F: Fn() -> Option<canonical::RecordedRequest>>(
     assert(owned ==> live == Some(write));
     assert(metadata == receipt ==> (identity::agrees(metadata, receipt, write) == (live == Some(write))));
 
+    assert(binding::encodes_body(caller.request.body, caller.encoded@));
     let bound = binding::matches(database, tx.version,
-        &tx.receipt, &caller.request, caller.encoded);
+        &tx.receipt, &caller.request);
     let version = tx.receipt.source.basis.position();
     let original = if tx.receipt.source.original_at(database, version) {
         version_line::position(version, offset)
@@ -663,7 +667,7 @@ fn drain_and_confirm<Q, W, B, Stamp, Cost, Project>(
     if staged.len() == 0 { return; }
     let (_, epoch) = stamp(&staged[0].write);
     assert(epoch == items@[0].1);
-    let Some((waiters, writes, end)) = queue::drain(staged, capacity, limit, stamp, cost, items) else {
+    let Some((waiters, writes, end)) = queue::drain(staged, capacity, limit, stamp, cost) else {
         assert(staged@ == old(staged)@);
         assert(capacity == 0 || items@[0].0.0 == 0);
         return;
@@ -713,7 +717,8 @@ fn take_prefix<Q>(
         ensures r == item.write.2,
     { item.write.2 };
     let ghost items = Seq::new(staged@.len(), |i: int| staged@[i].write);
-    let result = queue::drain(staged, capacity, limit, stamp, cost, Ghost(items));
+    assert(queue::measured(staged@, stamp, cost, items));
+    let result = queue::drain(staged, capacity, limit, stamp, cost);
     if let Some((waiters, writes, through)) = result {
         let ghost n = writes@.len();
         assert(0 < n <= capacity && n <= items.len());
@@ -840,13 +845,13 @@ fn staged_publication<R, Read: Fn(&R) -> (Lsn, [u8; 32]), I: Fn(&InFlight) -> ap
 )
     requires order::ordered(q@), obs@.describes(inspect), acknowledged::reads(settled@, read, model@),
 {
-    let bound = #[verus_spec(with model)] pipeline::bind_settled(cut, observed, frames, tail, settled, read);
+    let bound = pipeline::bind_settled(cut, observed, frames, tail, settled, read);
     let Some(batch) = bound else {
         assert(!(stamped(cut, observed, frames@) && sealed_as(frames@, settled@, model@)));
         return;
     };
     let (actual, mut records, digest) = batch.into_parts();
-    let Some(rows) = promotion::pair(q, records.as_mut_slice(), inspect, obs) else {
+    let Some(rows) = promotion::pair(q, records.as_mut_slice(), inspect) else {
         assert(!obs@.covered(q@, frames@));
         assert(records@ == frames@);
         return;
@@ -898,11 +903,12 @@ fn installed_is_acknowledged<R, Read, I, Matches>(
             ==> yes == (same@)(*row.batch, *row.entry),
         forall|i: int| 0 <= i < frames@.len() ==> (sealed@)((#[trigger] frames@[i]).write.opened().2, frames@[i].commit),
 {
-    let acknowledged = #[verus_spec(with model)] pipeline::bind_settled(cut, observed, frames, tail, settled, read);
+    let acknowledged = pipeline::bind_settled(cut, observed, frames, tail, settled, read);
     let Some(batch) = acknowledged else { return; };
     let (_, mut records, _) = batch.into_parts();
-    let Some(rows) = promotion::pair(q, records.as_mut_slice(), inspect, obs) else { return; };
-    let installed = #[verus_spec(with same)] staged::bound(rows.as_slice(), matches);
+    let Some(rows) = promotion::pair(q, records.as_mut_slice(), inspect) else { return; };
+    assert(staged::matches_frames(rows@, matches, same@));
+    let installed = staged::bound(rows.as_slice(), matches);
     let Some(installed) = installed else { return; };
     let writes = installed.as_slice();
     assert(writes@.len() == frames@.len() == settled@.len());
@@ -990,7 +996,7 @@ fn answered_is_judged<R, Read: Fn(&R) -> (Lsn, [u8; 32])>(
 {
     let ghost cut_v = cut;
     let ghost receipt_v = receipt;
-    let bound = #[verus_spec(with model)] pipeline::bind_settled(cut, head, frames, tail, settled, read);
+    let bound = pipeline::bind_settled(cut, head, frames, tail, settled, read);
     let batch = match bound { Some(batch) => batch, None => return None };
     let group = batch.settled();
     let confirmed = match publish_stages(&group, first, current, group.before(), segment, base, rolled, full, second) {

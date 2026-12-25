@@ -49,7 +49,8 @@ pub const DOT: u8 = 0x2e;
 
 /// One verb an assigned chain is checked for.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AccessVerb {
     /// Reads of a database's rows, heads and footprint.
     Read,
@@ -81,7 +82,8 @@ pub enum AccessVerb {
 
 /// What the coverage of an assigned chain's leaf reaches.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Reach {
     /// The whole cell.
     Cell,

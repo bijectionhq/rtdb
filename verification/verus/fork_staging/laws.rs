@@ -1,6 +1,7 @@
 // The uploads of a fork under way, between its writer and the collection.
 use crate::{register::Ruling, staging_step::{
-    Custody, Evidence, Next, Slot, Stage, aborting, admitting, arming, expiring, finishing, owes, paying, settling, visiting,
+    Custody, Evidence, Next, Slot, Stage, aborting, admitting, admits_initial_fence, arming, expiring, finishing,
+    has_open_writers, has_physical_obligations, is_logically_closed, is_writing, owes, paying, settling, visiting,
 }};
 use vstd::prelude::*;
 
@@ -71,6 +72,19 @@ fn a_released_allocation_pays_no_attachment(released: bool, settled: bool) {
     assert(by_release is Refuse);
     let by_proof = paying(Custody::Attached, Evidence::Transfer { settled });
     assert(by_proof is Write <==> settled);
+}
+
+/// STAGING-7: logical closure and open writers are disjoint, every open writer holds a physical obligation, and only an
+/// unarmed upload is admitted initially.
+fn stage_predicates_partition_writers_and_closure(stage: Stage, custody: Custody) {
+    let closed = is_logically_closed(stage);
+    let open = has_open_writers(stage);
+    let phys = has_physical_obligations(stage);
+    let writing = is_writing(stage);
+    assert(!(closed && open));
+    assert(open ==> phys);
+    assert(writing ==> open && !closed && phys);
+    assert(admits_initial_fence(custody) <==> !owes(custody));
 }
 
 }

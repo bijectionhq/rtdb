@@ -113,7 +113,9 @@ pub struct CertifiedSegment(SegmentGenesis);
 impl CertifiedSegment {
     /// The segment `id` that `genesis` digests to, under a writer `trust` certified.
     pub fn decode(id: &[u8], genesis: &[u8], trust: &dyn EvidenceVerifier) -> Result<Self, Invalid> {
-        if genesis.len() > MAX_GENESIS_BYTES { return Err(Invalid::Malformed); }
+        if !crate::frame_header::commitment::certified_segment_fits(genesis.len(), MAX_GENESIS_BYTES) {
+            return Err(Invalid::Malformed);
+        }
         let genesis = SegmentGenesis::decode(genesis).ok_or(Invalid::Malformed)?;
         if genesis.id().0.to_be_bytes().as_slice() != id { return Err(Invalid::Malformed); }
         verify_writer(&genesis, trust)?;
@@ -209,7 +211,9 @@ impl SealedFrame {
         decode: impl FnOnce(&[u8]) -> rtdb_value::error::Result<FrameHeader>,
     ) -> Result<Self, Invalid> {
         let segment = SegmentId(u128::from_be_bytes(segment_id.try_into().map_err(|_| Invalid::Malformed)?));
-        if genesis.len() > MAX_GENESIS_BYTES { return Err(Invalid::Malformed); }
+        if !crate::frame_header::commitment::certified_segment_fits(genesis.len(), MAX_GENESIS_BYTES) {
+            return Err(Invalid::Malformed);
+        }
         let genesis = SegmentGenesis::decode(genesis).ok_or(Invalid::Malformed)?;
         if genesis.id() != segment {
             return Err(Invalid::Malformed);
@@ -225,7 +229,9 @@ impl SealedFrame {
         }
         let verified = self.verified_opening().map_err(Invalid::anomaly)?;
         let birth = facts.birth(&verified)?.and_then(crate::lineage::Birth::forked).ok_or_else(|| Invalid::Malformed.anomaly())?;
-        if birth.child().0 != self.genesis.db.db.0.to_be_bytes() { return Err(Invalid::Identity.anomaly()); }
+        if !crate::frame_header::commitment::birth_matches_database(&birth.child().0, &self.genesis.db.db.0.to_be_bytes()) {
+            return Err(Invalid::Identity.anomaly());
+        }
         Ok(birth)
     }
 
@@ -271,7 +277,9 @@ impl SealedFrame {
         if self.seal.last != self.genesis.base || self.seal.previous_last != self.genesis.predecessor_end() {
             return Err(Invalid::Seal);
         }
-        if birth.database().0 != self.genesis.db.db.0.to_be_bytes() { return Err(Invalid::Identity); }
+        if !crate::frame_header::commitment::birth_matches_database(&birth.database().0, &self.genesis.db.db.0.to_be_bytes()) {
+            return Err(Invalid::Identity);
+        }
         if matches!(birth, crate::lineage::Birth::Created { .. })
             && !matches!(self.genesis.predecessor, logkeeper_contract::Predecessor::Empty)
         {
@@ -483,7 +491,9 @@ fn verify_single_log_time_witness(
         (None, None) => Ok(None),
         (None, Some(SingleLogTimeWitness::OwnerFrame(owner))) => {
             let opened = owner.open()?;
-            if opened.version >= through || (judge.at >= incarnation.0 && opened.at < incarnation.0) {
+            if !crate::frame_header::commitment::owner_frame_witness_valid(
+                opened.version, through, judge.at, opened.at, incarnation.0,
+            ) {
                 return Err(Invalid::Feed);
             }
             let timed = open_single_log(owner, database, opened.version)?;

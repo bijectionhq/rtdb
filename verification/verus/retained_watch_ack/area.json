@@ -829,8 +829,8 @@
     "drop_prefix_maximality": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/queue.rs",
-        "find": "&&& forall|k: int| #[trigger] fits(items@, capacity, limit, k) ==> k <= n",
-        "replace": "&&& forall|k: int| #[trigger] fits(items@, capacity, limit, k) ==> k <= capacity"
+        "find": "&&& forall|k: int| #[trigger] fits(items, capacity, limit, k) ==> k <= n",
+        "replace": "&&& forall|k: int| #[trigger] fits(items, capacity, limit, k) ==> k <= capacity"
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
@@ -1493,8 +1493,8 @@
     "drop_request_equivalence": {
       "mutate": [{
         "file": "rust/crates/writer/src/pipeline/writer/stages/binding.rs",
-        "find": "ensures out == bound(database, version, *staged, *waiter, encoded@),",
-        "replace": "ensures out ==> bound(database, version, *staged, *waiter, encoded@),"
+        "find": "out == bound(database, version, *staged, *waiter, encoded),",
+        "replace": "out ==> bound(database, version, *staged, *waiter, encoded),"
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
@@ -1505,8 +1505,8 @@
     "drop_pairing_equivalence": {
       "mutate": [{
         "file": "rust/crates/writer/src/acknowledged.rs",
-        "find": "ensures out == (self.frame_values().len() == waiters@.len() &&",
-        "replace": "ensures out ==> (self.frame_values().len() == waiters@.len() &&"
+        "find": "out == (self.frame_values().len() == waiters@.len() &&",
+        "replace": "out ==> (self.frame_values().len() == waiters@.len() &&"
       }],
       "expect": [{
         "file": "verification/verus/retained_watch_ack/proof.rs",
@@ -3762,8 +3762,8 @@
       "mutate": [
         {
           "file": "verification/verus/retained_watch_ack/proof.rs",
-          "find": "let bound = #[verus_spec(with model)] pipeline::bind_settled(cut, observed, frames, tail, settled, read);",
-          "replace": "let bound = #[verus_spec(with model)] pipeline::bind_settled(cut, Lsn(0), frames, tail, settled, read);"
+          "find": "let bound = pipeline::bind_settled(cut, observed, frames, tail, settled, read);",
+          "replace": "let bound = pipeline::bind_settled(cut, Lsn(0), frames, tail, settled, read);"
         }
       ],
       "expect": [

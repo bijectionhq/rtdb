@@ -51,10 +51,11 @@ pub(super) fn kept(origin: recorded::Origin<'_>, answer: &[u8], fields: Fields) 
         finish(origin, v, answer)
     };
     proof {
+        assert(body::size(n as u64, fields) <= isize::MAX ==> submessage::writer(write, body::prefix(n as u64), Some(p)));
         body::recover(p, fields);
         recorded::recover(origin.stamp(), answer@);
     }
-    #[verus_spec(with Ghost(Some(p)))] fields.encode(n, write)
+    fields.encode(n, write)
 }
 
 /// A concrete implementation witnesses the nested contract independently
@@ -93,11 +94,12 @@ fn stored<A: Nested, R: Nested, C: Nested>(
         value.write(origin, v)
     };
     proof {
+        assert(body::size(n as u64, fields) <= isize::MAX ==> submessage::writer(write, body::prefix(n as u64), Some(p)));
         answer::recover(value.fields());
         recorded::recover(origin.stamp(), answer::bytes(value.fields()));
         body::recover(p, fields);
     }
-    #[verus_spec(with Ghost(Some(p)))] fields.encode(n, write)
+    fields.encode(n, write)
 }
 
 fn logged<A: Nested, R: Nested, C: Nested>(
@@ -136,12 +138,13 @@ fn logged<A: Nested, R: Nested, C: Nested>(
         Some(bytes)
     };
     proof {
+        assert(recorded::charge(length as u64, suffix@.len() as u64) <= isize::MAX ==>
+            recorded::writes_record(fields.fingerprint, length, receipt, tail, Some(p), Some(suffix@)));
         answer::recover(value.fields());
         recorded::recover_record(fields.fingerprint, p, suffix@);
         recorded::recover(origin.stamp(), answer::bytes(value.fields()));
     }
-    #[verus_spec(with Ghost(Some(p)), Ghost(Some(suffix@)))]
-        recorded::encode_record(&fields.fingerprint, length, suffix.len(), receipt, tail)
+    recorded::encode_record(&fields.fingerprint, length, suffix.len(), receipt, tail)
 }
 
 /// The typed declaration survives a stored receipt round trip. A named
@@ -323,7 +326,8 @@ pub(super) fn record(payload: &[u8], declared: usize, fields: Fields) -> (out: O
     let ghost supplied = if body::prefix(declared as u64).len() + payload@.len() <= isize::MAX {
         Some(payload@)
     } else { None };
-    #[verus_spec(with Ghost(supplied))] fields.encode(declared, write)
+    assert(body::size(declared as u64, fields) <= isize::MAX ==> submessage::writer(write, body::prefix(declared as u64), supplied));
+    fields.encode(declared, write)
 }
 
 /// Each byte in the embedded message and in each present commitment
@@ -382,7 +386,8 @@ fn failed_write(origin: recorded::Origin<'_>, answer_size: usize, fields: Fields
         assert(bytes@.len() + answer_size <= isize::MAX);
         None
     };
-    let out = #[verus_spec(with Ghost(None))] fields.encode(declared, fail);
+    assert(body::size(declared as u64, fields) <= isize::MAX ==> submessage::writer(fail, body::prefix(declared as u64), None));
+    let out = fields.encode(declared, fail);
     assert(out is None);
 }
 
@@ -405,8 +410,9 @@ fn empty_writers(fp: [u8; 32], length: usize, remaining: usize, stop: bool) {
         Some(v)
     };
     let ghost receipt = if stop { None } else { Some(Seq::<u8>::empty()) };
-    let out = #[verus_spec(with Ghost(receipt), Ghost(Some(Seq::<u8>::empty())))]
-        recorded::encode_record(&fp, length, remaining, first, next);
+    assert(recorded::charge(length as u64, remaining as u64) <= isize::MAX ==>
+        recorded::writes_record(fp, length, first, next, receipt, Some(Seq::<u8>::empty())));
+    let out = recorded::encode_record(&fp, length, remaining, first, next);
     assert(out.is_some() <==> !stop && length == 0 && remaining == 0);
 }
 

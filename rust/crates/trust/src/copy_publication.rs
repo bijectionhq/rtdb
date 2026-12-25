@@ -16,6 +16,8 @@ use rtdb_domain::{
 };
 use rtdb_value::error::{Anomaly, Result};
 
+use crate::capability::link_step::{self, SelectorKind};
+
 
 /// The exact publication a client consents to.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -92,13 +94,19 @@ fn decode(decoder: &mut Reader<'_>) -> Option<CopyPublication> {
         return None;
     }
     let cell = cell_name(decoder)?;
-    let child = decoder.bytes()?.try_into().ok()?;
-    let fork_retry_key = decoder.bytes()?.try_into().ok()?;
-    let name = if decoder.absent()? {
-        None
-    } else {
-        Some(decoder.str()?.to_owned())
-    };
+    let child = fixed_bytes::<16>(decoder)?;
+    let fork_retry_key = fixed_bytes::<32>(decoder)?;
+    let name = decode_name(decoder)?;
+    let audience = decode_audience(decoder)?;
+    let ceilings = decode_ceilings(decoder, &audience)?;
+    Some(CopyPublication { cell, child, fork_retry_key, name, audience, ceilings })
+}
+
+fn decode_name(decoder: &mut Reader<'_>) -> Option<Option<String>> {
+    if decoder.absent()? { Some(None) } else { Some(Some(decoder.str()?.to_owned())) }
+}
+
+fn decode_audience(decoder: &mut Reader<'_>) -> Option<TenantSelectors> {
     let selectors = decoder.array()?;
     let mut audience = BTreeSet::new();
     for _ in 0..selectors {
@@ -106,6 +114,10 @@ fn decode(decoder: &mut Reader<'_>) -> Option<CopyPublication> {
             return None;
         }
     }
+    TenantSelectors::try_from(audience).ok()
+}
+
+fn decode_ceilings(decoder: &mut Reader<'_>, audience: &TenantSelectors) -> Option<ExplicitCeilings> {
     let entries = decoder.array()?;
     let mut ceilings = Vec::new();
     for _ in 0..entries {
@@ -116,22 +128,23 @@ fn decode(decoder: &mut Reader<'_>) -> Option<CopyPublication> {
         let rights = ExtendedRights { erase: decoder.bool()?, export: decoder.bool()? };
         ceilings.push(ExplicitCeiling { identity, rights });
     }
-    let audience = TenantSelectors::try_from(audience).ok()?;
-    let ceilings = ExplicitCeilings::declared(ceilings, &audience).ok()?;
-    Some(CopyPublication { cell, child, fork_retry_key, name, audience, ceilings })
+    ExplicitCeilings::declared(ceilings, audience).ok()
 }
 
 fn decode_selector(decoder: &mut Reader<'_>) -> Option<TenantSelector> {
     let fields = decoder.array()?;
-    match (decoder.u8()?, fields) {
-        (0, 4) => Some(TenantSelector::Local {
+    match link_step::selector_kind(decoder.u8()?, fields)? {
+        SelectorKind::Local => Some(TenantSelector::Local {
             realm: cell_name(decoder)?, subject: decoder.str()?.to_owned(),
-            incarnation: AccountIncarnation::from_bytes(decoder.bytes()?.try_into().ok()?),
+            incarnation: AccountIncarnation::from_bytes(fixed_bytes::<16>(decoder)?),
         }),
-        (1, 3) => Some(TenantSelector::Oidc { issuer: decoder.str()?.to_owned(), subject: decoder.str()?.to_owned() }),
-        (2, 3) => Some(TenantSelector::CapabilityKey { cell: cell_name(decoder)?, key_digest: decoder.bytes()?.try_into().ok()? }),
-        _ => None,
+        SelectorKind::Oidc => Some(TenantSelector::Oidc { issuer: decoder.str()?.to_owned(), subject: decoder.str()?.to_owned() }),
+        SelectorKind::CapabilityKey => Some(TenantSelector::CapabilityKey { cell: cell_name(decoder)?, key_digest: fixed_bytes::<32>(decoder)? }),
     }
+}
+
+fn fixed_bytes<const N: usize>(decoder: &mut Reader<'_>) -> Option<[u8; N]> {
+    decoder.bytes()?.try_into().ok()
 }
 
 fn cell_name(decoder: &mut Reader<'_>) -> Option<CellName> {

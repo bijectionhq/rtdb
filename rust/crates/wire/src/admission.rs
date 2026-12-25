@@ -7,6 +7,11 @@ pub mod v1 {
     include!(concat!(env!("OUT_DIR"), "/rtdb.admission.v1.rs"));
 }
 
+const _: () = assert!(
+    v1::Proof::Proved as i32 == crate::admission_rule::PROOF_PROVED
+        && v1::Proof::Named as i32 == crate::admission_rule::PROOF_NAMED
+);
+
 /// Bytes for an authenticated event or publication record.
 pub fn encode_write_admission(recorded: &WriteAdmission) -> Vec<u8> {
     use prost::Message as _;
@@ -85,14 +90,14 @@ fn decode_proved_actor(wire: &v1::Actor) -> Result<TenantSelector> {
         Identity::Oidc(oidc) => TenantSelector::Oidc { issuer: oidc.issuer.clone(), subject: oidc.subject.clone() },
         Identity::CapabilityKey(key) => TenantSelector::CapabilityKey {
             cell: CellName::try_from(key.cell.clone()).map_err(|_| invalid())?,
-            key_digest: key.key_digest.as_slice().try_into().map_err(|_| invalid())?,
+            key_digest: crate::admission_rule::exact_bytes(&key.key_digest).ok_or_else(invalid)?,
         },
     })
 }
 
 /// The incarnation a local identity names; a message without one names no account.
 fn local_incarnation(local: &v1::Local) -> Option<AccountIncarnation> {
-    local.incarnation.as_slice().try_into().ok().map(AccountIncarnation::from_bytes)
+    crate::admission_rule::exact_bytes::<16>(&local.incarnation).map(AccountIncarnation::from_bytes)
 }
 
 fn invalid() -> Anomaly {
@@ -156,22 +161,35 @@ fn open_admission_body(wire: &v1::WriteAdmission) -> Result<WriteAdmission> {
         Authority::ChainMemberDigest(member) => PermitOrigin::Capability {
             actor: decode_proved_actor(actor).map_err(|_| invalid_write_admission())?, member: fixed(member)?,
         },
-        Authority::DevelopmentRuleId(rule) => {
-            let (Some(Identity::Local(local)), true) = (&actor.identity, actor.proof == i32::from(v1::Proof::Named)) else {
-                return Err(invalid_write_admission());
-            };
-            let realm = CellName::try_from(local.realm.clone()).map_err(|_| invalid_write_admission())?;
-            let incarnation = local_incarnation(local).ok_or_else(invalid_write_admission)?;
-            PermitOrigin::Development { realm, name: local.subject.clone(), incarnation, rule: fixed(rule)? }
-        }
+        Authority::DevelopmentRuleId(rule) => open_development_origin(actor, rule)?,
     };
     let provenance = PermitProvenance::from_recorded_structure(provenance.version, position, origin)?;
     let client_tag = wire.client_tag.as_ref().map(ClientAdmissionTag::try_from).transpose()?;
     Ok(WriteAdmission { provenance, client_tag })
 }
 
+fn open_development_origin(actor: &v1::Actor, rule: &[u8]) -> Result<PermitOrigin> {
+    use v1::actor::Identity;
+
+    if !crate::admission_rule::authority_admits(
+        crate::admission_rule::AuthorityArm::DevelopmentRule,
+        actor.proof,
+        matches!(actor.identity, Some(Identity::Local(_))),
+    ) {
+        return Err(invalid_write_admission());
+    }
+    let Some(Identity::Local(local)) = &actor.identity else {
+        return Err(invalid_write_admission());
+    };
+    let realm = CellName::try_from(local.realm.clone()).map_err(|_| invalid_write_admission())?;
+    Ok({
+        let incarnation = local_incarnation(local).ok_or_else(invalid_write_admission)?;
+        PermitOrigin::Development { realm, name: local.subject.clone(), incarnation, rule: fixed(rule)? }
+    })
+}
+
 fn fixed<const N: usize>(bytes: &[u8]) -> Result<[u8; N]> {
-    bytes.try_into().map_err(|_| invalid_write_admission())
+    crate::admission_rule::exact_bytes(bytes).ok_or_else(invalid_write_admission)
 }
 
 fn invalid_write_admission() -> Anomaly {

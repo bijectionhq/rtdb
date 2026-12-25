@@ -1,6 +1,6 @@
 //! No live segment loses its key while something still needs it.
 
-use super::drop_gate::{Gate, Names, Opening, gate, opening, owed, projects, row_of};
+use super::drop_gate::{Gate, Opening, gate, opening, owed, result_of, row_of, total};
 use super::retirement::{Row, SegmentRetirementState};
 use vstd::prelude::*;
 
@@ -31,12 +31,12 @@ fn a_first_send_is_admitted<D: Copy>(state: Option<SegmentRetirementState<D>>, c
 
 /// DROP-GATE-3: a segment that stands owes its drop until a settled row names it.
 fn a_standing_segment_is_not_forgotten<I: Copy, D: Copy, K: Fn(I) -> u128 + Copy>(
-    standing: &[u128], rows: &[(I, Row<D>)], key: K, Ghost(id): Ghost<Names<I>>, Ghost(segment): Ghost<u128>,
+    standing: &[u128], rows: &[(I, Row<D>)], key: K, Ghost(segment): Ghost<u128>,
 ) -> (out: Vec<u128>)
-    requires projects(key, id), standing@.contains(segment), !row_of(rows@, rows@.len() as int, id, segment, true),
+    requires total(key), standing@.contains(segment), !row_of(rows@, rows@.len() as int, result_of(key), segment, true),
     ensures out@.contains(segment),
 {
-    owed(standing, rows, key, Ghost(id))
+    owed(standing, rows, key)
 }
 
 }

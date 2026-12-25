@@ -43,6 +43,12 @@ verus! {
 /// When the left bound strictly precedes the right one.
 pub type Before<B> = spec_fn(B, B) -> bool;
 
+/// `precedes` decides `before`.
+pub open spec fn compares_bounds<B, P: Fn(&B, &B) -> bool>(precedes: P, before: Before<B>) -> bool {
+    forall|left: &B, right: &B, yes: bool| #[trigger] call_ensures(precedes, (left, right), yes)
+        ==> yes == before(*left, *right)
+}
+
 pub open spec fn strict<B>(before: Before<B>) -> bool {
     &&& forall|a: B| !#[trigger] before(a, a)
     &&& forall|a: B, b: B, c: B| #[trigger] before(a, b) && #[trigger] before(b, c) ==> before(a, c)
@@ -100,18 +106,16 @@ pub fn tie(descending: bool, left: Option<u128>, right: Option<u128>) -> Order {
 /// Whose turn it is. The rows of an exact read have no bound, so they are given first (`exact`), and a head without a bound
 /// is read before any other.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(before): Ghost<Before<B>>
     requires
-        strict(before),
         forall|left: &B, right: &B| #[trigger] call_requires(precedes, (left, right)),
-        forall|left: &B, right: &B, yes: bool| #[trigger] call_ensures(precedes, (left, right), yes)
-            ==> yes == before(*left, *right),
     ensures
         (out is Exact) == exact,
         out matches Turn::Unread(at) ==> at < heads@.len() && heads@[at as int] is Unread,
         out matches Turn::First(at) ==> {
             &&& at < heads@.len()
-            &&& heads@[at as int] matches Head::Bounded(bound) && leads(before, bound, heads@, heads@.len() as int)
+            &&& heads@[at as int] matches Head::Bounded(bound)
+            &&& forall|before: Before<B>| #[trigger] compares_bounds(precedes, before) && strict(before)
+                ==> leads(before, bound, heads@, heads@.len() as int)
         },
         out is Done ==> forall|at: int| 0 <= at < heads@.len() ==> #[trigger] heads@[at] is Spent,
 ))]
@@ -121,13 +125,12 @@ pub fn turn<B, P: Fn(&B, &B) -> bool>(exact: bool, heads: &[Head<B>], precedes: 
     let mut at = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            !exact, at <= heads@.len(), strict(before),
+            !exact, at <= heads@.len(),
             forall|left: &B, right: &B| #[trigger] call_requires(precedes, (left, right)),
-            forall|left: &B, right: &B, yes: bool| #[trigger] call_ensures(precedes, (left, right), yes)
-                ==> yes == before(*left, *right),
             match first {
                 Some((place, bound)) => place < at && heads@[place as int] == Head::Bounded(*bound)
-                    && leads(before, *bound, heads@, at as int),
+                    && forall|before: Before<B>| #[trigger] compares_bounds(precedes, before) && strict(before)
+                        ==> leads(before, *bound, heads@, at as int),
                 None => forall|past: int| 0 <= past < at ==> #[trigger] heads@[past] is Spent,
             },
         decreases heads@.len() - at,

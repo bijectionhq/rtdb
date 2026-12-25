@@ -1,12 +1,10 @@
 //! A page of doubles answers a comparison, and membership in a list, as each of its rows does.
 
-use crate::cell_scan::{cells_where, double_admitted, double_taken, pairs_where, rows_where};
+use crate::cell_scan::{cells_where, double_admitted, double_taken, pairs_where, rows_where, tests_cells, tests_pairs};
 use crate::float_bits;
 use crate::scalar_order::key_order;
 use crate::truth::{Order, Relation, comparison, membership};
-use crate::truth_rows::{Admits, TruthRows, covers, present};
-// The names under which a call with a ghost argument reaches the three.
-use crate::cell_scan::{_VERUS_VERIFIED_cells_where, _VERUS_VERIFIED_pairs_where, _VERUS_VERIFIED_rows_where};
+use crate::truth_rows::{Admits, TruthRows, covers, present, tests_rows};
 use vstd::prelude::*;
 
 verus! {
@@ -42,8 +40,8 @@ fn a_page_of_doubles_answers_as_its_rows<P: Fn() -> Result<(), u8>>(
         #[verus_spec(yes => ensures yes == double_taken(admits, cell, literal))]
         |cell: u64| -> bool { double_admitted(admits, cell, literal) }
     };
-    proof_with! { Ghost(|cell: u64| double_taken(admits, cell, literal)) }
     let matched = cells_where(cells, test, pulse);
+    proof! { assert(tests_cells(test, |cell: u64| double_taken(admits, cell, literal))); }
     match matched {
         Ok(matched) => Ok(TruthRows::compared(matched, there, cells.len())),
         Err(refusal) => Err(refusal),
@@ -67,8 +65,8 @@ fn two_columns_of_doubles_answer_as_their_rows<P: Fn() -> Result<(), u8>>(
         #[verus_spec(yes => ensures yes == double_taken(admits, a, b))]
         |a: u64, b: u64| -> bool { double_admitted(admits, a, b) }
     };
-    proof_with! { Ghost(|a: u64, b: u64| double_taken(admits, a, b)) }
     let matched = pairs_where(left, right, test, pulse);
+    proof! { assert(tests_pairs(test, |a: u64, b: u64| double_taken(admits, a, b))); }
     match matched {
         Ok(matched) => Ok(TruthRows::compared(matched, there, left.len())),
         Err(refusal) => Err(refusal),
@@ -91,8 +89,8 @@ fn two_columns_of_doubles_answer_as_their_rows<P: Fn() -> Result<(), u8>>(
 fn a_list_answers_as_its_rows<T: Fn(usize) -> bool, P: Fn() -> Result<(), u8>>(
     len: usize, listed: T, there: Option<Vec<u64>>, absent: bool, pulse: P,
 ) -> Result<TruthRows, u8> {
-    proof_with! { Ghost(means) }
     let matched = rows_where(len, listed, pulse);
+    proof! { assert(tests_rows(listed, means)); }
     match matched {
         Ok(matched) => Ok(TruthRows::within(matched, there, absent, len)),
         Err(refusal) => Err(refusal),

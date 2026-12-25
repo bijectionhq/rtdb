@@ -392,8 +392,10 @@ pub(super) fn joined_level(parts: &[Part]) -> Option<u8> {
 /// How many batches at the tail one join takes, or none. They have one level, stay within [`MAX_PACKED_ROWS`] together,
 /// and hold at least twice the rows of the largest, so a row is copied a bounded number of times over its life.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    with Ghost(rows_of): Ghost<RowsOf<B>>
-    requires weighs(weigh, rows_of),
+    requires
+        forall|batch: &B| #[trigger] weigh.requires((batch,)),
+        forall|batch: &B, a: (usize, u8), b: (usize, u8)|
+            #[trigger] weigh.ensures((batch,), a) && #[trigger] weigh.ensures((batch,), b) ==> a.0 == b.0,
     ensures out matches Some(taken) ==> 2 <= taken <= batches.contents().len(),
 ))]
 fn joinable<B, T: Stack<(u32, B)>, Weigh: Copy + Fn(&B) -> (usize, u8)>(
@@ -408,9 +410,12 @@ fn joinable<B, T: Stack<(u32, B)>, Weigh: Copy + Fn(&B) -> (usize, u8)>(
     let mut taken = 0usize;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
-            weighs(weigh, rows_of),
+            forall|batch: &B| #[trigger] weigh.requires((batch,)),
+            forall|batch: &B, a: (usize, u8), b: (usize, u8)|
+                #[trigger] weigh.ensures((batch,), a) && #[trigger] weigh.ensures((batch,), b) ==> a.0 == b.0,
             count == batches.contents().len(), 0 < count,
-            0 < last == rows_of(batches.contents()[count - 1].1).len(),
+            0 < last,
+            forall|out: (usize, u8)| #[trigger] weigh.ensures((&batches.contents()[count - 1].1,), out) ==> out.0 == last,
             taken <= count, taken <= FAN_IN,
             largest <= rows <= MAX_PACKED_ROWS,
             taken == 0 ==> rows == 0,
@@ -434,21 +439,28 @@ fn joinable<B, T: Stack<(u32, B)>, Weigh: Copy + Fn(&B) -> (usize, u8)>(
 /// Joins the last batches of one level into one, when enough small ones stand there. The rows and their addresses stay as
 /// they were. Returns whether it joined, after which fewer batches are left.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    with Ghost(rows_of): Ghost<RowsOf<B>>
     requires
-        placed(old(batches).contents(), old(starts).contents(), rows_of),
-        weighs(weigh, rows_of), joins(join, rows_of), shares(share, rows_of),
+        old(batches).contents().len() == old(starts).contents().len(),
+        forall|batch: &B| #[trigger] weigh.requires((batch,)),
+        forall|batch: &B, a: (usize, u8), b: (usize, u8)|
+            #[trigger] weigh.ensures((batch,), a) && #[trigger] weigh.ensures((batch,), b) ==> a.0 == b.0,
+        forall|run: &[(u32, B)]| run@.len() > 0 ==> #[trigger] join.requires((run,)),
+        forall|batch: &B| #[trigger] share.requires((batch,)),
     ensures
-        placed(final(batches).contents(), final(starts).contents(), rows_of),
-        table_rows(final(batches).contents(), rows_of) == table_rows(old(batches).contents(), rows_of),
+        final(batches).contents().len() == final(starts).contents().len(),
         out ==> final(batches).contents().len() < old(batches).contents().len(),
-        !out ==> final(batches).contents() == old(batches).contents(),
+        !out ==> final(batches).contents() == old(batches).contents() && final(starts).contents() == old(starts).contents(),
+        forall|rows_of: RowsOf<B>|
+            #[trigger] placed(old(batches).contents(), old(starts).contents(), rows_of)
+            && weighs(weigh, rows_of) && joins(join, rows_of) && shares(share, rows_of) ==> {
+            &&& placed(final(batches).contents(), final(starts).contents(), rows_of)
+            &&& table_rows(final(batches).contents(), rows_of) == table_rows(old(batches).contents(), rows_of)
+        },
 ))]
 fn pack_tail<
     B, T: Stack<(u32, B)>, S: Stack<u32>, Weigh: Copy + Fn(&B) -> (usize, u8),
     Join: Copy + Fn(&[(u32, B)]) -> Option<B>, Share: Copy + Fn(&B) -> B,
 >(batches: &mut T, starts: &mut S, weigh: Weigh, join: Join, share: Share) -> bool {
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(with Ghost(rows_of)))]
     let taken = joinable(&*batches, weigh);
     let Some(taken) = taken else { return false; };
     let count = batches.count();
@@ -456,10 +468,11 @@ fn pack_tail<
     let mut tail: Vec<(u32, B)> = Vec::with_capacity(taken);
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
-            shares(share, rows_of), first + taken == count, count == batches.contents().len(),
+            forall|batch: &B| #[trigger] share.requires((batch,)),
+            first + taken == count, count == batches.contents().len(),
             tail@.len() <= taken,
             forall|i: int| 0 <= i < tail@.len() ==>
-                rows_of((#[trigger] tail@[i]).1) == rows_of(batches.contents()[first + i].1),
+                #[trigger] share.ensures((&batches.contents()[first + i].1,), tail@[i].1),
         decreases taken - tail@.len(),
     ))]
     while tail.len() < taken {
@@ -472,16 +485,6 @@ fn pack_tail<
     proof_decl! {
         let ghost before = batches.contents();
         let ghost addresses = starts.contents();
-    }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! {
-        follows_at(before, 0, rows_of, first as int);
-        assert(before.take(first as int) + before.skip(first as int) =~= before);
-        rows_join(before.take(first as int), before.skip(first as int), rows_of);
-        rows_alike(tail@, before.skip(first as int), rows_of);
-        placed_take(before, addresses, first as int, rows_of);
-        assert(before.take(count as int) =~= before);
-        assert(addresses.take(count as int) =~= addresses);
     }
     let mut left = count;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
@@ -502,12 +505,33 @@ fn pack_tail<
         left -= 1;
     }
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof! {
-        placed_push(batches.contents(), starts.contents(), (start, joined), rows_of);
-        rows_push(batches.contents(), (start, joined), rows_of);
-    }
+    proof_decl! { let ghost joined_val = joined; }
     batches.add((start, joined));
     starts.add(start);
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! {
+        assert forall|rows_of: RowsOf<B>|
+            #[trigger] placed(before, addresses, rows_of)
+            && weighs(weigh, rows_of) && joins(join, rows_of) && shares(share, rows_of) implies {
+            &&& placed(batches.contents(), starts.contents(), rows_of)
+            &&& table_rows(batches.contents(), rows_of) == table_rows(before, rows_of)
+        } by {
+            follows_at(before, 0, rows_of, first as int);
+            assert(before.take(first as int) + before.skip(first as int) =~= before);
+            rows_join(before.take(first as int), before.skip(first as int), rows_of);
+            assert forall|i: int| 0 <= i < tail@.len() implies
+                rows_of((#[trigger] tail@[i]).1) == rows_of(before.skip(first as int)[i].1) by {
+                assert(share.ensures((&before[first + i].1,), tail@[i].1));
+            }
+            rows_alike(tail@, before.skip(first as int), rows_of);
+            placed_take(before, addresses, first as int, rows_of);
+            assert(before.take(count as int) =~= before);
+            assert(addresses.take(count as int) =~= addresses);
+            assert(rows_of(joined_val) == table_rows(tail@, rows_of));
+            placed_push(before.take(first as int), addresses.take(first as int), (start, joined_val), rows_of);
+            rows_push(before.take(first as int), (start, joined_val), rows_of);
+        }
+    }
     true
 }
 
@@ -538,6 +562,43 @@ verus! {
         &&& forall|one: &B, other: &B| #[trigger] packing.alike.requires((one, other))
         &&& joins(packing.join, rows_of)
         &&& shares(packing.share, rows_of)
+    }
+
+    pub(super) open spec fn packing_ready<
+        B, Weigh: Fn(&B) -> (usize, u8), Bytes: Fn(&B) -> usize, Alike: Fn(&B, &B) -> bool,
+        Join: Fn(&[(u32, B)]) -> Option<B>, Share: Fn(&B) -> B,
+    >(packing: Packing<Weigh, Bytes, Alike, Join, Share>) -> bool {
+        &&& forall|batch: &B| #[trigger] packing.weigh.requires((batch,))
+        &&& forall|batch: &B, a: (usize, u8), b: (usize, u8)|
+            #[trigger] packing.weigh.ensures((batch,), a) && #[trigger] packing.weigh.ensures((batch,), b) ==> a.0 == b.0
+        &&& forall|batch: &B| #[trigger] packing.bytes.requires((batch,))
+        &&& forall|one: &B, other: &B| #[trigger] packing.alike.requires((one, other))
+        &&& forall|run: &[(u32, B)]| run@.len() > 0 ==> #[trigger] packing.join.requires((run,))
+        &&& forall|batch: &B| #[trigger] packing.share.requires((batch,))
+    }
+
+    pub(super) open spec fn total_batch<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(batch: Batch) -> bool {
+        &&& forall|write: &W| #[trigger] batch.requires((write,))
+        &&& forall|write: &W, a: Option<(usize, B)>, b: Option<(usize, B)>|
+            #[trigger] batch.ensures((write,), a) && #[trigger] batch.ensures((write,), b) ==> a == b
+    }
+
+    pub(super) open spec fn model_of<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(batch: Batch) -> super::install::BatchModel<W, B> {
+        |write: W| choose|held: Option<(usize, B)>| batch.ensures((&write,), held)
+    }
+
+    proof fn total_batch_projects<W, B, Batch: Fn(&W) -> Option<(usize, B)>>(batch: Batch)
+        requires total_batch(batch),
+        ensures
+            forall|write: &W, held: Option<(usize, B)>| #[trigger] batch.ensures((write,), held) ==> held == model_of(batch)(*write),
+    {
+        assert forall|write: &W, held: Option<(usize, B)>| #[trigger] batch.ensures((write,), held)
+            implies held == model_of(batch)(*write) by {
+            assert(exists|y: Option<(usize, B)>| batch.ensures((write,), y));
+            let c = choose|y: Option<(usize, B)>| batch.ensures((write,), y);
+            assert(batch.ensures((write,), c));
+            assert(model_of(batch)(*write) == c);
+        }
     }
 }
 
@@ -587,15 +648,19 @@ fn run_end<
 /// Puts `incoming` after every row of the table, in order. With `pack` small neighbours are joined, new ones first among
 /// themselves. The table then holds the rows it had and after them the rows of every incoming batch.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
-    with Ghost(rows_of): Ghost<RowsOf<B>>
     requires
-        placed(old(batches).contents(), old(starts).contents(), rows_of),
-        follows_on(incoming@, table_rows(old(batches).contents(), rows_of).len() as int, rows_of),
-        packs(packing, rows_of),
+        old(batches).contents().len() == old(starts).contents().len(),
+        packing_ready(packing),
     ensures
-        placed(final(batches).contents(), final(starts).contents(), rows_of),
-        table_rows(final(batches).contents(), rows_of)
-            == table_rows(old(batches).contents(), rows_of) + table_rows(incoming@, rows_of),
+        final(batches).contents().len() == final(starts).contents().len(),
+        forall|rows_of: RowsOf<B>|
+            #[trigger] placed(old(batches).contents(), old(starts).contents(), rows_of)
+            && follows_on(incoming@, table_rows(old(batches).contents(), rows_of).len() as int, rows_of)
+            && packs(packing, rows_of) ==> {
+            &&& placed(final(batches).contents(), final(starts).contents(), rows_of)
+            &&& table_rows(final(batches).contents(), rows_of)
+                == table_rows(old(batches).contents(), rows_of) + table_rows(incoming@, rows_of)
+        },
 ))]
 pub(super) fn add_group<
     B, T: Stack<(u32, B)>, S: Stack<u32>, Weigh: Copy + Fn(&B) -> (usize, u8), Bytes: Copy + Fn(&B) -> usize,
@@ -607,22 +672,33 @@ pub(super) fn add_group<
     let Packing { weigh, bytes, alike, join, share } = packing;
     let mut cursor = 0usize;
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof_decl! { let ghost held = table_rows(batches.contents(), rows_of); }
-    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
         assert(incoming@.take(0) =~= Seq::<(u32, B)>::empty());
-        assert(held + table_rows(incoming@.take(0), rows_of) =~= held);
+        assert forall|rows_of: RowsOf<B>|
+            #[trigger] placed(old(batches).contents(), old(starts).contents(), rows_of)
+            && follows_on(incoming@, table_rows(old(batches).contents(), rows_of).len() as int, rows_of)
+            && packs(packing, rows_of) implies
+            table_rows(batches.contents(), rows_of)
+                == table_rows(old(batches).contents(), rows_of) + table_rows(incoming@.take(0), rows_of) by {
+            let held = table_rows(old(batches).contents(), rows_of);
+            assert(held + table_rows(incoming@.take(0), rows_of) =~= held);
+        }
     }
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             cursor <= incoming@.len(),
-            held == table_rows(old(batches).contents(), rows_of),
-            follows_on(incoming@, held.len() as int, rows_of),
-            placed(batches.contents(), starts.contents(), rows_of),
-            table_rows(batches.contents(), rows_of) == held + table_rows(incoming@.take(cursor as int), rows_of),
-            weighs(weigh, rows_of), joins(join, rows_of), shares(share, rows_of),
-            forall|batch: &B| #[trigger] bytes.requires((batch,)),
-            forall|one: &B, other: &B| #[trigger] alike.requires((one, other)),
+            batches.contents().len() == starts.contents().len(),
+            packing_ready(packing),
+            weigh == packing.weigh, bytes == packing.bytes, alike == packing.alike,
+            join == packing.join, share == packing.share,
+            forall|rows_of: RowsOf<B>|
+                #[trigger] placed(old(batches).contents(), old(starts).contents(), rows_of)
+                && follows_on(incoming@, table_rows(old(batches).contents(), rows_of).len() as int, rows_of)
+                && packs(packing, rows_of) ==> {
+                &&& placed(batches.contents(), starts.contents(), rows_of)
+                &&& table_rows(batches.contents(), rows_of)
+                    == table_rows(old(batches).contents(), rows_of) + table_rows(incoming@.take(cursor as int), rows_of)
+            },
         decreases incoming@.len() - cursor,
     ))]
     while cursor < incoming.len() {
@@ -644,45 +720,62 @@ pub(super) fn add_group<
             None => (cursor + 1, share(&incoming[cursor].1)),
         };
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-        proof! {
-            let from = cursor as int;
-            let part = incoming@.subrange(from, end as int);
-            if single {
-                assert(part =~= Seq::<(u32, B)>::empty().push(incoming@[from]));
-                rows_push(Seq::<(u32, B)>::empty(), incoming@[from], rows_of);
-                assert(table_rows(part, rows_of) =~= rows_of(incoming@[from].1));
-            }
-            assert(rows_of(batch) == table_rows(part, rows_of));
-            assert(incoming@.take(from) + part =~= incoming@.take(end as int));
-            rows_join(incoming@.take(from), part, rows_of);
-            follows_at(incoming@, held.len() as int, rows_of, from);
-            assert(start == held.len() + table_rows(incoming@.take(from), rows_of).len());
-            let prev_rows = table_rows(incoming@.take(from), rows_of);
-            let added_rows = table_rows(part, rows_of);
-            assert((held + prev_rows) + added_rows =~= held + (prev_rows + added_rows));
-            placed_push(batches.contents(), starts.contents(), (start, batch), rows_of);
-            rows_push(batches.contents(), (start, batch), rows_of);
+        proof_decl! {
+            let ghost prev_batches = batches.contents();
+            let ghost prev_starts = starts.contents();
+            let ghost added_batch = batch;
         }
         batches.add((start, batch));
         starts.add(start);
         #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
-            assert(table_rows(batches.contents(), rows_of)
-                == held + table_rows(incoming@.take(end as int), rows_of));
+            assert forall|rows_of: RowsOf<B>|
+                #[trigger] placed(old(batches).contents(), old(starts).contents(), rows_of)
+                && follows_on(incoming@, table_rows(old(batches).contents(), rows_of).len() as int, rows_of)
+                && packs(packing, rows_of) implies {
+                &&& placed(batches.contents(), starts.contents(), rows_of)
+                &&& table_rows(batches.contents(), rows_of)
+                    == table_rows(old(batches).contents(), rows_of) + table_rows(incoming@.take(end as int), rows_of)
+            } by {
+                let held = table_rows(old(batches).contents(), rows_of);
+                let from = cursor as int;
+                let part = incoming@.subrange(from, end as int);
+                if single {
+                    assert(part =~= Seq::<(u32, B)>::empty().push(incoming@[from]));
+                    rows_push(Seq::<(u32, B)>::empty(), incoming@[from], rows_of);
+                    assert(table_rows(part, rows_of) =~= rows_of(incoming@[from].1));
+                }
+                assert(rows_of(added_batch) == table_rows(part, rows_of));
+                assert(incoming@.take(from) + part =~= incoming@.take(end as int));
+                rows_join(incoming@.take(from), part, rows_of);
+                follows_at(incoming@, held.len() as int, rows_of, from);
+                assert(start == held.len() + table_rows(incoming@.take(from), rows_of).len());
+                let prev_rows = table_rows(incoming@.take(from), rows_of);
+                let added_rows = table_rows(part, rows_of);
+                assert((held + prev_rows) + added_rows =~= held + (prev_rows + added_rows));
+                placed_push(prev_batches, prev_starts, (start, added_batch), rows_of);
+                rows_push(prev_batches, (start, added_batch), rows_of);
+            }
         }
-        let mut packing = pack;
+        let mut packing_loop = pack;
         #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
             invariant
-                placed(batches.contents(), starts.contents(), rows_of),
-                weighs(weigh, rows_of), joins(join, rows_of), shares(share, rows_of),
-                table_rows(batches.contents(), rows_of)
-                    == held + table_rows(incoming@.take(end as int), rows_of),
-            decreases batches.contents().len() + if packing { 1int } else { 0int },
+                batches.contents().len() == starts.contents().len(),
+                packing_ready(packing),
+                weigh == packing.weigh, join == packing.join, share == packing.share,
+                forall|rows_of: RowsOf<B>|
+                    #[trigger] placed(old(batches).contents(), old(starts).contents(), rows_of)
+                    && follows_on(incoming@, table_rows(old(batches).contents(), rows_of).len() as int, rows_of)
+                    && packs(packing, rows_of) ==> {
+                    &&& placed(batches.contents(), starts.contents(), rows_of)
+                    &&& table_rows(batches.contents(), rows_of)
+                        == table_rows(old(batches).contents(), rows_of) + table_rows(incoming@.take(end as int), rows_of)
+                },
+            decreases batches.contents().len() + if packing_loop { 1int } else { 0int },
         ))]
-        while packing {
-            #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(with Ghost(rows_of)))]
+        while packing_loop {
             let joined = pack_tail(batches, starts, weigh, join, share);
-            packing = joined;
+            packing_loop = joined;
         }
         cursor = end;
     }
@@ -694,26 +787,30 @@ pub(super) fn add_group<
 /// addresses they had, and then every row of the writes in order. Gives the batches with their addresses and the new row
 /// count, or nothing when the addresses run out, before any edit. A write with no row adds none.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    with Ghost(model): Ghost<super::install::BatchModel<W, B>>, Ghost(rows_of): Ghost<RowsOf<B>>
     requires
-        counted(model, rows_of),
-        placed(old(batches).contents(), old(starts).contents(), rows_of),
-        count == table_rows(old(batches).contents(), rows_of).len(),
-        forall|write: &W| #[trigger] batch.requires((write,)),
-        forall|write: &W, held: Option<(usize, B)>| #[trigger] batch.ensures((write,), held) ==> held == model(*write),
-        packs(packing, rows_of),
+        old(batches).contents().len() == old(starts).contents().len(),
+        total_batch(batch),
+        packing_ready(packing),
     ensures
-        placed(final(batches).contents(), final(starts).contents(), rows_of),
-        match out {
-            Some((incoming, end)) => {
-                let before = table_rows(old(batches).contents(), rows_of);
-                let after = table_rows(final(batches).contents(), rows_of);
-                &&& after == before + flat(writes@, write_rows(model, rows_of))
-                &&& end == after.len()
-                &&& forall|row: int| 0 <= row < before.len() ==> #[trigger] after[row] == before[row]
-                &&& table_rows(incoming@, rows_of) == flat(writes@, write_rows(model, rows_of))
-            },
-            None => final(batches).contents() == old(batches).contents(),
+        final(batches).contents().len() == final(starts).contents().len(),
+        out is None ==> final(batches).contents() == old(batches).contents(),
+        forall|rows_of: RowsOf<B>|
+            #[trigger] packs(packing, rows_of)
+            && counted(model_of(batch), rows_of)
+            && placed(old(batches).contents(), old(starts).contents(), rows_of)
+            && count == table_rows(old(batches).contents(), rows_of).len() ==> {
+            &&& placed(final(batches).contents(), final(starts).contents(), rows_of)
+            &&& match out {
+                Some((incoming, end)) => {
+                    let before = table_rows(old(batches).contents(), rows_of);
+                    let after = table_rows(final(batches).contents(), rows_of);
+                    &&& after == before + flat(writes@, write_rows(model_of(batch), rows_of))
+                    &&& end == after.len()
+                    &&& forall|row: int| 0 <= row < before.len() ==> #[trigger] after[row] == before[row]
+                    &&& table_rows(incoming@, rows_of) == flat(writes@, write_rows(model_of(batch), rows_of))
+                },
+                None => final(batches).contents() == old(batches).contents(),
+            }
         },
 ))]
 pub(super) fn append<
@@ -724,15 +821,26 @@ pub(super) fn append<
     batches: &mut T, starts: &mut S, count: u32, writes: &[W], batch: Batch, pack: bool,
     packing: Packing<Weigh, Bytes, Alike, Join, Share>,
 ) -> Option<(Vec<(u32, B)>, u32)> {
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof_decl! { let ghost model = model_of(batch); }
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! { total_batch_projects(batch); }
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(with Ghost(model)))]
     let placing = super::install::laid(writes, count, batch);
     let Some((incoming, end)) = placing else { return None; };
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
     proof! {
-        laid_follows_on(writes@, incoming@, count, end, model, rows_of);
-        held_rows(writes@, incoming@, model, rows_of);
+        assert forall|rows_of: RowsOf<B>|
+            #[trigger] packs(packing, rows_of)
+            && counted(model, rows_of)
+            && placed(batches.contents(), starts.contents(), rows_of)
+            && count == table_rows(batches.contents(), rows_of).len() implies
+            follows_on(incoming@, table_rows(batches.contents(), rows_of).len() as int, rows_of)
+                && table_rows(incoming@, rows_of) == flat(writes@, write_rows(model, rows_of)) by {
+            laid_follows_on(writes@, incoming@, count, end, model, rows_of);
+            held_rows(writes@, incoming@, model, rows_of);
+        }
     }
-    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(with Ghost(rows_of)))]
     add_group(batches, starts, incoming.as_slice(), pack, packing);
     Some((incoming, end))
 }

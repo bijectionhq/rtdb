@@ -62,29 +62,13 @@ pub fn authorize_keyed_reaction(
 ) -> Result<ReactionAuthority> {
     let current = observation.current;
     let tombstones = observation.revocations;
-    let realm_matches = provenance.require_realm(&requested.cell).is_ok();
-    let exact_event = requested.cell == *event_birth.cell && requested.pool == *event_birth.pool
-        && requested.database != [0; 16] && requested.database == event_birth.database
-        && !requested.birth_key.is_empty() && requested.birth_key.as_slice() == event_birth.key
-        && requested.event == event && requested.event.transaction.0 > 0
-        && requested.enrollment != [0; 16] && requested.firing != [0; 16] && requested.effect != [0; 32];
+    let (realm_matches, exact_event) = exact_birth_and_realm(&requested, &event_birth, event, provenance);
     let admitted = provenance.position();
-    let same_authority = current.epoch() == admitted.epoch() && current.source() == admitted.source()
-        && current.incarnation() == admitted.incarnation() && tombstones.cell() == requested.cell.as_str();
-    let actor = match provenance.origin() {
-        PermitOrigin::Configured { actor, .. } | PermitOrigin::Capability { actor, .. } => actor.clone(),
-        PermitOrigin::Development { realm, name, incarnation, .. } =>
-            TenantSelector::Local { realm: realm.clone(), subject: name.clone(), incarnation: *incarnation },
-    };
+    let same_authority = same_authority_cut(current, admitted, tombstones, &requested);
+    let actor = origin_actor(provenance.origin());
     let actor_revoked = tombstones.get(&actor::digest(Purpose::TerminalRevocation, &actor)).is_some();
     let grant_revoked = tombstones.get(&actor::authority_revocation(&requested.cell, provenance.origin())).is_some();
-    let grant_withdrawn = match provenance.origin() {
-        PermitOrigin::Capability { .. } => false,
-        PermitOrigin::Configured { .. } | PermitOrigin::Development { .. } => {
-            let policy = observation.policy.ok_or_else(super::invalid_grant)?;
-            !policy.covers_write(&actor, labels)
-        }
-    };
+    let grant_withdrawn = origin_withdrawn(provenance.origin(), observation, actor, labels)?;
     match decision::reaction_decision(exact_event, realm_matches, same_authority, admitted.version(), current.version(),
         actor_revoked, grant_revoked, grant_withdrawn)
     {
@@ -93,6 +77,49 @@ pub fn authorize_keyed_reaction(
         decision::ReactionDecision::Lagging => Ok(ReactionAuthority::Lagging),
         decision::ReactionDecision::Anomalous => Err(super::invalid_grant()),
     }
+}
+
+fn exact_birth_and_realm(
+    requested: &ReactionTarget, event_birth: &ExactBirth<'_>, event: EventPosition, recorded: &PermitProvenance,
+) -> (bool, bool) {
+    let provenance = recorded;
+    let realm_matches = provenance.require_realm(&requested.cell).is_ok();
+    let exact_event = requested.cell == *event_birth.cell && requested.pool == *event_birth.pool
+        && requested.database != [0; 16] && requested.database == event_birth.database
+        && !requested.birth_key.is_empty() && requested.birth_key.as_slice() == event_birth.key
+        && requested.event == event
+        && decision::valid_reaction_target(
+            requested.event.transaction.0, &requested.enrollment, &requested.firing, &requested.effect,
+        );
+    (realm_matches, exact_event)
+}
+
+fn same_authority_cut(
+    current: AuthorityPosition, admitted: AuthorityPosition, tombstones: &PrincipalRevocations, requested: &ReactionTarget,
+) -> bool {
+    let same_authority = current.epoch() == admitted.epoch() && current.source() == admitted.source()
+        && current.incarnation() == admitted.incarnation() && tombstones.cell() == requested.cell.as_str();
+    same_authority
+}
+
+fn origin_actor(origin: &PermitOrigin) -> TenantSelector {
+    match origin {
+        PermitOrigin::Configured { actor, .. } | PermitOrigin::Capability { actor, .. } => actor.clone(),
+        PermitOrigin::Development { realm, name, incarnation, .. } =>
+            TenantSelector::Local { realm: realm.clone(), subject: name.clone(), incarnation: *incarnation },
+    }
+}
+
+fn origin_withdrawn(
+    origin: &PermitOrigin, observation: &ReactionObservation<'_>, actor: TenantSelector, labels: &[Vec<u8>],
+) -> Result<bool> {
+    Ok(match origin {
+        PermitOrigin::Capability { .. } => false,
+        PermitOrigin::Configured { .. } | PermitOrigin::Development { .. } => {
+            let policy = observation.policy.ok_or_else(super::invalid_grant)?;
+            !policy.covers_write(&actor, labels)
+        }
+    })
 }
 
 impl Authorized<ReactionTarget> {

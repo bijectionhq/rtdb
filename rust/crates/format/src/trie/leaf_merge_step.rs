@@ -12,6 +12,83 @@ verus! {
 pub(crate) type RowRank = spec_fn(u32) -> int;
 pub(crate) type IidAt = spec_fn(u32) -> Seq<u8>;
 
+pub(crate) open spec fn reads_iid<E, F: Fn(u32) -> Result<[u8; 16], E>>(read_iid: F, iid_at: IidAt) -> bool {
+    &&& forall |row: u32| #[trigger] read_iid.requires((row,))
+    &&& forall |row: u32, found: Result<[u8; 16], E>|
+        #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid_at(row)
+}
+
+pub(crate) open spec fn total_iid<E, F: Fn(u32) -> Result<[u8; 16], E>>(read_iid: F) -> bool {
+    &&& forall |row: u32| #[trigger] read_iid.requires((row,))
+    &&& forall |row: u32, a: Result<[u8; 16], E>, b: Result<[u8; 16], E>|
+        #[trigger] read_iid.ensures((row,), a) && #[trigger] read_iid.ensures((row,), b)
+        && a is Ok && b is Ok ==> a->Ok_0 == b->Ok_0
+}
+
+pub(crate) open spec fn iid_at_of<E, F: Fn(u32) -> Result<[u8; 16], E>>(read_iid: F) -> IidAt {
+    |row: u32| choose|iid: Seq<u8>| iid.len() == 16
+        && (forall|found: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid)
+}
+
+pub(crate) proof fn total_iid_reads<E, F: Fn(u32) -> Result<[u8; 16], E>>(read_iid: F)
+    requires total_iid(read_iid),
+    ensures
+        reads_iid(read_iid, iid_at_of(read_iid)),
+        forall |row: u32| (#[trigger] iid_at_of(read_iid)(row)).len() == 16,
+{
+    assert forall |row: u32| (#[trigger] iid_at_of(read_iid)(row)).len() == 16
+        && (forall |found: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid_at_of(read_iid)(row)) by {
+        if exists|found: Result<[u8; 16], E>| read_iid.ensures((row,), found) && found is Ok {
+            let f0 = choose|found: Result<[u8; 16], E>| read_iid.ensures((row,), found) && found is Ok;
+            let w = f0->Ok_0@;
+            assert(w.len() == 16);
+            assert forall|found: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), found) && found is Ok implies found->Ok_0@ == w by {
+                assert(found->Ok_0 == f0->Ok_0);
+            }
+            assert(exists|iid: Seq<u8>| iid.len() == 16
+                && (forall|found: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid));
+        } else {
+            let w = Seq::new(16nat, |_i: int| 0u8);
+            assert(w.len() == 16);
+            assert(exists|iid: Seq<u8>| iid.len() == 16
+                && (forall|found: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid));
+        }
+    }
+}
+
+pub(crate) open spec fn total_read<E, F: Fn(u32) -> Result<[u8; 16], E>>(read_iid: F) -> bool {
+    &&& forall |row: u32| #[trigger] read_iid.requires((row,))
+    &&& forall |row: u32, a: Result<[u8; 16], E>, b: Result<[u8; 16], E>|
+        #[trigger] read_iid.ensures((row,), a) && #[trigger] read_iid.ensures((row,), b) ==> a == b
+}
+
+pub(crate) open spec fn read_of<E, F: Fn(u32) -> Result<[u8; 16], E>>(read_iid: F) -> spec_fn(u32) -> Result<[u8; 16], E> {
+    |row: u32| choose |out: Result<[u8; 16], E>| read_iid.ensures((row,), out)
+}
+
+pub(crate) proof fn total_read_projects<E, F: Fn(u32) -> Result<[u8; 16], E>>(read_iid: F)
+    requires total_read(read_iid),
+    ensures
+        forall |row: u32, out: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), out) ==> out == read_of(read_iid)(row),
+        forall |row: u32| (#[trigger] read_of(read_iid)(row)) is Ok ==> read_of(read_iid)(row)->Ok_0@ == iid_at_of(read_iid)(row),
+{
+    total_iid_reads(read_iid);
+    assert forall |row: u32, out: Result<[u8; 16], E>| #[trigger] read_iid.ensures((row,), out) implies out == read_of(read_iid)(row) by {
+        assert(exists |y: Result<[u8; 16], E>| read_iid.ensures((row,), y));
+        let c = choose |y: Result<[u8; 16], E>| read_iid.ensures((row,), y);
+        assert(read_iid.ensures((row,), c));
+        assert(read_of(read_iid)(row) == c);
+    }
+    assert forall |row: u32| (#[trigger] read_of(read_iid)(row)) is Ok implies read_of(read_iid)(row)->Ok_0@ == iid_at_of(read_iid)(row) by {
+        if exists |y: Result<[u8; 16], E>| read_iid.ensures((row,), y) {
+            let c = choose |y: Result<[u8; 16], E>| read_iid.ensures((row,), y);
+            assert(read_iid.ensures((row,), c));
+            assert(c == read_of(read_iid)(row));
+            assert(c->Ok_0@ == iid_at_of(read_iid)(row));
+        }
+    }
+}
+
 #[verifier::opaque]
 pub(crate) closed spec fn iid_rank(iid_at: IidAt) -> RowRank {
     |row| super::laws::row_rank(iid_at(row), row)
@@ -165,45 +242,36 @@ pub(crate) fn compare_row_keys(
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(result =>
-    with Ghost(iid_at): Ghost<IidAt>
     requires
         left@.len() + right@.len() <= usize::MAX,
-        ordered(left@, iid_rank(iid_at)),
-        ordered(right@, iid_rank(iid_at)),
         forall |row: u32| #[trigger] read_iid.requires((row,)),
-        forall |row: u32, found: Result<[u8; 16], E>|
-            #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid_at(row),
     ensures
-        result is Ok ==> ordered(result->Ok_0@, iid_rank(iid_at)) &&
-            result->Ok_0@.to_multiset() == (left@ + right@).to_multiset(),
+        result is Ok ==> result->Ok_0@.to_multiset() == (left@ + right@).to_multiset()
+            && (forall |iid_at: IidAt| #[trigger] reads_iid(read_iid, iid_at)
+                && ordered(left@, iid_rank(iid_at)) && ordered(right@, iid_rank(iid_at))
+                ==> ordered(result->Ok_0@, iid_rank(iid_at))),
         result is Err ==> declined_row(left@, right@, &read_iid, result->Err_0),
 ))]
 pub(crate) fn merge_sorted_rows<F, E>(left: &[u32], right: &[u32], read_iid: F) -> Result<Vec<u32>, E>
 where
     F: Fn(u32) -> Result<[u8; 16], E>,
 {
-    #[cfg(verus_keep_ghost)]
-    proof_decl! {
-        let ghost rank = iid_rank(iid_at);
-    }
     let mut merged = Vec::with_capacity(left.len() + right.len());
     let mut li = 0;
     let mut ri = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            rank == iid_rank(iid_at),
             li <= left@.len(),
             ri <= right@.len(),
-            ordered(left@, rank),
-            ordered(right@, rank),
-            ordered(merged@, rank),
-            before(merged@, left@.skip(li as int), rank),
-            before(merged@, right@.skip(ri as int), rank),
             total_bag(merged@, left@.skip(li as int), right@.skip(ri as int))
                 == left@.to_multiset().add(right@.to_multiset()),
             forall |row: u32| #[trigger] read_iid.requires((row,)),
-            forall |row: u32, found: Result<[u8; 16], E>|
-                #[trigger] read_iid.ensures((row,), found) && found is Ok ==> found->Ok_0@ == iid_at(row),
+            forall |iid_at: IidAt| #[trigger] reads_iid(read_iid, iid_at)
+                && ordered(left@, iid_rank(iid_at)) && ordered(right@, iid_rank(iid_at)) ==> {
+                &&& ordered(merged@, iid_rank(iid_at))
+                &&& before(merged@, left@.skip(li as int), iid_rank(iid_at))
+                &&& before(merged@, right@.skip(ri as int), iid_rank(iid_at))
+            },
         decreases (left@.len() - li) + (right@.len() - ri),
     ))]
     while li < left.len() && ri < right.len() {
@@ -250,28 +318,7 @@ where
             let ghost r = right@.skip(ri as int);
             let ghost old_prefix = merged@;
         }
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            assert(read_left == Ok(left_iid));
-            assert(read_right == Ok(right_iid));
-            assert(left_iid@ == iid_at(left_row));
-            assert(right_iid@ == iid_at(right_row));
-            assert(l[0] == left_row);
-            assert(r[0] == right_row);
-            iid_rank_exposes_the_row_key(iid_at, left_row);
-            iid_rank_exposes_the_row_key(iid_at, right_row);
-            assert(rank(left_row) == super::laws::row_rank(left_iid@, left_row));
-            assert(rank(right_row) == super::laws::row_rank(right_iid@, right_row));
-            assert((order == Ordering::Less) == (rank(l[0]) < rank(r[0])));
-            assert(ordered(l, rank));
-            assert(ordered(r, rank));
-        }
         if let Ordering::Less = order {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                push_minimum(old_prefix, l, r, rank);
-                assert(l =~= seq![left@[li as int]] + left@.skip(li as int + 1));
-            }
             merged.push(left[li]);
             li += 1;
             #[cfg(verus_keep_ghost)]
@@ -279,13 +326,22 @@ where
                 assert(merged@ =~= old_prefix.push(l[0]));
                 assert(left@.skip(li as int) =~= l.drop_first());
                 transfer_head(old_prefix, l, r);
+                assert forall |iid_at: IidAt| #[trigger] reads_iid(read_iid, iid_at)
+                    && ordered(left@, iid_rank(iid_at)) && ordered(right@, iid_rank(iid_at)) implies {
+                    &&& ordered(merged@, iid_rank(iid_at))
+                    &&& before(merged@, left@.skip(li as int), iid_rank(iid_at))
+                    &&& before(merged@, right@.skip(ri as int), iid_rank(iid_at))
+                } by {
+                    let rank = iid_rank(iid_at);
+                    assert(left_iid@ == iid_at(left_row));
+                    assert(right_iid@ == iid_at(right_row));
+                    iid_rank_exposes_the_row_key(iid_at, left_row);
+                    iid_rank_exposes_the_row_key(iid_at, right_row);
+                    assert(ordered(l, rank) && ordered(r, rank));
+                    push_minimum(old_prefix, l, r, rank);
+                }
             }
         } else {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                push_minimum(old_prefix, r, l, rank);
-                assert(r =~= seq![right@[ri as int]] + right@.skip(ri as int + 1));
-            }
             merged.push(right[ri]);
             ri += 1;
             #[cfg(verus_keep_ghost)]
@@ -293,6 +349,20 @@ where
                 assert(merged@ =~= old_prefix.push(r[0]));
                 assert(right@.skip(ri as int) =~= r.drop_first());
                 transfer_head(old_prefix, r, l);
+                assert forall |iid_at: IidAt| #[trigger] reads_iid(read_iid, iid_at)
+                    && ordered(left@, iid_rank(iid_at)) && ordered(right@, iid_rank(iid_at)) implies {
+                    &&& ordered(merged@, iid_rank(iid_at))
+                    &&& before(merged@, left@.skip(li as int), iid_rank(iid_at))
+                    &&& before(merged@, right@.skip(ri as int), iid_rank(iid_at))
+                } by {
+                    let rank = iid_rank(iid_at);
+                    assert(left_iid@ == iid_at(left_row));
+                    assert(right_iid@ == iid_at(right_row));
+                    iid_rank_exposes_the_row_key(iid_at, left_row);
+                    iid_rank_exposes_the_row_key(iid_at, right_row);
+                    assert(ordered(l, rank) && ordered(r, rank));
+                    push_minimum(old_prefix, r, l, rank);
+                }
             }
         }
     }
@@ -301,22 +371,22 @@ where
         let ghost prefix = merged@;
     }
     merged.extend_from_slice(&left[li..]);
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(merged@ =~= prefix + left@.skip(li as int));
-        assert(ordered(left@.skip(li as int), rank));
-        append_sorted(prefix, left@.skip(li as int), rank);
-    }
     merged.extend_from_slice(&right[ri..]);
     #[cfg(verus_keep_ghost)]
     proof! {
         let l = left@.skip(li as int);
         let r = right@.skip(ri as int);
         assert(l.len() == 0 || r.len() == 0);
-        assert(ordered(r, rank));
-        assert(before(prefix + l, r, rank));
-        append_sorted(prefix + l, r, rank);
         assert(merged@ =~= prefix + l + r);
+        assert forall |iid_at: IidAt| #[trigger] reads_iid(read_iid, iid_at)
+            && ordered(left@, iid_rank(iid_at)) && ordered(right@, iid_rank(iid_at))
+            implies ordered(merged@, iid_rank(iid_at)) by {
+            let rank = iid_rank(iid_at);
+            assert(ordered(l, rank) && ordered(r, rank));
+            append_sorted(prefix, l, rank);
+            assert(before(prefix + l, r, rank));
+            append_sorted(prefix + l, r, rank);
+        }
         vstd::seq_lib::lemma_multiset_commutative(prefix, l);
         vstd::seq_lib::lemma_multiset_commutative(prefix + l, r);
         vstd::seq_lib::lemma_multiset_commutative(left@, right@);

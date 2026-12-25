@@ -27,10 +27,16 @@
     "proof::stored::take_items": "rust/crates/history/src/frame_header/idle/stored.rs",
     "proof::stored::Listed::new": "rust/crates/history/src/frame_header/idle/stored.rs",
     "proof::stored::Listed::into_items": "rust/crates/history/src/frame_header/idle/stored.rs",
+    "proof::stored::Listed::commit": "rust/crates/history/src/frame_header/idle/stored.rs",
+    "proof::stored::Listed::restore": "rust/crates/history/src/frame_header/idle/stored.rs",
     "proof::stored::Text::new": "rust/crates/history/src/frame_header/idle/stored.rs",
     "proof::stored::Text::into_bytes": "rust/crates/history/src/frame_header/idle/stored.rs",
+    "proof::stored::Text::commit": "rust/crates/history/src/frame_header/idle/stored.rs",
+    "proof::stored::Text::restore": "rust/crates/history/src/frame_header/idle/stored.rs",
     "proof::stored::Rounds::new": "rust/crates/history/src/frame_header/idle/stored.rs",
     "proof::stored::Rounds::into_parts": "rust/crates/history/src/frame_header/idle/stored.rs",
+    "proof::stored::Rounds::commit": "rust/crates/history/src/frame_header/idle/stored.rs",
+    "proof::stored::Rounds::restore": "rust/crates/history/src/frame_header/idle/stored.rs",
     "proof::laws::a_beacon_reads_back": "verification/verus/idle_codec/laws.rs",
     "proof::laws::one_image_is_of_one_beacon": "verification/verus/idle_codec/laws.rs",
     "proof::laws::a_longer_beacon_is_refused": "verification/verus/idle_codec/laws.rs"
@@ -269,6 +275,74 @@
           "file": "rust/crates/history/src/frame_header/idle/stored.rs",
           "function": "restore",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_list_forgets_its_items": {
+      "defect": "Listed::commit writes the count and omits every element.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "find": "        put_items(self.0.as_slice(), out);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "function": "commit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_text_forgets_its_bytes": {
+      "defect": "Text::commit writes the length prefix and omits the payload bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "find": "        out.fixed(self.0.as_slice());\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "function": "commit",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_list_restore_ignores_take_items_count": {
+      "defect": "Listed::restore reads zero items regardless of the encoded count.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "find": "        match take_items::<T>(body, count) {",
+          "replace": "        match take_items::<T>(body, 0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "function": "restore",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_beacon_with_zero_rounds_restores": {
+      "defect": "Rounds::restore accepts a count of zero instead of refusing an empty beacon.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "find": "        if count == 0 {\n",
+          "replace": "        if false && count == 0 {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/frame_header/idle/stored.rs",
+          "function": "restore",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     }

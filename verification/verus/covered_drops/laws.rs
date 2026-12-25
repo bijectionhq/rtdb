@@ -29,8 +29,9 @@ fn a_covered_frame_is_never_destroyed_early<I: Copy, K: Fn(I) -> u128 + Copy, P:
     ensures out is Ok && 1 <= through ==> cleared(row_links(rows@, identity), row_holds(rows@, past), through),
 {
     let cut = frontier::collection(rows, key, expired, Ghost(identity), Ghost(past));
-    let out = drops::judge(through, cut, rows, expired, Ghost(past));
+    let out = drops::judge(through, cut, rows, expired);
     proof {
+        assert(drops::judges_expiry(expired, past));
         let links = row_links(rows@, identity);
         let held = row_holds(rows@, past);
         let marked = copies(links, held);

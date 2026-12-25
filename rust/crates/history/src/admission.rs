@@ -174,7 +174,7 @@ impl AdmittedSchemas {
     }
 
     pub fn require<S: Schema>(&self) -> Result<()> {
-        if self.0.0.get(S::NAME) == Some(&S::ID) { return Ok(()); }
+        if crate::pin_charge::schema_id_matches(self.0.0.get(S::NAME).map(|id| &id.0), &S::ID.0) { return Ok(()); }
         Err(behind_schema(S::NAME, S::ID))
     }
 

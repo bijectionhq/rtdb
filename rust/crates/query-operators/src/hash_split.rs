@@ -373,69 +373,73 @@ impl Hashes {
 
     /// These rows and one more.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(seen): Ghost<Seq<u32>>
-        requires self.of(seen),
-        ensures out.of(seen.push(hash)),
+        ensures forall|seen: Seq<u32>| #[trigger] self.of(seen) ==> out.of(seen.push(hash)),
     ))]
     pub fn with(self, hash: u32) -> Self {
+        let out = match self.first {
+            None => Self { first: Some(hash), varied: false },
+            Some(first) => Self { first: Some(first), varied: self.varied || first != hash },
+        };
         #[cfg(verus_keep_ghost)]
         proof! {
-            let more = seen.push(hash);
-            assert(more[seen.len() as int] == hash);
-            assert forall|at: int| 0 <= at < seen.len() implies #[trigger] more[at] == seen[at] by {}
-            if let Some(first) = self.first {
-                let at = choose|at: int| 0 <= at < seen.len() && seen[at] == first;
-                assert(more[at] == first);
-                if self.varied {
-                    let other = choose|other: int| 0 <= other < seen.len() && #[trigger] seen[other] != first;
-                    assert(more[other] != first);
+            assert forall|seen: Seq<u32>| #[trigger] self.of(seen) implies out.of(seen.push(hash)) by {
+                let more = seen.push(hash);
+                assert(more[seen.len() as int] == hash);
+                assert forall|at: int| 0 <= at < seen.len() implies #[trigger] more[at] == seen[at] by {}
+                if let Some(first) = self.first {
+                    let at = choose|at: int| 0 <= at < seen.len() && seen[at] == first;
+                    assert(more[at] == first);
+                    if self.varied {
+                        let other = choose|other: int| 0 <= other < seen.len() && #[trigger] seen[other] != first;
+                        assert(more[other] != first);
+                    }
                 }
             }
         }
-        match self.first {
-            None => Self { first: Some(hash), varied: false },
-            Some(first) => Self { first: Some(first), varied: self.varied || first != hash },
-        }
+        out
     }
 
     /// These rows and those of another input of the same part.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        with Ghost(seen): Ghost<Seq<u32>>, Ghost(also): Ghost<Seq<u32>>
-        requires self.of(seen), other.of(also),
-        ensures out.of(seen + also),
+        ensures forall|seen: Seq<u32>, also: Seq<u32>|
+            #[trigger] self.of(seen) && #[trigger] other.of(also) ==> out.of(seen + also),
     ))]
     pub fn beside(self, other: Self) -> Self {
-        #[cfg(verus_keep_ghost)]
-        proof! {
-            let all = seen + also;
-            if self.first is None { assert(all =~= also); }
-            if other.first is None { assert(all =~= seen); }
-            if let (Some(first), Some(theirs)) = (self.first, other.first) {
-                let at = choose|at: int| 0 <= at < seen.len() && seen[at] == first;
-                assert(all[at] == first);
-                let place = choose|place: int| 0 <= place < also.len() && also[place] == theirs;
-                assert(all[seen.len() + place] == theirs);
-                if self.varied {
-                    let far = choose|far: int| 0 <= far < seen.len() && #[trigger] seen[far] != first;
-                    assert(all[far] != first);
-                }
-                if other.varied {
-                    let far = choose|far: int| 0 <= far < also.len() && #[trigger] also[far] != theirs;
-                    assert(all[seen.len() + far] == also[far]);
-                }
-                assert forall|far: int| 0 <= far < all.len() && #[trigger] all[far] != first implies
-                    self.varied || other.varied || first != theirs by {
-                    if far < seen.len() { assert(seen[far] != first); } else { assert(also[far - seen.len()] == all[far]); }
-                }
-            }
-        }
-        match self.first {
+        let out = match self.first {
             None => other,
             Some(first) => match other.first {
                 None => self,
                 Some(theirs) => Self { first: Some(first), varied: self.varied || other.varied || first != theirs },
             },
+        };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|seen: Seq<u32>, also: Seq<u32>|
+                #[trigger] self.of(seen) && #[trigger] other.of(also) implies out.of(seen + also) by {
+                let all = seen + also;
+                if self.first is None { assert(all =~= also); }
+                if other.first is None { assert(all =~= seen); }
+                if let (Some(first), Some(theirs)) = (self.first, other.first) {
+                    let at = choose|at: int| 0 <= at < seen.len() && seen[at] == first;
+                    assert(all[at] == first);
+                    let place = choose|place: int| 0 <= place < also.len() && also[place] == theirs;
+                    assert(all[seen.len() + place] == theirs);
+                    if self.varied {
+                        let far = choose|far: int| 0 <= far < seen.len() && #[trigger] seen[far] != first;
+                        assert(all[far] != first);
+                    }
+                    if other.varied {
+                        let far = choose|far: int| 0 <= far < also.len() && #[trigger] also[far] != theirs;
+                        assert(all[seen.len() + far] == also[far]);
+                    }
+                    assert forall|far: int| 0 <= far < all.len() && #[trigger] all[far] != first implies
+                        self.varied || other.varied || first != theirs by {
+                        if far < seen.len() { assert(seen[far] != first); } else { assert(also[far - seen.len()] == all[far]); }
+                    }
+                }
+            }
         }
+        out
     }
 }
 

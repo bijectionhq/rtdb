@@ -16,13 +16,14 @@ use crate::access_step::{admitted, held, lifecycle_admitted};
 /// ReadSuspension 128, Resume 256, Restore 512, Drop 1024, DecideLossHolds 2048, Split 4096,
 /// ReadLossHolds 8192.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Access(u16);
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 pub(super) const KNOWN_BITS: u16 = 0x3fff;
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
 impl Access {
     pub const READ: Self = Self(access_step::READ);
     pub const WRITE: Self = Self(access_step::WRITE);

@@ -13,7 +13,7 @@ use vstd::prelude::*;
 
 use super::{chain::Named, lookup::{Asked, newest}};
 #[cfg(verus_keep_ghost)]
-use super::{chain::{accepts, legal, links, projects}, lookup::{chosen, spans, unpicked}};
+use super::{chain::{accepts, legal, links, named_seq, projects, total_named, total_named_projects}, lookup::{chosen, spans, unpicked}};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::interval::{clear, covers};
 #[cfg(all(verus_keep_ghost, feature = "verus"))]
@@ -207,30 +207,35 @@ fn lowest<'a, E: 'a, Project: Fn(&'a E) -> Named>(
 
 /// The page after `after`, below `upper`. It stays at a cursor whose restore has its marker past `upper`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(compact@, older, first@), projects(full@, recent, last@),
+    requires total_named(compact@, older), total_named(full@, recent),
     ensures
-        out.restored is None <==> unpicked(spans(first@ + last@), Asked::RestoredTo(after), 0),
-        forall|i: int| #[trigger] chosen(spans(first@ + last@), Asked::RestoredTo(after), i)
-            ==> out.restored == Some((first@ + last@)[i].1),
+        out.restored is None <==> unpicked(spans(named_seq(compact@, older) + named_seq(full@, recent)), Asked::RestoredTo(after), 0),
+        forall|i: int| #[trigger] chosen(spans(named_seq(compact@, older) + named_seq(full@, recent)), Asked::RestoredTo(after), i)
+            ==> out.restored == Some((named_seq(compact@, older) + named_seq(full@, recent))[i].1),
         out.through == after || out.through <= upper,
         out.restored matches Some(link) ==> out.through == after || link.marker.0 <= out.through,
         out.restored is None && after < upper ==> after < out.through,
         out.stop matches Some(link) ==> out.through == link.cap.0,
         out.stop is Some || upper >= start(after, out.restored) ==>
-            found(first@ + last@, first_cap(after, upper, out.restored), upper, 0, out.stop),
-        legal(first@ + last@) && unpicked(spans(first@ + last@), Asked::Undone(after), 0) ==>
+            found(named_seq(compact@, older) + named_seq(full@, recent), first_cap(after, upper, out.restored), upper, 0, out.stop),
+        legal(named_seq(compact@, older) + named_seq(full@, recent))
+            && unpicked(spans(named_seq(compact@, older) + named_seq(full@, recent)), Asked::Undone(after), 0) ==>
             forall|version: u64| start(after, out.restored) < version <= out.through ==>
-                #[trigger] clear(spans(first@ + last@), version, 0),
+                #[trigger] clear(spans(named_seq(compact@, older) + named_seq(full@, recent)), version, 0),
 ))]
 pub(super) fn page<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named + Copy, Recent: Fn(&'b B) -> Named + Copy>(
     compact: &'a [A], full: &'b [B], older: Older, recent: Recent, after: u64, upper: u64,
-    #[cfg(verus_keep_ghost)] first: Ghost<Seq<Named>>,
-    #[cfg(verus_keep_ghost)] last: Ghost<Seq<Named>>,
 ) -> Page {
-    let restored = newest(
-        compact, full, older, recent, Asked::RestoredTo(after),
-        #[cfg(verus_keep_ghost)] first, #[cfg(verus_keep_ghost)] last,
-    );
+    #[cfg(verus_keep_ghost)]
+    let first: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(compact@, older)));
+    #[cfg(verus_keep_ghost)]
+    let last: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(full@, recent)));
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        total_named_projects(compact@, older);
+        total_named_projects(full@, recent);
+    }
+    let restored = newest(compact, full, older, recent, Asked::RestoredTo(after));
     #[cfg(verus_keep_ghost)]
     let rows: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(first@ + last@));
     #[cfg(verus_keep_ghost)]

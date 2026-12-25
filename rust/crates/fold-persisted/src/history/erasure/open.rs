@@ -532,49 +532,60 @@ pub(crate) fn last_effect(shared: Option<u64>, through: u64, reflected: Option<u
     }
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+    pub(crate) open spec fn brackets(line: Seq<(u64, u64)>, through: u64, above: Option<u64>, below: Option<u64>) -> bool {
+        &&& rises(line)
+        &&& above is Some ==> exists|i: int| #[trigger] reflects(line, through, i) && line[i].1 == above->0
+        &&& above is None ==> forall|i: int| 0 <= i < line.len() ==> (#[trigger] line[i]).0 < through
+        &&& below is Some ==> exists|i: int| 0 <= i < line.len() && (#[trigger] line[i]).0 <= through && line[i].1 == below->0
+            && (forall|j: int| i < j < line.len() ==> through < (#[trigger] line[j]).0)
+        &&& below is None ==> forall|i: int| 0 <= i < line.len() ==> through < (#[trigger] line[i]).0
+    }
+}
+
 /// The last version that reflected an erase of one issuer at or below `through`. `above` is the first reflection of a
 /// position at or above `through`, and `below` is the last one of a position at or below it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires
-        rises(line@),
-        above is Some ==> exists|i: int| #[trigger] reflects(line@, through@, i) && line@[i].1 == above->0,
-        above is None ==> forall|i: int| 0 <= i < line@.len() ==> (#[trigger] line@[i]).0 < through@,
-        below is Some ==> exists|i: int| 0 <= i < line@.len() && (#[trigger] line@[i]).0 <= through@ && line@[i].1 == below->0
-            && (forall|j: int| i < j < line@.len() ==> through@ < (#[trigger] line@[j]).0),
-        below is None ==> forall|i: int| 0 <= i < line@.len() ==> through@ < (#[trigger] line@[i]).0,
     ensures
-        out is None <==> line@.len() == 0,
-        out is Some ==> exists|i: int| 0 <= i < line@.len() && (#[trigger] line@[i]).1 == out->0,
-        forall|erase: u64, i: int| erase <= through@ && #[trigger] reflects(line@, erase, i) ==> line@[i].1 <= out->0,
+        out == if above is Some { above } else { below },
+        forall|through: u64, line: Seq<(u64, u64)>| #[trigger] brackets(line, through, above, below) ==> {
+            &&& out is None <==> line.len() == 0
+            &&& out is Some ==> exists|i: int| 0 <= i < line.len() && (#[trigger] line[i]).1 == out->0
+            &&& forall|erase: u64, i: int| erase <= through && #[trigger] reflects(line, erase, i) ==> line[i].1 <= out->0
+        },
 ))]
-pub(crate) fn last_reflection(
-    above: Option<u64>, below: Option<u64>,
-    #[cfg(verus_keep_ghost)] through: Ghost<u64>,
-    #[cfg(verus_keep_ghost)] line: Ghost<Seq<(u64, u64)>>,
-) -> Option<u64> {
+pub(crate) fn last_reflection(above: Option<u64>, below: Option<u64>) -> Option<u64> {
+    let out = match above { Some(at) => Some(at), None => below };
     #[cfg(verus_keep_ghost)]
     proof! {
-        if above is Some {
-            let k = choose|k: int| #[trigger] reflects(line@, through@, k) && line@[k].1 == above->0;
-            assert forall|erase: u64, i: int| erase <= through@ && #[trigger] reflects(line@, erase, i)
-                implies line@[i].1 <= above->0 by {
-                if k < i { assert(line@[k].0 < erase); }
-                if i < k { assert(line@[i].1 <= line@[k].1); }
+        assert forall|through: u64, line: Seq<(u64, u64)>| #[trigger] brackets(line, through, above, below) implies {
+            &&& out is None <==> line.len() == 0
+            &&& out is Some ==> exists|i: int| 0 <= i < line.len() && (#[trigger] line[i]).1 == out->0
+            &&& forall|erase: u64, i: int| erase <= through && #[trigger] reflects(line, erase, i) ==> line[i].1 <= out->0
+        } by {
+            if above is Some {
+                let k = choose|k: int| #[trigger] reflects(line, through, k) && line[k].1 == above->0;
+                assert forall|erase: u64, i: int| erase <= through && #[trigger] reflects(line, erase, i)
+                    implies line[i].1 <= above->0 by {
+                    if k < i { assert(line[k].0 < erase); }
+                    if i < k { assert(line[i].1 <= line[k].1); }
+                }
+            } else if below is Some {
+                let k = choose|k: int| 0 <= k < line.len() && (#[trigger] line[k]).0 <= through && line[k].1 == below->0
+                    && (forall|j: int| k < j < line.len() ==> through < (#[trigger] line[j]).0);
+                assert forall|erase: u64, i: int| erase <= through && #[trigger] reflects(line, erase, i)
+                    implies line[i].1 <= below->0 by {
+                    if k < i { assert(through < line[i].0); assert(line[i].0 < through); }
+                    if i < k { assert(line[i].1 <= line[k].1); }
+                }
+            } else if line.len() > 0 {
+                assert(line[0].0 < through);
+                assert(through < line[0].0);
             }
-        } else if below is Some {
-            let k = choose|k: int| 0 <= k < line@.len() && (#[trigger] line@[k]).0 <= through@ && line@[k].1 == below->0
-                && (forall|j: int| k < j < line@.len() ==> through@ < (#[trigger] line@[j]).0);
-            assert forall|erase: u64, i: int| erase <= through@ && #[trigger] reflects(line@, erase, i)
-                implies line@[i].1 <= below->0 by {
-                if k < i { assert(through@ < line@[i].0); assert(line@[i].0 < through@); }
-                if i < k { assert(line@[i].1 <= line@[k].1); }
-            }
-        } else if line@.len() > 0 {
-            assert(line@[0].0 < through@);
-            assert(through@ < line@[0].0);
         }
     }
-    match above { Some(at) => Some(at), None => below }
+    out
 }
 
 /// The last version of a history at which an erase of one issuer at or below `through` can have taken effect, or none if no

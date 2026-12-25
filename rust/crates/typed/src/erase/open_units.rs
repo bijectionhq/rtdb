@@ -32,28 +32,83 @@ pub open spec fn all_open<U>(units: Seq<U>, closes: Closes<U>, closed: Closes<U>
     forall|i: int| 0 <= i < units.len() ==> !barred(closes(#[trigger] units[i]), closed(units[i]))
 }
 
+pub open spec fn total_closing<U, C: Fn(&U) -> bool>(closing: C) -> bool {
+    &&& forall|unit: &U| #[trigger] call_requires(closing, (unit,))
+    &&& forall|unit: &U, a: bool, b: bool|
+        #[trigger] call_ensures(closing, (unit,), a) && #[trigger] call_ensures(closing, (unit,), b) ==> a == b
+}
+
+pub open spec fn closes_of<U, C: Fn(&U) -> bool>(closing: C) -> Closes<U> {
+    |unit: U| choose|held: bool| call_ensures(closing, (&unit,), held)
+}
+
+proof fn total_closing_projects<U, C: Fn(&U) -> bool>(closing: C)
+    requires total_closing(closing),
+    ensures
+        forall|unit: &U, held: bool| #[trigger] call_ensures(closing, (unit,), held) ==> held == closes_of(closing)(*unit),
+{
+    assert forall|unit: &U, held: bool| #[trigger] call_ensures(closing, (unit,), held)
+        implies held == closes_of(closing)(*unit) by {
+        assert(exists|y: bool| call_ensures(closing, (unit,), y));
+        let c = choose|y: bool| call_ensures(closing, (unit,), y);
+        assert(call_ensures(closing, (unit,), c));
+        assert(closes_of(closing)(*unit) == c);
+    }
+}
+
+pub open spec fn total_ledger<U, E, L: Fn(&U) -> Result<bool, E>>(ledger: L) -> bool {
+    &&& forall|unit: &U| #[trigger] call_requires(ledger, (unit,))
+    &&& forall|unit: &U, a: Result<bool, E>, b: Result<bool, E>|
+        #[trigger] call_ensures(ledger, (unit,), a) && #[trigger] call_ensures(ledger, (unit,), b)
+        && a is Ok && b is Ok ==> a->Ok_0 == b->Ok_0
+}
+
+pub open spec fn closed_of<U, E, L: Fn(&U) -> Result<bool, E>>(ledger: L) -> Closes<U> {
+    |unit: U| choose|held: bool| call_ensures(ledger, (&unit,), Ok::<bool, E>(held))
+}
+
+proof fn total_ledger_projects<U, E, L: Fn(&U) -> Result<bool, E>>(ledger: L)
+    requires total_ledger(ledger),
+    ensures
+        forall|unit: &U, held: Result<bool, E>| #[trigger] call_ensures(ledger, (unit,), held) && held is Ok
+            ==> held->Ok_0 == closed_of(ledger)(*unit),
+{
+    assert forall|unit: &U, held: Result<bool, E>| #[trigger] call_ensures(ledger, (unit,), held) && held is Ok
+        implies held->Ok_0 == closed_of(ledger)(*unit) by {
+        assert(call_ensures(ledger, (unit,), Ok::<bool, E>(held->Ok_0)));
+        assert(exists|y: bool| call_ensures(ledger, (unit,), Ok::<bool, E>(y)));
+        let c = choose|y: bool| call_ensures(ledger, (unit,), Ok::<bool, E>(y));
+        assert(call_ensures(ledger, (unit,), Ok::<bool, E>(c)));
+        assert(closed_of(ledger)(*unit) == c);
+    }
+}
+
 }
 
 /// Admits `units` where neither the batch nor the ledger closes one of them. A unit that the batch closes is named before one
 /// that the ledger closed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(closes): Ghost<Closes<U>>, Ghost(closed): Ghost<Closes<U>>
-    requires
-        forall|unit: &U| #[trigger] call_requires(closing, (unit,)),
-        forall|unit: &U, held: bool| #[trigger] call_ensures(closing, (unit,), held) ==> held == closes(*unit),
-        forall|unit: &U| #[trigger] call_requires(ledger, (unit,)),
-        forall|unit: &U, held: Result<bool, E>| #[trigger] call_ensures(ledger, (unit,), held) && held is Ok
-            ==> held->Ok_0 == closed(*unit),
+    requires total_closing(closing), total_ledger(ledger),
     ensures
         match out {
-            Ok(()) => all_open(units@, closes, closed),
-            Err(Barred::Closed(unit)) => units@.contains(*unit) && barred(closes(*unit), closed(*unit)),
+            Ok(()) => all_open(units@, closes_of(closing), closed_of(ledger)),
+            Err(Barred::Closed(unit)) => units@.contains(*unit) && barred(closes_of(closing)(*unit), closed_of(ledger)(*unit)),
             Err(Barred::Unread(_)) => true,
         },
 ))]
 pub fn open_units<'a, U, E, C: Fn(&U) -> bool, L: Fn(&U) -> Result<bool, E>>(
     units: &'a [U], closing: C, ledger: L,
 ) -> Result<(), Barred<'a, U, E>> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost closes = closes_of(closing);
+        let ghost closed = closed_of(ledger);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        total_closing_projects(closing);
+        total_ledger_projects(ledger);
+    }
     let mut next = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
@@ -70,27 +125,25 @@ pub fn open_units<'a, U, E, C: Fn(&U) -> bool, L: Fn(&U) -> Result<bool, E>>(
         if closing(unit) { return Err(Barred::Closed(unit)); }
         next += 1;
     }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(closed) }
     let judged = open_in_ledger(units, ledger);
     judged
 }
 
 /// Admits `units` where the ledger closes none of them. The ledger of a decision may count its own erases as closed.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(closed): Ghost<Closes<U>>
-    requires
-        forall|unit: &U| #[trigger] call_requires(ledger, (unit,)),
-        forall|unit: &U, held: Result<bool, E>| #[trigger] call_ensures(ledger, (unit,), held) && held is Ok
-            ==> held->Ok_0 == closed(*unit),
+    requires total_ledger(ledger),
     ensures
         match out {
-            Ok(()) => forall|i: int| 0 <= i < units@.len() ==> !barred(false, closed(#[trigger] units@[i])),
-            Err(Barred::Closed(unit)) => units@.contains(*unit) && barred(false, closed(*unit)),
+            Ok(()) => forall|i: int| 0 <= i < units@.len() ==> !barred(false, closed_of(ledger)(#[trigger] units@[i])),
+            Err(Barred::Closed(unit)) => units@.contains(*unit) && barred(false, closed_of(ledger)(*unit)),
             Err(Barred::Unread(_)) => true,
         },
 ))]
 pub fn open_in_ledger<'a, U, E, L: Fn(&U) -> Result<bool, E>>(units: &'a [U], ledger: L) -> Result<(), Barred<'a, U, E>> {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost closed = closed_of(ledger); }
+    #[cfg(verus_keep_ghost)]
+    proof! { total_ledger_projects(ledger); }
     let mut next = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant

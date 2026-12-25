@@ -9,7 +9,7 @@
 use rtdb_value::algebra::heap;
 
 #[cfg(verus_keep_ghost)]
-use rtdb_value::algebra::heap::{Order, all_valid, chained, comparable, compares, lawful, least, no_later, ordered_from, reads, root_is_least};
+use rtdb_value::algebra::heap::{Order, all_valid, chained, comparable, compares, lawful, least, matches_order, no_later, ordered_from, reads, root_is_least};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -54,13 +54,18 @@ pub open spec fn offered<T, K>(order: Order<T, K>, before: Seq<T>, limit: nat, i
 /// Offers `item` to the first `limit` rows. `later` tells when the left key stands after the right one.
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(order): Ghost<Order<T, K>>
     requires
-        0 < limit, lawful(order), reads(key_of, order), compares(later, order),
-        bounded(order, old(kept)@, limit as nat), (order.valid)(item),
+        0 < limit,
+        old(kept)@.len() <= limit,
+        forall|i: int| 0 <= i < old(kept)@.len() ==> #[trigger] call_requires(key_of, (old(kept)@[i],)),
+        call_requires(key_of, (item,)),
+        forall|left: K, right: K| #[trigger] call_requires(later, (left, right)),
     ensures
-        bounded(order, final(kept)@, limit as nat),
-        offered(order, old(kept)@, limit as nat, item, final(kept)@, out),
+        forall|order: Order<T, K>|
+            #[trigger] matches_order(key_of, later, order) && bounded(order, old(kept)@, limit as nat) && (order.valid)(item) ==> {
+                &&& bounded(order, final(kept)@, limit as nat)
+                &&& offered(order, old(kept)@, limit as nat, item, final(kept)@, out)
+            },
 ))]
 pub fn offer<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>(
     kept: &mut Vec<T>, limit: usize, item: T, key_of: F, later: P,
@@ -76,29 +81,30 @@ pub fn offer<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>
         }
         if kept.len() == limit {
             #[cfg(verus_keep_ghost)]
-            proof_with! { Ghost(order) }
+            proof_with! { Ghost(Order { valid: |_x: T| false, key: |_x: T| arbitrary(), no_later: |_a: K, _b: K| true }) }
             heap::arrange(kept, key_of, later);
         }
         return Offer::Kept;
     }
     let last = kept[0];
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert((order.valid)(before[0]));
-        root_is_least(order, before);
-        comparable(order, last, item);
-    }
     if !later(key_of(last), key_of(item)) {
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert forall|i: int| 0 <= i < before.len() implies no_later(order, item, #[trigger] before[i]) by {
-                chained(order, item, last, before[i]);
+            assert forall|order: Order<T, K>|
+                #[trigger] matches_order(key_of, later, order) && bounded(order, before, limit as nat) && (order.valid)(item)
+                implies least(order, item, before) by {
+                assert((order.valid)(before[0]));
+                root_is_least(order, before);
+                comparable(order, last, item);
+                assert forall|i: int| 0 <= i < before.len() implies no_later(order, item, #[trigger] before[i]) by {
+                    chained(order, item, last, before[i]);
+                }
             }
         }
         return Offer::Refused;
     }
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(order) }
+    proof_with! { Ghost(Order { valid: |_x: T| false, key: |_x: T| arbitrary(), no_later: |_a: K, _b: K| true }) }
     let gone = heap::replace_least(kept, Some(item), key_of, later);
     #[cfg(verus_keep_ghost)]
     proof! {
@@ -106,6 +112,15 @@ pub fn offer<T: Copy, K: Copy, F: Fn(T) -> K + Copy, P: Fn(K, K) -> bool + Copy>
         before.to_multiset_ensures();
         kept@.to_multiset_ensures();
         assert(before.to_multiset().count(gone) > 0);
+        assert forall|order: Order<T, K>|
+            #[trigger] matches_order(key_of, later, order) && bounded(order, before, limit as nat) && (order.valid)(item) implies {
+            &&& bounded(order, kept@, limit as nat)
+            &&& offered(order, before, limit as nat, item, kept@, Offer::Replaced(gone))
+        } by {
+            assert((order.valid)(before[0]));
+            root_is_least(order, before);
+            comparable(order, last, item);
+        }
     }
     Offer::Replaced(gone)
 }

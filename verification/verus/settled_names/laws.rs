@@ -94,4 +94,45 @@ proof fn a_synced_directory_is_remembered(
 {
 }
 
+/// NAMES-7: object metadata packs and unpacks losslessly without mutating generation or digest bytes.
+fn metadata_pack_unpack_roundtrips(generation: &[u8; 16], digest: &[u8; 32]) {
+    let packed = pack_object_metadata(generation, digest);
+    let (gen_out, dig_out) = unpack_object_metadata(&packed);
+    assert(gen_out@ =~= generation@);
+    assert(dig_out@ =~= digest@);
+    assert(is_xattr_length_valid(METADATA_BYTES as isize));
+}
+
+/// NAMES-8: byte-range checks prevent underflow and out-of-bounds reads, and durability/path/listing guards uphold
+/// their safety boundaries.
+fn fs_durability_and_path_guards(
+    start: u64, end: u64, length: u64, raw_sync: Option<&[u8]>, count_bytes: &[u8],
+    is_symlink: bool, is_dir: bool, is_file: bool, has_more: bool,
+    requested: usize, cap: usize, interrupted: bool, certified: bool,
+    expected_id: (u64, u64), observed_id: (u64, u64), name: &[u8], expected_len: Option<u64>,
+) {
+    if let Some(count) = checked_range_len(start, end, length) {
+        assert(start <= end && end <= length && count == end - start);
+    }
+    let cap_bytes = read_capacity(length);
+    assert(cap_bytes as u64 <= length);
+    let _ = parse_sync_setting(raw_sync);
+    let decoded = decode_change_count(count_bytes);
+    assert(decoded is Some <==> count_bytes@.len() == 0 || count_bytes@.len() == 8);
+    let rstep = inspect_path_step(is_symlink, is_dir, has_more);
+    assert(is_symlink ==> rstep is Reject);
+    let istep = inventory_path_step(!has_more, is_file, is_dir);
+    assert(!has_more ==> istep is Found);
+    assert(child_page_limit(requested, cap) <= cap);
+    assert(child_listing_ended(interrupted, certified) ==> !interrupted && certified);
+    assert(is_same_identity(expected_id, observed_id) <==> expected_id == observed_id);
+    assert(is_dot_entry(name) ==> name@.len() == 1 || name@.len() == 2);
+    assert(is_sync_dir_valid(is_dir, is_symlink) ==> is_dir && !is_symlink);
+    assert(matches_expected_length(expected_len, length) <==> (expected_len matches Some(l) ==> l == length));
+    assert(is_hidden_inventory_name(true, false, false));
+    assert(!should_skip_inventory_entry(false, is_dir, false));
+    assert(child_cursor_matches(true, true));
+    assert(!is_plain_windows_entry(false, 0, 1));
+}
+
 }

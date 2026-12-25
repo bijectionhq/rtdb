@@ -73,6 +73,12 @@ pub fn before_time_floor(time: Option<Timestamp>, floor: Timestamp) -> bool {
     }
 }
 
+/// Whether the selected version equals `head`, allowing the already-read head time to be reused.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (selected.0 == head.0)))]
+pub(super) fn uses_head_time(selected: Version, head: Version) -> bool {
+    selected.0 == head.0
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;

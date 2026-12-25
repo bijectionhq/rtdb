@@ -27,6 +27,14 @@ pub(crate) struct BoundRows<'a> {
 verus! {
     pub type BatchMatcher = spec_fn(StagedBatch, Entry<Record>) -> bool;
 
+    pub open spec fn matches_frames<'a, Matches: Fn(&StagedFrame<'a>) -> bool>(
+        frames: Seq<StagedFrame<'a>>, matches: Matches, model: BatchMatcher,
+    ) -> bool {
+        forall|i: int, same: bool| 0 <= i < frames.len()
+            && #[trigger] call_ensures(matches, (&frames[i],), same)
+            ==> same == model(*frames[i].batch, *frames[i].entry)
+    }
+
     impl<'a> BoundRows<'a> {
         pub(crate) closed spec fn rows(&self) -> Seq<&'a StagedWrite> { self.writes@ }
     }
@@ -41,15 +49,12 @@ impl<'a> BoundRows<'a> {
 /// Lends each frame's own staged rows when every frame's entry matches the decision beside it and that decision still holds
 /// the rows staged from it. `matches` compares the entry's exact sections with those the decision emitted.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(model): Ghost<BatchMatcher>
     requires
         forall|i: int| 0 <= i < frames@.len() ==> #[trigger] call_requires(matches, (&frames@[i],)),
-        forall|i: int, same: bool| 0 <= i < frames@.len()
-            && #[trigger] call_ensures(matches, (&frames@[i],), same)
-            ==> same == model(*frames@[i].batch, *frames@[i].entry),
     ensures
-        out.is_some() == forall|i: int| 0 <= i < frames@.len() ==>
-            (#[trigger] frames@[i]).batch.current() && model(*frames@[i].batch, *frames@[i].entry),
+        forall|model: BatchMatcher| #[trigger] matches_frames(frames@, matches, model) ==>
+            (out.is_some() == forall|i: int| 0 <= i < frames@.len() ==>
+                (#[trigger] frames@[i]).batch.current() && model(*frames@[i].batch, *frames@[i].entry)),
         out matches Some(bound) ==> bound.rows().len() == frames@.len()
             && forall|i: int| 0 <= i < frames@.len() ==> *(#[trigger] bound.rows()[i]) == *frames@[i].batch.staged()
                 && staged_from(frames@[i].batch.record(), frames@[i].batch.staged()),
@@ -64,11 +69,9 @@ pub(super) fn bound<'a, Matches: Fn(&StagedFrame<'a>) -> bool>(
             i <= frames@.len(),
             writes@.len() == i,
             forall|j: int| 0 <= j < frames@.len() ==> #[trigger] call_requires(matches, (&frames@[j],)),
-            forall|j: int, same: bool| 0 <= j < frames@.len()
-                && #[trigger] call_ensures(matches, (&frames@[j],), same)
-                ==> same == model(*frames@[j].batch, *frames@[j].entry),
-            forall|j: int| 0 <= j < i ==>
-                (#[trigger] frames@[j]).batch.current() && model(*frames@[j].batch, *frames@[j].entry),
+            forall|model: BatchMatcher| #[trigger] matches_frames(frames@, matches, model) ==>
+                forall|j: int| 0 <= j < i ==>
+                    (#[trigger] frames@[j]).batch.current() && model(*frames@[j].batch, *frames@[j].entry),
             forall|j: int| 0 <= j < i ==> *(#[trigger] writes@[j]) == *frames@[j].batch.staged()
                 && staged_from(frames@[j].batch.record(), frames@[j].batch.staged()),
         decreases frames@.len() - i,
@@ -79,7 +82,9 @@ pub(super) fn bound<'a, Matches: Fn(&StagedFrame<'a>) -> bool>(
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(call_ensures(matches, (&frames@[i as int],), same));
-            assert(same == model(*frames@[i as int].batch, *frames@[i as int].entry));
+            assert forall|model: BatchMatcher| #[trigger] matches_frames(frames@, matches, model) implies
+                same == model(*frames@[i as int].batch, *frames@[i as int].entry) by {
+            }
         }
         if !same { return None; }
         let Some(write) = frame.batch.installable() else { return None; };

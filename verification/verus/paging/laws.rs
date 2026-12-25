@@ -155,7 +155,7 @@ fn a_listing_that_stands_is_refused(
         #[verus_spec(yes => ensures yes == (*a < *b))]
         |a: &u64, b: &u64| -> bool { *a < *b }
     };
-    proof_with! { Ghost(up()) }
+    proof! { assert(tells(before, up())); }
     let out = page.moved_on(Some(&after), before);
     out
 }
@@ -170,7 +170,7 @@ fn two_listings_that_go_up(left: Part<u64, u8>, right: Part<u64, u8>, size: Page
         #[verus_spec(yes => ensures yes == (*a < *b))]
         |a: &u64, b: &u64| -> bool { *a < *b }
     };
-    proof_with! { Ghost(up()) }
+    proof! { assert(merge_order(left.rows@, right.rows@, before, up())); }
     let out = left.merge(right, size, before);
     out
 }
@@ -185,7 +185,7 @@ fn two_listings_that_go_down(left: Part<u64, u8>, right: Part<u64, u8>, size: Pa
         #[verus_spec(yes => ensures yes == (*a > *b))]
         |a: &u64, b: &u64| -> bool { *a > *b }
     };
-    proof_with! { Ghost(down()) }
+    proof! { assert(merge_order(left.rows@, right.rows@, before, down())); }
     let out = left.merge(right, size, before);
     out
 }

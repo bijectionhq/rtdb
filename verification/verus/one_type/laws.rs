@@ -63,7 +63,6 @@ fn a_column_holds_its_cells_or_is_refused(cells: &[(Option<u8>, usize)]) -> Opti
         proof! {
             assert(said(cells@.take(at + 1)) =~= said(cells@.take(at as int)).push((cell, bytes as int)));
         }
-        proof_with! { Ghost(said(cells@.take(at as int))) }
         let held = one.take(cell, bytes, same);
         if !held {
             proof! { a_refusal_stays(cells@, at + 1); }
@@ -75,7 +74,6 @@ fn a_column_holds_its_cells_or_is_refused(cells: &[(Option<u8>, usize)]) -> Opti
         assert(cells@.take(at as int) =~= cells@);
         if at == 0 { assert(bytes_of(said(cells@)) == 0); }
     }
-    proof_with! { Ghost(said(cells@)) }
     let out = one.told();
     Some(out)
 }

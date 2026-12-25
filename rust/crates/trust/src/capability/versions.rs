@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// The versions of what one pool's nodes admit under: the cell's grant root set and the pool signer's activation.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, Default, Eq, PartialEq, Hash))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, Default, Eq, PartialEq, Hash))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct RootVersions {
     pub cell: u64,
     pub signer: u64,
@@ -40,6 +41,20 @@ impl RootVersions {
         Self {
             cell: if self.cell >= other.cell { self.cell } else { other.cell },
             signer: if self.signer >= other.signer { self.signer } else { other.signer },
+        }
+    }
+
+    /// The least versions at which a root of the named kind at `version` can be observed.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        ensures
+            is_pool_signer ==> (out.cell == 0 && out.signer == version),
+            !is_pool_signer ==> (out.cell == version && out.signer == 0),
+    ))]
+    pub(crate) fn of_root(is_pool_signer: bool, version: u64) -> Self {
+        if is_pool_signer {
+            Self { cell: 0, signer: version }
+        } else {
+            Self { cell: version, signer: 0 }
         }
     }
 }

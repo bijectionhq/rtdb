@@ -77,6 +77,20 @@ pub type Early<'a> = spec_fn(OrderKey<'a>, OrderKey<'a>) -> Option<Order>;
 
 pub type Rest<'a> = spec_fn(OrderKey<'a>, OrderKey<'a>) -> Order;
 
+pub open spec fn decides_early<'a, E, F: Fn(&OrderKey<'a>, &OrderKey<'a>) -> Result<Option<Order>, E>>(
+    first: F, early: Early<'a>,
+) -> bool {
+    forall|a: &OrderKey<'a>, b: &OrderKey<'a>, said: Result<Option<Order>, E>|
+        #[trigger] call_ensures(first, (a, b), said) && said is Ok ==> said->Ok_0 == early(*a, *b)
+}
+
+pub open spec fn decides_rest<'a, R: Fn(&OrderKey<'a>, &OrderKey<'a>) -> Order>(
+    rest: R, others: Rest<'a>,
+) -> bool {
+    forall|a: &OrderKey<'a>, b: &OrderKey<'a>, order: Order|
+        #[trigger] call_ensures(rest, (a, b), order) ==> order == others(*a, *b)
+}
+
 pub open spec fn has_members(key: OrderKey<'_>) -> bool { key is List || key is Set || key is Map || key is Struct }
 
 pub open spec fn head_order<'a>(early: Early<'a>, rest: Rest<'a>, left: KeyHead<'a>, right: KeyHead<'a>) -> Option<Order> {
@@ -354,16 +368,13 @@ impl Node for KeyNode<'_, '_> {
 /// What two nodes decide of the order of their keys. `first` is asked about two keys before anything else: it refuses
 /// them, orders them or says nothing. `rest` orders two numbers or two URIs that [`settled`] leaves over.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(early): Ghost<Early<'a>>, Ghost(others): Ghost<Rest<'a>>
     requires
         forall|a: &OrderKey<'a>, b: &OrderKey<'a>| #[trigger] call_requires(first, (a, b)),
-        forall|a: &OrderKey<'a>, b: &OrderKey<'a>, said: Result<Option<Order>, E>|
-            #[trigger] call_ensures(first, (a, b), said) && said is Ok ==> said->Ok_0 == early(*a, *b),
         forall|a: &OrderKey<'a>, b: &OrderKey<'a>| #[trigger] call_requires(rest, (a, b)),
-        forall|a: &OrderKey<'a>, b: &OrderKey<'a>, order: Order| #[trigger] call_ensures(rest, (a, b), order)
-            ==> order == others(*a, *b),
     ensures
-        out matches Ok(said) ==> said == head_order(early, others, left.tree().head, right.tree().head),
+        forall|early: Early<'a>, others: Rest<'a>|
+            #[trigger] decides_early(first, early) && #[trigger] decides_rest(rest, others)
+            ==> (out matches Ok(said) ==> said == head_order(early, others, left.tree().head, right.tree().head)),
         out matches Err(refusal) ==> exists|a: &OrderKey<'a>, b: &OrderKey<'a>| #[trigger] call_ensures(first, (a, b), Err(refusal)),
 ))]
 pub(super) fn decide<'k, 'a, E, F, R>(
@@ -395,12 +406,11 @@ where
 
 /// What two nodes decide of SQL's `=`. Lists and structs leave it to their members, and any other two keys to their `place`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(places): Ghost<Rest<'a>>
     requires
         forall|a: &OrderKey<'a>, b: &OrderKey<'a>| #[trigger] call_requires(place, (a, b)),
-        forall|a: &OrderKey<'a>, b: &OrderKey<'a>, order: Order| #[trigger] call_ensures(place, (a, b), order)
-            ==> order == places(*a, *b),
-    ensures out == head_equality(nulls, places, left.tree().head, right.tree().head),
+    ensures
+        forall|places: Rest<'a>| #[trigger] decides_rest(place, places) ==>
+            out == head_equality(nulls, places, left.tree().head, right.tree().head),
 ))]
 pub(super) fn equal<'k, 'a, P>(
     left: &KeyNode<'k, 'a>, right: &KeyNode<'k, 'a>, nulls: NullEquality, place: P,

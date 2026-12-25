@@ -100,35 +100,96 @@ impl RestoreWalk {
 
     /// Accept the record read at the named marker against this page's newer records.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.holds(rows@), self.left() > 0,
+        requires
+            exists|rows: Seq<Fields>| self.holds(rows),
+            self.left() > 0,
         ensures
-            out is Some <==> self.named() == Some(fields.marker_version) && linked(rows@.push(*fields)),
-            out matches Some(walk) ==> {
-                &&& walk.holds(rows@.push(*fields))
-                &&& walk.named() == fields.previous_marker
-                &&& walk.at_floor() == self.at_floor()
-                &&& walk.left() == self.left() - 1
+            forall|rows: Seq<Fields>| #[trigger] self.holds(rows) ==> {
+                &&& out is Some <==> self.named() == Some(fields.marker_version) && linked(rows.push(*fields))
+                &&& out matches Some(walk) ==> {
+                    &&& walk.holds(rows.push(*fields))
+                    &&& walk.named() == fields.previous_marker
+                    &&& walk.at_floor() == self.at_floor()
+                    &&& walk.left() == self.left() - 1
+                }
             },
     ))]
-    pub(super) fn take(
-        self, fields: &RestoredControlFields,
-        #[cfg(verus_keep_ghost)] rows: Ghost<Seq<Fields>>,
-    ) -> Option<Self> {
+    pub(super) fn take(self, fields: &RestoredControlFields) -> Option<Self> {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! {
+            let ghost w_rows = choose|rows: Seq<Fields>| self.holds(rows);
+            let ghost prev_newer = self.newer;
+        }
         let Self { floor, room, current, newer } = self;
         if current?.0 != fields.marker_version.0 { return None; }
         #[cfg(verus_keep_ghost)]
         proof! {
-            extend(rows@, *fields);
-            decided(newer, rows@, *fields);
-            assert(rows@.len() == 0 ==> caps(rows@) =~= Seq::empty());
+            extend(w_rows, *fields);
+            decided(newer, w_rows, *fields);
+            assert(w_rows.len() == 0 ==> caps(w_rows) =~= Seq::empty());
         }
         #[cfg(verus_keep_ghost)]
-        proof_decl! { let ghost all = caps(rows@); }
+        proof_decl! { let ghost all = caps(w_rows); }
         let newer = match fields.backlink(newer, #[cfg(verus_keep_ghost)] verus_exec_expr!(Ghost(all))) {
-            RestoreStep::Discontinuous => return None,
+            RestoreStep::Discontinuous => {
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert forall|rows: Seq<Fields>| #[trigger] self.holds(rows) implies !linked(rows.push(*fields)) by {
+                        let other_all = caps(rows);
+                        extend(rows, *fields);
+                        decided(prev_newer, rows, *fields);
+                        assert(rows.len() == 0 ==> other_all =~= Seq::empty());
+                        if let Some(b) = prev_newer {
+                            assert forall|q: u64| 0 < q < b.bounds().0 implies
+                                (#[trigger] other_all.contains(q) <==> all.contains(q)) by {
+                                assert(b.unresolved().contains(q) <==> (0 < q < b.bounds().0 && all.contains(q)));
+                                assert(b.unresolved().contains(q) <==> (0 < q < b.bounds().0 && other_all.contains(q)));
+                            }
+                        } else {
+                            assert(other_all =~= all);
+                        }
+                    }
+                }
+                return None;
+            }
             RestoreStep::Earlier(boundary) => Some(boundary),
             RestoreStep::Birth => None,
         };
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert forall|rows: Seq<Fields>| #[trigger] self.holds(rows) implies {
+                &&& linked(rows.push(*fields))
+                &&& match newer {
+                    Some(boundary) => remains(boundary, rows.push(*fields)),
+                    None => fields.previous_marker is None,
+                }
+            } by {
+                let other_all = caps(rows);
+                extend(rows, *fields);
+                decided(prev_newer, rows, *fields);
+                assert(rows.len() == 0 ==> other_all =~= Seq::empty());
+                if let Some(b) = prev_newer {
+                    assert forall|q: u64| 0 < q < b.bounds().0 implies
+                        (#[trigger] other_all.contains(q) <==> all.contains(q)) by {
+                        assert(b.unresolved().contains(q) <==> (0 < q < b.bounds().0 && all.contains(q)));
+                        assert(b.unresolved().contains(q) <==> (0 < q < b.bounds().0 && other_all.contains(q)));
+                    }
+                    if let Some(next) = newer {
+                        assert(next.bounds().0 < b.bounds().0);
+                        assert forall|q: u64| #[trigger] next.unresolved().contains(q)
+                            <==> (0 < q < next.bounds().0 && other_all.push(fields.cap_position.0).contains(q)) by {
+                            assert(next.unresolved().contains(q)
+                                <==> (0 < q < next.bounds().0 && all.push(fields.cap_position.0).contains(q)));
+                            if 0 < q < next.bounds().0 && q != fields.cap_position.0 {
+                                assert(other_all.contains(q) <==> all.contains(q));
+                            }
+                        }
+                    }
+                } else {
+                    assert(other_all =~= all);
+                }
+            }
+        }
         Some(Self { floor, room: room - 1, current: fields.previous_marker, newer })
     }
 }

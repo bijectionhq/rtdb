@@ -44,9 +44,12 @@ use runs::{Cover, Span, cover, is_due, joined_from, reaches};
 mod pages;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod kept;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod own;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod relied;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod runs;
 
 const FILTER: &[u8] = format_tag::named(b"rtdb/closed-units-filter/v1\0");
@@ -444,23 +447,34 @@ impl RunsOfUnits for OpenRuns {
     fn read(&self, unit: [u8; 32]) -> ReadingPage<'_> { Box::pin(read_once(&self.closed, self.relied, &self.answers, unit)) }
 }
 
+async fn collect_due_units(
+    store: &UnitStore, domain: &str, issuer: Uuid, settled: Settled, awaited: bool,
+) -> Result<Option<(Standing, u64, Vec<[u8; 32]>)>> {
+    // The units of a retired entry are in the runs only. A lost head needs no other check here: the entries that it counted are
+    // missing below, and that is refused.
+    let retired = retirement::entries(retirement::frontier(store, domain, issuer).await?);
+    let (standing, held, units) = loop {
+        let standing = standing(store, domain, issuer, retired).await?;
+        let held = standing.entries();
+        if !is_due(held, settled.entries, awaited) { return Ok(None); }
+        match units_between(store, domain, issuer, standing.reached, settled).await {
+            Ok(units) => break (standing, held, units),
+            // Another pass may have written these entries into a run and retired them since. Then the runs go on further.
+            Err(missing) => if !runs::retry_was_overtaken(self::standing(store, domain, issuer, retired).await?.entries(), held) {
+                return Err(missing);
+            },
+        }
+    };
+    Ok(Some((standing, held, units)))
+}
+
 /// Writes the units of the entries that `settled` counts and no run holds yet, once enough of them stand there or an entry
 /// waits to leave the ledger (`awaited`). `marking` writes under the keyring `marks` of the issuer's family.
 pub async fn close(
     store: &UnitStore, marks: &PublicationKeys, marking: &UnitStore, domain: &str, issuer: Uuid, settled: Settled, awaited: bool,
 ) -> Result<()> {
-    // The units of a retired entry are in the runs only. A lost head needs no other check here: the entries that it counted are
-    // missing below, and that is refused.
-    let retired = retirement::entries(retirement::frontier(store, domain, issuer).await?);
-    let (Standing { chosen, .. }, held, mut units) = loop {
-        let standing = standing(store, domain, issuer, retired).await?;
-        let held = standing.entries();
-        if !is_due(held, settled.entries, awaited) { return Ok(()); }
-        match units_between(store, domain, issuer, standing.reached, settled).await {
-            Ok(units) => break (standing, held, units),
-            // Another pass may have written these entries into a run and retired them since. Then the runs go on further.
-            Err(missing) => if self::standing(store, domain, issuer, retired).await?.entries() <= held { return Err(missing); },
-        }
+    let Some((Standing { chosen, .. }, held, mut units)) = collect_due_units(store, domain, issuer, settled, awaited).await? else {
+        return Ok(());
     };
     // Nothing is written while the recovery region does not take what the ledger holds: each try would leave another run without
     // a marker.

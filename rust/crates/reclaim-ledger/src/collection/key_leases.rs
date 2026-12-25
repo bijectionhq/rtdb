@@ -43,6 +43,27 @@ pub(super) open spec fn projects<D, T, F: Fn(D) -> T>(f: F, view: Reading<D, T>)
     &&& forall|d: D, out: T| #[trigger] call_ensures(f, (d,), out) ==> out == view(d)
 }
 
+pub(super) open spec fn total<D, T, F: Fn(D) -> T>(f: F) -> bool {
+    &&& forall|d: D| #[trigger] call_requires(f, (d,))
+    &&& forall|d: D, a: T, b: T| #[trigger] call_ensures(f, (d,), a) && #[trigger] call_ensures(f, (d,), b) ==> a == b
+}
+
+pub(super) open spec fn result_of<D, T, F: Fn(D) -> T>(f: F) -> Reading<D, T> {
+    |d: D| choose|out: T| call_ensures(f, (d,), out)
+}
+
+proof fn total_projects<D, T, F: Fn(D) -> T>(f: F)
+    requires total(f),
+    ensures projects(f, result_of(f)),
+{
+    assert forall|d: D, out: T| #[trigger] call_ensures(f, (d,), out) implies out == result_of(f)(d) by {
+        assert(exists|y: T| call_ensures(f, (d,), y));
+        let c = choose|y: T| call_ensures(f, (d,), y);
+        assert(call_ensures(f, (d,), c));
+        assert(result_of(f)(d) == c);
+    }
+}
+
 /// The key can open bytes that an erase reflected at `reflected_at` has to destroy, where the oldest kept root lies at `bound`.
 pub open spec fn reaches(scope: LeaseScope, reflected_at: u64, bound: u64) -> bool {
     match scope {
@@ -204,15 +225,19 @@ fn keep<D: Copy, M: Fn(D) -> i64>(
 
 /// The latest deadline of `rows`.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(micros, at@),
+    requires total(micros),
     ensures
         out is None <==> rows@.len() == 0,
         out matches Some(last) ==> given(rows@, last)
-            && forall|i: int| 0 <= i < rows@.len() ==> at@((#[trigger] rows@[i]).lease_deadline) <= at@(last),
+            && forall|i: int| 0 <= i < rows@.len() ==> result_of(micros)((#[trigger] rows@[i]).lease_deadline) <= result_of(micros)(last),
 ))]
 pub(super) fn latest<D: Copy, M: Fn(D) -> i64>(
-    rows: &[Lease<D>], micros: M, #[cfg(verus_keep_ghost)] at: Ghost<Reading<D, i64>>,
+    rows: &[Lease<D>], micros: M,
 ) -> Option<D> {
+    #[cfg(verus_keep_ghost)]
+    let at: Ghost<Reading<D, i64>> = verus_exec_expr! { Ghost(result_of(micros)) };
+    #[cfg(verus_keep_ghost)]
+    proof! { total_projects(micros); }
     if rows.is_empty() { return None; }
     let mut last = rows[0].lease_deadline;
     let mut i: usize = 1;
@@ -232,18 +257,26 @@ pub(super) fn latest<D: Copy, M: Fn(D) -> i64>(
 
 /// `held` without the leases that `past` calls ended, and all of `incoming`. Each scope stands once, with its latest deadline.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(past, ended@), projects(micros, at@),
+    requires total(past), total(micros),
     ensures
         sorted(out@),
         out@.len() <= MAX_RETIRED_KEY_LEASES,
-        forall|i: int| 0 <= i < held@.len() && !(ended@)((#[trigger] held@[i]).lease_deadline) ==> covered(out@, held@[i], at@),
-        forall|i: int| 0 <= i < incoming@.len() ==> covered(out@, #[trigger] incoming@[i], at@),
+        forall|i: int| 0 <= i < held@.len() && !result_of(past)((#[trigger] held@[i]).lease_deadline) ==> covered(out@, held@[i], result_of(micros)),
+        forall|i: int| 0 <= i < incoming@.len() ==> covered(out@, #[trigger] incoming@[i], result_of(micros)),
         forall|d: D| #[trigger] given(out@, d) ==> given(held@, d) || given(incoming@, d),
 ))]
 pub(super) fn merged<D: Copy, P: Fn(D) -> bool, M: Fn(D) -> i64 + Copy>(
     held: &[Lease<D>], incoming: &[Lease<D>], past: P, micros: M,
-    #[cfg(verus_keep_ghost)] ended: Ghost<Reading<D, bool>>, #[cfg(verus_keep_ghost)] at: Ghost<Reading<D, i64>>,
 ) -> Vec<Lease<D>> {
+    #[cfg(verus_keep_ghost)]
+    let ended: Ghost<Reading<D, bool>> = verus_exec_expr! { Ghost(result_of(past)) };
+    #[cfg(verus_keep_ghost)]
+    let at: Ghost<Reading<D, i64>> = verus_exec_expr! { Ghost(result_of(micros)) };
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        total_projects(past);
+        total_projects(micros);
+    }
     let mut rows: Vec<Lease<D>> = Vec::new();
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -272,7 +305,7 @@ pub(super) fn merged<D: Copy, P: Fn(D) -> bool, M: Fn(D) -> i64 + Copy>(
         j += 1;
     }
     if rows.len() <= MAX_RETIRED_KEY_LEASES { return rows; }
-    let Some(last) = latest(rows.as_slice(), micros, #[cfg(verus_keep_ghost)] at) else { return rows };
+    let Some(last) = latest(rows.as_slice(), micros) else { return rows };
     let mut one: Vec<Lease<D>> = Vec::new();
     one.push(Lease { scope: LeaseScope::Unbounded, lease_deadline: last });
     #[cfg(verus_keep_ghost)]
@@ -290,14 +323,17 @@ pub(super) fn merged<D: Copy, P: Fn(D) -> bool, M: Fn(D) -> i64 + Copy>(
 /// Whether an erase reflected at `reflected_at` still waits, where the oldest kept root lies at `bound`. `pending` says that a
 /// segment key is to be destroyed and nobody has confirmed it, and such a key can open anything.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(past, ended@),
+    requires total(past),
     ensures out <==> pending || exists|i: int| 0 <= i < rows@.len() && reaches((#[trigger] rows@[i]).scope, reflected_at, bound)
-        && !(ended@)(rows@[i].lease_deadline),
+        && !result_of(past)(rows@[i].lease_deadline),
 ))]
 pub(super) fn erase_waits<D: Copy, P: Fn(D) -> bool>(
     pending: bool, rows: &[Lease<D>], reflected_at: u64, bound: u64, past: P,
-    #[cfg(verus_keep_ghost)] ended: Ghost<Reading<D, bool>>,
 ) -> bool {
+    #[cfg(verus_keep_ghost)]
+    let ended: Ghost<Reading<D, bool>> = verus_exec_expr! { Ghost(result_of(past)) };
+    #[cfg(verus_keep_ghost)]
+    proof! { total_projects(past); }
     if pending { return true; }
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
@@ -315,13 +351,17 @@ pub(super) fn erase_waits<D: Copy, P: Fn(D) -> bool>(
 
 /// Whether a lease that holds every erase still runs, or a segment key waits for its confirmation.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(past, ended@),
+    requires total(past),
     ensures out <==> pending || exists|i: int| 0 <= i < rows@.len() && (#[trigger] rows@[i]).scope is Unbounded
-        && !(ended@)(rows@[i].lease_deadline),
+        && !result_of(past)(rows@[i].lease_deadline),
 ))]
 pub(super) fn every_erase_waits<D: Copy, P: Fn(D) -> bool>(
-    pending: bool, rows: &[Lease<D>], past: P, #[cfg(verus_keep_ghost)] ended: Ghost<Reading<D, bool>>,
+    pending: bool, rows: &[Lease<D>], past: P,
 ) -> bool {
+    #[cfg(verus_keep_ghost)]
+    let ended: Ghost<Reading<D, bool>> = verus_exec_expr! { Ghost(result_of(past)) };
+    #[cfg(verus_keep_ghost)]
+    proof! { total_projects(past); }
     if pending { return true; }
     let mut i: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(

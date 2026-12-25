@@ -10,6 +10,7 @@
   "required_functions": {
     "proof::selection::select": "rust/crates/history/src/basis/selection.rs",
     "proof::selection::before_time_floor": "rust/crates/history/src/basis/selection.rs",
+    "proof::selection::uses_head_time": "rust/crates/history/src/basis/selection.rs",
     "proof::laws::both_ends_of_a_restore_open": "verification/verus/basis_selection/laws.rs",
     "proof::laws::an_admitted_version_stays_open": "verification/verus/basis_selection/laws.rs"
   },
@@ -112,6 +113,23 @@
         {
           "file": "rust/crates/history/src/basis/selection.rs",
           "function": "before_time_floor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "uses_head_time_accepts_earlier_version": {
+      "defect": "`uses_head_time` reuses head time for versions below head.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/basis/selection.rs",
+          "find": "    selected.0 == head.0",
+          "replace": "    selected.0 <= head.0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/basis/selection.rs",
+          "function": "uses_head_time",
           "category": "postcondition not satisfied"
         }
       ]

@@ -15,7 +15,7 @@ use vstd::prelude::*;
 
 use super::chain::Named;
 #[cfg(verus_keep_ghost)]
-use super::chain::projects;
+use super::chain::{named_seq, projects, total_named, total_named_projects};
 
 /// Which restores a reader looks for.
 #[derive(Clone, Copy)]
@@ -259,22 +259,28 @@ pub(super) fn before_birth(inherited: &[UndoneSpan], version: u64, birth: u64) -
 
 /// The newest restore that is asked for.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(compact@, older, first@), projects(full@, recent, last@),
+    requires total_named(compact@, older), total_named(full@, recent),
     ensures
-        out is None <==> unpicked(spans(first@ + last@), asked, 0),
-        forall|i: int| #[trigger] chosen(spans(first@ + last@), asked, i) ==> out == Some((first@ + last@)[i].1),
+        out is None <==> unpicked(spans(named_seq(compact@, older) + named_seq(full@, recent)), asked, 0),
+        forall|i: int| #[trigger] chosen(spans(named_seq(compact@, older) + named_seq(full@, recent)), asked, i)
+            ==> out == Some((named_seq(compact@, older) + named_seq(full@, recent))[i].1),
         asked matches Asked::Undone(version) ==> {
-            &&& out is None <==> clear(spans(first@ + last@), version, 0)
-            &&& forall|i: int| #[trigger] wins(spans(first@ + last@), version, i) ==> out == Some((first@ + last@)[i].1)
+            &&& out is None <==> clear(spans(named_seq(compact@, older) + named_seq(full@, recent)), version, 0)
+            &&& forall|i: int| #[trigger] wins(spans(named_seq(compact@, older) + named_seq(full@, recent)), version, i)
+                ==> out == Some((named_seq(compact@, older) + named_seq(full@, recent))[i].1)
         },
 ))]
 pub(super) fn newest<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(&'b B) -> Named>(
     compact: &'a [A], full: &'b [B], older: Older, recent: Recent, asked: Asked,
-    #[cfg(verus_keep_ghost)] first: Ghost<Seq<Named>>,
-    #[cfg(verus_keep_ghost)] last: Ghost<Seq<Named>>,
 ) -> Option<RestoreLink> {
     #[cfg(verus_keep_ghost)]
+    let first: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(compact@, older)));
+    #[cfg(verus_keep_ghost)]
+    let last: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(full@, recent)));
+    #[cfg(verus_keep_ghost)]
     proof! {
+        total_named_projects(compact@, older);
+        total_named_projects(full@, recent);
         joined(first@, last@, asked);
         if let Asked::Undone(version) = asked { undone_is_covered(spans(first@ + last@), version); }
     }
@@ -326,19 +332,26 @@ fn highest<'a, E: 'a, Project: Fn(&'a E) -> Named>(
 
 /// The marker of the newest restore, here or in the history before the birth. No restore of either has a higher one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(compact@, older, first@), projects(full@, recent, last@),
+    requires total_named(compact@, older), total_named(full@, recent),
     ensures
-        topped(spans(first@), out),
-        topped(spans(last@), out),
+        topped(spans(named_seq(compact@, older)), out),
+        topped(spans(named_seq(full@, recent)), out),
         inherited is Some ==> out is Some && inherited->0.marker <= out->0,
-        out is Some ==> marks(spans(first@), out->0) || marks(spans(last@), out->0)
+        out is Some ==> marks(spans(named_seq(compact@, older)), out->0) || marks(spans(named_seq(full@, recent)), out->0)
             || (inherited is Some && inherited->0.marker == out->0),
 ))]
 pub(super) fn last_undo<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(&'b B) -> Named>(
     compact: &'a [A], full: &'b [B], older: Older, recent: Recent, inherited: Option<UndoneSpan>,
-    #[cfg(verus_keep_ghost)] first: Ghost<Seq<Named>>,
-    #[cfg(verus_keep_ghost)] last: Ghost<Seq<Named>>,
 ) -> Option<u64> {
+    #[cfg(verus_keep_ghost)]
+    let first: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(compact@, older)));
+    #[cfg(verus_keep_ghost)]
+    let last: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(full@, recent)));
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        total_named_projects(compact@, older);
+        total_named_projects(full@, recent);
+    }
     let born = match inherited { Some(span) => Some(span.marker), None => None };
     let evicted = highest(compact, older, born, #[cfg(verus_keep_ghost)] first);
     highest(full, recent, evicted, #[cfg(verus_keep_ghost)] last)
@@ -347,17 +360,19 @@ pub(super) fn last_undo<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent:
 /// Whether a restore that is asked for was done, here or in the history before the birth. The inherited ones add masks and
 /// hide none of this database's own.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires projects(compact@, older, first@), projects(full@, recent, last@),
+    requires total_named(compact@, older), total_named(full@, recent),
     ensures
-        out == (!unpicked(spans(first@ + last@), asked, 0) || !unpicked(inherited@, asked, 0)),
+        out == (!unpicked(spans(named_seq(compact@, older) + named_seq(full@, recent)), asked, 0) || !unpicked(inherited@, asked, 0)),
         asked matches Asked::Undone(version) ==>
-            out == (!clear(spans(first@ + last@), version, 0) || !clear(inherited@, version, 0)),
+            out == (!clear(spans(named_seq(compact@, older) + named_seq(full@, recent)), version, 0) || !clear(inherited@, version, 0)),
 ))]
 pub(super) fn done<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(&'b B) -> Named>(
     compact: &'a [A], full: &'b [B], older: Older, recent: Recent, inherited: &[UndoneSpan], asked: Asked,
-    #[cfg(verus_keep_ghost)] first: Ghost<Seq<Named>>,
-    #[cfg(verus_keep_ghost)] last: Ghost<Seq<Named>>,
 ) -> bool {
+    #[cfg(verus_keep_ghost)]
+    let first: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(compact@, older)));
+    #[cfg(verus_keep_ghost)]
+    let last: Ghost<Seq<Named>> = verus_exec_expr!(Ghost(named_seq(full@, recent)));
     #[cfg(verus_keep_ghost)]
     proof! {
         if let Asked::Undone(version) = asked {
@@ -365,7 +380,7 @@ pub(super) fn done<'a, 'b, A: 'a, B: 'b, Older: Fn(&'a A) -> Named, Recent: Fn(&
             undone_is_covered(inherited@, version);
         }
     }
-    let own = newest(compact, full, older, recent, asked, #[cfg(verus_keep_ghost)] first, #[cfg(verus_keep_ghost)] last);
+    let own = newest(compact, full, older, recent, asked);
     if own.is_some() { return true; }
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(

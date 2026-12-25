@@ -1,7 +1,7 @@
 //! The typed RTDB error carried in gRPC status metadata.
 
 use prost::Message;
-use rtdb_value::error::{Anomaly, BusyKind, ConflictKind, ForbiddenKind, InterruptedKind, Kind, RouteRefusal};
+use rtdb_value::error::{Anomaly, Kind};
 use tonic::{Code, Status, metadata::MetadataValue};
 
 use crate::{error::v1::Error, error_codec};
@@ -9,47 +9,7 @@ use crate::{error::v1::Error, error_codec};
 pub mod pool;
 
 pub fn grpc_code(kind: &Kind) -> Code {
-    match kind {
-        Kind::Incorrect(_) => Code::InvalidArgument,
-        Kind::Unsupported(_) => Code::Unimplemented,
-        // A moved database is not in the addressed pool; the rtdb-error-bin detail names the pool that holds it.
-        Kind::NotFound(_) | Kind::Route(RouteRefusal::Gone | RouteRefusal::Moved { .. }) => Code::NotFound,
-        Kind::Forbidden(ForbiddenKind::AuthenticationFailed | ForbiddenKind::NoMatchingRule) => {
-            Code::Unauthenticated
-        }
-        Kind::Forbidden(
-            ForbiddenKind::PermissionDenied
-            | ForbiddenKind::OutOfScope
-            | ForbiddenKind::IdTaken
-            | ForbiddenKind::LedgerClass
-            | ForbiddenKind::NotOwner
-            | ForbiddenKind::GrantRootRotationNotAuthorized
-            | ForbiddenKind::ProtectedRowUnreadable
-            | ForbiddenKind::ConstraintAboveWriter
-            | ForbiddenKind::FenceEnrolledCellMove
-            | ForbiddenKind::ReactionAuthorityRevoked
-            | ForbiddenKind::NoStableActor
-            | ForbiddenKind::ConfigurationDrift,
-        ) => Code::PermissionDenied,
-        Kind::Conflict(ConflictKind::Duplicate | ConflictKind::CapacityExceeded | ConflictKind::GenerationEnded
-            | ConflictKind::GenerationBelowFloor | ConflictKind::RetryBirthRebound | ConflictKind::RetryHistoryLost
-            | ConflictKind::RetryAnotherPlace | ConflictKind::ReactionSourcesRetired) => Code::FailedPrecondition,
-        Kind::Conflict(ConflictKind::ReservationStockExhausted(_)) => Code::ResourceExhausted,
-        Kind::Conflict(_) => Code::Aborted,
-        Kind::Busy(BusyKind::EraseStagingHeld | BusyKind::ErasureFenced) => Code::FailedPrecondition,
-        Kind::Busy(BusyKind::FencesUnenrolled | BusyKind::FenceRegistersUnavailable
-            | BusyKind::FenceRegisterBehind | BusyKind::FenceRegisterRebuilt | BusyKind::FenceCensusUnsettled
-            | BusyKind::NoBirthPool) => Code::Unavailable,
-        Kind::Busy(_) => Code::ResourceExhausted,
-        Kind::Unavailable(_)
-        | Kind::Route(
-            RouteRefusal::NotHere { .. } | RouteRefusal::WriterClosing | RouteRefusal::NoWriter | RouteRefusal::NotSeat,
-        ) => Code::Unavailable,
-        Kind::Interrupted(InterruptedKind::Cancelled | InterruptedKind::Withdrawn | InterruptedKind::Equivocated) => Code::Cancelled,
-        Kind::Interrupted(InterruptedKind::DeadlineExceeded) => Code::DeadlineExceeded,
-        Kind::Interrupted(InterruptedKind::CompletionUnknown) => Code::Unknown,
-        Kind::Fault(_) => Code::Internal,
-    }
+    Code::from_i32(error_codec::table::grpc_code_number(kind))
 }
 
 pub fn as_status(kind: &Kind, detail: Error) -> Status {

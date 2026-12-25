@@ -108,26 +108,41 @@ verus! {
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires page_count == pages@.len(), readable_lengths(length_of, pages@), readable(key_of, pages@),
+    requires
+        forall|stream: usize| stream < page_count ==> #[trigger] call_requires(length_of, (stream,)),
+        forall|stream: usize, length: usize, row: usize|
+            stream < page_count && #[trigger] call_ensures(length_of, (stream,), length) && row < length
+            ==> #[trigger] call_requires(key_of, ((stream, row),)),
     ensures
-        out.is_some() == ordered_pages(pages@, pages@.len() as int),
-        out.is_some() ==> initialized(out.unwrap()@, pages@, pages@.len() as int)
-            && valid_heads(out.unwrap()@, pages@)
-            && ordered_from(out.unwrap()@, pages@, 0)
-            && minimum(out.unwrap()@, pages@),
+        forall|pages: Seq<Seq<Key>>|
+            page_count == pages.len() && #[trigger] readable_lengths(length_of, pages) && #[trigger] readable(key_of, pages) ==> {
+                &&& out.is_some() == ordered_pages(pages, pages.len() as int)
+                &&& out.is_some() ==> initialized(out.unwrap()@, pages, pages.len() as int)
+                    && valid_heads(out.unwrap()@, pages)
+                    && ordered_from(out.unwrap()@, pages, 0)
+                    && minimum(out.unwrap()@, pages)
+            },
 ))]
 pub(super) fn from_pages<L: Fn(usize) -> usize, K: Fn(Head) -> Key + Copy>(page_count: usize,
-    length_of: L, key_of: K, #[cfg(verus_keep_ghost)] pages: Ghost<Seq<Seq<Key>>>) -> Option<Vec<Head>> {
+    length_of: L, key_of: K) -> Option<Vec<Head>> {
     let mut heads = Vec::new();
     let mut stream = 0;
     #[cfg(verus_keep_ghost)]
     proof! { heads@.to_multiset_ensures(); }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            page_count == pages@.len(), stream <= page_count,
-            readable_lengths(length_of, pages@), readable(key_of, pages@),
-            initialized(heads@, pages@, stream as int), valid_heads(heads@, pages@),
-            ordered_pages(pages@, stream as int),
+            stream <= page_count,
+            forall|s: usize| s < page_count ==> #[trigger] call_requires(length_of, (s,)),
+            forall|s: usize, length: usize, row: usize|
+                s < page_count && #[trigger] call_ensures(length_of, (s,), length) && row < length
+                ==> #[trigger] call_requires(key_of, ((s, row),)),
+            forall|i: int| 0 <= i < heads@.len() ==> #[trigger] call_requires(key_of, (heads@[i],)),
+            forall|pages: Seq<Seq<Key>>|
+                page_count == pages.len() && #[trigger] readable_lengths(length_of, pages) && #[trigger] readable(key_of, pages) ==> {
+                    &&& initialized(heads@, pages, stream as int)
+                    &&& valid_heads(heads@, pages)
+                    &&& ordered_pages(pages, stream as int)
+                },
         decreases page_count - stream,
     ))]
     while stream < page_count {
@@ -135,33 +150,45 @@ pub(super) fn from_pages<L: Fn(usize) -> usize, K: Fn(Head) -> Key + Copy>(page_
         let mut row = 1;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
-                stream < page_count == pages@.len(),
-                length == pages@[stream as int].len(),
+                stream < page_count,
+                call_ensures(length_of, (stream,), length),
                 1 <= row && (row <= length || length == 0),
-                readable(key_of, pages@), ordered_rows(pages@[stream as int], row as int),
+                forall|s: usize, len: usize, r: usize|
+                    s < page_count && #[trigger] call_ensures(length_of, (s,), len) && r < len
+                    ==> #[trigger] call_requires(key_of, ((s, r),)),
+                forall|pages: Seq<Seq<Key>>|
+                    page_count == pages.len() && #[trigger] readable_lengths(length_of, pages) && #[trigger] readable(key_of, pages)
+                    ==> ordered_rows(pages[stream as int], row as int),
             decreases length as int - row,
         ))]
         while row < length {
-            #[cfg(verus_keep_ghost)]
-            proof! {
-                assert(valid_head(pages@, (stream, row)));
-                assert(valid_head(pages@, (stream, (row - 1) as usize)));
-            }
             let previous = key_of((stream, row - 1));
             let current = key_of((stream, row));
             if precedes(current, previous) {
                 #[cfg(verus_keep_ghost)]
                 proof! {
-                    assert(!no_later(pages@[stream as int][row as int - 1], pages@[stream as int][row as int]));
-                    assert(!ordered_rows(pages@[stream as int], length as int));
+                    assert forall|pages: Seq<Seq<Key>>|
+                        page_count == pages.len() && #[trigger] readable_lengths(length_of, pages) && #[trigger] readable(key_of, pages)
+                        implies !ordered_pages(pages, pages.len() as int) by {
+                        assert(valid_head(pages, (stream, row)));
+                        assert(valid_head(pages, (stream, (row - 1) as usize)));
+                        assert(!no_later(pages[stream as int][row as int - 1], pages[stream as int][row as int]));
+                        assert(!ordered_rows(pages[stream as int], length as int));
+                    }
                 }
                 return None;
             }
             #[cfg(verus_keep_ghost)]
             proof! {
-                assert forall|i: int| 0 < i < row as int + 1 && i < length
-                    implies no_later(pages@[stream as int][i - 1], #[trigger] pages@[stream as int][i]) by {
-                    if i < row { assert(no_later(pages@[stream as int][i - 1], pages@[stream as int][i])); }
+                assert forall|pages: Seq<Seq<Key>>|
+                    page_count == pages.len() && #[trigger] readable_lengths(length_of, pages) && #[trigger] readable(key_of, pages)
+                    implies ordered_rows(pages[stream as int], row as int + 1) by {
+                    assert(valid_head(pages, (stream, row)));
+                    assert(valid_head(pages, (stream, (row - 1) as usize)));
+                    assert forall|i: int| 0 < i < row as int + 1 && i < length
+                        implies no_later(pages[stream as int][i - 1], #[trigger] pages[stream as int][i]) by {
+                        if i < row { assert(no_later(pages[stream as int][i - 1], pages[stream as int][i])); }
+                    }
                 }
             }
             row += 1;
@@ -173,17 +200,24 @@ pub(super) fn from_pages<L: Fn(usize) -> usize, K: Fn(Head) -> Key + Copy>(page_
         proof! {
             broadcast use vstd::multiset::group_multiset_properties;
             previous_heads.to_multiset_ensures();
-            assert forall|h: Head| #[trigger] heads@.to_multiset().count(h) ==
-                if h.0 <= stream && pages@[h.0 as int].len() > 0 && h.1 == 0 { 1nat } else { 0nat } by {
-                assert(previous_heads.to_multiset().count(h) ==
-                    if h.0 < stream && pages@[h.0 as int].len() > 0 && h.1 == 0 { 1nat } else { 0nat });
-            }
-            assert forall|i: int| 0 <= i < heads@.len() implies valid_head(pages@, #[trigger] heads@[i]) by {
-                if i < previous_heads.len() { assert(valid_head(pages@, previous_heads[i])); }
-            }
-            assert forall|s: int| 0 <= s <= stream
-                implies ordered_rows(#[trigger] pages@[s], pages@[s].len() as int) by {
-                if s == stream { assert(ordered_rows(pages@[s], length as int)); }
+            assert forall|pages: Seq<Seq<Key>>|
+                page_count == pages.len() && #[trigger] readable_lengths(length_of, pages) && #[trigger] readable(key_of, pages) implies {
+                &&& initialized(heads@, pages, stream as int + 1)
+                &&& valid_heads(heads@, pages)
+                &&& ordered_pages(pages, stream as int + 1)
+            } by {
+                assert forall|h: Head| #[trigger] heads@.to_multiset().count(h) ==
+                    if h.0 <= stream && pages[h.0 as int].len() > 0 && h.1 == 0 { 1nat } else { 0nat } by {
+                    assert(previous_heads.to_multiset().count(h) ==
+                        if h.0 < stream && pages[h.0 as int].len() > 0 && h.1 == 0 { 1nat } else { 0nat });
+                }
+                assert forall|i: int| 0 <= i < heads@.len() implies valid_head(pages, #[trigger] heads@[i]) by {
+                    if i < previous_heads.len() { assert(valid_head(pages, previous_heads[i])); }
+                }
+                assert forall|s: int| 0 <= s <= stream
+                    implies ordered_rows(#[trigger] pages[s], pages[s].len() as int) by {
+                    if s == stream { assert(ordered_rows(pages[s], length as int)); }
+                }
             }
         }
         stream += 1;
@@ -193,54 +227,80 @@ pub(super) fn from_pages<L: Fn(usize) -> usize, K: Fn(Head) -> Key + Copy>(page_
         |left: Key, right: Key| -> bool { precedes(left, right) }
     };
     #[cfg(verus_keep_ghost)]
-    proof! { row_order_is_lawful(pages@); }
-    #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(row_order(pages@)) }
+    proof_with! { Ghost(row_order(Seq::empty())) }
     heap::arrange(&mut heads, key_of, before);
     #[cfg(verus_keep_ghost)]
-    proof! { heap_has_minimum(heads@, pages@); }
+    proof! {
+        assert forall|pages: Seq<Seq<Key>>|
+            page_count == pages.len() && #[trigger] readable_lengths(length_of, pages) && #[trigger] readable(key_of, pages) implies {
+            &&& ordered_pages(pages, pages.len() as int)
+            &&& initialized(heads@, pages, pages.len() as int)
+            &&& valid_heads(heads@, pages)
+            &&& ordered_from(heads@, pages, 0)
+            &&& minimum(heads@, pages)
+        } by {
+            row_order_is_lawful(pages);
+            assert(heap::matches_order(key_of, before, row_order(pages)));
+            heap_has_minimum(heads@, pages);
+        }
+    }
     Some(heads)
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     requires
         old(heads)@.len() > 0,
-        readable(key_of, pages@),
-        valid_heads(old(heads)@, pages@),
-        ordered_from(old(heads)@, pages@, 0),
-        page_length == pages@[old(heads)@[0].0 as int].len(),
+        forall|i: int| 0 <= i < old(heads)@.len() ==> #[trigger] call_requires(key_of, (old(heads)@[i],)),
+        old(heads)@[0].1 < page_length,
+        old(heads)@[0].1 + 1 < page_length ==> call_requires(key_of, ((old(heads)@[0].0, (old(heads)@[0].1 + 1) as usize),)),
     ensures
         out == old(heads)@[0],
-        minimum(old(heads)@, pages@),
         final(heads)@.to_multiset() =~= remaining_heads(old(heads)@, page_length as nat),
-        valid_heads(final(heads)@, pages@),
-        ordered_from(final(heads)@, pages@, 0),
-        minimum(final(heads)@, pages@),
+        forall|pages: Seq<Seq<Key>>|
+            #[trigger] readable(key_of, pages)
+            && valid_heads(old(heads)@, pages)
+            && ordered_from(old(heads)@, pages, 0)
+            && page_length == pages[old(heads)@[0].0 as int].len() ==> {
+                &&& minimum(old(heads)@, pages)
+                &&& valid_heads(final(heads)@, pages)
+                &&& ordered_from(final(heads)@, pages, 0)
+                &&& minimum(final(heads)@, pages)
+            },
 ))]
-pub(super) fn take_minimum<K: Fn(Head) -> Key + Copy>(heads: &mut Vec<Head>, page_length: usize, key_of: K,
-    #[cfg(verus_keep_ghost)] pages: Ghost<Seq<Seq<Key>>>) -> Head {
+pub(super) fn take_minimum<K: Fn(Head) -> Key + Copy>(heads: &mut Vec<Head>, page_length: usize, key_of: K) -> Head {
     let root = heads[0];
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        assert(valid_head(pages@, heads@[0]));
-        heap_has_minimum(heads@, pages@);
-        row_order_is_lawful(pages@);
-    }
     let next = if root.1 + 1 == page_length { None } else { Some((root.0, root.1 + 1)) };
     let before = {
         #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !no_later(right, left)))]
         |left: Key, right: Key| -> bool { precedes(left, right) }
     };
     #[cfg(verus_keep_ghost)]
-    proof_with! { Ghost(row_order(pages@)) }
+    proof_decl! { let ghost original = heads@; }
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(row_order(Seq::empty())) }
     let result = heap::replace_least(heads, next, key_of, before);
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(heads@.to_multiset() =~= remaining_heads(old(heads)@, page_length as nat));
-        assert forall|i: int| 0 <= i < heads@.len() implies valid_head(pages@, #[trigger] heads@[i]) by {
-            assert((row_order(pages@).valid)(heads@[i]));
+        assert(heads@.to_multiset() =~= remaining_heads(original, page_length as nat));
+        assert forall|pages: Seq<Seq<Key>>|
+            #[trigger] readable(key_of, pages)
+            && valid_heads(original, pages)
+            && ordered_from(original, pages, 0)
+            && page_length == pages[original[0].0 as int].len() implies {
+            &&& minimum(original, pages)
+            &&& valid_heads(heads@, pages)
+            &&& ordered_from(heads@, pages, 0)
+            &&& minimum(heads@, pages)
+        } by {
+            assert(valid_head(pages, original[0]));
+            heap_has_minimum(original, pages);
+            row_order_is_lawful(pages);
+            assert(heap::matches_order(key_of, before, row_order(pages)));
+            assert forall|i: int| 0 <= i < heads@.len() implies valid_head(pages, #[trigger] heads@[i]) by {
+                assert((row_order(pages).valid)(heads@[i]));
+            }
+            heap_has_minimum(heads@, pages);
         }
-        heap_has_minimum(heads@, pages@);
     }
     result
 }

@@ -124,16 +124,19 @@ fn at_head<B, M>(
 /// On failure neither the durable state nor the pending queue changes.
 #[cfg_attr(verus_keep_ghost, verifier::rlimit(30))]
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires obs@.describes(old(q)@, inspect, same, view),
+    requires
+        forall|d: D| #[trigger] call_requires(view, (&d,)),
+        forall|i: int| 0 <= i < old(q)@.len() ==> #[trigger] call_requires(inspect, (&old(q)@[i],)),
+        forall|a: Receipt, b: Receipt| #[trigger] call_requires(same, (&a, &b)),
     ensures
         old(q).indexed() ==> final(q).indexed(),
-        ({
-            let (applied, folded, after) = (obs@.head)(next);
-            let before = (obs@.head)(*old(durable)).2;
-            &&& out.is_ok() == obs@.accepts(old(q)@, receipts@, through, applied, folded, before, after)
+        forall|obs: Observation<D>| #[trigger] obs.describes(old(q)@, inspect, same, view) ==> ({
+            let (applied, folded, after) = (obs.head)(next);
+            let before = (obs.head)(*old(durable)).2;
+            &&& out.is_ok() == obs.accepts(old(q)@, receipts@, through, applied, folded, before, after)
             &&& (out == Err(Failure::Predecessor)) ==
                 (ready(old(q)@, receipts@.len() as int, through, applied, folded)
-                    && exists|i: int| #[trigger] obs@.stale_at(old(q)@, receipts@, before, i))
+                    && exists|i: int| #[trigger] obs.stale_at(old(q)@, receipts@, before, i))
         }),
         out.is_err() ==> final(q)@ == old(q)@ && *final(durable) == *old(durable),
         out matches Ok(drained) ==> {
@@ -147,7 +150,6 @@ fn at_head<B, M>(
 pub(super) fn commit<B, M, F, E, D, H>(
     q: &mut order::Queue<B, M>, receipts: &[Receipt], through: Version,
     durable: &mut D, next: D, view: H, inspect: F, same: E,
-    #[cfg(verus_keep_ghost)] obs: Ghost<Observation<D>>,
 ) -> Result<Vec<Pending<B, M>>, Failure>
 where
     F: Fn(&Pending<B, M>) -> Opening<'_>,
@@ -165,14 +167,18 @@ where
         invariant
             q@ == old(q)@,
             *durable == *old(durable),
-            before == (obs@.head)(*old(durable)).2,
-            (applied, folded, after) == (obs@.head)(next),
             ready(q@, receipts@.len() as int, through, applied, folded),
             order::ordered(q@) ==> order::exact(q@, receipts@.len() as int, through),
-            obs@.describes(q@, inspect, same, view),
+            forall|d: D| #[trigger] call_requires(view, (&d,)),
+            forall|j: int| 0 <= j < q@.len() ==> #[trigger] call_requires(inspect, (&q@[j],)),
+            forall|a: Receipt, b: Receipt| #[trigger] call_requires(same, (&a, &b)),
             i <= receipts@.len(),
-            predecessor == obs@.source(before, i as int),
-            obs@.matched(q@, receipts@, before, i as int),
+            forall|obs: Observation<D>| #[trigger] obs.describes(q@, inspect, same, view) ==> {
+                &&& before == (obs.head)(*old(durable)).2
+                &&& (applied, folded, after) == (obs.head)(next)
+                &&& predecessor == obs.source(before, i as int)
+                &&& obs.matched(q@, receipts@, before, i as int)
+            },
         decreases receipts.len() - i,
     ))]
     while i < receipts.len() {
@@ -182,11 +188,15 @@ where
         #[cfg(verus_keep_ghost)]
         proof! {
             assert(call_ensures(inspect, (entry,), (parent, key, decided, namespace)));
-            assert(obs@.rows[i as int] == (parent, key, *decided, namespace));
+            assert forall|obs: Observation<D>| #[trigger] obs.describes(q@, inspect, same, view) implies
+                obs.rows[i as int] == (parent, key, *decided, namespace) by {}
         }
         if !same_tx_basis(parent, predecessor) {
             #[cfg(verus_keep_ghost)]
-            proof! { assert(obs@.stale_at(q@, receipts@, before, i as int)); }
+            proof! {
+                assert forall|obs: Observation<D>| #[trigger] obs.describes(q@, inspect, same, view) implies
+                    obs.stale_at(q@, receipts@, before, i as int) by {}
+            }
             return Err(Failure::Predecessor);
         }
         if !entry.owns(key, receipt, namespace) || !same(decided, receipt) {

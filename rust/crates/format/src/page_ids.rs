@@ -183,29 +183,31 @@ pub open spec fn matched(page: Seq<Seq<u8>>, targets: Seq<Iid>, rows: int, found
         ==> gives(found, row)
 }
 
+pub open spec fn reads_ids<E, F: Fn(usize) -> Result<Iid, E>>(rows: usize, id_at: F, page: Seq<Seq<u8>>) -> bool {
+    &&& page.len() == rows
+    &&& forall|row: usize, id: Result<Iid, E>| row < rows && #[trigger] call_ensures(id_at, (row,), id) && id is Ok
+        ==> (id->Ok_0).0@ == page[row as int]
+}
+
 }
 
 /// The rows of a page that have one of the selected ids, each with the place of its id among them. The rows can stand in any
 /// order. `id_at` reads the id of a row.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(page): Ghost<Seq<Seq<u8>>>
     requires
-        selected(targets@), page.len() == rows,
+        selected(targets@),
         forall|row: usize| row < rows ==> #[trigger] call_requires(id_at, (row,)),
-        forall|row: usize, id: Result<Iid, E>| row < rows && #[trigger] call_ensures(id_at, (row,), id) && id is Ok
-            ==> (id->Ok_0).0@ == page[row as int],
-    ensures out matches Ok(found) ==> matched(page, targets@, rows as int, found@),
+    ensures out matches Ok(found) ==> forall|page: Seq<Seq<u8>>| #[trigger] reads_ids(rows, id_at, page) ==>
+        matched(page, targets@, rows as int, found@),
 ))]
 pub fn matching_rows<E, F: Fn(usize) -> Result<Iid, E>>(rows: usize, id_at: F, targets: &[Iid]) -> Result<Vec<(usize, usize)>, E> {
     let mut found: Vec<(usize, usize)> = Vec::new();
     let mut row = 0usize;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
-            row <= rows, page.len() == rows, selected(targets@),
-            forall|row: usize| row < rows ==> #[trigger] call_requires(id_at, (row,)),
-            forall|row: usize, id: Result<Iid, E>| row < rows && #[trigger] call_ensures(id_at, (row,), id) && id is Ok
-                ==> (id->Ok_0).0@ == page[row as int],
-            matched(page, targets@, row as int, found@),
+            row <= rows, selected(targets@),
+            forall|r: usize| r < rows ==> #[trigger] call_requires(id_at, (r,)),
+            forall|page: Seq<Seq<u8>>| #[trigger] reads_ids(rows, id_at, page) ==> matched(page, targets@, row as int, found@),
         decreases rows - row,
     ))]
     while row < rows {
@@ -215,14 +217,17 @@ pub fn matching_rows<E, F: Fn(usize) -> Result<Iid, E>>(rows: usize, id_at: F, t
         if let Some(at) = place_of(targets, &id) { found.push((at, row)); }
         #[cfg(verus_keep_ghost)]
         proof! {
-            assert forall|seen: int, t: int| 0 <= seen < row + 1 && 0 <= t < targets@.len()
-                && (#[trigger] targets@[t]).0@ == #[trigger] page[seen] implies gives(found@, seen) by {
-                if seen < row {
-                    assert(gives(before, seen));
-                    let k = choose|k: int| 0 <= k < before.len() && (#[trigger] before[k]).1 == seen;
-                    assert(found@[k] == before[k]);
-                } else {
-                    assert(found@[before.len() as int].1 == row);
+            assert forall|page: Seq<Seq<u8>>| #[trigger] reads_ids(rows, id_at, page) implies matched(page, targets@, row + 1, found@) by {
+                assert(id.0@ == page[row as int]);
+                assert forall|seen: int, t: int| 0 <= seen < row + 1 && 0 <= t < targets@.len()
+                    && (#[trigger] targets@[t]).0@ == #[trigger] page[seen] implies gives(found@, seen) by {
+                    if seen < row {
+                        assert(gives(before, seen));
+                        let k = choose|k: int| 0 <= k < before.len() && (#[trigger] before[k]).1 == seen;
+                        assert(found@[k] == before[k]);
+                    } else {
+                        assert(found@[before.len() as int].1 == row);
+                    }
                 }
             }
         }

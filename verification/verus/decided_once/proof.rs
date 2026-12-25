@@ -265,7 +265,7 @@ fn compact(rows: &mut Vec<Row>, planned: HeadWitness, s: Ghost<State>) -> (after
     let ghost before = rows@;
     let ghost live = ledger::survives(view, planned.0);
     assert(ledger::column(read, view));
-    ledger::retain_unexpired(rows, planned.0, read, Ghost(view));
+    ledger::retain_unexpired(rows, planned.0, read);
     let ghost t = State { present: |p: nat| shown(before.filter(live), p), ..s@ };
     proof {
         assert forall|row: Row| #[trigger] before.filter(live).contains(row) <==> before.contains(row) && live(row) by {
@@ -482,7 +482,8 @@ fn takes_the_place(held: &Held<Image>, next: Image, s: Ghost<State>, log: Ghost<
     {
         keeping(next, held)
     };
-    let head = #[verus_spec(with Ghost(cut_of()))] held.replaced(next, cut, keep);
+    assert(held::reads(cut, cut_of()));
+    let head = held.replaced(next, cut, keep);
     let Some(head) = head else { return None };
     let ghost t = State { present: present@, floor: head.image().witness.0, ..s@ };
     proof { an_installation_remembers(s@, t, held.image().cut.basis.version.0 as nat); }
@@ -552,7 +553,8 @@ fn applies_a_record(held: &Held<Image>, order: &RecordOrder, next: Image, s: Gho
     {
         keeping(next, held)
     };
-    let head = #[verus_spec(with Ghost(cut_of()))] held.appended(Records::of(order), next, cut, keep);
+    assert(held::reads(cut, cut_of()));
+    let head = held.appended(Records::of(order), next, cut, keep);
     let Some(head) = head else { return None };
     let ghost at = next.cut.basis.version.0 as nat;
     let ghost before = held.image().cut.basis.version.0 as nat;
@@ -604,7 +606,8 @@ fn restores_to_its_end(held: &Held<Image>, record: Version, next: Image, s: Ghos
     {
         keeping(next, held)
     };
-    let head = #[verus_spec(with Ghost(cut_of()))] held.restored_to_its_end(record, next, cut, keep);
+    assert(held::reads(cut, cut_of()));
+    let head = held.restored_to_its_end(record, next, cut, keep);
     let Some(head) = head else { return None };
     let ghost at = record.0 as nat;
     let ghost before = held.image().cut.basis.version.0 as nat;
@@ -638,7 +641,8 @@ fn a_control_record_keeps_the_cut(held: &Held<Image>, next: Image) -> (out: Opti
 {
     let cut = |image: &Image| -> (at: TimedCut) ensures at == image.cut { image.cut };
     let keep = |next: Image, held: &Image| -> (out: Image) ensures out.cut == next.cut { keeping(next, held) };
-    let out = #[verus_spec(with Ghost(cut_of()))] held.replaced(next, cut, keep);
+    assert(held::reads(cut, cut_of()));
+    let out = held.replaced(next, cut, keep);
     out
 }
 
@@ -831,7 +835,8 @@ fn applies_in_time(held: &Held<Image>, order: &RecordOrder, next: Image, times: 
     {
         keeping(next, held)
     };
-    let head = #[verus_spec(with Ghost(cut_of()))] held.appended(Records::of(order), next, cut, keep);
+    assert(held::reads(cut, cut_of()));
+    let head = held.appended(Records::of(order), next, cut, keep);
     let Some(head) = head else { return None };
     proof { a_decision_does_not_go_back(times@, held.image().cut, next.cut); }
     Some(head)

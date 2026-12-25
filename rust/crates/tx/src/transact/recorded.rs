@@ -335,23 +335,37 @@ pub(super) open spec fn lead(fp: [u8; 32], length: u64) -> Seq<u8> {
 pub(super) open spec fn charge(receipt: u64, tail: u64) -> int {
     35 + varint::bytes(receipt).len() + receipt + tail
 }
+
+pub(super) open spec fn writes_record<F: FnOnce(Vec<u8>) -> Option<Vec<u8>>, G: FnOnce(Vec<u8>) -> Option<Vec<u8>>>(
+    fp: [u8; 32], length: usize, write_receipt: F, write_tail: G, receipt: Option<Seq<u8>>, tail: Option<Seq<u8>>,
+) -> bool {
+    &&& submessage::writer(write_receipt, lead(fp, length as u64), receipt)
+    &&& (receipt matches Some(r) && r.len() == length ==>
+        submessage::writer(write_tail, lead(fp, length as u64) + r, tail))
+}
 }
 
 /// Reserve one complete transaction and check each embedded writer's declared length.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    with Ghost(receipt): Ghost<Option<Seq<u8>>>, Ghost(tail): Ghost<Option<Seq<u8>>>
     requires
         charge(length as u64, remaining as u64) <= isize::MAX ==>
-            submessage::writer(write_receipt, lead(*fp, length as u64), receipt),
-        charge(length as u64, remaining as u64) <= isize::MAX &&
-            (receipt matches Some(r) && r.len() == length) ==>
-            submessage::writer(write_tail, lead(*fp, length as u64) + receipt.unwrap(), tail),
+            forall|v: Vec<u8>| v@ == lead(*fp, length as u64) ==> #[trigger] call_requires(write_receipt, (v,)),
+        charge(length as u64, remaining as u64) <= isize::MAX ==>
+            forall|v0: Vec<u8>, v1: Vec<u8>|
+                v0@ == lead(*fp, length as u64)
+                && #[trigger] call_ensures(write_receipt, (v0,), Some(v1))
+                && v1@.len() == lead(*fp, length as u64).len() + length
+                ==> #[trigger] call_requires(write_tail, (v1,)),
     ensures
-        out.is_some() == (charge(length as u64, remaining as u64) <= isize::MAX
-            && (receipt matches Some(r) && r.len() == length)
-            && (tail matches Some(t) && t.len() == remaining)),
-        out matches Some(bytes) ==> bytes@ == record(*fp, receipt.unwrap(), tail.unwrap()) &&
-            bytes@.len() == charge(length as u64, remaining as u64),
+        out.is_some() ==> charge(length as u64, remaining as u64) <= isize::MAX,
+        forall|receipt: Option<Seq<u8>>, tail: Option<Seq<u8>>|
+            charge(length as u64, remaining as u64) <= isize::MAX
+            && #[trigger] writes_record(*fp, length, write_receipt, write_tail, receipt, tail) ==> {
+                &&& out.is_some() == ((receipt matches Some(r) && r.len() == length)
+                    && (tail matches Some(t) && t.len() == remaining))
+                &&& out matches Some(bytes) ==> bytes@ == record(*fp, receipt.unwrap(), tail.unwrap()) &&
+                    bytes@.len() == charge(length as u64, remaining as u64)
+            },
 ))]
 pub(super) fn encode_record<F: FnOnce(Vec<u8>) -> Option<Vec<u8>>, G: FnOnce(Vec<u8>) -> Option<Vec<u8>>>(
     fp: &[u8; 32], length: usize, remaining: usize, write_receipt: F, write_tail: G,
@@ -365,11 +379,31 @@ pub(super) fn encode_record<F: FnOnce(Vec<u8>) -> Option<Vec<u8>>, G: FnOnce(Vec
     varint::append(&mut bytes, length as u64);
     #[cfg(verus_keep_ghost)]
     proof! { assert(bytes@ =~= lead(*fp, length as u64)); }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost lead_bytes = bytes; }
     let bytes = write_receipt(bytes)?;
     if bytes.len() != 35 + width + length { return None; }
+    #[cfg(verus_keep_ghost)]
+    proof_decl! { let ghost after_receipt = bytes; }
     let bytes = write_tail(bytes)?;
     if bytes.len() != size as usize { return None; }
     #[cfg(verus_keep_ghost)]
-    proof! { assert(bytes@ =~= record(*fp, receipt.unwrap(), tail.unwrap())); }
+    proof! {
+        assert forall|receipt: Option<Seq<u8>>, tail: Option<Seq<u8>>|
+            charge(length as u64, remaining as u64) <= isize::MAX
+            && #[trigger] writes_record(*fp, length, write_receipt, write_tail, receipt, tail)
+        implies
+            receipt matches Some(r) && r.len() == length
+            && tail matches Some(t)
+            && bytes@ == record(*fp, r, t)
+        by {
+            assert(call_ensures(write_receipt, (lead_bytes,), Some(after_receipt)));
+            let r = receipt.unwrap();
+            assert(after_receipt@ =~= lead(*fp, length as u64) + r);
+            assert(call_ensures(write_tail, (after_receipt,), Some(bytes)));
+            let t = tail.unwrap();
+            assert(bytes@ =~= record(*fp, r, t));
+        }
+    }
     Some(bytes)
 }

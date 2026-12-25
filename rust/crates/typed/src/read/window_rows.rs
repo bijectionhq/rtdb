@@ -73,6 +73,31 @@ proof fn a_window_cuts_once(reverse: bool, end: Seq<u8>, whole: bool, low: Seq<u
     }
 }
 
+pub open spec fn total_key<T, K: Fn(&T) -> Vec<u8>>(key: K) -> bool {
+    &&& forall|row: &T| #[trigger] call_requires(key, (row,))
+    &&& forall|row: &T, a: Vec<u8>, b: Vec<u8>|
+        #[trigger] call_ensures(key, (row,), a) && #[trigger] call_ensures(key, (row,), b) ==> a@ == b@
+}
+
+pub open spec fn key_of<T, K: Fn(&T) -> Vec<u8>>(key: K) -> KeyBytes<T> {
+    |row: T| choose|bytes: Seq<u8>| exists|v: Vec<u8>| call_ensures(key, (&row,), v) && v@ == bytes
+}
+
+proof fn total_key_projects<T, K: Fn(&T) -> Vec<u8>>(key: K)
+    requires total_key(key),
+    ensures
+        forall|row: &T, said: Vec<u8>| #[trigger] call_ensures(key, (row,), said) ==> said@ == key_of(key)(*row),
+{
+    assert forall|row: &T, said: Vec<u8>| #[trigger] call_ensures(key, (row,), said)
+        implies said@ == key_of(key)(*row) by {
+        assert(exists|v: Vec<u8>| call_ensures(key, (row,), v) && v@ == said@);
+        assert(exists|b: Seq<u8>| exists|v: Vec<u8>| call_ensures(key, (row,), v) && v@ == b);
+        let c = key_of(key)(*row);
+        let v0 = choose|v: Vec<u8>| call_ensures(key, (row,), v) && v@ == c;
+        assert(call_ensures(key, (row,), v0));
+    }
+}
+
 }
 
 /// Whether the rows of a batch, each by its key and the start of its slice, stand in the order of the page and none twice.
@@ -111,20 +136,21 @@ pub(super) fn in_walk(reverse: bool, rows: &[(&[u8], i64)]) -> bool {
 /// The staged rows that a window takes, and those that it leaves to the next one. The window ends at `end`, which it holds
 /// where it is `whole`. Both parts keep the ascending order of `rows`.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    with Ghost(of): Ghost<KeyBytes<T>>
-    requires
-        forall|row: &T| #[trigger] call_requires(key, (row,)),
-        forall|row: &T, said: Vec<u8>| #[trigger] call_ensures(key, (row,), said) ==> said@ == of(*row),
+    requires total_key(key),
     ensures
         (if reverse { out.1@ + out.0@ } else { out.0@ + out.1@ }) == rows@,
-        ascending(rows@, of) ==> {
-            &&& forall|i: int| 0 <= i < out.0@.len() ==> taken(reverse, end@, whole, of(#[trigger] out.0@[i]))
-            &&& forall|i: int| 0 <= i < out.1@.len() ==> !taken(reverse, end@, whole, of(#[trigger] out.1@[i]))
+        ascending(rows@, key_of(key)) ==> {
+            &&& forall|i: int| 0 <= i < out.0@.len() ==> taken(reverse, end@, whole, key_of(key)(#[trigger] out.0@[i]))
+            &&& forall|i: int| 0 <= i < out.1@.len() ==> !taken(reverse, end@, whole, key_of(key)(#[trigger] out.1@[i]))
         },
 ))]
 pub(super) fn split_staged<'a, T, K: Fn(&T) -> Vec<u8>>(
     rows: &'a [T], reverse: bool, end: &[u8], whole: bool, key: K,
 ) -> (&'a [T], &'a [T]) {
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof_decl! { let ghost of = key_of(key); }
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! { total_key_projects(key); }
     // The rows of the first part, which a descending walk meets last.
     let first = {
         #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
