@@ -8529,6 +8529,18 @@
           "file": "rust/crates/format/src/timeseries/row_masks.rs",
           "find": "        0 => Some(Form::Nothing),\n        1 => Some(Form::Everything),\n        2 => Some(Form::Listed),\n        _ => None,",
           "replace": "        1 => Some(Form::Everything),\n        2 => Some(Form::Listed),\n        _ => Some(Form::Nothing),"
+        },
+        "a_text_column_with_a_row_is_empty": {
+          "function": "rtdb_format::timeseries::column::TextCells::is_empty",
+          "file": "rust/crates/format/src/timeseries/column.rs",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.well(), ensures out == (self.cells().len() == 0)))]\n    pub fn is_empty(&self) -> bool { self.len() == 0 }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.well(), ensures out == (self.cells().len() == 0)))]\n    pub fn is_empty(&self) -> bool { self.len() <= 1 }"
+        },
+        "a_column_with_a_row_is_empty": {
+          "function": "rtdb_format::timeseries::column::TimeSeriesColumn::is_empty",
+          "file": "rust/crates/format/src/timeseries/column.rs",
+          "find": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.well(), ensures out == (self.rows() == 0)))]\n    pub fn is_empty(&self) -> bool { self.len() == 0 }",
+          "replace": "    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires self.well(), ensures out == (self.rows() == 0)))]\n    pub fn is_empty(&self) -> bool { self.len() <= 1 }"
         }
       }
     },
