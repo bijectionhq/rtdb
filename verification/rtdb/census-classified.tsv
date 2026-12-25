@@ -1308,6 +1308,7 @@ rust/crates/fold-persisted/src/persisted/timeseries_store.rs	series_store	shell	
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	admit_cut	shell	refuses the cut that `cut_retired` names
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	reduce_ops	shell	pushes each operation in order
 rust/crates/fold-persisted/src/persisted/timeseries_store.rs	decode_table_ref	shell	refuses an empty name
+rust/crates/fold-persisted/src/persisted/timeseries_store.rs	series_key	shell	hands both fields to `required`, which refuses a missing one, and builds the key from them
 rust/crates/fold-persisted/src/persisted/timeseries_store/sample_retention.rs	address	shell	gives back what `new`, `table_ref` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/visible.rs	offer_of	shell	gives back what `offered`, `header` answer for its own arguments and fields
 rust/crates/fold-persisted/src/persisted/visible.rs	wants	shell	asks `wanted` unless the closure of the window decides
