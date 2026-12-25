@@ -19,7 +19,7 @@ pub(crate) struct Walk<T, R, E> {
 /// A walk that waits for the answer of one item. Only the answer brings it on.
 pub(crate) struct Asked<T, R, E> { walk: Walk<T, R, E> }
 
-/// What became of every item. Only [`Walk::turn`] forms it.
+/// What became of every item. Only [`Walk::turn`] forms it, which is known by search: the fields are open to this crate.
 pub(crate) struct Answers<T, R, E> {
     pub(crate) done: Vec<(T, R)>,
     pub(crate) failed: Vec<(T, E)>,

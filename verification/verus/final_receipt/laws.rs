@@ -17,8 +17,9 @@
 //! disposal takes them.
 //!
 //! Read and not proved:
-//! - The review asks this of each stored file that no kept root names, and one that it cannot pass over is told as `open`
-//!   (`images_through` in `images.rs`).
+//! - The review asks this of each file with a claim and of each listed catalog page that no kept root names, and one that it cannot
+//!   pass over is told as `open` (`images_through` in `images.rs`). It leaves out a retired page without a claim, and a page that is
+//!   gone or whose keyring is sealed. A data file or a patch without a claim is not seen, so the next point carries it.
 //! - A claim comes before its file, and it names the version that the content was taken from (shell `shared-reach`).
 //! - Content taken at or past `resolved` was taken without the rows of the erase, because the history of the database has the erase by
 //!   then (`RTDB.Erase.Images.Writes`).
