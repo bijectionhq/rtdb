@@ -3294,7 +3294,7 @@ mod tests {
             proto::submit_reply::Outcome::Applied(_) => {}
             other => panic!("the declaring submit applies, got {other:?}"),
         }
-        let declared = first_page(client.read(read(None, expect(Some(base.catalog + 1), &[(alice, None), (bob, None)]))).await.unwrap()).await;
+        let declared = first_page(client.read(read(None, expect(Some(base.catalog.unwrap() + 1), &[(alice, None), (bob, None)]))).await.unwrap()).await;
         assert_eq!(declared.epochs.as_ref().unwrap().domains.iter().map(|domain| domain.epoch).collect::<Vec<_>>(), vec![Some(1), Some(1)]);
         let before = declared.cut.unwrap().position.unwrap();
         let current = expect(None, &[(alice, Some(1))]);
@@ -3335,7 +3335,7 @@ mod tests {
         assert_eq!(mismatch.observed, Some(after));
         assert_eq!(rtdb_adapter_api::typed::epochs::epoch_mismatch_from_wire(&mismatch).unwrap().mismatch.changed.domains, vec![0]);
         let mut partial = guarded(3);
-        partial.expect_epochs = Some(expect(Some(base.catalog), &[(alice, Some(1)), (bob, None)]));
+        partial.expect_epochs = Some(expect(base.catalog, &[(alice, Some(1)), (bob, None)]));
         let proto::submit_reply::Outcome::Refusal(refusal) = submitted(&mut client, partial).await else {
             panic!("a partial expectation cannot omit a checked mismatch");
         };
@@ -3599,7 +3599,7 @@ mod tests {
             rtdb_value::epochs::EpochChange { catalog: true, erasure: false, domains: vec![0] },
         );
         let observed = mismatch.observed.unwrap();
-        assert!(observed.catalog >= 1);
+        assert!(observed.catalog.unwrap() >= 1);
         assert!(observed.domains[0].epoch.unwrap() >= 1);
 
         // Direct HostedDatabase pre-scan check on a real table scan records zero query work on mismatch,
@@ -3641,7 +3641,7 @@ mod tests {
         assert!(mismatch_report.evidence().cover.is_none(), "pre-scan mismatch must execute zero query scans");
 
         let fresh_wire = proto::EpochExpectation {
-            catalog: Some(observed.catalog),
+            catalog: observed.catalog,
             erasure: None,
             domains: vec![proto::DomainExpectation { domain: "grants".into(), bucket: None, epoch: observed.domains[0].epoch }],
         };

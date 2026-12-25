@@ -579,8 +579,8 @@ message TableRows {
 // The monotonic structural epochs of a database's committed head at one cut, as a request's expectation named them.
 // They persist with the head, so they never restart on a reopen, a failover or a follower.
 message StructuralEpochs {
-  // Intrinsic: table definitions, drops and placement classes.
-  uint64 catalog = 1;
+  // Intrinsic: table definitions, drops and placement classes. Required: 0 is the epoch before the first definition.
+  optional uint64 catalog = 1;
   // Intrinsic: erases and lineage masks. Absent on a database with ancestors, whose erasure epoch an ancestor's mask
   // can change without a local commit: observe no erasure epoch there, and expect none (refused Unsupported).
   optional uint64 erasure = 2;

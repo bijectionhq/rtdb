@@ -67,7 +67,7 @@ pub fn expectation_to_wire(expected: &EpochExpectation) -> proto::EpochExpectati
 /// Encodes [`ObservedEpochs`] aligned to the entries of `expected`, in its order.
 pub fn observed_epochs_to_wire(expected: &EpochExpectation, observed: &ObservedEpochs) -> proto::StructuralEpochs {
     proto::StructuralEpochs {
-        catalog: observed.catalog,
+        catalog: Some(observed.catalog),
         erasure: observed.erasure,
         domains: expected
             .domains()
@@ -106,7 +106,8 @@ pub fn observed_epochs_from_wire(
         }
         domains.push(got.epoch);
     }
-    Ok(ObservedEpochs { catalog: wire.catalog, erasure: wire.erasure, domains })
+    let catalog = present("structural_epochs.catalog", wire.catalog).map_err(field_refused)?;
+    Ok(ObservedEpochs { catalog, erasure: wire.erasure, domains })
 }
 
 /// Encodes an [`EpochMismatch`] refusal onto the wire, including the evaluated cut and history truncation flag.
@@ -281,9 +282,13 @@ mod tests {
 
         let mut hit = wire.clone();
         let observed = hit.observed.as_mut().unwrap();
-        observed.catalog = 0;
+        observed.catalog = Some(0);
         observed.domains[0].epoch = Some(0);
         assert_eq!(epoch_mismatch_from_wire(&hit).unwrap_err().code(), tonic::Code::InvalidArgument);
+
+        let mut unsaid = wire.clone();
+        unsaid.observed.as_mut().unwrap().catalog = None;
+        assert_eq!(epoch_mismatch_from_wire(&unsaid).unwrap_err().code(), tonic::Code::InvalidArgument);
 
         let mut incomplete = wire.clone();
         incomplete.observed.as_mut().unwrap().domains[1].epoch = None;
