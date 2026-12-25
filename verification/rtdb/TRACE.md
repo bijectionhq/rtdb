@@ -1417,6 +1417,7 @@ The table says what is registered. A run record says what passed.
 | [`record_nesting`](../verus/record_nesting/area.json) | 2 | 3 | `rust/crates/tx/src/family/nesting.rs` |
 | [`record_operation`](../verus/record_operation/area.json) | 5 | 3 | `rust/crates/format/src/log_record/operation.rs` |
 | [`record_shape`](../verus/record_shape/area.json) | 4 | 7 | `rust/crates/tx/src/transact/record_shape.rs` |
+| [`recordable`](../verus/recordable/area.json) | 1 | 4 | `rust/crates/typed/src/recorded_answer/recordable.rs` |
 | [`recovery_bucket`](../verus/recovery_bucket/area.json) | 9 | 5 | `rust/crates/keys/src/family_head/recovery/bucket_step.rs` |
 | [`recovery_fence`](../verus/recovery_fence/area.json) | 5 | 2 | `rust/crates/keys/src/family_head/recovery/fence_step.rs` |
 | [`recovery_lasting`](../verus/recovery_lasting/area.json) | 18 | 23 | `rust/crates/writer/src/pipeline/writer/recovery/lasting.rs` |

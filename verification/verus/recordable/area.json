@@ -1,0 +1,82 @@
+{
+  "summary": "Which answers may be held and compared again after a commit. The capture of an answer and the opening of a held one ask one function: no answer over a whole table, none that a replay could not give again, and a part of an aggregate only over committed rows of bounded places.",
+  "caller_sources": [
+    "rust/crates/typed/src/recorded_answer.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::recordable::recordable": "rust/crates/typed/src/recorded_answer/recordable.rs"
+  },
+  "controls": {
+    "an_answer_over_a_whole_table_is_held": {
+      "defect": "An answer over every place is held, so each commit of the table would replay it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/recordable.rs",
+          "find": " || (asked.every_place && !asked.whole_series)",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/recordable.rs",
+          "function": "recordable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_of_an_aggregate_forgets_its_staged_rows": {
+      "defect": "A page of an aggregate with staged rows is held, and its replay reads none of them.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/recordable.rs",
+          "find": "let replays_part = !asked.staged && asked.bounded;",
+          "replace": "let replays_part = asked.bounded;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/recordable.rs",
+          "function": "recordable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_continued_aggregate_counts_as_a_whole_one": {
+      "defect": "A count that starts at a cursor over unbounded places is held as if it were whole.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/recordable.rs",
+          "find": "!(stopped || asked.resumes_section)",
+          "replace": "!stopped"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/recordable.rs",
+          "function": "recordable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "components_with_selections_of_their_own_share_one": {
+      "defect": "A fused answer whose components select different rows is held under one selection.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/recordable.rs",
+          "find": "!stopped && shared",
+          "replace": "!stopped"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/recorded_answer/recordable.rs",
+          "function": "recordable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

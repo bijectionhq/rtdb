@@ -12970,3 +12970,9 @@ verification/verus/batch_cut/area.json	-	verus	keep	r-w4-query	BATCH-CUT-1: a ba
 verification/verus/batch_cut/area.json	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
 verification/verus/batch_cut/proof.rs	-	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
 verification/verus/batch_cut/proof.rs	batch_cut	verus	keep	r-w4-query	BATCH-CUT-1: a batch goes on only at the one cut that all of its cursors name	design	active
+rust/crates/typed/src/recorded_answer/recordable.rs	recordable	verus	keep	r-w4-query	RECORDABLE-1: an answer is held only if a replay can give the same answer again, and a held answer opens	design	active
+rust/crates/typed/src/recorded_answer.rs	recordable	verus	keep	r-w4-query	RECORDABLE-1: an answer is held only if a replay can give the same answer again, and a held answer opens	design	active
+verification/verus/recordable/area.json	-	verus	keep	r-w4-query	RECORDABLE-1: an answer is held only if a replay can give the same answer again, and a held answer opens	design	active
+verification/verus/recordable/area.json	recordable	verus	keep	r-w4-query	RECORDABLE-1: an answer is held only if a replay can give the same answer again, and a held answer opens	design	active
+verification/verus/recordable/proof.rs	-	verus	keep	r-w4-query	RECORDABLE-1: an answer is held only if a replay can give the same answer again, and a held answer opens	design	active
+verification/verus/recordable/proof.rs	recordable	verus	keep	r-w4-query	RECORDABLE-1: an answer is held only if a replay can give the same answer again, and a held answer opens	design	active

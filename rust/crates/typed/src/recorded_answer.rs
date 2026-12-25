@@ -24,6 +24,31 @@ use crate::{
     workspace::Workspace,
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod recordable;
+use recordable::{Asked, Compared, recordable};
+
+/// What `query` asks for, as far as holding its answer goes. `indexed` says that a registry names its places.
+fn facts(query: &Query, indexed: bool) -> Asked {
+    Asked {
+        compared: match &query.shape {
+            Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::Total { .. }
+            | Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } => Compared::Rows,
+            Shape::CompleteCount | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } => Compared::Committed,
+            Shape::Count | Shape::Aggregate { .. } => Compared::Aggregate,
+            Shape::Fuse { .. } => Compared::Fused { shared: query.shares_fuse_selection() },
+            _ => Compared::Never,
+        },
+        every_place: query.predicate.every_place(),
+        whole_series: query.is_all_place_series(),
+        section_fits: query.admits_section(),
+        resumes_section: query.section_after.is_some(),
+        staged: !query.staged.is_empty(),
+        bounded: indexed || query.predicate.closed_places().is_some(),
+        stamped: matches!(query.shape, Shape::PrimaryRows { include_system_from: true, .. }),
+    }
+}
+
 /// Authenticated recipe and digest of a complete logical answer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecordedAnswer {
@@ -292,22 +317,14 @@ impl crate::read::ReadResult {
 }
 
 impl RecordedAnswer {
+    /// Whether an answer to `query` can be held. The rows of a page with system times are gathered as for a held one, and the
+    /// capture then leaves the page out ([`Self::holds`]).
     pub fn can_record(query: &Query) -> bool {
-        Self::can_record_selection(query, query.predicate.has_membership())
+        recordable(Asked { stamped: false, ..facts(query, query.predicate.has_membership()) }, false)
     }
 
-    fn can_record_selection(query: &Query, indexed: bool) -> bool {
-        (!query.predicate.every_place() || query.is_all_place_series()) && query.admits_section()
-            && match &query.shape {
-                Shape::InstantSeries { .. } | Shape::Rows { .. } | Shape::PrimaryRows { .. } | Shape::Total { .. }
-                | Shape::Spatial { .. } | Shape::Vector { .. } | Shape::Text { .. } => true,
-                Shape::CompleteCount | Shape::CompleteGroups { .. } | Shape::LiveMin { .. } => query.staged.is_empty(),
-                Shape::Count | Shape::Aggregate { .. } =>
-                    query.section_after.is_none() || Self::admits_aggregate_page(query, indexed),
-                Shape::Fuse { .. } => query.shares_fuse_selection(),
-                _ => false,
-            }
-    }
+    /// Whether an answer to `query` is held. `aggregate_page` says that it is a page of an aggregate.
+    fn holds(query: &Query, indexed: bool, aggregate_page: bool) -> bool { recordable(facts(query, indexed), aggregate_page) }
 
     fn admits_dependency(query: &Query, footprint: &DerivedFootprint<SummaryWitness>, captured: Timestamp) -> bool {
         let mut selectors = query.predicate.memberships();
@@ -359,9 +376,6 @@ impl RecordedAnswer {
         cut: TimedCut, incarnation: u64, scope: &ReaderScope, query: &Query, answer: &TypedAnswer,
     ) -> Result<Option<Self>> {
         if !Self::can_record(query) { return Ok(None); }
-        if matches!(query.shape, Shape::PrimaryRows { include_system_from: true, .. }) {
-            return Ok(None);
-        }
         // An early page is recorded as the whole answer over the keys up to its cursor.
         let bounded;
         let (query, early) = if answer.row_erasure.as_ref().is_some_and(|evidence| evidence.ended_early) {
@@ -383,7 +397,7 @@ impl RecordedAnswer {
         let indexed = query.predicate.has_membership();
         if !Self::admits_dependency(query, &footprint, cut.system_time) { return Ok(None); }
         let aggregate_page = matches!(answer.answer, Answer::SectionAggregate { .. });
-        if aggregate_page && (!Self::admits_aggregate_page(query, indexed) || footprint.is_place_selection()) { return Ok(None); }
+        if !Self::holds(query, indexed, aggregate_page) || aggregate_page && footprint.is_place_selection() { return Ok(None); }
         let digest = if matches!(query.shape, Shape::InstantSeries { .. }) {
             answer.series_digest.ok_or_else(AnswerReadToken::invalid)?
         } else if early {
@@ -580,15 +594,6 @@ impl RecordedAnswer {
 
     pub fn requires_local_signed_replay(&self) -> bool {
         self.aggregate_page || matches!(self.query.shape, Shape::Vector { .. } | Shape::Text { .. } | Shape::Fuse { .. })
-    }
-
-    fn admits_aggregate_page(query: &Query, indexed: bool) -> bool {
-        matches!(query.shape, Shape::Count | Shape::Aggregate { .. }) && query.staged.is_empty()
-            && Self::bounded_places(query, indexed)
-    }
-
-    fn bounded_places(query: &Query, indexed: bool) -> bool {
-        indexed || query.predicate.closed_places().is_some()
     }
 
     pub fn agrees_signed_answer(&self, answer: &Answer<crate::read::AdapterRow>) -> Result<bool> {
@@ -817,12 +822,7 @@ impl RecordedAnswer {
         predicate.filter = filter;
         let query = Query { predicate, shape, staged, section_after };
         let indexed = held.witness.footprint().memberships().next().is_some();
-        if !Self::can_record_selection(&query, indexed) || query.predicate.has_membership()
-            || (aggregate_page && !Self::admits_aggregate_page(&query, indexed))
-        {
-            return Err(AnswerReadToken::invalid());
-        }
-        if matches!(query.shape, Shape::PrimaryRows { include_system_from: true, .. }) {
+        if !Self::holds(&query, indexed, aggregate_page) || query.predicate.has_membership() {
             return Err(AnswerReadToken::invalid());
         }
         Ok(Self {

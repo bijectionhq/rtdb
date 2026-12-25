@@ -4283,6 +4283,7 @@
         "rtdb_typed::request_limit::is_whole_list": "rust/crates/typed/src/request_limit.rs",
         "rtdb_typed::request_limit::ranked_window": "rust/crates/typed/src/request_limit.rs",
         "rtdb_typed::request_limit::request_limit": "rust/crates/typed/src/request_limit.rs",
+        "rtdb_typed::recorded_answer::recordable::recordable": "rust/crates/typed/src/recorded_answer/recordable.rs",
         "rtdb_typed::reservation::named::named": "rust/crates/typed/src/reservation/named.rs",
         "rtdb_typed::reservation::stock::ChargingLimits::require_stock": "rust/crates/typed/src/reservation/stock.rs",
         "rtdb_typed::reservation::stock::ChargingLimits::turn_limits": "rust/crates/typed/src/reservation/stock.rs",
