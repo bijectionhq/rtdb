@@ -555,7 +555,7 @@ impl ProgramRun<'_> {
             }
             let handle = match dispatch {
                 ComputeDispatch::Single(handle) => *handle,
-                ComputeDispatch::PerLeg(legs) => select_leg_handle(self.catalog, legs, &args)?,
+                ComputeDispatch::PerLeg(legs) => self.catalog.compute_leg(legs, &args)?,
             };
             self.catalog
                 .compute_overload(handle)?

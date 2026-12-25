@@ -1,0 +1,65 @@
+{
+  "summary": "A row of a call whose argument has several types takes an overload that was planned for its types or that admits them, and is refused where there is none. Read, not proved: that row_leg in catalog.rs judges each overload rightly, by its planned types and its parameters.",
+  "caller_sources": [
+    "rust/crates/lang/src/catalog.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::overload_choice::choose": "rust/crates/lang/src/overload_choice.rs"
+  },
+  "controls": {
+    "a_row_that_no_overload_takes_gets_the_first": {
+      "defect": "A row whose type no overload takes silently runs the function of the first planned type.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "find": "        Some((held, _)) => Some(held),\n        None => None,",
+          "replace": "        Some((held, _)) => Some(held),\n        None => if fits.len() > 0 { Some(0) } else { None },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "function": "choose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_overload_that_refuses_is_taken": {
+      "defect": "A row takes an overload that refuses its types.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "find": "            Fit::Refuses => {}\n        }\n        at += 1;",
+          "replace": "            Fit::Refuses => return Some(at),\n        }\n        at += 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "function": "choose",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_overload_wins": {
+      "defect": "A row takes the last overload that admits it, though the plan of one type takes the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "find": "Some((_, held)) => place < held,",
+          "replace": "Some((_, held)) => place > held,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/overload_choice.rs",
+          "function": "choose",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    }
+  }
+}

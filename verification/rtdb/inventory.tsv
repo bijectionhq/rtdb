@@ -12912,3 +12912,9 @@ verification/verus/cover_reach/laws.rs	-	verus	keep	r-w4-query	A cover reaches e
 verification/verus/cover_reach/laws.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	design	active
 verification/verus/cover_reach/proof.rs	-	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	design	active
 verification/verus/cover_reach/proof.rs	cover_reach	verus	keep	r-w4-query	A cover reaches every row that a test by distance accepts (cover_reach)	design	active
+rust/crates/lang/src/overload_choice.rs	overload_choice	verus	keep	r-w4-query	A row takes only an overload that admits the types of its arguments, and is refused where none does (overload_choice).	design	active
+rust/crates/lang/src/catalog.rs	overload_choice	verus	keep	r-w4-query	A row takes only an overload that admits the types of its arguments, and is refused where none does (overload_choice).	design	active
+verification/verus/overload_choice/area.json	-	verus	keep	r-w4-query	A row takes only an overload that admits the types of its arguments, and is refused where none does (overload_choice).	design	active
+verification/verus/overload_choice/area.json	overload_choice	verus	keep	r-w4-query	A row takes only an overload that admits the types of its arguments, and is refused where none does (overload_choice).	design	active
+verification/verus/overload_choice/proof.rs	-	verus	keep	r-w4-query	A row takes only an overload that admits the types of its arguments, and is refused where none does (overload_choice).	design	active
+verification/verus/overload_choice/proof.rs	overload_choice	verus	keep	r-w4-query	A row takes only an overload that admits the types of its arguments, and is refused where none does (overload_choice).	design	active

@@ -38,6 +38,7 @@ pub mod lift;
 pub mod like;
 mod operator_row;
 mod operator_type;
+mod overload_choice;
 pub mod pg_catalog;
 pub mod places;
 pub mod regex;
@@ -188,6 +189,31 @@ mod tests {
             }
             other => panic!("expected PerLeg compute dispatch, got {other:?}"),
         }
+    }
+
+    /// (Unrun.)
+    #[test]
+    fn a_row_whose_type_was_not_planned_takes_the_overload_of_its_own_type() {
+        let catalog = FunctionCatalog::builtins();
+        let union = |types: [ScalarType; 2]| [LogicalType::from_legs(types.map(LogicalType::Scalar))];
+        let argument = union([ScalarType::Utf8, ScalarType::FixedSizeBinary(4)]);
+        let Selected::Compute { dispatch: ComputeDispatch::PerLeg(legs), .. } = catalog.select_scalar(ScalarId::OctetLength, &argument).unwrap()
+        else {
+            panic!("a union has a leg for each type");
+        };
+        let overload = |value: Value| catalog.compute_leg(&legs, &[value]).map(|handle| handle.overload.0);
+        assert_eq!(overload(Value::Utf8("ab".into())).unwrap(), 0);
+        assert_eq!(overload(Value::FixedSizeBinary(vec![1; 4])).unwrap(), 1);
+        assert_eq!(overload(Value::FixedSizeBinary(vec![1; 2])).unwrap(), 1);
+        assert_eq!(overload(Value::Bool(true)).unwrap_err().code, crate::errors::FUNCTION_TYPE_MISMATCH);
+
+        let argument = union([ScalarType::F64, ScalarType::Duration(rtdb_value::logical::TimeUnit::Second)]);
+        let Selected::Effect { dispatch: EffectDispatch::PerLeg(legs), .. } = catalog.select_scalar(ScalarId::Sleep, &argument).unwrap()
+        else {
+            panic!("a union has a leg for each type");
+        };
+        assert_eq!(catalog.effect_leg(&legs, &[Value::F32(0.0)]).unwrap().overload.0, 0);
+        assert_eq!(catalog.effect_leg(&legs, &[Value::Bool(true)]).unwrap_err().code, crate::errors::FUNCTION_TYPE_MISMATCH);
     }
 
     #[test]

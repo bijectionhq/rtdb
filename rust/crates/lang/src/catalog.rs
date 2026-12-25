@@ -15,11 +15,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use rtdb_value::{
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
+    value::Value,
 };
 use serde::{Deserialize, Serialize};
 
 use crate::aggregate::AggregateDef;
 use crate::kernel::{ArgumentOrder, ArrayAccess, EvaluationPolicy, Kernel, LiteralNull, OperandAccess};
+use crate::overload_choice::{Fit, choose};
 use crate::types::{is_integer_scalar, is_numeric_scalar, is_temporal_scalar, least_upper_bound};
 use crate::volatility::Volatility;
 
@@ -714,6 +716,25 @@ impl FunctionCatalog {
         }
     }
 
+    /// The overload of a plan-stored [`EffectHandle`].
+    fn effect_overload(&self, handle: EffectHandle) -> Result<&EffectOverload> {
+        let overload = self.scalars.get(&handle.scalar).and_then(|def| match &def.body {
+            Body::Effect(overloads) => overloads.get(usize::from(handle.overload.0)),
+            Body::Compute(_) => None,
+        });
+        overload.ok_or_else(|| Anomaly::from_code(crate::errors::UNKNOWN_OVERLOAD, "Overload index out of bounds"))
+    }
+
+    /// The overload for a row of a call whose argument has several types. A row whose values none takes is refused.
+    pub fn compute_leg(&self, legs: &[(Vec<LogicalType>, ComputeHandle)], args: &[Value]) -> Result<ComputeHandle> {
+        row_leg(legs, args, |handle| Ok((handle.overload, &self.compute_overload(handle)?.params)))
+    }
+
+    /// As [`Self::compute_leg`], for an effect.
+    pub fn effect_leg(&self, legs: &[(Vec<LogicalType>, EffectHandle)], args: &[Value]) -> Result<EffectHandle> {
+        row_leg(legs, args, |handle| Ok((handle.overload, &self.effect_overload(handle)?.signature.params)))
+    }
+
     /// Every scalar function.
     #[cfg(test)]
     pub(crate) fn scalar_defs(&self) -> impl Iterator<Item = &FunctionDef> { self.scalars.values() }
@@ -844,6 +865,29 @@ fn find_compute_overload<'a>(
                 ),
             )
         })
+}
+
+/// The type of a value can differ from its planned type: arithmetic widens a decimal, and a list has the type of its own
+/// elements. Such a row takes an overload that admits its own types.
+fn row_leg<'a, H: Copy>(
+    legs: &[(Vec<LogicalType>, H)], args: &[Value], overload: impl Fn(H) -> Result<(OverloadIndex, &'a Params)>,
+) -> Result<H> {
+    let actual: Vec<LogicalType> = args.iter().map(Value::logical_type).collect();
+    let planned = |types: &[LogicalType]| types.len() == actual.len() && types.iter().zip(&actual).all(|(expected, got)| {
+        matches!(got, LogicalType::Null | LogicalType::Nothing)
+            || expected.legs().contains(got)
+            // An integer can have another width than the planned one, and the legs of integers share one kernel.
+            || crate::is_signed_integer(got) && expected.legs().iter().any(crate::is_signed_integer)
+    });
+    let mut fits = Vec::with_capacity(legs.len());
+    for (types, handle) in legs {
+        if planned(types) { fits.push(Fit::Planned); break; }
+        let (index, params) = overload(*handle)?;
+        fits.push(if params.matches(&actual) { Fit::Takes(index.0) } else { Fit::Refuses });
+    }
+    choose(&fits).and_then(|at| legs.get(at)).map(|(_, handle)| *handle).ok_or_else(|| {
+        Anomaly::from_code(crate::errors::FUNCTION_TYPE_MISMATCH, "No overload of the function takes the types of this row's arguments")
+    })
 }
 
 fn find_effect_overload<'a>(

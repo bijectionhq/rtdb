@@ -10,10 +10,6 @@ pub const EFFECT_IN_PROGRAM: Code = Code::new(
     "rtdb.eval/effect-in-program",
     Kind::Fault(FaultKind::Internal),
 );
-pub const EMPTY_PER_LEG: Code = Code::new(
-    "rtdb.eval/empty-per-leg",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const MISSING_COLUMN: Code = Code::new(
     "rtdb.eval/missing-column",
     Kind::Fault(FaultKind::Internal),

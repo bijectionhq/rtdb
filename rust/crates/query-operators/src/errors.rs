@@ -35,10 +35,6 @@ pub const DECIMAL_SUM: Code = Code::new(
     "rtdb.query/decimal-sum",
     Kind::Incorrect(IncorrectKind::Invalid),
 );
-pub const EMPTY_EFFECT_DISPATCH: Code = Code::new(
-    "rtdb.query/empty-effect-dispatch",
-    Kind::Fault(FaultKind::Internal),
-);
 pub const EXPECTED_NUMBER: Code = Code::new(
     "rtdb.query/expected-number",
     Kind::Incorrect(IncorrectKind::Invalid),

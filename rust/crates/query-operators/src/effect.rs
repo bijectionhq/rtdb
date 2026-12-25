@@ -63,7 +63,10 @@ impl BatchCursor for BatchEffect {
             for arg in &self.args {
                 evaluated_args.push(self.execution.evaluate(&scope, arg, &self.schema, &row_values).await?);
             }
-            let handle = select_effect_handle(&self.dispatch, &evaluated_args)?;
+            let handle = match &self.dispatch {
+                EffectDispatch::Single(handle) => *handle,
+                EffectDispatch::PerLeg(legs) => context.functions().effect_leg(legs, &evaluated_args)?,
+            };
             let out = execute_effect(handle, &evaluated_args, context.as_ref()).await?;
             results.push(out);
         }
@@ -71,28 +74,6 @@ impl BatchCursor for BatchEffect {
         let (column, reservation) = pack_evaluated_column(&results, memory)?;
         batch.append_column(column, reservation, memory)?;
         Ok(Some(batch))
-    }
-}
-
-fn select_effect_handle(dispatch: &EffectDispatch, args: &[Value]) -> Result<EffectHandle> {
-    match dispatch {
-        EffectDispatch::Single(h) => Ok(*h),
-        EffectDispatch::PerLeg(legs) => {
-            let actual: Vec<_> = args.iter().map(Value::logical_type).collect();
-            for (combo, h) in legs {
-                if combo.len() == actual.len()
-                    && combo
-                        .iter()
-                        .zip(actual.iter())
-                        .all(|(exp, got)| got == exp || exp.legs().contains(got))
-                {
-                    return Ok(*h);
-                }
-            }
-            legs.first()
-                .map(|(_, h)| *h)
-                .ok_or_else(|| Anomaly::from_code(crate::errors::EMPTY_EFFECT_DISPATCH, "Empty EffectDispatch"))
-        }
     }
 }
 
