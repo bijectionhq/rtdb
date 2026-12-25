@@ -1377,7 +1377,7 @@ mod tests {
             };
             let record = PublishRecord::fixture(&Publication {
                 table_oid: entry.oid, base: Lsn(tail.1.0), inputs: Vec::new(), tail: Some(tail),
-                outputs: vec![ObjectRef::try_from(&file)?], drop_markers_below: None, absorbs_erase: None, horizon: None,
+                outputs: vec![ObjectRef::try_from(&file)?], absorbs_erase: None, horizon: None,
             }, vec![file])?;
             Ok((catalog.step(Version(tail.1.0 + 1), &CatalogEvent::Publish(record)).unwrap(), data.sha256))
         };
@@ -1534,7 +1534,7 @@ mod tests {
             };
             let record = PublishRecord::fixture(&Publication {
                 table_oid: entry.oid, base: Lsn(n), inputs: Vec::new(), tail: Some((Version(n - 1), Version(n))),
-                outputs: vec![ObjectRef::try_from(&file)?], drop_markers_below: None, absorbs_erase: None, horizon: None,
+                outputs: vec![ObjectRef::try_from(&file)?], absorbs_erase: None, horizon: None,
             }, vec![file])?;
             catalog = catalog.step(Version(n + 1), &CatalogEvent::Publish(record)).unwrap();
         }
@@ -1756,7 +1756,6 @@ mod tests {
             inputs: Vec::new(),
             tail: Some((Version(0), Version(1))),
             outputs: vec![ObjectRef::try_from(&warm_file)?],
-            drop_markers_below: None,
             absorbs_erase: None,
             horizon: None,
         }, vec![warm_file])?;

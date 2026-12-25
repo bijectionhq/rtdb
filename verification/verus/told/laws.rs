@@ -424,7 +424,7 @@ fn a_publication_keeps_its_bounds(wire: crate::proto::Publication, sent: publica
     let wire = publication_fields::planned_over(wire, sent);
     let told = publication_fields::bounds(&wire);
     assert(told.base == sent.base && told.absorbs_erase == sent.absorbs_erase);
-    assert(told.drop_markers_below == sent.drop_markers_below && told.dropped_below == sent.dropped_below);
+    assert(told.dropped_below == sent.dropped_below);
     assert(told.horizon == sent.horizon && told.pruning_horizon == sent.pruning_horizon && told.retry_floor == sent.retry_floor);
 }
 

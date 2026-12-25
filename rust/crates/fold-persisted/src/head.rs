@@ -818,8 +818,7 @@ impl HeadState {
                 self.snapshot().table_catalog().table_of(record.publication().table_oid).cloned().into_iter().collect(),
             CatalogEvent::Removed { table_oid, .. } =>
                 self.snapshot().table_catalog().table_of(*table_oid).cloned().into_iter().collect(),
-            CatalogEvent::Erase(_) | CatalogEvent::Floor(_) | CatalogEvent::TableFloor { .. }
-            | CatalogEvent::Advance | CatalogEvent::DropSketches(_) => Vec::new(),
+            CatalogEvent::Erase(_) | CatalogEvent::Advance | CatalogEvent::DropSketches(_) => Vec::new(),
         }
     }
 
@@ -1217,7 +1216,7 @@ mod tests {
     fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
         let (output, descriptor) = file(hi, seq);
         let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(0), inputs: vec![], tail: Some((Version(0), Version(hi))), outputs: vec![output],
-            drop_markers_below: None, absorbs_erase: None, horizon: None };
+            absorbs_erase: None, horizon: None };
         CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap())
     }
 
@@ -1671,7 +1670,7 @@ mod tests {
             let (output, mut descriptor) = file(1, 10);
             if !sized { descriptor.data.as_mut().unwrap().length = None; }
             let publication = Publication { table_oid: registry().entry(&docs()).unwrap().oid, base: rtdb_value::coord::Lsn(0), inputs: vec![],
-                tail: Some((Version(0), Version(1))), outputs: vec![output], drop_markers_below: None, absorbs_erase: None, horizon: None };
+                tail: Some((Version(0), Version(1))), outputs: vec![output], absorbs_erase: None, horizon: None };
             let event = CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap());
             let folded = head.step(Version(3), &event).unwrap();
             assert_eq!(folded.make_resident(&[docs()]).await.is_ok(), sized);
@@ -1804,7 +1803,7 @@ mod tests {
             ..Default::default()
         };
         let publication = Publication { table_oid: registry().entry(&docs()).unwrap().oid, base: rtdb_value::coord::Lsn(4), inputs: vec![flushed_docs()], tail: None,
-            outputs: vec![output], drop_markers_below: None, absorbs_erase: Some(Version(5)), horizon: None };
+            outputs: vec![output], absorbs_erase: Some(Version(5)), horizon: None };
         (CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap()), key)
     }
 

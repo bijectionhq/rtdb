@@ -1,5 +1,5 @@
 {
-  "summary": "The catalog guards cannot skip a live-index interval, absorb an erase beyond a rewrite, or close markers ahead of the flushed history floor. Object lifetimes exclude the removal cut.",
+  "summary": "The catalog guards cannot skip a live-index interval, or absorb an erase beyond a rewrite. Object lifetimes exclude the removal cut.",
   "flags": ["--no-external-by-default", "--verify-module", "publish_step", "--verify-module", "laws", "--rlimit", "40"],
   "required_functions": {
     "proof::publish_step::attaches_tail": "rust/crates/fold-core/src/publish_step.rs",
@@ -7,13 +7,11 @@
     "proof::publish_step::erase_witness_covers_input": "rust/crates/fold-core/src/publish_step.rs",
     "proof::publish_step::erase_standing": "rust/crates/fold-core/src/publish_step.rs",
     "proof::publish_step::accepts_erase_position": "rust/crates/fold-core/src/publish_step.rs",
-    "proof::publish_step::can_close_below": "rust/crates/fold-core/src/publish_step.rs",
     "proof::publish_step::covers_cut": "rust/crates/fold-core/src/publish_step.rs",
     "proof::publish_step::input_available": "rust/crates/fold-core/src/publish_step.rs",
     "proof::laws::a_tail_cannot_skip_unflushed_rows": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::a_recorded_rewrite_can_cover_only_earlier_erases": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::a_standing_publication_masked_every_erase": "verification/verus/catalog_publish/laws.rs",
-    "proof::laws::a_floor_needs_a_full_flushed_prefix": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::the_removal_cut_does_not_retain_the_input": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::the_split_form_agrees_with_the_version_form_on_an_aligned_map": "verification/verus/catalog_publish/laws.rs",
     "proof::laws::the_forms_coincide_at_offset_zero": "verification/verus/catalog_publish/laws.rs",
@@ -139,23 +137,6 @@
         "function": "covers_cut",
         "category": "postcondition not satisfied"
       }]
-    },
-    "can_close_below_without_bound_floor": {
-      "defect": "`can_close_below` no longer asks for `bound <= floor`.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-core/src/publish_step.rs",
-          "find": "bound <= floor && bound <= flushed\n}",
-          "replace": "bound <= flushed\n}"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-core/src/publish_step.rs",
-          "function": "can_close_below",
-          "category": "postcondition not satisfied"
-        }
-      ]
     }
   }
 }

@@ -88,7 +88,7 @@ mod tests {
     fn record(inputs: Vec<ObjectName>, horizon: Option<Timestamp>) -> PublishRecord {
         PublishRecord::fixture(&Publication {
             table_oid: 1, base: Lsn(4), inputs, horizon,
-            tail: None, outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None,
+            tail: None, outputs: Vec::new(), absorbs_erase: None,
         }, Vec::new()).unwrap()
     }
 

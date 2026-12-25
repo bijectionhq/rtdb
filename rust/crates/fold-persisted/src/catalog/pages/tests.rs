@@ -135,7 +135,7 @@ fn flush(lo: u64, hi: u64, out: u64) -> CatalogEvent { flush_of(oid(&table()), l
 /// [`flush`] into the table `table_oid` names.
 fn flush_of(table_oid: u32, lo: u64, hi: u64, out: u64) -> CatalogEvent {
     let publication = Publication { table_oid, base: Lsn(hi), inputs: vec![], tail: Some((Version(lo), Version(hi))),
-        outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None };
+        outputs: vec![output(out)], absorbs_erase: None, horizon: None };
     CatalogEvent::Publish(rtdb_catalog::PublishRecord::fixture(&publication, vec![l0(out)]).unwrap())
 }
 
@@ -148,7 +148,7 @@ fn horizon_admission_checks_retained_files_at_the_planning_cut() {
     let compact = |base, inputs: &[u64], out, horizon| {
         let publication = Publication {
             table_oid: oid(&table()), base: Lsn(base), inputs: inputs.iter().map(|seq| output(*seq).name).collect(),
-            tail: None, outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon,
+            tail: None, outputs: vec![output(out)], absorbs_erase: None, horizon,
         };
         PublishRecord::fixture(&publication, vec![l0(out)]).unwrap()
     };
@@ -176,7 +176,7 @@ async fn a_pruning_frontier_requires_a_complete_rewrite_and_survives_root_instal
         .step(Version(7), &flush(5, 6, 2)).unwrap();
     let rewrite = |base, inputs: &[u64]| PublishRecord::fixture(&Publication {
         table_oid: oid(&table()), base: Lsn(base), inputs: inputs.iter().map(|&seq| output(seq).name).collect(),
-        tail: None, outputs: vec![output(3)], drop_markers_below: None,
+        tail: None, outputs: vec![output(3)],
         absorbs_erase: None, horizon: Some(Timestamp(17)),
     }, vec![l0(3)]).unwrap().certify_pruning().unwrap();
     assert_eq!(before.pruned_through(&table()), None);
@@ -195,27 +195,30 @@ async fn a_pruning_frontier_requires_a_complete_rewrite_and_survives_root_instal
     assert_eq!(installed.reincarnate(SpaceId([4; 32]), Version(8)).unwrap().pruned_through(&table()), None);
 }
 
+/// The erase of one row of `table` at `at`. It gives a table that has no file a place in the catalog.
+fn erase_of(table: TableRef, at: u64) -> CatalogEvent {
+    rtdb_catalog::Taint::erased(Version(at), Timestamp(0), vec![(table, rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0)
+}
+
 fn catalog_fixture_event(seed: u64, at: u64) -> CatalogEvent {
     let first = 1 + seed * 8;
     let second = first + 1;
     let compacted = first + 2;
     let merged = first + 3;
-    let (base, inputs, outputs, tail, witness, prune) = match at {
-        4 => (0, vec![], vec![first, second], Some((0, 3)), None, None),
-        5..=7 => (4, vec![first], vec![compacted], None, None, None),
-        8 => return rtdb_catalog::Taint::erased(Version(at), rtdb_value::timestamp::Timestamp(0), vec![(table(), rtdb_value::id::Iid([0; 16]), 0)]).0.remove(0),
-        9 => (4, vec![second], vec![merged], None, None, None),
-        10 => (5, vec![second, compacted], vec![merged], None, Some(7), None),
-        11 => (5, vec![second, compacted], vec![merged], None, Some(8), None),
-        12 => return CatalogEvent::TableFloor { table: table(), through: Version(3) },
-        13 => (11, vec![], vec![first + 4], Some((1, 3)), None, None),
-        14 | 15 => (13, vec![merged], vec![], None, None, Some(3 + seed % 2)),
+    let (base, inputs, outputs, tail, witness) = match at {
+        4 => (0, vec![], vec![first, second], Some((0, 3)), None),
+        5..=7 => (4, vec![first], vec![compacted], None, None),
+        8 => return erase_of(table(), at),
+        9 => (4, vec![second], vec![merged], None, None),
+        10 => (5, vec![second, compacted], vec![merged], None, Some(7)),
+        11 => (5, vec![second, compacted], vec![merged], None, Some(8)),
+        13 => (11, vec![], vec![first + 4], Some((1, 3)), None),
         _ => panic!("Invalid catalog fixture position {at}"),
     };
     let publication = Publication {
         table_oid: oid(&table()), base: Lsn(base), inputs: inputs.into_iter().map(|seq| output(seq).name).collect(),
         outputs: outputs.iter().copied().map(output).collect(), tail: tail.map(|(lo, hi)| (Version(lo), Version(hi))),
-        drop_markers_below: prune.map(|below| rtdb_catalog::MarkersBelow(Version(below))), absorbs_erase: witness.map(Version), horizon: None,
+        absorbs_erase: witness.map(Version), horizon: None,
     };
     let mut descriptors: Vec<_> = outputs.into_iter().map(l0).collect();
     if at == 7 { descriptors[0].data.as_mut().unwrap().length = Some(2); }
@@ -232,15 +235,15 @@ fn publish_effects_match_the_lean_catalog_fixture() {
     let mut current_seed = None;
     for line in fixture.lines() {
         let fields: Vec<_> = line.split('\t').collect();
-        let [seed, position, outcome, expected_live, expected_removed, flushed, floor, _]: [&str; 8] = fields.try_into().unwrap();
+        let [seed, position, outcome, expected_live, expected_removed, flushed, _, _]: [&str; 8] = fields.try_into().unwrap();
         let seed = seed.parse().unwrap();
         let position = position.parse().unwrap();
         if current_seed != Some(seed) {
             catalog = empty.clone();
             current_seed = Some(seed);
         }
-        // The model goes on to retire the table. Nothing here retires one.
-        if position > 15 { continue; }
+        // The model raises a floor of the table, drops markers below it and retires the table. Nothing here does so.
+        if position == 12 || position > 13 { continue; }
         let decision = catalog.step(Version(position), &catalog_fixture_event(seed, position));
         assert_eq!(decision.is_ok(), outcome == "applied", "seed {seed}, position {position}");
         if let Ok(next) = decision { catalog = next; }
@@ -248,8 +251,8 @@ fn publish_effects_match_the_lean_catalog_fixture() {
         let live = view.live().map(|file| file.object.name.seq.to_string()).collect::<Vec<_>>().join(",");
         let removed = view.life().filter_map(|(name, life)| life.removed.map(|cut| format!("{}@{}", name.seq, cut.0)))
             .collect::<Vec<_>>().join(",");
-        assert_eq!([live.as_str(), removed.as_str(), &view.flushed.0.to_string(), &view.floor.0.to_string()],
-            [expected_live, expected_removed, flushed, floor], "seed {seed}, position {position}");
+        assert_eq!([live.as_str(), removed.as_str(), &view.flushed.0.to_string()],
+            [expected_live, expected_removed, flushed], "seed {seed}, position {position}");
     }
 }
 
@@ -476,7 +479,7 @@ async fn retry_after_two_replacements_depends_on_retained_lifetimes() {
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), names.clone(), cold());
     let replace = |base, input, out| CatalogEvent::Publish(PublishRecord::fixture(&Publication {
         table_oid: oid(&table()), base: Lsn(base), inputs: vec![output(input).name], tail: None,
-        outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None,
+        outputs: vec![output(out)], absorbs_erase: None, horizon: None,
     }, vec![l0(out)]).unwrap());
     let first = replace(2, 100, 101);
     let initial = empty.step(Version(2), &flush(0, 1, 100)).unwrap().step(Version(3), &first).unwrap();
@@ -566,7 +569,7 @@ async fn catalog_delta_life_edges_follow_each_captured_roots_live_descriptors() 
         });
         let publication = Publication {
             table_oid: oid(&table()), base, inputs, tail, outputs: vec![output(sequence)],
-            drop_markers_below: None, absorbs_erase: None, horizon: None,
+            absorbs_erase: None, horizon: None,
         };
         CatalogEvent::Publish(rtdb_catalog::PublishRecord::fixture(&publication, vec![file]).unwrap())
     };
@@ -800,59 +803,6 @@ async fn catalog_delta_and_install_refuse_valid_top_bytes_in_another_physical_sc
 }
 
 #[tokio::test]
-async fn catalog_history_floor_is_monotone_and_scoped_to_its_table() {
-    let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
-    let empty = BoundedCatalog::empty(
-        database_id(),
-        registry(),
-        store.clone(),
-        rtdb_keys::memory::object_name_key(),
-        PageCache::new(MemoryBudget::new(1 << 20)),
-    );
-    let retained = table();
-    let other = TableRef::new("public", "archive");
-    let catalog = empty
-        .step(
-            Version(1),
-            &CatalogEvent::TableFloor {
-                table: other.clone(),
-                through: Version(0),
-            },
-        )
-        .unwrap()
-        .step(
-            Version(3),
-            &CatalogEvent::TableFloor {
-                table: retained.clone(),
-                through: Version(2),
-            },
-        )
-        .unwrap()
-        .step(
-            Version(4),
-            &CatalogEvent::TableFloor {
-                table: retained.clone(),
-                through: Version(1),
-            },
-        )
-        .unwrap();
-
-    let future_cut = CatalogEvent::TableFloor { table: retained.clone(), through: Version(6) };
-    assert_eq!(catalog.step(Version(5), &future_cut).unwrap_err(),
-        CatalogRefusal::from(Decision::FloorBeyondCut { floor: Version(6), at: Version(5) }));
-    let catalog = catalog.step(Version(5), &CatalogEvent::Advance).unwrap();
-    assert_eq!(catalog.at(), Version(5));
-    let root = written(&catalog, &empty, &store).await;
-    let restored = BoundedCatalog::install(root, store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)), &crate::BaseHead)
-        .await
-        .unwrap();
-    for view in [&catalog, &restored] {
-        assert_eq!(view.history_floor(&retained), Some(Version(2)));
-        assert_eq!(view.history_floor(&other), Some(Version(0)));
-    }
-}
-
-#[tokio::test]
 async fn a_full_table_forgets_only_the_files_that_a_published_root_covers() {
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let mut catalog = BoundedCatalog::empty(database_id(), registry(), store, rtdb_keys::memory::object_name_key(),
@@ -861,7 +811,7 @@ async fn a_full_table_forgets_only_the_files_that_a_published_root_covers() {
         assert_eq!(catalog.forgettable(Version(99)).await.unwrap(), [], "a table with few lifetimes costs no record");
         catalog = catalog.step(Version(3 + turn), &CatalogEvent::Publish(PublishRecord::fixture(&Publication {
             table_oid: oid(&table()), base: Lsn(2 + turn), inputs: vec![output(100 + turn).name], tail: None,
-            outputs: vec![output(101 + turn)], drop_markers_below: None, absorbs_erase: None, horizon: None,
+            outputs: vec![output(101 + turn)], absorbs_erase: None, horizon: None,
         }, vec![l0(101 + turn)]).unwrap())).unwrap();
     }
     let forgettable = catalog.forgettable(Version(5)).await.unwrap();
@@ -894,13 +844,12 @@ async fn removal_checks_cold_tables_and_preserves_every_lifetime_on_refusal() {
         inputs: vec![],
         tail: Some((Version(0), Version(1))),
         outputs: vec![output(200)],
-        drop_markers_below: None,
         absorbs_erase: None, horizon: None,
     };
     let live = CatalogEvent::Publish(rtdb_catalog::PublishRecord::fixture(&live, vec![l0(200)]).unwrap());
     let emptied = CatalogEvent::Publish(PublishRecord::fixture(&Publication {
         table_oid: oid(&table()), base: Lsn(3), inputs: vec![output(100).name], outputs: vec![],
-        tail: None, drop_markers_below: None, absorbs_erase: None, horizon: None,
+        tail: None, absorbs_erase: None, horizon: None,
     }, vec![]).unwrap());
     let catalog = empty
         .step(Version(2), &flush(0, 1, 100)).unwrap()
@@ -941,15 +890,15 @@ fn checkpoint_pages_follow_table_addition_rewrite_and_removal_without_reopening_
     let empty = BoundedCatalog::empty(database_id(), registry(), store, rtdb_keys::memory::object_name_key(),
         PageCache::new(MemoryBudget::new(1 << 20)));
     let other = TableRef::new("public", "other");
-    let raised = |catalog: &BoundedCatalog, at| [table(), other.clone()].into_iter().fold(catalog.clone(), |catalog, table| {
-        catalog.step(Version(at), &CatalogEvent::TableFloor { table, through: Version(at) }).unwrap()
+    let erased = |catalog: &BoundedCatalog, at| [table(), other.clone()].into_iter().fold(catalog.clone(), |catalog, table| {
+        catalog.step(Version(at), &erase_of(table, at)).unwrap()
     });
-    let first = raised(&empty, 1);
+    let first = erased(&empty, 1);
     let changed = |old: &BoundedCatalog, new: &BoundedCatalog| old.tables.changed_pages(&new.tables).cloned().collect::<Vec<_>>();
     assert_eq!(changed(&empty, &first), [table(), other.clone()]);
     let published = first.step(Version(2), &flush(0, 1, 100)).unwrap();
     assert_eq!(changed(&first, &published), [table()]);
-    let mut next = raised(&published, 3);
+    let mut next = erased(&published, 3);
     next.release_stored_bodies();
     assert!(changed(&published, &next).is_empty());
     assert_eq!(next.write_delta(&published, Lsn(3)).unwrap().pages.len(), 1);
@@ -965,7 +914,7 @@ async fn a_publication_that_changes_no_leaf_keeps_the_table_page_and_retires_not
     let first = empty.step(Version(2), &flush(0, 1, 100)).unwrap();
     written(&first, &empty, &store).await;
     let publication = Publication { table_oid: oid(&table()), base: Lsn(3), inputs: vec![], tail: Some((Version(1), Version(3))),
-        outputs: vec![], drop_markers_below: None, absorbs_erase: None, horizon: None };
+        outputs: vec![], absorbs_erase: None, horizon: None };
     let event = CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![]).unwrap());
     let next = first.step(Version(4), &event).unwrap();
     assert_eq!(next.flushed(&table()), Some(Version(3)));
@@ -1062,7 +1011,7 @@ async fn a_fork_child_writes_only_the_pages_changed_since_the_fork_under_its_own
     let store: Arc<UnitStore> = rtdb_unit_store::memory::writer();
     let empty = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), PageCache::new(MemoryBudget::new(1 << 20)));
     let other = TableRef::new("public", "other");
-    let parent = empty.step(Version(1), &CatalogEvent::TableFloor { table: other.clone(), through: Version(0) }).unwrap()
+    let parent = empty.step(Version(1), &erase_of(other.clone(), 1)).unwrap()
         .step(Version(2), &flush(0, 1, 100)).unwrap();
     let root = written(&parent, &empty, &store).await;
 
@@ -1196,7 +1145,7 @@ async fn catalog_delta_counts_shared_descriptor_objects_across_an_installed_base
     let root = written(&first, &empty, &store).await;
     let first = installed(root, &store).await.prepare_tables(&[table()]).await.unwrap();
     let publication = Publication { table_oid: oid(&table()), base: Lsn(3), inputs: vec![], tail: Some((Version(1), Version(3))),
-        outputs: vec![output(101)], drop_markers_below: None, absorbs_erase: None, horizon: None };
+        outputs: vec![output(101)], absorbs_erase: None, horizon: None };
     let shared = publication::File { metadata: l0(100).metadata, ..l0(101) };
     let next = first.step(Version(4), &CatalogEvent::Publish(rtdb_catalog::PublishRecord::fixture(&publication, vec![shared]).unwrap())).unwrap();
     let changes = first.changes_to(&next).await.unwrap();
@@ -1213,7 +1162,7 @@ async fn a_compaction_root_retires_its_inputs_and_the_pages_it_rewrote_and_adds_
     let first = empty.step(Version(2), &flush(0, 1, 100)).unwrap().step(Version(4), &flush(1, 3, 101)).unwrap();
     let first_root = written(&first, &empty, &store).await;
     let compaction = Publication { table_oid: oid(&table()), base: Lsn(4), inputs: vec![output(100).name, output(101).name], tail: None,
-        outputs: vec![output(102)], drop_markers_below: None, absorbs_erase: None, horizon: None };
+        outputs: vec![output(102)], absorbs_erase: None, horizon: None };
     let second = first.step(Version(5), &CatalogEvent::Publish(rtdb_catalog::PublishRecord::fixture(&compaction, vec![l0(102)]).unwrap())).unwrap();
     let second_root = written(&second, &first, &store).await;
 
@@ -1678,7 +1627,7 @@ async fn a_forked_catalog_keeps_each_file_s_segment_unit_filter() {
     let mut file = l0(1);
     file.unit_filter = Some(filter.clone());
     let publication = Publication { table_oid: oid(&table()), base: Lsn(1), inputs: vec![], tail: Some((Version(0), Version(1))),
-        outputs: vec![output(1)], drop_markers_below: None, absorbs_erase: None, horizon: None };
+        outputs: vec![output(1)], absorbs_erase: None, horizon: None };
     let giver = BoundedCatalog::empty(database_id(), registry(), store.clone(), rtdb_keys::memory::object_name_key(), cache)
         .step(Version(3), &CatalogEvent::Publish(rtdb_catalog::PublishRecord::fixture(&publication, vec![file]).unwrap())).unwrap();
     let child = giver.reincarnate(SpaceId([8; 32]), Version(3)).unwrap();
@@ -1698,7 +1647,7 @@ fn data_key(seq: u64) -> ObjectKey {
 fn compaction(base: u64, inputs: &[u64], out: u64) -> CatalogEvent {
     let publication = Publication {
         table_oid: oid(&table()), base: Lsn(base), inputs: inputs.iter().map(|seq| output(*seq).name).collect(),
-        tail: None, outputs: vec![output(out)], drop_markers_below: None, absorbs_erase: None, horizon: None,
+        tail: None, outputs: vec![output(out)], absorbs_erase: None, horizon: None,
     };
     CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![l0(out)]).unwrap())
 }
@@ -2013,7 +1962,7 @@ async fn the_top_page_and_fold_metadata_hold_no_names_and_each_name_resolves_thr
             name: "secret_pin".into(), time: 0, expires: 1_000, after: None, original_at: None, cursor_started: None, class: rtdb_history::history_pin::PinClass::Read,
             settling: None, account: None,
         }), 1).unwrap();
-    let catalog = empty.step(Version(1), &CatalogEvent::TableFloor { table: secret.clone(), through: Version(0) }).unwrap()
+    let catalog = empty.step(Version(1), &erase_of(secret.clone(), 1)).unwrap()
         .with_head_image_with(&meta, &crate::BaseHead, &crate::catalog::roots::base_inventory()).unwrap();
     let delta = catalog.write_delta(&empty, Lsn(1)).unwrap();
     let schema = catalog.root.schema_page.page.expect("a catalog with a table names its schema page");
@@ -2455,7 +2404,7 @@ fn an_event_naming_a_table_no_transaction_registered_is_refused() {
     assert_eq!(publication.decide(Version(2), &request).unwrap_err().code, crate::errors::UNREGISTERED_TABLE);
     assert_eq!(empty.step(Version(2), &event).unwrap_err(),
         CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(oid(&table()))));
-    assert_eq!(empty.step(Version(1), &CatalogEvent::TableFloor { table: table(), through: Version(1) }).unwrap_err(),
+    assert_eq!(empty.step(Version(1), &erase_of(table(), 1)).unwrap_err(),
         CatalogRefusal(BoundedCatalogDecision::Unregistered(table())));
     let registered = empty.with_allocations_of(&registry()).unwrap();
     assert!(registered.step(Version(2), &flush(0, 1, 100)).is_ok(), "once the allocator gave it an oid, the table folds");

@@ -312,23 +312,6 @@
         }
       ]
     },
-    "closes_beside_an_older_file": {
-      "defect": "Markers are closed though a file that is left may hold older rows.",
-      "mutate": [
-        {
-          "file": "rust/crates/fold-core/src/publish_rule.rs",
-          "find": "        if let Some(name) = &claim.open_below { return Verdict::OpenBelow(*name); }\n",
-          "replace": ""
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/fold-core/src/publish_rule.rs",
-          "function": "judge_files",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "counts_a_known_file_as_new": {
       "defect": "A derived publication that adds nothing counts as one that does.",
       "mutate": [

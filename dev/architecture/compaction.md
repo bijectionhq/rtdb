@@ -48,6 +48,16 @@ A native seek uses the same named columns as admission and purge.
 For a fixed query and policy, compare successful reads at a budget covering the larger of the two measured workspace peaks.
 Packing can increase the largest decoded block even when the visible rows, cursor and custody agree.
 
+**A merge keeps the delete of a row even where it hides no older version.** A reader gets the same of a deleted row and of one that was never there, so leaving such a delete out looks safe. It is not while the file does not say whether a rewrite emptied the delete.
+An erase by unit finds its rows by the postings in `<table>$units`, and a posting is taken away only by way of a stored version of its row. These two orders would leave the key of an erased row in the postings, and the erase would still count as resolved:
+
+1. A row is put with the unit `u` and deleted, and the delete names `u`. An erase closes `u` and leaves the row to a later part. A merge of every file empties the delete by its mask and would then take it for one without units. The part finds the posting and no version.
+2. A delete names `v` and `w`. An erase closes `v`, and a rewrite empties the delete before a part of the erase names it, so `w` is gone from it too. The part names what is left and takes the posting of `v` only. The entry of that erase retires. Now no erase is open and no entry names the delete. A merge would leave it out, and an erase of `w` would find the posting and no version.
+
+To wait until no erase is open stops the first order and not the second. Every typed table posts units, so no table is safe by its kind. Whoever wants to leave such deletes out has to store with an emptied delete that it was emptied, and keep each one that says so.
+The gain is small: only a merge of every live file can tell that no older version stays. That is a small table, or one after a raised floor.
+The mark of an erase stays for the same reasons.
+
 A single-stream database's explicit floor raise offers a complete-table horizon rewrite even if ordinary compaction would leave one or more live files untouched.
 The pruning publication consumes every live file and uses the existing answer-preserving horizon merge.
 Its horizon is the raised floor its planning root records, and that root was published only with every row through its cut in a file.

@@ -1,5 +1,5 @@
 use crate::publish_step::{
-    EraseStanding, erase_standing, accepts_erase_position, attaches_tail, can_close_below, covers_cut, erase_position_matches,
+    EraseStanding, erase_standing, accepts_erase_position, attaches_tail, covers_cut, erase_position_matches,
     erase_position_matches_split,
 };
 use vstd::prelude::*;
@@ -72,13 +72,6 @@ pub fn a_standing_publication_masked_every_erase(
             assert(crate::publish_step::erase_covers_input(admitted@[i] as nat, erase as nat, crate::publish_step::named(witness)));
         }
     }
-}
-
-pub fn a_floor_needs_a_full_flushed_prefix(bound: u64, floor: u64, flushed: u64)
-    requires flushed < bound,
-{
-    let accepted = can_close_below(bound, floor, flushed);
-    assert(!accepted);
 }
 
 pub fn the_removal_cut_does_not_retain_the_input(open: u64, removed: u64) {

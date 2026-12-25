@@ -1662,7 +1662,6 @@ mod tests {
                 horizon: None,
                 tail: None,
                 outputs: Vec::new(),
-                drop_markers_below: None,
                 absorbs_erase: None,
             },
             Vec::new(),

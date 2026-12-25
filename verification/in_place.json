@@ -8113,7 +8113,6 @@
         "rtdb_fold_core::publish_rule::standing": "rust/crates/fold-core/src/publish_rule.rs",
         "rtdb_fold_core::publish_step::accepts_erase_position": "rust/crates/fold-core/src/publish_step.rs",
         "rtdb_fold_core::publish_step::attaches_tail": "rust/crates/fold-core/src/publish_step.rs",
-        "rtdb_fold_core::publish_step::can_close_below": "rust/crates/fold-core/src/publish_step.rs",
         "rtdb_fold_core::publish_step::covers_cut": "rust/crates/fold-core/src/publish_step.rs",
         "rtdb_fold_core::publish_step::erase_since_plan": "rust/crates/fold-core/src/publish_step.rs",
         "rtdb_fold_core::publish_step::erase_standing": "rust/crates/fold-core/src/publish_step.rs",

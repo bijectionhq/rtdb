@@ -702,7 +702,7 @@ impl ColdReplacement {
         let inputs = p.inputs.iter().copied().map(rtdb_value::object::published_object_key)
             .collect::<Result<std::collections::BTreeSet<_>>>()?;
         if p.tail.is_some() || !p.outputs.is_empty() || p.horizon.is_some() || p.absorbs_erase.is_some()
-            || p.drop_markers_below.is_some() || inputs.len() != p.inputs.len()
+            || inputs.len() != p.inputs.len()
             || manifest.entries.len() != inputs.len()
             || manifest.referenced_objects()?.contains(&summary.manifest_key)
             || manifest.entries.iter().map(|run| run.data_key.as_str().to_owned()).collect::<std::collections::BTreeSet<_>>() != inputs
@@ -841,7 +841,7 @@ impl ColdSuccessor {
         let SuccessorFields { plan, successor_key, runs, settled } = fields::successor(cold);
         let (database, table, root) = planned_at(&plan)?;
         if !p.inputs.is_empty() || p.tail.is_some() || !p.outputs.is_empty() || p.horizon.is_some() || p.absorbs_erase.is_some()
-            || p.drop_markers_below.is_some() || !wire.derivations.is_empty() || !wire.retirements.is_empty()
+            || !wire.derivations.is_empty() || !wire.retirements.is_empty()
         {
             return Err(invalid_publication("A cold manifest's successor carries no other catalog change"));
         }
@@ -1007,7 +1007,7 @@ impl PublishRecord {
             rows: rows.into_iter().map(Into::into).collect(),
             ..Default::default()
         }, Bounds {
-            base: Some(base), absorbs_erase, horizon, retry_floor, dropped_below, drop_markers_below: None, pruning_horizon: None,
+            base: Some(base), absorbs_erase, horizon, retry_floor, dropped_below, pruning_horizon: None,
         }))
     }
 
@@ -1042,7 +1042,7 @@ impl PublishRecord {
     /// objects, in order. It counts the rows the outputs record as those of its first source, and none of any other.
     #[cfg(any(test, feature = "test-support"))]
     pub fn fixture(publication: &Publication, outputs: Vec<publication::File>) -> Result<Self> {
-        let Publication { table_oid, base, inputs, tail, outputs: _, drop_markers_below, absorbs_erase, horizon } = publication;
+        let Publication { table_oid, base, inputs, tail, outputs: _, absorbs_erase, horizon } = publication;
         let mut held: u64 = outputs.iter().map(held_rows).sum();
         let rows = (0..inputs.len() + usize::from(tail.is_some())).map(|_| {
             let kept = std::mem::take(&mut held);
@@ -1056,7 +1056,7 @@ impl PublishRecord {
             outputs,
             ..Default::default()
         }, Bounds {
-            base: Some(*base), drop_markers_below: *drop_markers_below, absorbs_erase: *absorbs_erase, horizon: *horizon,
+            base: Some(*base), absorbs_erase: *absorbs_erase, horizon: *horizon,
             dropped_below: None, pruning_horizon: None, retry_floor: None,
         }))?;
         if record.publication != *publication {
@@ -1226,7 +1226,7 @@ impl TryFrom<proto::Publication> for PublishRecord {
             return Err(invalid_publication("An index backfill must cover exactly one file and projection"));
         }
         if !(derivations.is_empty() && retirements.is_empty()) && !(publication.inputs.is_empty() && publication.tail.is_none() && publication.outputs.is_empty()
-            && publication.drop_markers_below.is_none() && publication.horizon.is_none())
+            && publication.horizon.is_none())
         {
             return Err(invalid_publication("A derived publication has inputs, a tail, outputs or a data rewrite field"));
         }
@@ -1277,7 +1277,7 @@ impl TryFrom<&proto::Publication> for Publication {
     type Error = Anomaly;
 
     fn try_from(wire: &proto::Publication) -> Result<Self> {
-        let Bounds { base, drop_markers_below, absorbs_erase, horizon, pruning_horizon, dropped_below: _, retry_floor: _ } = fields::bounds(wire);
+        let Bounds { base, absorbs_erase, horizon, pruning_horizon, dropped_below: _, retry_floor: _ } = fields::bounds(wire);
         if pruning_horizon.is_some() && (horizon.is_some() || wire.tail.is_some() || wire.inputs.is_empty()) {
             return Err(invalid_publication("A pruning horizon requires a nonempty rewrite with no second horizon or flush tail"));
         }
@@ -1296,7 +1296,6 @@ impl TryFrom<&proto::Publication> for Publication {
             inputs: wire.inputs.iter().cloned().map(ObjectName::try_from).collect::<Result<_>>()?,
             tail,
             outputs: wire.outputs.iter().map(ObjectRef::try_from).collect::<Result<_>>()?,
-            drop_markers_below,
             absorbs_erase,
             horizon: horizon.or(pruning_horizon),
         })
@@ -1437,7 +1436,6 @@ mod tests {
             inputs: vec![name(1), name(2)],
             tail: Some((Version(4), Version(9))),
             outputs: outputs().iter().map(|file| ObjectRef::try_from(file).unwrap()).collect(),
-            drop_markers_below: Some(crate::MarkersBelow(Version(2))),
             absorbs_erase: None, horizon: None,
         }
     }
@@ -1495,7 +1493,7 @@ mod tests {
     }
 
     fn rewrite_of(tallies: Vec<Tally>, recorded: i64) -> proto::Publication {
-        let publication = Publication { tail: None, drop_markers_below: None,
+        let publication = Publication { tail: None,
             outputs: vec![ObjectRef::try_from(&counted(7, recorded)).unwrap()], ..kernel_publication() };
         let mut wire = PublishRecord::fixture(&publication, vec![counted(7, recorded)]).unwrap().wire;
         wire.rows = tallies.into_iter().map(Into::into).collect();
@@ -1518,7 +1516,7 @@ mod tests {
 
     #[test]
     fn a_flushed_tail_has_no_reason_to_leave_out_a_row() {
-        let publication = Publication { inputs: vec![], drop_markers_below: None,
+        let publication = Publication { inputs: vec![],
             outputs: vec![ObjectRef::try_from(&counted(7, 3)).unwrap()], ..kernel_publication() };
         let wire = PublishRecord::fixture(&publication, vec![counted(7, 3)]).unwrap().wire;
         let left = Tally { read: 4, kept: 3, superseded: 1, ..Tally::default() };

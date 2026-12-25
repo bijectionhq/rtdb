@@ -839,7 +839,7 @@ use std::sync::Mutex;
         use rtdb_catalog::publish::Publication;
         use rtdb_value::coord::{Lsn, Version};
         let record = |tail| PublishRecord::fixture(&Publication {
-            table_oid: 1, base: Lsn(9), inputs: Vec::new(), tail, outputs: Vec::new(), drop_markers_below: None,
+            table_oid: 1, base: Lsn(9), inputs: Vec::new(), tail, outputs: Vec::new(),
             absorbs_erase: None, horizon: None,
         }, Vec::new()).unwrap();
         let request = request("tail");

@@ -56,7 +56,7 @@ fn flush(table: TableRef, hi: u64, seq: u64) -> CatalogEvent {
         ..Default::default()
     };
     let publication = Publication { table_oid: registry().entry(&table).unwrap().oid, base: rtdb_value::coord::Lsn(0), inputs: vec![], tail: Some((Version(0), Version(hi))), outputs: vec![output],
-        drop_markers_below: None, absorbs_erase: None, horizon: None };
+        absorbs_erase: None, horizon: None };
     CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![descriptor]).unwrap())
 }
 

@@ -9,10 +9,10 @@
 
 use rtdb_value::coord::Version;
 
-use crate::publish_step::{EraseStanding, attaches_tail, can_close_below, covers_cut, erase_standing, input_available};
+use crate::publish_step::{EraseStanding, attaches_tail, covers_cut, erase_standing, input_available};
 #[cfg(verus_keep_ghost)]
 use crate::publish_step::{
-    erase_covers_input, erase_follows_plan, life_contains, lower_set_can_close, named, tail_is_adjacent,
+    erase_covers_input, erase_follows_plan, life_contains, named, tail_is_adjacent,
 };
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
@@ -24,7 +24,6 @@ use vstd::prelude::*;
 pub struct Table {
     pub flushed: Version,
     pub last_erase: Option<Version>,
-    pub floor: Version,
     /// Each file that the catalog forgot was taken at or below this version.
     pub forgotten: Version,
 }
@@ -69,10 +68,6 @@ pub struct Named<T> {
 pub struct Claim<T> {
     /// The versions `(lower, upper]` of the live rows that a flush writes.
     pub tail: Option<(Version, Version)>,
-    /// The version below which the publication closes the markers of its table.
-    pub closes: Option<Version>,
-    /// A live file that the record leaves and that may hold a row at or below `closes`.
-    pub open_below: Option<T>,
     /// The record drops versions by a horizon, so it has to name every file that was live at its base.
     pub complete: bool,
     /// The version that the root of an offload covers.
@@ -113,8 +108,6 @@ pub enum Verdict<T> {
     Tainted(T),
     WrongHeldEvidence(T),
     PlanForgotten,
-    MarkerAboveFloor,
-    OpenBelow(T),
     Unread(T),
 }
 
@@ -181,8 +174,6 @@ pub open spec fn admissible<T>(table: Table, plan: Plan, claim: Claim<T>, inputs
     &&& forall|i: int| 0 <= i < inputs.len() ==> clean(table, plan, admitted_of(#[trigger] inputs[i]))
     &&& claim.cold is Some ==> (claim.cold->0).0 < plan.at.0
             && forall|i: int| 0 <= i < inputs.len() ==> (#[trigger] inputs[i]).held
-    &&& claim.closes is Some ==> claim.open_below is None
-            && lower_set_can_close((claim.closes->0).0 as nat, table.floor.0 as nat, table.flushed.0 as nat)
     &&& claim.complete ==> table.forgotten.0 <= plan.base.0
     &&& claim.prunes ==> claim.left is None
 }
@@ -417,10 +408,6 @@ pub fn judge_files<T: Copy>(table: &Table, plan: &Plan, claim: &Claim<T>, inputs
         if frontier.0 >= plan.at.0 { return Verdict::NotAfterPlan; }
         if let Some(at) = first_unheld(inputs) { return Verdict::WrongHeldEvidence(inputs[at].name); }
     }
-    if let Some(bound) = &claim.closes {
-        if !can_close_below(bound.0, table.floor.0, table.flushed.0) { return Verdict::MarkerAboveFloor; }
-        if let Some(name) = &claim.open_below { return Verdict::OpenBelow(*name); }
-    }
     if claim.complete && table.forgotten.0 > plan.base.0 { return Verdict::PlanForgotten; }
     if claim.prunes {
         if let Some(name) = &claim.left { return Verdict::Unread(*name); }
@@ -547,14 +534,14 @@ mod tests {
     use super::*;
 
     fn table(last_erase: Option<u64>) -> Table {
-        Table { flushed: Version(5), last_erase: last_erase.map(Version), floor: Version(0), forgotten: Version(0) }
+        Table { flushed: Version(5), last_erase: last_erase.map(Version), forgotten: Version(0) }
     }
 
     fn plan(at: u64, base: u64) -> Plan { Plan { at: Version(at), base: Version(base), witness: None } }
 
     #[test]
     fn a_file_is_taken_once_by_one_record() {
-        let claim = Claim { tail: None, closes: None, open_below: None, complete: false, cold: None, prunes: false, left: None };
+        let claim = Claim { tail: None, complete: false, cold: None, prunes: false, left: None };
         let file = Named {
             name: 1, live: true, life: Some(Lifetime { admitted: Version(3), removed: None }), again: false, held: false,
         };

@@ -929,7 +929,7 @@ The table says what is registered. A run record says what passed.
 | [`carried_settings`](../verus/carried_settings/area.json) | 2 | 2 | `rust/crates/session/src/settings/carried_step.rs` |
 | [`cast_table`](../verus/cast_table/area.json) | 7 | 13 | `rust/crates/lang/src/cast_table.rs` |
 | [`catalog_grain`](../verus/catalog_grain/area.json) | 6 | 4 | `rust/crates/format/src/catalog_time/grain.rs` |
-| [`catalog_publish`](../verus/catalog_publish/area.json) | 17 | 10 | `rust/crates/fold-core/src/publish_step.rs` |
+| [`catalog_publish`](../verus/catalog_publish/area.json) | 15 | 9 | `rust/crates/fold-core/src/publish_step.rs` |
 | [`cbor_items`](../verus/cbor_items/area.json) | 49 | 39 | `rust/crates/crypto/src/cbor.rs` |
 | [`ceiling_stride`](../verus/ceiling_stride/area.json) | 3 | 3 | `rust/crates/log/src/version_ceiling/stride.rs` |
 | [`cell_call_access`](../verus/cell_call_access/area.json) | 21 | 17 | `rust/crates/adapter-server/src/cell/lifecycle/verb_step.rs`, `rust/crates/adapter-server/src/cell/service/call_step.rs` |
@@ -1383,10 +1383,12 @@ The table says what is registered. A run record says what passed.
 | [`message_frame`](../verus/message_frame/area.json) | 7 | 7 | `rust/crates/columnar/src/ipc/message_frame.rs` |
 | [`message_place`](../verus/message_place/area.json) | 23 | 17 | `rust/crates/columnar/src/ipc/message_place.rs` |
 | [`page_slots`](../verus/page_slots/area.json) | 4 | 4 | `rust/crates/maintenance/src/compact/slot_step.rs` |
+| [`publication_rule`](../verus/publication_rule/area.json) | 22 | 25 | `rust/crates/fold-core/src/forget_rule.rs`, `rust/crates/fold-core/src/publish_rule.rs` |
 | [`read_rules`](../verus/read_rules/area.json) | 4 | 4 | `rust/crates/columnar/src/read_rules.rs` |
 | [`column_charge`](../verus/column_charge/area.json) | 8 | 6 | `rust/crates/columnar/src/charge_step.rs` |
 | [`series_page`](../verus/series_page/area.json) | 14 | 10 | `rust/crates/typed/src/read/series/pages.rs`, `rust/crates/typed/src/read/series/verdict.rs` |
 | [`series_window`](../verus/series_window/area.json) | 7 | 6 | `rust/crates/typed/src/read/series/window.rs` |
+| [`told`](../verus/told/area.json) | 211 | 214 | `rust/crates/adapter-api/src/carried.rs`, `rust/crates/catalog/src/publication_fields.rs`, `rust/crates/fold-persisted/src/history/cold_summary_fields.rs`, `rust/crates/fold-persisted/src/history/folded_fields.rs`, `rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs`, `rust/crates/fold-persisted/src/said_limits.rs`, `rust/crates/fold-persisted/src/sections/catalog/root_fields.rs`, `rust/crates/format/src/row_times.rs`, `rust/crates/history/src/lineage/restore_fields.rs`, `rust/crates/native-api/src/native_fields.rs`, `rust/crates/tx/src/family/kept_fields.rs`, `rust/crates/typed/src/fence/issued.rs`, `rust/crates/value/src/needed/rule.rs`, `rust/crates/wire/src/told/cut.rs`, `rust/crates/wire/src/told/holds.rs`, `rust/crates/wire/src/told/reach.rs`, `rust/crates/wire/src/told/table.rs`, `rust/crates/wire/src/told/unit.rs` |
 | [`vector_hash`](../verus/vector_hash/area.json) | 2 | 1 | `rust/crates/columnar/src/hash_step.rs` |
 | [`metric_stepping`](../verus/metric_stepping/area.json) | 2 | 4 | `rust/crates/host/src/metric_export/stepping.rs` |
 | [`missed_erases`](../verus/missed_erases/area.json) | 11 | 11 | `rust/crates/fold-core/src/erasure/missed_step.rs` |
@@ -1518,7 +1520,7 @@ The table says what is registered. A run record says what passed.
 | [`projection_step`](../verus/projection_step/area.json) | 11 | 13 | `rust/crates/format/src/ipc/projection_step.rs` |
 | [`provider_proof`](../verus/provider_proof/area.json) | 10 | 7 | `rust/crates/auth/src/oidc/proof_step.rs` |
 | [`provider_text`](../verus/provider_text/area.json) | 16 | 13 | `rust/crates/blob/src/object/provider_text.rs`, `rust/crates/blob/src/read_back.rs` |
-| [`publication_rule`](../verus/publication_rule/area.json) | 22 | 26 | `rust/crates/fold-core/src/forget_rule.rs`, `rust/crates/fold-core/src/publish_rule.rs` |
+| [`publication_rule`](../verus/publication_rule/area.json) | 22 | 25 | `rust/crates/fold-core/src/forget_rule.rs`, `rust/crates/fold-core/src/publish_rule.rs` |
 | [`publication_step`](../verus/publication_step/area.json) | 15 | 15 | `rust/crates/writer/src/pipeline/writer/publication_step.rs` |
 | [`publication_told`](../verus/publication_told/area.json) | 6 | 8 | `rust/crates/writer/src/pipeline/writer/publication_told.rs` |
 | [`publication_turn`](../verus/publication_turn/area.json) | 14 | 11 | `rust/crates/writer/src/pipeline/writer/publication_turn.rs` |
@@ -1853,7 +1855,7 @@ The table says what is registered. A run record says what passed.
 | [`timestamp_floor`](../verus/timestamp_floor/area.json) | 4 | 3 | `rust/crates/value/src/logical/time_unit.rs` |
 | [`token_place`](../verus/token_place/area.json) | 7 | 5 | `rust/crates/index/src/token_place.rs` |
 | [`token_reader`](../verus/token_reader/area.json) | 7 | 8 | `rust/crates/sql-syntax/src/token_reader.rs` |
-| [`told`](../verus/told/area.json) | 211 | 215 | `rust/crates/adapter-api/src/carried.rs`, `rust/crates/catalog/src/publication_fields.rs`, `rust/crates/fold-persisted/src/history/cold_summary_fields.rs`, `rust/crates/fold-persisted/src/history/folded_fields.rs`, `rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs`, `rust/crates/fold-persisted/src/said_limits.rs`, `rust/crates/fold-persisted/src/sections/catalog/root_fields.rs`, `rust/crates/format/src/row_times.rs`, `rust/crates/history/src/lineage/restore_fields.rs`, `rust/crates/native-api/src/native_fields.rs`, `rust/crates/tx/src/family/kept_fields.rs`, `rust/crates/typed/src/fence/issued.rs`, `rust/crates/value/src/needed/rule.rs`, `rust/crates/wire/src/told/cut.rs`, `rust/crates/wire/src/told/holds.rs`, `rust/crates/wire/src/told/reach.rs`, `rust/crates/wire/src/told/table.rs`, `rust/crates/wire/src/told/unit.rs` |
+| [`told`](../verus/told/area.json) | 211 | 214 | `rust/crates/adapter-api/src/carried.rs`, `rust/crates/catalog/src/publication_fields.rs`, `rust/crates/fold-persisted/src/history/cold_summary_fields.rs`, `rust/crates/fold-persisted/src/history/folded_fields.rs`, `rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs`, `rust/crates/fold-persisted/src/said_limits.rs`, `rust/crates/fold-persisted/src/sections/catalog/root_fields.rs`, `rust/crates/format/src/row_times.rs`, `rust/crates/history/src/lineage/restore_fields.rs`, `rust/crates/native-api/src/native_fields.rs`, `rust/crates/tx/src/family/kept_fields.rs`, `rust/crates/typed/src/fence/issued.rs`, `rust/crates/value/src/needed/rule.rs`, `rust/crates/wire/src/told/cut.rs`, `rust/crates/wire/src/told/holds.rs`, `rust/crates/wire/src/told/reach.rs`, `rust/crates/wire/src/told/table.rs`, `rust/crates/wire/src/told/unit.rs` |
 | [`told_end`](../verus/told_end/area.json) | 21 | 23 | `rust/crates/head-look/src/told_end.rs` |
 | [`told_erases`](../verus/told_erases/area.json) | 21 | 22 | `rust/crates/fold-persisted/src/history/erasure/open.rs` |
 | [`told_word`](../verus/told_word/area.json) | 4 | 7 | `rust/crates/log/src/refusal/word.rs` |

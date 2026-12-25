@@ -3037,7 +3037,7 @@ mod schema_admission_tests {
         let (time, through) = (Timestamp(10), RootLsn(1));
         let merge = PublishRecord::fixture(&Publication {
             table_oid: 1, base: RootLsn(1), inputs: vec![ObjectName { space: ObjectSpace::from_bytes([1; 32]), seq: 0 }],
-            tail: None, outputs: Vec::new(), drop_markers_below: None, absorbs_erase: None, horizon: None,
+            tail: None, outputs: Vec::new(), absorbs_erase: None, horizon: None,
         }, Vec::new())?;
         let mut wire = merge.wire().clone();
         wire.retry_floor = Some(20);

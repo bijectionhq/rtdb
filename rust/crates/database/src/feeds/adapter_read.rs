@@ -5051,7 +5051,6 @@ mod columnar_read_tests {
                     inputs: Vec::new(),
                     tail: Some((Version(0), Version(2))),
                     outputs: vec![ObjectRef { name: data_name.history_name(), digest: stored_data.sha256 }],
-                    drop_markers_below: None,
                     absorbs_erase: None,
                     horizon: None,
                 };
@@ -5659,7 +5658,6 @@ mod covering_scan_tests {
             inputs: Vec::new(),
             tail: Some((Version(0), Version(2))),
             outputs: vec![ObjectRef { name: data_name.history_name(), digest: stored_data.sha256 }],
-            drop_markers_below: None,
             absorbs_erase: None,
             horizon: None,
         };
@@ -6570,7 +6568,6 @@ mod covering_scan_tests {
             inputs: Vec::new(),
             tail: Some((Version(0), Version(2))),
             outputs: vec![ObjectRef { name: data_name.history_name(), digest: stored_data.sha256 }],
-            drop_markers_below: None,
             absorbs_erase: None,
             horizon: None,
         };
@@ -6880,7 +6877,6 @@ mod covering_scan_tests {
             inputs: Vec::new(),
             tail: Some((Version(0), Version(2))),
             outputs: vec![ObjectRef { name: data_name.history_name(), digest: stored_data.sha256 }],
-            drop_markers_below: None,
             absorbs_erase: None,
             horizon: None,
         };
@@ -7515,7 +7511,6 @@ mod covering_scan_tests {
             inputs: Vec::new(),
             tail: Some((Version(0), Version(2))),
             outputs: vec![ObjectRef { name: data_name.history_name(), digest: stored_data.sha256 }],
-            drop_markers_below: None,
             absorbs_erase: None,
             horizon: None,
         };
@@ -7849,7 +7844,6 @@ mod covering_scan_tests {
             inputs: Vec::new(),
             tail: Some((Version(2), Version(4))),
             outputs: vec![ObjectRef { name: ow_data_name.history_name(), digest: stored_ow_data.sha256 }],
-            drop_markers_below: None,
             absorbs_erase: None,
             horizon: None,
         };
@@ -8163,7 +8157,6 @@ mod covering_scan_tests {
             inputs: Vec::new(),
             tail: Some((Version(0), Version(1))),
             outputs: vec![ObjectRef { name: def_data_name.history_name(), digest: stored_def_data.sha256 }],
-            drop_markers_below: None,
             absorbs_erase: None,
             horizon: None,
         };
@@ -8173,7 +8166,6 @@ mod covering_scan_tests {
             inputs: Vec::new(),
             tail: Some((Version(0), Version(2))),
             outputs: vec![ObjectRef { name: item_data_name.history_name(), digest: stored_item_data.sha256 }],
-            drop_markers_below: None,
             absorbs_erase: None,
             horizon: None,
         };

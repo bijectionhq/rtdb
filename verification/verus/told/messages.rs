@@ -443,7 +443,7 @@ pub mod folded {
     }
     /// `rtdb.fold.catalog`, as `publication_fields.rs` names it.
     pub struct Publication {
-        pub table_oid: u8, pub base: Option<u64>, pub inputs: u8, pub tail: u8, pub outputs: u8, pub drop_markers_below: Option<u64>,
+        pub table_oid: u8, pub base: Option<u64>, pub inputs: u8, pub tail: u8, pub outputs: u8,
         pub absorbs_erase: Option<u64>, pub derivations: u8, pub retirements: u8, pub horizon: Option<i64>, pub pruning_horizon: Option<i64>,
         pub rows: u8, pub retry_floor: Option<i64>, pub dropped_below: Option<u64>, pub masked: u8, pub cold_replacement: u8,
         pub cold_successor: u8,

@@ -77,7 +77,7 @@ pub fn a_merge_older_than_a_forgotten_file_is_refused(
     ensures !(out is Applied),
 {
     let forgotten = forgotten_through(before, taken);
-    let after = Table { flushed: table.flushed, last_erase: table.last_erase, floor: table.floor, forgotten };
+    let after = Table { flushed: table.flushed, last_erase: table.last_erase, forgotten };
     judge_files(&after, plan, claim, inputs, outputs)
 }
 

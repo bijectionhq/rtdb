@@ -436,7 +436,6 @@ mod tests {
                 horizon: Some(Timestamp(100)),
                 tail: None,
                 outputs: Vec::new(),
-                drop_markers_below: None,
                 absorbs_erase: None,
             },
             Vec::new(),

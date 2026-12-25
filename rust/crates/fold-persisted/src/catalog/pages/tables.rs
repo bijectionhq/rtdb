@@ -39,7 +39,6 @@ impl LeafCounts {
 pub(super) struct Scalars {
     pub(super) flushed: Version,
     pub(super) last_erase: Option<Version>,
-    pub(super) floor: Version,
     pub(super) counts: LeafCounts,
     pub(super) pruned_through: Option<Timestamp>,
     pub(super) forgotten: Version,
@@ -149,7 +148,6 @@ impl TopTables {
             let table = by_oid.get(&wire.oid).cloned().ok_or_else(|| corrupt("A catalog table's oid is not in its schema page"))?;
             let scalars = Scalars {
                 flushed: Version(wire.flushed), last_erase: wire.last_erase.map(Version),
-                floor: Version(wire.floor),
                 counts: LeafCounts { l0: wire.l0, retiring: wire.retiring }, pruned_through: None,
                 forgotten: Version(wire.forgotten),
             };
@@ -163,7 +161,7 @@ impl TopTables {
             oid: schema.entry(table).map(|entry| entry.oid)
                 .ok_or_else(|| Anomaly::from_code(crate::errors::UNREGISTERED_TABLE, format!("The catalog table {table} has no oid")))?,
             flushed: slot.scalars.flushed.0,
-            last_erase: slot.scalars.last_erase.map(|pos| pos.0), floor: slot.scalars.floor.0,
+            last_erase: slot.scalars.last_erase.map(|pos| pos.0),
             l0: slot.scalars.counts.l0, retiring: slot.scalars.counts.retiring,
             page: slot.page, forgotten: slot.scalars.forgotten.0,
         })).collect()
@@ -278,8 +276,8 @@ impl TopTables {
     pub(super) fn table_cat(&self, table: &TableRef, store: &PageStore, cache: &PageCache) -> std::result::Result<TableCat, CatalogRefusal> {
         let Some(slot) = self.slots.get(table) else { return Ok(TableCat::default()); };
         let leaves = self.resident(table, store, cache)?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
-        let Scalars { flushed, last_erase, floor, forgotten, .. } = slot.scalars;
-        Ok(TableCat { leaves, flushed, last_erase, floor, forgotten })
+        let Scalars { flushed, last_erase, forgotten, .. } = slot.scalars;
+        Ok(TableCat { leaves, flushed, last_erase, forgotten })
     }
 
     pub(super) fn ensure_table(&mut self, table: &TableRef, root: &mut RootImage) -> PageAllocation<()> {
@@ -319,8 +317,8 @@ impl TopTables {
         // On first publication only the final table page is addressable.
         let pruned_through = self.slots.get(table).and_then(|slot| slot.scalars.pruned_through);
         let body = Arc::new(TableBody::indexed(cat, leaves, previous.as_deref()));
-        let TableCat { flushed, last_erase, floor, forgotten, .. } = body.cat;
-        let scalars = Scalars { flushed, last_erase, floor, counts: body.counts, pruned_through, forgotten };
+        let TableCat { flushed, last_erase, forgotten, .. } = body.cat;
+        let scalars = Scalars { flushed, last_erase, counts: body.counts, pruned_through, forgotten };
         self.slots.insert(table.clone(), TableSlot { scalars, page, body: Some(body) });
         Ok(())
     }
@@ -363,10 +361,6 @@ impl BoundedCatalog {
     /// that place over, so neither forgets an erase.
     pub fn last_erases(&self) -> impl Iterator<Item = Version> {
         self.tables.keys().filter_map(|table| self.last_erase(table))
-    }
-
-    pub fn history_floor(&self, table: &TableRef) -> Option<Version> {
-        self.tables.get(table).map(|slot| slot.scalars.floor)
     }
 
     /// The confirmed horizon of a pruning publication that replaced every live file of `table` in this image. The
@@ -491,8 +485,8 @@ impl BoundedCatalog {
     pub(super) async fn loaded_cat(&self, table: &TableRef) -> Result<TableCat> {
         let Some(slot) = self.tables.get(table) else { return Ok(TableCat::default()) };
         let leaves = self.load_resident(table).await?.map(|body| body.cat.leaves.clone()).unwrap_or_default();
-        let Scalars { flushed, last_erase, floor, forgotten, .. } = slot.scalars;
-        Ok(TableCat { leaves, flushed, last_erase, floor, forgotten })
+        let Scalars { flushed, last_erase, forgotten, .. } = slot.scalars;
+        Ok(TableCat { leaves, flushed, last_erase, forgotten })
     }
 
     /// Physical erase walks include the original source of each offloaded file.
@@ -567,7 +561,6 @@ pub(super) struct TopTable {
     pub(super) oid: u32,
     flushed: u64,
     last_erase: Option<u64>,
-    floor: u64,
     pub(super) l0: u32,
     pub(super) retiring: u64,
     pub(super) page: PageRef,

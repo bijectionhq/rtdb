@@ -50,11 +50,6 @@ verus! {
         catalog_folded <= applying && applying == erase_lsn
     }
 
-    // lean-link: catalog_publish = RTDB.Repr.Catalog.canCloseBelow
-    pub open spec fn lower_set_can_close(bound: nat, floor: nat, flushed: nat) -> bool {
-        bound <= floor && bound <= flushed
-    }
-
     // lean-link: catalog_publish = RTDB.Reclaim.Life.contains
     pub open spec fn life_contains(open: nat, close: Option<nat>, cut: nat) -> bool {
         open <= cut && match close {
@@ -148,13 +143,6 @@ pub fn erase_standing(base: u64, erase: u64, at: u64, witness: Option<u64>, admi
 ))]
 pub fn accepts_erase_position(catalog: u64, applying: u64, erase: u64) -> bool {
     catalog <= applying && applying == erase
-}
-
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures out == lower_set_can_close(bound as nat, floor as nat, flushed as nat),
-))]
-pub fn can_close_below(bound: u64, floor: u64, flushed: u64) -> bool {
-    bound <= floor && bound <= flushed
 }
 
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>

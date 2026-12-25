@@ -24,9 +24,6 @@ pub enum Decision {
     /// catalog knows not to apply.
     Unaccounted { name: ObjectName, recorded: u64, read: u64 },
     TaintedInput { name: ObjectName, erase: Version },
-    MarkerAboveFloor,
-    FloorBeyondCut { floor: Version, at: Version },
-    IncompleteBelow(ObjectName),
     HorizonInputMissing(ObjectName),
     /// The record drops versions by a horizon and was planned below this version. The catalog forgot files that were taken up
     /// to it, so it cannot tell whether the record names every file that was live at its base.

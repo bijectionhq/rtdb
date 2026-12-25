@@ -2769,7 +2769,7 @@ async fn a_merge_that_closes_a_unit_carries_no_section_that_nothing_maintains() 
     let tables = TableCatalog::default().with_entries_for([table.clone()])?;
     let publication = Publication {
         table_oid: tables.entry(&table).unwrap().oid, base: Lsn(0), inputs: Vec::new(), tail: Some((Version(0), Version(3))),
-        outputs: vec![ObjectRef::try_from(&file)?], drop_markers_below: None, absorbs_erase: None, horizon: None,
+        outputs: vec![ObjectRef::try_from(&file)?], absorbs_erase: None, horizon: None,
     };
     let catalog = BoundedCatalog::empty(
         database_id(database), tables, Arc::clone(&store), rtdb_keys::memory::object_name_key(), PageCache::new(Arc::clone(&memory)),
@@ -2875,7 +2875,7 @@ async fn a_pruning_job_over_an_archived_run_counts_every_row_once() -> Result<()
     let tables = TableCatalog::default().with_entries_for([table.clone()])?;
     let publication = Publication {
         table_oid: tables.entry(&table).unwrap().oid, base: Lsn(0), inputs: Vec::new(), tail: Some((Version(0), Version(4))),
-        outputs: vec![ObjectRef::try_from(&hot_file)?], drop_markers_below: None, absorbs_erase: None, horizon: None,
+        outputs: vec![ObjectRef::try_from(&hot_file)?], absorbs_erase: None, horizon: None,
     };
     let catalog = BoundedCatalog::empty(space, tables, Arc::clone(&store), rtdb_keys::memory::object_name_key(), PageCache::new(Arc::clone(&memory)))
         .step(Version(5), &CatalogEvent::Publish(PublishRecord::fixture(&publication, vec![hot_file])?)).unwrap()

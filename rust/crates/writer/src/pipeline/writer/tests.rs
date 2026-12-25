@@ -1998,7 +1998,6 @@ fn record(inputs: u64, absorbs_erase: Option<Version>) -> Box<PublishRecord> {
         inputs: (0..inputs).map(|seq| ObjectName { space: rtdb_value::object::ObjectSpace::from_bytes([1; 32]), seq }).collect(),
         tail: None,
         outputs: Vec::new(),
-        drop_markers_below: None,
         absorbs_erase, horizon: None,
     };
     Box::new(PublishRecord::fixture(&publication, Vec::new()).unwrap())

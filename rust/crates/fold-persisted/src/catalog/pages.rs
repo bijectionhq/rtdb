@@ -743,7 +743,7 @@ impl BoundedCatalog {
     }
 
     /// Folds `e` at `at`, the version of the record carrying it under the database's stream map: what the catalog then
-    /// covers. Each check below compares versions: an erase's own (`accepts_erase_position`), and a table floor.
+    /// covers. An erase is checked by its version (`accepts_erase_position`).
     pub fn step(&self, at: Version, e: &CatalogEvent) -> std::result::Result<Self, CatalogRefusal> {
         let mut next = self.clone();
         next.root.at = at;
@@ -786,24 +786,6 @@ impl BoundedCatalog {
                 if let Some(table) = tables.iter().find(|table| self.schema.table_of(table.oid).is_none()) {
                     return Err(CatalogRefusal(BoundedCatalogDecision::UnregisteredOid(table.oid)));
                 }
-            }
-            CatalogEvent::Floor(floor) => {
-                for table in self.tables.keys() {
-                    next.tables.edit_scalars(table, |scalars| Scalars {
-                        floor: scalars.floor.max(*floor),
-                        ..scalars
-                    });
-                }
-            }
-            CatalogEvent::TableFloor { table, through } => {
-                if *through > at {
-                    return Err(Decision::FloorBeyondCut { floor: *through, at }.into());
-                }
-                next.tables.ensure_table(table, &mut next.root)?;
-                next.tables.edit_scalars(table, |scalars| Scalars {
-                    floor: scalars.floor.max(*through),
-                    ..scalars
-                });
             }
         }
         next.tables.clear_prepared();

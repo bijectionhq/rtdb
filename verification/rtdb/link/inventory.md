@@ -232,7 +232,7 @@ These names come from the `lean-link` markers and `specs.json`, which register e
 | [`canonical_number`](areas/canonical_number/Equivalences.lean) | `link_bytes` |
 | [`cap_settlement`](areas/cap_settlement/Equivalences.lean) | `link_reached`, `link_needs_spec` |
 | [`carried_marks`](areas/carried_marks/Equivalences.lean) | `link_covering` |
-| [`catalog_publish`](areas/catalog_publish/Equivalences.lean) | `link_tail_is_adjacent`, `link_erase_is_between`, `link_erase_covers_input`, `link_erase_follows_plan`, `link_erase_position_matches`, `link_erase_position_matches_split`, `link_lower_set_can_close`, `link_life_contains`, `link_held_input` |
+| [`catalog_publish`](areas/catalog_publish/Equivalences.lean) | `link_tail_is_adjacent`, `link_erase_is_between`, `link_erase_covers_input`, `link_erase_follows_plan`, `link_erase_position_matches`, `link_erase_position_matches_split`, `link_life_contains`, `link_held_input` |
 | [`change_posting`](areas/change_posting/Equivalences.lean) | `link_position_spec`, `link_changes_key_spec`, `link_published_spec`, `link_change_of`, `link_every_row_posted`, `link_ordered_spec`, `link_row_key_spec` |
 | [`checkpoint_readback`](areas/checkpoint_readback/Equivalences.lean) | `link_names_publication`, `link_same_image`, `link_covered_head`, `link_admits_masking`, `link_digest_match`, `link_extent`, `link_resumable`, `link_placement`, `link_opening` |
 | [`claim_cut`](areas/claim_cut/Equivalences.lean) | `link_source`, `link_claimed`, `link_recorded` |

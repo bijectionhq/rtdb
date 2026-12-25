@@ -172,7 +172,6 @@ message Publication {
     repeated ObjectName inputs = 3;
     optional Tail tail = 4;
     repeated File outputs = 5;
-    optional uint64 drop_markers_below = 6;
     optional uint64 absorbs_erase = 7;
     // Set only on a derived publication, which has no inputs, tail or outputs.
     repeated Derivation derivations = 8;
@@ -262,6 +261,6 @@ message Publication {
         optional int64 settled_micros = 2;
     }
     optional ColdSuccessor cold_successor = 16;
-    reserved 12, 15, 1000;
-    reserved "filtered_custody", "ordered_index_erase", "cold_rehydration";
+    reserved 6, 12, 15, 1000;
+    reserved "drop_markers_below", "filtered_custody", "ordered_index_erase", "cold_rehydration";
 }

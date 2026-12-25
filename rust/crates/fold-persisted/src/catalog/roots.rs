@@ -1014,7 +1014,7 @@ mod tests {
         let (_, metadata) = put(2, metadata).await;
         let publication = Publication {
             table_oid, base: Lsn(0), inputs: Vec::new(), tail: Some((Version(0), Version(2))), outputs: vec![output],
-            drop_markers_below: None, absorbs_erase: None, horizon: None,
+            absorbs_erase: None, horizon: None,
         };
         let descriptor = publication::File {
             data: Some(data), metadata: Some(metadata), trie_key: Some(TrieKey::l0(Version(2)).unwrap().to_string()),

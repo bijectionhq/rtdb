@@ -1158,7 +1158,7 @@ pub(crate) mod tests {
                     let publication = Publication {
                         table_oid: oid, base: rtdb_value::coord::Lsn(flushed.0), inputs: Vec::new(),
                         tail: Some((flushed, Version(flushed.0 + 1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
-                        drop_markers_below: None, absorbs_erase: None, horizon: None,
+                        absorbs_erase: None, horizon: None,
                     };
                     let record = PublishRecord::fixture(&publication, vec![file]).unwrap();
                     catalog = catalog.step(Version(version), &CatalogEvent::Publish(record)).unwrap();
@@ -1279,7 +1279,7 @@ pub(crate) mod tests {
             let publication = Publication {
                 table_oid: oid, base: rtdb_value::coord::Lsn(flushed.0), inputs: Vec::new(),
                 tail: Some((flushed, Version(flushed.0 + 1))), outputs: vec![ObjectRef::try_from(&file).unwrap()],
-                drop_markers_below: None, absorbs_erase: None, horizon: None,
+                absorbs_erase: None, horizon: None,
             };
             let record = PublishRecord::fixture(&publication, vec![file]).unwrap();
             catalog = catalog.step(Version(index as u64 + 2), &CatalogEvent::Publish(record)).unwrap();

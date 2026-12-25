@@ -33,10 +33,6 @@ theorem link_life_contains (born : Nat) (closed : Option Nat) (cut : Nat) :
     life_contains born closed cut ↔ (RTDB.Reclaim.Life.mk born closed).contains cut := by
   cases closed <;> simp [life_contains, RTDB.Reclaim.Life.contains]
 
-theorem link_lower_set_can_close (bound floor flushed : Nat) :
-    lower_set_can_close bound floor flushed ↔ RTDB.Repr.Catalog.canCloseBelow bound floor flushed := by
-  rfl
-
 theorem link_tail_is_adjacent (flushed lower upper atCut : Nat) :
     tail_is_adjacent flushed lower upper atCut ↔ RTDB.Repr.Catalog.tailAdjacent flushed lower upper atCut := by
   simp [tail_is_adjacent, RTDB.Repr.Catalog.tailAdjacent, and_assoc]
@@ -48,7 +44,6 @@ theorem link_tail_is_adjacent (flushed lower upper atCut : Nat) :
 #print axioms link_erase_follows_plan
 #print axioms link_held_input
 #print axioms link_life_contains
-#print axioms link_lower_set_can_close
 #print axioms link_tail_is_adjacent
 
 end RTDB.Link.catalog_publish

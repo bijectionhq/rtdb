@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use imbl::OrdMap;
-use crate::{MarkersBelow, PublishRecord, proto::publication};
+use crate::{PublishRecord, proto::publication};
 use crate::{Decision, account::{Grants, agrees}};
 use rtdb_format::trie::{FileClass, FileMeta};
 use {rtdb_value::{error::Result, id::TableRef, timestamp::Timestamp, coord::{Lsn, Version}}, rtdb_value::object::{ObjectName, ObjectRef}, rtdb_value::coord::SpaceId, rtdb_value::hash::Digest};
@@ -54,8 +54,6 @@ pub struct Publication {
     /// The versions `(lo, hi]` of the live rows a flush publishes.
     pub tail: Option<(Version, Version)>,
     pub outputs: Vec<ObjectRef>,
-    /// The version below which the publication closes the table's markers.
-    pub drop_markers_below: Option<MarkersBelow>,
     /// The version of the erase transaction the outputs absorb.
     pub absorbs_erase: Option<Version>,
     /// The compaction horizon the job was planned under: versions superseded at or before it are dropped.
@@ -182,14 +180,13 @@ impl TableLeaves {
     }
 }
 
-/// `TableCat := { live, life, flushed, last_erase, floor, forgotten }`, with `live` and `life`
+/// `TableCat := { live, life, flushed, last_erase, forgotten }`, with `live` and `life`
 /// partitioned into leaves by IID partition prefix.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TableCat {
     pub leaves: TableLeaves,
     pub flushed: Version,
     pub last_erase: Option<Version>,
-    pub floor: Version,
     /// Each file whose lifetime a `Removed` forgot was taken at or below this version.
     pub forgotten: Version,
 }
@@ -211,8 +208,6 @@ pub enum CatalogEvent {
     Advance,
     /// Drops the column sketches of the tables a `SketchesDropped` names by oid.
     DropSketches(Vec<rtdb_format::catalog::entry::DroppedSketches>),
-    Floor(Version),
-    TableFloor { table: TableRef, through: Version },
 }
 
 impl CatalogEvent {
@@ -222,8 +217,7 @@ impl CatalogEvent {
         match self {
             Self::Publish(_) => Vec::new(),
             Self::Erase(taint) => vec![taint.table()],
-            Self::TableFloor { table, .. } => vec![table],
-            Self::Removed { .. } | Self::Advance | Self::Floor(_) | Self::DropSketches(_) => Vec::new(),
+            Self::Removed { .. } | Self::Advance | Self::DropSketches(_) => Vec::new(),
         }
     }
 }
@@ -239,9 +233,6 @@ impl TableCat {
         self.live().filter(|file| file.class == FileClass::L0).count().try_into().unwrap_or(u32::MAX)
     }
 
-    fn might_cover_below(&self, file: &FileMeta, bound: Version) -> bool {
-        self.life_of(&file.object.name).is_some_and(|life| life.first <= bound)
-    }
     /// Files consumed by a publication but not yet `Removed`: the second term of CB-4's bound.
     pub fn retiring(&self) -> usize { self.life().filter(|(_, life)| life.removed.is_some()).count() }
 
@@ -253,7 +244,7 @@ impl TableCat {
 
     /// What the rule on publications reads of this table beside its files.
     fn stands(&self) -> rule::Table {
-        rule::Table { flushed: self.flushed, last_erase: self.last_erase, floor: self.floor, forgotten: self.forgotten }
+        rule::Table { flushed: self.flushed, last_erase: self.last_erase, forgotten: self.forgotten }
     }
 
     /// Each of `names` with what this catalog, that of `own`, knows of it. `held` says of a live file whether a cold manifest
@@ -283,8 +274,6 @@ impl TableCat {
             Verdict::Tainted(name) => Decision::TaintedInput { name, erase },
             Verdict::WrongHeldEvidence(name) => Decision::InvalidHeldEvidence(name),
             Verdict::PlanForgotten => Decision::PlannedBelowForgotten(self.forgotten),
-            Verdict::MarkerAboveFloor => Decision::MarkerAboveFloor,
-            Verdict::OpenBelow(name) => Decision::IncompleteBelow(name),
             Verdict::Unread(name) => Decision::HorizonInputMissing(name),
         }
     }
@@ -373,9 +362,7 @@ impl TableCat {
         let left = || self.live().filter(|file| !p.inputs.contains(&file.object.name));
         let prunes = record.pruning_horizon().is_some();
         let claim = rule::Claim {
-            complete: p.horizon.is_some(), tail: p.tail, closes: p.drop_markers_below.map(|below| below.0), cold: cold.map(|cold| cold.root.frontier), prunes,
-            open_below: p.drop_markers_below.and_then(|MarkersBelow(bound)|
-                left().filter(|file| self.might_cover_below(file, bound)).map(|file| file.object.name).min()),
+            complete: p.horizon.is_some(), tail: p.tail, cold: cold.map(|cold| cold.root.frontier), prunes,
             left: if prunes { left().map(|file| file.object.name).min() } else { None },
         };
         let verdict = rule::judge_files(&self.stands(), &plan, &claim, &inputs, &outputs);
@@ -577,11 +564,11 @@ mod tests {
     const TABLE: u32 = 1;
     fn flush(lo: u64, hi: u64, out: u64) -> Publication {
         Publication { table_oid: TABLE, base: Lsn(hi), inputs: vec![], tail: Some((Version(lo), Version(hi))), outputs: vec![object(out)],
-            drop_markers_below: None, absorbs_erase: None, horizon: None }
+            absorbs_erase: None, horizon: None }
     }
     fn compact(base: u64, inputs: &[u64], out: u64) -> Publication {
         Publication { table_oid: TABLE, base: Lsn(base), inputs: inputs.iter().map(|seq| name(*seq)).collect(), tail: None,
-            outputs: vec![object(out)], drop_markers_below: None, absorbs_erase: None, horizon: None }
+            outputs: vec![object(out)], absorbs_erase: None, horizon: None }
     }
 
     #[test]

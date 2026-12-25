@@ -262,7 +262,6 @@ mod tests {
             inputs: vec![],
             tail: Some((Version(3), Version(8))),
             outputs: vec![ObjectRef { name: name(4), digest: [5; 32] }],
-            drop_markers_below: None,
             absorbs_erase: Some(Version(2)),
             horizon: None,
         };

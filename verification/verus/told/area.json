@@ -3392,23 +3392,6 @@
         }
       ]
     },
-    "an_absorbed_erase_drops_the_markers": {
-      "defect": "The erase that the outputs absorb is read as the version below which markers go.",
-      "mutate": [
-        {
-          "file": "rust/crates/catalog/src/publication_fields.rs",
-          "find": "drop_markers_below: match version(*drop_markers_below)",
-          "replace": "drop_markers_below: match version(*absorbs_erase)"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/catalog/src/publication_fields.rs",
-          "function": "bounds",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "an_absorbed_erase_is_a_drop": {
       "defect": "The erase that the outputs absorb is recorded as a drop of the table.",
       "mutate": [

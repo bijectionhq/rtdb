@@ -161,7 +161,7 @@ mod tests {
     fn record(file: publication::File) -> PublishRecord {
         PublishRecord::fixture(&Publication {
             table_oid: 1, base: Lsn(1), inputs: Vec::new(), tail: Some((Version(0), Version(1))),
-            outputs: vec![ObjectRef::try_from(&file).unwrap()], drop_markers_below: None, absorbs_erase: None, horizon: None,
+            outputs: vec![ObjectRef::try_from(&file).unwrap()], absorbs_erase: None, horizon: None,
         }, vec![file]).unwrap()
     }
 

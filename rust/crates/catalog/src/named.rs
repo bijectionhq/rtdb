@@ -10,11 +10,6 @@ use rtdb_value::{coord::Version, timestamp::Timestamp};
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
 pub struct DroppedBelow(pub Version);
 
-/// A publication closes the markers of its table below this version.
-#[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
-pub struct MarkersBelow(pub Version);
-
 /// The witnessed time at which a rewrite reclaimed expired receipts.
 #[derive(Clone, Copy)]
 #[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq, PartialOrd, Ord))]
