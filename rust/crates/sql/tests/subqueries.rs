@@ -333,3 +333,17 @@ async fn subquery_helper_ids_are_hidden_from_current_and_outer_name_resolution()
 fn prepare(sql: &str, catalog: &dyn rtdb_plan::Catalog, options: &rtdb_sql::PrepareOptions) -> rtdb_value::error::Result<rtdb_plan::PreparedStatement> {
     rtdb_sql::prepare_in(sql, catalog, options, &rtdb_budget::memory::MemoryBudget::new(1 << 24))
 }
+
+#[tokio::test]
+async fn a_correlated_subquery_may_read_one_definition_of_a_with_on_both_sides_of_a_join() {
+    let expected = [(1, 4), (2, 1), (3, 0)].map(|(k, count)| vec![Value::I64(k), Value::I64(count)]);
+    for sql in [
+        "SELECT o.k, (WITH c AS (SELECT t.x AS x FROM (VALUES (1, 10), (1, 11), (2, 20)) AS t(k, x) WHERE t.k = o.k) \
+            SELECT count(*) FROM c a, c b) AS n FROM (VALUES (1), (2), (3)) AS o(k) ORDER BY o.k",
+        "WITH c AS (SELECT t.k AS k, t.x AS x FROM (VALUES (1, 10), (1, 11), (2, 20)) AS t(k, x)) \
+            SELECT o.k, (SELECT count(*) FROM (SELECT a.x AS x FROM c a WHERE a.k = o.k) p, (SELECT b.x AS y FROM c b WHERE b.k = o.k) q) AS n \
+            FROM (VALUES (1), (2), (3)) AS o(k) ORDER BY o.k",
+    ] {
+        assert_eq!(query(sql, vec![]).await.unwrap(), expected);
+    }
+}

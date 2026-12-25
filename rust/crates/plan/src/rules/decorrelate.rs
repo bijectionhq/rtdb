@@ -4,7 +4,7 @@
 //! then from the leaves with the others. Lean `RTDB.Query.Apply` proves each, where it says what an apply gives.
 //! A rule answers `Ok(None)` where it does not apply, which keeps the apply; an error building a rewrite fails the plan.
 
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 use crate::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, CastTarget, ColumnId, Expr, Field, Ids, JoinKind, NamedExpr, OrdinalityScope, PercentileFraction, Relation, RelationNode, Schema, SortExpr, UnaryOp};
 use rtdb_value::{logical::{ListKind, LogicalType, ScalarType}, error::{Anomaly, Result}, value::Value};
 use crate::{apply_shapes::{self, Columned, Compares, Marks, Operator, Way}, can_fail::{Tests, aggregates_infallibly, decides, infallible, tested_in_order}, group_filter::{Kinds, Reading, answers_alike}, join_push, row_need::{self, Needed},
@@ -1230,6 +1230,11 @@ fn mark_apply_join(apply: &Applied<'_>, output: &Field, negated: bool) -> Result
 struct Lifted { base: Arc<Relation>, filters: Tests, computed: Vec<NamedExpr> }
 
 impl Lifted {
+    /// The columns of the base and the computed ones.
+    fn ids(&self) -> BTreeSet<ColumnId> {
+        self.base.schema().ids().into_iter().chain(self.computed.iter().map(|named| named.field.id)).collect()
+    }
+
     /// Whether an operator over `base` meets rows that it never met in the dependent plan. It must not fail for one.
     fn meets_more_rows(&self, correlation: &Correlation<'_>) -> bool {
         self.filters.any(|filter| correlation.in_expression(filter))
@@ -1278,6 +1283,8 @@ fn lift_at(relation: &Arc<Relation>, correlation: &Correlation<'_>, needed: Need
             if row_need::drops_limit(needed, offset.is_some(), fetch.as_ref().is_none_or(positive)) => lift(input, correlation, needed)?,
         RelationNode::Join { left, right, kind: JoinKind::Inner | JoinKind::Cross, condition } => {
             let (Some(left), Some(right)) = (lift(left, correlation, Needed::Rows)?, lift(right, correlation, Needed::Rows)?) else { return Ok(None) };
+            // Two readings of one definition of a WITH lift down to the same columns, whose renaming kept them apart.
+            if !left.ids().is_disjoint(&right.ids()) { return Ok(None); }
             let mut computed = left.computed;
             computed.extend(right.computed);
             let mut filters = left.filters.beside(right.filters);
