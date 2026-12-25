@@ -12,8 +12,10 @@ use rtdb_index::projection::RouterScheme;
 use rtdb_value::labels::{Visibility};
 use rtdb_value::{coord::Version, error::Result, timestamp::Timestamp};
 
-use super::{array, each_once, invalid, known, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, HolderRow, PutTimes, SelectorRow, TotalForm, ValidEnds}, narrow, proto, required, table_of, table_ref, unboxed};
+use super::{array, each_once, invalid, known, kept_fields::{self, AddFields, BindingFlags, DeltaFields, Ends, HolderRow, PutTimes, SelectorRow, TotalForm, ValidEnds}, proto, required, table_of, table_ref, unboxed};
 use super::column_types::{column_type, column_type_said};
+pub(crate) use super::stored_values::value;
+use super::stored_values::{columns, columns_said, value_said, values_said};
 use super::words::{self, column, compare, instant, on_expire, overflow, table, version_at};
 pub(crate) use super::words::{branch, window as history_window};
 use super::proto::{erase_units::Spared, typed_index_def::total::Limit, typed_table_def::VisibleBy, write::delete::Valid};
@@ -22,7 +24,7 @@ use rtdb_typed::submit::{BoundGroup, ExpiredEvent, AdmittedBoundFit, ScopedFinal
 use rtdb_typed::submit::{AddResult, Alternative, AssertionGroup, Blinding, BoundedAdd, BoundedAddGroup, Branch, Condition, DeleteValidTime, EraseUnits, Guard, HeldUnit, HistoryWindow, Hold, HoldAt, Instant, Key, Lineage, Mutation, PutRow, RowDeadlineAddress, RowDeadlineCancelled, RowDeadlineEdit, RowDeadlineEdited, Submit, Term, VersionAt, Write};
 use rtdb_typed::filter::{IndexedMembership, MembershipInterval, MembershipIntervalSet, MembershipRegistry, MembershipSelector, PlaceSetSelector, PlaceSetUnion};
 use rtdb_index::lifecycle::StageLease;
-use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F32, F64, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
+use rtdb_typed::{filter::{Column, Compare, Filter, Keyset, OrderKey, Predicate, ValidSelect}, model::{ColumnDef, ColumnType, F64, IndexDef, IndexKind, Row, StagedIndex, TableDef, TableName, ValidTime, Value}};
 
 pub(crate) fn table_name_of(table: Option<proto::TypedTable>) -> Result<TableName> {
     let table = required(table, "a typed table")?;
@@ -39,58 +41,11 @@ pub(crate) fn set_of(members: Vec<Vec<u8>>, name: &str) -> Result<BTreeSet<Vec<u
     each_once(members, Ok, BTreeSet::len, name)
 }
 
-pub(crate) fn value(value: &Value) -> proto::TypedValue {
-    use proto::typed_value::{Decimal, Field, Kind, List, Point, Struct, Vector};
-    let kind = match value {
-        Value::Null => Kind::Null(proto::Empty {}),
-        Value::Bool(value) => Kind::Bool(*value),
-        Value::Int64(value) => Kind::Int64(*value),
-        Value::Float64(F64(value)) => Kind::Float64(value.to_bits()),
-        Value::Decimal { scale, unscaled } => Kind::Decimal(Decimal { unscaled: unscaled.to_be_bytes().to_vec(), scale: Some(u32::from(*scale)) }),
-        Value::Utf8(value) => Kind::Utf8(value.clone()),
-        Value::Binary(value) => Kind::Binary(value.clone()),
-        Value::Timestamp(value) => Kind::Timestamp(*value),
-        Value::Id(value) => Kind::Id(value.clone()),
-        Value::Vector(components) => Kind::Vector(Vector { components: components.iter().map(|F32(component)| component.to_bits()).collect() }),
-        Value::Point { lon: F64(lon), lat: F64(lat) } => Kind::Point(Point { lon: Some(lon.to_bits()), lat: Some(lat.to_bits()) }),
-        Value::Geometry(wkb) => Kind::Geometry(wkb.clone()),
-        Value::List(values) => Kind::List(List { values: values.iter().map(self::value).collect() }),
-        Value::Struct(fields) => Kind::Struct(Struct {
-            fields: fields.iter().map(|(name, value)| Field { name: Some(name.clone()), value: Some(self::value(value)) }).collect(),
-        }),
-    };
-    proto::TypedValue { kind: Some(kind) }
-}
-
 pub(crate) fn value_of(value: Option<proto::TypedValue>) -> Result<Value> {
-    use proto::typed_value::Kind;
-    Ok(match required(required(value, "a typed value")?.kind, "a typed value's kind")? {
-        Kind::Null(_) => Value::Null,
-        Kind::Bool(value) => Value::Bool(value),
-        Kind::Int64(value) => Value::Int64(value),
-        Kind::Float64(bits) => Value::Float64(F64(f64::from_bits(bits))),
-        Kind::Decimal(decimal) => {
-            let unscaled = i128::from_be_bytes(array(decimal.unscaled, "a decimal coefficient")?);
-            Value::decimal(unscaled, required(decimal.scale, "the scale of a decimal")?).ok_or_else(|| invalid("A decimal coefficient or scale exceeds Decimal128 precision"))?
-        }
-        Kind::Utf8(value) => Value::Utf8(value),
-        Kind::Binary(value) => Value::Binary(value),
-        Kind::Timestamp(value) => Value::Timestamp(value),
-        Kind::Id(value) => Value::Id(value),
-        Kind::Vector(vector) => Value::Vector(vector.components.into_iter().map(|bits| F32(f32::from_bits(bits))).collect()),
-        Kind::Point(point) => Value::Point {
-            lon: F64(f64::from_bits(required(point.lon, "a point's longitude")?)),
-            lat: F64(f64::from_bits(required(point.lat, "a point's latitude")?)),
-        },
-        Kind::Geometry(wkb) => Value::Geometry(wkb),
-        Kind::List(list) => Value::List(list.values.into_iter().map(|item| value_of(Some(item))).collect::<Result<_>>()?),
-        Kind::Struct(fields) => Value::Struct(columns_of(fields.fields)?),
-    })
+    value_said(required(value, "a typed value")?).map_err(invalid)
 }
 
-fn values_of(values: Vec<proto::TypedValue>) -> Result<Vec<Value>> {
-    values.into_iter().map(|item| value_of(Some(item))).collect()
-}
+fn values_of(values: Vec<proto::TypedValue>) -> Result<Vec<Value>> { values_said(values).map_err(invalid) }
 
 pub(crate) fn valid_time(valid: ValidTime) -> proto::TypedValidTime {
     kept_fields::valid_message(valid.from, valid.to)
@@ -1477,16 +1432,8 @@ pub(crate) fn cancelled_deadline_of(cancelled: proto::CancelledDeadline) -> Resu
     })
 }
 
-fn columns(columns: &BTreeMap<String, Value>) -> Vec<proto::typed_value::Field> {
-    columns.iter().map(|(name, cell)| proto::typed_value::Field { name: Some(name.clone()), value: Some(value(cell)) }).collect()
-}
-
-/// The columns of a row, or the fields of a struct, each under its own name.
-fn columns_of(columns: Vec<proto::typed_value::Field>) -> Result<BTreeMap<String, Value>> {
-    each_once(
-        columns, |column| Ok((required(column.name, "a column's name")?, value_of(column.value)?)), BTreeMap::len, "the columns",
-    )
-}
+/// The columns of a row, each under its own name.
+fn columns_of(columns: Vec<proto::typed_value::Field>) -> Result<BTreeMap<String, Value>> { columns_said(columns).map_err(invalid) }
 
 pub(crate) fn row(row: &Row) -> proto::TypedRow {
     proto::TypedRow {
@@ -1733,7 +1680,7 @@ pub(crate) fn write_of(write: proto::Write) -> Result<Write> {
 mod tests {
     use prost::Message;
     use rtdb_index::total::Overflow;
-    use rtdb_typed::filter::KeysetSide;
+    use rtdb_typed::{filter::KeysetSide, model::F32};
 
     use super::*;
 

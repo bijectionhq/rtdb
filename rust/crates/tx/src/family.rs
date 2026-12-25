@@ -42,6 +42,8 @@ pub(crate) mod refusal;
 pub(crate) mod typed;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod column_types;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod stored_values;
 mod words;
 pub(crate) use words::{placement, table_ref};
 use words::time_unit;

@@ -1,6 +1,6 @@
-//! The digits that a decimal column may have.
+//! The digits that a decimal column and a decimal value may have.
 //!
-//! `verification/verus/stored_column_types` mounts this file.
+//! `verification/verus/stored_column_types` and `verification/verus/stored_values` mount this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -22,6 +22,21 @@ pub fn decimal_digits(precision: u32, scale: u32) -> Option<(u8, u8)> {
     Some((precision as u8, scale as u8))
 }
 
+/// One more than the largest number of 38 digits.
+pub const DECIMAL_END: i128 = 100_000_000_000_000_000_000_000_000_000_000_000_000;
+
+/// The scale of a decimal value, if the value fits: at most 38 digits, and at most 38 of them after the point.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Some <==> scale <= MAX_DECIMAL_PRECISION && -DECIMAL_END < unscaled < DECIMAL_END,
+    out matches Some(places) ==> places as u32 == scale,
+))]
+pub fn decimal_scale(unscaled: i128, scale: u32) -> Option<u8> {
+    if scale > MAX_DECIMAL_PRECISION as u32 || unscaled <= -DECIMAL_END || unscaled >= DECIMAL_END {
+        return None;
+    }
+    Some(scale as u8)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -32,5 +47,13 @@ mod tests {
         for (precision, scale) in [(0, 0), (39, 0), (2, 3), (256 + 5, 1), (38, 256)] {
             assert_eq!(decimal_digits(precision, scale), None);
         }
+    }
+
+    #[test]
+    fn a_decimal_value_has_at_most_38_digits() {
+        assert_eq!(DECIMAL_END, 10_i128.pow(u32::from(MAX_DECIMAL_PRECISION)));
+        assert_eq!([decimal_scale(DECIMAL_END - 1, 38), decimal_scale(1 - DECIMAL_END, 0)], [Some(38), Some(0)]);
+        assert_eq!([decimal_scale(DECIMAL_END, 0), decimal_scale(-DECIMAL_END, 0), decimal_scale(i128::MIN, 0)], [None; 3]);
+        assert_eq!([decimal_scale(0, 39), decimal_scale(0, 256)], [None; 2]);
     }
 }

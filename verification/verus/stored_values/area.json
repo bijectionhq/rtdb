@@ -1,0 +1,444 @@
+{
+  "summary": "The value of a typed column in a stored submission, down to the values within it: a float by its bits, a decimal by the 16 bytes of its coefficient and its scale, a struct and a row by their names, each once. One table says what a stored value means. The writer writes what means the value that it was given, and the reader answers with a value that the stored one means. It refuses only what means no value that a column may hold.",
+  "caller_sources": [
+    "rust/crates/tx/src/family/typed.rs",
+    "rust/crates/typed/src/model.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::stored_values::value": "rust/crates/tx/src/family/stored_values.rs",
+    "proof::stored_values::copied": "rust/crates/tx/src/family/stored_values.rs",
+    "proof::stored_values::words": "rust/crates/tx/src/family/stored_values.rs",
+    "proof::stored_values::numbers": "rust/crates/tx/src/family/stored_values.rs",
+    "proof::stored_values::values": "rust/crates/tx/src/family/stored_values.rs",
+    "proof::stored_values::columns": "rust/crates/tx/src/family/stored_values.rs",
+    "proof::stored_values::value_said": "rust/crates/tx/src/family/stored_values.rs",
+    "proof::stored_values::decimal_said": "rust/crates/tx/src/family/stored_values.rs",
+    "proof::stored_values::values_said": "rust/crates/tx/src/family/stored_values.rs",
+    "proof::stored_values::columns_said": "rust/crates/tx/src/family/stored_values.rs",
+    "proof::stored_values::column_said": "rust/crates/tx/src/family/stored_values.rs",
+    "proof::decimal_type::decimal_scale": "rust/crates/typed/src/model/decimal_type.rs",
+    "proof::signed_bytes::one_number": "rust/crates/value/src/signed_bytes.rs",
+    "proof::signed_bytes::encode": "rust/crates/value/src/signed_bytes.rs",
+    "proof::signed_bytes::read": "rust/crates/value/src/signed_bytes.rs",
+    "proof::laws::a_stored_value_means_one": "verification/verus/stored_values/laws.rs",
+    "proof::laws::a_value_comes_back": "verification/verus/stored_values/laws.rs",
+    "proof::laws::a_read_value_is_written_again": "verification/verus/stored_values/laws.rs",
+    "proof::messages::model::F64::bits": "verification/verus/stored_values/messages.rs",
+    "proof::messages::model::F64::of_bits": "verification/verus/stored_values/messages.rs",
+    "proof::messages::model::F32::bits": "verification/verus/stored_values/messages.rs",
+    "proof::messages::model::F32::of_bits": "verification/verus/stored_values/messages.rs"
+  },
+  "controls": {
+    "a_time_is_stored_as_a_number": {
+      "defect": "A time is stored as an integer.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "find": "Value::Timestamp(at) => Kind::Timestamp(*at),",
+          "replace": "Value::Timestamp(at) => Kind::Int64(*at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "function": "value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_point_is_turned": {
+      "defect": "A point is stored with its latitude for its longitude.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "find": "lon: Some(lon.bits()), lat: Some(lat.bits())",
+          "replace": "lon: Some(lat.bits()), lat: Some(lon.bits())"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "function": "value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_bytes_are_dropped": {
+      "defect": "Bytes are stored as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "find": "    out.extend_from_slice(bytes.as_slice());\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "function": "copied",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_vector_repeats_its_first_number": {
+      "defect": "Each number of a vector is stored as its first.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "find": "out.push(numbers[at].bits());",
+          "replace": "out.push(numbers[0].bits());"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "function": "words",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_vector_is_read_from_its_first_number": {
+      "defect": "Each number of a vector is read as its first.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "find": "out.push(F32::of_bits(words[at]));",
+          "replace": "out.push(F32::of_bits(words[0]));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "function": "numbers",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_list_repeats_its_first_value": {
+      "defect": "Each value of a list is stored as its first.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "find": "out.push(value(&of[at]));",
+          "replace": "out.push(value(&of[0]));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "function": "values",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_column_loses_its_name": {
+      "defect": "A column is stored without its name.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "find": "out.push(Field { name: Some(name.clone()), value: Some(value(held)) });",
+          "replace": "out.push(Field { name: None, value: Some(value(held)) });"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "function": "columns",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "an_id_is_read_as_bytes": {
+      "defect": "An id is read as plain bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "find": "Kind::Id(bytes) => Ok(Value::Id(bytes)),",
+          "replace": "Kind::Id(bytes) => Ok(Value::Binary(bytes)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "function": "value_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_latitude_is_zero": {
+      "defect": "A point whose latitude was lost is read on the equator.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "find": "(Some(_), None) => Err(NO_LATITUDE),",
+          "replace": "(Some(lon), None) => Ok(Value::Point { lon: F64::of_bits(lon), lat: F64::of_bits(0) }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "function": "value_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_decimal_loses_its_scale": {
+      "defect": "A decimal is read without its places.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "find": "Some(scale) => Ok(Value::Decimal { scale, unscaled }),",
+          "replace": "Some(_) => Ok(Value::Decimal { scale: 0, unscaled }),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "function": "decimal_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_refused_value_is_left_out": {
+      "defect": "A value that means nothing is left out of its list.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "find": "                proof! { assert(says_nothing(whole[iter.index@ as int])); }\n                return Err(lack);\n",
+          "replace": "                proof! { assert(says_nothing(whole[iter.index@ as int])); }\n                let _ = lack;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "function": "values_said",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_second_column_wins": {
+      "defect": "A row that names a column twice is read with the second one.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "find": "    if twice { return Err(TWICE); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "function": "columns_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_value_is_null": {
+      "defect": "A column whose value was lost is read as null.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "find": "None => return Err(NO_VALUE) };",
+          "replace": "None => return Ok((name, Value::Null)) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/stored_values.rs",
+          "function": "column_said",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_value_has_39_digits": {
+      "defect": "A coefficient of 39 digits is admitted.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/model/decimal_type.rs",
+          "find": "unscaled >= DECIMAL_END {",
+          "replace": "unscaled > DECIMAL_END {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/model/decimal_type.rs",
+          "function": "decimal_scale",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_words_of_a_number_change_places": {
+      "defect": "The low word of a number is written first.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/signed_bytes.rs",
+          "find": "    out.extend_from_slice(&big_endian::encode((word >> 64) as u64));\n    out.extend_from_slice(&big_endian::encode(word as u64));\n",
+          "replace": "    out.extend_from_slice(&big_endian::encode(word as u64));\n    out.extend_from_slice(&big_endian::encode((word >> 64) as u64));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/signed_bytes.rs",
+          "function": "encode",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_longer_coefficient_is_read": {
+      "defect": "More than 16 bytes are read as a number.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/signed_bytes.rs",
+          "find": "if data.len() != 16 { return None; }",
+          "replace": "if data.len() < 16 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/signed_bytes.rs",
+          "function": "read",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_low_word_is_forgotten": {
+      "defect": "Two numbers are taken for one before their low words are compared.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/signed_bytes.rs",
+          "find": "    big_endian::value_bytes(low);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/signed_bytes.rs",
+          "function": "one_number",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "two_decimals_are_not_compared": {
+      "defect": "Two decimals are taken for one before their bytes are compared.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_values/laws.rs",
+          "find": "            one_number(x, y);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_values/laws.rs",
+          "function": "a_stored_value_means_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_value_is_given_up": {
+      "defect": "A value that was read is given up.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_values/laws.rs",
+          "find": "            proof { a_stored_value_means_one(written, *held, read); }\n            Some(read)\n",
+          "replace": "            proof { a_stored_value_means_one(written, *held, read); }\n            None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_values/laws.rs",
+          "function": "a_value_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_value_is_written_again": {
+      "defect": "Null is written for a value that was read.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_values/laws.rs",
+          "find": "Ok(read) => Some(value(&read)),",
+          "replace": "Ok(_) => Some(value(&Value::Null)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_values/laws.rs",
+          "function": "a_read_value_is_written_again",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_bits_of_f64_are_lost": {
+      "defect": "The bits of an F64 are lost when they are asked for.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_values/messages.rs",
+          "find": "pub fn bits(self) -> (out: u64) ensures out == self.word() { self.0 }",
+          "replace": "pub fn bits(self) -> (out: u64) ensures out == self.word() { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_values/messages.rs",
+          "function": "F64::bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_bits_of_f64_are_not_taken": {
+      "defect": "The bits of an F64 are lost when the number is made.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_values/messages.rs",
+          "find": "ensures out.word() == bits { F64(bits) }",
+          "replace": "ensures out.word() == bits { F64(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_values/messages.rs",
+          "function": "F64::of_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_bits_of_f32_are_lost": {
+      "defect": "The bits of an F32 are lost when they are asked for.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_values/messages.rs",
+          "find": "pub fn bits(self) -> (out: u32) ensures out == self.word() { self.0 }",
+          "replace": "pub fn bits(self) -> (out: u32) ensures out == self.word() { 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_values/messages.rs",
+          "function": "F32::bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_bits_of_f32_are_not_taken": {
+      "defect": "The bits of an F32 are lost when the number is made.",
+      "mutate": [
+        {
+          "file": "verification/verus/stored_values/messages.rs",
+          "find": "ensures out.word() == bits { F32(bits) }",
+          "replace": "ensures out.word() == bits { F32(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stored_values/messages.rs",
+          "function": "F32::of_bits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

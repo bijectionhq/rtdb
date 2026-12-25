@@ -13750,3 +13750,14 @@ verification/verus/key_sweep/laws.rs	-	verus	keep	r-w1-core	KEY-SWEEP-1..4: no k
 verification/verus/key_sweep/laws.rs	key_sweep	verus	keep	r-w1-core	KEY-SWEEP-1..4: no key of a log is called gone that nobody saw gone	design	active
 verification/verus/key_sweep/proof.rs	-	verus	keep	r-w1-core	KEY-SWEEP-1..4: no key of a log is called gone that nobody saw gone	design	active
 verification/verus/key_sweep/proof.rs	key_sweep	verus	keep	r-w1-core	KEY-SWEEP-1..4: no key of a log is called gone that nobody saw gone	design	active
+rust/crates/tx/src/family/stored_values.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+rust/crates/typed/src/model/decimal_type.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+rust/crates/value/src/signed_bytes.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+verification/verus/stored_values/area.json	-	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+verification/verus/stored_values/area.json	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+verification/verus/stored_values/laws.rs	-	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+verification/verus/stored_values/laws.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+verification/verus/stored_values/proof.rs	-	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+verification/verus/stored_values/proof.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+verification/verus/stored_values/messages.rs	-	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active
+verification/verus/stored_values/messages.rs	stored_values	verus	keep	r-w1-core	The value of a typed column is read as it was written (stored_values)	design	active

@@ -30,7 +30,7 @@ mod table_names;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod valid_time;
 
-pub use decimal_type::{decimal_digits, MAX_DECIMAL_PRECISION};
+pub use decimal_type::{decimal_digits, decimal_scale, DECIMAL_END, MAX_DECIMAL_PRECISION};
 pub use table_name::TableName;
 pub use table_names::{typed_table, MAX_NAME_BYTES};
 pub use valid_time::ValidTime;
@@ -160,6 +160,18 @@ total_float!(
 
 impl F64 {
     pub(crate) fn get(self) -> f64 { self.0 }
+
+    /// The bits of the number, which a stored value keeps.
+    pub fn bits(self) -> u64 { self.0.to_bits() }
+
+    pub fn of_bits(bits: u64) -> Self { Self(f64::from_bits(bits)) }
+}
+
+impl F32 {
+    /// The bits of the number, which a stored value keeps.
+    pub fn bits(self) -> u32 { self.0.to_bits() }
+
+    pub fn of_bits(bits: u32) -> Self { Self(f32::from_bits(bits)) }
 }
 
 /// The numbers of a vector, without the order that [`F32`] gives them.
@@ -286,9 +298,7 @@ impl Value {
     pub fn is_null(&self) -> bool { matches!(self, Self::Null) }
 
     pub fn decimal(unscaled: i128, scale: u32) -> Option<Self> {
-        let scale = u8::try_from(scale).ok()?;
-        ColumnType::Decimal { precision: MAX_DECIMAL_PRECISION, scale }.admits_decimal(unscaled, scale)
-            .then_some(Self::Decimal { scale, unscaled })
+        decimal_scale(unscaled, scale).map(|scale| Self::Decimal { scale, unscaled })
     }
 
     /// The bytes this value holds in memory beyond its own slot, as a clone of it allocates them.

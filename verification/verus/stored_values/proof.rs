@@ -1,0 +1,29 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_typed;
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/big_endian.rs"]
+mod big_endian;
+#[path = "../../../rust/crates/typed/src/model/decimal_type.rs"]
+mod decimal_type;
+#[path = "../../../rust/crates/value/src/lex.rs"]
+mod lex;
+#[path = "../../../rust/crates/value/src/signed_bytes.rs"]
+pub mod signed_bytes;
+#[path = "../../../rust/crates/value/src/text_order.rs"]
+pub mod text_order;
+
+pub mod messages;
+pub mod model {
+    pub use crate::decimal_type::{decimal_scale, DECIMAL_END, MAX_DECIMAL_PRECISION};
+    pub use crate::messages::model::*;
+}
+pub mod family { pub use crate::messages::proto; }
+
+#[path = "../../../rust/crates/tx/src/family/stored_values.rs"]
+mod stored_values;
+
+mod laws;
+
+fn main() {}
