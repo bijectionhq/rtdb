@@ -18,8 +18,7 @@ pub(super) fn decode(value: Yaml, environment: &impl Fn(&str) -> Option<String>)
         "!SingleRootUser" => {
             let insecure_local = fields.boolean("insecureLocal")?.unwrap_or(false);
             let password = match fields.take("password") {
-                None if insecure_local => None,
-                None => environment("RTDB_PASSWORD"),
+                None => environment("RTDB_PASSWORD").filter(|password| !password.is_empty()),
                 Some(Yaml::Null) => None,
                 Some(value) => Some(scalar_string(&value, "password")?),
             };
@@ -202,6 +201,9 @@ fn decode_grant(value: Yaml) -> Result<PolicyGrant> {
     let all_labels = labels.boolean("all")? == Some(true);
     let control = grant.boolean("control")? == Some(true);
     let erase = grant.boolean("erase")? == Some(true);
+    if grant.take("export").is_some() {
+        return Err(invalid("A database grant has no 'export': a copy to a fresh audience asks for a capability, and a configured account has none"));
+    }
     grant.finish()?;
     // Beside `all`, a list of labels is a field that nobody asked for, and `finish` refuses it.
     let scope = if all_labels { LabelScope::default() } else {
@@ -384,7 +386,7 @@ grants:
         for (rules, subject, grant, reason) in [
             ("", "kernel", "{access: READ_WRITE, labels: {}, erase: true}", "erase: true requires labels: {all: true}"),
             ("", "kernel", "{access: DENY, labels: {all: true}, erase: true}", "DENY cannot have erase: true"),
-            ("", "kernel", "{access: READ, labels: {all: true}, export: true}", "'export'"),
+            ("", "kernel", "{access: READ, labels: {all: true}, export: true}", "asks for a capability"),
             ("", "kernel", "{access: DENY, labels: {read: [a]}}", "lists labels.read"),
             ("", "kernel", "{access: READ, labels: {write: [a]}}", "lists labels.write"),
             ("", "kernel", "{access: READ, labels: {read: [a]}, control: true}", "Control grant requires"),

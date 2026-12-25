@@ -106,8 +106,8 @@ impl SecretRef {
     }
 }
 
-/// Resolves [`SecretRef`] values ONLY in the secret fields of an `engine` YAML mapping (`authn` password/clientSecret,
-/// and `!S3` remote credentials), and refuses `!Env` or `!File` tags on every non-secret field.
+/// Resolves [`SecretRef`] values ONLY in the secret fields of an `engine` YAML mapping (`authn` password and
+/// clientSecret), and refuses `!Env` or `!File` tags on every non-secret field.
 pub(crate) fn resolve_engine_secrets(engine: &mut Yaml, environment: &Environment) -> Result<()> {
     if engine.is_null() {
         return Ok(());
@@ -122,7 +122,6 @@ pub(crate) fn resolve_engine_secrets(engine: &mut Yaml, environment: &Environmen
         };
         match name {
             "authn" => resolve_authn(value, environment)?,
-            "remotes" => resolve_remotes(value, environment)?,
             other => reject_secret_tags(value, other)?,
         }
     }
@@ -138,24 +137,6 @@ pub(crate) fn resolve_authn(value: &mut Yaml, environment: &Environment) -> Resu
         "!OpenIdConnect" => resolve_mapping_secrets(&mut tagged.value, "authn", &["clientSecret"], environment),
         _ => reject_secret_tags(&tagged.value, "authn"),
     }
-}
-
-fn resolve_remotes(value: &mut Yaml, environment: &Environment) -> Result<()> {
-    let Yaml::Mapping(remotes) = value else {
-        return reject_secret_tags(value, "remotes");
-    };
-    for (alias, entry) in remotes.iter_mut() {
-        let path = format!("remotes.{}", alias.as_str().unwrap_or("?"));
-        if let Yaml::Tagged(tagged) = entry {
-            match tagged.tag.to_string().as_str() {
-                "!S3" => resolve_mapping_secrets(&mut tagged.value, &path, &["accessKey", "secretKey"], environment)?,
-                _ => reject_secret_tags(&tagged.value, &path)?,
-            }
-        } else {
-            reject_secret_tags(entry, &path)?;
-        }
-    }
-    Ok(())
 }
 
 fn resolve_mapping_secrets(

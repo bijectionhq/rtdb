@@ -2,7 +2,7 @@ use rtdb_trust::rights::{Right, RightSet};
 use std::time::Duration;
 use rtdb_auth::{AuthConfig, Method};
 use chrono::TimeDelta;
-use rtdb_host::config::{KeyVaultSettings, NodeConfiguration, RemoteConfig, parse_duration, parse_signed_duration};
+use rtdb_host::config::{NodeConfiguration, parse_duration, parse_signed_duration};
 
 fn decode(yaml: &str) -> rtdb_value::error::Result<NodeConfiguration> { NodeConfiguration::from_yaml_with_environment(yaml, &|_| None, false, std::time::UNIX_EPOCH) }
 
@@ -66,8 +66,7 @@ fn single_root_config_requires_a_password_or_explicit_local_opt_in() {
 #[test]
 fn embedded_node_defaults_are_the_server_defaults() {
     let config = decode("{}").unwrap();
-    assert_eq!(config.indexer.flush_duration, Duration::from_secs(15 * 60));
-    assert_eq!(config.compactor.threads, rtdb_host::config::default_compaction_threads(|_| None));
+    assert_eq!(config.compactor.threads, rtdb_host::config::default_compaction_threads());
 }
 
 #[test]
@@ -76,9 +75,6 @@ fn startup_defaults_match_the_pinned_factories() {
     assert_eq!(config.pgwire.unwrap().connections, 42);
     let grpc = config.grpc.unwrap();
     assert_eq!(grpc.flight_sql.unwrap().transaction_idle_timeout, Duration::from_secs(1800));
-    assert_eq!(config.indexer.log_limit, 64);
-    assert_eq!(config.indexer.page_limit, 1024);
-    assert_eq!(config.indexer.flush_duration, Duration::from_secs(900));
     assert_eq!(config.memory_cache.maximum_ratio, 0.5);
     assert!(config.disk_cache.is_none());
     assert!(matches!(config.auth, AuthConfig::Disabled));
@@ -186,21 +182,54 @@ fn pgwire_timezone_defaults_to_utc_and_ignores_host_tz() {
 }
 
 #[test]
-fn nonpositive_compactor_threads_disable_the_compactor() {
-    for threads in [0, -1] { assert_eq!(decode(&format!("compactor: {{threads: {threads}}}")).unwrap().compactor.threads, 0); }
+fn zero_compactor_threads_disable_the_compactor_and_a_negative_count_is_refused() {
+    assert_eq!(decode("compactor: {threads: 0}").unwrap().compactor.threads, 0);
+    let error = decode("compactor: {threads: -1}").unwrap_err();
+    assert!(error.to_string().contains("compactor.threads"), "{error}");
 }
 
 #[test]
-fn startup_environment_resolves_inside_provider_properties_and_numeric_fields() {
-    let environment = |name: &str| match name { "ACCESS_KEY" => Some("access".into()), "CONNECTIONS" => Some("8081".into()), "RTDB_PASSWORD" => Some("secret".into()), "RTDB_SKIP_TXS" => Some("9, 2".into()), _ => None };
-    let config = NodeConfiguration::from_yaml_with_environment("remotes:\n  objects: !S3\n    accessKey: !Env ACCESS_KEY\n    secretKey: 'secret-config'\npgwire:\n  maxConnections: !Env CONNECTIONS", &environment, false, std::time::UNIX_EPOCH).unwrap();
+fn startup_environment_resolves_inside_nested_and_numeric_fields() {
+    let environment = |name: &str| match name { "CONNECTIONS" => Some("8081".into()), "RTDB_PASSWORD" => Some("secret".into()), _ => None };
+    let config = NodeConfiguration::from_yaml_with_environment("pgwire:\n  maxConnections: !Env CONNECTIONS", &environment, false, std::time::UNIX_EPOCH).unwrap();
     assert_eq!(config.pgwire.as_ref().unwrap().connections, 8081);
-    assert_eq!(config.indexer.skip_transactions.iter().map(|position| position.0).collect::<Vec<_>>(), vec![2, 9]);
-    assert!(matches!(config.remotes.get("objects"), Some(RemoteConfig::S3 { access_key, .. }) if access_key.expose() == "access"));
     assert!(!format!("{config:?}").contains("secret"));
-    assert!(!format!("{:?}", config.remotes).contains("secret-config"));
     let AuthConfig::SingleRootUser { password } = config.auth else { panic!() };
     assert_eq!(password.expose(), "secret");
+}
+
+#[test]
+fn a_password_in_the_environment_contradicts_a_passwordless_root() {
+    let environment = |name: &str| (name == "RTDB_PASSWORD").then(|| "hunter2".to_owned());
+    let error = NodeConfiguration::from_yaml_with_environment("authn: !SingleRootUser {insecureLocal: true}", &environment, false, std::time::UNIX_EPOCH).unwrap_err();
+    assert!(error.to_string().contains("mutually exclusive") && !error.to_string().contains("hunter2"), "{error}");
+}
+
+#[test]
+fn settings_that_nobody_reads_are_refused_by_name_and_without_their_values() {
+    for (yaml, name) in [
+        ("remotes: {objects: !S3 {accessKey: hunter2, secretKey: hunter2}}", "remotes"),
+        ("indexer: {logLimit: 64}", "indexer"),
+        ("search: {threads: 1}", "threads"),
+        ("defaultLocalErasure: true", "defaultLocalErasure"),
+        ("defaultV1Serving: true", "defaultV1Serving"),
+        ("skipDbs: [orders]", "skipDbs"),
+    ] {
+        let error = decode(yaml).unwrap_err().to_string();
+        assert!(error.contains(name) && !error.contains("hunter2"), "{yaml}: {error}");
+        let error = NodeConfiguration::from_engine(rtdb_host::config::yaml::parse_yaml(yaml).unwrap(), std::time::UNIX_EPOCH).unwrap_err().to_string();
+        assert!(error.contains(name) && !error.contains("hunter2"), "{yaml}: {error}");
+    }
+}
+
+#[test]
+fn a_cache_states_its_size_once() {
+    for yaml in ["memoryCache: {maxSizeBytes: 1024, maxSizeRatio: 0.5}", "diskCache: {path: /cache, maxSizeBytes: 1024, maxSizeRatio: 0.5}"] {
+        let error = decode(yaml).unwrap_err();
+        assert!(error.to_string().contains("not both"), "{error}");
+    }
+    assert_eq!(decode("memoryCache: {maxSizeRatio: 0.25}").unwrap().memory_cache.maximum_ratio, 0.25);
+    for size in ["0", "-1"] { assert!(decode(&format!("memoryCache: {{maxSizeBytes: {size}}}")).is_err()); }
 }
 
 #[test]
@@ -373,23 +402,8 @@ fn an_oidc_subject_erases_only_by_a_stated_grant_and_is_never_trusted_without_a_
 
 #[test]
 fn startup_rejects_unknown_fields() {
-    assert!(decode("indexer: {logLmit: 5}").is_err());
     assert!(decode("pgwire: {maxConnection: 4}").is_err());
     assert!(decode("memoryCache: {maxSizeRatio: 1.1}").is_err());
-    assert!(decode("remotes: {azure: !AzureBlob {connectionString: secret}}").is_err());
-}
-
-#[test]
-fn startup_rejects_a_kafka_remote() {
-    let error = decode("remotes: {source: !Kafka {bootstrapServers: 'broker:9092', propertiesMap: {security.protocol: SSL}}}").unwrap_err();
-    assert_eq!(error.message.as_deref(), Some("Unknown remote configuration tag '!Kafka'"));
-}
-
-#[test]
-fn startup_rejects_postgres_remote_configuration() {
-    let yaml = "remotes: {source: !Postgres {hostname: source, database: source, username: user, password: fixture}}";
-    let error = decode(yaml).unwrap_err();
-    assert_eq!(error.message.as_deref(), Some("Unknown remote configuration tag '!Postgres'"));
 }
 
 #[test]
@@ -422,11 +436,6 @@ fn durations_keep_fractional_and_component_sign_semantics() {
 #[test]
 fn scan_tie_order_is_not_configurable() {
     assert!(decode("compactor: {scanTieOrderFromNamingEpoch: 7}").is_err());
-}
-
-#[test]
-fn retired_optimistic_conflict_limit_is_rejected() {
-    assert!(decode("indexer: {optimisticConflictLimit: 5}").is_err());
 }
 
 #[test]
@@ -480,8 +489,7 @@ fn node_options_split_the_shared_memory_between_cache_and_execution() {
 }
 
 #[test]
-fn removed_block_and_garbage_window_keys_are_rejected() {
-    assert!(decode("indexer: {rowsPerBlock: 42}").is_err());
+fn removed_garbage_window_keys_are_rejected() {
     for key in ["blocksToKeep: 4", "garbageLifetime: PT12H", "readerLease: PT1H", "readerLeaseMargin: PT1H"] {
         assert!(decode(&format!("garbageCollector: {{{key}}}")).is_err(), "{key}");
     }
@@ -491,71 +499,11 @@ fn removed_block_and_garbage_window_keys_are_rejected() {
 fn search_is_on_by_default_and_switches_off_without_touching_other_settings() {
     let defaults = decode("{}").unwrap();
     assert!(defaults.search.enabled);
-    assert_eq!(decode("search: {threads: 3}").unwrap().search.threads, 3);
     let off = decode("search: {enabled: false}").unwrap();
     assert!(!off.search.enabled);
     assert!(off.node_options(8192).unwrap().scan_acceleration && defaults.node_options(8192).unwrap().scan_acceleration);
     assert_eq!(off.compactor.threads, defaults.compactor.threads);
-    assert!(decode("search: {threads: 0}").is_err());
     assert!(decode("search: {unknown: 1}").is_err());
-}
-
-#[test]
-fn search_settings_reject_removed_write_format_key() {
-    assert_eq!(decode("{}").unwrap().search.threads, 1);
-    assert_eq!(decode("search: {threads: 2}").unwrap().search.threads, 2);
-    assert!(decode("search: {writeFormat: 13}").is_err());
-    assert!(decode("search: {writeFormat: 16}").is_err());
-}
-
-#[test]
-fn default_erasure_reads_yaml_then_its_historical_environment_variables() {
-    let off = decode("{}").unwrap().default_erasure;
-    assert!(!off.local);
-    let on = decode("defaultLocalErasure: true").unwrap().default_erasure;
-    assert!(on.local);
-    let environment = |name: &str| match name {
-        "RTDB_DEFAULT_LOCAL_ERASURE" => Some("1".into()),
-        _ => None,
-    };
-    let from_environment = NodeConfiguration::from_yaml_with_environment("{}", &environment, false, std::time::UNIX_EPOCH).unwrap().default_erasure;
-    assert!(from_environment.local);
-    let overridden = NodeConfiguration::from_yaml_with_environment("defaultLocalErasure: false", &environment, false, std::time::UNIX_EPOCH).unwrap().default_erasure;
-    assert!(!overridden.local);
-    for value in ["true", "yes", " 1", "2"] {
-        let environment = |name: &str| (name == "RTDB_DEFAULT_LOCAL_ERASURE").then(|| value.to_owned());
-        assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &environment, false, std::time::UNIX_EPOCH).unwrap_err().code.name, "rtdb.host/invalid-node-config", "{value}");
-    }
-}
-
-#[test]
-fn key_vaults_are_captured_from_the_startup_environment() {
-    let environment = |name: &str| match name {
-        "RTDB_CLASSIC_KEY_VAULT" => Some("/vaults/classic".into()),
-        "RTDB_V1_CHECKPOINT_KEY_VAULT" => Some("/vaults/checkpoint".into()),
-        _ => None,
-    };
-    let expected = KeyVaultSettings { classic: Some("/vaults/classic".into()), v1_checkpoint: Some("/vaults/checkpoint".into()) };
-    for ingest in [false, true] {
-        assert_eq!(NodeConfiguration::from_yaml_with_environment("", &environment, ingest, std::time::UNIX_EPOCH).unwrap().key_vaults, expected);
-    }
-    assert_eq!(decode("").unwrap().key_vaults, KeyVaultSettings::default());
-}
-
-#[test]
-fn apple_sync_is_validated_from_the_startup_environment() {
-    let typo = |name: &str| (name == rtdb_host::config::APPLE_SYNC_SETTING).then(|| "fsnyc".to_owned());
-    assert_eq!(rtdb_host::config::apple_sync(&typo).unwrap_err().code.name, "rtdb.storage/apple-sync");
-    assert_eq!(NodeConfiguration::from_yaml_with_environment("{}", &typo, false, std::time::UNIX_EPOCH).unwrap_err().code.name, "rtdb.storage/apple-sync");
-    assert_eq!(rtdb_host::config::apple_sync(&|_| None).unwrap(), rtdb_store_fs::AppleSync::Full);
-    let weaker = |name: &str| (name == rtdb_host::config::APPLE_SYNC_SETTING).then(|| "fsync".to_owned());
-    assert_eq!(rtdb_host::config::apple_sync(&weaker).unwrap(), rtdb_store_fs::AppleSync::Fsync);
-
-    let full_config = NodeConfiguration::from_yaml_with_environment("{}", &|_| None, false, std::time::UNIX_EPOCH).unwrap();
-    let fsync_config = NodeConfiguration::from_yaml_with_environment("{}", &weaker, false, std::time::UNIX_EPOCH).unwrap();
-    assert_eq!(full_config.apple_sync, rtdb_store_fs::AppleSync::Full);
-    assert_eq!(fsync_config.apple_sync, rtdb_store_fs::AppleSync::Fsync);
-
 }
 
 #[test]

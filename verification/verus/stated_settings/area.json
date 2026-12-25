@@ -1,0 +1,249 @@
+{
+  "summary": "What a stated number of the node's configuration means. A cache size, a count of threads and the section of analytical readers are taken as they are written or refused, and the two parts of the node's memory fill its limit. The shell keeps how the YAML is read, the ratio, the durations, the texts of the refusals, and that a setting which nobody reads is refused by its name.",
+  "caller_sources": [
+    "rust/crates/host/src/config/mod.rs",
+    "rust/crates/host/src/config/node.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::setting_step::cache_size": "rust/crates/host/src/config/setting_step.rs",
+    "proof::setting_step::threads": "rust/crates/host/src/config/setting_step.rs",
+    "proof::setting_step::execution_share": "rust/crates/host/src/config/setting_step.rs",
+    "proof::setting_step::missing_bytes": "rust/crates/host/src/config/setting_step.rs",
+    "proof::setting_step::analytical_fault": "rust/crates/host/src/config/setting_step.rs",
+    "proof::laws::a_stated_size_is_taken_or_refused": "verification/verus/stated_settings/laws.rs",
+    "proof::laws::a_cache_that_fits_is_taken": "verification/verus/stated_settings/laws.rs",
+    "proof::laws::what_is_missing_closes_the_gap": "verification/verus/stated_settings/laws.rs",
+    "proof::laws::a_taken_section_is_read_whole": "verification/verus/stated_settings/laws.rs",
+    "proof::laws::a_plain_section_is_taken": "verification/verus/stated_settings/laws.rs"
+  },
+  "controls": {
+    "a_ratio_overrides_the_bytes": {
+      "defect": "A size in bytes beside a ratio is dropped without a word.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "find": "                Err(SizeFault::Twice)\n",
+          "replace": "                Ok(None)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "function": "cache_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_size_of_zero_is_taken": {
+      "defect": "A cache of zero bytes is taken.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "find": "} else if bytes <= 0 {",
+          "replace": "} else if bytes < 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "function": "cache_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_negative_count_switches_off": {
+      "defect": "A negative count of threads switches the work off, as zero does.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "find": "if count < 0 { None }",
+          "replace": "if count < 0 { Some(0) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "function": "threads",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "execution_gets_the_whole_limit": {
+      "defect": "The execution region is given the memory of the cache too.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "find": "        Ok(limit - cache)\n",
+          "replace": "        Ok(limit)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "function": "execution_share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cache_takes_everything": {
+      "defect": "A cache as large as the limit leaves nothing for execution.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "find": "} else if cache >= limit {",
+          "replace": "} else if cache > limit {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "function": "execution_share",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exact_limit_is_short": {
+      "defect": "A limit that is just enough is told as one that lacks zero bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "find": "if limit >= needed { None }",
+          "replace": "if limit > needed { None }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "function": "missing_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_writer_is_given_reader_memory": {
+      "defect": "The memory region of a reader is taken on a node that is none, where nothing reads it.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "find": "        if !stated.reader {\n",
+          "replace": "        if false {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "function": "analytical_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_deals_slices": {
+      "defect": "A reader takes a count of slices, which it never deals.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "find": "        if stated.reader {\n",
+          "replace": "        if false {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "function": "analytical_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reader_lists_readers": {
+      "defect": "A reader takes endpoints of other readers, which it never asks.",
+      "mutate": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "find": "if stated.reader && stated.endpoints {",
+          "replace": "if false {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/host/src/config/setting_step.rs",
+          "function": "analytical_fault",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_stated_size_is_not_passed_on": {
+      "defect": "The size that was written is not asked about, so the ratio decides.",
+      "mutate": [
+        {
+          "file": "verification/verus/stated_settings/laws.rs",
+          "find": "    cache_size(Some(bytes), ratio_stated)\n",
+          "replace": "    cache_size(None, ratio_stated)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stated_settings/laws.rs",
+          "function": "a_stated_size_is_taken_or_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_limit_is_given_as_the_cache": {
+      "defect": "The limit is given in place of the cache, and a cache that fits is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/stated_settings/laws.rs",
+          "find": "    execution_share(limit, cache)\n",
+          "replace": "    execution_share(limit, limit)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stated_settings/laws.rs",
+          "function": "a_cache_that_fits_is_taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fault_of_a_section_is_passed_over": {
+      "defect": "A section is taken whatever is wrong with it.",
+      "mutate": [
+        {
+          "file": "verification/verus/stated_settings/laws.rs",
+          "find": "    fault.is_none()\n",
+          "replace": "    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stated_settings/laws.rs",
+          "function": "a_taken_section_is_read_whole",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_plain_section_is_refused": {
+      "defect": "A section that says only its mode is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/stated_settings/laws.rs",
+          "find": "        }\n    }\n    out\n}",
+          "replace": "        }\n    }\n    Some(AnalyticalFault::NoMemory)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stated_settings/laws.rs",
+          "function": "a_plain_section_is_taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

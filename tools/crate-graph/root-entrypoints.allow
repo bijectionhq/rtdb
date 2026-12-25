@@ -146,10 +146,7 @@ rtdb-host	rust/crates/host/src/config/domain.rs	struct DomainSettings	Parses or 
 rtdb-host	rust/crates/host/src/config/domain.rs	struct PlaintextCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/domain.rs	struct EraseRetirementSettings	Supplies the policy authorizing retirement of erased unit keys.
 rtdb-host	rust/crates/host/src/config/hosted.rs	const HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	const APPLE_SYNC_SETTING	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	const QUERY_SPILL_LIMIT_SETTING	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	enum ModuleSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	fn apple_sync	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn configured_access	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn default_compaction_threads	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	fn parse_duration	Parses or carries typed host startup configuration.
@@ -160,13 +157,10 @@ rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_ya
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn with_adapter_heads	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn with_adapter_lifecycle	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct CompactorSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	struct DefaultErasureSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct DiskCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct FlightSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct GarbageSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct GrpcSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	struct IndexerSettings	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	struct KeyVaultSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct MemoryCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct NodeConfiguration	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	struct OtlpSettings	Parses or carries typed host startup configuration.
@@ -181,7 +175,6 @@ rtdb-host	rust/crates/host/src/config/mod.rs	use bounded::ParsedYamlDocument	Par
 rtdb-host	rust/crates/host/src/config/mod.rs	use domain::DomainSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use domain::PlaintextCacheSettings	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use hosted::HOSTED_CONFIGURATION_FIELDS	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/mod.rs	use remotes::RemoteConfig	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	impl NodeConfiguration > fn from_engine	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	mod yaml	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/mod.rs	use domain::EraseRetirementSettings	Exposes the erase-retirement policy in the host configuration API.
@@ -191,7 +184,6 @@ rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn node_o
 rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn node_timezone	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn pgwire_timezone	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/config/node.rs	impl NodeConfiguration > fn execution_memory	Parses or carries typed host startup configuration.
-rtdb-host	rust/crates/host/src/config/remotes.rs	enum RemoteConfig	Parses or carries typed host startup configuration.
 rtdb-host	rust/crates/host/src/driver.rs	enum HostExit	Supervises one hosted process: its driver, lifecycle and addresses.
 rtdb-host	rust/crates/host/src/driver.rs	enum HostStatus	Supervises one hosted process: its driver, lifecycle and addresses.
 rtdb-host	rust/crates/host/src/driver.rs	impl HostDriver > fn run	Supervises one hosted process: its driver, lifecycle and addresses.

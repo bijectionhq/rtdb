@@ -416,7 +416,7 @@ entity PublicationReceipt {
 
 ---- Rules
 
--- Node configuration admits named object-store remotes through the remotes map.
+-- Node configuration names no object store: the deployment does. A setting that no part of the node reads is refused by its name.
 -- AWS exchanges for S3 data, registers and key buckets and for KMS keys use the pooled streaming outbound transport.
 -- Every S3 and KMS client is scoped to its own bucket or service origins in its region and uses the process's one explicitly selected credential provider.
 -- The cloud deployment opens S3 for domain objects and conditional registers.

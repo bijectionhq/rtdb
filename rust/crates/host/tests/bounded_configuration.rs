@@ -15,14 +15,14 @@ fn empty() -> Environment { Environment(BTreeMap::new()) }
 #[test]
 fn bounded_yaml_preserves_provider_tags_aliases_and_environment_defaults() {
     let memory = MemoryBudget::new(8 * 1024 * 1024);
-    let yaml = "nodeId: &name shared-host\nskipDbs: [*name]\ndiskCache: {path: !Env RTDB_CACHE_PATH}\n";
+    let yaml = "nodeId: &name shared-host\ncensusClientRoots: [*name]\ndiskCache: {path: !Env RTDB_CACHE_PATH}\n";
     let environment = Environment(BTreeMap::from([("RTDB_CACHE_PATH".into(), "/tmp/native-cache".into()), ("RTDB_PASSWORD".into(), "password".into())]));
     let parsed = ParsedConfiguration::from_yaml(yaml, &environment, &memory, false, std::time::UNIX_EPOCH).unwrap();
     let expected = NodeConfiguration::from_yaml_with_environment(yaml, &|name| environment.0.get(name).cloned(), false, std::time::UNIX_EPOCH).unwrap();
     assert_eq!(parsed.configuration().disk_cache.as_ref().unwrap().path, expected.disk_cache.unwrap().path);
     assert_eq!(parsed.configuration().disk_cache.as_ref().unwrap().path, std::path::Path::new("/tmp/native-cache"));
     assert_eq!(parsed.configuration().node_id, "shared-host");
-    assert!(parsed.configuration().skipped_databases.contains("shared-host"));
+    assert!(parsed.configuration().census_client_roots.iter().any(|root| root.to_string() == "shared-host"));
     assert!(memory.used_bytes() > yaml.len());
     drop(parsed); assert_eq!(memory.used_bytes(), 0);
 }

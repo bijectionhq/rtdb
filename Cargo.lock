@@ -4611,7 +4611,6 @@ dependencies = [
  "rtdb-sql-indexes",
  "rtdb-sql-syntax",
  "rtdb-store",
- "rtdb-store-fs",
  "rtdb-text",
  "rtdb-text-epochs",
  "rtdb-trust",

@@ -12,16 +12,21 @@ pub(super) fn check(document: &Yaml) -> Result<()> {
     #[allow(clippy::expect_used, reason = "The text is a constant of this program.")]
     let fields = serde_json::from_str(HOSTED_CONFIGURATION_FIELDS)
         .expect("the embedded hosted configuration contract is valid JSON");
-    check_value(document, &fields)
+    check_value(document, &fields, "")
 }
 
-fn check_value(value: &Yaml, fields: &Value) -> Result<()> {
-    let rejected = || invalid("Unexpected field, tag, or value shape in Multi RTDB configuration");
+/// Refuses a setting that is not in the table. The refusal names the setting by its path and never repeats a value, because
+/// a value may be a secret.
+fn check_value(value: &Yaml, fields: &Value, path: &str) -> Result<()> {
+    let malformed = || invalid(match path {
+        "" => "The engine settings must be a mapping of named fields".to_owned(),
+        _ => format!("The engine setting '{path}' has an unexpected tag or shape"),
+    });
     if let Some(tags) = fields.get("$tags") {
-        let Yaml::Tagged(value) = value else { return Err(rejected()); };
+        let Yaml::Tagged(value) = value else { return Err(malformed()); };
         let tag = value.tag.to_string();
-        let selected = tags.get(tag.as_str()).ok_or_else(rejected)?;
-        return check_value(&value.value, selected);
+        let selected = tags.get(tag.as_str()).ok_or_else(malformed)?;
+        return check_value(&value.value, selected, path);
     }
 
     match (value, fields) {
@@ -29,17 +34,19 @@ fn check_value(value: &Yaml, fields: &Value) -> Result<()> {
         (Yaml::Bool(_) | Yaml::Number(_) | Yaml::String(_), Value::Bool(true)) => Ok(()),
         (Yaml::Mapping(values), Value::Object(keys)) => {
             for (name, value) in values {
-                let name = name.as_str().ok_or_else(rejected)?;
-                let field = keys.get(name).or_else(|| keys.get("*")).ok_or_else(rejected)?;
-                check_value(value, field)?;
+                let name = name.as_str().ok_or_else(malformed)?;
+                let path = if path.is_empty() { name.to_owned() } else { format!("{path}.{name}") };
+                let field = keys.get(name).or_else(|| keys.get("*"))
+                    .ok_or_else(|| invalid(format!("Unknown engine setting '{path}'")))?;
+                check_value(value, field, &path)?;
             }
             Ok(())
         }
         (Yaml::Sequence(values), Value::Array(items)) => {
-            let [item] = items.as_slice() else { return Err(rejected()); };
-            values.iter().try_for_each(|value| check_value(value, item))
+            let [item] = items.as_slice() else { return Err(malformed()); };
+            values.iter().try_for_each(|value| check_value(value, item, path))
         }
-        _ => Err(rejected()),
+        _ => Err(malformed()),
     }
 }
 
@@ -57,7 +64,6 @@ mod tests {
             "paging: {pageTokenTtl: PT5M}",
             "typedReadTimeout: PT1M",
             "authn: !UserList {users: {principal: {incarnation: 00000000-0000-0000-0000-000000000001, password: !BCrypt fixture}}}",
-            "remotes: {source: !S3 {accessKey: access, secretKey: secret}}",
             "modules: []",
             "censusClientRoots: [metering]",
             "domainStorage: {collectionInterval: PT10S, plaintextCache: {memoryBytes: 1024}}",
@@ -74,9 +80,6 @@ mod tests {
             "grpc: {port: 3000}",
             "pgwire: {port: 5432}",
             "authn: !UserList {user: {principal: !BCrypt fixture}}",
-            "remotes: {source: !S3 {accessKey: access, secretTypo: secret}}",
-            "remotes: {source: !Kafka {bootstrapServers: broker}}",
-            "remotes: {source: !Postgres {hostname: source, database: source, username: user, password: fixture}}",
             "log: !Local {path: /log}",
             "storage: !Local {path: /objects}",
             "log: !Env LOG",
@@ -95,6 +98,23 @@ mod tests {
             "analytical: {unknownField: 1}",
         ] {
             assert!(check(&parse_yaml(yaml).unwrap()).is_err());
+        }
+    }
+    #[test]
+    fn a_refusal_names_the_setting_and_never_a_value() {
+        for (yaml, named) in [
+            ("remotes: {source: !S3 {accessKey: hunter2, secretKey: hunter2}}", "'remotes'"),
+            ("indexer: {logLimit: 1}", "'indexer'"),
+            ("search: {threads: 1}", "'search.threads'"),
+            ("search: {writeFormat: 1}", "'search.writeFormat'"),
+            ("defaultCheckpointRestoreDirectory: /restore", "'defaultCheckpointRestoreDirectory'"),
+            ("compactor: {thread: 1}", "'compactor.thread'"),
+            ("authn: !SingleRootUser {passwort: hunter2}", "'authn.passwort'"),
+            ("authn: !SingleRootUser {password: [hunter2]}", "'authn.password'"),
+            ("authn: hunter2", "'authn'"),
+        ] {
+            let error = check(&parse_yaml(yaml).unwrap()).unwrap_err().to_string();
+            assert!(error.contains(named) && !error.contains("hunter2"), "{yaml}: {error}");
         }
     }
 }

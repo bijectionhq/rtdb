@@ -1,45 +1,27 @@
-use rtdb_host::config::{NodeConfiguration, QUERY_SPILL_LIMIT_SETTING};
+use rtdb_host::config::NodeConfiguration;
 
-fn spill_limit(yaml: &str, environment: &impl Fn(&str) -> Option<String>, ingest: bool) -> rtdb_value::error::Result<u64> {
-    Ok(NodeConfiguration::from_yaml_with_environment(yaml, environment, ingest, std::time::UNIX_EPOCH)?.node_options(1 << 20)?.query.spill_limit_bytes)
+fn spill_limit(yaml: &str, ingest: bool) -> rtdb_value::error::Result<u64> {
+    Ok(NodeConfiguration::from_yaml_with_environment(yaml, &|_: &str| None, ingest, std::time::UNIX_EPOCH)?.node_options(1 << 20)?.query.spill_limit_bytes)
 }
 
 #[test]
-fn spill_limit_environment_reaches_node_query_options() {
-    assert_eq!(QUERY_SPILL_LIMIT_SETTING, "RTDB_QUERY_SPILL_LIMIT_BYTES");
+fn the_spill_limit_reaches_the_query_options_and_is_unlimited_unless_stated() {
     for ingest in [false, true] {
-        assert_eq!(spill_limit("", &|_: &str| None, ingest).unwrap(), rtdb_query::QueryOptions::UNLIMITED_SPILL, "no limit unless configured");
-    }
-    for (text, expected) in [("0", 0), (" 2048 ", 2048), ("18446744073709551615", u64::MAX)] {
-        let env = |key: &str| (key == QUERY_SPILL_LIMIT_SETTING).then(|| text.to_owned());
-        for ingest in [false, true] {
-            assert_eq!(spill_limit("", &env, ingest).unwrap(), expected, "{text:?}");
+        for yaml in ["", "query: {}"] {
+            assert_eq!(spill_limit(yaml, ingest).unwrap(), rtdb_query::QueryOptions::UNLIMITED_SPILL, "{yaml:?}");
+        }
+        for (text, expected) in [("0", 0), ("4096", 4096), ("18446744073709551615", u64::MAX)] {
+            assert_eq!(spill_limit(&format!("query: {{spillLimitBytes: {text}}}"), ingest).unwrap(), expected);
         }
     }
-    for text in ["-1", "1.5", "1GiB", ""] {
-        let env = |key: &str| (key == QUERY_SPILL_LIMIT_SETTING).then(|| text.to_owned());
-        assert!(spill_limit("", &env, false).is_err(), "{text:?}");
-    }
 }
 
 #[test]
-fn the_xtdb_spelling_of_the_spill_limit_is_not_read() {
-    let env = |key: &str| (key == "XTDB_QUERY_SPILL_LIMIT_BYTES").then(|| "2048".to_owned());
-    assert_eq!(spill_limit("", &env, false).unwrap(), rtdb_query::QueryOptions::UNLIMITED_SPILL);
-}
-
-#[test]
-fn the_yaml_spill_limit_overrides_the_environment() {
-    let env = |key: &str| (key == QUERY_SPILL_LIMIT_SETTING).then(|| "2048".to_owned());
-    for ingest in [false, true] {
-        assert_eq!(spill_limit("query: {spillLimitBytes: 4096}", &env, ingest).unwrap(), 4096);
-        assert_eq!(spill_limit("query: {spillLimitBytes: 0}", &|_| None, ingest).unwrap(), 0);
-        assert_eq!(spill_limit("query: {}", &env, ingest).unwrap(), 2048);
-    }
-    for yaml in ["query: {spillLimitBytes: -1}", "query: {spillLimitBytes: 1GiB}"] {
-        assert_eq!(spill_limit(yaml, &|_| None, false).unwrap_err().code.name, "rtdb.host/invalid-node-config", "{yaml}");
+fn a_spill_limit_that_is_no_byte_count_is_refused() {
+    for yaml in ["query: {spillLimitBytes: -1}", "query: {spillLimitBytes: 1GiB}", "query: {spillLimitBytes: 1.5}"] {
+        assert_eq!(spill_limit(yaml, false).unwrap_err().code.name, "rtdb.host/invalid-node-config", "{yaml}");
     }
     for yaml in ["query: {spillLimit: 4096}", "query: 4096"] {
-        assert!(spill_limit(yaml, &|_| None, false).is_err(), "{yaml}");
+        assert!(spill_limit(yaml, false).is_err(), "{yaml}");
     }
 }

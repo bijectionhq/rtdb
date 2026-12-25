@@ -100,7 +100,6 @@ rtdb-resolve.workspace = true
 rtdb-pgwire = { workspace = true, optional = true }
 rtdb-lang.workspace = true
 rtdb-flight-sql = { workspace = true, optional = true }
-rtdb-store-fs.workspace = true
 keyhome = { workspace = true, features = ["local"] }
 regex.workspace = true
 uuid.workspace = true

@@ -5,7 +5,7 @@ use rtdb_auth::AuthConfig;
 use rtdb_session::node_runtime::NodeOptions;
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{AnalyticalReaderMode, FlightSettings, NodeConfiguration, invalid, validate_analytical_endpoint_uri};
+use super::{AnalyticalReaderMode, FlightSettings, NodeConfiguration, invalid, setting_step::{self, ShareFault}, validate_analytical_endpoint_uri};
 
 impl NodeConfiguration {
     pub(crate) fn validate_client_auth(&self) -> Result<()> {
@@ -40,15 +40,14 @@ impl NodeConfiguration {
     /// Splits the allocation between cache and execution.
     pub fn node_options(&self, allocation_limit_bytes: usize) -> Result<NodeOptions> {
         let cache_bytes = self.memory_cache.maximum_bytes.unwrap_or_else(|| (allocation_limit_bytes as f64 * self.memory_cache.maximum_ratio) as usize);
-        if cache_bytes == 0 { return Err(invalid("Memory cache allocation budget must be positive")); }
-        if cache_bytes >= allocation_limit_bytes { return Err(invalid("Memory cache must leave a positive ordinary execution allocation budget")); }
-        let execution_memory_bytes = allocation_limit_bytes - cache_bytes;
+        let execution_memory_bytes = setting_step::execution_share(allocation_limit_bytes, cache_bytes).map_err(|fault| invalid(match fault {
+            ShareFault::NoCache => "Memory cache allocation budget must be positive",
+            ShareFault::NoExecution => "Memory cache must leave a positive ordinary execution allocation budget",
+        }))?;
         let mut options = NodeOptions::default();
         options.default_timezone = self.node_timezone().to_owned();
         options.statement_timeout = self.statement_timeout;
-        options.query.join_build_rows = self.join_build_rows;
         if let Some(limit) = self.query_spill_limit_bytes { options.query.spill_limit_bytes = limit; }
-        options.query.generate_series_end_exclusive = self.generate_series_end_exclusive;
         options.execution_memory_bytes = execution_memory_bytes;
         Ok(options)
     }
@@ -171,7 +170,7 @@ pub(crate) fn require_page_schema(execution_memory_bytes: usize) -> Result<()> {
 /// same sizes on every node, so a smaller node starts, and it goes beyond its limit for such an erase.
 pub(crate) fn erase_reserve_shortage(allocation_limit_bytes: usize) -> Option<usize> {
     use rtdb_budget::memory::{ERASE_PAGE_BYTES, ERASE_READ_BYTES};
-    (ERASE_READ_BYTES + ERASE_PAGE_BYTES).checked_sub(allocation_limit_bytes).filter(|missing| *missing != 0)
+    setting_step::missing_bytes(ERASE_READ_BYTES + ERASE_PAGE_BYTES, allocation_limit_bytes)
 }
 
 #[test]

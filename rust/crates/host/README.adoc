@@ -95,7 +95,9 @@ Publication, export-capture and signal-registration errors also close or join th
 == Node configuration
 
 Run the process declared by the deployment configuration with `rtdb run --config FILE`.
-The node applies indexing enablement, skipped transaction IDs, trie limits, flush policy, compactor options, GC options and database membership from its startup settings.
+The node applies its compactor options, GC options and cache sizes from its startup settings.
+A setting that no part of the node reads is refused by its name, and the refusal never repeats a value.
+Two settings that contradict each other are refused too, such as `maxSizeBytes` beside `maxSizeRatio` of one cache.
 `--memory-limit` or `RTDB_MEMORY_LIMIT_BYTES` controls the allocation ceiling shared by the cache and execution regions.
 A node or worker whose execution region is below 64 MiB does not start, because one page schema may need that much.
 Without either, it is half the memory the process may use: physical memory, lowered to the tightest `memory.max` (cgroup v2) or `memory.limit_in_bytes` (cgroup v1) on the process's own cgroup, as `/proc/self/cgroup` names it, or on any ancestor.
@@ -104,10 +106,6 @@ A small container therefore gets a budget below one GiB rather than one the kern
 CLI and embedded startup reserve parser events before parsing, each expanded YAML alias value before construction, and environment values before copying.
 The data-only EDN adapter uses the same charged environment lookup and a bound on its input-derived syntax tree.
 The startup owner retains the resulting lease through server shutdown.
-`RTDB_JOIN_SPILL_THRESHOLD` sets the shared query option that disables join Bloom/IID pushdowns above the configured build-row count.
-The default is 100,000, and zero or negative values disable filters for nonempty builds.
-A value that is not a signed 64-bit integer keeps the default, as XTDB's `parse-long` does.
-YAML, EDN, and packaged server startup use the same captured environment value.
 A PostgreSQL session whose client names no zone starts in the node's declared `defaultTz` (defaulting to `UTC`); host `TZ` and `/etc/localtime` are never read.
 The writer publishes catalog checkpoints off the commit path against the ordered database log.
 Token keys and checkpoint generations live in the `domainStorage` key service: a node with a `domainStorage` section opens its `BucketKeyService` at startup.
@@ -130,9 +128,9 @@ The staging trace uses the L0 start as a shared origin for catalog preparation, 
 When the trace marks `worker_pool` true, the worker's call and return timestamps bracket enqueueing the job.
 One process owns a storage root's segments at a time, so offline repair and restore commands run against a stopped node.
 The binary validates it from startup configuration and threads it explicitly into local stores, logs, vaults and logs; library code performs no process-global lookup, and direct constructors default to `F_FULLFSYNC`.
-`query.spillLimitBytes`, or `RTDB_QUERY_SPILL_LIMIT_BYTES` when the YAML sets none, caps the bytes one query's spill files may hold at once; zero is a limit like any other and refuses the first spilled byte.
-XTDB has no such setting, so it carries the RTDB prefix; the earlier `XTDB_QUERY_SPILL_LIMIT_BYTES` spelling is no longer read.
-Without either, a query's spill is unlimited, as in XTDB, for server and embedded nodes alike; a configured limit is an opt-in, and a query that passes it fails with SQLSTATE 53400 (`rtdb.query/spill-limit`, `ConfigurationLimitExceeded`), as PostgreSQL's `temp_file_limit` does.
+`query.spillLimitBytes` caps the bytes one query's spill files may hold at once; zero is a limit like any other and refuses the first spilled byte.
+No environment variable sets it.
+Without it, a query's spill is unlimited, as in XTDB, for server and embedded nodes alike; a configured limit is an opt-in, and a query that passes it fails with SQLSTATE 53400 (`rtdb.query/spill-limit`, `ConfigurationLimitExceeded`), as PostgreSQL's `temp_file_limit` does.
 A value that is not a non-negative integer, or another key in the `query` section, fails startup.
 Each spilling operator decides from its configured share of memory, never from what the budget has free.
 Sorts spill sorted runs once their block, ordering scratch included, passes `sort_memory_bytes`, and merge them, as XTDB's external sort does.
@@ -162,12 +160,6 @@ Tracing and cloud metric exporter construction and lifecycle paths are source-wr
 Exact Micrometer output and the configuration bounds' runtime allocation qualification remain pending.
 No binary, listener, test or release artifact has been executed during Phase 1.
 HTTP, TLS, configuration, CLI, metrics payload lifetime and server lifecycle test sources are written for Phase 2.
-
-`RTDB_GENERATE_SERIES_END_EXCLUSIVE` is captured when node configuration is read.
-A case-insensitive `true` enables exclusive SQL GENERATE_SERIES endpoints; all other values, including whitespace-padded values, leave the inclusive default.
-RANGE remains exclusive.
-The captured policy reaches prepared SQL, direct queries, static transaction expansion and transaction-time SQL resolution.
-`tests/series_setting.rs` contains the environment decoding and shared node-options regression source.
 
 === Query execution diagnostics
 

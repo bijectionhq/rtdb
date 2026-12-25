@@ -1,19 +1,19 @@
 mod authentication;
 mod stated_grant;
+mod setting_step;
 pub mod yaml;
-mod remotes;
 mod node;
 mod bounded;
 mod hosted;
 mod domain;
 
-use std::{collections::{BTreeMap, BTreeSet}, path::PathBuf, time::Duration};
+use std::{collections::BTreeSet, path::PathBuf, time::Duration};
 use rtdb_auth::AuthConfig;
+use setting_step::SizeFault;
 use yaml::{Yaml, YamlFields, parse_yaml, resolve_env_vars, scalar_string};
-use {rtdb_value::error::{Anomaly, Result}, rtdb_value::position::TxId};
+use rtdb_value::error::{Anomaly, Result};
 
 pub(crate) use node::{erase_reserve_shortage, require_page_schema};
-pub use remotes::RemoteConfig;
 pub use bounded::{ConfigurationEnvironment, EnvironmentValue, ParsedConfiguration, ParsedYamlDocument};
 pub use hosted::HOSTED_CONFIGURATION_FIELDS;
 pub use domain::{DomainSettings, EraseRetirementSettings, PlaintextCacheSettings};
@@ -70,15 +70,15 @@ impl AnalyticalSettings {
     }
 
     pub(crate) fn validate(&self) -> Result<()> {
+        if let Some(fault) = setting_step::analytical_fault(setting_step::Analytical {
+            reader: self.is_stateless_reader(), memory_bytes: self.analytical_memory_bytes, slices: self.parallel_slices,
+            endpoints: !self.analytical_endpoints.is_empty(),
+        }) {
+            return Err(invalid(fault.reason()));
+        }
         if let Some(bytes) = self.analytical_memory_bytes {
-            if bytes == 0 {
-                return Err(invalid("analytical.analyticalMemoryBytes must be positive"));
-            }
             usize::try_from(bytes)
                 .map_err(|_| invalid("analytical.analyticalMemoryBytes exceeds addressable memory"))?;
-        }
-        if matches!(self.parallel_slices, Some(0)) {
-            return Err(invalid("analytical.parallelSlices must be positive"));
         }
         for uri in &self.analytical_endpoints {
             validate_analytical_endpoint_uri(uri)?;
@@ -118,39 +118,16 @@ pub struct DiskCacheSettings { pub path: PathBuf, pub maximum_bytes: Option<u64>
 pub struct PeerCacheSettings { pub enabled: bool, pub timeout: Duration }
 impl Default for PeerCacheSettings { fn default() -> Self { Self { enabled: true, timeout: Duration::from_millis(50) } } }
 #[derive(Clone, Debug)]
-pub struct IndexerSettings { pub log_limit: usize, pub page_limit: usize, pub flush_duration: Duration, pub skip_transactions: BTreeSet<TxId>, pub enabled: bool }
-#[derive(Clone, Debug)]
 pub struct CompactorSettings {
     pub threads: usize,
 }
 /// Full-text search's index lane; with it off, `MATCH` is still answered, by scanning.
 #[derive(Clone, Debug)]
-pub struct SearchSettings { pub enabled: bool, pub threads: usize }
+pub struct SearchSettings { pub enabled: bool }
 #[derive(Clone, Debug)]
 pub struct GarbageSettings { pub enabled: bool }
 #[derive(Clone, Debug)]
 pub struct TracingSettings { pub enabled: bool, pub endpoint: String, pub ca_anchors: Option<rtdb_outbound::TrustAnchors>, pub service_name: String, pub query_tracing: bool, pub transaction_tracing: bool }
-/// Physical erasure enrolment for fresh Default primaries; both are off unless configured.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct DefaultErasureSettings {
-    /// Enrols a fresh native Local primary for public v1 Erase; applies only with `defaultV1Serving`.
-    pub local: bool,
-}
-/// The original key vaults, captured from the startup environment.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct KeyVaultSettings {
-    /// `RTDB_CLASSIC_KEY_VAULT`: seals classic logs and objects.
-    pub classic: Option<PathBuf>,
-    /// `RTDB_V1_CHECKPOINT_KEY_VAULT`: gives the default database checkpoint generations in the domain key service, and is
-    /// the directory a sealed erasure enrollment enrolls.
-    pub v1_checkpoint: Option<PathBuf>,
-}
-impl KeyVaultSettings {
-    fn decode(environment: &impl Fn(&str) -> Option<String>) -> Self {
-        let path = |name: &str| environment(name).map(PathBuf::from);
-        Self { classic: path("RTDB_CLASSIC_KEY_VAULT"), v1_checkpoint: path("RTDB_V1_CHECKPOINT_KEY_VAULT") }
-    }
-}
 #[derive(Clone, Debug)]
 pub enum ModuleSettings {
     CloudWatch { namespace: String },
@@ -207,7 +184,6 @@ pub struct NodeConfiguration {
     #[cfg(feature = "servers")]
     pub(crate) adapter_heads: Option<std::sync::Arc<rtdb_adapter_server::cell::heads::route::NodeHeads>>,
     pub(crate) cell_trust: Option<CellTrust>,
-    pub remotes: BTreeMap<String, RemoteConfig>,
     pub memory_cache: MemoryCacheSettings,
     pub disk_cache: Option<DiskCacheSettings>,
     pub peer_cache: PeerCacheSettings,
@@ -216,7 +192,6 @@ pub struct NodeConfiguration {
     /// The statement timeout every session opens with (`statementTimeout`, ISO-8601); none by default.
     /// It ends a statement of pgwire, Flight SQL and the native service, and bounds how long a commit is sent again.
     pub statement_timeout: Option<Duration>,
-    pub indexer: IndexerSettings,
     pub compactor: CompactorSettings,
     pub garbage: GarbageSettings,
     pub search: SearchSettings,
@@ -226,25 +201,18 @@ pub struct NodeConfiguration {
     /// The bound AWS use a CloudWatch module publishes through, joined from the process's providers; never decoded.
     pub(crate) cloudwatch: Option<rtdb_outbound::AwsScope>,
     pub read_only_databases: bool,
-    pub default_v1_serving: bool,
-    pub default_erasure: DefaultErasureSettings,
-    pub key_vaults: KeyVaultSettings,
-    pub skipped_databases: BTreeSet<String>,
     /// The operator roots under which a chain reads footprints, censuses and floors outside the audience of a database
     /// (`censusClientRoots`). None by default.
     pub census_client_roots: BTreeSet<rtdb_domain::names::RootId>,
     pub node_id: String,
-    pub join_build_rows: i64,
-    /// Overrides the per-query spill limit: `query.spillLimitBytes`, else `RTDB_QUERY_SPILL_LIMIT_BYTES`.
+    /// Overrides the per-query spill limit: `query.spillLimitBytes`.
     pub query_spill_limit_bytes: Option<u64>,
-    pub generate_series_end_exclusive: bool,
-    pub apple_sync: rtdb_store_fs::AppleSync,
     pub domain_storage: DomainSettings,
     pub(crate) analytical: AnalyticalSettings,
 }
 impl std::fmt::Debug for NodeConfiguration {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter.debug_struct("NodeConfiguration").field("node_id", &self.node_id).field("remote_aliases", &self.remotes.keys()).finish_non_exhaustive()
+        formatter.debug_struct("NodeConfiguration").field("node_id", &self.node_id).finish_non_exhaustive()
     }
 }
 
@@ -293,22 +261,12 @@ impl NodeConfiguration {
         value: Yaml, environment: &impl Fn(&str) -> Option<String>, ingest: bool, _wall: std::time::SystemTime,
     ) -> Result<Self> {
         let mut fields = YamlFields::new(value, "node")?;
-        let remotes = remotes::decode_map(fields.take("remotes"))?;
         let memory_cache = fields.take("memoryCache").map(memory_cache).transpose()?.unwrap_or_default();
         let disk_cache = fields.take_nullable("diskCache").map(disk_cache).transpose()?;
         let peer_cache = fields.take("peerCache").map(peer_cache).transpose()?.unwrap_or_default();
-        let indexer = indexer(fields.take("indexer"), environment)?;
         let node_id = fields.string("nodeId")?.or_else(|| environment("RTDB_NODE_ID")).unwrap_or_else(|| uuid::Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string().split('-').next().unwrap_or("rtdb").into());
-        // A value that is not a signed 64-bit integer keeps the default.
-        let join_build_rows = environment("RTDB_JOIN_SPILL_THRESHOLD").and_then(|text| join_threshold(&text)).unwrap_or(100_000);
-        let query_spill_limit_bytes = query_spill_limit(fields.take("query"), environment)?;
-        let key_vaults = KeyVaultSettings::decode(environment);
-        let generate_series_end_exclusive = environment("RTDB_GENERATE_SERIES_END_EXCLUSIVE").is_some_and(|value|value.eq_ignore_ascii_case("true"));
-        let default_erasure = DefaultErasureSettings {
-            local: erasure_flag(&mut fields, "defaultLocalErasure", "RTDB_DEFAULT_LOCAL_ERASURE", environment)?,
-        };
+        let query_spill_limit_bytes = query_spill_limit(fields.take("query"))?;
         let domain_storage = fields.take_nullable("domainStorage").map(DomainSettings::decode).transpose()?.unwrap_or_default();
-        let apple_sync = apple_sync(environment)?;
         let configuration = if ingest {
             Self { playground: false, pgwire: None, grpc: None,
                 #[cfg(feature = "servers")]
@@ -318,11 +276,10 @@ impl NodeConfiguration {
                 #[cfg(feature = "servers")]
                 adapter_heads: None,
                 cell_trust: None,
-                remotes, memory_cache, disk_cache, peer_cache,
-                default_timezone: None, statement_timeout: None, indexer, compactor: compactor(None, environment)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
+                memory_cache, disk_cache, peer_cache,
+                default_timezone: None, statement_timeout: None, compactor: compactor(None)?, garbage: garbage(None)?, search: search(None)?, auth: authentication::default_auth(environment),
                 tracing: tracing(None)?, modules: Vec::new(), cloudwatch: None,
-                read_only_databases: false, default_v1_serving: false, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases: BTreeSet::new(), census_client_roots: BTreeSet::new(), node_id, join_build_rows, generate_series_end_exclusive,
-                apple_sync,
+                read_only_databases: false, query_spill_limit_bytes, census_client_roots: BTreeSet::new(), node_id,
                 domain_storage,
                 analytical: AnalyticalSettings::default(),
             }
@@ -333,7 +290,7 @@ impl NodeConfiguration {
             let analytical = analytical(fields.take_nullable("analytical"))?;
             let default_timezone = fields.string("defaultTz")?.as_deref().map(rtdb_lang::normalize_timezone).transpose()?;
             let statement_timeout = fields.string("statementTimeout")?.as_deref().map(parse_duration).transpose()?.filter(|timeout| !timeout.is_zero());
-            let compactor = compactor(fields.take("compactor"), environment)?;
+            let compactor = compactor(fields.take("compactor"))?;
             let garbage = garbage(fields.take("garbageCollector"))?;
             let search = search(fields.take("search"))?;
             let auth = fields.take("authn").map(|value| authentication::decode(value, environment)).transpose()?.unwrap_or_else(|| authentication::default_auth(environment));
@@ -346,11 +303,6 @@ impl NodeConfiguration {
             let tracing = tracing(fields.take("tracer"))?;
             let modules = fields.sequence("modules")?.unwrap_or_default().into_iter().map(module).collect::<Result<_>>()?;
             let read_only_databases = fields.boolean("readOnlyDatabases")?.unwrap_or(false);
-            let default_v1_serving = fields.boolean("defaultV1Serving")?.unwrap_or(false);
-            let skipped_databases = match fields.sequence("skipDbs")? {
-                Some(values) => values.iter().map(|value| scalar_string(value, "skipDbs")).collect::<Result<_>>()?,
-                None => environment("RTDB_SKIP_DBS").into_iter().flat_map(|value| value.split(',').map(str::trim).filter(|value| !value.is_empty()).map(str::to_owned).collect::<Vec<_>>()).collect(),
-            };
             let census_client_roots = fields.sequence("censusClientRoots")?.unwrap_or_default().iter()
                 .map(|value| rtdb_domain::names::RootId::try_from(scalar_string(value, "censusClientRoots")?)).collect::<Result<_>>()?;
             let config = Self { playground: false, pgwire, grpc,
@@ -361,8 +313,7 @@ impl NodeConfiguration {
                 #[cfg(feature = "servers")]
                 adapter_heads: None,
                 cell_trust: None,
-                remotes, memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, indexer, compactor, garbage, search, auth, tracing, modules, cloudwatch: None, read_only_databases, default_v1_serving, default_erasure, key_vaults, query_spill_limit_bytes, skipped_databases, census_client_roots, node_id, join_build_rows, generate_series_end_exclusive,
-                apple_sync,
+                memory_cache, disk_cache, peer_cache, default_timezone, statement_timeout, compactor, garbage, search, auth, tracing, modules, cloudwatch: None, read_only_databases, query_spill_limit_bytes, census_client_roots, node_id,
                 domain_storage,
                 analytical,
             };
@@ -381,50 +332,14 @@ fn reject_retired_compactor_setting(value: &Yaml) -> Result<()> {
     Ok(())
 }
 
-/// Reads an erasure switch from its YAML key, else from its environment variable.
-/// The variable keeps its historical spelling: exactly `1` enables, and `0` or empty disables.
-/// Any other value is rejected rather than read as off, since it once silently meant off and may have been meant as on.
-fn erasure_flag(fields: &mut YamlFields, key: &str, variable: &str, environment: &impl Fn(&str) -> Option<String>) -> Result<bool> {
-    if let Some(value) = fields.boolean(key)? { return Ok(value); }
-    match environment(variable).as_deref() {
-        None | Some("" | "0") => Ok(false),
-        Some("1") => Ok(true),
-        Some(_) => Err(invalid(format!("{variable} must be 1 or 0"))),
-    }
-}
-
-/// The process setting that selects the Apple durable-write policy for every command of a binary.
-pub const APPLE_SYNC_SETTING: &str = "RTDB_APPLE_SYNC";
-
-/// Validates `RTDB_APPLE_SYNC` from the startup environment.
-/// - Errors: a value other than blank, `full` or `fsync`.
-pub fn apple_sync(environment: &impl Fn(&str) -> Option<String>) -> Result<rtdb_store_fs::AppleSync> {
-    rtdb_store_fs::AppleSync::from_setting(environment(APPLE_SYNC_SETTING).as_deref())
-        .map_err(|error| error.with_context("setting", APPLE_SYNC_SETTING.into()))
-}
-
-/// The process setting that caps one query's spill files when the YAML sets no `query.spillLimitBytes`.
-pub const QUERY_SPILL_LIMIT_SETTING: &str = "RTDB_QUERY_SPILL_LIMIT_BYTES";
-
-/// Reads `query.spillLimitBytes`, else [`QUERY_SPILL_LIMIT_SETTING`].
+/// Reads `query.spillLimitBytes`.
 /// - Errors: a value that is not a non-negative byte count, or an unknown key in the `query` section.
-fn query_spill_limit(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -> Result<Option<u64>> {
+fn query_spill_limit(value: Option<Yaml>) -> Result<Option<u64>> {
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "query")?;
-    let configured = fields.string("spillLimitBytes")?.map(|text| (text, "query.spillLimitBytes"));
+    let configured = fields.string("spillLimitBytes")?;
     fields.finish()?;
-    configured.or_else(|| environment(QUERY_SPILL_LIMIT_SETTING).map(|text| (text, QUERY_SPILL_LIMIT_SETTING)))
-        .map(|(text, source)| text.trim().parse::<u64>().map_err(|_| invalid(format!("{source} must be a non-negative byte count"))))
+    configured.map(|text| text.trim().parse::<u64>().map_err(|_| invalid("query.spillLimitBytes must be a non-negative byte count")))
         .transpose()
-}
-
-fn join_threshold(value: &str) -> Option<i64> {
-    let (negative, digits) = match value.strip_prefix('-') {
-        Some(digits) => (true, digits),
-        None => (false, value.strip_prefix('+').unwrap_or(value)),
-    };
-    if digits.is_empty() { return None; }
-    let magnitude = digits.chars().try_fold(0i64, |value, digit| value.checked_mul(10)?.checked_sub(i64::from(rtdb_value::decimal_text::decimal_digit(digit)?)))?;
-    if negative { Some(magnitude) } else { magnitude.checked_neg() }
 }
 
 fn pgwire(value: Yaml) -> Result<PgwireSettings> {
@@ -505,18 +420,27 @@ fn analytical(value: Option<Yaml>) -> Result<AnalyticalSettings> {
 
 fn memory_cache(value: Yaml) -> Result<MemoryCacheSettings> {
     let mut fields = YamlFields::new(value, "memoryCache")?;
-    let maximum_bytes = nullable_i64(&mut fields, "maxSizeBytes")?.map(|bytes| positive(bytes, "memoryCache.maxSizeBytes")).transpose()?;
-    let maximum_ratio = ratio(&mut fields, "maxSizeRatio", 0.5)?;
+    let (bytes, maximum_ratio) = cache_size(&mut fields, "memoryCache", 0.5)?;
+    let maximum_bytes = bytes.map(|bytes| usize::try_from(bytes).map_err(|_| invalid("memoryCache.maxSizeBytes exceeds addressable memory"))).transpose()?;
     fields.finish()?;
     Ok(MemoryCacheSettings { maximum_bytes, maximum_ratio })
 }
 fn disk_cache(value: Yaml) -> Result<DiskCacheSettings> {
     let mut fields = YamlFields::new(value, "diskCache")?;
     let path = fields.required_string("path")?.into();
-    let maximum_bytes = nullable_i64(&mut fields, "maxSizeBytes")?.map(|bytes| positive(bytes, "diskCache.maxSizeBytes").map(|bytes| bytes as u64)).transpose()?;
-    let maximum_ratio = ratio(&mut fields, "maxSizeRatio", 0.75)?;
+    let (maximum_bytes, maximum_ratio) = cache_size(&mut fields, "diskCache", 0.75)?;
     fields.finish()?;
     Ok(DiskCacheSettings { path, maximum_bytes, maximum_ratio })
+}
+/// The size of a cache: its bytes where they are stated, and the ratio that decides otherwise.
+fn cache_size(fields: &mut YamlFields, section: &str, default_ratio: f64) -> Result<(Option<u64>, f64)> {
+    let bytes = nullable_i64(fields, "maxSizeBytes")?;
+    let stated_ratio = ratio(fields, "maxSizeRatio")?;
+    let bytes = setting_step::cache_size(bytes, stated_ratio.is_some()).map_err(|fault| invalid(match fault {
+        SizeFault::Twice => format!("{section} takes maxSizeBytes or maxSizeRatio, not both"),
+        SizeFault::NotPositive => format!("{section}.maxSizeBytes must be positive"),
+    }))?;
+    Ok((bytes, stated_ratio.unwrap_or(default_ratio)))
 }
 fn peer_cache(value: Yaml) -> Result<PeerCacheSettings> {
     let mut fields = YamlFields::new(value, "peerCache")?;
@@ -527,33 +451,17 @@ fn peer_cache(value: Yaml) -> Result<PeerCacheSettings> {
     fields.finish()?;
     Ok(PeerCacheSettings { enabled, timeout })
 }
-fn indexer(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -> Result<IndexerSettings> {
-    let mut fields = YamlFields::new(value.unwrap_or_else(empty), "indexer")?;
-    let log_limit = positive(integer(&mut fields, "logLimit", 64)?, "logLimit")?;
-    let page_limit = positive(integer(&mut fields, "pageLimit", 1024)?, "pageLimit")?;
-    let flush_duration = duration(&mut fields, "flushDuration", DEFAULT_FLUSH_SECONDS)?;
-    let skip_transactions = match fields.sequence("skipTxs")? {
-        Some(values) => values.iter().map(|value| scalar_string(value, "skipTxs")?.parse::<i64>().map(TxId).map_err(|_| invalid("skipTxs must contain message IDs"))).collect::<Result<_>>()?,
-        None => environment("RTDB_SKIP_TXS").into_iter().flat_map(|value| value.split(',').map(str::trim).map(str::to_owned).collect::<Vec<_>>()).map(|value| value.parse::<i64>().map(TxId).map_err(|_| invalid("RTDB_SKIP_TXS must contain message IDs"))).collect::<Result<_>>()?,
-    };
-    let enabled = fields.boolean("enabled")?.unwrap_or(true);
-    fields.finish()?;
-    Ok(IndexerSettings { log_limit, page_limit, flush_duration, skip_transactions, enabled })
-}
-/// The reference's `indexer.flushDuration` default.
-const DEFAULT_FLUSH_SECONDS: u64 = 15 * 60;
-
-/// Compaction threads default: a parseable `RTDB_COMPACTOR_THREADS`, else half the available processors and at least one.
-pub fn default_compaction_threads(environment: impl Fn(&str) -> Option<String>) -> usize {
-    match environment("RTDB_COMPACTOR_THREADS").and_then(|value| value.parse::<i32>().ok()) {
-        Some(threads) => threads.max(0) as usize,
-        None => (std::thread::available_parallelism().map_or(1, usize::from) / 2).max(1),
-    }
+/// Compaction threads where the configuration states none: half the available processors, and at least one.
+pub fn default_compaction_threads() -> usize {
+    (std::thread::available_parallelism().map_or(1, usize::from) / 2).max(1)
 }
 
-fn compactor(value: Option<Yaml>, environment: &impl Fn(&str) -> Option<String>) -> Result<CompactorSettings> {
+fn compactor(value: Option<Yaml>) -> Result<CompactorSettings> {
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "compactor")?;
-    let threads = fields.integer("threads")?.map_or_else(|| default_compaction_threads(environment), |threads| threads.max(0) as usize);
+    let threads = match fields.integer("threads")? {
+        Some(count) => setting_step::threads(count).ok_or_else(|| invalid("compactor.threads must not be negative. Zero switches the compactor off"))?,
+        None => default_compaction_threads(),
+    };
     fields.finish()?;
     Ok(CompactorSettings { threads })
 }
@@ -565,8 +473,7 @@ fn garbage(value: Option<Yaml>) -> Result<GarbageSettings> {
 }
 fn search(value: Option<Yaml>) -> Result<SearchSettings> {
     let mut fields = YamlFields::new(value.unwrap_or_else(empty), "search")?;
-    let result = SearchSettings { enabled: fields.boolean("enabled")?.unwrap_or(true),
-        threads: positive(fields.integer("threads")?.unwrap_or(1) as i64, "threads")? };
+    let result = SearchSettings { enabled: fields.boolean("enabled")?.unwrap_or(true) };
     fields.finish()?;
     Ok(result)
 }
@@ -597,10 +504,10 @@ fn empty() -> Yaml { Yaml::Mapping(Default::default()) }
 fn positive(value: i64, key: &str) -> Result<usize> { usize::try_from(value).ok().filter(|value| *value > 0).ok_or_else(|| invalid(format!("{key} must be positive"))) }
 fn integer(fields: &mut YamlFields, key: &str, default: i64) -> Result<i64> { fields.string(key)?.map(|value| value.parse().map_err(|_| invalid(format!("{key} must be an integer")))).transpose().map(|value| value.unwrap_or(default)) }
 fn nullable_i64(fields: &mut YamlFields, key: &str) -> Result<Option<i64>> { fields.nullable_string(key)?.map(|value| value.parse().map_err(|_| invalid(format!("{key} must be an integer")))).transpose() }
-fn ratio(fields: &mut YamlFields, key: &str, default: f64) -> Result<f64> {
-    let value = fields.string(key)?.map(|value| value.parse::<f64>().map_err(|_| invalid(format!("{key} must be a ratio")))).transpose()?.unwrap_or(default);
-    if !value.is_finite() || !(0.0..=1.0).contains(&value) || value == 0.0 { return Err(invalid(format!("{key} must be greater than zero and at most one"))); }
-    Ok(value)
+fn ratio(fields: &mut YamlFields, key: &str) -> Result<Option<f64>> {
+    let Some(value) = fields.string(key)? else { return Ok(None) };
+    value.parse::<f64>().ok().filter(|value| *value > 0.0 && *value <= 1.0).map(Some)
+        .ok_or_else(|| invalid(format!("{key} must be greater than zero and at most one")))
 }
 fn duration(fields: &mut YamlFields, key: &str, seconds: u64) -> Result<Duration> { fields.string(key)?.map(|value| parse_duration(&value)).transpose().map(|value| value.unwrap_or(Duration::from_secs(seconds))) }
 /// The control process's `configuredAccess`: the configured access policy of the cell's nodes, in the exact shape of
@@ -700,7 +607,7 @@ mod tests {
         assert!(!defaults.is_stateless_analytical_reader());
 
         let reader = decode(
-            "analytical: {mode: stateless_reader, analyticalMemoryBytes: 67108864, parallelSlices: 2}",
+            "analytical: {mode: stateless_reader, analyticalMemoryBytes: 67108864}",
         ).unwrap();
         assert!(reader.is_stateless_analytical_reader());
         assert_eq!(reader.serving_role(), rtdb_database::serving::ServingRole::StatelessAnalytical);
@@ -730,6 +637,9 @@ mod tests {
             "analytical: {mode: stateless_reader, analyticalMemoryBytes: 0}",
             "analytical: {mode: stateless_reader, analyticalMemoryBytes: -1}",
             "analytical: {mode: read_write, parallelSlices: 0}",
+            "analytical: {mode: read_write, analyticalMemoryBytes: 67108864}",
+            "analytical: {mode: stateless_reader, parallelSlices: 2}",
+            "analytical: {mode: stateless_reader, analyticalEndpoints: ['grpc+tls://r1:50051']}",
             "analytical: {mode: read_write, analyticalEndpoints: ['']}",
             "analytical: {mode: read_write, analyticalEndpoints: ['   ']}",
             "analytical: {mode: read_write, analyticalEndpoints: ['not-a-uri']}",

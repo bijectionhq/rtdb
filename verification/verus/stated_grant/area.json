@@ -170,6 +170,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_writer_is_told_as_an_eraser": {
+      "defect": "The right to write is told as the right to erase.",
+      "mutate": [
+        {
+          "file": "verification/verus/stated_grant/laws.rs",
+          "find": "            given.erase\n        }",
+          "replace": "            given.write\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stated_grant/laws.rs",
+          "function": "only_erase_erases",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_plain_grant_is_refused": {
+      "defect": "A grant without a contradiction is refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/stated_grant/laws.rs",
+          "find": "        }\n    }\n    out\n}",
+          "replace": "        }\n    }\n    Err(Contradiction::EraseDenied)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/stated_grant/laws.rs",
+          "function": "a_plain_grant_is_taken",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

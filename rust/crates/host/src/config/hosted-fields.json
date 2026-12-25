@@ -6,21 +6,20 @@
     "!SingleRootUser": {"password": true, "insecureLocal": true},
     "!UserList": {
       "users": {"*": {"incarnation": true, "password": {"$tags": {"!Argon2id": true, "!BCrypt": true}}}},
-      "grants": {"*": {"*": {"access": true, "control": true, "erase": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
-      "roles": {"*": {"*": {"access": true, "control": true, "erase": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
+      "grants": {"*": {"*": {"access": true, "control": true, "erase": true, "export": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
+      "roles": {"*": {"*": {"access": true, "control": true, "erase": true, "export": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
       "memberships": true,
       "rules": [{"method": true, "user": true, "remoteAddress": true}]
     },
     "!OpenIdConnect": {
       "issuerUrl": true, "issuerCaCertificate": true, "endpointHosts": true, "audience": true, "clientId": true, "clientSecret": true,
       "maxProofAgeSeconds": true, "acceptedClientCredentialIds": true,
-      "grants": {"*": {"*": {"access": true, "control": true, "erase": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
+      "grants": {"*": {"*": {"access": true, "control": true, "erase": true, "export": true, "labels": {"all": true, "read": [true], "write": [true]}}}},
       "rules": [{"method": true, "user": true, "remoteAddress": true}]
     }
   }},
   "censusClientRoots": [true],
   "compactor": {"threads": true},
-  "defaultCheckpointRestoreDirectory": true,
   "defaultTz": true,
   "installationAdminPrincipals": [true],
   "installationCreatePrincipals": [true],
@@ -37,10 +36,6 @@
     "sessionIdleTimeout": true, "sessionUnclaimedTimeout": true
   },
   "garbageCollector": {"enabled": true},
-  "indexer": {
-    "logLimit": true, "pageLimit": true, "flushDuration": true,
-    "skipTxs": [true], "enabled": true
-  },
   "memoryCache": {"maxSizeBytes": true, "maxSizeRatio": true},
   "peerCache": {"enabled": true, "timeout": true},
   "pgwire": {"maxConnections": true},
@@ -49,10 +44,7 @@
   "paging": {"pageTokenTtl": true},
   "query": {"spillLimitBytes": true},
   "readOnlyDatabases": true,
-  "remotes": {"*": {"$tags": {
-    "!S3": {"accessKey": true, "secretKey": true}
-  }}},
-  "search": {"enabled": true, "threads": true, "writeFormat": true},
+  "search": {"enabled": true},
   "statementTimeout": true,
   "tracer": {
     "enabled": true, "endpoint": true, "caCertificate": true, "serviceName": true, "queryTracing": true, "transactionTracing": true
