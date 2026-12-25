@@ -1043,7 +1043,7 @@ fn each_operator_gives_a_value_of_the_type_that_the_table_gives() {
         Value::Decimal(DecimalValue::new(coefficient.to_be_bytes().to_vec(), precision, scale, 128).unwrap())
     };
     let numbers = [
-        Value::I8(7), Value::I16(7), Value::I32(7), Value::I64(7), Value::F32(7.0), Value::F64(7.0),
+        Value::I8(7), Value::I16(7), Value::I32(7), Value::I64(7), Value::F16(0x4700), Value::F32(7.0), Value::F64(7.0),
         decimal(725, 10, 2), decimal(725, 38, 5),
     ];
     let operators: [(Arithmetic, RowFn); 5] = [

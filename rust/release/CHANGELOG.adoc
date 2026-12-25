@@ -598,7 +598,8 @@ With the zone `Asia/Tokyo`, `PERIOD(DATE '2020-01-01', DATE '2020-01-02') CONTAI
 It is now rounded down there too, so 1969-12-31T23:59:59.999999999Z in microseconds ends in `.999999`, and was 1970-01-01T00:00Z.
 * `/` and `%` over two `REAL` numbers gave a `DOUBLE` where the plan held a union of `REAL` with another type and the rows of a batch were all `REAL`. They give a `REAL`, as for a single row.
 * A `TIMESTAMP` literal, and in XTQL an instant, a zoned time, a local time and a duration, lost the digits past the microsecond in silence.
-Such a literal has a type of nanoseconds now. It is refused where a 64-bit count of nanoseconds does not reach, outside the years 1678 to 2261. An endpoint of `#xt/tstz-range` inside a microsecond is refused.
+Such a literal has a type of nanoseconds now. It is refused where a 64-bit count of nanoseconds does not reach, outside the years 1678 to 2261. `GREATEST` and `LEAST` over such a literal and a time of microseconds give nanoseconds too, so a result outside those years, such as one in the year 9999, is refused.
+An endpoint of `#xt/tstz-range` inside a microsecond is refused.
 * In XTQL, an operand that is a `REAL` in one row and an integer in another could give a `DOUBLE`, a type that the plan does not have. It gives a `REAL` or an integer now, as planned.
 * `CURRENT_SETTING` and `PARSE_IDENT` ignored a `NULL` second argument, and answer `NULL` for it now, as PostgreSQL does.
 * XTQL `range-bins` cut its two bounds to microseconds, so a range that ended inside a microsecond lost that part, or was empty.
@@ -1147,7 +1148,7 @@ Text and shapes:
 * A `KEYWORD` literal takes the spellings that a cast to `KEYWORD` takes, and refuses others.
 * `SPATIAL_MATCH` with a fifth argument, `SPATIAL_DISTANCE` with a sixth and `STRING_TO_ARRAY` with a fourth are refused with `rtdb.lang/invalid-function-arity`.
 The extra argument used to be ignored.
-* `PARSE_IDENT` keeps a dot inside a quoted part, and refuses an empty or unterminated part.
+* `PARSE_IDENT` keeps a dot inside a quoted part, and refuses an empty or unterminated part, `""` too.
 Its second argument counted for nothing. With `false`, a name ends before the first text that is no part of it, so `PARSE_IDENT('s.f(1)', false)` is `{s,f}`. Without it, `foo()`, `a b` and `1a` are refused as in PostgreSQL; each was taken as one name.
 * Spatial predicates and distances are right for short arcs, near a pole and where a box is only touched.
 * A spatial condition in a statement that writes or asserts, and in any read inside a read-write transaction, now tests every row of the table.

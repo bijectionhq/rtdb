@@ -625,8 +625,12 @@ fn done(computed: Result<Computed, Fault>) -> Result<Outcome, Fault> {
         && left_to(by, op, kind_shown(shown(left))->0, kind_shown(shown(right))->0),
     out matches Err(Fault::NoOperator) ==> planned(op, shown(left), shown(right)) is None,
     out matches Err(Fault::ByZero) ==> (op is Divide || op is Remainder) && whole_of(shown(right)) == Some(0int),
-    out matches Err(Fault::Overflow) ==>
-        planned(op, shown(left), shown(right)) is None || !result_fits(op, shown(left), shown(right)),
+    // Without a planned type only two numbers overflow: no decimal is long enough for their result.
+    out matches Err(Fault::Overflow) ==> if planned(op, shown(left), shown(right)) is None {
+        kind_shown(shown(left)) matches Some(Kind::Number(_)) && kind_shown(shown(right)) matches Some(Kind::Number(_))
+    } else {
+        !result_fits(op, shown(left), shown(right))
+    },
 ))]
 pub fn compute(op: Arithmetic, left: Held<'_>, right: Held<'_>) -> Result<Outcome, Fault> {
     let (one, other) = match (kind_held(left), kind_held(right)) {

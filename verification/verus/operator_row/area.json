@@ -505,6 +505,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "two_dates_that_are_added_overflow": {
+      "defect": "DATE + DATE is an overflow and not an operator that does not exist.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "find": "            (Kind::Number(_), Kind::Number(_)) => Fault::Overflow,\n            _ => Fault::NoOperator,\n",
+          "replace": "            (Kind::Number(_), Kind::Number(_)) => Fault::Overflow,\n            _ => Fault::Overflow,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/operator_row.rs",
+          "function": "compute",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

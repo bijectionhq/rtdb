@@ -437,7 +437,9 @@ fn eval_parse_ident(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
     if args.iter().any(is_null) { return Ok(Value::Null); }
     let Value::Utf8(s) = first else { return Err(str_err("PARSE_IDENT requires text input")); };
     let strict = !matches!(args.get(1), Some(Value::Bool(false)));
+    // `quote_ident` writes an empty name as `""`, and `parse_qualified` reads it back. As an identifier it is refused.
     let names = rtdb_sql_ident::parse_qualified(s, strict)
+        .filter(|names| names.iter().all(|name| !name.is_empty()))
         .ok_or_else(|| str_err("PARSE_IDENT requires a qualified name of quoted or unquoted identifiers"))?;
     Ok(Value::list(names.into_iter().map(Value::Utf8).collect()))
 }

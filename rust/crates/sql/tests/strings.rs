@@ -415,3 +415,19 @@ async fn a_trim_without_characters_strips_spaces_and_no_other_white_space() {
     }
     assert_eq!(query("SELECT LTRIM(NULL), RTRIM('  '), BTRIM('xax', 'x')").await.unwrap(), [vec![V::Null, text(""), text("a")]]);
 }
+
+/// (Unrun.)
+#[tokio::test]
+async fn parse_ident_reads_identifiers_and_its_flag_ends_the_name_before_other_text() {
+    let names = |names: &[&str]| [vec![V::list(names.iter().map(|name| text(name)).collect())]];
+    for (call, expected) in [
+        ("PARSE_IDENT('S . \"T.x\"')", names(&["s", "T.x"])),
+        ("PARSE_IDENT('s.f(1)', FALSE)", names(&["s", "f"])),
+        ("PARSE_IDENT('a b', FALSE)", names(&["a"])),
+    ] {
+        assert_eq!(query(&format!("SELECT {call}")).await.unwrap(), expected, "{call}");
+    }
+    for refused in ["PARSE_IDENT('foo()')", "PARSE_IDENT('a b', TRUE)", "PARSE_IDENT('1a')", "PARSE_IDENT('\"\"')", "PARSE_IDENT('a.\"\"', FALSE)"] {
+        assert!(query(&format!("SELECT {refused}")).await.is_err(), "{refused}");
+    }
+}
