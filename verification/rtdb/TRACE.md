@@ -1321,6 +1321,7 @@ The table says what is registered. A run record says what passed.
 | [`message_frame`](../verus/message_frame/area.json) | 7 | 7 | `rust/crates/columnar/src/ipc/message_frame.rs` |
 | [`message_place`](../verus/message_place/area.json) | 23 | 17 | `rust/crates/columnar/src/ipc/message_place.rs` |
 | [`metric_stepping`](../verus/metric_stepping/area.json) | 2 | 4 | `rust/crates/host/src/metric_export/stepping.rs` |
+| [`missed_erases`](../verus/missed_erases/area.json) | 11 | 11 | `rust/crates/fold-core/src/erasure/missed_step.rs` |
 | [`move_claim`](../verus/move_claim/area.json) | 2 | 9 | `rust/crates/cell-records/src/records/move_claim.rs` |
 | [`move_order`](../verus/move_order/area.json) | 11 | 16 | `rust/crates/cell/src/lifecycle/desk/move_order.rs` |
 | [`moved_entry`](../verus/moved_entry/area.json) | 6 | 8 | `rust/crates/index/src/moved_entry.rs` |

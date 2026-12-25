@@ -14058,3 +14058,28 @@ verification/verus/section_page_rows/laws.rs	-	verus	keep	r-w4-query	SECTION-PAG
 verification/verus/section_page_rows/laws.rs	section_page_rows	verus	keep	r-w4-query	SECTION-PAGE-ROWS-1..2: a front stops with a full page, and what it drops adds nothing (section_page_rows)	design	active
 verification/verus/section_page_rows/proof.rs	-	verus	keep	r-w4-query	SECTION-PAGE-ROWS-1..2: a front stops with a full page, and what it drops adds nothing (section_page_rows)	design	active
 verification/verus/section_page_rows/proof.rs	section_page_rows	verus	keep	r-w4-query	SECTION-PAGE-ROWS-1..2: a front stops with a full page, and what it drops adds nothing (section_page_rows)	design	active
+rust/crates/fold-core/src/erasure/missed_step.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/lex.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/byte_order_keys.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/text_order.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/timestamp.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/coord/line.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/coord/cut.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/id/table.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/id/placed.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/id/iid.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/iid_order.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/unit_digest/stored.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/lawful_keys.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/timestamp_order.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/value/src/keyed.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/fold-core/src/erasure/mark_step.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/fold-core/src/erasure/mark_compare.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/fold-core/src/erasure/join_step.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+rust/crates/fold-core/src/erasure/mask.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+verification/verus/missed_erases/area.json	-	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+verification/verus/missed_erases/area.json	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+verification/verus/missed_erases/laws.rs	-	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+verification/verus/missed_erases/laws.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+verification/verus/missed_erases/proof.rs	-	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active
+verification/verus/missed_erases/proof.rs	missed_erases	verus	keep	r-w2-fold	Work under older masks stops no later than the deadline of any erase that they miss	design	active

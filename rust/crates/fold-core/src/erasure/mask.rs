@@ -25,7 +25,7 @@ use std::{borrow::Cow, collections::{BTreeMap, BTreeSet, btree_map::Entry}, sync
 use rtdb_value::{coord::Version, id::{Iid, TableRef}, time::Interval, timestamp::Timestamp};
 
 use crate::ancestry::Ancestor;
-use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBoundaries, Standing}, closed_bounds::{ClosedDependencies, row_bound}, closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, earlier, further, join, lacks, later, note, sooner, wider}, mark_step::EraseMark, mask_step::{Slot, reaches}};
+use super::{bind_step::{Binding, ErasedIids, LedgerBoundary, LedgerTarget, RowBoundaries, Standing}, closed_bounds::{ClosedDependencies, row_bound}, closed_runs::{Asked, RunsOfUnits}, closes_step::{self, Closes}, dependency, dependency_step::{self, Dependency}, held_step::Held, join_step::{admitted_before, earlier, further, join, lacks, later, note, sooner, wider}, mark_step::EraseMark, mask_step::{Slot, reaches}, missed_step::{Unrecorded, earliest_in, earliest_of, mark_span, missed_spans, span_deadline}};
 
 /// The subjects of one erase: per table, the `iid`s it erased, each with the event ordinal its erase took at the
 /// admission time `t_e`, and the exact versions it erased. Every version of a subject ordered at or below
@@ -956,48 +956,36 @@ impl LineageErasures {
     /// counts. Equal high water marks do not identify the contributing boundaries. An erase that `held` lacks and whose rows
     /// these masks left in the ledger refuses, since nobody can say here what it took.
     pub fn earliest_unheld_deadline(&self, held: &Self) -> rtdb_value::error::Result<Option<Timestamp>> {
-        use std::ops::Bound::{Excluded, Included, Unbounded};
-        let recorded = |time| self.inflight_until.get(&time).copied().ok_or_else(||
-            rtdb_value::error::Anomaly::from_code(crate::errors::ERASED_SINCE_BASIS,
-                "The missed erase has no recorded in-flight deadline. Re-open the read"));
         if self.left_rows().any(|(_, left)| !held.holds_erase_of(left.issuer, Version(left.position))) {
             return Err(rtdb_value::error::Anomaly::from_code(crate::errors::ERASED_SINCE_BASIS,
                 "The rows of a missed erase lie in its ledger alone. Re-open the read"));
         }
-        let mut earliest = self.closed.iter().filter_map(|(unit, deadline)| {
-            (!held.closes_in_memory(unit)).then_some(*deadline)
-        }).min();
-        let missed_ledger = self.boundaries.iter().flat_map(|(table, rows)| {
+        self.earliest_missed(held).map_err(|Unrecorded| rtdb_value::error::Anomaly::from_code(crate::errors::ERASED_SINCE_BASIS,
+            "The missed erase has no recorded in-flight deadline. Re-open the read"))
+    }
+
+    fn earliest_missed(&self, held: &Self) -> Result<Option<Timestamp>, Unrecorded> {
+        let recorded = &self.inflight_until;
+        let mut earliest = earliest_of(&self.closed, None, |unit, deadline| Ok((!held.closes_in_memory(unit)).then_some(*deadline)))?;
+        for (table, rows) in &self.boundaries {
             let known = held.boundaries.get(table);
-            rows.iter().flat_map(move |(iid, boundaries)| {
+            earliest = earliest_of(rows, earliest, |iid, boundaries| {
                 let known = known.and_then(|rows| rows.get(iid));
-                boundaries.iter().filter(move |boundary| known.is_none_or(|known| !known.contains(*boundary)))
-            })
-        });
-        for boundary in missed_ledger {
-            let deadline = recorded(boundary.time)?;
-            earliest = Some(earliest.map_or(deadline, |prior| prior.min(deadline)));
+                earliest_in(boundaries, |boundary| if known.is_some_and(|known| known.contains(boundary)) { Ok(None) } else {
+                    recorded.get(&boundary.time).copied().map(Some).ok_or(Unrecorded)
+                })
+            })?;
         }
-        let mut missed: BTreeSet<(Option<Timestamp>, Timestamp)> = self.tables.iter().flat_map(|(table, iids)| {
+        let mut missed = BTreeMap::new();
+        for (table, iids) in &self.tables {
             let held = held.tables.get(table);
-            iids.marks().filter_map(move |(iid, mark)| {
-                let through = held.and_then(|held| held.mark(iid));
-                through.is_none_or(|through| through < mark).then_some((through.map(|mark| mark.time), mark.time))
-            })
-        }).collect();
-        // An exact version `held` does not mask is missed since no erase of it at all.
-        missed.extend(self.tables.iter().flat_map(|(table, iids)| {
-            let held = held.tables.get(table);
-            iids.exact().filter(move |(iid, version, _)| held.is_none_or(|held| held.tombstoned_at(*iid, version.time, version.version, version.ordinal).is_none()))
-                .map(|(_, _, (t_e, _))| (None, t_e))
-        }));
-        for (through, t_e) in missed {
-            let from = through.map_or(Unbounded, Excluded);
-            let deadline = self.inflight_until.range((from, Included(t_e)))
-                .fold(recorded(t_e)?, |prior, (_, until)| prior.min(*until));
-            earliest = Some(earliest.map_or(deadline, |prior| prior.min(deadline)));
+            missed_spans(&mut missed, &iids.erased, |iid, mark| mark_span(*mark, held.and_then(|held| held.mark(*iid))));
+            // An exact version `held` does not mask is missed since no erase of it at all.
+            missed_spans(&mut missed, &iids.versions, |version, (t_e, _)| {
+                (!held.is_some_and(|held| held.versions.contains_key(version))).then_some((None, *t_e))
+            });
         }
-        Ok(earliest)
+        earliest_of(&missed, earliest, |span, ()| span_deadline(recorded, *span).map(Some))
     }
 
     /// Whether these masks hold the erase that the ledger of `issuer` names at `position`: its entry was read, or the ledger

@@ -1,0 +1,215 @@
+{
+  "summary": "Until when work may go on under masks that miss some erases. A row stands for every erase recorded after the one that the masks hold, no row and no record of its span is passed over, and an erase without a record refuses.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-core/src/erasure/mask.rs"
+  ],
+  "required_functions": {
+    "proof::missed_step::earlier_of": "rust/crates/fold-core/src/erasure/missed_step.rs",
+    "proof::missed_step::mark_span": "rust/crates/fold-core/src/erasure/missed_step.rs",
+    "proof::missed_step::never": "rust/crates/fold-core/src/erasure/missed_step.rs",
+    "proof::missed_step::each": "rust/crates/fold-core/src/erasure/missed_step.rs",
+    "proof::missed_step::missed_spans": "rust/crates/fold-core/src/erasure/missed_step.rs",
+    "proof::missed_step::earliest_of": "rust/crates/fold-core/src/erasure/missed_step.rs",
+    "proof::missed_step::earliest_in": "rust/crates/fold-core/src/erasure/missed_step.rs",
+    "proof::missed_step::span_deadline": "rust/crates/fold-core/src/erasure/missed_step.rs",
+    "proof::laws::spans_are_ordered": "verification/verus/missed_erases/laws.rs",
+    "proof::laws::no_missed_erase_is_served_past_its_deadline": "verification/verus/missed_erases/laws.rs",
+    "proof::laws::masks_that_miss_nothing_stop_nothing": "verification/verus/missed_erases/laws.rs"
+  },
+  "controls": {
+    "the_later_deadline_is_kept": {
+      "defect": "Of two missed erases the later deadline counts.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "if other.0 < one.0 { Some(other) }",
+          "replace": "if other.0 > one.0 { Some(other) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "function": "earlier_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_held_row_misses_nothing": {
+      "defect": "A row that the masks hold through an earlier erase counts as held.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "{ None } else { Some((Some(held.time), ours.time)) },\n        None => Some((None, ours.time)),",
+          "replace": "{ None } else { None },\n        None => Some((None, ours.time)),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "function": "mark_span",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_span_is_not_listed": {
+      "defect": "A missed row is left out of the list.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "        if let Some(found) = said { note(spans, found, (), never); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "function": "missed_spans",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_refusal_is_swallowed": {
+      "defect": "A missed erase without a record is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "            assert(entries@.contains_key(*key) && entries@[*key] == *value);\n        }\n        let said = match deadline(key, value) {\n            Ok(said) => said,\n            Err(Unrecorded) => return Err(Unrecorded),\n        };",
+          "replace": "            assert(entries@.contains_key(*key) && entries@[*key] == *value);\n        }\n        let said = match deadline(key, value) {\n            Ok(said) => said,\n            Err(Unrecorded) => None,\n        };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "function": "earliest_of",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "only_the_last_deadline_counts": {
+      "defect": "The deadline of the last entry replaces the ones before it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "        kept = earlier_of(kept, said);\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! {\n            let upto",
+          "replace": "        kept = said;\n        #[cfg(all(verus_keep_ghost, not(feature = \"verus\")))]\n        proof! {\n            let upto"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "function": "earliest_of",
+          "category": "precondition not satisfied"
+        }
+      ]
+    },
+    "the_first_entry_of_a_list_is_passed_over": {
+      "defect": "The walk over the entries of a row begins with the second.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "    let mut kept: Option<Timestamp> = None;\n    let mut next = 0;",
+          "replace": "    let mut kept: Option<Timestamp> = None;\n    let mut next = 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "function": "earliest_in",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "an_erase_without_a_record_is_served": {
+      "defect": "A missed erase that no record names does not refuse.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "        Some(until) => *until,\n        None => return Err(Unrecorded),\n    };\n    let mut after",
+          "replace": "        Some(until) => *until,\n        None => return Ok(last),\n    };\n    let mut after"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "function": "span_deadline",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "only_the_last_erase_of_the_span_counts": {
+      "defect": "The deadlines of the erases before the last are not read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "        if until.0 < earliest.0 { earliest = until; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "function": "span_deadline",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_span_starts_after_the_first_record": {
+      "defect": "The first record of the span is passed over.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "find": "    let mut after = first;",
+          "replace": "    let mut after = Some(last);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-core/src/erasure/missed_step.rs",
+          "function": "span_deadline",
+          "category": "invariant not satisfied before loop"
+        }
+      ]
+    },
+    "the_law_asks_for_the_last_erase_alone": {
+      "defect": "The law asks nothing of the rows.",
+      "mutate": [
+        {
+          "file": "verification/verus/missed_erases/laws.rs",
+          "find": "    missed_spans(&mut spans, ours, find);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/missed_erases/laws.rs",
+          "function": "no_missed_erase_is_served_past_its_deadline",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_law_gives_the_older_masks_less": {
+      "defect": "The law no longer says that the older masks hold the erase.",
+      "mutate": [
+        {
+          "file": "verification/verus/missed_erases/laws.rs",
+          "find": "    requires held.reaches(mark.time, mark.version, mark.ordinal),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/missed_erases/laws.rs",
+          "function": "masks_that_miss_nothing_stop_nothing",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

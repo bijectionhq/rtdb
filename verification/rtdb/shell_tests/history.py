@@ -3552,13 +3552,13 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "an IID masked only through an earlier admission still misses the next one",
-            "through.is_none_or(|through| through < mark).then_some((through.map(|mark| mark.time), mark.time))",
-            ("through.is_none().then_some((through, *t_e))",),
+            "mark_span(*mark, held.and_then(|held| held.mark(*iid)))",
+            ("held.and_then(|held| held.mark(*iid)).is_none().then_some((None, mark.time))",),
         )
         self.check_rejected_replacements(
             shell, "the deadline spans all recorded admissions above the held mask",
-            ".fold(recorded(t_e)?, |prior, (_, until)| prior.min(*until))",
-            (".fold(recorded(t_e)?, |prior, _| prior)",),
+            "span_deadline(recorded, *span).map(Some)",
+            ("recorded.get(&span.1).copied().map(Some).ok_or(Unrecorded)",),
         )
         for original, mutants in (
             ("let deadline = self.inflight()?.deadline(self.t_e);", ("let deadline = Timestamp::MAX;",)),
@@ -3568,11 +3568,11 @@ class HistoryShellTests(ShellCase):
             self.check_rejected_replacements(shell, "every ledger admission records its own deadline at the retained time", original, mutants)
         self.check_rejected_replacements(
             shell, "a missed unit closure supplies its deadline even without an IID or a local erase position",
-            "let mut earliest = self.closed.iter()", ("let mut earliest = held.closed.iter()",),
+            "earliest_of(&self.closed, None,", ("earliest_of(&held.closed, None,",),
         )
         self.check_rejected_replacements(
             shell, "a missed unit closure supplies its deadline even without an IID or a local erase position",
-            "(!held.closes_in_memory(unit)).then_some(*deadline)", ("held.closes_in_memory(unit).then_some(*deadline)",),
+            "Ok((!held.closes_in_memory(unit)).then_some(*deadline))", ("Ok(held.closes_in_memory(unit).then_some(*deadline))",),
         )
         self.check_rejected_replacements(
             shell, "joining a closure preserves the earliest recorded deadline of each unit",
@@ -3580,15 +3580,15 @@ class HistoryShellTests(ShellCase):
         )
         self.check_rejected_replacements(
             shell, "the deadline spans all recorded admissions above the held mask",
-            "self.inflight_until.range((from, Included(t_e)))", ("self.inflight_until.range((Included(t_e), Included(t_e)))",),
+            "let recorded = &self.inflight_until;", ("let recorded = &held.inflight_until;",),
         )
         self.check_rejected_replacements(
             shell, "a missed ledger boundary contributes the recorded deadline even when its coordinate is already masked",
-            "!known.contains(*boundary)", ("!known.iter().any(|entry| entry.time == boundary.time)",),
+            "known.contains(boundary)", ("known.iter().any(|entry| entry.time == boundary.time)",),
         )
         self.check_rejected_replacements(
             shell, "a missed ledger boundary contributes the recorded deadline even when its coordinate is already masked",
-            "let deadline = recorded(boundary.time)?;", ("let deadline = Timestamp::MAX;",),
+            "recorded.get(&boundary.time).copied().map(Some).ok_or(Unrecorded)", ("Ok(recorded.get(&boundary.time).copied())",),
         )
         self.check_rejected_replacements(
             shell, "a missed ledger boundary contributes the recorded deadline even when its coordinate is already masked",

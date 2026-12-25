@@ -7608,6 +7608,9 @@
       }
     },
     "rust/crates/fold-core": {
+      "areas_only": [
+        "rust/crates/fold-core/src/erasure/missed_step.rs"
+      ],
       "required": {
         "rtdb_fold_core::ancestry::Ancestor::contains_origin": "rust/crates/fold-core/src/ancestry.rs",
         "rtdb_fold_core::ancestry::Ancestor::holder": "rust/crates/fold-core/src/ancestry.rs",
