@@ -13585,6 +13585,7 @@ rust/crates/session/src/txn/access_step.rs	session_access	verus	keep	r-w4-query	
 rust/crates/session/src/session/state.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
 rust/crates/pgwire/src/protocol.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
 rust/crates/pgwire/src/copy.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
+rust/crates/flight-sql/src/actions.rs	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
 verification/verus/session_access/area.json	-	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
 verification/verus/session_access/area.json	session_access	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active
 verification/verus/session_access/laws.rs	-	verus	keep	r-w4-query	Which access a transaction without a declared one has, and which writes open one (session_access)	design	active

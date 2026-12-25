@@ -312,6 +312,11 @@ async fn a_session_that_is_set_to_read_only_writes_only_in_a_transaction_that_as
     assert_eq!(state.begin_lone(rtdb_session::txn::Lone::Writes).unwrap_err().code.name, refused);
     state.set_auto_commit(false).await.unwrap();
     assert_eq!(state.execute_operation(insert()).await.unwrap_err().code.name, refused, "the first statement of a transaction");
+    // The zone of a transaction opens it, and says nothing of its access.
+    state.set_transaction(TransactionSettings { timezone: OptionUpdate::Set("UTC".into()), ..Default::default() }).unwrap();
+    assert!(state.is_read_only());
+    assert_eq!(state.execute_operation(insert()).await.unwrap_err().code.name, refused, "a transaction that its zone opened");
+    state.rollback_tx().unwrap();
     state.set_auto_commit(true).await.unwrap();
     assert!(state.last_submitted().is_none());
     state.begin_with(read_write()).unwrap();

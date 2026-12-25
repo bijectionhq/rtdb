@@ -739,6 +739,32 @@ async fn one_caller_leases_at_most_its_share_and_a_closed_handle_returns_its_pla
     running.stop().await;
 }
 
+/// A transaction runs in a native session of its own, which starts from every setting of the client's session.
+#[tokio::test]
+async fn a_transaction_has_the_settings_of_the_session_that_began_it() {
+    let running = Running::start(None, FlightTransport::default()).await;
+    let mut client = Client::connect(&running.server, None).await;
+    for set in ["SET search_path = 'app'", "SET statement_timeout = '30s'", "SET default_transaction_read_only = on", "SET TIME ZONE 'Europe/Paris'"] {
+        client.update(set, None).await;
+    }
+    let transaction = client.begin().await;
+    for (name, value) in [("search_path", "app"), ("statement_timeout", "30s"), ("default_transaction_read_only", "on"), ("timezone", "Europe/Paris")] {
+        let info = client.info(&format!("SHOW {name}"), Some(transaction.clone())).await;
+        let shown = client.redeem(&info).await;
+        assert_eq!(shown[0].column(0).as_any().downcast_ref::<StringArray>().unwrap().value(0), value, "{name}");
+    }
+    let command = CommandStatementUpdate { query: "INSERT INTO docs (_id) VALUES (1)".into(), transaction_id: Some(transaction.clone()) };
+    let data = arrow_flight::FlightData { flight_descriptor: Some(FlightDescriptor::new_cmd(command.as_any().encode_to_vec())), ..Default::default() };
+    let request = client.request(futures::stream::iter(vec![data]));
+    let error = match client.client.do_put(request).await {
+        Ok(response) => response.into_inner().try_collect::<Vec<_>>().await.unwrap_err(),
+        Err(error) => error,
+    };
+    assert!(error.message().contains("read-only"), "{}", error.message());
+    client.end(transaction, false).await.unwrap();
+    running.stop().await;
+}
+
 #[tokio::test]
 async fn prepared_parameters_are_positional_all_batches_update_and_old_ticket_keeps_old_bind() {
     let running = Running::start(None, FlightTransport::default()).await; let mut client = Client::connect(&running.server, None).await;

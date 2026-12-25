@@ -11,7 +11,7 @@ use rtdb_tx::transaction_api::submission::{SubmitOptions, UserMetadata};
 use rtdb_tx::transaction_result::{SubmittedTx, TransactionResult};
 use rtdb_value::{error::{Anomaly, ConflictKind, Kind, Result}, position::{TimeBasis, TransactionKey}, timestamp::Timestamp, value::Value};
 use crate::statement::SessionWrites;
-use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, access_step::{Opens, lone_opens, opens}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
+use crate::txn::{CHARACTERISTICS_FIXED, ClientKey, KEYED_READ_ONLY, LATE_KEY, Lone, access_step::{Opens, lone_opens, opens, takes_writes}, basis::{Asks, Confirm, Declares, Heard, ReadAt, Rows, Shape, Stage, Stands, Zone, confirm, hears, moves_zone, opens_confirmed, read_at, rows, shape, stage}};
 use crate::portable::{ReadFloor, SessionImage};
 use crate::settings::{is_identity, HeldSettings, SessionClock, SessionSettings, SessionSettingsHandle, ToldSettings};
 use crate::statement_time::StatementTime;
@@ -143,6 +143,8 @@ impl<O: ScheduledWrite> DmlBuffer<O> {
 #[derive(Clone)]
 struct Scope {
     before: Arc<HeldSettings>,
+    /// The access that the transaction has. Every way to open one gives it, and every write and the commit ask it.
+    access: Opens,
     /// The transaction's own `TIME ZONE` characteristic, which its commit does not keep.
     timezone: Option<RetainedText>,
 }
@@ -155,6 +157,14 @@ impl WriteTxn {
 impl TxnState {
     fn writing(scope: Scope) -> Self {
         Self::Writing(WriteTxn { key: None, buffer: DmlBuffer::default(), options: WriteOptions::default(), open: None, scope })
+    }
+    /// A transaction that begins with the access that its scope says.
+    fn opened(scope: Scope) -> Self {
+        match scope.access {
+            Opens::ReadOnly => Self::reading(ReadPin::Declared(ReadOptions::default()), scope),
+            Opens::ReadWrite => Self::writing(scope),
+            Opens::Undeclared => Self::reading(ReadPin::Undeclared, scope),
+        }
     }
     fn reading(pin: ReadPin, scope: Scope) -> Self { Self::Reading(ReadTxn { pin, scope }) }
     fn scope_mut(&mut self) -> Option<&mut Scope> {
@@ -193,6 +203,11 @@ impl RetainedBasis {
         Ok(Self { basis: basis.clone(), held, _reservation: reservation })
     }
 }
+
+fn read_only() -> Anomaly { Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write in a read-only transaction") }
+
+/// Refuses what a transaction of this access would write.
+fn require_access(scope: &Scope) -> Result<()> { if takes_writes(scope.access) { Ok(()) } else { Err(read_only()) } }
 
 /// Refuses a statement whose session asks for more than the snapshot of its open transaction holds. The snapshot stays as
 /// it is, so only a new transaction can answer, as after a serialization failure.
@@ -271,10 +286,11 @@ impl SessionState {
         }
         Ok(())
     }
-    /// What the open transaction holds of the settings, or what one that begins now takes.
+    /// What the open transaction holds of the settings and its access, or what one that begins now takes.
     fn scope(&self) -> Scope {
         self.txn.scope().cloned().unwrap_or_else(|| Scope {
             before: Arc::clone(self.unit.as_ref().unwrap_or(&self.settings)), timezone: None,
+            access: opens(self.clock().is_fixed(), self.set_read_only()),
         })
     }
     /// Starts an implicit transaction with the statement that runs next, unless one or an explicit one is under way. Until
@@ -522,6 +538,16 @@ impl SessionState {
             prepared,
         })
     }
+    /// What another session of the same client starts from, so that it runs its statements as this one would: every setting,
+    /// with the zone that stands now, the read floor and the SQL definitions. [`Self::restore`] takes it.
+    pub async fn handed_context(&mut self) -> Result<SessionImage> {
+        let read_floor = self.handed_read_floor().await?.unwrap_or_default();
+        Ok(SessionImage {
+            settings: self.settings().clone().with_timezone(self.effective_timezone())?,
+            read_floor,
+            prepared: self.sql_preparations.iter().map(|(name, statement)| (name.clone(), statement.image().clone())).collect(),
+        })
+    }
     /// Restores the settings and SQL definitions into this idle session and merges its read floor by database identity.
     /// Restored settings stay bound to the session's own database.
     pub fn restore(&mut self, image: SessionImage) -> Result<()> {
@@ -554,12 +580,7 @@ impl SessionState {
     pub fn begin_lone(&mut self, work: Lone) -> Result<()> {
         self.check_begin()?;
         let access = self.lone_access(work)?;
-        let scope = self.scope();
-        self.txn = match access {
-            Opens::ReadOnly => TxnState::reading(ReadPin::Declared(ReadOptions::default()), scope),
-            Opens::ReadWrite => TxnState::writing(scope),
-            Opens::Undeclared => TxnState::reading(ReadPin::Undeclared, scope),
-        };
+        self.txn = TxnState::opened(Scope { access, ..self.scope() });
         Ok(())
     }
     /// Whether the session set the access of its transactions to read-only, or to read-write.
@@ -570,9 +591,12 @@ impl SessionState {
             Ok(()) => Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write: the transactions of this session are set to READ ONLY"),
         })
     }
-    /// Refuses a write under a pinned clock, and one outside a transaction where the session set its transactions to read-only.
+    /// Refuses a write under a pinned clock, in a read-only transaction, and outside a transaction where the session set its
+    /// transactions to read-only.
     pub fn require_write(&self) -> Result<()> {
-        if self.txn.is_open() { self.require_live_clock() } else { self.lone_access(Lone::Writes).map(drop) }
+        if !self.txn.is_open() { return self.lone_access(Lone::Writes).map(drop); }
+        self.require_live_clock()?;
+        require_access(&self.scope())
     }
     /// Whether the open transaction is read-only, or else one that begins now: `SHOW transaction_read_only`.
     pub(crate) fn shows_read_only(&self) -> bool {
@@ -607,6 +631,11 @@ impl SessionState {
         if let Some((code, message)) = refused { return Err(Anomaly::from_code(code, message)); }
         let memory = Arc::clone(self.service.memory());
         let mut scope = self.scope();
+        match &settings.access {
+            None => {}
+            Some(AccessSettings::ReadOnly(_)) => scope.access = Opens::ReadOnly,
+            Some(AccessSettings::ReadWrite(_)) => scope.access = Opens::ReadWrite,
+        }
         match &settings.timezone {
             OptionUpdate::Unchanged => {}
             OptionUpdate::Clear => scope.timezone = None,
@@ -637,7 +666,7 @@ impl SessionState {
             Some(next) => self.txn = next,
             None => match self.txn.scope_mut() {
                 Some(current) => *current = scope,
-                None => self.txn = TxnState::reading(ReadPin::Undeclared, scope),
+                None => self.txn = TxnState::opened(scope),
             },
         }
         Ok(())
@@ -914,10 +943,12 @@ impl SessionState {
     async fn stage_operation(
         &mut self, operation: SessionWrites<TxOp>, returning: bool,
     ) -> Result<Option<rtdb_tx::resolution::ReturnedRows>> {
+        let scope = self.scope();
+        require_access(&scope)?;
         match stage(self.txn.stands()) {
-            Stage::Begins => self.txn = TxnState::writing(self.scope()),
+            Stage::Begins => self.txn = TxnState::writing(scope),
             Stage::Continues => {}
-            Stage::ReadOnly => return Err(Anomaly::from_code(crate::errors::READ_ONLY_TX, "Cannot write in a read-only transaction")),
+            Stage::ReadOnly => return Err(read_only()),
         }
         let mut staging = Staging { state: self, under_way: true };
         let staged = staging.state.stage_whole(operation, returning).await;
@@ -1116,6 +1147,10 @@ impl SessionState {
             }
             TxnState::Writing(tx) => tx,
         };
+        if let Err(refused) = require_access(&scope) {
+            self.settings = scope.before;
+            return Err(refused);
+        }
         let commit = self.commit_key(key);
         // They stand until the writer has decided, so a commit that is stopped here keeps nothing either.
         let settings = std::mem::replace(&mut self.settings, scope.before);

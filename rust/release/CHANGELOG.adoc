@@ -951,13 +951,16 @@ After `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY`, which JDBC sends f
 It is now refused with `rtdb.session/read-only-tx`, as inside a `BEGIN`. A transaction that the client declares `READ WRITE` still writes.
 `default_transaction_read_only` used to be accepted and changed nothing. It is now the same setting, also as a start-up option.
 `SHOW transaction_read_only` answers `on` or `off`.
+A Flight SQL transaction now starts from every setting of the session that began it, and from its `SQL PREPARE` definitions. It used to take the time zone alone, so it wrote for a session that is set to read only and it forgot the search path, the statement timeout and a pinned clock.
 
 === A setting that would change nothing is refused
 
 Settings of PostgreSQL that change what is allowed or what an answer means used to be accepted with any value and had no effect.
 They are now refused with `rtdb.session/unobeyed-setting` (`0A000`) unless they name the value that holds here, on every front end and as start-up options.
-Examples are `row_security = off`, `standard_conforming_strings = off`, a `DateStyle` other than `ISO`, an `IntervalStyle` other than `iso_8601`, `bytea_output = escape`, `extra_float_digits` below 1, a `client_encoding` other than `UTF8`, `session_replication_role = replica` and a `transaction_timeout`.
+Examples are `row_security = off`, `standard_conforming_strings = off`, a `DateStyle` other than `ISO`, an `IntervalStyle` other than `iso_8601`, `bytea_output = escape`, `extra_float_digits` below 1, a `client_encoding` other than `UTF8` or `SQL_ASCII`, `session_replication_role = replica` and a `transaction_timeout`.
 Settings that bear only on messages, plans, storage and waiting are still accepted.
+`client_encoding = SQL_ASCII`, which `libpq` sends for the locale `C`, asks for no conversion, so its client gets the same UTF-8 text as every other one.
+`postgres_fdw` and `pg_dump` ask for `IntervalStyle = postgres` on every connection and are refused: an interval is written only as in `iso_8601`, and a client that reads the style it asked for would misread it.
 
 === `SET ROLE` to another role is refused
 

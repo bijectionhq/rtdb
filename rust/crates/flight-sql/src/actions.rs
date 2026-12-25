@@ -22,10 +22,9 @@ impl Service {
                     let place = self.lease_place(&call.session.caller.principal)?;
                     let shared = rtdb_budget::future::boxed(|| self.connection(&call, &call.database)).await?;
                     let mut shared = shared.borrow().await?;
-                    let floor = shared.state_mut().handed_read_floor().await.map_err(status)?;
+                    let context = shared.state_mut().handed_context().await.map_err(status)?;
                     let mut native = call.session.open_native(&call.database, &self.0.node)?;
-                    native.state_mut().set_read_floor(floor).map_err(status)?;
-                    native.state_mut().set_timezone(shared.state().effective_timezone()).map_err(status)?;
+                    native.state_mut().restore(context).map_err(status)?;
                     native.state_mut().set_auto_commit(false).await.map_err(status)?;
                     let handle = Bytes::copy_from_slice(&rtdb_effects::entropy::random_uuid_bytes());
                     let tx = Arc::new(Transaction::new(call.session.owner(), ConnectionResource::new(native), place, self.memory().reserve(512).map_err(status)?));

@@ -59,6 +59,10 @@ pub(crate) fn lone_opens(work: Lone, clock_pinned: bool, read_only: Option<bool>
     }
 }
 
+/// Whether a transaction of this access takes a write, and commits one.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == !(access is ReadOnly)))]
+pub(crate) fn takes_writes(access: Opens) -> bool { !matches!(access, Opens::ReadOnly) }
+
 #[cfg(test)]
 #[test]
 fn a_session_that_only_reads_opens_no_transaction_for_a_write() {
@@ -66,6 +70,7 @@ fn a_session_that_only_reads_opens_no_transaction_for_a_write() {
         assert_eq!(opens(clock_pinned, Some(true)), Opens::ReadOnly);
         assert_eq!(lone_opens(Lone::Writes, clock_pinned, Some(true)), None);
         assert_eq!(lone_opens(Lone::Unknown, clock_pinned, Some(true)), Some(Opens::ReadOnly));
+        assert!(!takes_writes(opens(clock_pinned, Some(true))));
     }
     assert_eq!((opens(false, None), opens(false, Some(false)), opens(true, None)), (Opens::Undeclared, Opens::ReadWrite, Opens::ReadOnly));
     for read_only in [None, Some(false)] {

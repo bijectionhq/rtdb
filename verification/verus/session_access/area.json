@@ -1,9 +1,10 @@
 {
-  "summary": "The access of a transaction whose client declared none: by the rule of every new transaction, as PostgreSQL's default_transaction_read_only has it, and no write where that rule reads only. That each write and each front end asks it before it opens a transaction, and that the facts are those of the session, is read.",
+  "summary": "The access of a transaction whose client declared none: by the rule of every new transaction, as PostgreSQL's default_transaction_read_only has it, and no write where that rule reads only. A read-only transaction, however it opened, takes no write and commits none. That each write and each front end asks it before it opens a transaction, and that the facts are those of the session, is read.",
   "caller_sources": [
     "rust/crates/session/src/session/state.rs",
     "rust/crates/pgwire/src/protocol.rs",
-    "rust/crates/pgwire/src/copy.rs"
+    "rust/crates/pgwire/src/copy.rs",
+    "rust/crates/flight-sql/src/actions.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -12,7 +13,9 @@
     "proof::access_step::opens": "rust/crates/session/src/txn/access_step.rs",
     "proof::access_step::lone_opens": "rust/crates/session/src/txn/access_step.rs",
     "proof::laws::a_write_alone_has_the_access_of_a_new_transaction": "verification/verus/session_access/laws.rs",
-    "proof::laws::a_reader_writes_nothing_alone": "verification/verus/session_access/laws.rs"
+    "proof::laws::a_reader_writes_nothing_alone": "verification/verus/session_access/laws.rs",
+    "proof::access_step::takes_writes": "rust/crates/session/src/txn/access_step.rs",
+    "proof::laws::a_transaction_of_a_reader_takes_no_write": "verification/verus/session_access/laws.rs"
   },
   "controls": {
     "a_pinned_clock_writes": {
@@ -96,6 +99,40 @@
         {
           "file": "verification/verus/session_access/laws.rs",
           "function": "a_reader_writes_nothing_alone",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_only_transaction_writes": {
+      "defect": "A transaction that opened as read-only takes a write, as one that SET LOCAL TIME ZONE opened did.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "find": "!matches!(access, Opens::ReadOnly)",
+          "replace": "!matches!(access, Opens::Undeclared)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/txn/access_step.rs",
+          "function": "takes_writes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_scope_forgets_the_session": {
+      "defect": "The transaction is opened without the access that its session set.",
+      "mutate": [
+        {
+          "file": "verification/verus/session_access/laws.rs",
+          "find": "opens(clock_pinned, Some(true)))",
+          "replace": "opens(clock_pinned, None))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/session_access/laws.rs",
+          "function": "a_transaction_of_a_reader_takes_no_write",
           "category": "postcondition not satisfied"
         }
       ]

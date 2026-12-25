@@ -4,7 +4,8 @@
 //! These change neither, whatever their value, and are kept like a name that nobody knows:
 //! - `lock_timeout`, `deadlock_timeout`: no statement waits for a lock.
 //! - `idle_in_transaction_session_timeout`, `idle_session_timeout`: they end a session while its client asks for nothing, and an
-//!   idle transaction keeps no other one waiting.
+//!   idle transaction keeps no other one waiting. It pins no history, and its read is judged
+//!   again and again while its client is silent, so it fails once an erase that it misses has run out (`judge_held_read`).
 //! - `synchronous_commit`: a commit is told only once it is durable.
 //! - `default_transaction_deferrable`, `transaction_deferrable`: a read-only transaction reads one snapshot and is never the
 //!   victim of a conflict.
@@ -31,12 +32,14 @@ fn stands(name: &str, value: &str) -> Option<(&'static str, bool)> {
     Some(match name {
         "client_encoding" | "server_encoding" => {
             let letters: String = word.chars().filter(char::is_ascii_alphanumeric).collect();
-            ("UTF8", ["utf8", "unicode"].contains(&letters.as_str()))
+            // A client in SQL_ASCII asks for no conversion, so it takes the bytes that every client gets here.
+            ("UTF8", ["utf8", "unicode", "sqlascii"].contains(&letters.as_str()))
         }
         // The order of day and month has no bearing: only ISO dates are written, and only they are read.
         "datestyle" => ("ISO", word.split(',').map(str::trim).all(|part| {
             ["iso", "iso8601", "mdy", "dmy", "ymd", "us", "euro", "european", "noneuro", "noneuropean", "default"].contains(&part)
         })),
+        // It would change the text of an interval, and a client that reads only the style it asked for would misread ours.
         "intervalstyle" => ("iso_8601", word == "iso_8601"),
         "bytea_output" => ("hex", word == "hex"),
         // From 1 on PostgreSQL writes the shortest text that reads back as the same number.
@@ -79,7 +82,7 @@ mod tests {
     #[test]
     fn a_setting_with_a_bearing_is_kept_only_with_the_value_that_holds() {
         for (name, value) in [
-            ("client_encoding", "UTF8"), ("client_encoding", "'utf-8'"), ("datestyle", "ISO"), ("datestyle", "ISO, DMY"), ("datestyle", "iso8601"),
+            ("client_encoding", "UTF8"), ("client_encoding", "'utf-8'"), ("client_encoding", "SQL_ASCII"), ("datestyle", "ISO"), ("datestyle", "ISO, DMY"), ("datestyle", "iso8601"),
             ("intervalstyle", "ISO_8601"), ("bytea_output", "hex"), ("extra_float_digits", "3"), ("standard_conforming_strings", "true"),
             ("row_security", "on"), ("transform_null_equals", "off"), ("session_replication_role", "origin"), ("lc_numeric", "C"),
             ("transaction_isolation", "serializable"), ("default_transaction_isolation", "Read Committed"), ("transaction_timeout", "0"),
