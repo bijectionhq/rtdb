@@ -205,6 +205,7 @@ impl HeadAuthority for QuietHeads {
     async fn fence_for_move(&self, _: Db, _: rtdb_cell::lifecycle::acts::MoveFenceTarget) -> Result<Option<rtdb_cell::lifecycle::acts::Handed>> { Ok(None) }
     async fn base_under_lost_restore(&self, _: Db, _: Option<&rtdb_cell::decide::LossEvidence>, _: bool, _: Option<&str>) -> Result<Option<(u64, u64, Standing)>> { Ok(None) }
     async fn fork_id_spent(&self, _: Db) -> Result<bool> { Ok(false) }
+    async fn is_fenced_unborn(&self, _: Db) -> Result<bool> { Ok(false) }
     async fn signed_source(&self, _: Db) -> Result<Option<Option<Db>>> { Ok(None) }
     async fn signed_predecessor(&self, _: Db) -> Result<Option<Db>> { Ok(None) }
     async fn database_end(&self, _: Db) -> Result<Option<rtdb_cell_records::records::DatabaseEnd>> { Ok(None) }

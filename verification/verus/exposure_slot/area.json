@@ -1,0 +1,114 @@
+{
+  "summary": "Which replacement the witness names for one source of a lost region. It names one only while nobody is named, takes a name back only from a replacement whose head slot is fenced unborn, and never names a replacement again that was given up. So the image of one source gives at most one database.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/keys/src/family_head/recovery/witness.rs"
+  ],
+  "required_functions": {
+    "proof::exposure_slot::naming": "rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs",
+    "proof::exposure_slot::gives_up": "rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs",
+    "proof::laws::nothing_is_born_at_first": "verification/verus/exposure_slot/laws.rs",
+    "proof::laws::a_name_is_taken_only_from_nobody": "verification/verus/exposure_slot/laws.rs",
+    "proof::laws::a_birth_is_of_the_named_one": "verification/verus/exposure_slot/laws.rs",
+    "proof::laws::a_fence_ends_no_database": "verification/verus/exposure_slot/laws.rs",
+    "proof::laws::a_name_is_given_up_only_unborn": "verification/verus/exposure_slot/laws.rs",
+    "proof::laws::a_late_attempt_is_refused": "verification/verus/exposure_slot/laws.rs",
+    "proof::laws::one_source_has_one_database": "verification/verus/exposure_slot/laws.rs"
+  },
+  "controls": {
+    "a_replacement_that_was_given_up_is_named_again": {
+      "defect": "The contract and the step name a replacement again that gave its name up, so a late attempt takes the source from the next import.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs",
+          "find": "        out is Take <==> !given_up && named is None,\n        out is Stands <==> !given_up && named == Some(true),\n",
+          "replace": "        out is Take <==> named is None,\n        out is Stands <==> named == Some(true),\n"
+        },
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs",
+          "find": "    if given_up {\n        return Naming::Refuse;\n    }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/exposure_slot/laws.rs",
+          "function": "a_late_attempt_is_refused",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "verification/verus/exposure_slot/laws.rs",
+          "function": "a_name_is_taken_only_from_nobody",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_replacement_takes_the_name": {
+      "defect": "The contract and the step name a replacement although another one is named.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs",
+          "find": "out is Take <==> !given_up && named is None,",
+          "replace": "out is Take <==> !given_up && named != Some(true),"
+        },
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs",
+          "find": "Some(false) => Naming::Refuse,",
+          "replace": "Some(false) => Naming::Take,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/exposure_slot/laws.rs",
+          "function": "a_name_is_taken_only_from_nobody",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_replacement_that_was_born_gives_its_name_up": {
+      "defect": "The contract and the step take the name from a replacement whose id is spent because its database was dropped, so the source is imported again.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs",
+          "find": "(named == Some(true) && fenced)",
+          "replace": "named == Some(true)"
+        },
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs",
+          "find": "Some(true) => fenced,",
+          "replace": "Some(true) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/exposure_slot/laws.rs",
+          "function": "a_name_is_given_up_only_unborn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_silent_change_of_the_step": {
+      "defect": "The step gives a name up that belongs to another replacement.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs",
+          "find": "Some(false) => false,",
+          "replace": "Some(false) => fenced,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs",
+          "function": "gives_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

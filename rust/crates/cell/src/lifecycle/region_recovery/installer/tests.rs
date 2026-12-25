@@ -103,6 +103,8 @@ struct History {
     reserved: Mutex<BTreeSet<Uuid>>,
     /// The ids that no birth gets any more.
     spent: Mutex<BTreeSet<Uuid>>,
+    /// What the witness answers when it is told to give a replacement up. It does so where nothing is set.
+    witness: Mutex<Option<Result<Option<Uuid>>>>,
     admitted: Mutex<Vec<(Uuid, DeclaredLossBirth)>>,
 }
 
@@ -124,6 +126,12 @@ impl ReplacementHistory for History {
     }
 
     async fn is_spent(&self, replacement: Uuid) -> Result<bool> { Ok(self.spent.lock().contains(&replacement)) }
+
+    async fn give_up(&self, order: &ReleaseOrder) -> Result<Option<Uuid>> {
+        assert_eq!(order.source, SOURCE);
+        assert!(self.spent.lock().contains(&order.replacement), "the id is spent before the witness gives it up");
+        self.witness.lock().clone().unwrap_or(Ok(None))
+    }
 
     async fn release(&self, replacement: Uuid, held: &PoolReference) -> Result<()> {
         assert_eq!(self.reserved(replacement).await?.as_ref().unwrap_or(held), held);
@@ -169,26 +177,8 @@ fn installer_over(imports: RegionImports, history: Arc<History>) -> RegionalRepl
     RegionalReplacementInstaller::new(imports, history, signer)
 }
 
-/// What the witness answers when it is asked which replacement it names.
-struct Exposures(Result<Option<Uuid>>);
-
-#[async_trait]
-impl rtdb_keys::family_head::recovery::cell::CellCoverageRead for Exposures {
-    async fn latest(&self, _: &str) -> Result<Option<(CellCertificate, CellRecoveryView)>> { unreachable!("a release reads no certificate") }
-}
-
-#[async_trait]
-impl CellRecoveryRead for Exposures {
-    async fn read_index(&self, _: &CellManifest) -> Result<CellRecoveryView> { unreachable!("a release reads no view") }
-
-    async fn exposed(&self, _: &str, _: Uuid, source: Uuid) -> Result<Option<Uuid>> {
-        assert_eq!(source, SOURCE);
-        self.0.clone()
-    }
-}
-
 /// The id of a bound import is spent before its birth. Only an operator frees the source, and only while the witness is known to
-/// name nothing for it. Another import then binds it, and the first id never comes back.
+/// have given the replacement up. Another import then binds it, and the first id never comes back.
 #[tokio::test]
 async fn a_source_is_freed_from_a_replacement_that_can_never_be_born() {
     let certificate = certificate();
@@ -198,8 +188,7 @@ async fn a_source_is_freed_from_a_replacement_that_can_never_be_born() {
     let installer = installer(history.clone());
     let intent = import_intent(fence(&certificate, 12), REPLACEMENT);
     let order = ReleaseOrder { source_cell: "source".into(), operation: Uuid::from_u128(12), source: SOURCE, replacement: REPLACEMENT };
-    let (clear, named) = (Exposures(Ok(None)), Exposures(Ok(Some(REPLACEMENT))));
-    assert!(installer.release(&order, &clear).await.is_err(), "nothing is bound");
+    assert!(installer.release(&order).await.is_err(), "nothing is bound");
 
     history.spent.lock().insert(REPLACEMENT);
     assert!(installer.install(&intent, &cut).await.is_err());
@@ -207,19 +196,22 @@ async fn a_source_is_freed_from_a_replacement_that_can_never_be_born() {
     assert!(installer.install(&successor, &cut).await.is_err(), "the source is bound to the first id");
 
     history.spent.lock().clear();
-    assert!(installer.release(&order, &clear).await.is_err(), "the replacement can still be born");
+    assert!(installer.release(&order).await.is_err(), "the replacement can still be born");
     history.spent.lock().insert(REPLACEMENT);
-    assert!(installer.release(&order, &named).await.is_err());
-    assert!(installer.release(&order, &Exposures(Err(unsettled()))).await.is_err(), "a silent witness counts as one that names it");
-    assert!(installer.release(&ReleaseOrder { operation: Uuid::from_u128(13), ..order.clone() }, &clear).await.is_err());
+    *history.witness.lock() = Some(Ok(Some(REPLACEMENT)));
+    assert!(installer.release(&order).await.is_err());
+    *history.witness.lock() = Some(Err(unsettled()));
+    assert!(installer.release(&order).await.is_err(), "a silent witness counts as one that names it");
+    *history.witness.lock() = None;
+    assert!(installer.release(&ReleaseOrder { operation: Uuid::from_u128(13), ..order.clone() }).await.is_err());
     assert!(history.reserved.lock().contains(&REPLACEMENT), "a refused release gives nothing back");
 
-    for _ in 0..2 { installer.release(&order, &clear).await.unwrap(); }
+    for _ in 0..2 { installer.release(&order).await.unwrap(); }
     assert!(!history.reserved.lock().contains(&REPLACEMENT));
     assert!(installer.install(&intent, &cut).await.is_err());
     let proof = installer.install(&successor, &cut).await.unwrap();
     assert_eq!(proof.binding.replacement_database, Uuid::from_u128(77));
-    assert!(installer.release(&order, &clear).await.is_err(), "the source is bound again");
+    assert!(installer.release(&order).await.is_err(), "the source is bound again");
     assert_eq!(history.births.load(Ordering::SeqCst), 1);
 }
 

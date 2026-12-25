@@ -356,6 +356,10 @@ impl HeadAuthority for NodeHeads {
         Ok(self.seats.lineage_spent(child).await? || self.heads.birth_slot(child).await?.is_over())
     }
 
+    async fn is_fenced_unborn(&self, db: Db) -> Result<bool> {
+        Ok(matches!(self.heads.birth_slot(db).await?, super::pool_heads::BirthSlot::Fenced))
+    }
+
     async fn signed_source(&self, child: Db) -> Result<Option<Option<Db>>> {
         use super::pool_heads::BirthSlot;
 

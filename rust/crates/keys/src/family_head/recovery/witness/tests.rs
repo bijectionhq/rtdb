@@ -508,8 +508,9 @@ async fn a_replayed_exposure_registers_one_replacement_birth_per_loss_and_source
         cut: &certified, region: &region, fence: &fence, observed_family, replacement: Uuid::from_u128(replacement),
         now: round_at(at.load(Ordering::SeqCst)),
     };
-    let exposed = async || recovery.exposed(CELL, fence.loss.operation, certified.bucket.database).await.unwrap();
-    assert_eq!(exposed().await, None);
+    // The spent id was not fenced, so the name stays.
+    let exposed = async || recovery.give_up_exposure(CELL, fence.loss.operation, certified.bucket.database, Uuid::from_u128(40), false)
+        .await.unwrap();
     table.fault_next_put(RECOVERY, WriteFault::AppliedReplyLost);
     assert_eq!(authority.register_exposure(exposure(40, first)).await.unwrap(), Exposure::Registered);
     assert_eq!(exposed().await, Some(Uuid::from_u128(40)));
@@ -541,6 +542,18 @@ async fn a_replayed_exposure_registers_one_replacement_birth_per_loss_and_source
         authority.register_exposure(exposure(40, second)).await.unwrap(), Exposure::Registered,
         "a renewed grant admits the reader again, under the fence that the exposure already names",
     );
+
+    // Only a replacement that was never born gives its name up. It never gets it back, and another one takes its place.
+    let give_up = async |replacement: u128, fenced| {
+        recovery.give_up_exposure(CELL, fence.loss.operation, certified.bucket.database, Uuid::from_u128(replacement), fenced).await.unwrap()
+    };
+    assert_eq!(give_up(41, true).await, Some(Uuid::from_u128(40)));
+    assert_eq!(give_up(40, false).await, Some(Uuid::from_u128(40)));
+    for _ in 0..2 { assert_eq!(give_up(40, true).await, None); }
+    assert!(authority.register_exposure(exposure(40, second)).await.is_err());
+    assert_eq!(authority.register_exposure(exposure(41, second)).await.unwrap(), Exposure::Registered);
+    assert_eq!(give_up(41, true).await, None);
+    assert!(authority.register_exposure(exposure(40, second)).await.is_err(), "the first one stays given up");
 }
 
 #[tokio::test]

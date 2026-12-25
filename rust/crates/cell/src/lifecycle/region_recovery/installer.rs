@@ -17,7 +17,7 @@ use rtdb_crypto::{PublicKey, Signer};
 use rtdb_effects::plan::drive;
 use rtdb_history::lineage::ForkPoint;
 use rtdb_keys::family_head::recovery::{
-    cell::{CellRecoveryRead, CellRecoveryView, DeclaredLossBirth, VerifiedCellCut},
+    cell::{CellRecoveryView, DeclaredLossBirth, VerifiedCellCut},
     image::{CertifiedImage, ImageBinding},
     replaced::{CertifiedControl, DestroyedRegion, ReplacedRegion, SignedDestroyedRegion},
 };
@@ -49,6 +49,10 @@ pub trait ReplacementHistory: Send + Sync {
 
     /// Whether the id is spent, so that no birth gets it any more.
     async fn is_spent(&self, replacement: Uuid) -> Result<bool>;
+
+    /// Has the witness of the lost Cell give up the replacement of `order`, whose id is spent. `Some` is the replacement that it
+    /// names on, and then nothing changed.
+    async fn give_up(&self, order: &ReleaseOrder) -> Result<Option<Uuid>>;
 
     /// Give up exactly the reservation `held` of a `replacement` that no import is bound to. Idempotent.
     async fn release(&self, replacement: Uuid, held: &PoolReference) -> Result<()>;
@@ -385,7 +389,8 @@ impl RegionImports {
 }
 
 /// An operator's order to free `source` from `replacement`, to which an import under the loss `operation` bound it.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct ReleaseOrder {
     pub source_cell: String,
     pub operation: Uuid,
@@ -520,9 +525,9 @@ impl RegionalReplacementInstaller {
 impl RegionalReplacementInstaller {
     /// Frees the source of `order` from a replacement that can never be born, so that it can be imported under another id. `view`
     /// is the source Cell's witness. The order of the acts is [`release_run`]'s.
-    pub(super) async fn release(&self, order: &ReleaseOrder, view: &dyn CellRecoveryRead) -> Result<()> {
+    pub(super) async fn release(&self, order: &ReleaseOrder) -> Result<()> {
         let port = |act| async move {
-            Ok::<_, Infallible>(self.release_act(order, view, act).await.unwrap_or_else(release_run::Told::Failed))
+            Ok::<_, Infallible>(self.release_act(order, act).await.unwrap_or_else(release_run::Told::Failed))
         };
         let Ok(end) = drive(release_run::begin(), port).await;
         end.map_err(|unfinished| match unfinished {
@@ -535,14 +540,14 @@ impl RegionalReplacementInstaller {
 
     /// Carries out one act of the release. An error says nothing of whether a write landed.
     async fn release_act(
-        &self, order: &ReleaseOrder, view: &dyn CellRecoveryRead, act: release_run::Act<Tagged<ImportRecord>>,
+        &self, order: &ReleaseOrder, act: release_run::Act<Tagged<ImportRecord>>,
     ) -> Result<release_run::Told<Tagged<ImportRecord>, Anomaly>> {
         use release_run::{Act, Told};
         Ok(match act {
             Act::Look => Told::Found(self.imports.releasable(order).await?),
             Act::Slot(record) => Told::Slot { record, spent: self.history.is_spent(order.replacement).await? },
             Act::Witness(record) => Told::Witness {
-                record, names: view.exposed(&order.source_cell, order.operation, order.source).await?.is_some(),
+                record, names: self.history.give_up(order).await?.is_some(),
             },
             Act::Free(record) => self.imports.free(record).await?.map_or(Told::Moved, Told::Freed),
             Act::Return(record) => {
@@ -564,7 +569,7 @@ fn not_released(order: &ReleaseOrder, why: release_run::Why) -> Anomaly {
         Why::Other => format!("{source} is not bound to {replacement} under the loss {operation}"),
         Why::Alive => format!("{replacement} can still be born or lives; repeat its import instead"),
         Why::Exposed => format!(
-            "the witness of {source_cell} names a replacement for {source}, so its image was opened for a birth and no other import may follow",
+            "the witness of {source_cell} names a replacement for {source} that was born or can be, so no other import may follow",
         ),
         Why::Moved => format!("the import of {source} went on meanwhile; read it again"),
     };

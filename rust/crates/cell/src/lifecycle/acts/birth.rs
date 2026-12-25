@@ -522,6 +522,9 @@ impl LifecycleActs {
     /// Whether no birth gets the id `db` any more: its head slot is fenced, or a database had it and ended.
     pub async fn is_spent(&self, db: Db) -> Result<bool> { self.heads.fork_id_spent(db).await }
 
+    /// Whether the id `db` is spent and no database ever had it.
+    pub async fn is_fenced_unborn(&self, db: Db) -> Result<bool> { self.heads.is_fenced_unborn(db).await }
+
     /// Whether `child` is spent, after fencing it when its parent forks no more. An attempt that still runs under `child`
     /// and this one compete for the create-only head slot: either it has its head and `child` is not spent, or no
     /// attempt gets one any more.

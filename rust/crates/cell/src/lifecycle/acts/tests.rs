@@ -590,6 +590,7 @@ impl HeadAuthority for Trace {
     }
 
     async fn fork_id_spent(&self, _child: Db) -> Result<bool> { Ok(*self.fork_spent.lock()) }
+    async fn is_fenced_unborn(&self, _: Db) -> Result<bool> { Ok(false) }
 
     async fn verify_discard_birth(&self, _child: Db, _target: &ForkDiscardTarget) -> Result<VerifiedDiscardBirth> {
         unreachable!("the trace only retires unborn forks")

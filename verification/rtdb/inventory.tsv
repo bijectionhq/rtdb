@@ -12487,3 +12487,11 @@ verification/verus/exact_ticks/area.json	-	verus	keep	r-w4-query	A literal of a 
 verification/verus/exact_ticks/area.json	exact_ticks	verus	keep	r-w4-query	A literal of a time is held exactly or refused (exact_ticks)	design	active
 verification/verus/exact_ticks/proof.rs	-	verus	keep	r-w4-query	A literal of a time is held exactly or refused (exact_ticks)	design	active
 verification/verus/exact_ticks/proof.rs	exact_ticks	verus	keep	r-w4-query	A literal of a time is held exactly or refused (exact_ticks)	design	active
+rust/crates/keys/src/family_head/recovery/witness/exposure_slot.rs	exposure_slot	verus	keep	r-w1-core	The witness names at most one replacement of a source that can be born, and never one that was given up (exposure_slot)	design	active
+rust/crates/keys/src/family_head/recovery/witness.rs	exposure_slot	verus	keep	r-w1-core	The witness names at most one replacement of a source that can be born, and never one that was given up (exposure_slot)	design	active
+verification/verus/exposure_slot/area.json	-	verus	keep	r-w1-core	The witness names at most one replacement of a source that can be born, and never one that was given up (exposure_slot)	design	active
+verification/verus/exposure_slot/area.json	exposure_slot	verus	keep	r-w1-core	The witness names at most one replacement of a source that can be born, and never one that was given up (exposure_slot)	design	active
+verification/verus/exposure_slot/laws.rs	-	verus	keep	r-w1-core	The witness names at most one replacement of a source that can be born, and never one that was given up (exposure_slot)	design	active
+verification/verus/exposure_slot/laws.rs	exposure_slot	verus	keep	r-w1-core	The witness names at most one replacement of a source that can be born, and never one that was given up (exposure_slot)	design	active
+verification/verus/exposure_slot/proof.rs	-	verus	keep	r-w1-core	The witness names at most one replacement of a source that can be born, and never one that was given up (exposure_slot)	design	active
+verification/verus/exposure_slot/proof.rs	exposure_slot	verus	keep	r-w1-core	The witness names at most one replacement of a source that can be born, and never one that was given up (exposure_slot)	design	active

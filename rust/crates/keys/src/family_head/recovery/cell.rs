@@ -364,9 +364,12 @@ pub trait CellRecoveryRead: CellCoverageRead {
     /// Return a fresh view for the exact source Cell, with the live generations of the manifest's databases.
     async fn read_index(&self, manifest: &CellManifest) -> Result<CellRecoveryView>;
 
-    /// The replacement for which the image of `source` was opened under the loss `operation` of `cell`, by a strongly consistent
-    /// read. An error says nothing of whether there is one.
-    async fn exposed(&self, cell: &str, operation: Uuid, source: Uuid) -> Result<Option<Uuid>>;
+    /// Takes from `replacement` the name that it has or could get for `source` under the loss `operation` of `cell`, for good. The
+    /// caller knows that the id is spent, and `fenced` says that its head slot is fenced, so nothing was born under it.
+    /// `Some` is the replacement that stays named, and then nothing changed. An error says nothing of whether there is one.
+    async fn give_up_exposure(
+        &self, cell: &str, operation: Uuid, source: Uuid, replacement: Uuid, fenced: bool,
+    ) -> Result<Option<Uuid>>;
 }
 
 #[async_trait]

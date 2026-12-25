@@ -2,8 +2,8 @@
 //!
 //! The source's record names one replacement, and no import binds the source to another one. If the id of that replacement was
 //! spent before its birth, no import of the source can end. The source is freed only then: its record names this replacement and
-//! holds no receipt, the id is spent, and after that the witness names no replacement for the source. What cannot be read counts
-//! as standing against it. `verification/verus/release_run` mounts this file.
+//! holds no receipt, the id is spent, and after that the witness gave the replacement up and names nobody for the source. What
+//! cannot be read counts as standing against it. `verification/verus/release_run` mounts this file.
 
 #![allow(unexpected_cfgs)]
 
@@ -22,7 +22,7 @@ pub enum Why {
     Other,
     /// The replacement can still be born, or was.
     Alive,
-    /// The witness names a replacement for the source, so its image was opened for a birth.
+    /// The witness names a replacement for the source that was born or can be.
     Exposed,
     /// The source's record changed since it was read.
     Moved,
@@ -34,7 +34,7 @@ pub enum Act<T> {
     Look,
     /// Read whether the id of the replacement is spent.
     Slot(T),
-    /// Ask the witness for the replacement that it names for the source.
+    /// Have the witness give the replacement up, so that it never names it for the source again.
     Witness(T),
     /// Free the source, if its record still is the one that was read.
     Free(T),
@@ -97,7 +97,7 @@ verus! {
 pub uninterp spec fn open<T>(record: T) -> bool;
 /// The id of the replacement that `record` names is spent, so no birth gets it any more.
 pub uninterp spec fn spent<T>(record: T) -> bool;
-/// The witness named no replacement for the source after the id was spent.
+/// The witness gave the replacement up after its id was spent, and names nobody for the source.
 pub uninterp spec fn unexposed<T>(record: T) -> bool;
 /// `record` says that the source is free of the replacement.
 pub uninterp spec fn freed<T>(record: T) -> bool;

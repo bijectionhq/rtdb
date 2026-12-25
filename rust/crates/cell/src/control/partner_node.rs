@@ -11,7 +11,7 @@ use rtdb_store::register::RegisterStore;
 use crate::lifecycle::region_recovery::{
     CommissionedPorts, ControlRecoveryPorts, OperatorRecovery,
     history::{FounderCommission, ImportedHistory},
-    installer::RegionImports,
+    installer::{RegionImports, ReleaseOrder},
     partner::{PartnerAnswer, PartnerBirth, PartnerBirthRequest, PartnerCertificate, PartnerCertificateRequest, PartnerNode, PartnerRequest},
 };
 
@@ -55,8 +55,8 @@ impl PartnerNode for PeerPartnerNode {
             PartnerAnswer::Certificate(report) => Ok(report),
             PartnerAnswer::CertificateRefused { integrity: true, refusal } => Err(CertificateReadRefusal::Integrity(refusal)),
             PartnerAnswer::CertificateRefused { integrity: false, refusal } => Err(CertificateReadRefusal::Unavailable(refusal)),
-            PartnerAnswer::Born(_) | PartnerAnswer::Opened(_) | PartnerAnswer::Destroyed(_) | PartnerAnswer::Spent(_) =>
-                Err(CertificateReadRefusal::Unavailable(another_answer())),
+            PartnerAnswer::Born(_) | PartnerAnswer::Opened(_) | PartnerAnswer::Destroyed(_) | PartnerAnswer::Spent(_)
+            | PartnerAnswer::GivenUp { .. } => Err(CertificateReadRefusal::Unavailable(another_answer())),
         }
     }
 
@@ -64,7 +64,7 @@ impl PartnerNode for PeerPartnerNode {
         match self.ask(PartnerRequest::OpenWriter { replacement, source, root, terms }).await? {
             PartnerAnswer::Opened(scope) => Ok(scope),
             PartnerAnswer::Born(_) | PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. }
-            | PartnerAnswer::Destroyed(_) | PartnerAnswer::Spent(_) => Err(another_answer()),
+            | PartnerAnswer::Destroyed(_) | PartnerAnswer::Spent(_) | PartnerAnswer::GivenUp { .. } => Err(another_answer()),
         }
     }
 
@@ -79,7 +79,15 @@ impl PartnerNode for PeerPartnerNode {
         match self.ask(PartnerRequest::IsSpent { replacement }).await? {
             PartnerAnswer::Spent(spent) => Ok(spent),
             PartnerAnswer::Born(_) | PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. }
-            | PartnerAnswer::Opened(_) | PartnerAnswer::Destroyed(_) => Err(another_answer()),
+            | PartnerAnswer::Opened(_) | PartnerAnswer::Destroyed(_) | PartnerAnswer::GivenUp { .. } => Err(another_answer()),
+        }
+    }
+
+    async fn give_up(&self, order: &ReleaseOrder) -> Result<Option<uuid::Uuid>> {
+        match self.ask(PartnerRequest::GiveUp(order.clone())).await? {
+            PartnerAnswer::GivenUp { names } => Ok(names),
+            PartnerAnswer::Born(_) | PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. }
+            | PartnerAnswer::Opened(_) | PartnerAnswer::Destroyed(_) | PartnerAnswer::Spent(_) => Err(another_answer()),
         }
     }
 
@@ -87,7 +95,8 @@ impl PartnerNode for PeerPartnerNode {
         match self.ask(PartnerRequest::Bear(request.clone())).await.map_err(Anomaly::with_prior_use_unknown)? {
             PartnerAnswer::Born(born) => Ok(born),
             PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. } | PartnerAnswer::Opened(_)
-            | PartnerAnswer::Destroyed(_) | PartnerAnswer::Spent(_) => Err(another_answer().with_prior_use_unknown()),
+            | PartnerAnswer::Destroyed(_) | PartnerAnswer::Spent(_) | PartnerAnswer::GivenUp { .. } =>
+                Err(another_answer().with_prior_use_unknown()),
         }
     }
 
@@ -95,7 +104,8 @@ impl PartnerNode for PeerPartnerNode {
         match self.ask(PartnerRequest::RecordDestroyed { database, statement }).await.map_err(Anomaly::with_prior_use_unknown)? {
             PartnerAnswer::Destroyed(recorded) => Ok(recorded),
             PartnerAnswer::Born(_) | PartnerAnswer::Certificate(_) | PartnerAnswer::CertificateRefused { .. }
-            | PartnerAnswer::Opened(_) | PartnerAnswer::Spent(_) => Err(another_answer().with_prior_use_unknown()),
+            | PartnerAnswer::Opened(_) | PartnerAnswer::Spent(_) | PartnerAnswer::GivenUp { .. } =>
+                Err(another_answer().with_prior_use_unknown()),
         }
     }
 }

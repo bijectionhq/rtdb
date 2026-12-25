@@ -41,7 +41,7 @@ use uuid::Uuid;
 
 use super::{
     RegionalOpening, RegionalSource, RegionalSourceCut, ScopedReader, SurvivingCertificateRequest,
-    history::ReplacementRoot, installer::ReplacementBirth, out_of_scope, recovery_unavailable, require_same_loss_view,
+    history::ReplacementRoot, installer::{ReleaseOrder, ReplacementBirth}, out_of_scope, recovery_unavailable, require_same_loss_view,
 };
 
 /// Control's port to its Cell's designated recovery node.
@@ -58,6 +58,10 @@ pub trait PartnerNode: Send + Sync {
 
     /// Whether the id `replacement` is spent, so that no birth gets it any more.
     async fn is_spent(&self, replacement: Uuid) -> Result<bool>;
+
+    /// Has the witness of the lost Cell give up the replacement of `order`, whose id is spent. `Some` is the replacement that it
+    /// names on, and then nothing changed.
+    async fn give_up(&self, order: &ReleaseOrder) -> Result<Option<Uuid>>;
 
     /// Restore the fenced source database's checked image and bear `replacement` from it in this Cell's storage plane.
     /// An exact retry returns the first birth's facts; the born replacement serves nothing until Control admits it.
@@ -160,6 +164,7 @@ pub enum PartnerRequest {
     RecordDestroyed { database: Uuid, statement: SignedDestroyedRegion },
     /// Whether the id is spent.
     IsSpent { replacement: Uuid },
+    GiveUp(ReleaseOrder),
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -172,6 +177,8 @@ pub enum PartnerAnswer {
     /// The statement that stands, which an earlier request may have recorded.
     Destroyed(RegionDestruction),
     Spent(bool),
+    /// The replacement that the witness still names.
+    GivenUp { names: Option<Uuid> },
 }
 
 /// The storage plane of this Cell: roots the family at the replacement, wraps the inherited family key under this Cell's
@@ -340,14 +347,22 @@ impl PartnerRecovery {
                 Err(CertificateReadRefusal::Integrity(refusal)) => PartnerAnswer::CertificateRefused { integrity: true, refusal },
             }),
             PartnerRequest::Bear(request) => {
-                // Before the source's image is opened: the witness names the replacement from then on, for good, and no other
-                // import of the source could follow.
+                // Before the source's image is opened: from then on the witness names the replacement.
                 if node.acts().is_spent(request.replacement.into()).await? {
                     return Err(spent_replacement(request.replacement));
                 }
                 self.bear(&request).await.map(PartnerAnswer::Born)
             }
             PartnerRequest::IsSpent { replacement } => node.acts().is_spent(replacement.into()).await.map(PartnerAnswer::Spent),
+            PartnerRequest::GiveUp(order) => {
+                let replacement = order.replacement.into();
+                if !node.acts().is_spent(replacement).await? {
+                    return Err(out_of_scope("Only a replacement whose id is spent is given up"));
+                }
+                let fenced = node.acts().is_fenced_unborn(replacement).await?;
+                self.view.give_up_exposure(&order.source_cell, order.operation, order.source, order.replacement, fenced).await
+                    .map(|names| PartnerAnswer::GivenUp { names })
+            }
             PartnerRequest::RecordDestroyed { database, statement } => {
                 let recorded_at = Timestamp(self.clock.round().await?.latest_begin_us());
                 self.plane.record_destroyed(database, statement, recorded_at).await.map(PartnerAnswer::Destroyed)

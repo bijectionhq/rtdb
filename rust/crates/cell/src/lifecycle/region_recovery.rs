@@ -327,7 +327,7 @@ impl RegionalRecovery for RecoveryLifecycle {
     }
 
     async fn release_import(&self, order: installer::ReleaseOrder) -> Result<()> {
-        self.installer.release(&order, self.view.as_ref()).await
+        self.installer.release(&order).await
     }
 
     async fn import(&self, request: ImportRequest) -> Result<DeclaredLossBirth> {

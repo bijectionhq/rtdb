@@ -1,5 +1,5 @@
 {
-  "summary": "The acts by which an operator frees a source of a lost region from a replacement that can never be born. The source is freed only when its record names this replacement without a receipt, the id of the replacement is spent, and after that the witness names no replacement. What cannot be read counts as standing against it.",
+  "summary": "The acts by which an operator frees a source of a lost region from a replacement that can never be born. The source is freed only when its record names this replacement without a receipt, the id of the replacement is spent, and after that the witness gave the replacement up and names no other one. What cannot be read counts as standing against it.",
   "flags": [
     "--edition",
     "2024",

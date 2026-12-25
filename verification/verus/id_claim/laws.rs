@@ -451,8 +451,9 @@ proof fn an_import_that_publishes_keeps_it(w: World)
 }
 
 /// The timer of a birth removes its record once no attempt of it runs any more. That none does is an assumption here.
-/// Production bounds the time of an attempt and of its writes, and the timer comes after that. In one pool the turn of the id
-/// orders the two as well.
+/// Production bounds it by time. An attempt stops `BIRTH_IN_FLIGHT` before `BIRTH_BOUND` (`node_heads::BIRTH_ATTEMPT`), no request
+/// of it lives longer than `BIRTH_IN_FLIGHT`, and the timer, armed before the first write, fires after `BIRTH_BOUND`. It rests on
+/// clocks that run at nearly the same rate. In one pool the turn of the id orders the two as well.
 proof fn a_birth_that_ended_keeps_it(w: World)
     requires
         sound(w),

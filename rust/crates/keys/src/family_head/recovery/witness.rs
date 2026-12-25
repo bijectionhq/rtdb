@@ -47,6 +47,7 @@ use super::{
     },
     verified::{live_end, one_lives},
 };
+use exposure_slot::Naming;
 use record_step::{ExposureStep, GrantStep, PageStep, PublicationStep, next_version, put_landed};
 use crate::{
     StorageDomain,
@@ -56,6 +57,7 @@ use crate::{
 
 pub mod authority;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod exposure_slot;
 mod key;
 #[cfg(any(test, feature = "test-support"))]
 pub mod memory;
@@ -1118,13 +1120,24 @@ impl CellRecoveryRead for RecoveryWitness {
         Ok(record.view(now, live))
     }
 
-    async fn exposed(&self, cell: &str, operation: Uuid, source: Uuid) -> Result<Option<Uuid>> {
-        let Some(stored) = self.registers.get(&WitnessKey::exposure(cell, operation, source)).await? else { return Ok(None) };
-        let record = decode::<ExposureRecord>(&stored.value)?;
-        if record.fence.loss.source_cell != cell || record.fence.loss.operation != operation || record.cut.bucket.database != source {
-            return Err(fault("The witness holds the exposure of another loss or source database"));
-        }
-        Ok(Some(record.replacement))
+    async fn give_up_exposure(
+        &self, cell: &str, operation: Uuid, source: Uuid, replacement: Uuid, fenced: bool,
+    ) -> Result<Option<Uuid>> {
+        update(self.registers(), &WitnessKey::exposure(cell, operation, source), |slot: Option<ExposureSlot>| {
+            let mut slot = slot.unwrap_or_default();
+            if let Some(named) = &slot.named
+                && (named.fence.loss.source_cell != cell || named.fence.loss.operation != operation || named.cut.bucket.database != source)
+            {
+                return Err(fault("The witness holds the exposure of another loss or source database"));
+            }
+            if !exposure_slot::gives_up(slot.names(replacement), fenced) {
+                return Ok(Step::Done(slot.named.map(|named| named.replacement)));
+            }
+            if slot.named.is_none() && slot.given_up.contains(&replacement) { return Ok(Step::Done(None)); }
+            slot.named = None;
+            slot.given_up.insert(replacement);
+            Ok(Step::Write(slot, None))
+        }).await
     }
 }
 
@@ -1160,7 +1173,23 @@ struct TenureRecord {
     evidence: Vec<u8>,
 }
 
-/// Exposure registrations, keyed by the exact loss operation and source database.
+/// What the witness says of the replacements of one source, keyed by the exact loss operation and source database.
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct ExposureSlot {
+    named: Option<ExposureRecord>,
+    /// The replacements that are never named any more. None of them was ever born.
+    given_up: BTreeSet<Uuid>,
+}
+
+impl ExposureSlot {
+    /// Whether `replacement` is the one that is named, or `None` if nobody is.
+    fn names(&self, replacement: Uuid) -> Option<bool> {
+        self.named.as_ref().map(|named| named.replacement == replacement)
+    }
+}
+
+/// The exposure of a source's image to one replacement.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct ExposureRecord {
@@ -1175,22 +1204,23 @@ impl RecoveryWitness {
     /// Register (or move to a newer family revision) the exact restore exposure for one loss and source database.
     async fn register_exposure_record(&self, record: ExposureRecord) -> Result<()> {
         let key = WitnessKey::exposure(&record.fence.loss.source_cell, record.fence.loss.operation, record.cut.bucket.database);
-        update(self.registers(), &key, |current: Option<ExposureRecord>| match current {
-            Some(current)
-                if current.cut != record.cut || current.region != record.region || current.fence != record.fence
-                    || current.replacement != record.replacement =>
-            {
-                Err(fault("Another replacement or cut is registered for this loss and source database"))
-            }
-            Some(current) => match record_step::exposure_step(
-                current.observed_family == record.observed_family,
-                current.observed_family.revision, record.observed_family.revision,
+        update(self.registers(), &key, |slot: Option<ExposureSlot>| {
+            let slot = slot.unwrap_or_default();
+            let given_up = slot.given_up.contains(&record.replacement);
+            let named = match (exposure_slot::naming(slot.names(record.replacement), given_up), &slot.named) {
+                (Naming::Take, _) => return Ok(Step::Write(ExposureSlot { named: Some(record.clone()), ..slot }, ())),
+                (Naming::Stands, Some(named))
+                    if named.cut == record.cut && named.region == record.region && named.fence == record.fence => named,
+                _ if given_up => return Err(fault("This replacement was given up, because nothing can be born under its id")),
+                _ => return Err(fault("Another replacement or cut is registered for this loss and source database")),
+            };
+            match record_step::exposure_step(
+                named.observed_family == record.observed_family, named.observed_family.revision, record.observed_family.revision,
             ) {
                 ExposureStep::Keep => Ok(Step::Done(())),
-                ExposureStep::Move => Ok(Step::Write(record.clone(), ())),
+                ExposureStep::Move => Ok(Step::Write(ExposureSlot { named: Some(record.clone()), ..slot }, ())),
                 ExposureStep::Refuse => Err(fault("A restore exposure cannot regress or replace a committed family revision")),
-            },
-            None => Ok(Step::Write(record.clone(), ())),
+            }
         }).await
     }
 }

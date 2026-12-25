@@ -453,6 +453,8 @@ pub trait HeadAuthority: Send + Sync {
     /// Whether no fork exists under `child` and none ever will: its lineage register spent the id, or its create-only head
     /// slot holds an unborn fence or a drop. Each of them lasts. It writes nothing.
     async fn fork_id_spent(&self, child: Db) -> Result<bool>;
+    /// Whether the head slot of `db` holds an unborn fence, so that no database ever had this id. It writes nothing.
+    async fn is_fenced_unborn(&self, db: Db) -> Result<bool>;
     /// The database that the signed birth of `child` was forked from, and `Some(None)` for a birth that is no fork. `None` when
     /// no signed birth is left to read: nothing was born, or its disposal finished.
     async fn signed_source(&self, child: Db) -> Result<Option<Option<Db>>>;

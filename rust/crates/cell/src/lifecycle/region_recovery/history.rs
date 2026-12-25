@@ -35,7 +35,7 @@ use crate::lifecycle::seats::BIRTH_BOUND;
 
 use super::{
     ImportIntent,
-    installer::{ReplacementBirth, ReplacementHistory},
+    installer::{ReleaseOrder, ReplacementBirth, ReplacementHistory},
     partner::{PartnerBirth, PartnerBirthRequest, PartnerFounder, PartnerNode},
 };
 
@@ -178,6 +178,8 @@ impl ReplacementHistory for ImportedHistory {
     }
 
     async fn is_spent(&self, replacement: Uuid) -> Result<bool> { self.partner.is_spent(replacement).await }
+
+    async fn give_up(&self, order: &ReleaseOrder) -> Result<Option<Uuid>> { self.partner.give_up(order).await }
 
     async fn release(&self, replacement: Uuid, held: &PoolReference) -> Result<()> {
         self.records.release_reserved(&self.cell, Db(replacement), held).await

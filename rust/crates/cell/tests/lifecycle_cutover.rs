@@ -289,6 +289,8 @@ impl HeadAuthority for FakeHeads {
         Ok(Born { version: 1, lsn: fork.cut.position, writer_epoch: 2, birth_bytes: bytes, loss_cut: None })
     }
 
+    async fn is_fenced_unborn(&self, db: Db) -> Result<bool> { Ok(self.retired_unborn.lock().contains(&db)) }
+
     async fn fork_id_spent(&self, child: Db) -> Result<bool> {
         Ok(self.retired_unborn.lock().contains(&child)
             || matches!(self.heads.lock().get(&child), Some((_, _, _, Standing::Ended(TerminalDecision::Dropped { .. })))))
