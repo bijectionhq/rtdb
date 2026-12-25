@@ -10099,3 +10099,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   Read, not proved: `NameRecord::state_in`, `RouteWrite::act` and `RouteState::phase` name what the records hold, and `RouteIntent::effect` builds the state of the phase, which `entry` compares.
 - **The name of an inherited position is that of the shipped search (holder_step, 2026-12-25, by reading).** The law of `verification/verus/holder_step` mounts `Ancestor::holder` and no longer states a search of its own.
   Owes the area `holder_step` with its controls.
+- **What the writer does between submissions (writer, 2026-12-25, by reading).** Which sealed segment ships next, whether a write goes ahead of a waiting publication, whether a cut begins after it, and that the error of a batch that the log may hold never says that it was refused. Behaviour is as before.
+  Owes the new area `writer_upkeep` (4 functions, 3 laws, 6 controls), the shells `custody-destroy` and `group-commit`, and the build and the tests of `rtdb-writer`.

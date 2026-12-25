@@ -14408,3 +14408,12 @@ verification/verus/page_age/proof.rs	page_age	verus	keep	r-w1-core	A decoded cat
 rust/crates/unit-store/src/ephemeral.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 rust/crates/scratch/src/lib.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 rust/crates/session/src/portable.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+rust/crates/writer/src/pipeline/writer/attempt_error.rs	writer_upkeep	verus	keep	r-w1-core	What the writer does between submissions, and what the error of an append attempt says of its batch (writer_upkeep)	design	active
+rust/crates/writer/src/pipeline/writer/upkeep_step.rs	writer_upkeep	verus	keep	r-w1-core	What the writer does between submissions, and what the error of an append attempt says of its batch (writer_upkeep)	design	active
+rust/crates/writer/src/pipeline/writer.rs	writer_upkeep	verus	keep	r-w1-core	What the writer does between submissions, and what the error of an append attempt says of its batch (writer_upkeep)	design	active
+verification/verus/writer_upkeep/area.json	-	verus	keep	r-w1-core	What the writer does between submissions, and what the error of an append attempt says of its batch (writer_upkeep)	design	active
+verification/verus/writer_upkeep/area.json	writer_upkeep	verus	keep	r-w1-core	What the writer does between submissions, and what the error of an append attempt says of its batch (writer_upkeep)	design	active
+verification/verus/writer_upkeep/laws.rs	-	verus	keep	r-w1-core	What the writer does between submissions, and what the error of an append attempt says of its batch (writer_upkeep)	design	active
+verification/verus/writer_upkeep/laws.rs	writer_upkeep	verus	keep	r-w1-core	What the writer does between submissions, and what the error of an append attempt says of its batch (writer_upkeep)	design	active
+verification/verus/writer_upkeep/proof.rs	-	verus	keep	r-w1-core	What the writer does between submissions, and what the error of an append attempt says of its batch (writer_upkeep)	design	active
+verification/verus/writer_upkeep/proof.rs	writer_upkeep	verus	keep	r-w1-core	What the writer does between submissions, and what the error of an append attempt says of its batch (writer_upkeep)	design	active

@@ -1,4 +1,5 @@
 mod asked;
+mod attempt_error;
 mod beacon_step;
 mod park_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -26,6 +27,7 @@ mod stages;
 mod submission;
 mod submission_time;
 mod turns;
+mod upkeep_step;
 mod witness_time;
 
 use beacon_step::{HorizonStep, asks_owner_time, horizon_step, moves_witness, reaches_horizon};
@@ -113,6 +115,7 @@ use rtdb_tx::adapter::{AdapterSubmitOptions, SubmitScope};
 
 use super::log_pressure::{Relief, ReliefMark, ReliefSchedule};
 use publication_turn::{Purpose, TurnLine};
+use upkeep_step::{Gap, Shipped, cuts_again, ships_before, takes_write};
 use super::bound_seed;
 use super::flush::{CheckpointOwner, CutWork, DROP_ATTEMPTS, PreparedCut, PreparedPublication, PreparedRoot, PreparedTables, PublicationBasis, SegmentEvidence, UploadedCut, WRITER_UPLOAD_LEASE};
 use super::{
@@ -1747,35 +1750,9 @@ pub(super) use append::{AppendFailed, Appended, Authority, Prepared, Sending, Se
 pub(crate) use submitted::Append;
 
 /// The append attempt failure that the deadline port shares with its caller.
-#[derive(Debug)]
-pub enum AttemptError {
-    /// Nothing was sent, and a writer that serves at its prefix goes on without a recovery.
-    BeforeAppend(Anomaly),
-    /// The log holds none of the batch, and the writer recovers before it decides again.
-    Local(Anomaly),
-    /// The batch landed or may have, and what follows its append failed.
-    Unresolved(Anomaly),
-    /// The log holds none of the batch, by a refusal of it (Logkeeper API-v1 §5.2) or because nothing was sent.
-    SegmentLog(SegmentLogError),
-    /// The batch was sent and the log may hold some of it: a lost or short acknowledgement, or a group refused after an
-    /// earlier group of the same batch committed. The error is the log's diagnostic and is never evidence that nothing
-    /// landed, whatever refusal it names (`Fenced`, `PastEnd`, `Expired`, ...). Only the writer's recovery settles it.
-    MayHold(SegmentLogError),
-    /// The head may hold, or a late write may still give it, a deadline reservation whose group was not sent. The position
-    /// is free again only once the writer's recovery has rolled the segment.
-    Reserving(Anomaly),
-}
+pub type AttemptError = attempt_error::AttemptError<Anomaly, SegmentLogError>;
 
 impl AttemptError {
-    /// The error of a batch the log may hold: no part of it says that the batch was refused.
-    pub(super) fn unresolved(self) -> Self {
-        match self {
-            Self::BeforeAppend(error) | Self::Local(error) | Self::Unresolved(error) => Self::Unresolved(error),
-            Self::SegmentLog(error) | Self::MayHold(error) => Self::MayHold(error),
-            Self::Reserving(error) => Self::Reserving(error),
-        }
-    }
-
     /// What stopped the attempt. It does not say whether the log holds the batch.
     fn into_anomaly(self) -> Anomaly {
         match self {
@@ -1833,19 +1810,17 @@ impl RecoveryShipSchedule {
 
     /// Selects the earliest non-settled candidate index and its wake tick; unattempted segments are due at `now`.
     fn next_due_index(&self, candidates: &[SegmentId], now: Tick) -> Option<(usize, Tick)> {
-        candidates
-            .iter()
-            .enumerate()
-            .filter_map(|(index, id)| {
-                let due = match self.shipments.get(id) {
-                    None => None,
-                    Some(RecoveryShipment::Settled) => return None,
-                    Some(RecoveryShipment::Failed { due, .. }) => Some(*due),
-                };
-                Some((due, index))
-            })
-            .min_by_key(|(due, _)| *due)
-            .map(|(due, index)| (index, due.unwrap_or(now)))
+        let mut chosen: Option<(usize, Shipped, Tick)> = None;
+        for (index, id) in candidates.iter().enumerate() {
+            let (shipped, due) = match self.shipments.get(id) {
+                None => (Shipped::Never, now),
+                Some(RecoveryShipment::Settled) => (Shipped::Settled, now),
+                Some(RecoveryShipment::Failed { due, .. }) => (Shipped::Failed, *due),
+            };
+            let earlier = chosen.is_some_and(|(_, _, first)| due < first);
+            if ships_before(chosen.map(|(_, before, _)| before), shipped, earlier) { chosen = Some((index, shipped, due)); }
+        }
+        chosen.map(|(index, _, due)| (index, due))
     }
 
     fn plan_next(
@@ -2556,10 +2531,14 @@ impl WriterDesk {
             let mut interleaved = false;
             for turn in waiting.release() {
                 if pending.is_none() { *pending = controls.try_recv().ok(); }
-                if turn.allows_writes() && !database.flush_pressure() && pending.is_none() && barrier.is_none()
-                    && database.settled_prefix().is_ok()
-                    && !database.row_expiry_delay().is_some_and(|delay| delay.is_zero())
-                {
+                if takes_write(Gap {
+                    yields: turn.allows_writes(),
+                    pressed: database.flush_pressure(),
+                    control: pending.is_some(),
+                    barrier: barrier.is_some(),
+                    settled: database.settled_prefix().is_ok(),
+                    expiry: database.row_expiry_delay().is_some_and(|delay| delay.is_zero()),
+                }) {
                     match input.try_recv() {
                         Ok(Submission::Write(work)) if work.batchable() => {
                             Box::pin(burst(database, status, input, barrier,
@@ -2576,8 +2555,9 @@ impl WriterDesk {
                     Box::pin(turn.commit(database, status)).await;
                 }
             }
-            if pending.is_none() && !database.log_roll_next(relief_schedule, monotonic.now())
-                && database.settled_prefix().is_ok_and(|prefix| interleaved || prefix.bytes_due())
+            let rolls = database.log_roll_next(relief_schedule, monotonic.now());
+            let due = database.settled_prefix().ok().map(|prefix| prefix.bytes_due());
+            if cuts_again(pending.is_some(), rolls, due.is_some(), interleaved, due == Some(true))
                 && let Some(slot) = IdleSlot::of(upload)
             {
                 start_cut(database, slot).await;
