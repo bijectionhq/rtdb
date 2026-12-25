@@ -12077,3 +12077,9 @@ verification/verus/fork_filter_head/laws.rs	-	verus	keep	r-w1-core	The filter of
 verification/verus/fork_filter_head/laws.rs	fork_filter_head	verus	keep	r-w1-core	The filter of a forked database is told where the database lives [rtdb-cell]	design	active
 verification/verus/fork_filter_head/proof.rs	-	verus	keep	r-w1-core	The filter of a forked database is told where the database lives [rtdb-cell]	design	active
 verification/verus/fork_filter_head/proof.rs	fork_filter_head	verus	keep	r-w1-core	The filter of a forked database is told where the database lives [rtdb-cell]	design	active
+rust/crates/plan/src/key_sides.rs	key_sides	verus	keep	r-w4-query	An equality of a join is a key where each operand has one value for a row of its side (key_sides).	design	active
+rust/crates/plan/src/rules.rs	key_sides	verus	keep	r-w4-query	An equality of a join is a key where each operand has one value for a row of its side (key_sides).	design	active
+verification/verus/key_sides/area.json	-	verus	keep	r-w4-query	An equality of a join is a key where each operand has one value for a row of its side (key_sides).	design	active
+verification/verus/key_sides/area.json	key_sides	verus	keep	r-w4-query	An equality of a join is a key where each operand has one value for a row of its side (key_sides).	design	active
+verification/verus/key_sides/proof.rs	-	verus	keep	r-w4-query	An equality of a join is a key where each operand has one value for a row of its side (key_sides).	design	active
+verification/verus/key_sides/proof.rs	key_sides	verus	keep	r-w4-query	An equality of a join is a key where each operand has one value for a row of its side (key_sides).	design	active

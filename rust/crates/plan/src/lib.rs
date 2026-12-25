@@ -55,6 +55,7 @@ mod group_filter;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 mod join_order;
 mod join_push;
+mod key_sides;
 mod node_walk;
 mod one_page;
 mod optimize;
@@ -73,7 +74,8 @@ mod test_stages;
 pub mod errors;
 
 pub use join_push::{condition_moves, extends_side};
-pub use rules::filtered_left_unnest_source;
+pub use key_sides::Side as KeySide;
+pub use rules::{conjuncts, filtered_left_unnest_source, key_side_of};
 pub use constants::{Assuming, prepare_assuming_constants};
 pub use optimize::{TableStatistics, decorrelate, order_with_statistics, prepare};
 pub use rewrite::{Ids, with_children};

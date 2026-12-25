@@ -1,7 +1,13 @@
+//! The keys of a join and of a hashed mark: which conjuncts of a condition they are, and their value for each row.
+//!
+//! `rtdb_plan::key_side_of` says which equality is a key. Two rows meet where their keys are equal and none is NULL, so the
+//! pairs that the hash of the keys finds and `=` keeps are the join (Verus area `join_runs`: JOIN-RUNS-1 for the pairs,
+//! JOIN-RUNS-2 for each way to match them). `=` is asked for each pair that the hash finds, because two keys can share a hash.
+
 use crate::BatchShape;
 use std::sync::Arc;
 use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
-use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, Relation, RelationNode, Schema};
+use rtdb_plan::{BinaryOp, ColumnId, Expr, Field, KeySide, Relation, RelationNode, Schema};
 use rtdb_value::error::Result;
 use crate::{expression_execution::ExpressionExecution, expressions::{BatchRow, project_batch}, invalid};
 use rtdb_budget::paid::PaidVec;
@@ -239,35 +245,22 @@ impl KeyedBatches {
 
 /// Makes each equality between the sides a key, and leaves the rest as one condition of a pair.
 fn project_keys(condition: Expr, left: &mut InputBuilder<'_>, right: &mut InputBuilder<'_>, next_id: &mut Option<u32>) -> Result<Vec<Expr>> {
-    fn collect(condition: Expr, left: &mut InputBuilder<'_>, right: &mut InputBuilder<'_>, next_id: &mut Option<u32>, keys: &mut Vec<Expr>, predicates: &mut Vec<Expr>) -> Result<()> {
-        match condition {
-            Expr::Binary { op: BinaryOp::And, left: first, right: second } => { collect(*first, left, right, next_id, keys, predicates)?; collect(*second, left, right, next_id, keys, predicates)?; }
-            mut condition => {
-                let mut key = false;
-                if let Expr::Binary { op: BinaryOp::Eq, left: first, right: second } = &mut condition {
-                    if belongs_to(first, left.original) && belongs_to(second, right.original) {
-                        left.key(first, next_id)?; right.key(second, next_id)?; key = true;
-                    } else if belongs_to(first, right.original) && belongs_to(second, left.original) {
-                        right.key(first, next_id)?; left.key(second, next_id)?; key = true;
-                    }
-                }
-                if key { keys.push(condition); } else { predicates.push(condition); }
+    let mut keys = Vec::new(); let mut predicates = Vec::new();
+    for mut conjunct in rtdb_plan::conjuncts(condition) {
+        let Some(side) = rtdb_plan::key_side_of(&conjunct, left.original, right.original) else {
+            predicates.push(conjunct);
+            continue;
+        };
+        if let Expr::Binary { left: first, right: second, .. } = &mut conjunct {
+            match side {
+                KeySide::Left => { left.key(first, next_id)?; right.key(second, next_id)?; }
+                KeySide::Right => { right.key(first, next_id)?; left.key(second, next_id)?; }
             }
         }
-        Ok(())
+        keys.push(conjunct);
     }
-    let mut keys = Vec::new(); let mut predicates = Vec::new();
-    collect(condition, left, right, next_id, &mut keys, &mut predicates)?;
     if let Some(theta) = predicates.into_iter().reduce(|first,second|Expr::binary(BinaryOp::And,first,second)) { keys.push(theta); }
     Ok(keys)
-}
-
-/// Whether `expression` can be a key of the side with `schema`. A volatile one is none: the condition is asked for each pair,
-/// and a page of keys that fails is computed again.
-fn belongs_to(expression: &Expr, schema: &Schema) -> bool {
-    if expression.is_volatile() { return false; }
-    let columns = expression.referenced_columns();
-    !columns.is_empty() && columns.iter().all(|id| schema.get(*id).is_some())
 }
 
 fn maximum_id(relation: &Relation) -> Option<u32> {

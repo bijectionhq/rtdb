@@ -1,0 +1,67 @@
+{
+  "summary": "An equality of a join's condition is a key where each operand has one value for a row of its side, so the pairs with equal keys are those that the equality holds.",
+  "caller_sources": [
+    "rust/crates/plan/src/rules.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::key_sides::the_keys_are_the_equality": "rust/crates/plan/src/key_sides.rs",
+    "proof::key_sides::side_of": "rust/crates/plan/src/key_sides.rs",
+    "proof::key_sides::key_side": "rust/crates/plan/src/key_sides.rs"
+  },
+  "controls": {
+    "a_volatile_operand_is_a_key": {
+      "defect": "The two sides of random() + a = b draw once for each row and not for each pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "find": "if operand.volatile || !operand.reads {\n",
+          "replace": "if !operand.reads {\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "function": "side_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_operands_of_one_side_are_a_key": {
+      "defect": "t.a = t.b is looked for on the other side of the join.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "find": "(Some(Side::Left), Some(Side::Right)) => Some(Side::Left),\n        (Some(Side::Right), Some(Side::Left)) => Some(Side::Right),\n        _ => None,\n    }\n}",
+          "replace": "(Some(side), Some(_)) => Some(side),\n        _ => None,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "function": "key_side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_key_of_a_right_row_is_taken_beside_any_pair": {
+      "defect": "An operand that reads both sides counts as the key of the right row.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "find": "        is_of_right(second),\n    ensures",
+          "replace": "    ensures"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/key_sides.rs",
+          "function": "the_keys_are_the_equality",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

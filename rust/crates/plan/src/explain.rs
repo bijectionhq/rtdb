@@ -389,10 +389,6 @@ fn arguments<'work>(arguments: &[(usize, Expr)], columns: &Columns<'work>, work:
 fn join_conditions<'work>(
     condition: Option<&Expr>, left: &Schema, right: &Schema, columns: &Columns<'work>, work: &'work ExplainWork,
 ) -> Result<WorkText<'work>> {
-    let belongs_to = |expr: &Expr, schema: &Schema| {
-        let ids = expr.referenced_columns();
-        !ids.is_empty() && ids.iter().all(|id| schema.get(*id).is_some())
-    };
     let mut pending = ScratchVec::new(work);
     if let Some(condition) = condition { pending.push(condition)?; }
     let mut conditions = ScratchVec::new(work);
@@ -402,23 +398,17 @@ fn join_conditions<'work>(
             pending.push(left.as_ref())?;
             continue;
         }
-        if let Expr::Binary { op: BinaryOp::Eq, left: first, right: second } = condition {
-            let operands = if belongs_to(first, left) && belongs_to(second, right) {
-                Some((first, second))
-            } else if belongs_to(first, right) && belongs_to(second, left) {
-                Some((second, first))
-            } else {
-                None
-            };
-            if let Some((left, right)) = operands {
-                let left = form(left, columns, work)?;
-                let right = form(right, columns, work)?;
-                conditions.push(work.pieces(&[
-                    RenderPiece::Text("{"), RenderPiece::Text(left.as_str()), RenderPiece::Text(" "),
-                    RenderPiece::Text(right.as_str()), RenderPiece::Text("}"),
-                ])?)?;
-                continue;
-            }
+        if let Expr::Binary { left: first, right: second, .. } = condition
+            && let Some(side) = crate::key_side_of(condition, left, right)
+        {
+            let (left, right) = match side { crate::KeySide::Left => (first, second), crate::KeySide::Right => (second, first) };
+            let left = form(left, columns, work)?;
+            let right = form(right, columns, work)?;
+            conditions.push(work.pieces(&[
+                RenderPiece::Text("{"), RenderPiece::Text(left.as_str()), RenderPiece::Text(" "),
+                RenderPiece::Text(right.as_str()), RenderPiece::Text("}"),
+            ])?)?;
+            continue;
         }
         conditions.push(form(condition, columns, work)?)?;
     }
