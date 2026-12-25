@@ -1054,6 +1054,14 @@ An `UPDATE` that assigns a NaN or a set to a field that holds the same one wrote
 It is true now, as in PostgreSQL: a `WITH` query that calls a volatile function is evaluated once.
 Other `WITH` queries are as they were.
 
+=== XTQL and SQL agree on two periods
+
+Five XTQL predicates answered by another rule than SQL does. They answer as SQL and the documentation of XTDB now.
+
+* `strictly_overlaps?` asks whether the first period starts after the second and ends before it. It was true for any two periods that share an instant and are not the same.
+* `lags?` and `leads?` are false for a period and itself. `lags?` asks for a later end, and `leads?` for an earlier start.
+* `immediately_lags?` asks for one start and a later end, and `immediately_leads?` for an earlier start and one end. Each asked for the opposite.
+
 === A set holds no member twice
 
 An XTQL set of expressions kept two equal members, so `(cardinality #{(+ 1 1) 2})` was `2`. It is `1` now.

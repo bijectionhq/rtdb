@@ -127,6 +127,9 @@
 -- A field of PATCH of two records is the one that the second names, a null too, and otherwise the one of the first.
 -- A length, a count of members and a place in a text or an array past INTEGER are refused as an overflow.
 -- A field that a record does not have, and a field, an element or a subscript of a value that is no record or no list, is null.
+-- A period STRICTLY OVERLAPS another that starts before it and ends after it.
+-- A period LAGS another where it ends later and starts no earlier, IMMEDIATELY where both start at once and STRICTLY where it starts later.
+-- A period LEADS another where it starts earlier and ends no later, IMMEDIATELY where both end at once and STRICTLY where it ends earlier. XTQL has the same rules.
 -- COSINE_DISTANCE refuses a vector of zeros on either side, because it has no direction.
 -- COSINE_DISTANCE_F32 refuses a probe of zeros too, whatever the stored vector is, and is null for a stored vector of zeros, so one such row does not fail a search.
 -- HAS_TABLE_PRIVILEGE, HAS_ANY_COLUMN_PRIVILEGE and HAS_SCHEMA_PRIVILEGE answer for the user of the connection, and refuse another user.

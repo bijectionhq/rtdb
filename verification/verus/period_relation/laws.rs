@@ -17,19 +17,14 @@ pub proof fn preceding_is_earlier_at_every_instant(left: (int, int), right: (int
     assert(holds(right.0, right.1, right.0));
 }
 
-/// A period strictly overlaps another exactly where the two share an instant and are not the same.
-pub proof fn overlapping_is_a_shared_instant(left: (int, int), right: (int, int))
+/// A period strictly overlaps another exactly where the other covers it and holds the instant before it and the one after it.
+pub proof fn a_strict_overlap_lies_inside(left: (int, int), right: (int, int))
     requires
         spans(left.0, left.1),
-        spans(right.0, right.1),
     ensures
-        related(Relation::StrictlyOverlaps, left, right) <==> left != right && exists|at: int|
-            #[trigger] holds(left.0, left.1, at) && holds(right.0, right.1, at),
+        related(Relation::StrictlyOverlaps, left, right) <==> covers(right.0, right.1, left.0, left.1)
+            && holds(right.0, right.1, left.0 - 1) && holds(right.0, right.1, left.1),
 {
-    let latest = if left.0 >= right.0 { left.0 } else { right.0 };
-    if related(Relation::StrictlyOverlaps, left, right) {
-        assert(holds(left.0, left.1, latest) && holds(right.0, right.1, latest));
-    }
 }
 
 /// A period strictly contains another exactly where it covers it and holds the instant before it and the one after it.
@@ -46,18 +41,18 @@ pub proof fn strict_containment_leaves_an_instant_on_each_side(left: (int, int),
 pub open spec fn mirrored(relation: Relation) -> Option<Relation> {
     match relation {
         Relation::Equals => Some(Relation::Equals),
-        Relation::StrictlyContains => None,
-        Relation::StrictlyOverlaps => Some(Relation::StrictlyOverlaps),
+        Relation::StrictlyContains => Some(Relation::StrictlyOverlaps),
+        Relation::StrictlyOverlaps => Some(Relation::StrictlyContains),
         Relation::Precedes => Some(Relation::Succeeds),
         Relation::StrictlyPrecedes => Some(Relation::StrictlySucceeds),
         Relation::ImmediatelyPrecedes => Some(Relation::ImmediatelySucceeds),
         Relation::Succeeds => Some(Relation::Precedes),
         Relation::StrictlySucceeds => Some(Relation::StrictlyPrecedes),
         Relation::ImmediatelySucceeds => Some(Relation::ImmediatelyPrecedes),
-        Relation::Lags => Some(Relation::Leads),
+        Relation::Lags => None,
         Relation::StrictlyLags => Some(Relation::StrictlyLeads),
         Relation::ImmediatelyLags => None,
-        Relation::Leads => Some(Relation::Lags),
+        Relation::Leads => None,
         Relation::StrictlyLeads => Some(Relation::StrictlyLags),
         Relation::ImmediatelyLeads => None,
     }
@@ -66,6 +61,18 @@ pub open spec fn mirrored(relation: Relation) -> Option<Relation> {
 pub proof fn a_mirrored_relation_holds_the_other_way(relation: Relation, left: (int, int), right: (int, int))
     ensures
         mirrored(relation) matches Some(other) ==> related(relation, left, right) == related(other, right, left),
+{
+}
+
+/// A period lags or leads another either strictly or immediately, and never itself.
+pub proof fn a_lag_or_a_lead_is_strict_or_immediate(left: (int, int), right: (int, int))
+    ensures
+        related(Relation::Lags, left, right) <==> related(Relation::StrictlyLags, left, right)
+            || related(Relation::ImmediatelyLags, left, right),
+        related(Relation::Leads, left, right) <==> related(Relation::StrictlyLeads, left, right)
+            || related(Relation::ImmediatelyLeads, left, right),
+        !related(Relation::Lags, left, left),
+        !related(Relation::Leads, left, left),
 {
 }
 

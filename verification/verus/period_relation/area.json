@@ -18,10 +18,11 @@
     "proof::production::nonempty": "rust/crates/value/src/period_relation.rs",
     "proof::production::relates": "rust/crates/value/src/period_relation.rs",
     "proof::laws::preceding_is_earlier_at_every_instant": "verification/verus/period_relation/laws.rs",
-    "proof::laws::overlapping_is_a_shared_instant": "verification/verus/period_relation/laws.rs",
     "proof::laws::strict_containment_leaves_an_instant_on_each_side": "verification/verus/period_relation/laws.rs",
     "proof::laws::a_mirrored_relation_holds_the_other_way": "verification/verus/period_relation/laws.rs",
-    "proof::laws::preceding_is_strict_or_immediate": "verification/verus/period_relation/laws.rs"
+    "proof::laws::preceding_is_strict_or_immediate": "verification/verus/period_relation/laws.rs",
+    "proof::laws::a_strict_overlap_lies_inside": "verification/verus/period_relation/laws.rs",
+    "proof::laws::a_lag_or_a_lead_is_strict_or_immediate": "verification/verus/period_relation/laws.rs"
   },
   "controls": {
     "upper_inclusive": {
@@ -109,23 +110,6 @@
         }
       ]
     },
-    "a_period_strictly_overlaps_itself": {
-      "defect": "STRICTLY OVERLAPS is OVERLAPS.",
-      "mutate": [
-        {
-          "file": "rust/crates/value/src/period_relation.rs",
-          "find": "Relation::StrictlyOverlaps => lower < other_upper && other_lower < upper && !(lower == other_lower && upper == other_upper),",
-          "replace": "Relation::StrictlyOverlaps => lower < other_upper && other_lower < upper,"
-        }
-      ],
-      "expect": [
-        {
-          "file": "rust/crates/value/src/period_relation.rs",
-          "function": "relates",
-          "category": "postcondition not satisfied"
-        }
-      ]
-    },
     "a_shared_start_is_strictly_contained": {
       "defect": "[1, 9) strictly contains [1, 5).",
       "mutate": [
@@ -143,13 +127,30 @@
         }
       ]
     },
-    "a_period_lags_one_that_ends_later": {
-      "defect": "LAGS compares the starts alone.",
+    "a_shared_instant_is_a_strict_overlap": {
+      "defect": "STRICTLY OVERLAPS is true for two periods that only share an instant.",
       "mutate": [
         {
           "file": "rust/crates/value/src/period_relation.rs",
-          "find": "Relation::Lags => lower >= other_lower && upper >= other_upper,",
-          "replace": "Relation::Lags => lower >= other_lower,"
+          "find": "Relation::StrictlyOverlaps => lower > other_lower && upper < other_upper,",
+          "replace": "Relation::StrictlyOverlaps => lower < other_upper && other_lower < upper,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "function": "relates",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_period_lags_itself": {
+      "defect": "A period lags itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/period_relation.rs",
+          "find": "Relation::Lags => lower >= other_lower && upper > other_upper,",
+          "replace": "Relation::Lags => lower >= other_lower && upper >= other_upper,"
         }
       ],
       "expect": [

@@ -12,7 +12,8 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-/// The relations of two periods that a predicate names, beside `CONTAINS` and `OVERLAPS`.
+/// The relations of two periods that a predicate names, beside `CONTAINS` and `OVERLAPS`. XTDB defines them, and
+/// `STRICTLY OVERLAPS` is its name for lying strictly inside.
 #[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
@@ -31,19 +32,19 @@ pub open spec fn related(relation: Relation, left: (int, int), right: (int, int)
     match relation {
         Relation::Equals => left == right,
         Relation::StrictlyContains => left.0 < right.0 && right.1 < left.1,
-        Relation::StrictlyOverlaps => left.0 < right.1 && right.0 < left.1 && left != right,
+        Relation::StrictlyOverlaps => right.0 < left.0 && left.1 < right.1,
         Relation::Precedes => left.1 <= right.0,
         Relation::StrictlyPrecedes => left.1 < right.0,
         Relation::ImmediatelyPrecedes => left.1 == right.0,
         Relation::Succeeds => right.1 <= left.0,
         Relation::StrictlySucceeds => right.1 < left.0,
         Relation::ImmediatelySucceeds => right.1 == left.0,
-        Relation::Lags => right.0 <= left.0 && right.1 <= left.1,
+        Relation::Lags => right.0 <= left.0 && right.1 < left.1,
         Relation::StrictlyLags => right.0 < left.0 && right.1 < left.1,
-        Relation::ImmediatelyLags => right.0 < left.0 && right.1 == left.1,
-        Relation::Leads => left.0 <= right.0 && left.1 <= right.1,
+        Relation::ImmediatelyLags => right.0 == left.0 && right.1 < left.1,
+        Relation::Leads => left.0 < right.0 && left.1 <= right.1,
         Relation::StrictlyLeads => left.0 < right.0 && left.1 < right.1,
-        Relation::ImmediatelyLeads => left.0 == right.0 && left.1 < right.1,
+        Relation::ImmediatelyLeads => left.0 < right.0 && left.1 == right.1,
     }
 }
 
@@ -110,19 +111,19 @@ pub fn relates(relation: Relation, lower: i64, upper: i64, other_lower: i64, oth
     match relation {
         Relation::Equals => lower == other_lower && upper == other_upper,
         Relation::StrictlyContains => lower < other_lower && upper > other_upper,
-        Relation::StrictlyOverlaps => lower < other_upper && other_lower < upper && !(lower == other_lower && upper == other_upper),
+        Relation::StrictlyOverlaps => lower > other_lower && upper < other_upper,
         Relation::Precedes => upper <= other_lower,
         Relation::StrictlyPrecedes => upper < other_lower,
         Relation::ImmediatelyPrecedes => upper == other_lower,
         Relation::Succeeds => lower >= other_upper,
         Relation::StrictlySucceeds => lower > other_upper,
         Relation::ImmediatelySucceeds => lower == other_upper,
-        Relation::Lags => lower >= other_lower && upper >= other_upper,
+        Relation::Lags => lower >= other_lower && upper > other_upper,
         Relation::StrictlyLags => lower > other_lower && upper > other_upper,
-        Relation::ImmediatelyLags => lower > other_lower && upper == other_upper,
-        Relation::Leads => lower <= other_lower && upper <= other_upper,
+        Relation::ImmediatelyLags => lower == other_lower && upper > other_upper,
+        Relation::Leads => lower < other_lower && upper <= other_upper,
         Relation::StrictlyLeads => lower < other_lower && upper < other_upper,
-        Relation::ImmediatelyLeads => lower == other_lower && upper < other_upper,
+        Relation::ImmediatelyLeads => lower < other_lower && upper == other_upper,
     }
 }
 
@@ -141,6 +142,20 @@ mod tests {
         assert!(!nonempty(10, 10));
         assert!(relates(Relation::Precedes, 1, 5, 5, 6) && relates(Relation::ImmediatelyPrecedes, 1, 5, 5, 6));
         assert!(!relates(Relation::StrictlyPrecedes, 1, 5, 5, 6) && !relates(Relation::StrictlyOverlaps, 1, 5, 5, 6));
-        assert!(relates(Relation::StrictlyOverlaps, 1, 5, 1, 6) && !relates(Relation::StrictlyOverlaps, 1, 5, 1, 5));
+        assert!(relates(Relation::StrictlyOverlaps, 2, 5, 1, 6) && !relates(Relation::StrictlyOverlaps, 1, 5, 1, 6));
+    }
+
+    /// The rows are those of the XTDB documentation. (Unrun.)
+    #[test]
+    fn a_period_neither_lags_nor_leads_itself() {
+        use Relation::{ImmediatelyLags, ImmediatelyLeads, Lags, Leads, StrictlyLags, StrictlyLeads};
+        let held = |lower, upper| [Lags, StrictlyLags, ImmediatelyLags, Leads, StrictlyLeads, ImmediatelyLeads]
+            .map(|relation| relates(relation, lower, upper, 2, 5));
+        assert_eq!(held(2, 5), [false; 6]);
+        assert_eq!(held(3, 6), [true, true, false, false, false, false]);
+        assert_eq!(held(2, 6), [true, false, true, false, false, false]);
+        assert_eq!(held(1, 4), [false, false, false, true, true, false]);
+        assert_eq!(held(1, 5), [false, false, false, true, false, true]);
+        assert_eq!(held(3, 5), [false; 6]);
     }
 }
