@@ -94,7 +94,7 @@ pub(crate) fn point_to_arc(
     }
     let (angle, along) = arcs::nearest_on_arc(pv, av, bv);
     let arc = arcs::angle(av, bv);
-    if !super::places::may_be_nearer(lower_bound(angle, arc), best) {
+    if !crate::float::may_be_nearer(lower_bound(angle, arc), best) {
         return Ok(best);
     }
     let evaluate = |t: f64, work: &mut GeometryWork| -> Result<f64, GeometryRefusal> {

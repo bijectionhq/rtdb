@@ -10,7 +10,7 @@ use crate::{boxes::{Bounds, HALF_TURN, POLE}, float::{at_most, lowered, raised}}
 #[cfg(verus_keep_ghost)]
 use crate::boxes::{south_pole, western_end};
 #[cfg(verus_keep_ghost)]
-use crate::float::{in_order, less, margin, more, number};
+use crate::float::{ieee, in_order, less, margin, more, number};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -52,13 +52,14 @@ pub open spec fn as_written(area: Bounds, x: f64, y: f64) -> bool {
 }
 
 /// Whether a longitude is on the way from `west` eastward to `east`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == spans(west, east, x)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == spans(west, east, x)))]
 fn spanned(west: f64, east: f64, x: f64) -> bool {
     if at_most(west, east) { at_most(west, x) && at_most(x, east) } else { at_most(west, x) || at_most(x, east) }
 }
 
 /// The way from `west` eastward to `east` in parts that don't pass 180.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
     ensures forall|x: f64| in_the_turn(x) ==> spans(west, east, x) == #[trigger] in_a_part(out@, x),
 ))]
 pub(crate) fn way_in_parts(west: f64, east: f64) -> Vec<(f64, f64)> {
@@ -89,6 +90,7 @@ pub(crate) fn way_in_parts(west: f64, east: f64) -> Vec<(f64, f64)> {
 /// Whether a box of longitudes and latitudes has a place, its sides included. A pole has every longitude, and 180 and -180
 /// are one.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
     ensures
         out ==> area@[1].ieee_le(y) && y.ieee_le(area@[3]),
         as_written(area, x, y) ==> out,
@@ -121,6 +123,7 @@ pub(crate) fn box_has(area: Bounds, x: f64, y: f64) -> bool {
 
 /// Whether a boundary at this distance is to be told as within `limit`. The slack is what the computed distance may be off.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
     ensures
         number(distance) && margin(slack) && distance.ieee_le(limit) ==> out,
         out ==> exists|o: f64| #[trigger] less(distance, slack, o) && o.ieee_le(limit),
@@ -135,29 +138,10 @@ pub(crate) fn reaches(distance: f64, slack: f64, limit: f64) -> bool {
     at_most(nearest, limit)
 }
 
-/// Whether what lies at `lower` or farther can be nearer than `best`. What is passed over isn't: no distance from `lower` on is
-/// below `best`. A bound that is no number passes over nothing.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    ensures
-        !out ==> forall|distance: f64| lower.ieee_le(distance) ==> #[trigger] best.ieee_le(distance),
-        best.ieee_le(lower) ==> !out,
-))]
-pub(crate) fn may_be_nearer(lower: f64, best: f64) -> bool {
-    let out = !at_most(best, lower);
-    #[cfg(verus_keep_ghost)]
-    proof! {
-        if !out {
-            assert forall|distance: f64| lower.ieee_le(distance) implies #[trigger] best.ieee_le(distance) by {
-                in_order(best, lower, distance);
-            }
-        }
-    }
-    out
-}
-
 /// How far to seek what [`reaches`] accepts within `limit`: as far as `guess` where the test refuses that distance itself, and
 /// `whole`, the farthest that there is, where it doesn't.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
     ensures out == whole || out == guess && exists|o: f64| #[trigger] less(guess, slack, o) && !o.ieee_le(limit),
 ))]
 pub(crate) fn sought_to(guess: f64, slack: f64, limit: f64, whole: f64) -> f64 {
@@ -181,6 +165,7 @@ pub(crate) fn settled(near: bool, outside: bool) -> Classification {
 
 /// The classification of a position by its distance from the centre of a circle.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
     ensures
         !(out is Unknown),
         number(distance) && margin(accuracy) && out is Inside ==> distance.ieee_le(radius),

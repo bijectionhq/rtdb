@@ -1,5 +1,5 @@
 use crate::Pos;
-use crate::float::{in_order, one_is_at_most, ordered_are_numbers};
+use crate::float::{ieee, in_order, one_is_at_most, ordered_are_numbers};
 use crate::seam::{Ends, cut_at, from_start, joined_on, north_step, off_seam, on_seam_of, south_step};
 use vstd::prelude::*;
 
@@ -130,7 +130,7 @@ proof fn what_is_off_the_seam_was_there(e: Ends, positions: Seq<Pos>, p: Pos)
 
 /// A ring that is read without its cuts still has every position off the antimeridian.
 fn no_position_is_lost(ring: &[Pos], i: usize)
-    requires i < ring@.len() - 1,
+    requires ieee(), i < ring@.len() - 1,
 {
     let ends = Ends::new();
     let off = !ends.seam(ring[i]);

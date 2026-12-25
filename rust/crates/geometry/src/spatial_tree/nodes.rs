@@ -9,7 +9,7 @@
 use crate::boxes::{Bounds, boxes_meet, joined, wider};
 
 #[cfg(verus_keep_ghost)]
-use crate::boxes::{around, around_through, meet, the_outer_box_meets};
+use crate::{boxes::{around, around_through, meet, the_outer_box_meets}, float::ieee};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -379,6 +379,7 @@ pub(crate) trait VisitsPairs<E>: Members {
 
 /// Packs boxes into a tree. It gives the nodes and the root, or no root where there are no boxes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
     ensures
         out matches Ok(tree) ==> {
             &&& tree.0.sound() && tree.0.holds(boxes@)
@@ -396,6 +397,7 @@ pub(crate) fn packed<E, A: Arranges<E>>(boxes: &[Bounds], room: usize, by: &mut 
     let mut at: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            ieee(),
             at <= boxes@.len(), nodes.list@.len() == at, level@.len() == at, laid(nodes.list@),
             forall|i: int| 0 <= i < at ==> (#[trigger] nodes.list@[i]).item == Some(i as usize) && nodes.list@[i].bbox == boxes@[i],
             forall|i: int| 0 <= i < at ==> #[trigger] level@[i] == i,
@@ -416,6 +418,7 @@ pub(crate) fn packed<E, A: Arranges<E>>(boxes: &[Bounds], room: usize, by: &mut 
     }
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            ieee(),
             laid(nodes.list@), nodes.holds(boxes@), present(nodes.list@, level@), boxes@.len() > 0 ==> level@.len() > 0,
             forall|leaf: int| 0 <= leaf < boxes@.len() ==> #[trigger] reached(nodes.list@, level@, leaf),
         ensures level@.len() <= 1,
@@ -436,6 +439,7 @@ pub(crate) fn packed<E, A: Arranges<E>>(boxes: &[Bounds], room: usize, by: &mut 
         let mut from: usize = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
+                ieee(),
                 tile > 0, from <= level@.len(), level@.len() > 1, present(nodes.list@, level@),
                 forall|leaf: int| 0 <= leaf < boxes@.len() ==> #[trigger] reached(nodes.list@, level@, leaf),
             decreases level@.len() - from,
@@ -598,7 +602,7 @@ impl Nodes {
 
     /// Adds the parents of `level`, one for each `FANOUT` of its nodes, and gives them in the same order.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires old(self).sound(), present(old(self).nodes(), level@),
+        requires ieee(), old(self).sound(), present(old(self).nodes(), level@),
         ensures
             final(self).sound(), grown(old(self).nodes(), final(self).nodes()), present(final(self).nodes(), out@),
             level@.len() > 0 ==> out@.len() > 0,
@@ -610,6 +614,7 @@ impl Nodes {
         let mut from: usize = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
+                ieee(),
                 from <= level@.len(), laid(self.list@), grown(old(self).list@, self.list@),
                 present(old(self).list@, level@), present(self.list@, parents@), from > 0 ==> parents@.len() > 0,
                 forall|id: int| old(self).list@.len() <= id < self.list@.len() ==> (#[trigger] self.list@[id]).item is None,
@@ -654,7 +659,7 @@ impl Nodes {
 
     /// Adds the parent of `level[from..to]`.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires laid(old(self).list@), present(old(self).list@, level@), from < to <= level@.len(),
+        requires ieee(), laid(old(self).list@), present(old(self).list@, level@), from < to <= level@.len(),
         ensures
             laid(final(self).list@), grown(old(self).list@, final(self).list@), final(self).list@.len() == old(self).list@.len() + 1,
             out == old(self).list@.len(), final(self).list@[out as int].item is None,
@@ -672,6 +677,7 @@ impl Nodes {
         let mut at = from + 1;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
+                ieee(),
                 from < at <= to <= level@.len(), self.list@ == old(self).list@, present(self.list@, level@),
                 id == self.list@.len(), children@.len() == at - from,
                 forall|k: int| 0 <= k < children@.len() ==> #[trigger] children@[k] == level@[from + k],
@@ -723,7 +729,7 @@ impl Nodes {
     /// Gives `by` each item below `root` whose box meets `sought`, in their packed order, until it wants no more. Nothing
     /// that meets is left out but what stands below a node that `by` passed over.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.sound(), root < self.nodes().len(),
+        requires ieee(), self.sound(), root < self.nodes().len(),
         ensures
             out matches Ok(false) ==> forall|leaf: int, item: usize| #[trigger] self.matches(root, *sought, leaf, item)
                 ==> final(by).seen(item) || passed_over(*final(by), self.nodes(), leaf),
@@ -736,6 +742,7 @@ impl Nodes {
         proof! { pushed_members(Seq::<usize>::empty(), root); assert(pending@ =~= Seq::<usize>::empty().push(root)); }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
+                ieee(),
                 self.sound(), present(self.nodes(), pending@),
                 forall|leaf: int, item: usize| #[trigger] self.matches(root, *sought, leaf, item)
                     ==> settled(*by, self.nodes(), pending@, leaf, item),
@@ -829,7 +836,7 @@ impl Nodes {
     /// Gives `by` each pair of different items below `root` whose boxes meet, until it wants no more. No pair is left out
     /// but those below a pair of nodes that `by` doesn't allow.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires self.sound(), root < self.nodes().len(),
+        requires ieee(), self.sound(), root < self.nodes().len(),
         ensures
             out matches Ok(false) ==> forall|m: int, n: int, a: usize, b: usize| #[trigger] self.pair_matches(root, m, n, a, b)
                 ==> pair_seen(*final(by), a, b) || pair_passed_over(*final(by), self.nodes(), m, n)
@@ -850,6 +857,7 @@ impl Nodes {
         }
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
+                ieee(),
                 self.sound(), pairs_present(self.nodes(), self.nodes(), pending@),
                 forall|m: int, n: int, a: usize, b: usize| #[trigger] self.pair_matches(root, m, n, a, b)
                     ==> pair_settled(*by, self.nodes(), pending@, m, n, a, b),
@@ -976,6 +984,7 @@ impl Nodes {
     /// both trees have the same node ids.
     #[cfg_attr(verus_keep_ghost, verus_spec(
         requires
+            ieee(),
             self.sound(), other.sound(), left < self.nodes().len(), right < other.nodes().len(),
             self.item(left as int) is None || other.item(right as int) is None,
             pairs_present(self.nodes(), other.nodes(), old(pending)@),
@@ -993,6 +1002,7 @@ impl Nodes {
         let mut at = children.len();
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
+                ieee(),
                 at <= children@.len(), left < self.nodes().len(), right < other.nodes().len(),
                 left_opens ==> present(self.nodes(), children@), !left_opens ==> present(other.nodes(), children@),
                 pairs_present(self.nodes(), other.nodes(), pending@),

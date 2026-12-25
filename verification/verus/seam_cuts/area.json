@@ -1,5 +1,5 @@
 {
-  "summary": "A ring that is cut along the antimeridian is read without the cut. A run of positions on the antimeridian is a cut only where its two legs cover the same latitudes, one on each side, so the cut bounds nothing. The ring that is left is closed and has every position off the antimeridian, in the same order, and a ring is left as it is only where no run of it is a cut. That the machine compares and rounds as IEEE 754 says is trusted.",
+  "summary": "A ring that is cut along the antimeridian is read without the cut. A run of positions on the antimeridian is a cut only where its two legs cover the same latitudes, one on each side, so the cut bounds nothing. The ring that is left is closed and has every position off the antimeridian, in the same order, and a ring is left as it is only where no run of it is a cut. Premise: the machine compares and rounds as IEEE 754 says (`ieee`).",
   "caller_sources": [
     "rust/crates/geometry/src/arcs.rs",
     "rust/crates/geometry/src/lib.rs",

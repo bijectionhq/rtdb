@@ -1,5 +1,5 @@
 use crate::boxes::{Bounds, HALF_TURN, POLE, a_turn_on, all_round, around_sides, boxes_meet, edge_box, meet, one_holds, placed, some_boxes_meet, some_meet, tried, turns, western_end, within};
-use crate::float::{in_order, less, margin, margins_round_to_their_side, number, one_is_at_most, ordered_are_numbers, rounds_in_order};
+use crate::float::{ieee, in_order, less, margin, number, one_is_at_most, ordered_are_numbers, rounds_in_order};
 use crate::nodes::{Arranges, Visits, VisitsPairs, leads, pair_passed_over, pair_seen, packed, passed_over};
 use crate::float::order_kept;
 use crate::places::{Classification, as_written, box_has, in_circle, in_either, reaches, sought_to, spans};
@@ -19,7 +19,9 @@ proof fn a_common_point_is_in_boxes_that_meet(a: Bounds, b: Bounds, x: f64, y: f
 }
 
 /// Which box is named first changes nothing.
-fn meeting_is_symmetric(a: &Bounds, b: &Bounds) {
+fn meeting_is_symmetric(a: &Bounds, b: &Bounds)
+    requires ieee(),
+{
     let one = boxes_meet(a, b);
     let other = boxes_meet(b, a);
     assert(one == other);
@@ -40,7 +42,7 @@ proof fn a_box_without_a_number_meets_nothing(a: Bounds, b: Bounds)
 
 /// Two edges with a common end have boxes that meet, also where an edge is one point.
 fn joined_edges_have_boxes_that_meet(a: [f64; 2], b: [f64; 2], c: [f64; 2])
-    requires number(a@[0]), number(a@[1]), number(b@[0]), number(b@[1]), number(c@[0]), number(c@[1]),
+    requires ieee(), number(a@[0]), number(a@[1]), number(b@[0]), number(b@[1]), number(c@[0]), number(c@[1]),
 {
     let first = edge_box(&(a, b));
     let second = edge_box(&(b, c));
@@ -51,10 +53,9 @@ fn joined_edges_have_boxes_that_meet(a: [f64; 2], b: [f64; 2], c: [f64; 2])
 
 /// The western end of the turn is no further east than the eastern one.
 proof fn the_turn_starts_in_the_west(o: f64)
-    requires western_end(o),
+    requires ieee(), western_end(o),
     ensures o.ieee_le(HALF_TURN),
 {
-    margins_round_to_their_side();
     assert(0.0f64.ieee_le(0.0f64) && 0.0f64.ieee_le(180.0f64) && 180.0f64.ieee_le(1e308f64)) by (bit_vector);
     assert(number(0.0f64) && margin(HALF_TURN));
     assert(o.ieee_le(0.0f64));
@@ -64,6 +65,7 @@ proof fn the_turn_starts_in_the_west(o: f64)
 /// A box of every longitude meets each box that is tried for another with a common latitude.
 proof fn all_round_meets(a: Bounds, b: Bounds, p: Seq<Bounds>, q: Seq<Bounds>, y: f64)
     requires
+        ieee(),
         p.len() > 0, all_round(p[0], a), tried(b, q), placed(b),
         a@[1].ieee_le(y), y.ieee_le(a@[3]), b@[1].ieee_le(y), y.ieee_le(b@[3]),
     ensures some_meet(p, q), some_meet(q, p),
@@ -99,7 +101,7 @@ proof fn one_that_holds_it_meets(p: Seq<Bounds>, q: Seq<Bounds>, x: f64, y: f64)
 /// Two boxes that hold one place meet, whichever of them is written a turn on, and whichever is named first. So two shapes
 /// that differ by a whole turn are candidates for each other wherever boxes are compared. Premise: rounding keeps the order.
 fn a_whole_turn_hides_no_box(a: Bounds, b: Bounds, Ghost(x): Ghost<f64>, Ghost(far): Ghost<f64>, Ghost(y): Ghost<f64>)
-    requires rounds_in_order(), placed(a), placed(b), within(a, x, y), within(b, far, y), a_turn_on(x, far),
+    requires ieee(), rounds_in_order(), placed(a), placed(b), within(a, x, y), within(b, far, y), a_turn_on(x, far),
 {
     let p = turns(true, a);
     let q = turns(true, b);
@@ -127,7 +129,7 @@ fn a_whole_turn_hides_no_box(a: Bounds, b: Bounds, Ghost(x): Ghost<f64>, Ghost(f
 
 /// Boxes that hold one place in the same turn still meet, by the same premise.
 fn in_one_turn_nothing_is_lost(a: Bounds, b: Bounds, Ghost(x): Ghost<f64>, Ghost(y): Ghost<f64>)
-    requires rounds_in_order(), placed(a), placed(b), within(a, x, y), within(b, x, y),
+    requires ieee(), rounds_in_order(), placed(a), placed(b), within(a, x, y), within(b, x, y),
 {
     let p = turns(true, a);
     let q = turns(true, b);
@@ -147,6 +149,7 @@ fn in_one_turn_nothing_is_lost(a: Bounds, b: Bounds, Ghost(x): Ghost<f64>, Ghost
 
 /// Every box that meets the one that is sought is given out, unless the caller passed over a node.
 fn a_search_misses_no_box<E, A: Arranges<E>, V: Visits<E>>(boxes: &[Bounds], sought: &Bounds, by: &mut A, walk: &mut V) -> (out: Result<bool, E>)
+    requires ieee(),
     ensures
         out matches Ok(false) ==> forall|i: int| 0 <= i < boxes@.len() && meet(#[trigger] boxes@[i], *sought)
             ==> final(walk).seen(i as usize) || exists|id: usize| final(walk).refused(id),
@@ -173,6 +176,7 @@ fn a_search_misses_no_box<E, A: Arranges<E>, V: Visits<E>>(boxes: &[Bounds], sou
 
 /// Every two boxes that meet are given out as a pair, unless the caller passed over a pair of nodes.
 fn a_join_misses_no_pair<E, A: Arranges<E>, V: VisitsPairs<E>>(boxes: &[Bounds], by: &mut A, walk: &mut V) -> (out: Result<bool, E>)
+    requires ieee(),
     ensures
         out matches Ok(false) ==> forall|i: int, k: int| 0 <= i < k < boxes@.len() && meet(#[trigger] boxes@[i], #[trigger] boxes@[k])
             ==> final(walk).seen_pair(i as usize, k as usize) || exists|left: usize, right: usize| final(walk).refused_pair(left, right),
@@ -216,7 +220,7 @@ proof fn a_way_and_the_way_back_go_round(west: f64, east: f64, x: f64)
 
 /// A box has each pole that its latitudes reach, whatever longitude the pole is written with.
 fn a_pole_has_no_longitude(area: Bounds, x: f64, other: f64, y: f64)
-    requires POLE.ieee_le(y),
+    requires ieee(), POLE.ieee_le(y),
 {
     let one = box_has(area, x, y);
     let two = box_has(area, other, y);
@@ -225,7 +229,7 @@ fn a_pole_has_no_longitude(area: Bounds, x: f64, other: f64, y: f64)
 
 /// Who is nearer to the centre isn't uncertain or outside where the farther one is inside.
 fn nearer_is_inside_too(near: f64, far: f64, accuracy: f64, radius: f64)
-    requires rounds_in_order(), near.ieee_le(far), margin(accuracy),
+    requires ieee(), rounds_in_order(), near.ieee_le(far), margin(accuracy),
 {
     let one = in_circle(near, accuracy, radius);
     let other = in_circle(far, accuracy, radius);
@@ -248,6 +252,7 @@ fn an_edge_in_a_cell_is_among_those_looked_at(
     sides: &[Bounds; 4], west: f64, east: f64, spare: f64, edge: Bounds, x: Ghost<f64>, y: Ghost<f64>, j: Ghost<int>, k: Ghost<int>,
 )
     requires
+        ieee(),
         margin(spare), within(edge, x@, y@), west.ieee_le(x@), x@.ieee_le(east),
         0 <= j@ < 4, 0 <= k@ < 4, sides@[j@]@[1].ieee_le(y@), y@.ieee_le(sides@[k@]@[3]),
 {
@@ -264,6 +269,7 @@ fn an_edge_in_a_cell_is_among_those_looked_at(
 /// slack is no smaller, since the slack grows by a ten millionth of what the distance does.
 fn an_accepted_boundary_is_sought(guess: f64, guess_slack: f64, distance: f64, slack: f64, limit: f64, whole: f64)
     requires
+        ieee(),
         number(guess), number(distance), distance.ieee_le(whole),
         guess.ieee_le(distance) ==> forall|p: f64, q: f64| #[trigger] less(guess, guess_slack, p) && #[trigger] less(distance, slack, q) ==> p.ieee_le(q),
 {
@@ -284,7 +290,7 @@ fn an_accepted_boundary_is_sought(guess: f64, guess_slack: f64, distance: f64, s
 
 /// A position that isn't told as outside a circle lies as far as its cover is sought.
 fn a_position_in_reach_of_a_circle_is_sought(guess: f64, distance: f64, accuracy: f64, radius: f64, whole: f64)
-    requires rounds_in_order(), margin(accuracy), number(guess), number(distance), distance.ieee_le(whole),
+    requires ieee(), rounds_in_order(), margin(accuracy), number(guess), number(distance), distance.ieee_le(whole),
 {
     let reach = sought_to(guess, accuracy, radius, whole);
     let told = in_circle(distance, accuracy, radius);
@@ -292,7 +298,6 @@ fn a_position_in_reach_of_a_circle_is_sought(guess: f64, distance: f64, accuracy
         if reach != whole {
             one_is_at_most(guess, distance);
             if guess.ieee_le(distance) {
-                margins_round_to_their_side();
                 assert(order_kept(guess, distance, accuracy));
                 let p = choose|o: f64| #[trigger] less(guess, accuracy, o) && !o.ieee_le(radius);
                 assert forall|o: f64| #[trigger] less(distance, accuracy, o) implies !o.ieee_le(radius) by {

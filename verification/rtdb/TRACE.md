@@ -883,6 +883,7 @@ The table says what is registered. A run record says what passed.
 | [`bound_tie`](../verus/bound_tie/area.json) | 4 | 5 | `rust/crates/query-scan/src/bound_tie.rs` |
 | [`box_tree`](../verus/box_tree/area.json) | 73 | 51 | `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/predicates/places.rs`, `rust/crates/geometry/src/spatial_tree/nodes.rs` |
 | [`bucket_run`](../verus/bucket_run/area.json) | 6 | 5 | `rust/crates/cell/src/lifecycle/region_recovery/bucket_run.rs` |
+| [`box_tree`](../verus/box_tree/area.json) | 79 | 56 | `rust/crates/geometry/src/bounds_generated.rs`, `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/predicates/places.rs`, `rust/crates/geometry/src/spatial_tree/frontier.rs`, `rust/crates/geometry/src/spatial_tree/nodes.rs` |
 | [`budget_level`](../verus/budget_level/area.json) | 16 | 21 | `rust/crates/budget/src/memory/held.rs`, `rust/crates/budget/src/memory/levels.rs` |
 | [`buffer_layout`](../verus/buffer_layout/area.json) | 7 | 5 | `rust/crates/format/src/ipc/buffer_layout.rs` |
 | [`built_rows`](../verus/built_rows/area.json) | 5 | 7 | `rust/crates/columnar/src/builders/row_ends.rs` |
@@ -1493,7 +1494,7 @@ The table says what is registered. A run record says what passed.
 | [`scope_verdict`](../verus/scope_verdict/area.json) | 14 | 11 | `rust/crates/writer/src/pipeline/grant/scope_step.rs`, `rust/crates/writer/src/pipeline/grant/seat_grant.rs` |
 | [`seal_draft`](../verus/seal_draft/area.json) | 9 | 11 | `rust/crates/log/src/scoped_head/draft_step.rs` |
 | [`sealed_boundary`](../verus/sealed_boundary/area.json) | 7 | 5 | `rust/crates/writer/src/pipeline/fork/sealed_step.rs` |
-| [`seam_cuts`](../verus/seam_cuts/area.json) | 16 | 11 | `rust/crates/geometry/src/arcs/seam.rs` |
+| [`seam_cuts`](../verus/seam_cuts/area.json) | 16 | 11 | `rust/crates/geometry/src/arcs/seam.rs`, `rust/crates/geometry/src/bounds_generated.rs`, `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs` |
 | [`search_member`](../verus/search_member/area.json) | 2 | 2 | - |
 | [`search_windows`](../verus/search_windows/area.json) | 5 | 6 | - |
 | [`seat_ownership`](../verus/seat_ownership/area.json) | 84 | 63 | `rust/crates/cell-membership/src/membership/absence_step.rs`, `rust/crates/cell/src/lifecycle/succession.rs`, `rust/crates/cell/src/lifecycle/tenure.rs`, `rust/crates/log/src/scoped_head/ownership.rs` |
@@ -1545,7 +1546,7 @@ The table says what is registered. A run record says what passed.
 | [`slot_end`](../verus/slot_end/area.json) | 15 | 15 | `rust/crates/fold-persisted/src/persisted/timeseries_store/slot_end.rs` |
 | [`slot_table`](../verus/slot_table/area.json) | 24 | 16 | `rust/crates/query-operators/src/slot_table.rs` |
 | [`source_region`](../verus/source_region/area.json) | 4 | 2 | `rust/crates/erasure/src/settlement/source_region.rs` |
-| [`spatial_candidates`](../verus/spatial_candidates/area.json) | 6 | 8 | `rust/crates/geometry/src/spatial_index/sought.rs` |
+| [`spatial_candidates`](../verus/spatial_candidates/area.json) | 6 | 8 | `rust/crates/geometry/src/cells/cover.rs`, `rust/crates/geometry/src/cells/id.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/spatial_index/sought.rs`, `rust/crates/geometry/src/spatial_key.rs` |
 | [`spatial_declaration`](../verus/spatial_declaration/area.json) | 4 | 2 | `rust/crates/format/src/spatial_index_spec/frame.rs` |
 | [`spatial_key`](../verus/spatial_key/area.json) | 34 | 17 | `rust/crates/geometry/src/cells/cover.rs`, `rust/crates/geometry/src/cells/id.rs`, `rust/crates/geometry/src/spatial_key.rs` |
 | [`spill_frames`](../verus/spill_frames/area.json) | 4 | 3 | `rust/crates/query-operators/src/spill_frames.rs` |
@@ -4424,8 +4425,6 @@ None of them is mounted by a flagship area (`retained_watch_ack`, `reclaim_kerne
 | --- | --- | --- |
 | The library compares two byte strings (`[u8]`, `[u8; N]`, `Vec<u8>`) lexicographically: the first different byte decides, and a proper prefix is less | the axiom `byte_strings_compare_lexicographically` of `rust/crates/value/src/byte_order_keys.rs`, mounted by `byte_keys`, `generation_floor`, `lawful_keys`, `object_key_order`, `reaction_enrolled` and `write_touch`, by the areas that walk keys with `lex_native.rs`, by `trie_leaf_merge` and by `trie_insert` | Accepted: documented by the standard library, read in the source of Rust 1.100.0, and a test compares the order with `lex::compare`. That the order is lawful is proved. It is the only statement about the comparison of slices and arrays: `lex_native::compare` and `compare_row_keys` are proved from it. The order of texts would follow from this one if the library's comparison of `str` by its bytes were stated instead. That is not done. |
 | The library compares `String` and `str` lexicographically by their bytes | the axiom `texts_compare_by_their_bytes` of `rust/crates/value/src/text_order.rs`, mounted by `text_lookup`, `page_reach`, `entry`, `own_cut`, `adapter_submit_judge`, `domain_epoch`, `epoch_mask`, `lawful_keys`, `object_key_order`, `reaction_enrolled` | Accepted: documented by the standard library, and a test compares the order with `lex::compare`. That the order is lawful, and that `String` borrowed as `str` keeps it, is proved. |
-| `<=` and `<` of two `f64` are the comparisons of IEEE 754 | the axiom `comparisons_are_ieee` of `rust/crates/geometry/src/float.rs`, mounted by `box_tree` | Accepted: documented by the standard library, and a test compares the order of fourteen values and NaN. That the order is transitive and total on numbers is computed from the bits. |
-| `+` and `-` of two `f64` don't trap, and a margin is rounded to its side: `x - m <= x <= x + m` | the axiom `margins_round_to_their_side` of the same file, mounted by `box_tree` | Accepted: IEEE 754 rounds in order, and `x` is a value itself. A test tries it at the ends of the range. |
 | The types `serde_json::Value` and `uuid::Uuid` exist | `rust/crates/value/src/foreign/serde_json.rs` and `rust/crates/value/src/foreign/uuid.rs`, for the whole crate under Cargo Verus | Accepted: a checked definition can hold one. Nothing is said of a field, of equality, of order or of a function. |
 | `u128::from_be_bytes` gives the number that the bytes spell, the first highest | `rust/crates/format/src/iid_native.rs`, mounted by `iid_block` and `iid_bounds` | Accepted: documented by the standard library. That the numbers order as the bytes do is proved. |
 | `review` returns, and it changes nothing but the pending shards and the hints | `rust/crates/cell-due/src/due_runner/director.rs`, area `due_director` | Accepted: it has no contract, so the proof takes nothing from its result, and its signature lends the held shards for reading alone. That it lists the right shards is not proved. `verification/tla/Director` and the unit tests run it. |

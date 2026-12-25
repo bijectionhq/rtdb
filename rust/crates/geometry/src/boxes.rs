@@ -9,7 +9,7 @@
 use crate::{TOLERANCE, float::{at_most, greatest, least, lowered, raised}};
 
 #[cfg(verus_keep_ghost)]
-use crate::float::{in_order, less, margin, more, number, order_kept, ordered_are_numbers, rounds_in_order};
+use crate::float::{ieee, in_order, less, margin, more, number, order_kept, ordered_are_numbers, rounds_in_order};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -85,6 +85,12 @@ pub open spec fn some_meet(a: Seq<Bounds>, b: Seq<Bounds>) -> bool {
     exists|i: int, k: int| 0 <= i < a.len() && 0 <= k < b.len() && meet(#[trigger] a[i], #[trigger] b[k])
 }
 
+/// `side` is the longer of the box's two sides, as they are rounded.
+pub open spec fn longer_side(b: Bounds, side: f64) -> bool {
+    exists|w: f64, h: f64| #[trigger] less(b@[2], b@[0], w) && #[trigger] less(b@[3], b@[1], h) && (side == w || side == h)
+        && (number(w) ==> w.ieee_le(side)) && (number(h) ==> h.ieee_le(side))
+}
+
 /// What meets a box meets every box around it.
 pub proof fn the_outer_box_meets(outer: Bounds, inner: Bounds, other: Bounds)
     requires around(outer, inner), meet(inner, other),
@@ -125,7 +131,7 @@ pub proof fn around_through(outer: Bounds, middle: Bounds, inner: Bounds)
 }
 
 /// Whether two boxes have a common point, be it on an edge.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == meet(*x, *y)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == meet(*x, *y)))]
 pub fn boxes_meet(x: &Bounds, y: &Bounds) -> bool {
     at_most(x[0], y[2]) && at_most(y[0], x[2]) && at_most(x[1], y[3]) && at_most(y[1], x[3])
 }
@@ -134,6 +140,7 @@ pub fn boxes_meet(x: &Bounds, y: &Bounds) -> bool {
 /// boxes that hold one place meet at one of them, whichever turn each is written in. A box of a whole turn has every
 /// longitude, wherever it starts. The promise rests on the premise that rounding keeps the order.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
     ensures !geographic ==> out@ == seq![bounds], geographic && rounds_in_order() ==> tried(bounds, out@),
 ))]
 pub(crate) fn turns(geographic: bool, bounds: Bounds) -> Vec<Bounds> {
@@ -204,11 +211,12 @@ pub(crate) fn turns(geographic: bool, bounds: Bounds) -> Vec<Bounds> {
 }
 
 /// Whether a box of one list meets a box of the other. Of two boxes that go round the earth, give what [`turns`] gives.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == some_meet(a@, b@)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == some_meet(a@, b@)))]
 pub(crate) fn some_boxes_meet(a: &[Bounds], b: &[Bounds]) -> bool {
     let mut i = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            ieee(),
             i <= a.len(),
             forall|p: int, q: int| 0 <= p < i && 0 <= q < b@.len() ==> !meet(#[trigger] a@[p], #[trigger] b@[q]),
         decreases a.len() - i,
@@ -217,6 +225,7 @@ pub(crate) fn some_boxes_meet(a: &[Bounds], b: &[Bounds]) -> bool {
         let mut k = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
+                ieee(),
                 i < a.len(), k <= b.len(),
                 forall|q: int| 0 <= q < k ==> !meet(a@[i as int], #[trigger] b@[q]),
             decreases b.len() - k,
@@ -233,7 +242,7 @@ pub(crate) fn some_boxes_meet(a: &[Bounds], b: &[Bounds]) -> bool {
 }
 
 /// The box around two others. A side that is NaN in one of them is that of the other.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures around(out, *a), around(out, *b)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures around(out, *a), around(out, *b)))]
 pub(crate) fn joined(a: &Bounds, b: &Bounds) -> Bounds {
     [least(a[0], b[0]), least(a[1], b[1]), greatest(a[2], b[2]), greatest(a[3], b[3])]
 }
@@ -241,7 +250,7 @@ pub(crate) fn joined(a: &Bounds, b: &Bounds) -> Bounds {
 /// The box of a cell from the boxes of its four sides and from the longitudes that hold all of them, with a margin. No point of
 /// a cell is north or south of all its sides, but for a pole that lies in it.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires margin(spare),
+    requires ieee(), margin(spare),
     ensures
         forall|j: int, k: int, y: f64| 0 <= j < 4 && 0 <= k < 4 && #[trigger] sides@[j]@[1].ieee_le(y) && #[trigger] y.ieee_le(sides@[k]@[3])
             ==> out@[1].ieee_le(y) && y.ieee_le(out@[3]),
@@ -281,6 +290,7 @@ pub(crate) fn around_sides(sides: &[Bounds; 4], west: f64, east: f64, spare: f64
 
 /// The box of the straight edge between two points, with a margin on each side.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
     ensures
         number(e.0@[0]) && number(e.0@[1]) && number(e.1@[0]) && number(e.1@[1])
             ==> within(out, e.0@[0], e.0@[1]) && within(out, e.1@[0], e.1@[1]),
@@ -312,8 +322,19 @@ pub fn edge_box(e: &([f64; 2], [f64; 2])) -> Bounds {
 
 /// Whether the longer side of `a` is at least that of `b`. Either answer is a right one: it says which of two nodes is
 /// opened first.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
+    ensures exists|p: f64, q: f64| #[trigger] longer_side(*a, p) && #[trigger] longer_side(*b, q) && out == q.ieee_le(p),
+))]
 pub(crate) fn wider(a: &Bounds, b: &Bounds) -> bool {
-    let of_a = greatest(lowered(a[2], a[0]), lowered(a[3], a[1]));
-    let of_b = greatest(lowered(b[2], b[0]), lowered(b[3], b[1]));
+    let (width_a, height_a) = (lowered(a[2], a[0]), lowered(a[3], a[1]));
+    let (width_b, height_b) = (lowered(b[2], b[0]), lowered(b[3], b[1]));
+    let of_a = greatest(width_a, height_a);
+    let of_b = greatest(width_b, height_b);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(less(a@[2], a@[0], width_a) && less(a@[3], a@[1], height_a) && longer_side(*a, of_a));
+        assert(less(b@[2], b@[0], width_b) && less(b@[3], b@[1], height_b) && longer_side(*b, of_b));
+    }
     at_most(of_b, of_a)
 }

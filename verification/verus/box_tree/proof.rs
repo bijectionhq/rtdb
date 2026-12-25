@@ -10,6 +10,8 @@ mod float;
 mod boxes;
 #[path = "../../../rust/crates/geometry/src/spatial_tree/nodes.rs"]
 mod nodes;
+#[path = "../../../rust/crates/geometry/src/spatial_tree/frontier.rs"]
+mod frontier;
 #[path = "../../../rust/crates/geometry/src/predicates/places.rs"]
 mod places;
 

@@ -1,5 +1,5 @@
 {
-  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, that of a cell holds every latitude between its sides, boxes with a common point meet, and a box with NaN for a side meets nothing. Round the earth, two boxes that hold one place meet, whichever turn each is written in, if rounding keeps the order. A position that is told as certainly inside a circle or outside it is so itself, and a box has a pole whatever its longitude. What is passed over in the search for the nearest is no nearer than what was found. A cover is sought as far as the test by distance accepts a position, since the test refuses that reach itself. That the machine compares and rounds as IEEE 754 says is trusted, and that the sort of a level keeps its nodes is a premise.",
+  "summary": "A search of a packed tree of boxes misses no item whose box meets the one that is sought, and a join misses no pair of items whose boxes meet, but for what the caller itself passes over. The box of a node is around all below it. The box of an edge holds its two ends after rounding, that of a cell holds every latitude between its sides, boxes with a common point meet, and a box with NaN for a side meets nothing. Round the earth, two boxes that hold one place meet, whichever turn each is written in, if rounding keeps the order. A position that is told as certainly inside a circle or outside it is so itself, and a box has a pole whatever its longitude. What is passed over in the search for the nearest is no nearer than what was found, and of the pairs that wait the one with the least bound is taken first. A cover is sought as far as the test by distance accepts a position, since the test refuses that reach itself. Premises: the machine compares and rounds as IEEE 754 says (`ieee`), and the sort of a level keeps its nodes.",
   "caller_sources": [
     "rust/crates/geometry/src/arcs.rs",
     "rust/crates/geometry/src/cells.rs",
@@ -25,6 +25,7 @@
     "proof::float::in_order": "rust/crates/geometry/src/float.rs",
     "proof::float::one_is_at_most": "rust/crates/geometry/src/float.rs",
     "proof::float::at_most": "rust/crates/geometry/src/float.rs",
+    "proof::float::may_be_nearer": "rust/crates/geometry/src/float.rs",
     "proof::float::is_number": "rust/crates/geometry/src/float.rs",
     "proof::float::least": "rust/crates/geometry/src/float.rs",
     "proof::float::greatest": "rust/crates/geometry/src/float.rs",
@@ -67,11 +68,16 @@
     "proof::nodes::Nodes::await_own_pairs": "rust/crates/geometry/src/spatial_tree/nodes.rs",
     "proof::nodes::Nodes::split": "rust/crates/geometry/src/spatial_tree/nodes.rs",
     "proof::nodes::Nodes::a_taken_pair_is_settled": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+    "proof::frontier::exchange_keeps_all": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+    "proof::frontier::the_first_is_least": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+    "proof::frontier::comes_first": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+    "proof::frontier::Frontier::new": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+    "proof::frontier::Frontier::add": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+    "proof::frontier::Frontier::take": "rust/crates/geometry/src/spatial_tree/frontier.rs",
     "proof::places::spanned": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::way_in_parts": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::box_has": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::reaches": "rust/crates/geometry/src/predicates/places.rs",
-    "proof::places::may_be_nearer": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::sought_to": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::settled": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::in_circle": "rust/crates/geometry/src/predicates/places.rs",
@@ -143,6 +149,23 @@
         {
           "file": "rust/crates/geometry/src/boxes.rs",
           "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_narrower_box_is_the_wider_one": {
+      "defect": "The box with the shorter side is told as the wider one.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "    at_most(of_b, of_a)\n",
+          "replace": "    at_most(of_a, of_b)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "wider",
           "category": "postcondition not satisfied"
         }
       ]
@@ -729,16 +752,84 @@
       "defect": "What is nearer than the best by less than a millimetre is passed over.",
       "mutate": [
         {
-          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "file": "rust/crates/geometry/src/float.rs",
           "find": "let out = !at_most(best, lower);",
           "replace": "let out = !at_most(lowered(best, 1e-3), lower);"
         }
       ],
       "expect": [
         {
-          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "file": "rust/crates/geometry/src/float.rs",
           "function": "may_be_nearer",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_farthest_pair_comes_first": {
+      "defect": "Of two pairs that wait, the one with the higher bound is taken first.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "find": "if !at_most(y.0, x.0) {\n        return true;",
+          "replace": "if !at_most(y.0, x.0) {\n        return false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "function": "comes_first",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_frontier_has_a_pair": {
+      "defect": "A pair waits before any was added.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "find": "Frontier { heap: Vec::new() }",
+          "replace": "Frontier { heap: vec![(0.0, 0, 0)] }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_near_pair_stays_at_the_end": {
+      "defect": "A pair that is added isn't brought before farther ones.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "find": "if !comes_first(lower, upper) {\n                break;\n            }\n            self.heap[at] = upper;",
+          "replace": "if comes_first(lower, upper) {\n                break;\n            }\n            self.heap[at] = upper;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "function": "add",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "only_the_left_child_is_asked": {
+      "defect": "The pair that comes up is the left one, also where the right one is nearer.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "find": "{ child = left + 1; }",
+          "replace": "{ child = left; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "function": "take",
+          "category": "assertion failed"
         }
       ]
     },

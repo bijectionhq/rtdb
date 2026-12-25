@@ -266,7 +266,9 @@ proof fn opposed(a1: real, a2: real, b1: real, b2: real)
         opposed(b1, b2, a1, a2);
         assert(b1 * a1 + b2 * a2 == a1 * b1 + a2 * b2) by (nonlinear_arith);
     } else if a2 > 0real {
-        assert(a2 * (a1 * b1 + a2 * b2) == (a1 * a1 + a2 * a2) * b2) by (nonlinear_arith) requires a1 * b2 - a2 * b1 == 0real;
+        assert(a1 * (a1 * b2) == a1 * (a2 * b1)) by (nonlinear_arith) requires a1 * b2 - a2 * b1 == 0real;
+        assert(a2 * (a1 * b1 + a2 * b2) == (a1 * a1 + a2 * a2) * b2) by (nonlinear_arith)
+            requires a1 * (a1 * b2) == a1 * (a2 * b1);
         if b2 == 0real {
             assert(false) by (nonlinear_arith) requires b2 == 0real, b1 < 0real, a2 > 0real, a1 * b2 - a2 * b1 == 0real;
         }
@@ -616,6 +618,14 @@ impl<N> Basis<N> {
             }
             assert(r(0) == s * f(0) + t * q(0) && r(1) == s * f(1) + t * q(1) && r(2) == s * f(2) + t * q(2));
             parts_along(s, t, f(0), f(1), f(2), q(0), q(1), q(2));
+            let (r0, r1, r2, f0, f1, f2, q0, q1, q2) = (r(0), r(1), r(2), f(0), f(1), f(2), q(0), q(1), q(2));
+            assert(r0 * f0 == (s * f0 + t * q0) * f0 && r0 * q0 == (s * f0 + t * q0) * q0) by (nonlinear_arith)
+                requires r0 == s * f0 + t * q0;
+            assert(r1 * f1 == (s * f1 + t * q1) * f1 && r1 * q1 == (s * f1 + t * q1) * q1) by (nonlinear_arith)
+                requires r1 == s * f1 + t * q1;
+            assert(r2 * f2 == (s * f2 + t * q2) * f2 && r2 * q2 == (s * f2 + t * q2) * q2) by (nonlinear_arith)
+                requires r2 == s * f2 + t * q2;
+            assert(along::<N, B>(*ray, self.first) == s * ff && along::<N, B>(*ray, self.quarter) == t * qq);
             assert(B::value(x) == (s * ff) * qq);
             assert(B::value(y) == (t * qq) * ff);
             assert(k > 0real) by (nonlinear_arith) requires k == ff * qq, ff > 0real, qq > 0real;

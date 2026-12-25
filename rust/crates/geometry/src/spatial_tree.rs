@@ -1,10 +1,12 @@
 //! A packed STR tree for bounded geometry admission and query refinement.
 use crate::{
-    predicates::places::may_be_nearer,
+    float::may_be_nearer,
     GeometryRefusal,
     GeometryWork,
 };
+mod frontier;
 mod nodes;
+use frontier::Frontier;
 use nodes::{Arranges, Node, Nodes, Visits, VisitsPairs, packed};
 
 pub struct PackedBoxes {
@@ -86,12 +88,13 @@ impl PackedBoxes {
     }
 
     /// Best-first refinement of leaf pairs under a caller-supplied conservative
-    /// distance bound. Only the frontier is retained, never a pair matrix. No
-    /// pair is passed over that can be nearer than the answer, by however little.
+    /// distance bound: a number that no two leaves in the two boxes are nearer
+    /// than. Only the frontier is retained, never a pair matrix. No pair is
+    /// passed over that can be nearer than the answer, by however little.
     pub fn closest_pairs<F>(
         &self,
         other: &Self,
-        mut best: f64,
+        best: f64,
         lower_bound: impl Fn([f64; 4], [f64; 4]) -> f64,
         mut refine: F,
         work: &mut GeometryWork,
@@ -99,72 +102,35 @@ impl PackedBoxes {
     where
         F: FnMut(usize, usize, f64, &mut GeometryWork) -> Result<f64, GeometryRefusal>,
     {
-        use std::{
-            cmp::Ordering,
-            collections::BinaryHeap,
-        };
-        struct Candidate {
-            lower: f64,
-            left: usize,
-            right: usize,
-        }
-        impl PartialEq for Candidate {
-            fn eq(&self, other: &Self) -> bool {
-                self.cmp(other) == Ordering::Equal
-            }
-        }
-        impl Eq for Candidate {}
-        impl PartialOrd for Candidate {
-            fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-                Some(self.cmp(other))
-            }
-        }
-        impl Ord for Candidate {
-            fn cmp(&self, other: &Self) -> Ordering {
-                other
-                    .lower
-                    .total_cmp(&self.lower)
-                    .then_with(|| other.left.cmp(&self.left))
-                    .then_with(|| other.right.cmp(&self.right))
-            }
-        }
         let (Some(left), Some(right)) = (self.root, other.root) else {
             return Ok(best);
         };
         work.scoped(|work| {
-            let mut pending = BinaryHeap::new();
-            let enqueue = |left: usize,
-                           right: usize,
-                           best: f64,
-                           pending: &mut BinaryHeap<Candidate>,
-                           work: &mut GeometryWork|
-             -> Result<(), GeometryRefusal> {
-                work.charge(1)?;
-                let lower = lower_bound(*self.nodes.bbox(left), *other.nodes.bbox(right));
-                if may_be_nearer(lower, best) {
-                    work.allocate(64)?;
-                    pending.push(Candidate { lower, left, right });
+            let mut best = best;
+            let mut pending = Frontier::new();
+            let mut opened = vec![(left, right)];
+            loop {
+                while let Some((left, right)) = opened.pop() {
+                    work.charge(1)?;
+                    let lower = lower_bound(*self.nodes.bbox(left), *other.nodes.bbox(right));
+                    if may_be_nearer(lower, best) {
+                        work.allocate(64)?;
+                        pending.add((lower, left, right));
+                    }
                 }
-                Ok(())
-            };
-            enqueue(left, right, best, &mut pending, work)?;
-            let mut opened = Vec::new();
-            while let Some(Candidate { lower, left, right }) = pending.pop() {
+                let Some((lower, left, right)) = pending.take() else {
+                    return Ok(best);
+                };
                 work.release(64);
                 work.charge(1)?;
                 if !may_be_nearer(lower, best) {
-                    break;
+                    return Ok(best);
                 }
-                if let (Some(left), Some(right)) = (self.nodes.item_of(left), other.nodes.item_of(right)) {
-                    best = refine(left, right, best, work)?;
-                } else {
-                    self.nodes.split(left, &other.nodes, right, &mut opened);
-                    while let Some((left, right)) = opened.pop() {
-                        enqueue(left, right, best, &mut pending, work)?;
-                    }
+                match (self.nodes.item_of(left), other.nodes.item_of(right)) {
+                    (Some(left), Some(right)) => best = refine(left, right, best, work)?,
+                    _ => self.nodes.split(left, &other.nodes, right, &mut opened),
                 }
             }
-            Ok(best)
         })
     }
 

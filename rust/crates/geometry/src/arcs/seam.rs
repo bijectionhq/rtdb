@@ -10,7 +10,7 @@
 use crate::{Pos, boxes::{HALF_TURN, POLE}, float::{at_most, lowered}};
 
 #[cfg(verus_keep_ghost)]
-use crate::{boxes::{south_pole, western_end}, float::in_order};
+use crate::{boxes::{south_pole, western_end}, float::{ieee, in_order}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -119,7 +119,7 @@ proof fn sides_are_apart(e: Ends, p: Pos)
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl Ends {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures true_ends(out)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures true_ends(out)))]
     pub(crate) fn new() -> Self {
         let west = lowered(0.0, HALF_TURN);
         let south = lowered(0.0, POLE);
@@ -130,20 +130,20 @@ impl Ends {
         Self { west, south }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == at_pole(*self, p)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == at_pole(*self, p)))]
     fn pole(&self, p: Pos) -> bool { at_most(POLE, p[1]) || at_most(p[1], self.south) }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == on_side(*self, p, eastern)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == on_side(*self, p, eastern)))]
     fn side(&self, p: Pos, eastern: bool) -> bool {
         if eastern { at_most(HALF_TURN, p[0]) } else { at_most(p[0], self.west) }
     }
 
     /// Whether a position lies on the antimeridian or at a pole.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == on_seam_of(*self, p)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == on_seam_of(*self, p)))]
     pub(crate) fn seam(&self, p: Pos) -> bool { self.pole(p) || self.side(p, true) || self.side(p, false) }
 
     /// Whether a run of positions on the seam is a cut. Its two legs cover the same arc once each, in opposite directions.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires true_ends(*self), ensures out == cut(*self, run@)))]
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), true_ends(*self), ensures out == cut(*self, run@)))]
     fn is_cut(&self, run: &[Pos]) -> bool {
         let n = run.len();
         if n < 3 {
@@ -160,6 +160,7 @@ impl Ends {
         let mut turn: usize = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
+                ieee(),
                 n == run@.len(), turn < n,
                 !at_pole(*self, run@[n - 1]) && on_side(*self, run@[n - 1], !eastern),
                 forall|i: int| 0 <= i < turn ==> at_pole(*self, #[trigger] run@[i]) || !on_side(*self, run@[i], !eastern),
@@ -184,6 +185,7 @@ impl Ends {
         let mut i: usize = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
+                ieee(),
                 n == run@.len(), i <= n, eastern == on_side(*self, run@[0], true),
                 forall|t: int| #[trigger] cut_at(*self, run@, t) ==> t == turn,
                 forall|k: int| 0 <= k < i ==> at_pole(*self, #[trigger] run@[k]) || on_side(*self, run@[k], eastern == (k < turn)),
@@ -209,6 +211,7 @@ impl Ends {
         let mut k: usize = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
+                ieee(),
                 n == run@.len(), 2 <= turn < n, k <= n - 1, up == run@[0]@[1].ieee_le(run@[turn - 1]@[1]),
                 forall|t: int| #[trigger] cut_at(*self, run@, t) ==> t == turn,
                 forall|j: int| #![trigger north_step(run@, j)] #![trigger south_step(run@, j)]
@@ -235,7 +238,7 @@ impl Ends {
 
     /// The ring without its cuts, or `None` where it has none. It starts at its first position off the seam.
     #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-        requires true_ends(*self),
+        requires ieee(), true_ends(*self),
         ensures
             out matches Some(kept) ==> exists|start: int| #[trigger] joined_on(*self, ring@, start, kept@),
             out is None && ring@.len() > 3 ==> {
@@ -251,7 +254,7 @@ impl Ends {
         let n = ring.len() - 1;
         let mut start: usize = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
-            invariant n == ring@.len() - 1, start <= n, forall|i: int| 0 <= i < start ==> on_seam_of(*self, #[trigger] ring@[i]),
+            invariant ieee(), n == ring@.len() - 1, start <= n, forall|i: int| 0 <= i < start ==> on_seam_of(*self, #[trigger] ring@[i]),
             decreases n - start,
         ))]
         while start < n && self.seam(ring[start]) {
@@ -269,6 +272,7 @@ impl Ends {
         let mut i: usize = 0;
         #[cfg_attr(verus_keep_ghost, verus_spec(
             invariant
+                ieee(),
                 true_ends(*self), n == ring@.len() - 1, start < n, open == from_start(ring@, start as int), open.len() == n,
                 i <= n, !on_seam_of(*self, open[0]),
                 off_seam(*self, kept@) == off_seam(*self, open.take(i as int)),
@@ -297,6 +301,7 @@ impl Ends {
                 let mut j = i;
                 #[cfg_attr(verus_keep_ghost, verus_spec(
                     invariant
+                        ieee(),
                         n == ring@.len() - 1, start < n, open == from_start(ring@, start as int), open.len() == n, i <= j <= n,
                         run@ =~= open.subrange(i as int, j as int),
                         forall|k: int| i <= k < j ==> on_seam_of(*self, #[trigger] open[k]),
@@ -332,6 +337,7 @@ impl Ends {
                 let mut k: usize = 0;
                 #[cfg_attr(verus_keep_ghost, verus_spec(
                     invariant
+                        ieee(),
                         k <= last <= run@.len(), i > 0, kept@.len() > 0, kept@[0] == open[0],
                         forall|m: int| 0 <= m < run@.len() ==> on_seam_of(*self, #[trigger] run@[m]),
                         off_seam(*self, kept@) == off_seam(*self, open.take(i as int)),
@@ -362,7 +368,7 @@ impl Ends {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == level(p, q)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == level(p, q)))]
 fn same_latitude(p: Pos, q: Pos) -> bool { at_most(p[1], q[1]) && at_most(q[1], p[1]) }
 
 /// Position `i` of a closed ring when it is read from `start`.

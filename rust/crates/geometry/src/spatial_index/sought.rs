@@ -9,7 +9,7 @@
 use crate::{cells::CellId, float::at_most, spatial_key::{KeyRange, append_cover_ranges, descendants}};
 
 #[cfg(verus_keep_ghost)]
-use crate::{cells::{all_cells, cell, covered, is_leaf, over}, spatial_key::{common_cells_meet, extends, meets, place, sought, still_sought}};
+use crate::{float::ieee, cells::{all_cells, cell, covered, is_leaf, over}, spatial_key::{common_cells_meet, extends, meets, place, sought, still_sought}};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -66,7 +66,7 @@ pub trait Covers<E>: Reaching {
 
 /// The class of a known accuracy: the first one whose bound it doesn't exceed, and the last one past every bound.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires 0 < bounds@.len(),
+    requires ieee(), 0 < bounds@.len(),
     ensures
         out < bounds@.len(), accuracy.ieee_le(bounds@[out as int]) || out == bounds@.len() - 1,
         forall|i: int| 0 <= i < out ==> !accuracy.ieee_le(#[trigger] bounds@[i]),
@@ -75,7 +75,7 @@ pub(crate) fn class_of(bounds: &[f64], accuracy: f64) -> usize {
     let last = bounds.len() - 1;
     let mut class = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
-        invariant class <= last, last == bounds@.len() - 1, forall|i: int| 0 <= i < class ==> !accuracy.ieee_le(#[trigger] bounds@[i]),
+        invariant ieee(), class <= last, last == bounds@.len() - 1, forall|i: int| 0 <= i < class ==> !accuracy.ieee_le(#[trigger] bounds@[i]),
         decreases last - class,
     ))]
     while class < last {
@@ -124,7 +124,7 @@ fn append_below(ranges: &mut Vec<KeyRange>, class: u8, cover: &[CellId]) {
 /// accurate position in it. The next class holds the positions without an accuracy, which are sought where `unknown` says
 /// so, as far as an exact one. `shapes` is the class of the shapes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
-    requires grows(*old(covers)), reaches@.len() < shapes, shapes < 16,
+    requires ieee(), grows(*old(covers)), reaches@.len() < shapes, shapes < 16,
     ensures
         out matches Ok(ranges) ==> {
             &&& forall|class: int| 0 <= class < reaches@.len() ==> #[trigger] class_sought(*old(covers), ranges@, class as u8, reaches@[class])
@@ -141,6 +141,7 @@ pub(crate) fn sought_ranges<E, C: Covers<E>>(
     let mut class: usize = 0;
     #[cfg_attr(verus_keep_ghost, verus_spec(
         invariant
+            ieee(),
             class <= reaches@.len(), reaches@.len() < shapes, shapes < 16, grows(*old(covers)), all_cells(exact@),
             forall|r: f64, leaf: u64| #[trigger] covers.near(r, leaf) == old(covers).near(r, leaf),
             forall|leaf: u64| is_leaf(leaf) && #[trigger] old(covers).near(exact_reach, leaf) ==> covered(exact@, leaf),

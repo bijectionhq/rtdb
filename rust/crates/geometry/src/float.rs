@@ -1,15 +1,15 @@
 //! The operations on binary64 that decisions rest on. Each has one promise, and everything above is proved from these.
 //!
-//! What is TRUSTED stands in the two axioms: the machine compares as IEEE 754 says, and a sum or difference is rounded to
-//! the side on which it lies. `verification/rtdb/TRACE.md` lists both. `rounds_in_order` is a premise that a law has to name.
-//! The tests below try all three. That comparisons compose is computed from the bits.
+//! Nothing is trusted. That the machine compares and rounds as IEEE 754 says is the premise `ieee`, and that rounding keeps
+//! two numbers in order is the premise `rounds_in_order`. What rests on one of them names it. The tests below try both. That
+//! comparisons compose is computed from the bits.
 
 #![allow(unexpected_cfgs)]
 
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 #[cfg(verus_keep_ghost)]
-use vstd::std_specs::{cmp::{le_ensures, lt_ensures}, ops::{AddSpec, SubSpec, add_ensures, sub_ensures}};
+use vstd::std_specs::{cmp::le_ensures, ops::{AddSpec, SubSpec, add_ensures, sub_ensures}};
 
 #[cfg(verus_keep_ghost)]
 verus! {
@@ -20,23 +20,16 @@ pub open spec fn number(x: f64) -> bool { x.ieee_le(x) }
 /// What a margin can be: neither negative, nor infinite, nor NaN.
 pub open spec fn margin(x: f64) -> bool { 0.0f64.ieee_le(x) && x.ieee_le(1e308f64) }
 
-/// TRUSTED: `<=` and `<` of two `f64` are the comparisons of IEEE 754. NaN is in no order with anything.
-/// <https://doc.rust-lang.org/std/primitive.f64.html>
-pub axiom fn comparisons_are_ieee()
-    ensures
-        forall|x: f64, y: f64, o: bool| #[trigger] le_ensures::<f64>(x, y, o) ==> o == x.ieee_le(y),
-        forall|x: f64, y: f64, o: bool| #[trigger] lt_ensures::<f64>(x, y, o) ==> o == x.ieee_lt(y),
-;
-
-/// TRUSTED: `+` and `-` of two `f64` never trap. A number less a margin is rounded to no more than the number, and a number
-/// with a margin added to no less. IEEE 754 rounds in order, and the number itself is a value to round to.
-pub axiom fn margins_round_to_their_side()
-    ensures
-        forall|x: f64, y: f64| #[trigger] x.sub_req(y),
-        forall|x: f64, y: f64| #[trigger] x.add_req(y),
-        forall|x: f64, m: f64, o: f64| #[trigger] sub_ensures::<f64>(x, m, o) && number(x) && margin(m) ==> o.ieee_le(x),
-        forall|x: f64, m: f64, o: f64| #[trigger] add_ensures::<f64>(x, m, o) && number(x) && margin(m) ==> x.ieee_le(o),
-;
+/// PREMISE, neither proved nor trusted here: the machine compares two `f64` as IEEE 754 says, and `+` and `-` of them never
+/// trap and round a margin to its side. A number less a margin is no more than the number, and with the margin added no less.
+/// Neither Verus nor vstd says so. Every contract that rests on it requires it.
+pub open spec fn ieee() -> bool {
+    &&& forall|x: f64, y: f64, o: bool| #[trigger] le_ensures::<f64>(x, y, o) ==> o == x.ieee_le(y)
+    &&& forall|x: f64, y: f64| #[trigger] x.sub_req(y)
+    &&& forall|x: f64, y: f64| #[trigger] x.add_req(y)
+    &&& forall|x: f64, m: f64, o: f64| #[trigger] sub_ensures::<f64>(x, m, o) && number(x) && margin(m) ==> o.ieee_le(x)
+    &&& forall|x: f64, m: f64, o: f64| #[trigger] add_ensures::<f64>(x, m, o) && number(x) && margin(m) ==> x.ieee_le(o)
+}
 
 /// Two numbers from which one margin is taken stay in order, and so do two to which one margin is added.
 pub open spec fn order_kept(x: f64, y: f64, m: f64) -> bool {
@@ -81,18 +74,38 @@ pub proof fn one_is_at_most(x: f64, y: f64)
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == x.ieee_le(y)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == x.ieee_le(y)))]
 pub(crate) fn at_most(x: f64, y: f64) -> bool {
-    #[cfg(verus_keep_ghost)]
-    proof! { comparisons_are_ieee(); }
     x <= y
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == number(x)))]
+/// Whether what lies at `lower` or farther can be nearer than `best`. What is passed over isn't: no distance from `lower` on is
+/// below `best`. A bound that is no number passes over nothing.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
+    ensures
+        !out ==> forall|distance: f64| lower.ieee_le(distance) ==> #[trigger] best.ieee_le(distance),
+        best.ieee_le(lower) ==> !out,
+))]
+pub(crate) fn may_be_nearer(lower: f64, best: f64) -> bool {
+    let out = !at_most(best, lower);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if !out {
+            assert forall|distance: f64| lower.ieee_le(distance) implies #[trigger] best.ieee_le(distance) by {
+                in_order(best, lower, distance);
+            }
+        }
+    }
+    out
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == number(x)))]
 pub(crate) fn is_number(x: f64) -> bool { at_most(x, x) }
 
 /// The lower of two values, and the number where the other is NaN. `x` where they are equal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
     ensures out == x || out == y, number(x) ==> out.ieee_le(x), number(y) ==> out.ieee_le(y),
 ))]
 pub(crate) fn least(x: f64, y: f64) -> f64 {
@@ -103,6 +116,7 @@ pub(crate) fn least(x: f64, y: f64) -> f64 {
 
 /// The higher of two values, and the number where the other is NaN. `x` where they are equal.
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
     ensures out == x || out == y, number(x) ==> x.ieee_le(out), number(y) ==> y.ieee_le(out),
 ))]
 pub(crate) fn greatest(x: f64, y: f64) -> f64 {
@@ -112,18 +126,14 @@ pub(crate) fn greatest(x: f64, y: f64) -> f64 {
 }
 
 /// `x` less a margin, never above `x`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures less(x, by, out), number(x) && margin(by) ==> out.ieee_le(x)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures less(x, by, out), number(x) && margin(by) ==> out.ieee_le(x)))]
 pub(crate) fn lowered(x: f64, by: f64) -> f64 {
-    #[cfg(verus_keep_ghost)]
-    proof! { margins_round_to_their_side(); }
     x - by
 }
 
 /// `x` with a margin added, never below `x`.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures more(x, by, out), number(x) && margin(by) ==> x.ieee_le(out)))]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures more(x, by, out), number(x) && margin(by) ==> x.ieee_le(out)))]
 pub(crate) fn raised(x: f64, by: f64) -> f64 {
-    #[cfg(verus_keep_ghost)]
-    proof! { margins_round_to_their_side(); }
     x + by
 }
 
