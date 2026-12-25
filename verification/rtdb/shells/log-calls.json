@@ -110,7 +110,7 @@
         "rust/crates/writer/src/pipeline/restore.rs"
       ],
       "require": {
-        "a settled restore is given up only where its key records that it was": "match\\s+self\\.database\\.fork_history\\(\\)\\.stored_receipt\\(committed\\.retry\\)\\.await\\?\\s+\\{\\s+Some\\(StoredReceipt::GivenUp\\)\\s+=>\\s+\\{\\s+committed\\.finish_giving_up\\(\\)\\.await\\?;"
+        "a settled restore is given up only where its key records that it was": "let\\s+stored\\s+=\\s+self\\.database\\.fork_history\\(\\)\\.stored_receipt\\(committed\\.retry\\)\\.await\\?;[\\s\\S]*?let\\s+saved\\s+=\\s+match\\s+stored\\s+\\{\\s+Some\\(StoredReceipt::GivenUp\\)\\s+=>\\s+\\{\\s+committed\\.finish_giving_up\\(\\)\\.await\\?;"
       }
     },
     {

@@ -74,9 +74,11 @@ pub struct Restored {
 mod attempt_run;
 mod judge_step;
 mod order_step;
+mod path_step;
 mod show_run;
 use judge_step::{CutEvidence, CutFacts, HiddenVerdict, StoredWord};
 use order_step::RestoreOrder;
+use path_step::{Entry, Fit, Hidden, KeyWord, LeftOrder, Over, Resume};
 
 pub(in crate::pipeline) use attempt::{RestoreAttempt, RestoreStep, Unsent, committed_record};
 
@@ -902,10 +904,7 @@ impl Forks<'_> {
     pub async fn settle_standing_restore(&mut self, log: &DatabaseLog, standing: Option<JudgedStanding>) -> Result<Option<RecordedRestore>> {
         let Some(retry) = log.standing_retry().await? else { return Ok(None) };
         let history = self.database.fork_history();
-        let decided = match history.stored_receipt(retry).await? {
-            Some(StoredReceipt::GivenUp | StoredReceipt::Saved(SavedRestore::Rewind(_))) => true,
-            Some(StoredReceipt::Saved(SavedRestore::Stamp(_))) | None => false,
-        };
+        let decided = path_step::decided(StoredReceipt::word(history.stored_receipt(retry).await?.as_ref()));
         let Some(committed) = log.end_unrecorded_restore(decided.then_some(retry)).await? else { return Ok(None) };
         let party = self.database.take_restore_hold_party().await?;
         let finished = Box::pin(self.finish_committed_restore(log, committed, standing)).await;
@@ -985,7 +984,9 @@ impl Forks<'_> {
             return Err(Anomaly::from_code(crate::errors::RESTORE_AWAKE, "An awake writer restores with restore_to"));
         }
         self.database.check_quarantine(log).await?;
-        let saved = match self.database.fork_history().stored_receipt(committed.retry).await? {
+        let stored = self.database.fork_history().stored_receipt(committed.retry).await?;
+        let left = path_step::left(StoredReceipt::word(stored.as_ref()), committed.working.value.segment().is_some());
+        let saved = match stored {
             Some(StoredReceipt::GivenUp) => {
                 committed.finish_giving_up().await?;
                 return Ok(None);
@@ -1000,15 +1001,16 @@ impl Forks<'_> {
             successor_epoch: successor_epoch(base.version)?, pool: log.db.pool.name.as_str().into(),
             cell: log.db.cell.as_str().into(), cut_time_micros: None, proof: None, kept_database: None,
         };
-        let (to, custody_edep) = match (&saved, working.value.segment()) {
-            (Some(SavedRestore::Rewind(recorded)), _) => (TerminalCut { position: recorded.restore.position, time_micros: None }, None),
+        let (to, custody_edep) = match (left, &saved) {
+            (LeftOrder::Rewind, Some(SavedRestore::Rewind(recorded))) => (TerminalCut { position: recorded.restore.position, time_micros: None }, None),
             // Its head is parked, and its exposure compares only the epochs.
-            (Some(SavedRestore::Stamp(recorded)), None) => (TerminalCut { position: recorded.at, time_micros: None }, None),
-            (Some(SavedRestore::Stamp(_)) | None, Some(segment)) => {
+            (LeftOrder::ParkedStamp, Some(SavedRestore::Stamp(recorded))) => (TerminalCut { position: recorded.at, time_micros: None }, None),
+            (LeftOrder::Record, _) => {
+                let segment = working.value.segment().ok_or_else(invalid_restore)?;
                 let private = log.for_restore(&claim).map_err(log_anomaly)?;
                 self.committed_order(&private, &base, &segment).await?
             }
-            (None, None) => return Err(invalid_restore()),
+            _ => return Err(invalid_restore()),
         };
         let held = HeldRestore { base, working, claim: Some(claim), saved, standing };
         self.restore_held(log, held, to, scope, custody_edep).await.map(|(_, recorded)| recorded)
@@ -1057,10 +1059,10 @@ impl Forks<'_> {
         let saved = self.database.fork_history().saved_restore(retry).await?;
         let (base, working, claim) = if let Some(registers) = &log.scoped_heads {
             let pending = registers.restore_state(&log.db, retry, scope.predecessor_epoch).await.map_err(log_anomaly)?;
-            let (base, working, claim) = match pending {
-                Some(heads) => heads,
-                None => {
-                    if let Some(saved) = saved { return self.shown_restore(log, saved).await; }
+            let (base, working, claim) = match (path_step::enter(pending.is_some(), saved.is_some()), pending) {
+                (Entry::Pending, Some(heads)) => heads,
+                (Entry::Recorded, _) => return self.shown_restore(log, saved.ok_or_else(invalid_restore)?).await,
+                (Entry::Pending | Entry::Fresh, _) => {
                     self.settle_restore_base(log, &log.head().await.map_err(log_anomaly)?).await?;
                     self.begin_restore(log, registers, expected, retry, scope.predecessor_epoch).await?
                 }
@@ -1129,13 +1131,17 @@ impl Forks<'_> {
         let ordinary_log = log;
         let bound = claim.as_ref().map(|held| log.for_restore(held)).transpose().map_err(log_anomaly)?;
         let log = bound.as_ref().unwrap_or(ordinary_log);
+        let resume = path_step::resume(Hidden {
+            base: base.version.0, working: working.version.0, parked: matches!(working.value, Head::Cold(..)),
+            word: SavedRestore::word(saved.as_ref()),
+        });
         // The record is committed and parked. This attempt stands, and only its exposure is left.
-        if working.version > base.version && matches!(working.value, Head::Cold(..)) {
+        if matches!(resume, Resume::Show) {
             return self.expose_parked_restore(log, base, working, to, scope, saved).await
                 .map_err(Anomaly::with_prior_use_unknown);
         }
 
-        if let Some(SavedRestore::Rewind(recorded)) = saved {
+        if let (Resume::FromReceipt, Some(SavedRestore::Rewind(recorded))) = (resume, saved) {
             return self.finish_from_receipt((ordinary_log, log), &base, working, *recorded, to, scope, standing).await
                 .map_err(Anomaly::with_prior_use_unknown);
         }
@@ -1201,17 +1207,17 @@ impl Forks<'_> {
             return Err(invalid_restore());
         }
         self.database.erasure_work().refresh_ledgers_now().await?;
-        if !self.database.erasure_reader.require_reading()?.mark().covers(&recorded.erased) {
-            return Err(Anomaly::from_code(crate::errors::RESTORE_EVIDENCE,
-                "The erase ledgers read now miss an erase that this restore applied"));
-        }
+        let erases = self.database.erasure_reader.require_reading()?.mark().covers(&recorded.erased);
         let state = self.database.require_prefix()?;
         let version = state.stream.version(at)?;
         let previous_marker = state.transactions.head().meta.last_restore_marker().map(|marker| marker.0);
-        if version.0 != restore.at || restore.through != parked.root_publish.through.0 || restore.root != parked.root_publish.root
-            || restore.previous_marker != previous_marker
-        {
-            return Err(invalid_restore());
+        let written = Over { at: restore.at, through: restore.through, previous: restore.previous_marker };
+        let stands = Over { at: version.0, through: parked.root_publish.through.0, previous: previous_marker };
+        match path_step::fit(written, stands, restore.root == parked.root_publish.root, erases) {
+            Fit::Fits => {}
+            Fit::ErasesMissing => return Err(Anomaly::from_code(crate::errors::RESTORE_EVIDENCE,
+                "The erase ledgers read now miss an erase that this restore applied")),
+            Fit::OtherBase => return Err(invalid_restore()),
         }
         let (sections, stored_census) = self.restore_sections(epoch, at, restore, &parked, recorded.custody_edep).await?;
         let mut entry = RecordSections::plain(sections)?.into_beacon(WriterEpoch(placed.scope.successor_epoch));
@@ -2114,6 +2120,14 @@ enum SavedRestore {
 }
 
 impl SavedRestore {
+    fn word(saved: Option<&Self>) -> KeyWord {
+        match saved {
+            Some(Self::Rewind(_)) => KeyWord::Rewind,
+            Some(Self::Stamp(_)) => KeyWord::Stamp,
+            None => KeyWord::Absent,
+        }
+    }
+
     fn into_rewind(self) -> Option<RecordedRestore> {
         match self {
             Self::Rewind(recorded) => Some(*recorded),
@@ -2123,6 +2137,14 @@ impl SavedRestore {
 }
 
 impl StoredReceipt {
+    fn word(stored: Option<&Self>) -> KeyWord {
+        match stored {
+            Some(Self::GivenUp) => KeyWord::GivenUp,
+            Some(Self::Saved(saved)) => SavedRestore::word(Some(saved)),
+            None => KeyWord::Absent,
+        }
+    }
+
     fn decode(
         bytes: &[u8], database: Uuid, retry: [u8; 32], facts: &dyn rtdb_history::frame_facts::FrameFacts,
         replication: logkeeper_contract::Replication,

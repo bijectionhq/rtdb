@@ -11974,3 +11974,12 @@ verification/verus/column_need/area.json	-	verus	keep	r-w4-query	An operator ask
 verification/verus/column_need/area.json	column_need	verus	keep	r-w4-query	An operator asks each input for the columns that it and its reader need (column_need).	design	active
 verification/verus/column_need/proof.rs	-	verus	keep	r-w4-query	An operator asks each input for the columns that it and its reader need (column_need).	design	active
 verification/verus/column_need/proof.rs	column_need	verus	keep	r-w4-query	An operator asks each input for the columns that it and its reader need (column_need).	design	active
+verification/verus/restore_path/area.json	-	verus	keep	r-w1-core	Which way a restore goes on from what is recorded (restore_path)	design	active
+verification/verus/restore_path/area.json	restore_path	verus	keep	r-w1-core	Which way a restore goes on from what is recorded (restore_path)	design	active
+verification/verus/restore_path/laws.rs	-	verus	keep	r-w1-core	Which way a restore goes on from what is recorded (restore_path)	design	active
+verification/verus/restore_path/laws.rs	restore_path	verus	keep	r-w1-core	Which way a restore goes on from what is recorded (restore_path)	design	active
+verification/verus/restore_path/proof.rs	-	verus	keep	r-w1-core	Which way a restore goes on from what is recorded (restore_path)	design	active
+verification/verus/restore_path/proof.rs	restore_path	verus	keep	r-w1-core	Which way a restore goes on from what is recorded (restore_path)	design	active
+rust/crates/writer/src/pipeline/restore/path_step.rs	restore_path	verus	keep	r-w1-core	Which way a restore goes on from what is recorded (restore_path)	design	active
+rust/crates/log/src/segment_log/replay_order.rs	restore_path	verus	keep	r-w1-core	Which way a restore goes on from what is recorded (restore_path)	design	active
+rust/crates/writer/src/pipeline/restore.rs	restore_path	verus	keep	r-w1-core	Which way a restore goes on from what is recorded (restore_path)	design	active
