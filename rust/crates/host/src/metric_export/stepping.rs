@@ -9,13 +9,13 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::actor::exclusive::{ExclusiveCore, Posture};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_effects::actor::exclusive::ExclusiveLaw;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum Stepping {
     Exporting,
     Rolling,
@@ -28,7 +28,7 @@ pub(super) enum Stepping {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum SteppingSource {
     /// The exporter's handle.
     Close,
@@ -43,7 +43,7 @@ pub(super) enum SteppingSource {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum SteppingEvent {
     Close,
     RollDue,
@@ -55,7 +55,7 @@ pub(super) enum SteppingEvent {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum SteppingAct {
     Roll,
     Publish,
@@ -63,7 +63,7 @@ pub(super) enum SteppingAct {
     CloseRegistry,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     impl Stepping {
         pub(super) open spec fn exports(self) -> bool { self is Exporting || self is Rolling || self is Publishing }
@@ -77,9 +77,9 @@ verus! {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Stepping {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             // An exporter that closes exports no further step.
             out.exports() ==> self.exports(),
@@ -105,13 +105,13 @@ impl Stepping {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == self.closes()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == self.closes()))]
     pub(super) fn is_closing(&self) -> bool {
         matches!(self, Self::Finishing | Self::Closing)
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl ExclusiveCore for Stepping {
     type Source = SteppingSource;
     type Message = SteppingEvent;

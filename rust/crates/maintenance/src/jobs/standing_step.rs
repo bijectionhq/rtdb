@@ -7,7 +7,8 @@ use vstd::prelude::*;
 
 /// A file that must be rewritten: the bytes that this reads, and the legal deadline in microseconds.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Owed {
     pub(crate) bytes: u64,
     pub(crate) erase_by: i64,

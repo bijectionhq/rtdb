@@ -6,7 +6,7 @@
 
 #![allow(unexpected_cfgs)]
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 use rtdb_wire::{
@@ -64,7 +64,7 @@ pub(crate) struct WriteForm {
     pub(crate) conditions: u64,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// What a window says. A window that was left out says nothing of either end.
@@ -109,7 +109,7 @@ pub open spec fn width_says(wire: Option<GroupWidth>) -> Option<Reach<u32>> {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bound_says(wire)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == bound_says(wire)))]
 fn bound(wire: Option<CountBound>) -> Option<Reach<Cell>> {
     let Some(CountBound { bound }) = wire else { return None };
     match bound {
@@ -120,7 +120,7 @@ fn bound(wire: Option<CountBound>) -> Option<Reach<Cell>> {
 }
 
 /// The valid time that a guard or a constraint looks at. `Everything` is the time of the transaction.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == time_says(wire)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == time_says(wire)))]
 pub(crate) fn valid_at(wire: Option<ValidAt>) -> Option<Reach<i64>> {
     let Some(ValidAt { at }) = wire else { return None };
     match at {
@@ -131,7 +131,7 @@ pub(crate) fn valid_at(wire: Option<ValidAt>) -> Option<Reach<i64>> {
 }
 
 /// How much of a value names its group. `Everything` is the whole value.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == width_says(wire)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == width_says(wire)))]
 pub(crate) fn group_width(wire: Option<GroupWidth>) -> Option<Reach<u32>> {
     let Some(GroupWidth { width }) = wire else { return None };
     match width {
@@ -141,7 +141,7 @@ pub(crate) fn group_width(wire: Option<GroupWidth>) -> Option<Reach<u32>> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.table == wire.table, out.when == wire.when, out.range.index == wire.index, out.range.n == wire.n,
     out.range.lower == bound_says(wire.lower), out.range.upper == bound_says(wire.upper),
     out.range.valid_at == time_says(wire.valid_at),
@@ -151,7 +151,7 @@ pub(crate) fn count_guard(wire: CountAtMost) -> CountGuardForm {
     CountGuardForm { table, when, range: CountForm { index, n, lower: bound(lower), upper: bound(upper), valid_at: valid_at(time) } }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.index == wire.index, out.n == wire.n, out.lower == bound_says(wire.lower), out.upper == bound_says(wire.upper),
     out.valid_at == time_says(wire.valid_at),
 ))]
@@ -161,7 +161,7 @@ pub(crate) fn count_constraint(wire: CountRangeConstraint) -> CountForm {
 }
 
 /// The one place that makes the message of a restore.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.position == Some(mark.position), out.cap_micros == mark.cap_micros, out.at == Some(mark.at),
 ))]
 pub(crate) fn restored_message(mark: RestoredForm) -> ChangesRestored {
@@ -169,7 +169,7 @@ pub(crate) fn restored_message(mark: RestoredForm) -> ChangesRestored {
     ChangesRestored { position: Some(position), cap_micros, at: Some(at) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == window_says(wire)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == window_says(wire)))]
 fn window(wire: Option<Window>) -> WindowForm {
     let Some(Window { start, end }) = wire else { return WindowForm { not_before: None, before: None } };
     WindowForm {
@@ -186,7 +186,7 @@ fn window(wire: Option<Window>) -> WindowForm {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.retry_key == wire.retry_key, out.require == wire.require, out.window == window_says(wire.window),
     out.requires == wire.requires, out.guards == wire.guards, out.then == wire.ops, out.otherwise == wire.otherwise,
     out.anchor == wire.anchor, out.conditions == wire.conditions,

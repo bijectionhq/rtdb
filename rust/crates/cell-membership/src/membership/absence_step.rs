@@ -10,7 +10,8 @@ use vstd::prelude::*;
 
 /// What a settled read of the writer's advertisement key returned.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Advertised {
     /// A miss the provider's tagged-absence guarantee certifies.
     CertifiedMiss,
@@ -20,7 +21,8 @@ pub enum Advertised {
 
 /// Why the writer is absent.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ExactNegative {
     /// No advertisement exists.
     CertifiedMiss,

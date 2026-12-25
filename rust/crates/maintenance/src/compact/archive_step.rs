@@ -25,7 +25,8 @@ pub(crate) fn cold_eligible(ceiling: i64, now: i64, warm: i64) -> bool {
 
 /// The times that the archive records of a run. Its newest end is the ceiling of its date.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct Spans {
     /// The system times at which its versions began.
     pub(crate) begun: (i64, i64),

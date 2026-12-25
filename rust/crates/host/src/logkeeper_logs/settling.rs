@@ -11,13 +11,13 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::actor::exclusive::{ExclusiveCore, Posture};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_effects::actor::exclusive::ExclusiveLaw;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum Settling {
     /// Settles what is owed.
     Pass,
@@ -29,7 +29,7 @@ pub(super) enum Settling {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum SettlingSource {
     Stop,
     Owed,
@@ -37,7 +37,7 @@ pub(super) enum SettlingSource {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum SettlingNews {
     Stop,
     Owed,
@@ -47,13 +47,13 @@ pub(super) enum SettlingNews {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum SettlingAct {
     Settle,
     ReadHeads,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     impl ExclusiveLaw for Settling {
         /// Every state is one that the settler can be in.
@@ -61,9 +61,9 @@ verus! {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Settling {
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             // A pass is taken up where it ended, and says whether the next one is a retry.
             self is Pass ==> (news matches SettlingNews::Settled { failed } ==> out == (Settling::Waiting { retry: failed })),
@@ -89,7 +89,7 @@ impl Settling {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl ExclusiveCore for Settling {
     type Source = SettlingSource;
     type Message = SettlingNews;

@@ -10,7 +10,8 @@ use rtdb_value::timestamp::Timestamp;
 use vstd::prelude::*;
 
 /// What the reader of a signed observation asked for, and what it accepts.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Asked {
     /// Fresh random bytes, for this request alone.
     pub challenge: [u8; 32],
@@ -22,7 +23,8 @@ pub struct Asked {
 }
 
 /// Why a signed observation does not count for a request.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Stale {
     /// It carries no challenge.
     Unanswered,

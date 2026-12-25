@@ -13,7 +13,8 @@ use vstd::{multiset::Multiset, prelude::*};
 /// The row at which a page stands. The last three parts of `rank` are the priority of the page's source, the row in the page
 /// and the place of the page among those of the task.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Head { pub rank: RowRank, pub header: EventHeader }
 
 #[cfg(verus_keep_ghost)]

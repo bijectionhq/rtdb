@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// Access gate for `global_generations_at`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum GlobalGenGate {
     Allowed,
     Forbidden,
@@ -18,7 +19,8 @@ pub enum GlobalGenGate {
 
 /// Bound validation verdict for a change-feed page request.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum FeedBoundsVerdict {
     Expired,
     Ahead,
@@ -28,7 +30,8 @@ pub enum FeedBoundsVerdict {
 
 /// Whether an instant-series change feed request is invalid (non-All valid select or keyed feed).
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SeriesFeedCheck {
     Allowed,
     Invalid,
@@ -36,7 +39,8 @@ pub enum SeriesFeedCheck {
 
 /// How a masked put is projected to a reader.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum MaskedPutAction {
     ErasedClearBefore,
     DeleteKeepBefore,
@@ -44,7 +48,8 @@ pub enum MaskedPutAction {
 
 /// How a masked delete is projected to a reader.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum MaskedDeleteAction {
     Unchanged,
     PlainDelete,
@@ -53,7 +58,8 @@ pub enum MaskedDeleteAction {
 
 /// Coarse action category for visibility projection in `StoredChange::select`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ChangeVisKind {
     DeleteOrErased,
     TouchedOrErasedAddress,
@@ -62,7 +68,8 @@ pub enum ChangeVisKind {
 
 /// Coarse origin decision for a put event in a commit.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PutOriginDecision {
     Written { masked: bool },
     Again,
@@ -71,7 +78,8 @@ pub enum PutOriginDecision {
 
 /// Coarse event operation kind for in-place purge.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EventOpKind {
     Put,
     Delete,
@@ -80,7 +88,8 @@ pub enum EventOpKind {
 
 /// Action taken when purging an event slot.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum PurgeSlotAction {
     ToErased,
     ClearDeleteUnits,
@@ -89,7 +98,8 @@ pub enum PurgeSlotAction {
 
 /// Fast-path classification for `visible_slices_of` and `Table::overlapping`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum SliceFastPath {
     Empty,
     Always,
@@ -100,7 +110,8 @@ pub enum SliceFastPath {
 
 /// Action for one grouped carry entry relative to `valid_until`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum CarrySlotAction {
     Accumulate,
     RecordNext,

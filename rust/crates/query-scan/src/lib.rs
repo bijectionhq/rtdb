@@ -5,18 +5,25 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 mod fragment;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod fragment_source;
 mod observation;
 mod page_metadata;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_round;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_range;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_skip;
 mod projection;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_heads;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_stop;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod scan_counts;
 mod scan_tasks;
 
@@ -60,6 +67,7 @@ fn invalid(code: rtdb_value::error::Code, message: impl rtdb_value::error::Wordi
 
 mod bound_merge;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod bound_tie;
 pub use bound_merge::{BoundMerge, MAX_IN_FLIGHT, OrderedHeadSource, compare_bounds};
 

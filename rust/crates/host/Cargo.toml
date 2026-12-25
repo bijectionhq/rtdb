@@ -7,6 +7,9 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.verus]
+verify = true
+
 [features]
 default = ["servers"]
 # Client-facing HTTP/gRPC/FlightSQL/pgwire servers and adapter routes. Disabled by lean
@@ -34,6 +37,49 @@ test-support = ["memory", "rtdb-auth/test-support", "dep:rcgen", "dep:tempfile"]
 memory = ["rtdb-log/memory"]
 # `MemoryMedia::simulated`: virtual-clock keepers for deterministic simulation. No production build enables it.
 sim = ["memory", "rtdb-format/sim", "rtdb-identity/sim", "rtdb-index/sim", "rtdb-log/sim", "rtdb-read-tiers/sim", "rtdb-cell/test-support", "dep:rtdb-typed"]
+verus = [
+    "logkeeper-contract/verus",
+    "rtdb-adapter-api?/verus",
+    "rtdb-adapter-server?/verus",
+    "rtdb-auth/verus",
+    "rtdb-blob/verus",
+    "rtdb-budget/verus",
+    "rtdb-catalog/verus",
+    "rtdb-cell/verus",
+    "rtdb-cell-due/verus",
+    "rtdb-cell-membership/verus",
+    "rtdb-cell-records/verus",
+    "rtdb-crypto/verus",
+    "rtdb-database/verus",
+    "rtdb-domain/verus",
+    "rtdb-erase-ledger/verus",
+    "rtdb-erasure/verus",
+    "rtdb-fold-core/verus",
+    "rtdb-fold-persisted/verus",
+    "rtdb-format/verus",
+    "rtdb-history/verus",
+    "rtdb-identity/verus",
+    "rtdb-index/verus",
+    "rtdb-keys/verus",
+    "rtdb-lang/verus",
+    "rtdb-lineage/verus",
+    "rtdb-log/verus",
+    "rtdb-maintenance/verus",
+    "rtdb-native-api?/verus",
+    "rtdb-pool-feed/verus",
+    "rtdb-query-scan/verus",
+    "rtdb-reclaim-ledger/verus",
+    "rtdb-session/verus",
+    "rtdb-sql-syntax/verus",
+    "rtdb-store/verus",
+    "rtdb-trust/verus",
+    "rtdb-tx/verus",
+    "rtdb-typed?/verus",
+    "rtdb-unit-store/verus",
+    "rtdb-value/verus",
+    "rtdb-wire/verus",
+    "rtdb-writer/verus",
+]
 
 [dependencies]
 rcgen = { version = "=0.14.10", optional = true }

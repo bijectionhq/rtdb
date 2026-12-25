@@ -40,6 +40,7 @@ use crate::{
     transact::{lost, require_main_source},
 };
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_cut;
 use page_cut::{PageCut, page_cut};
 mod sent_rows;

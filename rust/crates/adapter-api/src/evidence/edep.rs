@@ -6,6 +6,7 @@ use observation::{Flaw, Sent, looked_to, observed};
 use super::certificate::{CERTIFICATE_INVALID, unsupported_extension};
 use crate::data::v1::{self as wire, CutCertificate, EdepEvidence, cut_certificate, edep_evidence};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod observation;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

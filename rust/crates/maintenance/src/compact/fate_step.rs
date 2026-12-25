@@ -16,7 +16,8 @@ use super::horizon_step::system_cell_closed;
 use super::horizon_step::cell_closed_by_horizon;
 
 /// What the cells met so far decide for one version.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct CellsSeen {
     last_prunable: Option<i64>,
     readable: bool,

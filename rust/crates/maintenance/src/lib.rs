@@ -5,6 +5,7 @@
 #![cfg_attr(not(test), deny(clippy::unwrap_used, clippy::expect_used, clippy::indexing_slicing, clippy::panic, clippy::unreachable, clippy::todo, clippy::unimplemented))]
 
 pub(crate) mod allocation;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod carry_step;
 pub mod compact;
 pub mod derived_lane;
@@ -13,9 +14,11 @@ pub mod errors;
 mod failure;
 mod held_units;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod held_step;
 mod job;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod job_step;
 pub mod jobs;
 mod key_tables;
@@ -24,6 +27,7 @@ pub mod page_values;
 pub mod row_groups;
 pub mod unit_purge;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod walk;
 
 pub use compact::cold_tier::{

@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// What an error of a read says about the object.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum Unread {
     Missing,
     Denied,
@@ -20,7 +21,8 @@ pub(super) enum Unread {
 
 /// The first page of a listing of the names that begin with the one that was read, one name at the most.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum FirstName {
     /// The page has no name, and `more` pages follow or not.
     None { more: bool },

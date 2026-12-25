@@ -6,8 +6,19 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[package.metadata.verus]
+verify = true
+
 [features]
 sim = []
+verus = [
+    "logkeeper-contract/verus",
+    "rtdb-budget/verus",
+    "rtdb-crypto/verus",
+    "rtdb-domain/verus",
+    "rtdb-store/verus",
+    "rtdb-value/verus",
+]
 
 [dependencies]
 logkeeper-contract.workspace = true

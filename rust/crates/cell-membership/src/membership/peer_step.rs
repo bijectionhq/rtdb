@@ -9,7 +9,8 @@ use vstd::prelude::*;
 
 /// What a peer asks to be admitted as.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum AdmitAs {
     /// A process that may write databases of its pool.
     Writer,
@@ -22,7 +23,8 @@ pub enum AdmitAs {
 
 /// What a certificate says that its process is.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Certificate {
     Member,
     Follower,
@@ -33,7 +35,8 @@ pub enum Certificate {
 
 /// Where a certificate places its process, against where it asks.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Place {
     AnotherCell,
     /// Another pool of this cell, or one that holds no databases.
@@ -44,7 +47,8 @@ pub enum Place {
 
 /// What the peer's own record says that it is.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Recorded {
     /// The one record that names a key.
     Writer { same_key: bool },

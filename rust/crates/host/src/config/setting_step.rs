@@ -10,7 +10,8 @@
 use vstd::prelude::*;
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum SizeFault {
     /// The size is stated in bytes and as a ratio, and only one could be used.
     Twice,
@@ -51,7 +52,8 @@ pub(super) const fn threads(count: i32) -> Option<usize> {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum ShareFault {
     NoCache,
     NoExecution,
@@ -86,7 +88,8 @@ pub(super) const fn missing_bytes(needed: usize, limit: usize) -> Option<usize> 
 
 /// What the section `analytical` says beside its mode.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) struct Analytical {
     pub(super) reader: bool,
     pub(super) memory_bytes: Option<u64>,
@@ -96,7 +99,8 @@ pub(super) struct Analytical {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(super) enum AnalyticalFault {
     NoMemory,
     NoSlices,
@@ -106,7 +110,8 @@ pub(super) enum AnalyticalFault {
     ReaderDealsSlices,
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl AnalyticalFault {
     pub(super) const fn reason(self) -> &'static str {
         match self {

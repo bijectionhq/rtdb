@@ -32,6 +32,7 @@ mod object_token;
 mod keepers;
 mod recovery;
 mod registers;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod standing_step;
 
 pub use head_look::{look_at_head, look_at_signed_birth};

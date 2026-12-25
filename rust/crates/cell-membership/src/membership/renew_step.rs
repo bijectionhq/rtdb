@@ -140,7 +140,8 @@ pub open spec fn renews<T: Clone>(
 
 /// Store-free mirror of `PresenceState` for Verus-verifiable pure transition steps (Pass C4).
 #[derive(Clone)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RenewState<T> {
     Starting,
     Active { tag: T, expires_at_millis: i64 },
@@ -150,7 +151,8 @@ pub enum RenewState<T> {
 
 /// Disambiguated outcome of one conditional member write attempt (no async, no store types).
 #[derive(Clone)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum RenewWriteOutcome<T> {
     /// Conditional write applied, yielding the new observed tag and expiry.
     Applied { tag: T, expires_at_millis: i64 },
@@ -248,7 +250,8 @@ pub fn renew_step<T: Clone>(
 
 /// What the registers answered when a process that advertises itself asked for the media of its pool.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum MediaAnswer {
     /// The pool is bound to the media that the process opened.
     Confirmed,
@@ -260,7 +263,8 @@ pub enum MediaAnswer {
 
 /// What a process does after it asked whether it may enter its pool.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EntryStep {
     Enter,
     /// Ask again after a heartbeat.

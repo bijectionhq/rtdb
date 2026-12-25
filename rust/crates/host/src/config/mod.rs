@@ -1,5 +1,7 @@
 mod authentication;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod stated_grant;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod setting_step;
 pub mod yaml;
 mod node;

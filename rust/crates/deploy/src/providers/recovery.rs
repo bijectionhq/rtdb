@@ -48,6 +48,7 @@ use rtdb_value::error::{Anomaly, ForbiddenKind, Kind, NotFoundKind, Result};
 use super::Bound;
 use crate::deployment::{Cloud, Deployment, KmsKeyArn, RecoveryPartner, RecoveryShipping, RecoveryWitnessTable};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod read_step;
 use read_step::{FirstName, Unread, listed, session_seconds, unread};
 

@@ -7,14 +7,16 @@ use vstd::prelude::*;
 pub type Key = (u128, i64, u64, i64);
 
 #[cfg(any(test, verus_keep_ghost))]
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum KeyAdvance {
     Accept(Key),
     DuplicateKey(Key),
     Unsorted(Key),
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Disposition {
     MarkerBelow,
     Masked,

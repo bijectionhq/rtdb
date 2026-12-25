@@ -36,17 +36,21 @@ use tokio_util::sync::CancellationToken;
 
 use crate::rank::{Candidate, K, MemberKey, follower_order, order, placement_order};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod absence_step;
 pub mod agent;
 mod control;
 pub use control::{ControlMember, ControlQuery, ControlRank};
 mod gossip;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod peer_step;
 mod population;
 pub use population::{AdvertisedMember, AdvertisedRole, AdvertisedStanding, PoolPopulation};
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod renew_step;
 mod rounds;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod snapshot_step;
 pub use gossip::{MembershipClient, serve_gossip};
 

@@ -7,7 +7,7 @@
 #![allow(unexpected_cfgs)]
 
 use logkeeper_contract::effects::Tick;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
 /// When something that was refused is tried again, and when it is next told. Neither moves the other.
@@ -17,13 +17,13 @@ pub(super) struct Wait {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) struct Asked {
     pub(super) waits: bool,
     pub(super) report: bool,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 impl Wait {
@@ -35,20 +35,20 @@ impl Wait {
 }
 
 /// Whether `now` is `at` or later.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (at.at() <= now.at())))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (at.at() <= now.at())))]
 fn reached(at: Tick, now: Tick) -> bool { now.checked_duration_since(at).is_some() }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Wait {
     /// It is tried again from `retry_at` on, and told again from `report_at` on.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.retry() == retry_at.at(), out.report() == report_at.at()))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.retry() == retry_at.at(), out.report() == report_at.at()))]
     pub(super) fn new(retry_at: Tick, report_at: Tick) -> Self { Self { retry_at, report_at } }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (now.at() < self.retry())))]
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == (now.at() < self.retry())))]
     pub(super) fn holds(&self, now: Tick) -> bool { !reached(self.retry_at, now) }
 
     /// What a plan at `now` does with it. After a report that is given, the next is due at `again`.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             out.waits == (now.at() < old(self).retry()),
             out.report == (old(self).report() <= now.at()),
@@ -63,7 +63,7 @@ impl Wait {
 }
 
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub(super) enum Blame {
     /// Of the files themselves. They wait before they are tried again.
     Files,
@@ -73,7 +73,7 @@ pub(super) enum Blame {
     Table,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
 
 /// The refusal is of a rewrite of several files, and does not say which: none of them was refused before.
@@ -86,7 +86,7 @@ pub(super) open spec fn of_a_rewrite(files: int, all_judged: bool, one_known: bo
 /// Who is to blame for the refusal of a rewrite of `files` files that was planned at `root`. `all_judged` says that the refusal
 /// gives the rows read of each, `one_known` that one of them was refused before, and `before` is the root of an earlier refusal
 /// of a whole rewrite of the table that nothing explains yet.
-#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
     ensures
         out is Files <==> !of_a_rewrite(files as int, all_judged, one_known),
         out is Table ==> before is Some && before->Some_0 < root,

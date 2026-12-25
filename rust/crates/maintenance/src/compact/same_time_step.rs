@@ -23,7 +23,8 @@ pub(crate) fn part_stays(system_from: i64, system_to: i64) -> bool {
 }
 
 /// The parts of one row met so far, and how many of them stay.
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub(crate) struct PartsSeen {
     system_from: i64,
     staying: u64,

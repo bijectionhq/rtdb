@@ -11,8 +11,10 @@
 //! a form a short proof could open, so a signature over the rows would only repeat that node's word. A server refuses
 //! `ReadRequest.require_audit_proof`, because no log record holds what a proof for a single row would need.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod judge;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod ancestry;
 
 use rtdb_history::certificate::{CertifiedSegment, Invalid};

@@ -147,7 +147,8 @@ impl<T: Copy, R, E> Asked<T, R, E> {
 
 /// Does `work` for each of `items` by itself, in their order. It answers no error of its own, so no item can end it for the
 /// others: the caller finds the failures by item. It can end only with [`Turn::Over`], which has the answer of every item.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 pub(crate) async fn each<T: Copy, R, F>(items: impl IntoIterator<Item = T>, work: impl Fn(T) -> F) -> Answers<T, R, rtdb_value::error::Anomaly>
 where F: std::future::Future<Output = rtdb_value::error::Result<R>> {
     let mut walk = Walk::over(items.into_iter().collect());
@@ -160,7 +161,8 @@ where F: std::future::Future<Output = rtdb_value::error::Result<R>> {
 }
 
 /// `found` where nothing failed, for a caller that takes all or nothing.
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 pub(crate) fn unless_failed<K, T>(found: T, failed: Vec<(K, rtdb_value::error::Anomaly)>) -> rtdb_value::error::Result<T> {
     failed.into_iter().next().map_or(Ok(found), |(_, error)| Err(error))
 }

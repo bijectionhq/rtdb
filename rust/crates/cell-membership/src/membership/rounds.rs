@@ -10,12 +10,12 @@
 #![allow(unexpected_cfgs)]
 
 use rtdb_effects::actor::contract::ActorCore;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_effects::actor::contract::Law;
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::{multiset::Multiset, prelude::*};
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 pub(super) enum Round {
     /// Read which pools the cell has, and follow those that are new or not completely known.
     Discover,
@@ -23,20 +23,20 @@ pub(super) enum Round {
     Follow,
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 pub(super) enum Rounds {
     Resting,
     /// `round` runs, and the kinds that fell due since are kept.
     Running { round: Round, discover: bool, follow: bool },
 }
 
-#[cfg_attr(not(verus_keep_ghost), derive(Clone, Copy, Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Clone, Copy, Debug, PartialEq, Eq))]
 pub(super) enum RoundNews {
     Due(Round),
     Ended,
 }
 
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 verus! {
     broadcast use {vstd::multiset::group_multiset_axioms, vstd::seq_lib::group_to_multiset_ensures};
 
@@ -70,10 +70,10 @@ verus! {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl Rounds {
     /// The next state, and the round that starts.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures
             news is Due ==> out.0.runs() == self.runs() + (if out.1 is Some { 1nat } else { 0nat }),
             news is Ended && self.runs() == 1 ==> out.0.runs() == (if out.1 is Some { 1nat } else { 0nat }),
@@ -109,7 +109,7 @@ impl Rounds {
         }
     }
 
-    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
         ensures out.0 == (Rounds::Running { round, discover, follow }), out.1 == Some(round),
     ))]
     fn starting(round: Round, discover: bool, follow: bool) -> (Self, Option<Round>) {
@@ -120,17 +120,17 @@ impl Rounds {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_verify)]
 impl ActorCore<RoundNews, Round> for Rounds {
     fn step(self, message: RoundNews) -> (Self, Vec<Round>) {
         let (next, starts) = self.turn(message);
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof_decl! { let ghost begins = starts is Some; }
         let mut started = Vec::new();
         if let Some(round) = starts {
             started.push(round);
         }
-        #[cfg(verus_keep_ghost)]
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
         proof! {
             assert(started@.len() == (if begins { 1nat } else { 0nat }));
             assert(started@.to_multiset().len() == started@.len());

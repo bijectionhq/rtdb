@@ -6,6 +6,7 @@
 //! [`whole_request`] turn each of these ends into an error. Every answer that a node sends and every answer that one of
 //! the clients here reads passes the first, and every request that a node receives passes the second.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod step;
 
 use std::{future::Future, pin::Pin, task::{Context, Poll, ready}};

@@ -1,5 +1,6 @@
 //! AWS credential sources for the S3 provider, refreshed using the injected wall clock.
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod life_step;
 mod refresh;
 

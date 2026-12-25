@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 /// One signed birth: `child` began with the history of `source` through the position `through`.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub struct Birth {
     pub child: [u8; 16],
     pub source: [u8; 16],

@@ -7,7 +7,28 @@ license.workspace = true
 publish = false
 description = "RTDB deployment assembly: the configuration document, the real providers of each deployment and the IAM policy"
 
+[package.metadata.verus]
+verify = true
+
 [features]
+verus = [
+    "logkeeper-contract/verus",
+    "rtdb-auth/verus",
+    "rtdb-blob/verus",
+    "rtdb-budget/verus",
+    "rtdb-cell/verus",
+    "rtdb-cell-records/verus",
+    "rtdb-domain/verus",
+    "rtdb-head-look/verus",
+    "rtdb-host/verus",
+    "rtdb-identity/verus",
+    "rtdb-keys/verus",
+    "rtdb-log/verus",
+    "rtdb-store/verus",
+    "rtdb-store-fs/verus",
+    "rtdb-trust/verus",
+    "rtdb-value/verus",
+]
 
 [dependencies]
 rtdb-domain.workspace = true

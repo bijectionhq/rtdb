@@ -60,7 +60,9 @@ mod deadlines;
 mod decided;
 mod ended_rows;
 mod epochs;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod erase_turn;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod memory_step;
 mod place_census;
 mod purge;

@@ -44,8 +44,10 @@ mod refusals;
 mod renewal;
 mod removal_pace;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod standing_step;
 mod refusal_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod section_step;
 mod untaken;
 pub use dispatch::{JobDispatcher, JobWorkers};

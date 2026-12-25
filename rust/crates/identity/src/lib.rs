@@ -30,16 +30,20 @@ pub mod faulty;
 pub mod ingress;
 pub mod issuance;
 mod key;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod names_step;
 pub mod local;
 mod node;
 mod operator;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod peer_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pool_role;
 pub use pool_role::{PoolRole, ProcessKind};
 pub use operator::{OperatorSubject, OperatorIdentity, OperatorAdmission, CertifiedOperator};
 mod port;
 mod renewal;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod renewal_step;
 pub mod subject;
 mod trust;

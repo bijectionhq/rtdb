@@ -269,7 +269,7 @@ pub open spec fn window_says(window: HistoryWindow) -> Ends<i64> {
 
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.store_epoch == wire.store_epoch, out.generation == wire.generation, out.lineage@ == wire.lineage@,
 ))]
 pub fn issuer(wire: &Lineage) -> IssuedForm<'_> {
@@ -278,7 +278,7 @@ pub fn issuer(wire: &Lineage) -> IssuedForm<'_> {
 }
 
 /// The decision over a drop. The dropped database and the one that the owner lists are never each other.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.dropped@ == wire.dropped_database_id@, out.listed@ == wire.listed_database_id@,
     match wire.hidden_restore_id { Some(id) => out.restore matches Some(restore) && restore@ == id@, None => out.restore is None },
     out.ruling is None <==> wire.decision is None,
@@ -316,7 +316,7 @@ pub fn statement(wire: &HoldDecision) -> StatementForm<'_> {
 }
 
 /// The cut that a restore goes back to and the cut of the fence that it was decided behind.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.to is None <==> wire.to is None, out.to matches Some(cut) ==> wire.to == Some(*cut),
     out.fence_cut is None <==> wire.fence_cut is None, out.fence_cut matches Some(cut) ==> wire.fence_cut == Some(*cut),
     out.retry_key@ == wire.retry_key@, out.suspension_retry_key@ == wire.suspension_retry_key@,
@@ -328,7 +328,7 @@ pub fn restore(wire: &RestoreRequest) -> RestoreForm<'_> {
     RestoreForm { to: to.as_ref(), fence_cut: fence_cut.as_ref(), retry_key, suspension_retry_key }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.child@ == wire.child_database_id@,
     out.parent is None <==> wire.parent_cut is None,
     out.parent matches Some(parent) ==> (wire.parent_cut matches Some(cut) && parent@ == cut.database_id@),
@@ -364,7 +364,7 @@ pub fn fork(wire: &ForkRequest) -> ForkForm<'_> {
 }
 
 /// The range of ids that an entry selects, or every id.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out is None <==> wire.ids is None,
     (out matches Some(Reach::Everything)) <==> (wire.ids matches Some(Ids::EveryId(_))),
     out matches Some(Reach::To(range)) ==> wire.ids == Some(Ids::Range(*range)),
@@ -378,7 +378,7 @@ pub fn entry_ids(wire: &ForkFilterEntry) -> Option<Reach<&IdRange>> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.start is None <==> wire.start is None,
     out.start matches Some(start) ==> (wire.start matches Some(told) && start@ == told@),
     out.end is None <==> wire.end is None,
@@ -397,7 +397,7 @@ pub fn id_range(wire: &IdRange) -> IdsForm<'_> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.database@ == wire.database_id@,
     out.successor is Some <==> (wire.cause matches Some(Cause::SuccessorDatabaseId(_))),
     out.successor matches Some(successor) ==>
@@ -433,7 +433,7 @@ pub fn window(wire: &HistoryWindow) -> Ends<i64> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     rtdb_wire::told::reach::says(window_says(out).from, not_before), rtdb_wire::told::reach::says(window_says(out).to, before),
 ))]
 pub fn window_message(not_before: Option<i64>, before: Option<i64>) -> HistoryWindow {
@@ -443,7 +443,7 @@ pub fn window_message(not_before: Option<i64>, before: Option<i64>) -> HistoryWi
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == bound_says(bound)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out == bound_says(bound)))]
 fn bound(bound: Option<ValidTimeBound>) -> Option<Reach<Instant>> {
     let Some(ValidTimeBound { bound }) = bound else { return None };
     match bound {
@@ -461,7 +461,7 @@ pub fn retract(wire: &Retract) -> Ends<Instant> {
     Ends { from: bound(*from), to: bound(*to) }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures rtdb_wire::told::reach::says(bound_says(Some(out)), limit)))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures rtdb_wire::told::reach::says(bound_says(Some(out)), limit)))]
 pub fn bound_message(limit: Option<Instant>) -> ValidTimeBound {
     ValidTimeBound {
         bound: Some(match reach(limit) {
@@ -472,7 +472,7 @@ pub fn bound_message(limit: Option<Instant>) -> ValidTimeBound {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.after == wire.after, out.pin_id == wire.pin_id, out.cursor_pin_id == wire.cursor_pin_id,
     out.until == (match wire.until {
         Some(changes_open::Until::Live(_)) => Some(Reach::Everything),
@@ -497,7 +497,7 @@ pub fn feed(wire: &ChangesOpen) -> FeedForm {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.after == wire.after, out.pin_id == wire.pin_id, out.writer_epoch == wire.writer_epoch,
     out.until == (match wire.until {
         Some(sealed_changes_request::Until::Terminal(_)) => Some(Reach::Everything),
@@ -522,7 +522,7 @@ pub fn sealed_changes(wire: &SealedChangesRequest) -> SealedForm {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.pin_id == wire.pin_id, out.after == wire.after))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.pin_id == wire.pin_id, out.after == wire.after))]
 pub fn pin(wire: &PinFeedRequest) -> PinForm {
     let PinFeedRequest {
         database_id: _, pin_id, after, until_micros: _, database: _, pin_class: _, settlement: _, account: _,
@@ -530,19 +530,19 @@ pub fn pin(wire: &PinFeedRequest) -> PinForm {
     PinForm { pin_id: *pin_id, after: *after }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.writer_epoch == wire.writer_epoch, out.floor == wire.floor))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.writer_epoch == wire.writer_epoch, out.floor == wire.floor))]
 pub fn floor(wire: &RaiseFloorRequest) -> FloorForm {
     let RaiseFloorRequest { database_id: _, database: _, writer_epoch, floor } = wire;
     FloorForm { writer_epoch: *writer_epoch, floor: *floor }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.namespace@ == wire.namespace@, out.key@ == wire.key@))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.namespace@ == wire.namespace@, out.key@ == wire.key@))]
 pub fn fence(wire: &FenceId) -> FenceForm<'_> {
     let FenceId { namespace, key } = wire;
     FenceForm { namespace, key }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.from@ == wire.from@,
     out.to is None <==> wire.upper is None,
     (out.to matches Some(Reach::Everything)) <==> (wire.upper matches Some(Upper::IdEnd(_))),
@@ -560,7 +560,7 @@ pub fn fence_range(wire: &SealFenceRange) -> RangeForm<'_> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.from == wire.from_micros,
     out.to == (match wire.end {
         Some(span::End::Unbounded(_)) => Some(Reach::Everything),
@@ -580,7 +580,7 @@ pub fn series_span(wire: &Span) -> SpanForm {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.from_micros == Some(from),
     to matches Some(to) ==> out.end == Some(span::End::ToMicros(to)),
     to is None ==> (out.end matches Some(span::End::Unbounded(_))),
@@ -593,7 +593,7 @@ pub fn span_message(from: i64, to: Option<i64>) -> Span {
 }
 
 /// The limits of a total. A bound that was lost is told apart from a total without one.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.keeps_erased == wire.keeps_erased, out.overflow == wire.overflow, out.on_expire == wire.on_expire,
     out.bound is None <==> wire.limit is None,
     (out.bound matches Some(Reach::Everything)) <==> (wire.limit matches Some(Limit::Unbounded(_))),
@@ -612,7 +612,7 @@ pub fn total(wire: &Total) -> TotalForm<'_> {
 }
 
 /// The hold that an erase spares. An erase without one takes everything, and says so.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out is None <==> wire.spared is None,
     (out matches Some(Reach::Everything)) <==> (wire.spared matches Some(Spared::NoHold(_))),
     out matches Some(Reach::To(hold)) ==> wire.spared == Some(Spared::Hold(*hold)),
@@ -626,13 +626,13 @@ pub fn erase_hold(wire: &EraseUnits) -> Option<Reach<&Hold>> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.must_exist == wire.must_exist, out.attach_only == wire.attach_only))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures out.must_exist == wire.must_exist, out.attach_only == wire.attach_only))]
 pub fn binding_flags(wire: &UnitBindingRef) -> BindingFlags {
     let UnitBindingRef { place: _, subject: _, proposed_unit: _, must_exist, descendant: _, attach_only } = wire;
     BindingFlags { must_exist: *must_exist, attach_only: *attach_only }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.delta == wire.delta, out.min == wire.min, out.max == wire.max,
 ))]
 pub fn add(wire: &BoundedAdd) -> AddForm {
@@ -643,7 +643,7 @@ pub fn add(wire: &BoundedAdd) -> AddForm {
     AddForm { delta: *delta, min: *min, max: *max }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.delta == wire.delta, out.min_bound == wire.min_bound, out.max_bound == wire.max_bound,
 ))]
 pub fn delta(wire: &FieldDelta) -> DeltaForm {
@@ -651,7 +651,7 @@ pub fn delta(wire: &FieldDelta) -> DeltaForm {
     DeltaForm { delta: *delta, min_bound: *min_bound, max_bound: *max_bound }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.cell@ == wire.cell@, out.lost@ == wire.lost_database_id@, out.successor@ == wire.successor_database_id@,
     out.end_version == wire.end_version,
 ))]
@@ -662,7 +662,7 @@ pub fn loss(wire: &LossNamed) -> LossForm<'_> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.operation@ == wire.operation_id@, out.source_cell@ == wire.source_cell@,
     out.replacement_cell@ == wire.replacement_cell@, out.partner_region@ == wire.partner_region@,
     out.manifest_digest@ == wire.manifest_digest@, out.expected_writer_generation == wire.expected_writer_generation,
@@ -677,7 +677,7 @@ pub fn region_loss(wire: &RegionLoss) -> RegionLossForm<'_> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.source@ == wire.source_database_id@, out.replacement@ == wire.replacement_database_id@,
 ))]
 pub fn import(wire: &RegionRecoveryImportRequest) -> ImportForm<'_> {
@@ -686,7 +686,7 @@ pub fn import(wire: &RegionRecoveryImportRequest) -> ImportForm<'_> {
 }
 
 /// The restore that a marker names. A marker without its cap or its own position names none.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out is None <==> wire.cap is None || wire.at is None,
     out matches Some(mark) ==> wire.cap == Some(mark.cap) && wire.at == Some(mark.at) && mark.cap_time == wire.cap_time_micros,
 ))]
@@ -699,7 +699,7 @@ pub fn restored(wire: &ChangesRestored) -> Option<RestoredForm> {
 }
 
 /// Every marker that names its restore is made here.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.cap == Some(mark.cap), out.at == Some(mark.at), out.cap_time_micros == mark.cap_time,
 ))]
 pub fn restored_message(mark: RestoredForm) -> ChangesRestored {
@@ -708,13 +708,13 @@ pub fn restored_message(mark: RestoredForm) -> ChangesRestored {
 }
 
 /// The rows that a guard watches.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out.places == wire.places, *out.families == wire.families))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures *out.places == wire.places, *out.families == wire.families))]
 pub fn guarded(wire: &Predicate) -> SelectorForm<'_> {
     let Predicate { table: _, places, families, valid: _, filter: _ } = wire;
     SelectorForm { places, families }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.table == Some(table), out.places == rows.places, out.families == rows.families, out.valid == Some(valid), out.filter == filter,
 ))]
 pub fn guarded_message(table: Table, rows: SelectorRow, valid: ValidSelect, filter: Option<Filter>) -> Predicate {
@@ -723,13 +723,13 @@ pub fn guarded_message(table: Table, rows: SelectorRow, valid: ValidSelect, filt
 }
 
 /// The rows that a feed delivers.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures *out.places == wire.places, *out.families == wire.families))]
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures *out.places == wire.places, *out.families == wire.families))]
 pub fn selected(wire: &Selection) -> SelectorForm<'_> {
     let Selection { table: _, places, families, filter: _, ids_only: _, columns: _ } = wire;
     SelectorForm { places, families }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.table == Some(table), out.places == rows.places, out.families == rows.families, out.filter == filter,
     out.ids_only == ids_only, out.columns == columns,
 ))]
@@ -741,7 +741,7 @@ pub fn selected_message(
 }
 
 /// What an answer read, for the guard that a client makes of it.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     *out.rows.places == wire.places, *out.rows.families == wire.families,
     out.statistics_limited == wire.text_statistics_partition_limit, out.may_be_sampled == wire.text_scores_may_be_sampled,
     *out.count_digest == wire.count_contributor_digest, *out.aggregate_digest == wire.aggregate_contributor_digest,
@@ -757,7 +757,7 @@ pub fn footprint(wire: &ReadFootprint) -> FootprintForm<'_> {
     }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.table == Some(table), out.places == row.rows.places, out.families == row.rows.families,
     out.text_statistics_partition_limit == Some(row.statistics_limited), out.text_scores_may_be_sampled == Some(row.may_be_sampled),
     out.count_contributor_digest == row.count_digest, out.aggregate_contributor_digest == row.aggregate_digest,
@@ -773,7 +773,7 @@ pub fn footprint_message(table: Table, row: FootprintRow, dependency: Dependency
 }
 
 /// The judge compares each part with the row that holds the name now. A lost position or time matches no holder.
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     *out.id == wire.id, *out.database == wire.database, out.position == wire.position, out.valid_from == wire.valid_from,
     out.valid_to == wire.valid_to, *out.custody == wire.custody,
 ))]
@@ -782,7 +782,7 @@ pub fn holder(wire: &Holder) -> HolderForm<'_> {
     HolderForm { id, database, position: *position, valid_from: *valid_from, valid_to: *valid_to, custody }
 }
 
-#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out => ensures
     out.id == row.id, out.database == row.database, out.position == row.position, out.valid_from == row.valid_from,
     out.valid_to == row.valid_to, out.custody == row.custody,
 ))]

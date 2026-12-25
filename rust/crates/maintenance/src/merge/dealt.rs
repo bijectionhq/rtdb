@@ -57,7 +57,8 @@ impl<T> Dealt<T> {
     }
 }
 
-#[cfg(not(verus_keep_ghost))]
+#[cfg(any(not(verus_keep_ghost), feature = "verus"))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::external)]
 impl<T> Dealt<T> {
     /// Each output that was dealt a row, with its rows.
     pub(crate) fn into_outputs(self) -> Vec<(usize, Vec<T>)> {
