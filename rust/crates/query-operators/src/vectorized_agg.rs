@@ -509,7 +509,7 @@ impl VectorizedAccumulator {
             (VectorizedKind::MinI64 | VectorizedKind::MaxI64, AccStorage::I64 { values, valid }) => {
                 for (dst, (v, ok)) in groups.values.iter_mut().zip(values.into_iter().zip(valid)) {
                     if ok != 0 {
-                        dst.accumulator = ScalarState::I64(v);
+                        dst.accumulator = ScalarState::Integer(v);
                     }
                 }
             }

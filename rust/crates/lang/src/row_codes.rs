@@ -46,7 +46,6 @@ const OF_A_ROW: &[Code] = &[
     rtdb_value::errors::TEMPORAL_TEXT,
     rtdb_value::errors::TIME_OVERFLOW,
     rtdb_value::errors::ZONE_TIME_OVERFLOW,
-    rtdb_columnar::errors::TIMESTAMP_RANGE,
     crate::errors::INVALID_TIMEZONE,
     crate::errors::INVALID_TEMPORAL_STRING,
     crate::errors::INVALID_FIELD,
@@ -90,11 +89,11 @@ const OF_A_ROW: &[Code] = &[
     crate::errors::RANK_BOUND,
     crate::errors::REQUIRES_INDEX,
     rtdb_text::errors::INVALID_SEARCH_QUERY,
+    rtdb_text::errors::UNKNOWN_ANALYZER,
     // Lists, sets, maps, vectors and shapes.
     crate::errors::ARRAY_DIMENSION_ERROR,
     crate::errors::ARRAY_ELEMENT_ERROR,
     crate::errors::SET_EQUALITY,
-    rtdb_columnar::errors::NULL_MAP_KEY,
     crate::errors::COMPONENT,
     crate::errors::DIMENSIONS,
     crate::errors::TYPE,
@@ -113,6 +112,7 @@ fn only_a_listed_code_is_of_a_row_and_no_listed_one_stops_the_query() {
     }
     for code in [
         rtdb_columnar::errors::ARRAY_LAYOUT, rtdb_columnar::errors::RTDB_INVALID_ARROW, rtdb_columnar::errors::BATCH_STATE,
+        rtdb_columnar::errors::TIMESTAMP_RANGE, rtdb_columnar::errors::NULL_MAP_KEY,
         rtdb_columnar::errors::COLUMN_TYPE_MISMATCH, rtdb_columnar::errors::RTDB_COLUMN_SIZE, rtdb_columnar::errors::COLUMN_SIZE,
         rtdb_value::errors::VALUE_SIZE_OVERFLOW, rtdb_budget::errors::UNDERSIZED_RESERVATION, rtdb_budget::errors::RESERVATION_BUDGET,
         rtdb_budget::errors::RESERVATION_BACKING, rtdb_budget::errors::MEMORY_BUDGET_EXCEEDED, rtdb_budget::errors::READ_OVER_MEMORY,

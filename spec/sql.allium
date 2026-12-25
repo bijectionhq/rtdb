@@ -152,7 +152,7 @@
 -- An integer in GROUP BY is the position of a selected expression, counted from one. A position out of range, or one at or after a wildcard, is refused.
 -- An expression of SELECT, HAVING or ORDER BY takes the value of a grouping expression only if both have the same tokens. White space inside a literal or a quoted name is part of its token.
 -- Numeric SUM, AVG and the variance sums fold the read subsystem's exact linear measure of their non-null inputs, so row order, batching, grouping strategy and demotion cannot change an answer or its refusal.
--- An INTEGER or BIGINT SUM keeps signed intermediate differences exact and reports overflow only if its final value is out of the result range.
+-- An INTEGER or BIGINT SUM keeps signed intermediate differences exact and reports overflow only if its final value is out of the result range. MIN and MAX compare the exact integers and judge only the one that they return.
 -- A correlated aggregate that runs as a grouped join may total groups that no outer row asks for, and a SUM that overflows in such a group may refuse the statement.
 -- A DOUBLE SUM is the exact sum rounded once; a REAL SUM rounds each input to REAL and the exact sum once to DOUBLE and then to REAL.
 -- A SUM or AVG over decimals or durations keeps its exact sum and judges it once, at the end. No partial sum is refused, so the answer and the refusal depend on the rows and not on their order.

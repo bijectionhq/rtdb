@@ -129,10 +129,8 @@ impl NumericCell {
 pub enum ScalarState {
     #[default]
     Empty,
-    I8(i8),
-    I16(i16),
-    I32(i32),
-    I64(i64),
+    /// The extremum of integers. A row can hold a number past its planned type, and only the finished one is judged.
+    Integer(i64),
     F32(f32),
     F64(f64),
     /// The exact sum of a duration SUM or AVG in its unit. Only the finished value narrows to a duration.
@@ -403,10 +401,7 @@ impl ScalarAccumulator {
         use ScalarState as S;
         let previous = match self.accumulator {
             S::Empty => None,
-            S::I8(value) => Some(NumericCell::Integer(i64::from(value))),
-            S::I16(value) => Some(NumericCell::Integer(i64::from(value))),
-            S::I32(value) => Some(NumericCell::Integer(i64::from(value))),
-            S::I64(value) => Some(NumericCell::Integer(value)),
+            S::Integer(value) => Some(NumericCell::Integer(value)),
             S::F32(value) => Some(NumericCell::Float32(value)),
             S::F64(value) => Some(NumericCell::Float64(value)),
             _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a numeric extremum")),
@@ -415,10 +410,7 @@ impl ScalarAccumulator {
             return Ok(());
         }
         self.accumulator = match (without_nullability(output), value) {
-            (LogicalType::Scalar(ScalarType::I8), NumericCell::Integer(value)) => S::I8(value as i8),
-            (LogicalType::Scalar(ScalarType::I16), NumericCell::Integer(value)) => S::I16(value as i16),
-            (LogicalType::Scalar(ScalarType::I32), NumericCell::Integer(value)) => S::I32(value as i32),
-            (LogicalType::Scalar(ScalarType::I64), NumericCell::Integer(value)) => S::I64(value),
+            (output, NumericCell::Integer(value)) if rtdb_lang::is_signed_integer(output) => S::Integer(value),
             (LogicalType::Scalar(ScalarType::F32), NumericCell::Float32(value)) => S::F32(value),
             (LogicalType::Scalar(ScalarType::F64), NumericCell::Float64(value)) => S::F64(value),
             _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Numeric extremum does not match its output vector")),
@@ -434,6 +426,9 @@ impl ScalarAccumulator {
         {
             self.date_extremum(*ticks, true, minimum);
             return Ok(());
+        }
+        if rtdb_lang::is_signed_integer(&value.logical_type()) && rtdb_lang::is_signed_integer(without_nullability(output)) {
+            return self.numeric_extremum(NumericCell::Integer(signed_integer(value)?), output, minimum);
         }
         let value = rtdb_lang::cast(value, output, timezone)?;
         let numeric = match value {
@@ -550,10 +545,10 @@ impl ScalarAccumulator {
                 },
             _ => match &self.accumulator {
                 ScalarState::Empty => Value::Null,
-                ScalarState::I8(value) => Value::I8(*value),
-                ScalarState::I16(value) => Value::I16(*value),
-                ScalarState::I32(sum) => Value::I32(*sum),
-                ScalarState::I64(sum) => Value::I64(*sum),
+                ScalarState::Integer(value) => match without_nullability(ty) {
+                    LogicalType::Scalar(scalar) => rtdb_value::numeric::integer_value(i128::from(*value), scalar)?,
+                    _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected an integer extremum output type")),
+                },
                 ScalarState::F32(sum) => Value::F32(*sum),
                 ScalarState::F64(sum) => Value::F64(*sum),
                 ScalarState::Duration(sum, unit) => Value::Duration { value: duration_narrowed(sum.integer().ok_or_else(overflow)?)?, unit: *unit },

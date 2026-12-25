@@ -264,3 +264,11 @@ async fn an_integer_is_judged_where_it_leaves_and_within_a_list_and_a_record_too
     let joined = "SELECT COUNT(*) AS v FROM (SELECT x + x AS c FROM (VALUES (CAST(2000000000 AS INTEGER))) AS t (x)) AS s JOIN (VALUES (CAST(-294967296 AS INTEGER))) AS b (y) ON s.c = b.y";
     assert_eq!(first(joined, vec![]).await.unwrap(), Value::I64(0));
 }
+
+/// (Unrun.)
+#[tokio::test]
+async fn the_least_and_the_greatest_judge_only_the_integer_that_they_return() {
+    let of = |function: &str| format!("SELECT {function}(x + x) AS v FROM (VALUES (CAST(2000000000 AS INTEGER)), (CAST(1 AS INTEGER))) AS t (x)");
+    assert_eq!(first(&of("MIN"), vec![]).await.unwrap(), Value::I32(2));
+    assert_eq!(first(&of("MAX"), vec![]).await.unwrap_err().code, rtdb_value::errors::OVERFLOW_ERROR);
+}
