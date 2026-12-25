@@ -448,7 +448,7 @@
         {
           "file": "rust/crates/index-witness/src/witness/parts.rs",
           "function": "earliest",
-          "category": "invariant not satisfied at end of loop body"
+          "category": "assertion failed"
         }
       ]
     },

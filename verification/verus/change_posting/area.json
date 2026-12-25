@@ -90,6 +90,11 @@
           "file": "rust/crates/typed/src/seek/posting.rs",
           "function": "entry",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/typed/src/seek/posting.rs",
+          "function": "entry",
+          "category": "constructed value may fail to meet its declared type invariant"
         }
       ]
     },

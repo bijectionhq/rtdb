@@ -35,7 +35,7 @@
       "expect": [
         {
           "file": "rust/crates/value/src/exact_sum/coefficients.rs",
-          "function": "CoefficientSum::add",
+          "function": "add",
           "category": "postcondition not satisfied"
         }
       ]

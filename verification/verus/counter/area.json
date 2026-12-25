@@ -33,8 +33,8 @@
       "mutate": [
         {
           "file": "verification/verus/counter/laws.rs",
-          "find": "    ensures out matches Ok((one, other))",
-          "replace": "    ensures out matches { let _ = other; Ok((one, one)) }"
+          "find": "Ok(other) => Ok((one, other)),",
+          "replace": "Ok(other) => { let _ = other; Ok((one, one)) },"
         }
       ],
       "expect": [

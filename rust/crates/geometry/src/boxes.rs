@@ -16,11 +16,11 @@ use vstd::prelude::*;
 pub(crate) type Bounds = [f64; 4];
 
 /// The degrees of a whole turn.
-pub(crate) const TURN: f64 = 360.0;
+pub const TURN: f64 = 360.0;
 /// The eastern end of the turn in which longitudes are written. The western end is a turn less.
-pub(crate) const HALF_TURN: f64 = 180.0;
+pub const HALF_TURN: f64 = 180.0;
 /// The latitude of the north pole. That of the south pole is as much below zero.
-pub(crate) const POLE: f64 = 90.0;
+pub const POLE: f64 = 90.0;
 
 #[cfg(verus_keep_ghost)]
 verus! {

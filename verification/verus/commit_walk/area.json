@@ -63,6 +63,11 @@
           "file": "rust/crates/index-witness/src/written.rs",
           "function": "totalled",
           "category": "invariant not satisfied at end of loop body"
+        },
+        {
+          "file": "rust/crates/index-witness/src/written.rs",
+          "function": "totalled",
+          "category": "postcondition not satisfied"
         }
       ]
     },

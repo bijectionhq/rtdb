@@ -11,9 +11,8 @@ use rtdb_value::column_type::ColumnKind;
 use vstd::prelude::*;
 
 /// How a cell of a type is walked.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Walk {
     /// Into the leg that the row names.
@@ -30,9 +29,8 @@ pub enum Walk {
 }
 
 /// What a stored cell says of itself.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(verus_keep_ghost, derive(Structural))]
-#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum Whole {
     Yes,

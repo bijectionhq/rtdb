@@ -234,7 +234,7 @@
         {
           "file": "rust/crates/blob/src/read_back.rs",
           "function": "same_digest",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

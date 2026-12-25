@@ -316,6 +316,11 @@
           "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
           "function": "is_in",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/erase-ledger/src/closed_units/pages.rs",
+          "function": "is_in",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

@@ -51,7 +51,7 @@
       "expect": [
         {
           "file": "rust/crates/format/src/label_slots.rs",
-          "function": "Stems::new",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]

@@ -102,7 +102,7 @@ pub(super) fn frame_size(head: usize, metadata: usize, body: usize) -> Option<(u
 
 /// The length that stands in front of a frame of `length` bytes.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
-    out@ == be_bytes((length / 0x1_0000_0000) as u32) + be_bytes((length % 0x1_0000_0000) as u32),
+    out@ == be_bytes((length as u64 / 0x1_0000_0000u64) as u32) + be_bytes((length as u64 % 0x1_0000_0000u64) as u32),
 ))]
 pub(super) fn length_prefix(length: usize) -> [u8; 8] {
     let high = (length as u64 / 0x1_0000_0000) as u32;

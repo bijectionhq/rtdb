@@ -106,6 +106,11 @@
           "file": "verification/verus/closed_mark_gate/laws.rs",
           "function": "an_opened_gate_misses_no_later_raise",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/closed_mark_gate/laws.rs",
+          "function": "a_close_alone_opens_no_gate",
+          "category": "assertion failed"
         }
       ]
     },

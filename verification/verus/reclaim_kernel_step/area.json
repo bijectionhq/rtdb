@@ -169,7 +169,7 @@
       "expect": [
         {
           "file": "rust/crates/reclaim/src/unneeded.rs",
-          "function": "Unneeded::object",
+          "function": "object",
           "category": "postcondition not satisfied"
         }
       ]
@@ -203,7 +203,7 @@
       "expect": [
         {
           "file": "rust/crates/reclaim/src/unneeded.rs",
-          "function": "Abandoned::object",
+          "function": "object",
           "category": "postcondition not satisfied"
         }
       ]

@@ -37,7 +37,7 @@
       "expect": [
         {
           "file": "rust/crates/format/src/float_xor/bit_stream.rs",
-          "function": "BitWriter::new",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]

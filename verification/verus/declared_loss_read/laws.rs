@@ -15,9 +15,12 @@ fn no_outage_reads_as_missing(status: Option<u16>, no_such_key: bool) {
 /// LOSS-READ-2: a listing tells a name as absent only from a page that is whole and empty, or whose first name comes after it.
 fn no_partial_listing_reads_as_absent(more: bool, equal: bool) {
     let empty = listed(FirstName::None { more });
+    if let Some(b) = empty { assert(b || !b); }
     assert(more ==> empty is None);
     let foreign = listed(FirstName::One { begins: false, equal });
+    if let Some(b) = foreign { assert(b || !b); }
     let several = listed(FirstName::Several);
+    if let Some(b) = several { assert(b || !b); }
     assert(foreign is None && several is None);
 }
 

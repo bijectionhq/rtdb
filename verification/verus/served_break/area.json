@@ -35,7 +35,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/served/breaks.rs",
-          "function": "Breaks::new",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]
@@ -52,7 +52,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/served/breaks.rs",
-          "function": "Breaks::begin",
+          "function": "begin",
           "category": "postcondition not satisfied"
         }
       ]
@@ -69,7 +69,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/served/breaks.rs",
-          "function": "Breaks::succeeded",
+          "function": "succeeded",
           "category": "postcondition not satisfied"
         }
       ]
@@ -86,7 +86,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/served/breaks.rs",
-          "function": "Breaks::refused",
+          "function": "refused",
           "category": "postcondition not satisfied"
         }
       ]
@@ -103,7 +103,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/served/breaks.rs",
-          "function": "Breaks::now",
+          "function": "now",
           "category": "postcondition not satisfied"
         }
       ]
@@ -120,7 +120,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/served/breaks.rs",
-          "function": "Breaks::works",
+          "function": "works",
           "category": "postcondition not satisfied"
         }
       ]

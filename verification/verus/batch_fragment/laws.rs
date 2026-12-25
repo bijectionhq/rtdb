@@ -11,13 +11,13 @@ verus! {
 fn a_written_length_is_read(bytes: &[u8], length: usize, frame: Ghost<Seq<u8>>, behind: Ghost<Seq<u8>>)
     requires
         frame@.len() == length,
-        bytes@ == be_bytes((length / 0x1_0000_0000) as u32) + be_bytes((length % 0x1_0000_0000) as u32) + frame@ + behind@,
+        bytes@ == be_bytes((length as u64 / 0x1_0000_0000u64) as u32) + be_bytes((length as u64 % 0x1_0000_0000u64) as u32) + frame@ + behind@,
 {
     let prefix = length_prefix(length);
     proof {
-        let high = (length / 0x1_0000_0000) as u32;
-        let low = (length % 0x1_0000_0000) as u32;
-        assert(high * 0x1_0000_0000 + low == length);
+        let high = (length as u64 / 0x1_0000_0000u64) as u32;
+        let low = (length as u64 % 0x1_0000_0000u64) as u32;
+        assert(high as int * 0x1_0000_0000int + low as int == length as int);
         a_big_endian_number_has_one_form(high);
         a_big_endian_number_has_one_form(low);
         let at_frame = frame@ + behind@;

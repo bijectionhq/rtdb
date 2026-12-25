@@ -156,7 +156,7 @@
         {
           "file": "verification/verus/decision_encoding/leaf.rs",
           "find": "    out\n}",
-          "replace": "    { let _ = out; Vec::new() }\n}"
+          "replace": "    let _ = out;\n    Vec::new()\n}"
         }
       ],
       "expect": [

@@ -12,14 +12,14 @@ use std::cmp::Ordering;
 use vstd::prelude::*;
 
 /// A vector in the plane, by its parts along the two vectors of a basis.
-pub(crate) struct Flat<N> {
-    pub(crate) x: N,
-    pub(crate) y: N,
+pub struct Flat<N> {
+    pub x: N,
+    pub y: N,
 }
 
 /// A basis of the tangent plane at a point: the first ray, and that ray a quarter turn counterclockwise, of any length. The
 /// squares of their lengths stand beside them.
-pub(crate) struct Basis<N> {
+pub struct Basis<N> {
     first: [N; 3],
     quarter: [N; 3],
     of_first: N,
@@ -27,7 +27,7 @@ pub(crate) struct Basis<N> {
 }
 
 #[cfg(not(verus_keep_ghost))]
-pub(crate) trait Values<N> {}
+pub trait Values<N> {}
 #[cfg(not(verus_keep_ghost))]
 impl<N, T: ?Sized> Values<N> for T {}
 
@@ -35,7 +35,7 @@ impl<N, T: ?Sized> Values<N> for T {}
 verus! {
 
 /// What a number is worth.
-pub(crate) trait Values<N> {
+pub trait Values<N> {
     spec fn value(n: N) -> real;
 }
 

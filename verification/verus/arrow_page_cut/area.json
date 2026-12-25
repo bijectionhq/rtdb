@@ -29,6 +29,11 @@
           "file": "rust/crates/format/src/ipc/page_cut.rs",
           "function": "cut_file",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "function": "cut_file",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },
@@ -46,6 +51,11 @@
           "file": "rust/crates/format/src/ipc/page_cut.rs",
           "function": "cut_file",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/format/src/ipc/page_cut.rs",
+          "function": "cut_file",
+          "category": "invariant not satisfied at end of loop body"
         }
       ]
     },

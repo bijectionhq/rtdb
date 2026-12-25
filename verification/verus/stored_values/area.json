@@ -384,7 +384,7 @@
       "expect": [
         {
           "file": "verification/verus/stored_values/messages.rs",
-          "function": "F64::bits",
+          "function": "bits",
           "category": "postcondition not satisfied"
         }
       ]
@@ -401,7 +401,7 @@
       "expect": [
         {
           "file": "verification/verus/stored_values/messages.rs",
-          "function": "F64::of_bits",
+          "function": "of_bits",
           "category": "postcondition not satisfied"
         }
       ]
@@ -418,7 +418,7 @@
       "expect": [
         {
           "file": "verification/verus/stored_values/messages.rs",
-          "function": "F32::bits",
+          "function": "bits",
           "category": "postcondition not satisfied"
         }
       ]
@@ -435,7 +435,7 @@
       "expect": [
         {
           "file": "verification/verus/stored_values/messages.rs",
-          "function": "F32::of_bits",
+          "function": "of_bits",
           "category": "postcondition not satisfied"
         }
       ]

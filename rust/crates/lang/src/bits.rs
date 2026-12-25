@@ -25,9 +25,9 @@ pub enum BitOp {
 verus! {
 
 /// Bit `at` of a number, the lowest first.
-pub open spec fn bit(number: i128, at: i128) -> bool { (number >> at) & 1 == 1 }
+pub open spec fn bit(number: i128, at: i128) -> bool { (number >> (at as u128)) & 1 == 1 }
 
-pub open spec fn bit_of(number: i64, at: i64) -> bool { (number >> at) & 1 == 1 }
+pub open spec fn bit_of(number: i64, at: i64) -> bool { (number >> (at as u64)) & 1 == 1 }
 
 pub open spec fn joined(op: BitOp, left: bool, right: bool) -> bool {
     match op {
@@ -71,15 +71,18 @@ pub fn combined(op: BitOp, left: i128, right: i128) -> i128 {
         let (a, b) = (left, right);
         assert forall|at: i128| 0 <= at < 128 implies
             #[trigger] bit(a & b, at) == (bit(a, at) && bit(b, at)) by {
-            assert((((a & b) >> at) & 1 == 1) == ((a >> at) & 1 == 1 && (b >> at) & 1 == 1)) by (bit_vector) requires 0 <= at < 128;
+            let u = at as u128;
+            assert((((a & b) >> u) & 1 == 1) == ((a >> u) & 1 == 1 && (b >> u) & 1 == 1)) by (bit_vector) requires u < 128;
         }
         assert forall|at: i128| 0 <= at < 128 implies
             #[trigger] bit(a | b, at) == (bit(a, at) || bit(b, at)) by {
-            assert((((a | b) >> at) & 1 == 1) == ((a >> at) & 1 == 1 || (b >> at) & 1 == 1)) by (bit_vector) requires 0 <= at < 128;
+            let u = at as u128;
+            assert((((a | b) >> u) & 1 == 1) == ((a >> u) & 1 == 1 || (b >> u) & 1 == 1)) by (bit_vector) requires u < 128;
         }
         assert forall|at: i128| 0 <= at < 128 implies
             #[trigger] bit(a ^ b, at) == (bit(a, at) != bit(b, at)) by {
-            assert((((a ^ b) >> at) & 1 == 1) == (((a >> at) & 1 == 1) != ((b >> at) & 1 == 1))) by (bit_vector) requires 0 <= at < 128;
+            let u = at as u128;
+            assert((((a ^ b) >> u) & 1 == 1) == (((a >> u) & 1 == 1) != ((b >> u) & 1 == 1))) by (bit_vector) requires u < 128;
         }
         assert(-0x80 <= a <= 0x7f && -0x80 <= b <= 0x7f ==> -0x80 <= (a & b) <= 0x7f && -0x80 <= (a | b) <= 0x7f && -0x80 <= (a ^ b) <= 0x7f) by (bit_vector);
         assert(-0x8000 <= a <= 0x7fff && -0x8000 <= b <= 0x7fff ==> -0x8000 <= (a & b) <= 0x7fff && -0x8000 <= (a | b) <= 0x7fff && -0x8000 <= (a ^ b) <= 0x7fff) by (bit_vector);
@@ -108,39 +111,43 @@ pub fn combined(op: BitOp, left: i128, right: i128) -> i128 {
             #[trigger] bit_of(moved, at) == brought(left, value, places(width, count), at),
 ))]
 pub fn shifted(left: bool, value: i64, width: Width, count: i64) -> Option<i64> {
-    let by = match width {
+    let by_i64 = match width {
         Width::W64 => count & 63,
         _ => {
             if count < -0x8000_0000 || count > 0x7fff_ffff { return None; }
             count & 31
         }
     };
-    let spare: i64 = match width { Width::W8 => 56, Width::W16 => 48, Width::W32 => 32, Width::W64 => 0 };
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(0 <= (count & 63) < 64 && 0 <= (count & 31) < 32) by (bit_vector); }
+    let by: u64 = by_i64 as u64;
+    let spare: u64 = match width { Width::W8 => 56, Width::W16 => 48, Width::W32 => 32, Width::W64 => 0 };
     #[cfg(verus_keep_ghost)]
     proof! {
-        assert(0 <= (count & 63) < 64 && 0 <= (count & 31) < 32) by (bit_vector);
         let cut = ((value << by) << spare) >> spare;
-        assert forall|at: i64| 0 <= at < 64 - spare implies #[trigger] bit_of(cut, at) == brought(true, value, by, at) by {
-            assert(((((value << by) << spare) >> spare) >> at) & 1 == ((value << by) >> at) & 1) by (bit_vector)
-                requires 0 <= at, 0 <= spare < 64, at < sub(64, spare);
-            if at >= by {
-                assert(((value << by) >> at) & 1 == (value >> sub(at, by)) & 1) by (bit_vector) requires 0 <= by <= at < 64;
+        assert forall|at: i64| 0 <= at < 64 - spare implies #[trigger] bit_of(cut, at) == brought(true, value, by_i64, at) by {
+            let u = at as u64;
+            assert(((((value << by) << spare) >> spare) >> u) & 1 == ((value << by) >> u) & 1) by (bit_vector)
+                requires spare < 64, u < sub(64u64, spare);
+            if at >= by_i64 {
+                assert(((value << by) >> u) & 1 == (value >> sub(u, by)) & 1) by (bit_vector) requires by <= u < 64;
             } else {
-                assert(((value << by) >> at) & 1 == 0) by (bit_vector) requires 0 <= at < by < 64;
+                assert(((value << by) >> u) & 1 == 0) by (bit_vector) requires u < by < 64;
             }
         }
-        assert forall|at: i64| 0 <= at < 64 implies #[trigger] bit_of(value >> by, at) == brought(false, value, by, at) by {
-            if at + by < 64 {
-                assert(((value >> by) >> at) & 1 == (value >> add(at, by)) & 1) by (bit_vector) requires 0 <= at < 64, 0 <= by < 64, add(at, by) < 64;
+        assert forall|at: i64| 0 <= at < 64 implies #[trigger] bit_of(value >> by, at) == brought(false, value, by_i64, at) by {
+            let u = at as u64;
+            if at + by_i64 < 64 {
+                assert(((value >> by) >> u) & 1 == (value >> add(u, by)) & 1) by (bit_vector) requires u < 64, by < 64, add(u, by) < 64;
             } else {
-                assert(((value >> by) >> at) & 1 == (value >> 63) & 1) by (bit_vector) requires 0 <= at < 64, 0 <= by < 64, add(at, by) >= 64;
+                assert(((value >> by) >> u) & 1 == (value >> 63u64) & 1) by (bit_vector) requires u < 64, by < 64, add(u, by) >= 64;
             }
         }
-        assert(-0x80 <= ((value << by) << 56) >> 56 <= 0x7f) by (bit_vector);
-        assert(-0x8000 <= ((value << by) << 48) >> 48 <= 0x7fff) by (bit_vector);
-        assert(-0x8000_0000 <= ((value << by) << 32) >> 32 <= 0x7fff_ffff) by (bit_vector);
-        assert(value >= 0 ==> 0 <= (value >> by) <= value) by (bit_vector) requires 0 <= by < 64;
-        assert(value < 0 ==> value <= (value >> by) < 0) by (bit_vector) requires 0 <= by < 64;
+        assert(-0x80 <= ((value << by) << 56u64) >> 56u64 <= 0x7f) by (bit_vector);
+        assert(-0x8000 <= ((value << by) << 48u64) >> 48u64 <= 0x7fff) by (bit_vector);
+        assert(-0x8000_0000 <= ((value << by) << 32u64) >> 32u64 <= 0x7fff_ffff) by (bit_vector);
+        assert(value >= 0 ==> 0 <= (value >> by) <= value) by (bit_vector) requires by < 64;
+        assert(value < 0 ==> value <= (value >> by) < 0) by (bit_vector) requires by < 64;
     }
     Some(if left { ((value << by) << spare) >> spare } else { value >> by })
 }

@@ -95,7 +95,7 @@
       "expect": [
         {
           "file": "rust/crates/unit-store/src/page_view/overlay.rs",
-          "function": "Entry::write",
+          "function": "write",
           "category": "assertion failed"
         }
       ]

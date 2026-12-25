@@ -64,6 +64,11 @@
           "file": "rust/crates/format/src/batch_ipc/fragment.rs",
           "function": "frame_end",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "function": "frame_end",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },
@@ -149,6 +154,11 @@
           "file": "rust/crates/format/src/batch_ipc/fragment.rs",
           "function": "next_frame",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/format/src/batch_ipc/fragment.rs",
+          "function": "next_frame",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     }

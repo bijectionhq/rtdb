@@ -45,7 +45,7 @@
       "expect": [
         {
           "file": "rust/crates/query-operators/src/row_chains.rs",
-          "function": "Runs::reserve",
+          "function": "reserve",
           "category": "postcondition not satisfied"
         }
       ]

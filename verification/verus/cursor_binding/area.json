@@ -75,7 +75,7 @@
         {
           "file": "rust/crates/typed/src/query/binding.rs",
           "function": "before_request",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -160,7 +160,7 @@
         {
           "file": "rust/crates/typed/src/query/binding.rs",
           "function": "joined",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

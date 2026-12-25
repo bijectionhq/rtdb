@@ -19,10 +19,10 @@ pub open spec fn tens(digits: nat) -> int
 
 /// One more than the largest coefficient that a signed integer of the width holds.
 pub open spec fn limit(bit_width: u16) -> int {
-    if bit_width == 32 { 2_147_483_648 }
-    else if bit_width == 64 { 9_223_372_036_854_775_808 }
-    else if bit_width == 128 { 170_141_183_460_469_231_731_687_303_715_884_105_728 }
-    else { 57_896_044_618_658_097_711_785_492_504_343_953_926_634_992_332_820_282_019_728_792_003_956_564_819_968 }
+    if bit_width == 32 { 2_147_483_648int }
+    else if bit_width == 64 { 9_223_372_036_854_775_808int }
+    else if bit_width == 128 { 170_141_183_460_469_231_731_687_303_715_884_105_728int }
+    else { 57_896_044_618_658_097_711_785_492_504_343_953_926_634_992_332_820_282_019_728_792_003_956_564_819_968int }
 }
 
 pub open spec fn is_width(bit_width: u16) -> bool { bit_width == 32 || bit_width == 64 || bit_width == 128 || bit_width == 256 }

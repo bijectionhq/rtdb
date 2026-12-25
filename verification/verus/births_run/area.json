@@ -116,7 +116,7 @@
         {
           "file": "verification/verus/births_run/laws.rs",
           "function": "a_proved_ancestor_is_a_source",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },

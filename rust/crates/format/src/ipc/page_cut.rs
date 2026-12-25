@@ -62,8 +62,8 @@ pub(super) open spec fn in_order(blocks: Seq<(u64, u64)>, length: u64) -> bool {
 
 /// Each piece behind the first holds a column, and begins where its first buffer does.
 pub(super) open spec fn column_piece(starts: Seq<Option<u64>>, metadata: u64, pieces: Seq<Piece>, at: int) -> bool {
-    pieces[at].0 matches Some(column) && column < starts.len()
-        && starts[column as int] matches Some(start) && start_of(pieces, at) == metadata + start
+    (pieces[at].0 matches Some(column) && column < starts.len()
+        && (starts[column as int] matches Some(start) && start_of(pieces, at) == metadata + start))
 }
 
 /// The columns begin in their order, inside a body of `body` bytes.

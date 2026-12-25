@@ -151,7 +151,7 @@
       "expect": [
         {
           "file": "rust/crates/history/src/frame_header/header.rs",
-          "function": "FrameHeader::idle_floor",
+          "function": "idle_floor",
           "category": "postcondition not satisfied"
         }
       ]
@@ -202,7 +202,7 @@
       "expect": [
         {
           "file": "rust/crates/history/src/frame_header/header.rs",
-          "function": "FrameHeader::decision_digest",
+          "function": "decision_digest",
           "category": "postcondition not satisfied"
         }
       ]
@@ -270,7 +270,7 @@
       "expect": [
         {
           "file": "rust/crates/history/src/frame_header/header.rs",
-          "function": "ContinuingHeader::restore_digest",
+          "function": "restore_digest",
           "category": "postcondition not satisfied"
         }
       ]
@@ -304,7 +304,7 @@
       "expect": [
         {
           "file": "rust/crates/history/src/frame_header/header.rs",
-          "function": "ContinuingHeader::idle_floor",
+          "function": "idle_floor",
           "category": "postcondition not satisfied"
         }
       ]
@@ -321,7 +321,7 @@
       "expect": [
         {
           "file": "rust/crates/history/src/frame_header/header.rs",
-          "function": "ContinuingHeader::decision_digest",
+          "function": "decision_digest",
           "category": "postcondition not satisfied"
         }
       ]

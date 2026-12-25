@@ -83,13 +83,25 @@ pub(crate) fn each_range<A, E, F: Fn(A, (Timestamp, Timestamp, Timestamp)) -> Re
     ))]
     while cell <= cells.1 {
         #[cfg(verus_keep_ghost)]
-        proof! { assert(bounds@[cell as int].0 <= bounds@[cell + 1].0); }
+        proof! {
+            assert(bounds@[cell as int].0 <= bounds@[cell + 1].0);
+            assert(cells.1 < ceilings@.len() && ceilings@.len() < bounds@.len() && bounds@.len() <= usize::MAX);
+        }
         let part = cell_in(bounds, ceilings, cell, span);
         #[cfg(verus_keep_ghost)]
         proof_decl! { let ghost was = state; let ghost told = parts; }
         state = match step(state, part) {
             Ok(next) => next,
-            Err(refused) => return Err(refused),
+            Err(refused) => {
+                let out: Result<A, E> = Err(refused);
+                #[cfg(verus_keep_ghost)]
+                proof! {
+                    assert(call_ensures(step, (was, part), Err::<A, E>(out->Err_0)));
+                    assert(out matches Err(e) ==> exists|state: A, part: (Timestamp, Timestamp, Timestamp)|
+                        #[trigger] call_ensures(step, (state, part), Err::<A, E>(e)));
+                }
+                return out;
+            }
         };
         #[cfg(verus_keep_ghost)]
         proof! {

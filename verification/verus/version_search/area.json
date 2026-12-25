@@ -31,7 +31,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/search_window.rs",
-          "function": "Window::new",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]
@@ -48,7 +48,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/search_window.rs",
-          "function": "Window::middle",
+          "function": "middle",
           "category": "postcondition not satisfied"
         }
       ]
@@ -65,7 +65,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/search_window.rs",
-          "function": "Window::above",
+          "function": "above",
           "category": "postcondition not satisfied"
         }
       ]
@@ -82,7 +82,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/search_window.rs",
-          "function": "Window::below",
+          "function": "below",
           "category": "postcondition not satisfied"
         }
       ]
@@ -99,7 +99,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/search_window.rs",
-          "function": "Window::told",
+          "function": "told",
           "category": "postcondition not satisfied"
         }
       ]
@@ -116,7 +116,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/search_window.rs",
-          "function": "Window::told",
+          "function": "told",
           "category": "postcondition not satisfied"
         }
       ]

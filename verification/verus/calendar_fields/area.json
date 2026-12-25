@@ -167,6 +167,11 @@
           "file": "rust/crates/lang/src/calendar_fields.rs",
           "function": "age_start",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/lang/src/calendar_fields.rs",
+          "function": "age_start",
+          "category": "possible arithmetic underflow/overflow"
         }
       ]
     },

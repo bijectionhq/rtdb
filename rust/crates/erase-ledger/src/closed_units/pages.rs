@@ -20,7 +20,7 @@ const UNITS_PER_PAGE: u64 = 1024;
 
 /// The most pages of a run. A larger run has larger pages.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-const MOST_PAGES: u64 = 4096;
+pub(crate) const MOST_PAGES: u64 = 4096;
 
 #[cfg(verus_keep_ghost)]
 verus! {

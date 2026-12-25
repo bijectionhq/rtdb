@@ -839,7 +839,7 @@
       "expect": [
         {
           "file": "verification/verus/stored_words/messages.rs",
-          "function": "Bytes::from",
+          "function": "from",
           "category": "postcondition not satisfied"
         }
       ]
@@ -856,7 +856,7 @@
       "expect": [
         {
           "file": "verification/verus/stored_words/messages.rs",
-          "function": "Bytes::to_vec",
+          "function": "to_vec",
           "category": "assertion failed"
         }
       ]
@@ -873,7 +873,7 @@
       "expect": [
         {
           "file": "verification/verus/stored_words/messages.rs",
-          "function": "Uuid::as_bytes",
+          "function": "as_bytes",
           "category": "postcondition not satisfied"
         }
       ]
@@ -890,7 +890,7 @@
       "expect": [
         {
           "file": "verification/verus/stored_words/messages.rs",
-          "function": "Uuid::from_bytes",
+          "function": "from_bytes",
           "category": "postcondition not satisfied"
         }
       ]

@@ -44,7 +44,7 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
           "function": "asked_at",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied before loop"
         }
       ]
     },
@@ -61,7 +61,7 @@
         {
           "file": "rust/crates/erasure/src/passes/erasure/asked_step.rs",
           "function": "asked_at",
-          "category": "postcondition not satisfied"
+          "category": "invariant not satisfied before loop"
         }
       ]
     },

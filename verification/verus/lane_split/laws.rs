@@ -11,9 +11,9 @@ fn each_hash_is_in_one_part(window: (u32, u64), lane: (u32, u64))
 {
     let parts = split(window, lane);
     assert forall|hash: int| #[trigger] has(Some(window), hash) implies {
-        ||| has(parts.below, hash) && !has(parts.inside, hash) && !has(parts.above, hash)
-        ||| !has(parts.below, hash) && has(parts.inside, hash) && !has(parts.above, hash)
-        ||| !has(parts.below, hash) && !has(parts.inside, hash) && has(parts.above, hash)
+        ||| has(parts.below, hash) && !(has(parts.inside, hash)) && !(has(parts.above, hash))
+        ||| !(has(parts.below, hash)) && has(parts.inside, hash) && !(has(parts.above, hash))
+        ||| !(has(parts.below, hash)) && !(has(parts.inside, hash)) && has(parts.above, hash)
     } by {
         assert(has(parts.inside, hash) == (has(Some(window), hash) && has(Some(lane), hash)));
     }

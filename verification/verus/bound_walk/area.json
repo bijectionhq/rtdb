@@ -51,6 +51,11 @@
           "file": "verification/verus/bound_walk/laws.rs",
           "function": "a_walk_that_is_over_read_every_key",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "function": "a_walk_from_the_middle_starts_over",
+          "category": "assertion failed"
         }
       ]
     },
@@ -72,6 +77,11 @@
         {
           "file": "verification/verus/bound_walk/laws.rs",
           "function": "a_walk_from_the_middle_starts_over",
+          "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/bound_walk/laws.rs",
+          "function": "a_walk_of_several_pages_ends",
           "category": "assertion failed"
         }
       ]

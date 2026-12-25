@@ -54,7 +54,7 @@
       "expect": [
         {
           "file": "rust/crates/columnar/src/union_legs.rs",
-          "function": "LegMap::tell",
+          "function": "tell",
           "category": "assertion failed"
         }
       ]
@@ -71,7 +71,7 @@
       "expect": [
         {
           "file": "rust/crates/columnar/src/union_legs.rs",
-          "function": "LegMap::tell",
+          "function": "tell",
           "category": "postcondition not satisfied"
         }
       ]
@@ -88,7 +88,7 @@
       "expect": [
         {
           "file": "rust/crates/columnar/src/union_legs.rs",
-          "function": "LegMap::back",
+          "function": "back",
           "category": "postcondition not satisfied"
         }
       ]
@@ -105,7 +105,7 @@
       "expect": [
         {
           "file": "rust/crates/columnar/src/union_legs.rs",
-          "function": "LegPicks::push",
+          "function": "push",
           "category": "assertion failed"
         }
       ]
@@ -122,7 +122,7 @@
       "expect": [
         {
           "file": "rust/crates/columnar/src/union_legs.rs",
-          "function": "LegPicks::push",
+          "function": "push",
           "category": "assertion failed"
         }
       ]
@@ -139,7 +139,7 @@
       "expect": [
         {
           "file": "rust/crates/columnar/src/union_legs.rs",
-          "function": "LegPicks::push",
+          "function": "push",
           "category": "postcondition not satisfied"
         }
       ]
@@ -190,7 +190,7 @@
       "expect": [
         {
           "file": "rust/crates/columnar/src/union_legs.rs",
-          "function": "LegMap::new",
+          "function": "new",
           "category": "invariant not satisfied at end of loop body"
         }
       ]
@@ -207,7 +207,7 @@
       "expect": [
         {
           "file": "rust/crates/columnar/src/union_legs.rs",
-          "function": "LegMap::there",
+          "function": "there",
           "category": "postcondition not satisfied"
         }
       ]
@@ -224,7 +224,7 @@
       "expect": [
         {
           "file": "rust/crates/columnar/src/union_legs.rs",
-          "function": "LegPicks::new",
+          "function": "new",
           "category": "postcondition not satisfied"
         }
       ]
@@ -241,7 +241,7 @@
       "expect": [
         {
           "file": "rust/crates/columnar/src/union_legs.rs",
-          "function": "LegPicks::finish",
+          "function": "finish",
           "category": "postcondition not satisfied"
         }
       ]

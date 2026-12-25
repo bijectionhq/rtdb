@@ -423,7 +423,7 @@ pub(super) fn score<'a, S: Ord, K: Ord>(places: &'a Places<S, K>, key: &K) -> Op
 
 /// Notes the entry of a key that has none.
 #[cfg_attr(verus_keep_ghost, verus_spec(
-    requires ordered::<S, K>(), btree_map_inv(old(places)), !has(*old(places), rank.key),
+    requires ordered::<S, K>(), btree_map_inv(old(places)), !(has(*old(places), rank.key)),
     ensures
         btree_map_inv(final(places)),
         forall|key: K| #[trigger] has(*final(places), key) == (same(key, rank.key) || has(*old(places), key)),

@@ -33,7 +33,7 @@
       "expect": [
         {
           "file": "rust/crates/store/src/register/answer_step.rs",
-          "function": "Answer::is_missing",
+          "function": "is_missing",
           "category": "postcondition not satisfied"
         }
       ]

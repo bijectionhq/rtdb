@@ -205,7 +205,7 @@
       "expect": [
         {
           "file": "rust/crates/catalog/src/account.rs",
-          "function": "Accounted::none",
+          "function": "none",
           "category": "postcondition not satisfied"
         }
       ]

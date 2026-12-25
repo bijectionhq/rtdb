@@ -154,6 +154,11 @@
           "file": "rust/crates/lang/src/cast_table.rs",
           "function": "a_checked_cast_has_a_number_to_refuse",
           "category": "assertion failed"
+        },
+        {
+          "file": "rust/crates/lang/src/cast_table.rs",
+          "function": "is_total_for_rows",
+          "category": "postcondition not satisfied"
         }
       ]
     },

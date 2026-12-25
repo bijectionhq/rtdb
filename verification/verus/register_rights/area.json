@@ -155,7 +155,7 @@
       "expect": [
         {
           "file": "rust/crates/deploy/src/iam/right_step.rs",
-          "function": "Grant::write",
+          "function": "write",
           "category": "postcondition not satisfied"
         }
       ]
@@ -172,7 +172,7 @@
       "expect": [
         {
           "file": "rust/crates/deploy/src/iam/right_step.rs",
-          "function": "Grant::read",
+          "function": "read",
           "category": "postcondition not satisfied"
         }
       ]

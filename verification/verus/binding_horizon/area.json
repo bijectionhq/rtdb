@@ -17,8 +17,8 @@
       "mutate": [
         {
           "file": "rust/crates/tx/src/ledger/binding_horizon.rs",
-          "find": "<= ahead as i128",
-          "replace": "< ahead as i128"
+          "find": "horizon as i128 - wall as i128 <= ahead as i128",
+          "replace": "(horizon as i128 - wall as i128) < ahead as i128"
         }
       ],
       "expect": [

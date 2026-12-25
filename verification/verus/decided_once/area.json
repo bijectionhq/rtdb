@@ -130,7 +130,7 @@
         {
           "file": "verification/verus/decided_once/proof.rs",
           "find": "    Some(step)\n}",
-          "replace": "    { let _ = step; Some(RowStep::at(first)) }\n}"
+          "replace": "    let _ = step;\n    Some(RowStep::at(first))\n}"
         }
       ],
       "expect": [

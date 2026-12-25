@@ -10,35 +10,30 @@
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(verus_keep_ghost, derive(Structural))]
+#[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum TimeUnit { Second, Millisecond, Microsecond, Nanosecond }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(verus_keep_ghost, derive(Structural))]
+#[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum IntervalUnit { YearMonth, DayTime, MonthDayNano }
 
 /// The keys of a dictionary.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(verus_keep_ghost, derive(Structural))]
+#[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum KeyWidth { Int8, Int16, Int32, Int64, UInt8, UInt16, UInt32, UInt64 }
 
 /// The numbers that say where a run ends.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(verus_keep_ghost, derive(Structural))]
+#[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum EndWidth { Int16, Int32, Int64 }
 
 /// A type without its children and without the name of a time zone.
-#[derive(Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(verus_keep_ghost, derive(Structural))]
+#[derive(Clone, Copy)]
 #[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug))]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
 pub enum ColumnKind {
@@ -84,6 +79,109 @@ pub enum ColumnKind {
     Map { sorted: bool },
     RunEnds(EndWidth),
 }
+
+#[cfg(verus_keep_ghost)]
+verus! {
+impl vstd::std_specs::cmp::PartialEqSpecImpl for TimeUnit {
+    open spec fn obeys_eq_spec() -> bool { true }
+    open spec fn eq_spec(&self, other: &Self) -> bool { *self == *other }
+}
+impl vstd::std_specs::cmp::PartialEqSpecImpl for IntervalUnit {
+    open spec fn obeys_eq_spec() -> bool { true }
+    open spec fn eq_spec(&self, other: &Self) -> bool { *self == *other }
+}
+impl vstd::std_specs::cmp::PartialEqSpecImpl for KeyWidth {
+    open spec fn obeys_eq_spec() -> bool { true }
+    open spec fn eq_spec(&self, other: &Self) -> bool { *self == *other }
+}
+impl vstd::std_specs::cmp::PartialEqSpecImpl for EndWidth {
+    open spec fn obeys_eq_spec() -> bool { true }
+    open spec fn eq_spec(&self, other: &Self) -> bool { *self == *other }
+}
+impl vstd::std_specs::cmp::PartialEqSpecImpl for ColumnKind {
+    open spec fn obeys_eq_spec() -> bool { true }
+    open spec fn eq_spec(&self, other: &Self) -> bool { *self == *other }
+}
+}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PartialEq for TimeUnit {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Second, Self::Second) | (Self::Millisecond, Self::Millisecond)
+            | (Self::Microsecond, Self::Microsecond) | (Self::Nanosecond, Self::Nanosecond) => true,
+            _ => false,
+        }
+    }
+}
+impl Eq for TimeUnit {}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PartialEq for IntervalUnit {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::YearMonth, Self::YearMonth) | (Self::DayTime, Self::DayTime)
+            | (Self::MonthDayNano, Self::MonthDayNano) => true,
+            _ => false,
+        }
+    }
+}
+impl Eq for IntervalUnit {}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PartialEq for KeyWidth {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Int8, Self::Int8) | (Self::Int16, Self::Int16) | (Self::Int32, Self::Int32) | (Self::Int64, Self::Int64)
+            | (Self::UInt8, Self::UInt8) | (Self::UInt16, Self::UInt16) | (Self::UInt32, Self::UInt32) | (Self::UInt64, Self::UInt64) => true,
+            _ => false,
+        }
+    }
+}
+impl Eq for KeyWidth {}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PartialEq for EndWidth {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Int16, Self::Int16) | (Self::Int32, Self::Int32) | (Self::Int64, Self::Int64) => true,
+            _ => false,
+        }
+    }
+}
+impl Eq for EndWidth {}
+
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+impl PartialEq for ColumnKind {
+    fn eq(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Null, Self::Null) | (Self::Boolean, Self::Boolean)
+            | (Self::Int8, Self::Int8) | (Self::Int16, Self::Int16) | (Self::Int32, Self::Int32) | (Self::Int64, Self::Int64)
+            | (Self::UInt8, Self::UInt8) | (Self::UInt16, Self::UInt16) | (Self::UInt32, Self::UInt32) | (Self::UInt64, Self::UInt64)
+            | (Self::Float16, Self::Float16) | (Self::Float32, Self::Float32) | (Self::Float64, Self::Float64)
+            | (Self::Date32, Self::Date32) | (Self::Date64, Self::Date64)
+            | (Self::Binary, Self::Binary) | (Self::LargeBinary, Self::LargeBinary) | (Self::BinaryView, Self::BinaryView)
+            | (Self::Utf8, Self::Utf8) | (Self::LargeUtf8, Self::LargeUtf8) | (Self::Utf8View, Self::Utf8View)
+            | (Self::List, Self::List) | (Self::ListView, Self::ListView)
+            | (Self::LargeList, Self::LargeList) | (Self::LargeListView, Self::LargeListView)
+            | (Self::Struct, Self::Struct) => true,
+            (Self::Timestamp { unit: a, zoned: za }, Self::Timestamp { unit: b, zoned: zb }) => *a == *b && *za == *zb,
+            (Self::Time32(a), Self::Time32(b)) | (Self::Time64(a), Self::Time64(b)) | (Self::Duration(a), Self::Duration(b)) => *a == *b,
+            (Self::Interval(a), Self::Interval(b)) => *a == *b,
+            (Self::FixedSizeBinary(a), Self::FixedSizeBinary(b)) | (Self::FixedSizeList(a), Self::FixedSizeList(b)) => *a == *b,
+            (Self::Union { dense: a }, Self::Union { dense: b }) => *a == *b,
+            (Self::Dictionary(a), Self::Dictionary(b)) => *a == *b,
+            (Self::Decimal32(pa, sa), Self::Decimal32(pb, sb))
+            | (Self::Decimal64(pa, sa), Self::Decimal64(pb, sb))
+            | (Self::Decimal128(pa, sa), Self::Decimal128(pb, sb))
+            | (Self::Decimal256(pa, sa), Self::Decimal256(pb, sb)) => *pa == *pb && *sa == *sb,
+            (Self::Map { sorted: a }, Self::Map { sorted: b }) => *a == *b,
+            (Self::RunEnds(a), Self::RunEnds(b)) => *a == *b,
+            _ => false,
+        }
+    }
+}
+impl Eq for ColumnKind {}
 
 /// A column with its name and everything below it, lent from Arrow's field.
 pub struct ColumnTree<'a> {

@@ -233,7 +233,7 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/bound/account.rs",
-          "function": "BoundRow::granted",
+          "function": "granted",
           "category": "postcondition not satisfied"
         }
       ]
@@ -335,7 +335,7 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/bound/account.rs",
-          "function": "BlockRow::granted",
+          "function": "granted",
           "category": "postcondition not satisfied"
         }
       ]

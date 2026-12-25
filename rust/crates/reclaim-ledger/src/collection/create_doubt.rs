@@ -6,6 +6,7 @@
 use vstd::prelude::*;
 
 /// The creates that one edit sends before it answers that its outcome is unknown.
+#[cfg_attr(verus_keep_ghost, verus_spec)]
 pub(super) const CREATES: u32 = 3;
 
 /// The creates of one edit that were not answered, and that the register did not show since. Each can still land, for as long as

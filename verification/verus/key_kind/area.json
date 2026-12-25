@@ -42,7 +42,7 @@
         {
           "file": "rust/crates/query-operators/src/key_kind.rs",
           "function": "of_column",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -59,7 +59,7 @@
         {
           "file": "rust/crates/query-operators/src/key_kind.rs",
           "function": "of_column",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     },
@@ -103,7 +103,7 @@
         {
           "file": "rust/crates/query-operators/src/key_kind.rs",
           "function": "of_column",
-          "category": "postcondition not satisfied"
+          "category": "assertion failed"
         }
       ]
     }

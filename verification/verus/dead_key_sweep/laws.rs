@@ -19,7 +19,7 @@ pub fn an_unlisted_key_dies_by_no_sweep(before: Key, reconciled: Key) -> (out: (
 }
 
 /// No position after `limit`, and none of the segment after the barrier, is among those whose keys may go.
-pub fn a_barrier_stays_behind_the_checkpoint(barrier: Barrier, limit: u64, covered: bool, accounted: bool) -> (open: bool)
+pub(crate) fn a_barrier_stays_behind_the_checkpoint(barrier: Barrier, limit: u64, covered: bool, accounted: bool) -> (open: bool)
     ensures
         open ==> covered && accounted && forall|at: int| at <= barrier.end ==> at <= limit && at < barrier.next_base,
 {

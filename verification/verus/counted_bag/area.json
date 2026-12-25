@@ -74,7 +74,7 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/maintained/bags.rs",
-          "function": "adjust",
+          "function": "moved",
           "category": "postcondition not satisfied"
         }
       ]
@@ -91,7 +91,7 @@
       "expect": [
         {
           "file": "rust/crates/typed/src/maintained/bags.rs",
-          "function": "adjust",
+          "function": "moved",
           "category": "postcondition not satisfied"
         }
       ]

@@ -10,8 +10,8 @@
   ],
   "required_functions": {
     "proof::access::AttachmentAccess::default": "rust/crates/database/src/serving/access.rs",
-    "proof::TenantSelectors::contains_audience": "verification/verus/attachment_access/proof.rs",
-    "proof::TenantSelectors::admits": "verification/verus/attachment_access/proof.rs",
+    "proof::carried::TenantSelectors::contains_audience": "verification/verus/attachment_access/proof.rs",
+    "proof::carried::TenantSelectors::admits": "verification/verus/attachment_access/proof.rs",
     "proof::access::AttachmentAccess::from_birth": "rust/crates/database/src/serving/access.rs",
     "proof::access::AttachmentAccess::audience": "rust/crates/database/src/serving/access.rs",
     "proof::access::AttachmentAccess::is_hidden": "rust/crates/database/src/serving/access.rs",

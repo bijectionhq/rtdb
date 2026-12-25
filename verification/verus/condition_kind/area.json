@@ -69,7 +69,7 @@
         {
           "file": "rust/crates/tx/src/publication/condition_kind.rs",
           "find": "while at < shares.len() {",
-          "replace": "while at + 1 < shares.len() {"
+          "replace": "while at < shares.len().saturating_sub(1) {"
         }
       ],
       "expect": [

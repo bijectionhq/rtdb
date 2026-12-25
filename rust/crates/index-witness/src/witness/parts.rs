@@ -518,11 +518,11 @@ impl<A> DerivedFootprint<A> {
     }
 
     /// The instant at which a read that took its rows from their histories judged expiry, where it is later than the cut.
-    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures ({
         ||| self.parts().len() == 0 && out == self.selected_at()
         ||| self.parts().len() > 0 && none_rowed(self.parts()) && out is None
-        ||| exists|i: int| #[trigger] first_rowed(self.parts(), i) && out == self.parts()[i].live_at,
-    ))]
+        ||| exists|i: int| #[trigger] first_rowed(self.parts(), i) && out == self.parts()[i].live_at
+    })))]
     pub fn rows_live_at(&self) -> Option<Timestamp> {
         if self.is_place_selection() { return self.selection_live_at; }
         let i = self.first_rows()?;

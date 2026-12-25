@@ -12,7 +12,7 @@
 use vstd::prelude::*;
 
 #[cfg(not(verus_keep_ghost))]
-pub(crate) trait Names<P> {}
+pub trait Names<P> {}
 #[cfg(not(verus_keep_ghost))]
 impl<P, T: ?Sized> Names<P> for T {}
 
@@ -21,7 +21,7 @@ verus! {
 
 /// What a point is, as a number. Two points are the same one where their places are equal, and they name one direction
 /// where the rays of their places are.
-pub(crate) trait Names<P> {
+pub trait Names<P> {
     spec fn place(p: P) -> int;
     spec fn ray(x: int) -> int;
     /// +1 where z lies left of the arc from x to y, and -1 where it lies right of it, perturbed.

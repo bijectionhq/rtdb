@@ -31,7 +31,7 @@
         {
           "file": "rust/crates/typed/src/read/aggregate_stop.rs",
           "function": "next_start",
-          "category": "assertion failed"
+          "category": "precondition not satisfied"
         }
       ]
     },

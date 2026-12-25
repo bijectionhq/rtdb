@@ -119,7 +119,7 @@
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/tenure.rs",
-          "function": "Tenure::epoch",
+          "function": "epoch",
           "category": "postcondition not satisfied"
         }
       ]
@@ -136,7 +136,7 @@
       "expect": [
         {
           "file": "rust/crates/cell/src/lifecycle/tenure.rs",
-          "function": "SealedTenure::epoch",
+          "function": "epoch",
           "category": "postcondition not satisfied"
         }
       ]

@@ -74,6 +74,11 @@
           "file": "rust/crates/identity/src/names_step.rs",
           "function": "after",
           "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/identity/src/names_step.rs",
+          "function": "after",
+          "category": "assertion failed"
         }
       ]
     },

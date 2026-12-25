@@ -83,6 +83,11 @@
           "file": "verification/verus/append_send/laws.rs",
           "function": "a_replay_still_knows_each_key",
           "category": "assertion failed"
+        },
+        {
+          "file": "verification/verus/append_send/laws.rs",
+          "function": "a_late_group_stays_late",
+          "category": "assertion failed"
         }
       ]
     }

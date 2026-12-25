@@ -89,6 +89,9 @@ impl DropPass {
     ))]
     pub fn went(&mut self) {
         if self.asks().is_some() {
+            let len = self.nexts.len();
+            #[cfg(verus_keep_ghost)]
+            proof! { assert(self.gone < len); }
             self.gone += 1;
         }
     }

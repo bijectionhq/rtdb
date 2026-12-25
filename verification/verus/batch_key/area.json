@@ -98,7 +98,7 @@
         {
           "file": "verification/verus/batch_key/laws.rs",
           "function": "rows_lie_in_the_order_of_positions",
-          "category": "assertion failed"
+          "category": "requires not satisfied"
         }
       ]
     },

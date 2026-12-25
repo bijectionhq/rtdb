@@ -269,6 +269,13 @@ proof fn month_of(march: int, day_of_year: int, months: int)
 /// Whether February of this year has 29 days.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == leap(year as int)))]
 fn leap_year(year: i32) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        let y = year as int;
+        assert((y + 4 * YEARS_BELOW_ZERO) % 4 == y % 4
+            && (y + 4 * YEARS_BELOW_ZERO) % 100 == y % 100
+            && (y + 4 * YEARS_BELOW_ZERO) % 400 == y % 400) by (nonlinear_arith);
+    }
     let year = (year as i64 + 4 * YEARS_BELOW_ZERO) as u64;
     year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)
 }

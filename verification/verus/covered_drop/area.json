@@ -78,7 +78,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/segment_log/drop_step.rs",
-          "function": "DropPass::asks",
+          "function": "asks",
           "category": "postcondition not satisfied"
         }
       ]
@@ -95,7 +95,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/segment_log/drop_step.rs",
-          "function": "DropPass::went",
+          "function": "went",
           "category": "postcondition not satisfied"
         }
       ]
@@ -112,7 +112,7 @@
       "expect": [
         {
           "file": "rust/crates/log/src/segment_log/drop_step.rs",
-          "function": "DropPass::begin",
+          "function": "begin",
           "category": "postcondition not satisfied"
         }
       ]

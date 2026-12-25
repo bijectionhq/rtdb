@@ -33,7 +33,7 @@ pub enum Told<E, D, F> {
     Failed(F),
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
 pub enum End {
     /// The keys stay.
     Kept,

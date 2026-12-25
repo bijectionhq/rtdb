@@ -30,7 +30,7 @@
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/one_step.rs",
-          "function": "GroupChange::then",
+          "function": "then",
           "category": "assertion failed"
         }
       ]
@@ -47,7 +47,7 @@
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/one_step.rs",
-          "function": "GroupChange::first",
+          "function": "first",
           "category": "assertion failed"
         }
       ]
@@ -64,7 +64,7 @@
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/one_step.rs",
-          "function": "GroupChange::then",
+          "function": "then",
           "category": "postcondition not satisfied"
         }
       ]
@@ -81,7 +81,7 @@
       "expect": [
         {
           "file": "rust/crates/tx/src/transact/one_step.rs",
-          "function": "GroupChange::then",
+          "function": "then",
           "category": "assertion failed"
         }
       ]
