@@ -6,7 +6,7 @@
 //! database lives, the erase of one row destroys nothing here, so a sealed copy of its key has to be deleted.
 //! Lean `RTDB.Erase.SealedCopies`.
 
-use std::{convert::Infallible, sync::Arc};
+use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -18,7 +18,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use crate::{
-    DataKey, KeyService, database_keys::DatabaseKeys, keyrings::leases::{Held, KeyReads, Leases}, lease_run, random_key,
+    DataKey, KeyService, database_keys::DatabaseKeys, keyrings::leases::{Held, KeyReads, LeaseUse, Leases}, lease_run, random_key,
 };
 
 mod secret_run;
@@ -87,7 +87,8 @@ impl DatabaseSubkeys {
 
 fn binding(place: &str) -> Binding { Binding::new(PLACE_PURPOSE).with_str(place) }
 
-/// Opens the secrets of a process's databases and holds their keys for at most [`keyhome::L_KEY`] from the start of the read.
+/// Opens the secrets of a process's databases and holds their keys for at most [`keyhome::L_KEY`] from the start of the read, and no
+/// longer than the generation that opened them.
 pub struct DatabaseSecrets(Source);
 
 enum Source {
@@ -116,9 +117,8 @@ impl DatabaseSecrets {
         if let Some((held, _)) = leases.live_cached(&name) { return Ok(Some(held)); }
         let slot = leases.slot(name.clone());
         let _guard = slot.lock().await;
-        if let Some((held, _)) = slot.live() { return Ok(Some(held)); }
-        match slot.fill(&SecretReads { keys, database, record, name: &name }).await {
-            Ok(opened) => Ok(Some(opened)),
+        match slot.serve(&SecretReads { keys, database, record, name: &name }, LeaseUse::Now).await {
+            Ok((opened, _)) => Ok(Some(opened)),
             Err(lease_run::Refusal::Absent) => Ok(None),
             Err(lease_run::Refusal::Failed(error)) => Err(error),
             Err(lease_run::Refusal::Destroyed) => Err(crate::KeyFailure::Destroyed.into()),
@@ -170,10 +170,10 @@ impl KeyReads for SecretReads<'_> {
         })
     }
 
-    async fn open(&self, wrapped: Bytes) -> Result<Arc<DatabaseSubkeys>> {
+    async fn open(&self, wrapped: Bytes) -> Result<(Arc<DatabaseSubkeys>, Duration)> {
         let generation = series(self.keys, self.database).name(GENERATION);
-        let secret = self.keys.unwrap(generation, &wrapped, &wrapping(self.database, self.name)).await?;
-        DatabaseSubkeys::derive(&secret, self.database).map(Arc::new)
+        let (secret, until) = self.keys.unwrap_to_lease(generation, &wrapped, &wrapping(self.database, self.name)).await?;
+        Ok((Arc::new(DatabaseSubkeys::derive(&secret, self.database)?), until))
     }
 }
 

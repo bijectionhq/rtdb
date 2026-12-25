@@ -1,5 +1,5 @@
 {
-  "summary": "Whether a key lease still runs. The instant at which it ends is no longer in it (is_running), so an ended lease never runs again and no use of a key comes a full term after its retirement.",
+  "summary": "Whether a key lease still runs. The instant at which it ends is no longer in it (is_running), so an ended lease never runs again and no use of a key comes a full term after its retirement. A lease ends no later than that of the key which opened it (ends_by), and only a lease with more than half a term left opens a key that is leased itself (opens_another). So the terms of a chain of keys do not add up.",
   "caller_sources": [
     "rust/crates/keys/src/keyrings/leases.rs",
     "rust/crates/keys/src/keyrings.rs"
@@ -10,7 +10,10 @@
   "required_functions": {
     "proof::lease_step::is_running": "rust/crates/keys/src/keyrings/lease_step.rs",
     "proof::laws::an_ended_lease_stays_ended": "verification/verus/lease_step/laws.rs",
-    "proof::laws::no_use_comes_a_term_after_the_retirement": "verification/verus/lease_step/laws.rs"
+    "proof::laws::no_use_comes_a_term_after_the_retirement": "verification/verus/lease_step/laws.rs",
+    "proof::lease_step::ends_by": "rust/crates/keys/src/keyrings/lease_step.rs",
+    "proof::lease_step::opens_another": "rust/crates/keys/src/keyrings/lease_step.rs",
+    "proof::laws::no_opened_key_is_used_a_term_after_its_opener_is_destroyed": "verification/verus/lease_step/laws.rs"
   },
   "controls": {
     "a_lease_runs_at_its_end": {
@@ -26,6 +29,40 @@
         {
           "file": "rust/crates/keys/src/keyrings/lease_step.rs",
           "function": "is_running",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_outlives_its_opener": {
+      "defect": "A lease runs its full term, whatever is left of the lease of the key that opened it.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+          "find": "if opener < own { parent } else { lease }\n}",
+          "replace": "if opener < own { lease } else { lease }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+          "function": "ends_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_nearly_ended_lease_opens_another": {
+      "defect": "A lease that ends at once opens a key that is to be leased.",
+      "mutate": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+          "find": "now < until && until - now > term / 2 }",
+          "replace": "now < until }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/keys/src/keyrings/lease_step.rs",
+          "function": "opens_another",
           "category": "postcondition not satisfied"
         }
       ]

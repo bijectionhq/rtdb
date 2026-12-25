@@ -434,18 +434,20 @@ class StorageShellTests(ShellCase):
             "keyring-lease", "an ended assignment renews from an uncached read of the same ring", renewal,
             ("Ok(assigned)", renewal.replace("assigned.seal", "self.seal(0)")),
         )
-        read = "let keyring = Arc::new(self.fresh(object, seal).await?);"
-        deadline = "let until = self.now() + L_KEY;"
         self.check_rejected_replacements(
-            "keyring-lease", "a fresh assignment starts its lease before reading the same ring", ("let until = self.now().saturating_add(L_KEY);\n"
-                                                                                                  "            let keyring = Arc::new(self.fresh(object, seal).await?);\n"
+            "keyring-lease", "a fresh assignment starts its lease before reading the same ring", ("let own = self.now().saturating_add(L_KEY);\n"
+                                                                                                  "            let (keyring, opener) = self.read_to_lease(object, seal).await?;\n"
+                                                                                                  "            let until = ends_by(own, opener);\n"
                                                                                                   "            if runs(self.now(), until) {"),
-            (("let until = self.now().saturating_add(L_KEY);\n"
-              "            let keyring = self.lease(object, seal).await?.0;\n"
-              "            if runs(self.now(), until) {"), ("let keyring = Arc::new(self.fresh(object, seal).await?);\n"
-              "            let until = self.now().saturating_add(L_KEY);\n"
-              "            if runs(self.now(), until) {"), ("let until = self.now().saturating_add(L_KEY);\n"
-              "            let keyring = Arc::new(self.fresh(object, seal).await?);\n"
+            (("let own = self.now().saturating_add(L_KEY);\n"
+              "            let (keyring, opener) = self.read_to_lease(object, seal).await?;\n"
+              "            let until = own;\n"
+              "            if runs(self.now(), until) {"), ("let (keyring, opener) = self.read_to_lease(object, seal).await?;\n"
+              "            let own = self.now().saturating_add(L_KEY);\n"
+              "            let until = ends_by(own, opener);\n"
+              "            if runs(self.now(), until) {"), ("let own = self.now().saturating_add(L_KEY);\n"
+              "            let (keyring, opener) = self.read_to_lease(object, seal).await?;\n"
+              "            let until = ends_by(own, opener);\n"
               "            if true {"),),
         )
 
@@ -509,6 +511,9 @@ class StorageShellTests(ShellCase):
             ("a filled slot reads the lease clock at its start and keeps the key only until that lease ends",
              "self.slot.store(key.clone(), self.until)",
              "self.slot.store(key.clone(), self.slot.cache.now() + L_KEY)"),
+            ("a filled slot reads the lease clock at its start and keeps the key only until that lease ends",
+             "self.until = ends_by(self.until, opener);",
+             "let _ = opener;"),
             ("a generation is made and destroyed in the buckets of both regions",
              "Region::Recovery => &self.replica,",
              "Region::Recovery => &self.primary,"),
@@ -558,9 +563,9 @@ class StorageShellTests(ShellCase):
              "if slot.store(held.clone(), until) {",
              ("if slot.store(held.clone(), self.now() + L_KEY) {", "if true {")),
             ("keyring-lease", "fresh lease starts before the key home read and rejects expiry",
-             ("let until = self.now().saturating_add(L_KEY);\n"
+             ("let until = ends_by(own, opener);\n"
               "            let held = HeldRing {"),
-             ("let held = HeldRing {",)),
+             ("let until = own;\n            let held = HeldRing {",)),
             ("keyring-lease", "a lease slot refuses to store a lease that has already expired",
              "if !runs(now, until) {",
              ("if !runs(until, now) {", "if false {")),

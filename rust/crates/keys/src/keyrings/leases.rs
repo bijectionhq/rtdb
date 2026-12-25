@@ -29,6 +29,24 @@ pub(crate) fn runs(now: Duration, until: Duration) -> bool {
     super::lease_step::is_running(now.as_nanos(), until.as_nanos())
 }
 
+/// The end of a lease that would end at `own`, for a key that another one opened whose own lease ends at `opener`.
+pub(crate) fn ends_by(own: Duration, opener: Duration) -> Duration {
+    super::lease_step::ends_by(own.as_nanos(), opener.as_nanos(), own, opener)
+}
+
+/// The end that [`KeyReads::open`] tells where no lease of this process bounds the opening key: a provider's key, or the key of
+/// a pool, which nothing destroys.
+pub(crate) const UNLEASED: Duration = Duration::MAX;
+
+/// What a caller does with a leased key.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub(crate) enum LeaseUse {
+    /// Uses it at once.
+    Now,
+    /// Opens a key with it that is then leased itself.
+    Opening,
+}
+
 struct Entry<V> {
     gate: Arc<Gate<()>>,
     users: usize,
@@ -153,7 +171,8 @@ pub(crate) trait KeyReads: Sync {
 
     fn read(&self) -> impl Future<Output = Result<Held<Self::Wrapped>, Self::Error>> + Send;
 
-    fn open(&self, wrapped: Self::Wrapped) -> impl Future<Output = Result<Self::Key, Self::Error>> + Send;
+    /// The key, and the end of the lease of the key that opened it ([`UNLEASED`] where it has none).
+    fn open(&self, wrapped: Self::Wrapped) -> impl Future<Output = Result<(Self::Key, Duration), Self::Error>> + Send;
 }
 
 /// The calls of [`lease_run`] for one slot of the cache.
@@ -187,7 +206,9 @@ where
             }
             Ask::Open => {
                 let Some(wrapped) = self.wrapped.take() else { return Ok(Told::Found(KeyState::Absent)) };
-                self.key = Some(self.reads.open(wrapped).await?);
+                let (key, opener) = self.reads.open(wrapped).await?;
+                self.until = ends_by(self.until, opener);
+                self.key = Some(key);
                 Told::Done
             }
             Ask::Keep => Told::Kept(self.key.as_ref().is_some_and(|key| self.slot.store(key.clone(), self.until))),
@@ -215,16 +236,37 @@ where
         self.cache.live_cached(&self.key)
     }
 
-    /// Reads and opens the key, and keeps it for at most [`L_KEY`] from before the read. The caller holds the slot's gate and
-    /// found no live lease.
-    pub(crate) async fn fill<R: KeyReads<Key = V>>(&self, reads: &R) -> Result<V, lease_run::Refusal<R::Error>> {
+    /// The key and the end of its lease: the live lease if it is long enough for `purpose`, else a new one. The caller holds the
+    /// slot's gate. While nobody answers for a new lease, the old one serves until it ends.
+    pub(crate) async fn serve<R: KeyReads<Key = V>>(
+        &self, reads: &R, purpose: LeaseUse,
+    ) -> Result<(V, Duration), lease_run::Refusal<R::Error>> {
+        if let Some((key, until)) = self.live()
+            && (purpose == LeaseUse::Now
+                || super::lease_step::opens_another(self.cache.now().as_nanos(), until.as_nanos(), L_KEY.as_nanos()))
+        {
+            return Ok((key, until));
+        }
+        match self.fill(reads).await {
+            Err(refusal @ (lease_run::Refusal::Failed(_) | lease_run::Refusal::Late)) => self.live().ok_or(refusal),
+            Err(refusal) => {
+                self.clear();
+                Err(refusal)
+            }
+            opened => opened,
+        }
+    }
+
+    /// Reads and opens the key, and keeps it for at most [`L_KEY`] from before the read, and no longer than the key that opened
+    /// it. The caller holds the slot's gate.
+    async fn fill<R: KeyReads<Key = V>>(&self, reads: &R) -> Result<(V, Duration), lease_run::Refusal<R::Error>> {
         let port = Filling { slot: self, reads, until: Duration::ZERO, wrapped: None, key: None };
         let Ok((end, port)) = drive(lent(lease_run::begin(), port), |(ask, mut port)| async move {
             let told = port.answer(ask).await.unwrap_or_else(lease_run::Told::Failed);
             Ok::<_, Infallible>((told, port))
         }).await;
         end?;
-        port.key.ok_or(lease_run::Refusal::Stray)
+        port.key.map(|key| (key, port.until)).ok_or(lease_run::Refusal::Stray)
     }
 
     pub(crate) fn store(&self, value: V, until: Duration) -> bool {

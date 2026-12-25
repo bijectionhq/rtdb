@@ -27,7 +27,7 @@
 //! Every write here is create-only or a tombstone replace; nothing else in
 //! RTDB writes a key bucket.
 
-use std::{collections::BTreeMap, convert::Infallible, fmt, sync::Arc};
+use std::{collections::BTreeMap, convert::Infallible, fmt, sync::Arc, time::Duration};
 
 use async_trait::async_trait;
 use parking_lot::Mutex;
@@ -36,7 +36,7 @@ use rtdb_seal::{Binding, KeySource};
 use rtdb_value::{error::{Anomaly, BusyKind, Kind, Result}, ordered_hex::hex_bytes};
 use zeroize::Zeroizing;
 
-use crate::{key_state::KeyState, keyrings::leases::{Held, KeyReads, Leases}, lease_run};
+use crate::{key_state::KeyState, keyrings::leases::{Held, KeyReads, LeaseUse, Leases, UNLEASED}, lease_run};
 
 use {
     crate::{
@@ -314,7 +314,7 @@ impl BucketKeyService {
         &self,
         generation: ServiceGeneration,
     ) -> std::result::Result<DataKey, KeyFailure> {
-        unwrap_master(&self.masters, &self.primary, &self.domain, generation).await
+        Ok(unwrap_master(&self.masters, &self.primary, &self.domain, generation, LeaseUse::Now).await?.0)
     }
 
     /// A key derived from `generation`'s master for one `purpose` and exact `binding`, never the master itself.
@@ -372,7 +372,7 @@ impl KeyReads for MasterReads<'_> {
         read_stored(self.medium.bucket.as_ref(), &object_name(self.domain, self.generation)).await
     }
 
-    async fn open(&self, wrapped: Vec<u8>) -> std::result::Result<DataKey, KeyFailure> {
+    async fn open(&self, wrapped: Vec<u8>) -> std::result::Result<(DataKey, Duration), KeyFailure> {
         let plaintext = self.medium.key.decrypt(&wrapped, &encryption_context(self.domain, self.generation)).await
             .map_err(KeyFailure::Unavailable)?;
         let bytes: &[u8; 32] = plaintext.as_slice().try_into()
@@ -382,7 +382,7 @@ impl KeyReads for MasterReads<'_> {
             )))?;
         let mut master = DataKey::new([0; 32]);
         master.copy_from_slice(bytes);
-        Ok(master)
+        Ok((master, UNLEASED))
     }
 }
 
@@ -398,16 +398,14 @@ fn unordered() -> Anomaly {
 }
 
 /// `generation`'s master as `medium` holds it, unwrapped under `medium`'s domain key and leased for at most
-/// [`keyhome::L_KEY`] from the start of the bucket read.
+/// [`keyhome::L_KEY`] from the start of the bucket read, with the end of that lease.
 async fn unwrap_master(
     masters: &Leases<ServiceGeneration, DataKey>, medium: &Medium, domain: &StorageDomain, generation: ServiceGeneration,
-) -> std::result::Result<DataKey, KeyFailure> {
+    purpose: LeaseUse,
+) -> std::result::Result<(DataKey, Duration), KeyFailure> {
     let slot = masters.slot(generation);
     let _guard = slot.lock().await;
-    if let Some((master, _)) = slot.live() {
-        return Ok(master);
-    }
-    slot.fill(&MasterReads { medium, domain, generation }).await.map_err(|refusal| match refusal {
+    slot.serve(&MasterReads { medium, domain, generation }, purpose).await.map_err(|refusal| match refusal {
         lease_run::Refusal::Failed(failure) => failure,
         lease_run::Refusal::Destroyed => KeyFailure::Destroyed,
         lease_run::Refusal::Absent => KeyFailure::Unknown,
@@ -493,7 +491,7 @@ impl RegionalGenerations {
     pub async fn derived_key(
         &self, generation: ServiceGeneration, purpose: &'static [u8], binding: &[u8],
     ) -> std::result::Result<DataKey, KeyFailure> {
-        derive(&unwrap_master(&self.masters, &self.medium, &self.domain, generation).await?, purpose, binding)
+        derive(&unwrap_master(&self.masters, &self.medium, &self.domain, generation, LeaseUse::Now).await?.0, purpose, binding)
     }
 }
 
@@ -555,6 +553,16 @@ impl KeyService for BucketKeyService {
     ) -> std::result::Result<DataKey, KeyFailure> {
         let master = self.master(generation).await?;
         unwrap_wrapped_key(&master, wrapped, context)
+    }
+
+    async fn unwrap_to_lease(
+        &self,
+        generation: ServiceGeneration,
+        wrapped: &[u8],
+        context: &[u8],
+    ) -> std::result::Result<(DataKey, Duration), KeyFailure> {
+        let (master, until) = unwrap_master(&self.masters, &self.primary, &self.domain, generation, LeaseUse::Opening).await?;
+        Ok((unwrap_wrapped_key(&master, wrapped, context)?, until))
     }
 
     /// A generation the primary holds destroyed is destroyed only once the replica holds it destroyed too: a
@@ -798,6 +806,8 @@ mod tests {
         writer.create(generation).await.unwrap();
         let wrapped = writer.wrap(generation, &key, context).await.unwrap();
         assert_eq!(reader.unwrap(generation, &wrapped, context).await.unwrap().as_slice(), key.as_slice());
+
+        assert_eq!(reader.unwrap_to_lease(generation, &wrapped, context).await.unwrap().1, L_KEY);
 
         writer.destroy_key(generation).await.unwrap();
         let tick = std::time::Duration::from_nanos(1);

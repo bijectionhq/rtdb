@@ -25,3 +25,17 @@ pub(super) open spec fn running(now: nat, until: nat) -> bool { now < until }
 #[inline]
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == running(now as nat, until as nat)))]
 pub(super) fn is_running(now: u128, until: u128) -> bool { now < until }
+
+/// The end of a lease whose key was opened by another leased key: no later than the end of the opener's lease. Without this
+/// the terms add up, and a key outlives the destruction of its opener by two of them.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (if opener < own { parent } else { lease })))]
+pub(super) fn ends_by<T>(own: u128, opener: u128, lease: T, parent: T) -> T {
+    if opener < own { parent } else { lease }
+}
+
+/// Whether a lease that ends at `until` leaves enough time to open a key that is leased itself: more than half a term. A
+/// shorter one is renewed first.
+#[inline]
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (running(now as nat, until as nat) && until - now > term / 2)))]
+pub(super) fn opens_another(now: u128, until: u128, term: u128) -> bool { now < until && until - now > term / 2 }

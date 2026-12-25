@@ -110,6 +110,15 @@ pub trait KeyService: Send + Sync {
         context: &[u8],
     ) -> std::result::Result<DataKey, KeyFailure>;
 
+    /// [`Self::unwrap`] for a caller that leases the key, with the end of the lease of the generation that opened it, on the
+    /// lease clock. The caller uses the key no longer. A service that leases nothing answers `Duration::MAX`.
+    async fn unwrap_to_lease(
+        &self,
+        generation: ServiceGeneration,
+        wrapped: &[u8],
+        context: &[u8],
+    ) -> std::result::Result<(DataKey, std::time::Duration), KeyFailure>;
+
     async fn state(&self, generation: ServiceGeneration) -> Result<GenerationState>;
 }
 

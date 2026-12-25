@@ -352,6 +352,14 @@ impl Keyring {
     }
 }
 
+/// The sealed bytes of a keyring that is not being retired.
+fn openable(payload: &[u8]) -> Result<&[u8]> {
+    if payload == RETIRING {
+        return Err(Error::Punctured);
+    }
+    format::sealed_payload(payload)
+}
+
 /// The keyrings of the key home, opened under their lineage keys.
 pub struct Keyrings {
     lineages: Arc<LineageSecrets>,
@@ -383,12 +391,17 @@ impl Keyrings {
         name: &KeyringName,
         payload: &[u8],
     ) -> Result<Keyring> {
-        if payload == RETIRING {
-            return Err(Error::Punctured);
-        }
-        let sealed = format::sealed_payload(payload)?;
+        let sealed = openable(payload)?;
         let key = self.lineages.key(lineage).await?;
         format::open(&key, &path(lineage, name), sealed)
+    }
+
+    /// [`Self::read`] for a reader that leases the keyring, with the end of the lease of the family key that opened it.
+    pub(super) async fn read_to_lease(&self, lineage: LineageId, name: &KeyringName) -> Result<Option<(Keyring, Duration)>> {
+        let Some(stored) = self.lineages.home().read(&path(lineage, name)).await? else { return Ok(None) };
+        let sealed = openable(stored.payload())?;
+        let (key, until) = self.lineages.opening_key(lineage).await?;
+        Ok(Some((format::open(&key, &path(lineage, name), sealed)?, until)))
     }
 
     /// Creates the keyring or returns the concurrently stored keyring after settling it in both buckets.

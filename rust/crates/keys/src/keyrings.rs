@@ -25,7 +25,7 @@ mod keyring;
 mod lease_step;
 mod slot_users;
 pub(crate) mod leases;
-use leases::{Leases, runs};
+use leases::{Leases, ends_by, runs};
 mod lineage_secrets;
 mod ordinal_step;
 mod page;
@@ -334,11 +334,10 @@ impl UnitKeyrings {
             rtdb_effects::yield_now().await;
         }
         for _ in 0..2 {
-            let until = self.now().saturating_add(L_KEY);
-            let held = HeldRing {
-                keyring: Arc::new(self.fresh(object, seal).await?),
-                owner: LeaseOwner::default(),
-            };
+            let own = self.now().saturating_add(L_KEY);
+            let (keyring, opener) = self.read_to_lease(object, seal).await?;
+            let until = ends_by(own, opener);
+            let held = HeldRing { keyring: Arc::new(keyring), owner: LeaseOwner::default() };
             if slot.store(held.clone(), until) {
                 return Ok(held.open(&self.clock, until));
             }
@@ -501,6 +500,13 @@ impl UnitKeyrings {
             .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })
     }
 
+    /// [`Self::fresh`] for a caller that leases the keyring, with the end of the lease of the family key that opened it.
+    async fn read_to_lease(&self, object: &ObjectKey, seal: UnitSeal) -> Result<(Keyring, Duration)> {
+        self.keyrings.read_to_lease(seal.lineage, &keyring_name(seal.keyring)).await
+            .map_err(|error| key_error(object, error))?
+            .ok_or_else(|| Error::UnitKeyMissing { key: object.to_string() })
+    }
+
     /// The keyring `seal` names as the key home's primary holds it now, past every lease: what a destructive decision
     /// about `object` reads. It never answers from the secondary, so an erase the secondary has not followed is always
     /// in it. While the primary is unreachable it refuses [`Error::KeyHomeBusy`], which leaves the decision owed.
@@ -513,10 +519,11 @@ impl UnitKeyrings {
 
     pub async fn fresh_assignment(&self, object: &ObjectKey, seal: UnitSeal) -> Result<AssignedKeyring> {
         for _ in 0..2 {
-            let until = self.now().saturating_add(L_KEY);
-            let keyring = Arc::new(self.fresh(object, seal).await?);
+            let own = self.now().saturating_add(L_KEY);
+            let (keyring, opener) = self.read_to_lease(object, seal).await?;
+            let until = ends_by(own, opener);
             if runs(self.now(), until) {
-                return Ok(AssignedKeyring { seal, keyring, until, clock: Arc::clone(self.clock()) });
+                return Ok(AssignedKeyring { seal, keyring: Arc::new(keyring), until, clock: Arc::clone(self.clock()) });
             }
         }
         Err(expired_keyring_read(object))
@@ -1985,6 +1992,20 @@ mod tests {
 
         clock.advance(L_KEY);
         assert!(matches!(publication.renewed(&object, assigned).await, Err(Error::KeyPunctured { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_keyring_is_used_no_longer_than_the_family_key_that_opened_it() {
+        let (keyrings, _, _, clock) = two_regions().await;
+        let publication = PublicationKeys::new(Arc::clone(&keyrings), LineageId([2; 16]));
+        let object = ObjectKey::new("~objects/b/0").unwrap();
+        let seal = publication.assign(&object).await.unwrap().seal;
+        let node = || UnitKeyrings::with_clock(Arc::clone(keyrings.lineages()), clock.clone());
+        clock.advance(L_KEY / 4);
+        assert_eq!(node().lease(&object, seal).await.unwrap().1, L_KEY, "the family key was read at the start");
+        assert!(node().fresh_assignment(&object, seal).await.unwrap().has_live_lease());
+        clock.advance(L_KEY / 4);
+        assert_eq!(node().lease(&object, seal).await.unwrap().1, L_KEY + L_KEY / 2, "a family key with half a term left is read again");
     }
 
     #[tokio::test]

@@ -90,6 +90,20 @@ impl KeyService for FaultyKeyService {
         Ok(key)
     }
 
+    async fn unwrap_to_lease(
+        &self,
+        generation: ServiceGeneration,
+        wrapped: &[u8],
+        context: &[u8],
+    ) -> std::result::Result<(DataKey, std::time::Duration), KeyFailure> {
+        let lose_ack = self.before("unwrap", generation).await.map_err(KeyFailure::Unavailable)?;
+        let opened = self.inner.unwrap_to_lease(generation, wrapped, context).await?;
+        if lose_ack {
+            return Err(KeyFailure::Unavailable(Self::lost_ack("unwrap")));
+        }
+        Ok(opened)
+    }
+
     async fn state(&self, generation: ServiceGeneration) -> Result<GenerationState> {
         let lose_ack = self.before("state", generation).await?;
         let state = self.inner.state(generation).await?;

@@ -146,6 +146,15 @@ impl KeyService for LocalKeyService {
         })
     }
 
+    async fn unwrap_to_lease(
+        &self,
+        generation: ServiceGeneration,
+        wrapped: &[u8],
+        context: &[u8],
+    ) -> std::result::Result<(DataKey, std::time::Duration), KeyFailure> {
+        Ok((self.unwrap(generation, wrapped, context).await?, std::time::Duration::MAX))
+    }
+
     async fn state(&self, generation: ServiceGeneration) -> Result<GenerationState> {
         Ok(match self.keys.lock().get(&generation) {
             None => GenerationState::Absent,

@@ -142,6 +142,12 @@ impl KeyService for StoppedKeyService {
         self.keys.unwrap(generation, wrapped, context).await
     }
 
+    async fn unwrap_to_lease(
+        &self, generation: KeyName, wrapped: &[u8], context: &[u8],
+    ) -> std::result::Result<(DataKey, std::time::Duration), KeyFailure> {
+        self.keys.unwrap_to_lease(generation, wrapped, context).await
+    }
+
     async fn state(&self, generation: KeyName) -> Result<GenerationState> { self.keys.state(generation).await }
 }
 

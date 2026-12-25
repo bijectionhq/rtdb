@@ -1,7 +1,7 @@
 //! Lineage keys: one per fork family, wrapped by KMS and stored in the key home. A fork shares its parent's lineage key
 //! and keyrings, so a change to a keyring reaches every member of the family with nothing running.
 
-use std::{convert::Infallible, sync::Arc};
+use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use keyhome::{Change, Error, Held, Key32, KeyHome, Kms, LeaseClock, RecoveryReplica, Result};
 use logkeeper_proto::Bucket;
@@ -9,7 +9,7 @@ use rtdb_effects::plan::drive;
 use rtdb_domain::key_home::KeyHomeKind;
 use rtdb_value::ordered_hex::hex_bytes;
 
-use super::{LineageId, LineageKey, custody, leases::{self, KeyReads, Leases}, page};
+use super::{LineageId, LineageKey, custody, leases::{self, KeyReads, LeaseUse, Leases, UNLEASED}, page};
 use crate::bucket::{KeyBucket, pair_drift};
 use crate::{family_key_run::{self, Ask, Told}, key_state::KeyState, lease_run};
 
@@ -147,7 +147,7 @@ pub struct LineageSecrets {
     leases: Leases<LineageId, Key32>,
 }
 
-/// The stored key of one family. The key home tells a retired one as [`Error::Punctured`].
+/// The stored key of one family.
 struct LineageReads<'a> {
     secrets: &'a LineageSecrets,
     lineage: LineageId,
@@ -160,14 +160,16 @@ impl<'a> KeyReads for LineageReads<'a> {
 
     async fn read(&self) -> Result<leases::Held<keyhome::StoredKey<'a>>> {
         let secrets: &'a LineageSecrets = self.secrets;
-        Ok(match secrets.home().read(&path(self.lineage)).await? {
-            Some(stored) => leases::Held::Live(stored),
-            None => leases::Held::Absent,
-        })
+        match secrets.home().read(&path(self.lineage)).await {
+            Ok(Some(stored)) => Ok(leases::Held::Live(stored)),
+            Ok(None) => Ok(leases::Held::Absent),
+            Err(Error::Punctured) => Ok(leases::Held::Destroyed),
+            Err(error) => Err(error),
+        }
     }
 
-    async fn open(&self, stored: keyhome::StoredKey<'a>) -> Result<Key32> {
-        self.secrets.kms.unwrap(&context(self.lineage), stored.payload()).await
+    async fn open(&self, stored: keyhome::StoredKey<'a>) -> Result<(Key32, Duration)> {
+        Ok((self.secrets.kms.unwrap(&context(self.lineage), stored.payload()).await?, UNLEASED))
     }
 }
 
@@ -286,12 +288,18 @@ impl LineageSecrets {
     /// `lineage`'s key, unwrapped at most [`keyhome::L_KEY`] ago on the lease clock; concurrent callers share one unwrap. It
     /// never leaves the crate.
     pub(crate) async fn key(&self, lineage: LineageId) -> Result<Key32> {
+        Ok(self.leased(lineage, LeaseUse::Now).await?.0)
+    }
+
+    /// `lineage`'s key to open a key that is leased itself, and the end of its lease, which that lease may not pass.
+    pub(super) async fn opening_key(&self, lineage: LineageId) -> Result<(Key32, Duration)> {
+        self.leased(lineage, LeaseUse::Opening).await
+    }
+
+    async fn leased(&self, lineage: LineageId, purpose: LeaseUse) -> Result<(Key32, Duration)> {
         let slot = self.leases.slot(lineage);
         let _guard = slot.lock().await;
-        if let Some((key, _)) = slot.live() {
-            return Ok(key);
-        }
-        slot.fill(&LineageReads { secrets: self, lineage }).await.map_err(|refusal| match refusal {
+        slot.serve(&LineageReads { secrets: self, lineage }, purpose).await.map_err(|refusal| match refusal {
             lease_run::Refusal::Failed(error) => error,
             lease_run::Refusal::Absent => Error::NotFound(path(lineage)),
             lease_run::Refusal::Destroyed => Error::Punctured,
