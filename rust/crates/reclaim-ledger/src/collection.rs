@@ -1255,8 +1255,6 @@ impl<'a> CollectionRecords<'a> {
                 }
                 self.retire_staged_payload(database, payload, time).await?;
             }
-            let Some(next) = next else { break; };
-            after = Some(next);
         }
         Ok(())
     }
