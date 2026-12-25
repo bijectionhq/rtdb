@@ -4,6 +4,24 @@ extern crate self as rtdb_value;
 
 #[path = "../../../rust/crates/value/src/truth.rs"]
 pub mod truth;
+#[path = "../../../rust/crates/value/src/lex.rs"]
+pub mod lex;
+#[path = "../../../rust/crates/value/src/index_key/bound.rs"]
+pub mod bound;
+pub mod index_key { pub use crate::bound::*; }
+#[path = "../../../rust/crates/value/src/algebra/heap.rs"]
+pub mod algebra_heap;
+pub mod algebra { pub use crate::algebra_heap as heap; }
+
+#[path = "../../../rust/crates/typed/src/ordered_merge/selection.rs"]
+pub mod selection;
+#[path = "../../../rust/crates/typed/src/ordered_merge/page.rs"]
+pub mod page;
+#[path = "../../../rust/crates/typed/src/ordered_merge/position.rs"]
+pub mod position;
+#[path = "../../../rust/crates/typed/src/ordered_merge/keyset.rs"]
+pub mod keyset;
+pub mod ordered_merge { pub use crate::{keyset, page, position}; }
 
 #[path = "../../../rust/crates/typed/src/seek/term.rs"]
 pub mod term;

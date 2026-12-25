@@ -9,13 +9,14 @@
 
 use std::cmp::Ordering;
 
-use crate::filter::{Column, Compare, Filter, KeysetSide};
+use crate::filter::{Column, Compare, Filter, Keyset, KeysetSide, OrderKey};
 use crate::model::Value;
+use crate::ordered_merge::position::settle;
 use crate::seek::term::holds;
 use super::leaf::{self, Cell};
 
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use crate::seek::term::admits;
+use crate::{ordered_merge::{keyset::{by_length, shorter}, page::refined, position::{Steps, answers, settled}}, seek::term::admits};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use rtdb_value::truth::{conjunction, disjunction, membership, negation};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
@@ -44,6 +45,36 @@ pub open spec fn contained(held: Value, value: Value) -> Option<bool> {
     }
 }
 
+/// The reader answers for every column, and each time with the value that `row` has there.
+pub open spec fn shows<V: Cell, R: Fn(&Column) -> V>(read: R, row: spec_fn(Column) -> Value) -> bool {
+    &&& forall|column: &Column| #[trigger] read.requires((column,))
+    &&& forall|column: &Column, out: V| #[trigger] read.ensures((column,), out) ==> out.held() == row(*column)
+}
+
+/// The reader shows a row: however often it is asked for a column, it answers with one value. Each caller of [`decided`]
+/// owes this of its closure.
+pub open spec fn steady<V: Cell, R: Fn(&Column) -> V>(read: R) -> bool {
+    exists|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(read, row)
+}
+
+/// A row beside a position: its value under each key of the order, then its id, which ascends.
+pub open spec fn beside_key(order: Seq<OrderKey>, key: Seq<Value>, row: spec_fn(Column) -> Value) -> Steps {
+    |i: int| if 0 <= i < order.len() {
+        (leaf::order(row(order[i].column), key[i]), order[i].descending)
+    } else {
+        (leaf::order(row(Column::Id), key[i]), false)
+    }
+}
+
+/// Where the row is beside the position `key`: as the first key says that tells them apart, and where none does, the shorter
+/// of the two comes first. So it is the order of two positions, `keyset::between`, for the position of the row.
+pub open spec fn placed(order: Seq<OrderKey>, key: Keyset, row: spec_fn(Column) -> Value) -> Ordering {
+    by_length(
+        settled(beside_key(order, key.0@, row), shorter(order.len() + 1, key.0@.len() as int)),
+        order.len() + 1, key.0@.len() as int,
+    )
+}
+
 /// The truth of `filter` over the row whose columns hold `row`. A place set is resolved before a row is tested, so it has
 /// no truth here, and no row passes it.
 pub open spec fn truth(filter: Filter, row: spec_fn(Column) -> Value) -> Option<bool>
@@ -59,8 +90,8 @@ pub open spec fn truth(filter: Filter, row: spec_fn(Column) -> Value) -> Option<
         Filter::IsNull(column) => Some(null(row(column))),
         Filter::Contains { column, value } => contained(row(column), value),
         Filter::Keyset { order, key, side } => Some(match side {
-            KeysetSide::After => leaf::placed(order@, key, row) == Ordering::Greater,
-            KeysetSide::Through => leaf::placed(order@, key, row) != Ordering::Greater,
+            KeysetSide::After => placed(order@, key, row) == Ordering::Greater,
+            KeysetSide::Through => placed(order@, key, row) != Ordering::Greater,
         }),
         Filter::And(terms) => all_of(terms, row, terms@.len()),
         Filter::Or(terms) => any_of(terms, row, terms@.len()),
@@ -357,11 +388,84 @@ fn within(present: bool, matched: bool, values: &[Value], want: bool) -> bool {
     present && matched == want && (matched || !any_null(values))
 }
 
+/// What the reader shows for `column`.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires steady::<V, R>(*read),
+    ensures forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row) ==> out.held() == row(*column),
+))]
+fn shown<V: Cell, R: Fn(&Column) -> V>(read: &R, column: &Column) -> V {
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! {
+        let row = choose|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row);
+        assert(shows::<V, R>(*read, row));
+    }
+    let out = read(column);
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! { assert(read.ensures((column,), out)); }
+    out
+}
+
+/// Where the row that `read` shows is beside `key`. It reads no column after the one that decides.
+#[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
+    requires steady::<V, R>(*read),
+    ensures forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row) ==> out == placed(order@, *key, row),
+))]
+fn position<V: Cell, R: Fn(&Column) -> V>(order: &[OrderKey], key: &Keyset, read: &R) -> Ordering {
+    let (keys, given) = (order.len(), key.0.len());
+    let both = if keys < given { keys } else { given };
+    let step = {
+        #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(said =>
+            requires i < order@.len(), i < key.0@.len(),
+            ensures forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row)
+                ==> said == beside_key(order@, key.0@, row)(i as int),
+        ))]
+        |i: usize| -> (Ordering, bool) {
+            let cell = shown(read, &order[i].column);
+            (leaf::compare(cell.value(), &key.0[i]), order[i].descending)
+        }
+    };
+    #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+    proof! {
+        assert forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row)
+            implies answers(step, both as int, beside_key(order@, key.0@, row)) by {}
+        assert forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row) implies placed(order@, *key, row) == ({
+            let said = settled(beside_key(order@, key.0@, row), both as int);
+            if said != Ordering::Equal {
+                said
+            } else if given <= keys {
+                Ordering::Greater
+            } else {
+                by_length(leaf::order(row(Column::Id), key.0@[keys as int]), keys + 1, given as int)
+            }
+        }) by {
+            let steps = beside_key(order@, key.0@, row);
+            if given > keys {
+                assert(settled(steps, keys + 1) == refined(settled(steps, keys as int), steps(keys as int).0, steps(keys as int).1));
+            }
+        }
+    }
+    match settle(both, step) {
+        // The row has one value more than the order has keys, its id.
+        Ordering::Equal => if given <= keys {
+            Ordering::Greater
+        } else {
+            let cell = shown(read, &Column::Id);
+            match leaf::compare(cell.value(), &key.0[keys]) {
+                Ordering::Equal => if given - keys == 1 { Ordering::Equal } else { Ordering::Less },
+                decided => decided,
+            }
+        },
+        decided => decided,
+    }
+}
+
 /// Whether every term is known to be `want`.
 // The contract speaks of the vector, whose terms are smaller than the vector itself.
 #[allow(clippy::ptr_arg)]
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    ensures out == each_is(terms@, leaf::shown::<V, R>(*read), terms@.len(), want),
+    requires steady::<V, R>(*read),
+    ensures forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row)
+        ==> out == each_is(terms@, row, terms@.len(), want),
     decreases *terms, 1nat,
 ))]
 fn each<V: Cell, R: Fn(&Column) -> V>(terms: &Vec<Filter>, read: &R, want: bool) -> bool {
@@ -369,13 +473,18 @@ fn each<V: Cell, R: Fn(&Column) -> V>(terms: &Vec<Filter>, read: &R, want: bool)
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= terms@.len(),
-            each_is(terms@, leaf::shown::<V, R>(*read), at as nat, want),
+            steady::<V, R>(*read),
+            forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row)
+                ==> each_is(terms@, row, at as nat, want),
         decreases terms@.len() - at,
     ))]
     while at < terms.len() {
         if !decided(&terms[at], read, want) {
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-            proof! { assert(truth(terms@[at as int], leaf::shown::<V, R>(*read)) != Some(want)); }
+            proof! {
+                assert forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row)
+                    implies !each_is(terms@, row, terms@.len(), want) by { assert(truth(terms@[at as int], row) != Some(want)); }
+            }
             return false;
         }
         at += 1;
@@ -386,7 +495,9 @@ fn each<V: Cell, R: Fn(&Column) -> V>(terms: &Vec<Filter>, read: &R, want: bool)
 /// Whether some term is known to be `want`.
 #[allow(clippy::ptr_arg)]
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    ensures out == one_is(terms@, leaf::shown::<V, R>(*read), terms@.len(), want),
+    requires steady::<V, R>(*read),
+    ensures forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row)
+        ==> out == one_is(terms@, row, terms@.len(), want),
     decreases *terms, 1nat,
 ))]
 fn one<V: Cell, R: Fn(&Column) -> V>(terms: &Vec<Filter>, read: &R, want: bool) -> bool {
@@ -394,13 +505,18 @@ fn one<V: Cell, R: Fn(&Column) -> V>(terms: &Vec<Filter>, read: &R, want: bool) 
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             at <= terms@.len(),
-            !one_is(terms@, leaf::shown::<V, R>(*read), at as nat, want),
+            steady::<V, R>(*read),
+            forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row)
+                ==> !one_is(terms@, row, at as nat, want),
         decreases terms@.len() - at,
     ))]
     while at < terms.len() {
         if decided(&terms[at], read, want) {
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-            proof! { assert(truth(terms@[at as int], leaf::shown::<V, R>(*read)) == Some(want)); }
+            proof! {
+                assert forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row)
+                    implies one_is(terms@, row, terms@.len(), want) by { assert(truth(terms@[at as int], row) == Some(want)); }
+            }
             return true;
         }
         at += 1;
@@ -456,29 +572,31 @@ fn begun(left: &Value, prefix: &Value, want: bool) -> bool {
 /// Whether the truth of `filter` over the row that `read` shows is known to be `want`. An unknown truth is neither, so
 /// `Not` asks its term for the other value.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    ensures out == (truth(*filter, leaf::shown::<V, R>(*read)) == Some(want)),
+    requires steady::<V, R>(*read),
+    ensures forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row)
+        ==> out == (truth(*filter, row) == Some(want)),
     decreases *filter, 0nat,
 ))]
 pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, want: bool) -> bool {
     match filter {
         Filter::Compare { column, op, value } => {
-            let cell = leaf::read(read, column);
+            let cell = shown(read, column);
             compared(cell.value(), *op, value, want)
         }
         Filter::In { column, values } => {
-            let cell = leaf::read(read, column);
+            let cell = shown(read, column);
             listed(cell.value(), values.as_slice(), want)
         }
         Filter::Prefix { column, prefix } => {
-            let cell = leaf::read(read, column);
+            let cell = shown(read, column);
             begun(cell.value(), prefix, want)
         }
         Filter::IsNull(column) => {
-            let cell = leaf::read(read, column);
+            let cell = shown(read, column);
             is_null(cell.value()) == want
         }
         Filter::Contains { column, value } => {
-            let cell = leaf::read(read, column);
+            let cell = shown(read, column);
             match cell.value() {
                 Value::Null => false,
                 Value::List(items) => listed(value, items.as_slice(), want),
@@ -486,7 +604,7 @@ pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, w
             }
         }
         Filter::Keyset { order, key, side } => {
-            let after = matches!(leaf::position(order.as_slice(), key, read), Ordering::Greater);
+            let after = matches!(position(order.as_slice(), key, read), Ordering::Greater);
             want == match side {
                 KeysetSide::After => after,
                 KeysetSide::Through => !after,
@@ -494,12 +612,24 @@ pub(super) fn decided<V: Cell, R: Fn(&Column) -> V>(filter: &Filter, read: &R, w
         }
         Filter::And(terms) => {
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-            proof! { connectives(*terms, leaf::shown::<V, R>(*read), terms@.len()); }
+            proof! {
+                assert forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row) implies
+                    (truth(*filter, row) == Some(want))
+                        == if want { each_is(terms@, row, terms@.len(), true) } else { one_is(terms@, row, terms@.len(), false) } by {
+                    connectives(*terms, row, terms@.len());
+                }
+            }
             if want { each(terms, read, true) } else { one(terms, read, false) }
         }
         Filter::Or(terms) => {
             #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-            proof! { connectives(*terms, leaf::shown::<V, R>(*read), terms@.len()); }
+            proof! {
+                assert forall|row: spec_fn(Column) -> Value| #[trigger] shows::<V, R>(*read, row) implies
+                    (truth(*filter, row) == Some(want))
+                        == if want { one_is(terms@, row, terms@.len(), true) } else { each_is(terms@, row, terms@.len(), false) } by {
+                    connectives(*terms, row, terms@.len());
+                }
+            }
             if want { one(terms, read, true) } else { each(terms, read, false) }
         }
         Filter::Not(term) => decided(term, read, !want),

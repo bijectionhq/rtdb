@@ -11,11 +11,8 @@
 use std::cmp::Ordering;
 
 use super::position::settle;
-// The name under which a call with a ghost argument reaches it.
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use super::position::_VERUS_VERIFIED_settle;
-#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-use super::{page::reversed, position::{Keys, Steps, a_chained_comparison, a_difference_stays, a_mirrored_comparison, beside, lawful, settled}};
+use super::{page::reversed, position::{Keys, Steps, answers, a_chained_comparison, a_difference_stays, a_mirrored_comparison, beside, lawful, settled}};
 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use vstd::prelude::*;
 
@@ -25,10 +22,10 @@ verus! {
 /// How two values compare.
 pub(crate) type Said<T> = spec_fn(T, T) -> Ordering;
 
-pub(crate) open spec fn shorter(left: int, right: int) -> int { if left < right { left } else { right } }
+pub open spec fn shorter(left: int, right: int) -> int { if left < right { left } else { right } }
 
 /// Of two positions that tie as far as both go, the shorter comes first.
-pub(crate) open spec fn by_length(said: Ordering, left: int, right: int) -> Ordering {
+pub open spec fn by_length(said: Ordering, left: int, right: int) -> Ordering {
     if said != Ordering::Equal {
         said
     } else if left < right {
@@ -130,7 +127,7 @@ pub(crate) proof fn positions_are_ordered<V>(keys: Keys<V>)
 pub(crate) fn compare<F: Fn(usize) -> (Ordering, bool)>(left: usize, right: usize, step: F) -> Ordering {
     let both = if left < right { left } else { right };
     #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-    proof_with! { Ghost(steps) }
+    proof! { assert(answers(step, both as int, steps)); }
     let said = settle(both, step);
     match said {
         Ordering::Equal => {

@@ -70,7 +70,9 @@
     "proof::kind::begun": "rust/crates/typed/src/filter/kind.rs",
     "proof::kind::ranged": "rust/crates/typed/src/filter/kind.rs",
     "proof::kind::measured": "rust/crates/typed/src/filter/kind.rs",
-    "proof::kind::fielded": "rust/crates/typed/src/filter/kind.rs"
+    "proof::kind::fielded": "rust/crates/typed/src/filter/kind.rs",
+    "proof::meaning::shown": "rust/crates/typed/src/filter/meaning.rs",
+    "proof::meaning::position": "rust/crates/typed/src/filter/meaning.rs"
   },
   "controls": {
     "the_first_listed_value_alone_is_compared": {
@@ -112,8 +114,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
-          "find": "            proof! { assert(truth(terms@[at as int], leaf::shown::<V, R>(*read)) == Some(want)); }\n            return true;\n        }\n        at += 1;\n    }\n    false\n}",
-          "replace": "            proof! { assert(truth(terms@[at as int], leaf::shown::<V, R>(*read)) == Some(want)); }\n            return true;\n        }\n        at += 1;\n    }\n    true\n}"
+          "find": "            return true;\n        }\n        at += 1;\n    }\n    false\n}\n\n/// Whether the order of `left`",
+          "replace": "            return true;\n        }\n        at += 1;\n    }\n    true\n}\n\n/// Whether the order of `left`"
         }
       ],
       "expect": [
@@ -146,8 +148,8 @@
       "mutate": [
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
-          "find": "            proof! { assert(truth(terms@[at as int], leaf::shown::<V, R>(*read)) != Some(want)); }\n            return false;\n        }\n        at += 1;\n    }\n    true\n}",
-          "replace": "            proof! { assert(truth(terms@[at as int], leaf::shown::<V, R>(*read)) != Some(want)); }\n            return false;\n        }\n        at += 1;\n    }\n    false\n}"
+          "find": "            return false;\n        }\n        at += 1;\n    }\n    true\n}\n\n/// Whether some term is known",
+          "replace": "            return false;\n        }\n        at += 1;\n    }\n    false\n}\n\n/// Whether some term is known"
         }
       ],
       "expect": [
@@ -672,6 +674,57 @@
         {
           "file": "rust/crates/typed/src/filter/meaning.rs",
           "function": "begun",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_column_shows_the_id": {
+      "defect": "A reader is asked for the id whatever column a test names.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "let out = read(column);",
+          "replace": "let out = read(&Column::Id);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "shown",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_position_without_an_id_follows_its_row": {
+      "defect": "A row comes before a position that ends with its order values, so a page repeats or skips the rows that tie there.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "        Ordering::Equal => if given <= keys {\n            Ordering::Greater",
+          "replace": "        Ordering::Equal => if given <= keys {\n            Ordering::Less"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_longer_position_ties_with_its_row": {
+      "defect": "A position that goes on to a place ties with the row, as if it named no place.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "find": "if given - keys == 1 { Ordering::Equal } else { Ordering::Less }",
+          "replace": "if given - keys >= 1 { Ordering::Equal } else { Ordering::Less }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/filter/meaning.rs",
+          "function": "position",
           "category": "postcondition not satisfied"
         }
       ]

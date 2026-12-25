@@ -58,13 +58,18 @@ pub(crate) open spec fn read_back(len: int, values: int, place: bool, start: boo
 }
 
 /// The comparison of each key and whether that key descends.
-pub(crate) type Steps = spec_fn(int) -> (Ordering, bool);
+pub type Steps = spec_fn(int) -> (Ordering, bool);
 
 /// The first `len` steps settle as their first difference does. A step is a comparison and whether its key descends.
-pub(crate) open spec fn settled(steps: Steps, len: int) -> Ordering
+pub open spec fn settled(steps: Steps, len: int) -> Ordering
     decreases len,
 {
     if len <= 0 { Ordering::Equal } else { refined(settled(steps, len - 1), steps(len - 1).0, steps(len - 1).1) }
+}
+
+/// `step` answers each of the first `len` places as `steps` does.
+pub open spec fn answers<F: Fn(usize) -> (Ordering, bool)>(step: F, len: int, steps: Steps) -> bool {
+    forall|i: usize, said: (Ordering, bool)| i < len && #[trigger] step.ensures((i,), said) ==> said == steps(i as int)
 }
 
 pub(crate) proof fn a_difference_stays(steps: Steps, at: int, len: int)
@@ -267,31 +272,40 @@ impl Ties {
 /// Compares two positions by their first `len` values. `step` compares one pair and says whether its key descends. No pair
 /// after the first difference is read.
 #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(out =>
-    with Ghost(steps): Ghost<Steps>
-    requires
-        forall|i: usize| i < len ==> #[trigger] step.requires((i,)),
-        forall|i: usize, said: (Ordering, bool)| i < len && #[trigger] step.ensures((i,), said) ==> said == steps(i as int),
-    ensures out == settled(steps, len as int),
+    requires forall|i: usize| i < len ==> #[trigger] step.requires((i,)),
+    ensures forall|steps: Steps| #[trigger] answers(step, len as int, steps) ==> out == settled(steps, len as int),
 ))]
 pub(crate) fn settle<F: Fn(usize) -> (Ordering, bool)>(len: usize, step: F) -> Ordering {
     let mut at: usize = 0;
     #[cfg_attr(all(verus_keep_ghost, not(feature = "verus")), verus_spec(
         invariant
             forall|i: usize| i < len ==> #[trigger] step.requires((i,)),
-            forall|i: usize, said: (Ordering, bool)| i < len && #[trigger] step.ensures((i,), said) ==> said == steps(i as int),
             at <= len,
-            settled(steps, at as int) == Ordering::Equal,
+            forall|steps: Steps| #[trigger] answers(step, len as int, steps) ==> settled(steps, at as int) == Ordering::Equal,
         decreases len - at,
     ))]
     while at < len {
         let (next, descending) = step(at);
+        #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
+        proof! {
+            assert(step.ensures((at,), (next, descending)));
+            assert forall|steps: Steps| #[trigger] answers(step, len as int, steps) implies
+                settled(steps, at + 1) == refined(Ordering::Equal, next, descending) by {
+                assert(steps(at as int) == (next, descending));
+            }
+        }
         let reached = refine(Ordering::Equal, next, descending);
         at += 1;
         match reached {
             Ordering::Equal => {}
             decided => {
                 #[cfg(all(verus_keep_ghost, not(feature = "verus")))]
-                proof! { a_difference_stays(steps, at as int, len as int); }
+                proof! {
+                    assert forall|steps: Steps| #[trigger] answers(step, len as int, steps) implies
+                        settled(steps, len as int) == settled(steps, at as int) by {
+                        a_difference_stays(steps, at as int, len as int);
+                    }
+                }
                 return decided;
             }
         }

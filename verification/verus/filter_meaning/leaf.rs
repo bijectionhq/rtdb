@@ -1,11 +1,10 @@
 //! The specification that stands for `filter/leaf.rs` and for the order of two values of one rank (`tuple_expr::alike`).
-//! That order, a prefix and a keyset position have no definition here: the proof holds for any order in which two ids tie
-//! only as [`alike_ties`] states. That a reader shows one value for a column is the premise of `read`.
+//! That order and a prefix have no definition here: the proof holds for any order in which two ids tie only as
+//! [`alike_ties`] states.
 
 use std::cmp::Ordering;
 
 use vstd::prelude::*;
-use crate::filter::{Column, Keyset, OrderKey};
 use crate::meaning::null;
 use crate::model::Value;
 pub use crate::value_order::order;
@@ -27,9 +26,6 @@ impl Cell for Value {
     fn value(&self) -> (out: &Value) { self }
 }
 
-/// The row that a reader shows.
-pub uninterp spec fn shown<V, R>(read: R) -> spec_fn(Column) -> Value;
-
 /// What `tuple_expr::alike` answers.
 pub uninterp spec fn settled(left: Value, right: Value) -> Ordering;
 
@@ -49,15 +45,6 @@ pub proof fn ties(left: Value, right: Value)
 
 pub uninterp spec fn prefixed(value: Value, prefix: Value) -> bool;
 
-pub uninterp spec fn placed(order: Seq<OrderKey>, key: Keyset, row: spec_fn(Column) -> Value) -> Ordering;
-
-#[verifier::external_body]
-pub fn read<V: Cell, R: Fn(&Column) -> V>(reader: &R, column: &Column) -> (out: V)
-    ensures out.held() == shown::<V, R>(*reader)(*column),
-{
-    reader(column)
-}
-
 pub fn compare(left: &Value, right: &Value) -> (out: Ordering)
     ensures out == order(*left, *right),
 {
@@ -74,13 +61,6 @@ pub fn alike(left: &Value, right: &Value) -> (out: Ordering)
 #[verifier::external_body]
 pub fn starts_with(value: &Value, prefix: &Value) -> (out: bool)
     ensures out == prefixed(*value, *prefix),
-{
-    unimplemented!()
-}
-
-#[verifier::external_body]
-pub fn position<V: Cell, R: Fn(&Column) -> V>(order: &[OrderKey], key: &Keyset, read: &R) -> (out: Ordering)
-    ensures out == placed(order@, *key, shown::<V, R>(*read)),
 {
     unimplemented!()
 }

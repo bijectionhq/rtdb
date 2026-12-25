@@ -58,8 +58,6 @@ verification/verus/filter_meaning/kernels.rs	kernels::unsupported	model	law	It o
 verification/verus/filter_meaning/leaf.rs	leaf::Cell	model	law	`value` gives the value that the cell holds, and the same one each time
 verification/verus/filter_meaning/leaf.rs	leaf::alike	model	law	The order of two values, of which the proof knows only the name
 verification/verus/filter_meaning/leaf.rs	leaf::compare	model	law	It is the order of `compare_values`; two ids tie as `alike_ties` says
-verification/verus/filter_meaning/leaf.rs	leaf::position	model	law	Our body places a row against a key as the order of the page says; owed
-verification/verus/filter_meaning/leaf.rs	leaf::read	model	law	The reader gives one value for one column
 verification/verus/filter_meaning/leaf.rs	leaf::starts_with	model	law	The prefix of two values, of which the proof knows only the name
 verification/verus/filter_meaning/proof.rs	filter::Column	model	crate	A field is named by a text and here by a number. Two names are equal exactly when the numbers are
 verification/verus/filter_meaning/proof.rs	model::Value	model	crate	Texts, bytes and floats are numbers here. The mounted code only compares them through `leaf`

@@ -1,13 +1,11 @@
 //! The parts of a filter's meaning that `meaning.rs` takes as given.
 //!
 //! The Verus area `filter_meaning` replaces this file with a specification of the same functions. So the proof takes from
-//! production that a reader shows one value for a column however often it is asked, and what the order of two values of one
-//! rank, a prefix and a keyset position are. That two ids tie only where they are the same bytes is a law of the area
-//! `typed_value_order`.
+//! production what the order of two values of one rank is, and what a prefix is. That two ids tie only where they are the same
+//! bytes is a law of the area `typed_value_order`.
 
 use std::{borrow::Borrow, cmp::Ordering};
 
-use super::{Column, Keyset, OrderKey};
 use crate::{model::Value, query::tuple_expr::compare_values};
 
 /// What a reader returns for a column.
@@ -19,8 +17,6 @@ impl<V: Borrow<Value>> Cell for V {
     fn value(&self) -> &Value { self.borrow() }
 }
 
-pub(super) fn read<V: Cell, R: Fn(&Column) -> V>(read: &R, column: &Column) -> V { read(column) }
-
 /// The canonical order of values, which a predicate between two tables and the keys of an ordered index follow too.
 pub(super) fn compare(left: &Value, right: &Value) -> Ordering { compare_values(left, right) }
 
@@ -31,17 +27,4 @@ pub(super) fn starts_with(value: &Value, prefix: &Value) -> bool {
         (Value::Binary(bytes) | Value::Id(bytes), Value::Binary(prefix)) => bytes.starts_with(prefix),
         _ => false,
     }
-}
-
-/// Where the row that `read` shows is beside `key`. It reads no column after the one that decides.
-pub(super) fn position<V: Cell, R: Fn(&Column) -> V>(order: &[OrderKey], key: &Keyset, read: &R) -> Ordering {
-    Keyset::compare_values(order, order.len() + 1, |index| {
-        Shown(read(order.get(index).map_or(&Column::Id, |key| &key.column)))
-    }, key)
-}
-
-struct Shown<V>(V);
-
-impl<V: Cell> Borrow<Value> for Shown<V> {
-    fn borrow(&self) -> &Value { self.0.value() }
 }
