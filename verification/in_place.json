@@ -7045,6 +7045,7 @@
         "rtdb_geometry::arcs::seam::Ends::pole": "rust/crates/geometry/src/arcs/seam.rs",
         "rtdb_geometry::arcs::seam::Ends::seam": "rust/crates/geometry/src/arcs/seam.rs",
         "rtdb_geometry::arcs::seam::Ends::side": "rust/crates/geometry/src/arcs/seam.rs",
+        "rtdb_geometry::arcs::seam::Ends::two_sides": "rust/crates/geometry/src/arcs/seam.rs",
         "rtdb_geometry::arcs::seam::Ends::uncut": "rust/crates/geometry/src/arcs/seam.rs",
         "rtdb_geometry::arcs::seam::at": "rust/crates/geometry/src/arcs/seam.rs",
         "rtdb_geometry::arcs::seam::one_more": "rust/crates/geometry/src/arcs/seam.rs",
@@ -7233,6 +7234,10 @@
         "rtdb_geometry::topology::matrix::turned_cells": "rust/crates/geometry/src/topology/matrix.rs",
         "rtdb_geometry::topology::matrix::turned_matrix": "rust/crates/geometry/src/topology/matrix.rs",
         "rtdb_geometry::topology::matrix::walked": "rust/crates/geometry/src/topology/matrix.rs",
+        "rtdb_geometry::topology::poles::counted_once": "rust/crates/geometry/src/topology/poles.rs",
+        "rtdb_geometry::topology::poles::has_the_area_east": "rust/crates/geometry/src/topology/poles.rs",
+        "rtdb_geometry::topology::poles::in_more": "rust/crates/geometry/src/topology/poles.rs",
+        "rtdb_geometry::topology::poles::pole_of": "rust/crates/geometry/src/topology/poles.rs",
         "rtdb_geometry::topology::regions::RingInfo::interior_left": "rust/crates/geometry/src/topology/regions.rs",
         "rtdb_geometry::topology::regions::RingInfo::region": "rust/crates/geometry/src/topology/regions.rs",
         "rtdb_geometry::topology::regions::defect": "rust/crates/geometry/src/topology/regions.rs",
@@ -7318,6 +7323,12 @@
           "file": "rust/crates/geometry/src/predicates/latitudes.rs",
           "find": "    !matches!(highest, Ordering::Less) && !matches!(lowest, Ordering::Greater)",
           "replace": "    matches!(highest, Ordering::Greater) && !matches!(lowest, Ordering::Greater)"
+        },
+        "the_area_at_the_south_is_on_the_side_of_the_north": {
+          "function": "rtdb_geometry::topology::poles::has_the_area_east",
+          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "find": "    (north == reaches) != on_the_left",
+          "replace": "    reaches != on_the_left"
         }
       }
     },

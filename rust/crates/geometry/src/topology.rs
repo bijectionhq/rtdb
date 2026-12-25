@@ -5,6 +5,8 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod matrix;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod poles;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod regions;
 pub(crate) mod relation;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -617,15 +619,6 @@ pub(crate) fn polygon_defect(
     }))
 }
 
-/// Whether two edges are the two sides of a cut at the antimeridian: both
-/// run along the ±180 meridian, one written at +180 (the eastern part's)
-/// and the other at -180 (the western part's), as RFC 7946 splits a value
-/// that crosses it. The shared meridian is then interior to their union.
-fn antimeridian_cut(a: &Edge, b: &Edge) -> bool {
-    let on = |edge: &Edge, longitude: f64| edge.raw.0[0] == longitude && edge.raw.1[0] == longitude;
-    on(a, 180.0) && on(b, -180.0) || on(a, -180.0) && on(b, 180.0)
-}
-
 /// Whether any two of a multipart value's admitted polygons share an edge
 /// or interior points. Isolated contacts are allowed, and so is a shared
 /// edge along the antimeridian written at +180 in one part and -180 in the
@@ -640,6 +633,7 @@ pub(crate) fn parts_overlap(
 ) -> Result<bool, GeometryRefusal> {
     work.scoped(|work| {
         let shape = Shape::of_rings(geographic, parts, work)?;
+        let ends = arcs::seam::Ends::new();
         let mut contact = false;
         let mut overlap = false;
         shape.index.pairs(
@@ -649,7 +643,8 @@ pub(crate) fn parts_overlap(
                 }
                 let met = meet(&shape.edges[i], &shape.edges[j], work)?;
                 if met.len() >= 2 {
-                    if geographic && antimeridian_cut(&shape.edges[i], &shape.edges[j]) {
+                    // The meridian that the two sides of a cut share is inside their union.
+                    if geographic && ends.two_sides(shape.edges[i].raw, shape.edges[j].raw) {
                         contact = true;
                         return Ok(false);
                     }
@@ -794,20 +789,9 @@ pub(crate) struct BoundaryPiece {
     pub twice_area: Rational,
 }
 
-/// The pole an edge runs over or ends at, if any: it runs along meridians
-/// there. An edge over a pole has its ends half a turn apart, up to the
-/// rounding of their longitudes, and passes the pole on the ends' side.
+/// The pole an edge runs over or ends at, if any.
 fn pole_of((p, q): (Pos, Pos)) -> Option<f64> {
-    /// Far above the rounding of a longitude, far below any edge's width.
-    const HALF_TURN_SLACK_DEGREES: f64 = 1e-12;
-    if p[1].abs() == 90.0 {
-        return Some(p[1]);
-    }
-    if q[1].abs() == 90.0 {
-        return Some(q[1]);
-    }
-    let apart = (q[0] - p[0]).rem_euclid(360.0);
-    ((apart - 180.0).abs() <= HALF_TURN_SLACK_DEGREES).then(|| if p[1] + q[1] > 0.0 { 90.0 } else { -90.0 })
+    poles::pole_of(p, q, (q[0] - p[0]).rem_euclid(360.0))
 }
 
 /// How far, in degrees, the sectors cover a turn: each runs east from its
@@ -828,12 +812,7 @@ fn degrees_covered(sectors: &[(f64, f64)]) -> f64 {
         }
     }
     runs.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let (mut covered, mut reached) = (0.0_f64, 0.0_f64);
-    for (west, east) in runs {
-        covered += (east - west.max(reached)).max(0.0);
-        reached = reached.max(east);
-    }
-    covered
+    poles::counted_once(&runs).iter().fold(0.0, |covered, (west, east)| covered + (east - west))
 }
 
 /// The angles, in degrees, that the union of a geometry's areas takes at the
@@ -859,14 +838,15 @@ pub(crate) fn degrees_at_the_poles(geometry: &Geometry, work: &mut GeometryWork)
                 }
                 work.allocate(2 * std::mem::size_of::<f64>())?;
                 let (p, q) = edge.raw;
-                // Left of an edge that reaches the north pole is west, and left
-                // of one that leaves it is east. In the south it is the other way.
-                let reaching_has_it_west = left == (pole > 0.0);
+                let mut on_its_side = |reaches: bool, longitude: f64| {
+                    let [east, west] = &mut sides[polygon];
+                    if poles::has_the_area_east(pole > 0.0, reaches, left) { east.push(longitude) } else { west.push(longitude) }
+                };
                 if p[1] != pole {
-                    sides[polygon][usize::from(reaching_has_it_west)].push(p[0]);
+                    on_its_side(true, p[0]);
                 }
                 if q[1] != pole {
-                    sides[polygon][usize::from(!reaching_has_it_west)].push(q[0]);
+                    on_its_side(false, q[0]);
                 }
             }
             let relations = shape.polygon_relations(&Point::vertex(arcs::embed(frame, [0.0, pole])), work)?;

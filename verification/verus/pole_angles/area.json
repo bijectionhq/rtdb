@@ -1,0 +1,91 @@
+{
+  "summary": "The angles that several areas take at a pole are added up with no longitude counted twice and none left out, as long as they are given from west to east. An edge that ends at a pole runs along a meridian to it, and the area lies east or west of it as its direction and its side say. Premises: the machine compares and rounds as IEEE 754 says (`ieee`), and the standard library's sort puts the runs in order.",
+  "caller_sources": [
+    "rust/crates/geometry/src/measure.rs",
+    "rust/crates/geometry/src/topology.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::poles::in_more": "rust/crates/geometry/src/topology/poles.rs",
+    "proof::poles::pole_of": "rust/crates/geometry/src/topology/poles.rs",
+    "proof::poles::has_the_area_east": "rust/crates/geometry/src/topology/poles.rs",
+    "proof::poles::counted_once": "rust/crates/geometry/src/topology/poles.rs",
+    "proof::laws::no_longitude_counts_twice": "verification/verus/pole_angles/laws.rs"
+  },
+  "controls": {
+    "an_edge_from_a_pole_is_told_by_its_far_end": {
+      "defect": "An edge that leaves a pole is told by the latitude of its other end.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "find": "{ return Some(p[1]); }",
+          "replace": "{ return Some(q[1]); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "function": "pole_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_south_is_the_north": {
+      "defect": "The area at the south pole is taken to lie on the side that it has at the north pole.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "find": "    (north == reaches) != on_the_left",
+          "replace": "    reaches != on_the_left"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "function": "has_the_area_east",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_run_is_counted_from_its_west": {
+      "defect": "What two runs share is counted twice.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "find": "            if at_most(from, east) { pieces.push((from, east)); }",
+          "replace": "            if at_most(west, east) { pieces.push((west, east)); }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "function": "counted_once",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_longitude_is_in_two_pieces": {
+      "defect": "The law asks that a longitude past the end of a piece is before the next one.",
+      "mutate": [
+        {
+          "file": "verification/verus/pole_angles/laws.rs",
+          "find": "!pieces@[i].1.ieee_le(x) ==> !pieces@[j].0.ieee_le(x));",
+          "replace": "pieces@[i].1.ieee_le(x) ==> !pieces@[j].0.ieee_le(x));"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/pole_angles/laws.rs",
+          "function": "no_longitude_counts_twice",
+          "category": "assertion failed"
+        }
+      ]
+    }
+  }
+}

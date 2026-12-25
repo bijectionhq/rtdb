@@ -1408,6 +1408,7 @@ The table says what is registered. A run record says what passed.
 | [`point_evidence`](../verus/point_evidence/area.json) | 6 | 6 | `rust/crates/fold-persisted/src/persisted/point_evidence.rs` |
 | [`point_run`](../verus/point_run/area.json) | 7 | 7 | `rust/crates/cell/src/lifecycle/seats/point_run.rs` |
 | [`point_withdrawal`](../verus/point_withdrawal/area.json) | 7 | 5 | `rust/crates/erasure/src/passes/collection/withdrawal.rs` |
+| [`pole_angles`](../verus/pole_angles/area.json) | 5 | 4 | `rust/crates/geometry/src/bounds_generated.rs`, `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs`, `rust/crates/geometry/src/topology/poles.rs` |
 | [`polygon_regions`](../verus/polygon_regions/area.json) | 19 | 16 | `rust/crates/geometry/src/topology/regions.rs` |
 | [`pool_role`](../verus/pool_role/area.json) | 8 | 7 | `rust/crates/identity/src/pool_role.rs` |
 | [`position_holder`](../verus/position_holder/area.json) | 2 | 3 | `rust/crates/fold-core/src/ancestry.rs` |
@@ -1564,7 +1565,7 @@ The table says what is registered. A run record says what passed.
 | [`scope_verdict`](../verus/scope_verdict/area.json) | 14 | 11 | `rust/crates/writer/src/pipeline/grant/scope_step.rs`, `rust/crates/writer/src/pipeline/grant/seat_grant.rs` |
 | [`seal_draft`](../verus/seal_draft/area.json) | 9 | 11 | `rust/crates/log/src/scoped_head/draft_step.rs` |
 | [`sealed_boundary`](../verus/sealed_boundary/area.json) | 7 | 5 | `rust/crates/writer/src/pipeline/fork/sealed_step.rs` |
-| [`seam_cuts`](../verus/seam_cuts/area.json) | 16 | 11 | `rust/crates/geometry/src/arcs/seam.rs` |
+| [`seam_cuts`](../verus/seam_cuts/area.json) | 17 | 12 | `rust/crates/geometry/src/arcs/seam.rs`, `rust/crates/geometry/src/bounds_generated.rs`, `rust/crates/geometry/src/boxes.rs`, `rust/crates/geometry/src/float.rs` |
 | [`search_member`](../verus/search_member/area.json) | 2 | 2 | - |
 | [`search_windows`](../verus/search_windows/area.json) | 5 | 6 | - |
 | [`seat_ownership`](../verus/seat_ownership/area.json) | 86 | 99 | `rust/crates/cell-membership/src/membership/absence_step.rs`, `rust/crates/cell/src/lifecycle/succession.rs`, `rust/crates/cell/src/lifecycle/tenure.rs`, `rust/crates/log/src/scoped_head/ownership.rs` |

@@ -22,6 +22,7 @@
     "proof::seam::Ends::side": "rust/crates/geometry/src/arcs/seam.rs",
     "proof::seam::Ends::seam": "rust/crates/geometry/src/arcs/seam.rs",
     "proof::seam::Ends::is_cut": "rust/crates/geometry/src/arcs/seam.rs",
+    "proof::seam::Ends::two_sides": "rust/crates/geometry/src/arcs/seam.rs",
     "proof::seam::Ends::uncut": "rust/crates/geometry/src/arcs/seam.rs",
     "proof::seam::same_latitude": "rust/crates/geometry/src/arcs/seam.rs",
     "proof::seam::at": "rust/crates/geometry/src/arcs/seam.rs",
@@ -132,6 +133,23 @@
           "file": "rust/crates/geometry/src/arcs/seam.rs",
           "function": "same_latitude",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "one_side_is_two": {
+      "defect": "Two edges on the eastern side are taken for the two sides of a cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "find": "self.side(b.0, false) && self.side(b.1, false);",
+          "replace": "self.side(b.0, true) && self.side(b.1, true);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "function": "two_sides",
+          "category": "assertion failed"
         }
       ]
     },

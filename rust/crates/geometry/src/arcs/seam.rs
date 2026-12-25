@@ -34,6 +34,9 @@ pub open spec fn on_side(e: Ends, p: Pos, eastern: bool) -> bool {
     if eastern { HALF_TURN.ieee_le(p@[0]) } else { p@[0].ieee_le(e.west) }
 }
 
+/// The edge is written with one longitude of the antimeridian at both ends.
+pub open spec fn along(e: Ends, edge: (Pos, Pos), eastern: bool) -> bool { on_side(e, edge.0, eastern) && on_side(e, edge.1, eastern) }
+
 pub open spec fn on_seam_of(e: Ends, p: Pos) -> bool { at_pole(e, p) || on_side(e, p, true) || on_side(e, p, false) }
 
 pub open spec fn level(p: Pos, q: Pos) -> bool { p@[1].ieee_le(q@[1]) && q@[1].ieee_le(p@[1]) }
@@ -142,6 +145,23 @@ impl Ends {
     /// Whether a position lies on the antimeridian or at a pole.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == on_seam_of(*self, p)))]
     pub(crate) fn seam(&self, p: Pos) -> bool { self.pole(p) || self.side(p, true) || self.side(p, false) }
+
+    /// Whether one of two edges runs along the antimeridian's eastern side and the other along its western one: the two sides of
+    /// a cut, as RFC 7946 splits a shape that goes on past 180.
+    #[cfg_attr(verus_keep_ghost, verus_spec(out =>
+        requires ieee(),
+        ensures out == (exists|eastern: bool| #[trigger] along(*self, a, eastern) && along(*self, b, !eastern)),
+    ))]
+    pub(crate) fn two_sides(&self, a: (Pos, Pos), b: (Pos, Pos)) -> bool {
+        let eastern = self.side(a.0, true) && self.side(a.1, true) && self.side(b.0, false) && self.side(b.1, false);
+        let western = self.side(a.0, false) && self.side(a.1, false) && self.side(b.0, true) && self.side(b.1, true);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            assert(eastern == (along(*self, a, true) && along(*self, b, false)));
+            assert(western == (along(*self, a, false) && along(*self, b, true)));
+        }
+        eastern || western
+    }
 
     /// Whether a run of positions on the seam is a cut. Its two legs cover the same arc once each, in opposite directions.
     #[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), true_ends(*self), ensures out == cut(*self, run@)))]

@@ -12664,21 +12664,6 @@ verification/verus/bits/area.json	-	verus	keep	r-w4-query	Bits of integers keep 
 verification/verus/bits/area.json	bits	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
 verification/verus/bits/proof.rs	-	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
 verification/verus/bits/proof.rs	bits	verus	keep	r-w4-query	Bits of integers keep their type (bits)	design	active
-rust/crates/geometry/src/arcs/seam.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
-rust/crates/geometry/src/float.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
-rust/crates/geometry/src/boxes.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
-rust/crates/geometry/src/bounds_generated.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
-rust/crates/geometry/src/arcs.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
-rust/crates/geometry/src/lib.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
-rust/crates/geometry/src/measure.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
-rust/crates/geometry/src/planar.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
-rust/crates/geometry/src/topology.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
-verification/verus/seam_cuts/area.json	-	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
-verification/verus/seam_cuts/area.json	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
-verification/verus/seam_cuts/laws.rs	-	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
-verification/verus/seam_cuts/laws.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
-verification/verus/seam_cuts/proof.rs	-	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
-verification/verus/seam_cuts/proof.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
 rust/crates/geometry/src/spatial_index/sought.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
 rust/crates/geometry/src/float.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
 rust/crates/geometry/src/cells/id.rs	spatial_candidates	verus	keep	r-w4-query	A row that the exact test accepts is among the candidates of a spatial query (spatial_candidates)	design	active
@@ -13650,3 +13635,30 @@ verification/verus/page_hits/area.json	page_hits	verus	keep	r-w4-query	PAGE-HITS
 verification/verus/page_hits/proof.rs	-	verus	keep	r-w4-query	PAGE-HITS-1: a ranked page and the hits behind its cursor are all that were offered, each at one place in strict order, and the page fits its bytes	design	active
 verification/verus/page_hits/proof.rs	page_hits	verus	keep	r-w4-query	PAGE-HITS-1: a ranked page and the hits behind its cursor are all that were offered, each at one place in strict order, and the page fits its bytes	design	active
 rust/crates/maintenance/src/merge.rs	merge_target	verus	keep	r-w1-core	where the merge of neighbours ends: a full file is merged with no neighbour, and is rewritten alone for an erase	design	active
+rust/crates/geometry/src/topology/poles.rs	pole_angles	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	design	active
+rust/crates/geometry/src/float.rs	pole_angles	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	design	active
+rust/crates/geometry/src/boxes.rs	pole_angles	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	design	active
+rust/crates/geometry/src/bounds_generated.rs	pole_angles	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	design	active
+rust/crates/geometry/src/measure.rs	pole_angles	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	inferred	active
+rust/crates/geometry/src/topology.rs	pole_angles	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	inferred	active
+verification/verus/pole_angles/area.json	-	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	design	active
+verification/verus/pole_angles/area.json	pole_angles	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	design	active
+verification/verus/pole_angles/laws.rs	-	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	design	active
+verification/verus/pole_angles/laws.rs	pole_angles	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	design	active
+verification/verus/pole_angles/proof.rs	-	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	design	active
+verification/verus/pole_angles/proof.rs	pole_angles	verus	keep	r-w4-query	No longitude at a pole counts twice (pole_angles)	design	active
+rust/crates/geometry/src/arcs/seam.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+rust/crates/geometry/src/float.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+rust/crates/geometry/src/boxes.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+rust/crates/geometry/src/bounds_generated.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+rust/crates/geometry/src/arcs.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
+rust/crates/geometry/src/lib.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
+rust/crates/geometry/src/measure.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
+rust/crates/geometry/src/planar.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
+rust/crates/geometry/src/topology.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	inferred	active
+verification/verus/seam_cuts/area.json	-	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+verification/verus/seam_cuts/area.json	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+verification/verus/seam_cuts/laws.rs	-	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+verification/verus/seam_cuts/laws.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+verification/verus/seam_cuts/proof.rs	-	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
+verification/verus/seam_cuts/proof.rs	seam_cuts	verus	keep	r-w4-query	A ring that is read without its cuts along the antimeridian loses no other position (seam_cuts)	design	active
