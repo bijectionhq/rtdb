@@ -1195,12 +1195,33 @@ An operator does this, as read in the code and not tried:
 
 1. If a newer version of RTDB ran before, start that version again. It can read what it wrote, and it finishes the erase.
 2. If an object is lost or damaged, put it back from a version of the bucket or from its recovery copy, under the same name and with the same bytes. The next attempt finishes the erase.
-3. Otherwise suspend the attempts, so that no node opens the database, and read its masking mark. **If the mark is at the position of the erase or above it, stop here:** readers use the entry, and the next section applies.
-   If it is below, no reader has used the entry. Keep a copy of the object `data/<domain>/erase-ledger/<database>/<position>`, with the position in 16 hexadecimal digits, and remove that object. Leave its pages.
+3. Otherwise suspend the attempts, so that no node opens the database, and read its masking mark. **If the mark is at the position of the erase or above it, stop here:** readers use the entry, and the section "An erase ledger that lost an entry" applies.
+   If it is at no position and the entry cannot be read, the mark itself may have been lost: the section "A first entry that cannot be read" says how to tell. Remove nothing before.
+   Otherwise, if it is below, no reader has used the entry. Keep a copy of the object `data/<domain>/erase-ledger/<database>/<position>`, with the position in 16 hexadecimal digits, and remove that object. Leave its pages.
    Then let a node with an empty read cache open the database. It writes the entry again from the log.
    If the recovery bucket has a copy of the entry, the node puts that copy back instead. A copy is sent only after its writer compared it with the log, so a program that refuses it is older than that writer, and step 1 applies.
 
 Report the fault in each case but the first: no step of RTDB writes an entry that differs from the log.
+
+### A first entry that cannot be read
+
+A ledger can hold one entry while its masking mark is at no position. Then one of two things happened, and only the number in the entry tells which:
+
+- A writer stored the first entry and stopped before it raised the mark. The erase is not acknowledged.
+- The mark was lost and was opened again at no position. The erase may be acknowledged, and a reader that takes the ledger as empty can show the erased rows.
+
+If the entry cannot be read, nobody knows which it is. So every reader of the ledger refuses with the code of the fault that the entry gave: the database, and each descendant that has it as an ancestor.
+A writer refuses here before it comes to the owed erase, so `RtdbOwedEraseRefused` is not raised. `RtdbOpenRefused` is, with a line that names the database, the position and this section.
+Nothing else is lost by it. The log, the files and the entry stay as they are, and a read that is answered again ends the refusal by itself.
+
+An operator does this, as read in the code and not tried:
+
+1. Look at the fault in the line. A key home that is damaged, denied or down is repaired there, and the ledger opens again. The entry has no fault then.
+2. If the entry is damaged, put `data/<domain>/erase-ledger/<database>/<position>` back from a version of the bucket or from its recovery copy, under the same name and with the same bytes.
+3. If no copy exists, look for an older version of the masking mark that names a position, for the object `lineage/<database>/lost-mark`, and for an earlier alert `RtdbMaskingMarkLost` of this database.
+   If one of them is there, the mark was lost, and the section "When the writer cannot decide" applies.
+   If the bucket keeps no versions, nothing proves that the mark was never raised. Treat it as lost.
+4. Only if older versions show that the mark never named a position, keep a copy of the entry and remove it, as step 3 of the section above says. The next writer writes it again from the log.
 
 ## An erase ledger that lost an entry
 

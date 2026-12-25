@@ -433,7 +433,7 @@ impl MaskingMarks {
                 // The entry went after it was listed.
                 Err(error) if FailedRead::of(&error) == FailedRead::Absent => {}
                 // Its number is not known, also where it is damaged. So the ledger cannot be told from one that lost its mark.
-                Err(error) => return Err(error),
+                Err(error) => return Err(unnumbered(db, *position, error)),
             }
         }
         Ok(crate::settled::frontier(store, &self.domain, db).await?.is_some()
@@ -900,6 +900,17 @@ fn committed_prefix(mut positions: Vec<u64>, issuer: Uuid, mark: MaskingMark, re
         Counted::Retired => Err(retirement::erase_retired()),
         Counted::Missing => Err(short_of(issuer, through)),
     }
+}
+
+/// `refused` met the only entry of the ledger of `issuer`, under a mark at no position. It keeps its code, and tells an operator
+/// what is not known and what to do.
+fn unnumbered(issuer: Uuid, position: u64, mut refused: Anomaly) -> Anomaly {
+    refused.message = Some(format!(
+        "The only entry of the erase ledger of {issuer}, at {position}, cannot be read, and its masking mark is at no position. So nobody can \
+         say whether the mark was lost, and no reader of the ledger opens: {refused}. The section \"A first entry that cannot be read\" of \
+         dev/architecture/erasure.md says what to do"
+    ));
+    refused
 }
 
 fn short_of(issuer: Uuid, through: u64) -> Anomaly {
@@ -3692,7 +3703,9 @@ mod tests {
             (Error::CorruptUnit { key: entry.clone(), reason: "test".into() }, rtdb_blob::error::CORRUPT_UNIT),
         ] {
             probe.fail_next_read(&entry, error);
-            assert_eq!(marks.had_a_mark(&store, issuer, &[40]).await.unwrap_err().code, code);
+            let refused = marks.had_a_mark(&store, issuer, &[40]).await.unwrap_err();
+            assert_eq!(refused.code, code);
+            assert!(refused.message.is_some_and(|text| text.contains("A first entry that cannot be read") && text.contains(&issuer.to_string())));
         }
         assert!(marks.had_a_mark(&store, issuer, &[40]).await.unwrap());
         assert!(!marks.had_a_mark(&store, issuer, &[41]).await.unwrap(), "an entry that is gone shows nothing");
