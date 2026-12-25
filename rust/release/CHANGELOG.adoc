@@ -1480,6 +1480,8 @@ A request with a field that the serving build does not read, unknown or retired,
 Until this release such a field was mostly dropped: a condition of a newer client was not judged, a request for a later page got the first one again, and an attach succeeded without admitting the tenants that it named.
 During a rolling upgrade an older node refuses a request with a field of the new build, so use a new field only when every node that can serve the call has it.
 
+The members of a pool refuse such a field too when one asks another for a mark, so replace the nodes of a pool together. While two builds run in it, a reader of an idle database can wait for its newest cut.
+
 === Audited reads are refused
 
 A `Read` or `SealedRead` with `require_audit_proof` is now refused with `UNIMPLEMENTED`, `NOT_APPLIED` and the feature `data.audited-read`.

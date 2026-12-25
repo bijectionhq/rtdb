@@ -9,6 +9,7 @@
 pub mod cut;
 pub mod holds;
 pub mod reach;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod table;
 pub mod unit;
 

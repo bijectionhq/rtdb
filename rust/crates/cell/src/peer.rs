@@ -35,6 +35,7 @@ pub mod control_entries;
 pub mod idle_owner;
 pub mod image_holders;
 pub mod keeper_probes;
+pub(crate) mod mark_codec;
 pub mod node;
 pub mod pool_dues;
 mod relay_admission;

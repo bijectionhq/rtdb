@@ -1,23 +1,18 @@
 //! Admits a message only if its table has every field that it carries. Prost drops the others, so a request with a retired
 //! field, or with one of a later build, would run without what it asks for, and a client would take an answer for whole.
+//! `rtdb_wire::fields` has the walk, and this file has the rules of the adapter's protocols and their refusals.
 //! The same walk sums what Prost may allocate for a request, so that its codec charges the memory before it decodes.
 
-use std::{collections::{BTreeMap, HashMap, HashSet}, marker::PhantomData, sync::LazyLock};
+use std::{collections::HashMap, marker::PhantomData, sync::LazyLock};
 
 use bytes::Buf;
-use prost::{
-    Message, Name,
-    encoding::{DecodeContext, WireType, decode_key, decode_varint, skip_field},
-};
-use prost_types::{
-    DescriptorProto, FieldDescriptorProto, FileDescriptorSet, field_descriptor_proto::{Label, Type},
-};
+use prost::{Message, Name};
 use tonic::{Status, codec::{Codec, DecodeBuf, Decoder}};
 use tonic_prost::{ProstCodec, ProstEncoder};
 
 use rtdb_typed::model::MAX_QUERIES;
 use rtdb_value::error::{Anomaly, Code, IncorrectKind, Kind};
-use rtdb_wire::told::table::{Outside, field_at};
+use rtdb_wire::fields::{Admit, Fault, Rules, Schemas, TEXT_BYTES, Walked};
 
 use crate::data::v1::{self as data, refusal::{InvalidRequest, Reason, UnreadField}};
 
@@ -26,73 +21,8 @@ include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
 /// An answer carries a field that this build does not have. What it tells of may have happened.
 pub const UNREAD_ANSWER: Code = Code::new("rtdb.adapter/unread-answer", Kind::Incorrect(IncorrectKind::Invalid));
 
-type AdmitReply = fn(&[u8]) -> Result<(), Status>;
-
-struct MessageSchema {
-    /// The full name, as a refusal tells it.
-    name: String,
-    /// Numbers of a placed certificate, which this build cannot check.
-    critical: Vec<u32>,
-    /// The number of each field, in the order of `fields`.
-    numbers: Vec<u32>,
-    fields: Vec<FieldSchema>,
-    admit: Option<AdmitReply>,
-}
-
-struct FieldSchema {
-    /// The place of a message field's type in [`Schemas::messages`].
-    child: Option<usize>,
-    memory: FieldMemory,
-    /// Whether the field holds the queries of a read, of which there are at most [`MAX_QUERIES`].
-    queries: bool,
-}
-
-/// What Prost may allocate for one occurrence of a field, beside what the messages in it take themselves.
-#[derive(Clone, Copy, Default)]
-struct FieldMemory {
-    each: usize,
-    /// For each byte of a body that is no message: the copy of a string, or the numbers of a packed list.
-    per_byte: usize,
-}
-
-/// A list grows by doubling, and holds its former part while it moves. Its first entry makes room for up to four. So the list
-/// takes at most four times its entries.
-const GROWTH: usize = 4;
-/// A map also keeps places free and a byte for each place, which this covers in every entry.
-const MAP_ENTRY_BYTES: usize = 24;
-/// What the allocation of a string or of bytes takes beside them.
-const TEXT_BYTES: usize = 64;
-
-impl FieldMemory {
-    /// `size` is that of the message in the field, or zero.
-    fn of(field: &FieldDescriptorProto, size: usize, map: bool) -> Self {
-        let listed = |size: usize| if field.label() == Label::Repeated { GROWTH * size } else { 0 };
-        let text = |size| Self { each: listed(size) + TEXT_BYTES, per_byte: 2 };
-        let number = |size: usize, wire: usize| Self { each: listed(size.max(2)), per_byte: listed(size).div_ceil(wire) };
-        match field.r#type() {
-            Type::Message if map => Self { each: listed(size + MAP_ENTRY_BYTES), per_byte: 0 },
-            // A message that leads back to its own type is boxed.
-            Type::Message => Self { each: listed(size).max(size), per_byte: 0 },
-            Type::String => text(size_of::<String>()),
-            Type::Bytes => text(size_of::<bytes::Bytes>()),
-            Type::Double | Type::Fixed64 | Type::Sfixed64 => number(8, 8),
-            Type::Float | Type::Fixed32 | Type::Sfixed32 => number(4, 4),
-            Type::Int64 | Type::Uint64 | Type::Sint64 => number(8, 1),
-            Type::Int32 | Type::Uint32 | Type::Sint32 | Type::Enum => number(4, 1),
-            Type::Bool => number(1, 1),
-            Type::Group => Self::default(),
-        }
-    }
-}
-
-/// What the walk through a request found.
-#[derive(Clone, Copy, Debug, Default)]
-pub struct Walked {
-    /// At least what Prost allocates for the message, its own size and its bytes included.
-    pub memory: usize,
-    /// Whether a read in it names more than [`MAX_QUERIES`] queries.
-    pub too_many_queries: bool,
-}
+type AdmitReply = Admit<Status>;
+type MessageSchema = rtdb_wire::fields::MessageSchema<Status>;
 
 macro_rules! reply_admission {
     ($($message:ty),+ $(,)?) => {
@@ -108,12 +38,7 @@ macro_rules! reply_admission {
     };
 }
 
-#[allow(clippy::expect_used, reason = "The build embeds the descriptor, so a bad one fails the first check of any build.")]
-static SCHEMAS: LazyLock<Schemas> = LazyLock::new(|| {
-    let descriptors = [include_bytes!(concat!(env!("OUT_DIR"), "/adapter-descriptor.bin")).as_slice(), rtdb_wire::DESCRIPTOR];
-    let files = descriptors.into_iter().flat_map(|descriptor| {
-        FileDescriptorSet::decode(descriptor).expect("Prost emits each descriptor and its messages from the same schema").file
-    });
+static SCHEMAS: LazyLock<Schemas<Status>> = LazyLock::new(|| {
     let admission = reply_admission![
         data::Refusal,
         data::WitnessInvalidated,
@@ -122,80 +47,37 @@ static SCHEMAS: LazyLock<Schemas> = LazyLock::new(|| {
         data::PlaceCensusReply,
         data::PlanJoinOrderAnswer,
     ];
-    let mut messages = BTreeMap::new();
-    for file in files {
-        let package = file.package.unwrap_or_default();
-        let package = if package.is_empty() { package } else { format!(".{package}") };
-        for message in file.message_type {
-            collect(&mut messages, &package, message);
-        }
-    }
-    let sizes: HashMap<&str, usize> = MESSAGE_SIZES.iter().chain(rtdb_wire::MESSAGE_SIZES).copied().collect();
-    let places: HashMap<String, usize> = messages.keys().cloned().zip(0..).collect();
-    let maps: HashSet<String> = messages.iter()
-        .filter(|(_, message)| message.options.as_ref().is_some_and(|options| options.map_entry()))
-        .map(|(name, _)| name.clone()).collect();
-    let children = Children { places: &places, sizes: &sizes, maps: &maps };
-    let messages = messages.into_iter().map(|(name, message)| MessageSchema::of(&name, message, &children, &admission)).collect();
-    Schemas { messages, places }
+    let descriptors: [(&[u8], &[(&str, usize)]); 2] = [
+        (include_bytes!(concat!(env!("OUT_DIR"), "/adapter-descriptor.bin")), MESSAGE_SIZES),
+        (rtdb_wire::DESCRIPTOR, rtdb_wire::MESSAGE_SIZES),
+    ];
+    Schemas::of(&descriptors, &Rules { extensions: &extensions, most: &most, admit: &|name| admission.get(name).copied() })
 });
 
-struct Schemas {
-    messages: Vec<MessageSchema>,
-    places: HashMap<String, usize>,
-}
-
-/// Takes `message` and the messages declared in it, each under its full name.
-fn collect(messages: &mut BTreeMap<String, DescriptorProto>, parent: &str, mut message: DescriptorProto) {
-    let name = format!("{parent}.{}", message.name());
-    for nested in std::mem::take(&mut message.nested_type) {
-        collect(messages, &name, nested);
+/// Numbers of a placed certificate, which this build cannot check.
+fn extensions(message: &str) -> &'static [u32] {
+    match message {
+        ".rtdb.data.v1.EdepEvidence" => &[2],
+        ".rtdb.data.v1.CutCertificate" => &[17],
+        ".rtdb.data.v1.ReadPage" => &[12, 13],
+        ".rtdb.data.v1.OwnerFrame.Sealed" => &[3, 4, 5],
+        ".rtdb.data.v1.Applied" => &[14],
+        ".rtdb.cell.v1.PoolWatchHead" => &[12, 13],
+        ".rtdb.cell.v1.HeadEvidence" => &[14, 15],
+        ".rtdb.cell.v1.ForkBirthEvidence" => &[3],
+        ".rtdb.cell.v1.ForkRequest" => &[14],
+        ".rtdb.cell.v1.RestoreDone" => &[7, 8, 9, 10, 11],
+        _ => &[],
     }
-    messages.insert(name, message);
 }
 
-/// What the schema of a message says of the messages in its fields, by their type names.
-struct Children<'a> {
-    places: &'a HashMap<String, usize>,
-    sizes: &'a HashMap<&'a str, usize>,
-    maps: &'a HashSet<String>,
-}
-
-impl MessageSchema {
-    #[allow(clippy::expect_used, reason = "protoc declares the type of every message field in the embedded descriptors, and the build writes the size of each.")]
-    fn of(
-        name: &str, message: DescriptorProto, children: &Children<'_>, admission: &HashMap<String, AdmitReply>,
-    ) -> Self {
-        let (numbers, fields) = message.field.into_iter().map(|field| {
-            let child = (field.r#type() == Type::Message)
-                .then(|| *children.places.get(field.type_name()).expect("a message field has a declared type"));
-            let size = child.map_or(0, |_| *children.sizes.get(field.type_name()).expect("a declared message has a size"));
-            let memory = FieldMemory::of(&field, size, children.maps.contains(field.type_name()));
-            let queries = matches!(name, ".rtdb.data.v1.ReadRequest" | ".rtdb.data.v1.SealedReadRequest") && field.name() == "queries";
-            (field.number() as u32, FieldSchema { child, memory, queries })
-        }).unzip();
-        let critical = match name {
-            ".rtdb.data.v1.EdepEvidence" => vec![2],
-            ".rtdb.data.v1.CutCertificate" => vec![17],
-            ".rtdb.data.v1.ReadPage" => vec![12, 13],
-            ".rtdb.data.v1.OwnerFrame.Sealed" => vec![3, 4, 5],
-            ".rtdb.data.v1.Applied" => vec![14],
-            ".rtdb.cell.v1.PoolWatchHead" => vec![12, 13],
-            ".rtdb.cell.v1.HeadEvidence" => vec![14, 15],
-            ".rtdb.cell.v1.ForkBirthEvidence" => vec![3],
-            ".rtdb.cell.v1.ForkRequest" => vec![14],
-            ".rtdb.cell.v1.RestoreDone" => vec![7, 8, 9, 10, 11],
-            _ => Vec::new(),
-        };
-        let admit = admission.get(name).copied();
-        Self { name: name.trim_start_matches('.').to_owned(), critical, numbers, fields, admit }
-    }
+/// A read names at most [`MAX_QUERIES`] queries.
+fn most(message: &str, field: &str) -> Option<usize> {
+    (matches!(message, ".rtdb.data.v1.ReadRequest" | ".rtdb.data.v1.SealedReadRequest") && field == "queries").then_some(MAX_QUERIES)
 }
 
 fn schema<M: Name>() -> Result<&'static MessageSchema, Status> {
-    let name = format!(".{}", M::full_name());
-    SCHEMAS.places.get(&name).map(|place| &SCHEMAS.messages[*place])
-        .ok_or_else(|| Status::internal(format!("The adapter descriptor has no message {name}")))
+    SCHEMAS.schema::<M>().ok_or_else(|| Status::internal(format!("The adapter descriptor has no message {}", M::full_name())))
 }
 
 /// What the message is. Every kind is refused for a field that its table does not have.
@@ -210,73 +92,38 @@ enum Check {
 
 /// The refusal of a message for the field `number`, which would be lost. What an answer that cannot be read tells of is
 /// unknown, so its refusal never says that nothing was applied.
-fn unread(schema: &MessageSchema, number: u32, mode: Check) -> Status {
-    let request = crate::status::unread_field_status(&schema.name, number);
+fn unread(message: &str, number: u32, mode: Check) -> Status {
+    let request = crate::status::unread_field_status(message, number);
     if mode == Check::Request {
         return request;
     }
     let status = rtdb_wire::grpc::anomaly(Anomaly::from_code(UNREAD_ANSWER, request.message()).with_prior_use_unknown());
     let refusal = data::Refusal::new(Reason::InvalidRequest(InvalidRequest {
-        unread: Some(UnreadField { message: schema.name.clone(), number }), ..Default::default()
+        unread: Some(UnreadField { message: message.to_owned(), number }), ..Default::default()
     }), data::RefusalEffect::MayHaveApplied);
     Status::with_details_and_metadata(
         status.code(), status.message(), refusal.encode_to_vec().into(), status.metadata().clone(),
     )
 }
 
-// Bound this traversal before Prost's own recursion checks run.
-const PROTO_RECURSION_LIMIT: usize = 100;
-
 fn malformed_reply(error: prost::DecodeError) -> Status {
     Status::invalid_argument(error.to_string())
 }
 
-fn check(bytes: &[u8], schema: &MessageSchema, mode: Check, depth: usize) -> Result<Walked, Status> {
-    let mut fields = bytes;
-    let (mut walked, mut queries) = (Walked::default(), 0);
-    while !fields.is_empty() {
-        let (tag, wire) = decode_key(&mut fields).map_err(malformed_reply)?;
-        let field = match field_at(&schema.numbers, &schema.critical, tag) {
-            Ok(place) => &schema.fields[place],
-            Err(Outside::Extension) => return Err(crate::status::edep_refusal(super::certificate::unsupported_extension())),
-            Err(Outside::NoField) => return Err(unread(schema, tag, mode)),
-        };
-        let memory = field.memory;
-        walked.memory = walked.memory.saturating_add(memory.each);
-        if field.queries {
-            queries += 1;
-            walked.too_many_queries |= queries > MAX_QUERIES;
+fn check(bytes: &[u8], schema: &'static MessageSchema, mode: Check) -> Result<Walked, Status> {
+    SCHEMAS.walk(schema, bytes, mode == Check::Reply).map_err(|fault| match fault {
+        Fault::NoField { message, number } => unread(message, number, mode),
+        Fault::Extension => crate::status::edep_refusal(super::certificate::unsupported_extension()),
+        Fault::Refused(status) => status,
+        fault @ (Fault::Malformed(_) | Fault::TooDeep | Fault::TooLarge | Fault::Truncated | Fault::NoSchema) => {
+            Status::invalid_argument(fault.to_string())
         }
-        if wire == WireType::LengthDelimited
-            && let Some(nested) = field.child
-        {
-            let remaining = depth.checked_sub(1)
-                .ok_or_else(|| Status::invalid_argument("Protobuf message nesting is too deep"))?;
-            let length = usize::try_from(decode_varint(&mut fields).map_err(malformed_reply)?)
-                .map_err(|_| Status::invalid_argument("Protobuf message is too large"))?;
-            let (body, rest) = fields.split_at_checked(length)
-                .ok_or_else(|| Status::invalid_argument("Protobuf message is truncated"))?;
-            let inner = check(body, &SCHEMAS.messages[nested], mode, remaining)?;
-            walked.memory = walked.memory.saturating_add(inner.memory);
-            walked.too_many_queries |= inner.too_many_queries;
-            fields = rest;
-        } else {
-            let before = fields.len();
-            skip_field(wire, tag, &mut fields, DecodeContext::default()).map_err(malformed_reply)?;
-            if wire == WireType::LengthDelimited {
-                walked.memory = walked.memory.saturating_add(memory.per_byte.saturating_mul(before - fields.len()));
-            }
-        }
-    }
-    if let (Check::Reply, Some(admit)) = (mode, schema.admit) {
-        admit(bytes)?;
-    }
-    Ok(walked)
+    })
 }
 
 /// Rejects a request that carries a field which its table, or that of a message in it, does not have, before Prost decodes it.
 pub fn check_request_fields<M: Name>(bytes: &[u8]) -> Result<Walked, Status> {
-    let walked = check(bytes, schema::<M>()?, Check::Request, PROTO_RECURSION_LIMIT)?;
+    let walked = check(bytes, schema::<M>()?, Check::Request)?;
     // The bytes of a request may stay with the message, whose fields point into them.
     let own = bytes.len().saturating_add(size_of::<M>() + TEXT_BYTES);
     Ok(Walked { memory: walked.memory.saturating_add(own), ..walked })
@@ -284,7 +131,7 @@ pub fn check_request_fields<M: Name>(bytes: &[u8]) -> Result<Walked, Status> {
 
 /// Decodes the wire shape for status relays. Client code uses `crate::status::decode_refusal`.
 pub fn decode_refusal(bytes: &[u8]) -> Result<data::Refusal, Status> {
-    check(bytes, schema::<data::Refusal>()?, Check::Refusal, PROTO_RECURSION_LIMIT)?;
+    check(bytes, schema::<data::Refusal>()?, Check::Refusal)?;
     data::Refusal::decode(bytes).map_err(malformed_reply)
 }
 
@@ -331,7 +178,7 @@ impl<R: Message + Default> Decoder for CheckedReply<R> {
     fn decode(&mut self, frame: &mut DecodeBuf<'_>) -> Result<Option<R>, Status> {
         let bytes = frame.copy_to_bytes(frame.remaining());
         let schema = self.schema.as_ref().map_err(Clone::clone)?;
-        check(&bytes, schema, Check::Reply, PROTO_RECURSION_LIMIT)?;
+        check(&bytes, schema, Check::Reply)?;
         R::decode(bytes).map(Some).map_err(malformed_reply)
     }
 }
@@ -352,7 +199,7 @@ mod tests {
     }
 
     fn check_reply<R: Name>(reply: R) -> Result<(), Status> {
-        check(&reply.encode_to_vec(), schema::<R>()?, Check::Reply, PROTO_RECURSION_LIMIT).map(drop)
+        check(&reply.encode_to_vec(), schema::<R>()?, Check::Reply).map(drop)
     }
 
     fn assert_unsupported_cut(status: Status) {
@@ -437,7 +284,7 @@ mod tests {
         let mut reply = Vec::new();
         encode(1, &b"pool-a".to_vec(), &mut reply);
         for schema in [schema::<GrantRootSet>().unwrap(), schema::<GrantRootsEdited>().unwrap()] {
-            assert_eq!(check(&reply, schema, Check::Reply, PROTO_RECURSION_LIMIT).unwrap_err().code(), tonic::Code::InvalidArgument);
+            assert_eq!(check(&reply, schema, Check::Reply).unwrap_err().code(), tonic::Code::InvalidArgument);
         }
     }
 

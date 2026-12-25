@@ -4,17 +4,18 @@ package rtdb.peer.v1;
 
 import "rtdb.error.v1.proto";
 
-// The base idle-owner protocol on the authenticated pool peer listener.
+// The base idle-owner protocol on the authenticated pool peer listener. Both ends refuse a message with a field that they do
+// not have.
 message MarkRequest {
   uint64 through = 1;
-  // R79: admitted epoch-free principal, bounded by the current home.
-  optional bytes principal = 2;
+  reserved 2;
+  reserved "principal";
 }
 
 message MarkReply {
   // The position of the mark, or 0 where the writer made none.
   uint64 w = 1;
-  // No batch after the mark is timed before this moment. Absent without a mark and from an earlier build.
+  // No batch after the mark is timed before this moment. A mark without it is refused.
   optional sint64 time_micros = 2;
   rtdb.error.v1.Error error = 15;
 }

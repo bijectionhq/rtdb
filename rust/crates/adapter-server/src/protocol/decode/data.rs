@@ -109,7 +109,7 @@ fn decode_read_frame<M: ReadFrame>(mut frame: impl Buf, memory: &DecodeMemory) -
 /// Charges what a checked request may take once it is decoded, or refuses it before that. The codec holds the charge while it
 /// decodes, and `memory` for as long as the call needs it.
 fn charge_walked(walked: Walked, memory: &DecodeMemory) -> std::result::Result<Arc<MemoryReservation>, Status> {
-    if walked.too_many_queries {
+    if walked.too_many {
         let most = rtdb_typed::model::MAX_QUERIES as u64;
         return Err(limit_exceeded_status(proto::refusal::LimitKind::BatchSize, Some(most), "a read names at most 64 queries"));
     }

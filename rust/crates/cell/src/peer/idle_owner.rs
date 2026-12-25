@@ -11,10 +11,9 @@ use rtdb_wire::{error_codec::encode_anomaly, idle_owner::{SERVICE, IDLE_OWNER_TI
 use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tonic::{Request, Response, Status, body::Body, server::{Grpc, NamedService, UnaryService}, transport::server::Connected};
-use tonic_prost::ProstCodec;
 use tower::Service;
 
-use super::{Dialer, ExtensionProtocol};
+use super::{Dialer, ExtensionProtocol, mark_codec::MarkCodec};
 use crate::{agent::Agent, seat::Seat};
 use rtdb_cell_membership::membership::WriterPeer;
 
@@ -125,7 +124,7 @@ impl Service<http::Request<Body>> for IdleOwnerService {
         }
         let method = IdleOwnerMark(Arc::clone(&self.0));
         Box::pin(async move {
-            let mut grpc = Grpc::new(ProstCodec::default())
+            let mut grpc = Grpc::new(MarkCodec::default())
                 .max_decoding_message_size(MAX_MESSAGE_BYTES)
                 .max_encoding_message_size(MAX_MESSAGE_BYTES);
             Ok(grpc.unary(method, request).await)

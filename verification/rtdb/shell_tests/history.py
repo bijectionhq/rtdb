@@ -142,7 +142,7 @@ class HistoryShellTests(ShellCase):
              "let _: PageRef = read(&mut rest)?;\n                if !rest.is_empty() {\n                    return Err(corrupt(\"Bytes follow a top page's anchor table\"));\n                }\n                return Err(super::extension::retired_layout());",
              "let _: PageRef = read(&mut rest)?;"),
             ("a protobuf field outside its table is refused before decode",
-             "Err(Outside::NoField) => return Err(unread(schema, tag, mode)),",
+             "Err(Outside::NoField) => return Err(Fault::NoField { message: &schema.name, number: tag }),",
              "Err(Outside::NoField) => return Ok(Walked::default()),"),
             ("ChangesOpen reserves the retired certificate reuse flag",
              'reserved 13;\n  reserved "reuse_certificates";',
@@ -167,7 +167,7 @@ class HistoryShellTests(ShellCase):
             ("Retired erase jobs refuse during queue selection",
              "&& !marker.is_after_erase()", "&& false"),
             ("A retired critical wire field refuses before Prost can discard it",
-             "let field = match field_at(&schema.numbers, &schema.critical, tag) {",
+             "let field = match field_at(&schema.numbers, schema.extensions, tag) {",
              "let field = match field_at(&schema.numbers, &[], tag) {"),
         ):
             self.check_rejected_replacements("s3e-typed-refusals", law, original, (mutant,))
@@ -4319,8 +4319,8 @@ class HistoryShellTests(ShellCase):
             ("The checked archive gates idle time before requesting a remote Beacon",
              "|mark| mark.at > archive.applied)", "|mark| mark.at >= archive.applied)"),
             ("The idle requester uses the authenticated Home route and Mark-only request",
-             "MarkRequest { through: through.0, principal: None }",
-             "MarkRequest { through: through.0, principal: Some(vec![0; 32]) }"),
+             "MarkRequest { through: through.0 }",
+             "MarkRequest { through: 0 }"),
             ("The idle requester uses the authenticated Home route and Mark-only request",
              "dialer.open_idle_owner(&member, database, &budget).await", "dialer.open_idle_owner(&member, DatabaseId::from_log_number(1), &budget).await"),
             ("The idle requester uses the authenticated Home route and Mark-only request",

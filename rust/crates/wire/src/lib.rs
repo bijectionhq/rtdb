@@ -6,7 +6,7 @@
 //! `rtdb.gateway.v1`, `rtdb.v1`, `rtdb.admin.v1`, `rtdb.peer.v1` and `rtdb.history` birth)
 //! and the single canonical `rtdb.error.v1.Error` <-> `Anomaly` codec.
 
-/// The schema of every message here except `rtdb.history`, for a check of a request's bytes before Prost drops a field.
+/// The schema of every message here except `rtdb.history`, for the check of a message's bytes before Prost drops a field ([`fields`]).
 pub const DESCRIPTOR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/core-descriptor.bin"));
 
 include!(concat!(env!("OUT_DIR"), "/message-sizes.rs"));
@@ -60,6 +60,7 @@ pub mod birth {
 }
 
 pub mod error_codec;
+pub mod fields;
 pub mod told;
 
 #[cfg(feature = "grpc")]
