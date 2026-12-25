@@ -742,18 +742,20 @@ impl PreparedTopology {
         Ok(-1)
     }
 
-    /// The vertices of a value's lines in their order, each direction once, as it is written first. Every end is one of
+    /// The vertices of a value's lines, each direction once, as it is written first: where each line starts and stops, which
+    /// is where most lines end, and then all of them in their order. Every end is one of
     /// them: an edge leaves a point within it both ways, so without a vertex the number of directions is even. A line that
     /// folds back ends at the fold, and one that another line goes on along does not end there.
     fn line_vertices(&self, geometry: &Geometry, work: &mut GeometryWork) -> Result<Vec<Pos>, GeometryRefusal> {
         let lines = geometry.lines();
         let count = lines.iter().map(|line| line.len()).sum::<usize>();
-        work.charge(count)?;
+        work.charge(count.saturating_add(lines.len().saturating_mul(2)))?;
         work.allocate(count.saturating_mul(80))?;
         let mut seen = std::collections::BTreeSet::new();
         Ok(lines
-            .into_iter()
-            .flatten()
+            .iter()
+            .flat_map(|line| line.first().into_iter().chain(line.last()))
+            .chain(lines.iter().copied().flatten())
             .copied()
             .filter(|vertex| seen.insert(arcs::embed(&self.frame, *vertex).map(f64::to_bits)))
             .collect())

@@ -9,7 +9,8 @@ fn close(actual: Pos, expected: Pos, tolerance: f64, context: &str) {
     }
 }
 
-/// Metres that the map examples of others give for a position, digits cut off:
+/// Metres that the map examples of others give for a position, digits cut off (one
+/// lies on a whole metre, but for the last bits):
 /// Paris, Sydney and a position beside each pole.
 #[test]
 fn positions_project_to_the_metres_of_published_references() {
@@ -23,7 +24,9 @@ fn positions_project_to_the_metres_of_published_references() {
         (north, 2_001_937.0, 1_888_989.0),
         (south, 2_048_075.0, 1_972_243.0),
     ] {
-        assert_eq!((projected.easting.floor(), projected.northing.floor()), (easting, northing));
+        for (metres, whole) in [(projected.easting, easting), (projected.northing, northing)] {
+            assert!((whole - 1e-6..whole + 1.0).contains(&metres), "{metres} {whole}");
+        }
     }
 }
 

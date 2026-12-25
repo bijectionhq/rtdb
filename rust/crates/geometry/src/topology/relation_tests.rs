@@ -406,6 +406,9 @@ fn a_line_that_folds_back_ends_at_the_folds() {
     let folded = geometry(json!({"type":"LineString","coordinates":[[1,0],[2,0],[0,0],[1,0]]}));
     let work = &mut GeometryWork::default();
     assert_eq!(line_ends(&folded, work).unwrap(), [[2.0, 0.0], [0.0, 0.0]]);
+    // Where each line starts and stops comes first, so a line that leaves another within it changes no order.
+    let branched = geometry(json!({"type":"MultiLineString","coordinates":[[[0,0],[1,0],[2,0]],[[1,0],[1,1]]]}));
+    assert_eq!(line_ends(&branched, work).unwrap(), [[0.0, 0.0], [2.0, 0.0], [1.0, 0.0], [1.0, 1.0]]);
     for (other, expected) in [
         (json!({"type":"Point","coordinates":[5,5]}), "FF1FF00F2"),
         (json!({"type":"Point","coordinates":[1,0]}), "0F1FF0FF2"),
