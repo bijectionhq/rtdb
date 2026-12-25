@@ -15,7 +15,7 @@ use vstd::{multiset::Multiset, prelude::*, relations::{strongly_connected, trans
 
 /// At most `room` rows. `heap` holds the place of each once, and orders them from when there is no more room.
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
-pub(super) struct FirstRows<T> {
+pub(crate) struct FirstRows<T> {
     rows: Vec<T>,
     heap: Vec<usize>,
     room: usize,
@@ -75,15 +75,20 @@ pub(super) open spec fn firsts<T>(before: Before<T>, held: Seq<T>, room: nat, se
 }
 
 impl<T> FirstRows<T> {
-    pub(super) closed spec fn held(self) -> Seq<T> { self.rows@ }
+    pub(crate) closed spec fn held(self) -> Seq<T> { self.rows@ }
 
-    pub(super) closed spec fn holds_up_to(self) -> nat { self.room as nat }
+    pub(crate) closed spec fn holds_up_to(self) -> nat { self.room as nat }
 
-    pub(super) closed spec fn sound(self, before: Before<T>) -> bool {
+    pub(crate) closed spec fn sound(self, before: Before<T>) -> bool {
         &&& 0 < self.room && self.rows@.len() <= self.room && self.heap@.len() == self.rows@.len()
         &&& places(self.heap@, self.rows@.len())
         &&& self.rows@.len() == self.room ==> ordered_from(by_latest(self.rows@, before), self.heap@, 0)
     }
+
+    pub(crate) closed spec fn is_full(self) -> bool { self.rows@.len() == self.room }
+
+    /// The place of the last row, once there is no more room.
+    pub(crate) closed spec fn latest_at(self) -> int { self.heap@[0] as int }
 }
 
 pub(crate) proof fn compares<T>(before: Before<T>, a: T, b: T)
@@ -313,6 +318,101 @@ pub(super) fn offer<T, P: Fn(&T, &T) -> bool + Copy>(first: &mut FirstRows<T>, i
         }
         return Offered::Refused(item);
     }
+    #[cfg(verus_keep_ghost)]
+    proof! { compares(before, held[latest as int], offered); }
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(before) }
+    let gone = replace_latest(first, item, later);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|seen: Multiset<T>| #[trigger] firsts(before, held, room, seen) implies
+            firsts(before, held.update(latest as int, offered), room, seen.insert(offered)) by {
+            a_row_replaces(before, held, room, seen, offered, latest as int);
+        }
+    }
+    Offered::Replaced(gone)
+}
+
+/// Holds all of `rows` and has no more room. A merge holds the heads of its runs so, in the order turned round.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(before): Ghost<Before<T>>
+    requires ranks(before), tells_later(later, before), 0 < rows@.len(),
+    ensures out.sound(before), out.is_full(), out.held() == rows@,
+))]
+pub(crate) fn every_row<T, P: Fn(&T, &T) -> bool + Copy>(rows: Vec<T>, later: P) -> FirstRows<T> {
+    let room = rows.len();
+    let mut heap: Vec<usize> = Vec::with_capacity(room);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        broadcast use vstd::multiset::group_multiset_properties;
+        heap@.to_multiset_ensures();
+        assert(heap@.to_multiset() =~= Multiset::empty()) by { assert(heap@ =~= Seq::empty()); }
+        assert(places(heap@, 0));
+    }
+    let mut next = 0;
+    #[cfg_attr(verus_keep_ghost, verus_spec(
+        invariant next <= room, heap@.len() == next, places(heap@, next as nat),
+        decreases room - next,
+    ))]
+    while next < room {
+        #[cfg(verus_keep_ghost)]
+        proof_decl! { let ghost was = heap@; }
+        heap.push(next);
+        #[cfg(verus_keep_ghost)]
+        proof! {
+            broadcast use vstd::multiset::group_multiset_properties;
+            was.to_multiset_ensures();
+            assert(heap@ =~= was.push(next));
+            assert(places(heap@, next as nat + 1));
+        }
+        next += 1;
+    }
+    let mut first = FirstRows { rows, heap, room };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(before) }
+    arranged(&mut first, later);
+    first
+}
+
+/// The last of the held rows and its place.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(before): Ghost<Before<T>>
+    requires ranks(before), first.sound(before), first.is_full(),
+    ensures
+        0 <= first.latest_at() < first.held().len(),
+        out.0 == first.latest_at(),
+        *out.1 == first.held()[first.latest_at()],
+        forall|i: int| 0 <= i < first.held().len() ==> before(#[trigger] first.held()[i], *out.1),
+))]
+pub(crate) fn latest_row<T>(first: &FirstRows<T>) -> (usize, &T) {
+    let latest = first.heap[0];
+    #[cfg(verus_keep_ghost)]
+    proof! { the_root_is_the_latest(first.rows@, first.heap@, before); }
+    (latest, &first.rows[latest])
+}
+
+/// Puts `item` in the place of the last row, wherever it stands in the order.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(before): Ghost<Before<T>>
+    requires ranks(before), tells_later(later, before), old(first).sound(before), old(first).is_full(),
+    ensures
+        final(first).sound(before),
+        final(first).is_full(),
+        final(first).holds_up_to() == old(first).holds_up_to(),
+        0 <= old(first).latest_at() < old(first).held().len(),
+        final(first).held() == old(first).held().update(old(first).latest_at(), item),
+        out == old(first).held()[old(first).latest_at()],
+))]
+pub(crate) fn replace_latest<T, P: Fn(&T, &T) -> bool + Copy>(first: &mut FirstRows<T>, item: T, later: P) -> T {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost held = first.rows@;
+        let ghost heap = first.heap@;
+        let ghost offered = item;
+    }
+    let latest = first.heap[0];
+    #[cfg(verus_keep_ghost)]
+    proof! { the_root_is_the_latest(held, heap, before); }
     first.rows.push(item);
     let gone = first.rows.swap_remove(latest);
     #[cfg(verus_keep_ghost)]
@@ -320,11 +420,6 @@ pub(super) fn offer<T, P: Fn(&T, &T) -> bool + Copy>(first: &mut FirstRows<T>, i
         let now = held.update(latest as int, offered);
         assert(first.rows@ =~= now);
         assert(gone == held[latest as int]);
-        compares(before, held[latest as int], offered);
-        assert forall|seen: Multiset<T>| #[trigger] firsts(before, held, room, seen) implies
-            firsts(before, now, room, seen.insert(offered)) by {
-            a_row_replaces(before, held, room, seen, offered, latest as int);
-        }
         let (old_order, order) = (by_latest(held, before), by_latest(now, before));
         assert forall|child: int| 0 < child < heap.len() && 1 <= parent(child)
             implies no_later(order, heap[parent(child)], #[trigger] heap[child]) by {
@@ -338,7 +433,7 @@ pub(super) fn offer<T, P: Fn(&T, &T) -> bool + Copy>(first: &mut FirstRows<T>, i
     #[cfg(verus_keep_ghost)]
     proof_with! { Ghost(before) }
     settled(first, later);
-    Offered::Replaced(gone)
+    gone
 }
 
 /// Orders the places once the last room is taken.

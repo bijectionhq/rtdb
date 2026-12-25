@@ -23,7 +23,7 @@ use crate::{
 };
 
 use crate::page_note::{LeavesRead, end_page};
-use super::{Query, RankedWindow, Shape, ranked::{Rank, RankedPosition}, region_end::{Before, Next, depends_through, next_entry}};
+use super::{Query, RankedWindow, Shape, leaf_walk::{LeafPlace, same_leaf}, ranked::{Rank, RankedPosition}, region_end::{Before, Next, depends_through, next_entry}};
 
 pub const MAX_WKB_BYTES: usize = 1 << 20;
 /// The first ring a distance read seeks, in metres, unless its continuation already lies farther out.
@@ -73,11 +73,7 @@ pub struct SpatialProbe<'a> {
     full: Vec<LeafRange>,
 }
 
-/// Where one index entry stands in a region's leaf order: its cell, row id and place.
-pub type LeafOrder = (u64, Vec<u8>, Vec<u8>);
-
-/// The same, borrowed.
-pub(crate) type LeafPlace<'a> = (u64, &'a [u8], &'a [u8]);
+pub use super::leaf_walk::LeafOrder;
 
 pub(crate) fn leaf_place((cell, id, place): &LeafOrder) -> LeafPlace<'_> { (*cell, id.as_slice(), place.as_slice()) }
 
@@ -196,11 +192,8 @@ impl<'a> SpatialProbe<'a> {
         Ok(posting_meeting(entry, leaf, &self.leaves, &self.sought)?.is_some())
     }
 
-    pub fn resumes_here(&self, cell: u64, row: &Row) -> bool {
-        self.resumes(&(cell, row.id.clone(), row.place.clone()))
-    }
-
-    fn resumes(&self, (cell, id, place): &LeafOrder) -> bool {
+    /// Whether the page goes on at or behind `order`.
+    pub(crate) fn resumes(&self, (cell, id, place): &LeafOrder) -> bool {
         let Shape::Spatial { after: Some(after), .. } = &self.query.shape else { return true };
         let at = &after.position;
         let order = (*cell, id, place).cmp(&(at.cell, &at.id, &at.place));
@@ -221,7 +214,7 @@ impl<'a> SpatialProbe<'a> {
         let behind = window.beyond_page(Rank { score: F64(0.0), cell: order.0 }, order.1, order.2);
         let before = match last {
             None => Before::Nothing,
-            Some(last) if last == order => Before::Itself,
+            Some(last) if same_leaf(last, order) => Before::Itself,
             Some(_) => Before::Another,
         };
         match (next_entry(behind, before, || self.work.burn()), last) {

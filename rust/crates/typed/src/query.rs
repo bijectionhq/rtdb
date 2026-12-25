@@ -31,6 +31,8 @@ mod pair_page;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod region_end;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod leaf_walk;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod binding;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod premise;

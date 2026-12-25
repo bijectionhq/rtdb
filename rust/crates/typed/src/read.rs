@@ -23,7 +23,7 @@
 //! valid time, not its retained history.
 
 use rtdb_value::{coord::WriterEpoch, timestamp::Timestamp};
-use std::{cmp::Ordering, collections::{BTreeMap, BTreeSet, BinaryHeap}, future::Future, sync::Arc};
+use std::{collections::{BTreeMap, BTreeSet}, future::Future, sync::Arc};
 
 use rtdb_value::{
     coord::{TimedCut as Cut, Version},
@@ -57,7 +57,7 @@ use crate::{
     ordered_merge::{Candidate, OrderedMerge, Steps, order_slices, page},
     page_note::{GroupsRead, end_page},
     model::{ColumnType, Defined, F64, IndexKind, Row, TableDef, TableName, Value as TypedValue},
-    query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, LiveRows, Met, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, binding::{before_request, joined}, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit, leaf_place},
+    query::{AggregateFold, AggregateFragment, Answer, ExpiryUnknown, FirstExpiry, JoinCursor, LeafOrder, leaf_walk::{self, LeafHead}, LiveRows, Met, Nearness, Projection, Query, Rank, RankedPage, RankedPageMeta, RankedPosition, RankedWindow, ReadFootprint, SectionCursor, SectionPosition, Shape, SpatialProbe, TextServed, binding::{before_request, joined}, VectorCandidate, VectorCandidates, VectorRanking, VectorStatistics, effective_limit, leaf_place},
     seek::{self as index, Index, ReadSeek},
     text::{Document, TextRead},
     total_basis::TotalBasis,
@@ -2903,26 +2903,25 @@ async fn region_entries<'section, S: SectionSource>(
         let mut entries = Vec::with_capacity(ranges.len());
         for range in &ranges { entries.push(probe.entries(reads.at(range)?, range, now)); }
         sought.extend(ranges);
-        let mut heads = BinaryHeap::new();
-        for (range, entries) in entries.iter_mut().enumerate() {
-            if let Some(entry) = entries.next() { heads.push(LeafHead { order: probe.leaf_order(entry, leaves.first)?, range, entry }); }
-        }
-        while !heads.is_empty() {
+        let mut heads = Vec::with_capacity(entries.len());
+        for entries in &mut entries { heads.push(leaf_head(probe, entries.next(), leaves.first)?); }
+        let mut walk = leaf_walk::begin_walk(heads);
+        while leaf_walk::first_entry(&walk).is_some() {
             let mut batch = Vec::with_capacity(batch_limit);
             while batch.len() < batch_limit {
-                let Some(head) = heads.peek() else { break };
+                let Some((range, next)) = leaf_walk::first_entry(&walk) else { break };
                 // Every range contributes its least remaining prefix. Even a
                 // masked or secondary posting bounds all later nominations.
-                let (cell, id, place) = &head.order;
+                let (cell, id, place) = &next.order;
                 if window.beyond_page(Rank { score: F64(0.0), cell: *cell }, id, place) {
                     if batch.is_empty() { return Ok(None); }
                     break;
                 }
-                let Some(LeafHead { order, range, entry }) = heads.pop() else { break };
                 let rest = entries.get_mut(range).ok_or_else(|| invalid_predicate("A spatial range has no entries"))?;
-                if let Some(next) = rest.next() {
-                    heads.push(LeafHead { order: probe.leaf_order(next, leaves.first)?, range, entry: next });
-                }
+                let follower = leaf_head(probe, rest.next(), leaves.first)?;
+                let Some(LeafHead { order, entry }) = leaf_walk::take_entry(&mut walk, follower) else {
+                    return Err(Anomaly::from_code(rtdb_index::errors::CORRUPT_SECTION, "A spatial index range is not in key order"));
+                };
                 // Another cell of a shape met earlier, or a point a cell seek passes, is not read again.
                 if !probe.meets_here(entry, &order)? { continue; }
                 let key = rtdb_value::place::row_key(&order.2, &order.1);
@@ -2957,25 +2956,10 @@ async fn region_entries<'section, S: SectionSource>(
     Ok(None)
 }
 
-/// The next entry of one posting range, ordered for a min-heap by the region's leaf order, then by range.
-struct LeafHead<'e> {
-    order: LeafOrder,
-    range: usize,
-    entry: &'e SignedEntry,
+/// The next entry of one posting range of a region, whose leaves begin at `floor`.
+fn leaf_head<'e>(probe: &SpatialProbe<'_>, entry: Option<&'e SignedEntry>, floor: u64) -> Result<Option<LeafHead<&'e SignedEntry>>> {
+    entry.map(|entry| Ok(LeafHead { order: probe.leaf_order(entry, floor)?, entry })).transpose()
 }
-
-impl Ord for LeafHead<'_> {
-    fn cmp(&self, other: &Self) -> Ordering {
-        (&other.order, other.entry.version, other.range).cmp(&(&self.order, self.entry.version, self.range))
-    }
-}
-impl PartialOrd for LeafHead<'_> {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> { Some(self.cmp(other)) }
-}
-impl PartialEq for LeafHead<'_> {
-    fn eq(&self, other: &Self) -> bool { self.cmp(other).is_eq() }
-}
-impl Eq for LeafHead<'_> {}
 
 /// Where an ordered page is read.
 #[derive(Clone, Copy)]

@@ -1165,7 +1165,7 @@ The table says what is registered. A run record says what passed.
 | [`firing_class`](../verus/firing_class/area.json) | 2 | 2 | `rust/crates/writer/src/pipeline/writer/firing_gate/class_step.rs` |
 | [`first_expiry`](../verus/first_expiry/area.json) | 6 | 4 | `rust/crates/typed/src/read/first_expiry/proved.rs` |
 | [`first_ids`](../verus/first_ids/area.json) | 9 | 8 | `rust/crates/fold-persisted/src/persisted/first_ids.rs` |
-| [`first_rows`](../verus/first_rows/area.json) | 5 | 3 | `rust/crates/typed/src/read/first_rows.rs` |
+| [`first_rows`](../verus/first_rows/area.json) | 8 | 4 | `rust/crates/typed/src/read/first_rows.rs` |
 | [`flat_key`](../verus/flat_key/area.json) | 4 | 7 | `rust/crates/query-operators/src/scalar_key/flat_key.rs` |
 | [`flat_truth`](../verus/flat_truth/area.json) | 20 | 17 | `rust/crates/format/src/key_bound.rs`, `rust/crates/query-operators/src/flat_scan.rs`, `rust/crates/value/src/flat_truth.rs` |
 | [`floor_raise`](../verus/floor_raise/area.json) | 6 | 8 | `rust/crates/log/src/restorable_floor/raise.rs` |
@@ -1314,6 +1314,7 @@ The table says what is registered. A run record says what passed.
 | [`lawful_keys`](../verus/lawful_keys/area.json) | 22 | 10 | `rust/crates/value/src/lawful_keys.rs` |
 | [`leaf_cover`](../verus/leaf_cover/area.json) | 19 | 13 | `rust/crates/index/src/spatial/leaf_range.rs` |
 | [`leaf_rights`](../verus/leaf_rights/area.json) | 23 | 23 | `rust/crates/trust/src/access/bits.rs`, `rust/crates/trust/src/rights/set.rs` |
+| [`leaf_walk`](../verus/leaf_walk/area.json) | 8 | 5 | `rust/crates/typed/src/query/leaf_walk.rs` |
 | [`lease_edit_run`](../verus/lease_edit_run/area.json) | 6 | 7 | `rust/crates/reclaim-ledger/src/collection/lease_edit_run.rs` |
 | [`lease_join`](../verus/lease_join/area.json) | 4 | 3 | `rust/crates/blob/src/read_lease/join.rs` |
 | [`lease_run`](../verus/lease_run/area.json) | 3 | 5 | `rust/crates/keys/src/lease_run.rs` |

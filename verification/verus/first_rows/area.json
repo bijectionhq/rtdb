@@ -1,7 +1,8 @@
 {
   "summary": "The rows of a page of selected rows, while the read goes on. Among all rows that were offered, in any order, those that are held are the first, as many as there is room for: a row that is not held stands behind each of them, and none is dropped while there is room.",
   "caller_sources": [
-    "rust/crates/typed/src/read.rs"
+    "rust/crates/typed/src/read.rs",
+    "rust/crates/typed/src/query/leaf_walk.rs"
   ],
   "flags": [
     "--no-external-by-default"
@@ -11,7 +12,10 @@
     "proof::first_rows::offer": "rust/crates/typed/src/read/first_rows.rs",
     "proof::first_rows::arranged": "rust/crates/typed/src/read/first_rows.rs",
     "proof::first_rows::settled": "rust/crates/typed/src/read/first_rows.rs",
-    "proof::laws::a_row_that_is_not_held_comes_behind_the_page": "verification/verus/first_rows/laws.rs"
+    "proof::laws::a_row_that_is_not_held_comes_behind_the_page": "verification/verus/first_rows/laws.rs",
+    "proof::first_rows::every_row": "rust/crates/typed/src/read/first_rows.rs",
+    "proof::first_rows::latest_row": "rust/crates/typed/src/read/first_rows.rs",
+    "proof::first_rows::replace_latest": "rust/crates/typed/src/read/first_rows.rs"
   },
   "controls": {
     "an_earlier_row_is_refused": {
@@ -62,6 +66,23 @@
           "file": "rust/crates/typed/src/read/first_rows.rs",
           "function": "settled",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_head_is_held_twice": {
+      "defect": "A merge begins with one run twice and without another, whose entries it never meets.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "find": "        heap.push(next);\n",
+          "replace": "        heap.push(0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/read/first_rows.rs",
+          "function": "every_row",
+          "category": "assertion failed"
         }
       ]
     }

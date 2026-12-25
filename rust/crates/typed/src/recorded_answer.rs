@@ -16,7 +16,10 @@ use crate::{
     filter::Keyset,
     index_projection::{Image, index_targets, section_key},
     model::{Defined, F64, IndexKind, Row, TableDef, TableName},
-    query::{AggregateFragment, Answer, Group, Met, Nearness, Query, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe},
+    query::{
+        AggregateFragment, Answer, Group, LeafOrder, Met, Nearness, Query, RankedPage, SectionPosition, Shape, SpatialArea, SpatialProbe,
+        leaf_place, leaf_walk::{self, LeafHead},
+    },
     read::{Admission, KeyIndex, RankedPageSource, ReadSections, RowUnits, SectionSource, TypedAnswer, admitted_staged_rows, ordered_row_plan, primary_position, replay_ordered, replay_ranked, row_answer_with_staged, rows_with_staged},
     seek,
     total_basis::TotalBasis,
@@ -717,14 +720,15 @@ impl RecordedAnswer {
         for row in additions {
             if let Some(rank) = probe.row_score(row)? { window.add(row, &(), rank, &mut state)?; }
         }
-        let mut entries: Vec<_> = rows.filter_map(|row| probe.sought_cell(row).map(|cell| (cell, row))).collect();
-        entries.sort_unstable_by(|(left, a), (right, b)| (left, &a.id, &a.place).cmp(&(right, &b.id, &b.place)));
-        let (mut last, mut cut) = (None, None);
-        for (cell, row) in entries {
-            if !probe.resumes_here(cell, row) || !self.query.predicate.valid.admits(&row.valid)
+        // The entry of each row, as a run of its own.
+        let heads = rows.filter_map(|row| probe.sought_cell(row)
+            .map(|cell| Some(LeafHead { order: (cell, row.id.clone(), row.place.clone()), entry: row }))).collect();
+        let mut walk = leaf_walk::begin_walk(heads);
+        let (mut last, mut cut): (Option<LeafOrder>, _) = (None, None);
+        while let Some(LeafHead { order, entry: row }) = leaf_walk::take_entry(&mut walk, None) {
+            if !probe.resumes(&order) || !self.query.predicate.valid.admits(&row.valid)
                 || self.query.staged.edits(&row.key()) { continue; }
-            let order = (cell, row.id.as_slice(), row.place.as_slice());
-            match probe.meet(&window, order, last) {
+            match probe.meet(&window, leaf_place(&order), last.as_ref().map(leaf_place)) {
                 Met::Taken => {}
                 Met::Behind => break,
                 Met::Left(left) => { cut = Some(left); break; }

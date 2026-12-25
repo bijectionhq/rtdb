@@ -80,7 +80,7 @@ A region's hits rank by leaf cell, which is the order of the index.
 A page therefore starts at its continuation's cell, tests a geometry only for entries that can still enter the page, and stops at the first entry past its lookahead.
 `read::region_entries` merges the postings of every place and partition tuple of one leaf range into that order: cell, row ID, then place.
 Each seek has a fixed place and tuple, and an ancestor seek covers one physical leaf, so lifting that leaf to the range floor preserves ID order.
-The least heap head bounds every remaining nomination, including secondary postings and staged keys that produce no rows.
+The least head of all runs bounds every remaining nomination, including secondary postings and staged keys that produce no rows.
 Later ranges begin at larger leaves.
 Before fetching points, `RankedWindow::beyond_page` uses that head just as it uses the first selected text posting.
 A strict loss ends the batch, whose pending points must still be resolved before stopping.
