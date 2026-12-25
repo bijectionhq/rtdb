@@ -56,12 +56,12 @@ async fn patch_parameters_use_object_time_conversion_and_do_not_default_null_val
 }
 
 #[tokio::test]
-async fn patch_dates_resolve_midnight_through_zone_gaps_and_reject_only_inverted_bounds() {
+async fn patch_dates_resolve_midnight_through_zone_gaps_and_reject_empty_and_inverted_bounds() {
     let date = CivilDate::parse_iso("1919-03-31").unwrap();
     let expected = rtdb_value::sql_time::parse_sql_timestamp_instant("1919-03-31T04:30Z","UTC").unwrap().as_micros().unwrap();
     let rows = run(PatchEndpoint::At(PatchDateTime::from_date(date)),PatchEndpoint::Default,vec![],Instant::default(),"America/Toronto",false).await.unwrap();
     assert_eq!(rows[0][1],timestamp(expected.0));
-    assert!(run(endpoint(0),endpoint(0),vec![],Timestamp(0).into(),"UTC",true).await.unwrap().is_empty());
+    assert_eq!(run(endpoint(0),endpoint(0),vec![],Timestamp(0).into(),"UTC",true).await.unwrap_err().code.name,"rtdb.query-operators/invalid-valid-times");
     let error = run(endpoint(1),endpoint(0),vec![],Instant::default(),"UTC",true).await.unwrap_err();
     assert_eq!(error.code.name,"rtdb.query-operators/invalid-valid-times");
     for (key,text) in [("valid-from","1970-01-01T00:00:00.000001Z"),("valid-to","1970-01-01T00:00:00Z")] {

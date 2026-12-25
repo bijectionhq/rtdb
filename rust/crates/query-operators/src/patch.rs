@@ -75,7 +75,7 @@ impl PatchLayout {
         }
         let from = bound(from, true, &execution, &scope)?;
         let to = bound(to, false, &execution, &scope)?;
-        if from > to {
+        if from >= to {
             scope.reserve(4096)?;
             return Err(Anomaly::from_code(crate::errors::INVALID_VALID_TIMES, "Invalid valid times")
                 .with_context("valid-from", serde_json::Value::String(Instant::from(from).to_iso_string()?))

@@ -148,6 +148,7 @@ pub fn validate_readable_cell(field: &Field, array: &dyn Array, logical: &Logica
 
 pub struct CellReadCheck<'a> {
     field: &'a Field,
+    periods: bool,
     mode: CellReadMode,
 }
 
@@ -185,7 +186,7 @@ impl<'a> CellReadCheck<'a> {
         } else {
             CellReadMode::Plain
         };
-        Ok(Self { field, mode })
+        Ok(Self { field, periods: holds_period(field), mode })
     }
 
     fn check(&self, array: &dyn Array, row: usize) -> Result<()> {
@@ -196,6 +197,7 @@ impl<'a> CellReadCheck<'a> {
                 plan.check(self.field, array, row, Some(reservation.budget()))?;
             }
         }
+        if self.periods { check_periods(crate::ArrowCell { field: self.field, array, row })?; }
         Ok(())
     }
 }
@@ -372,7 +374,6 @@ impl ReadPlan {
                 match kind {
                     ListKind::TimestampTzRange if !range_ok =>
                         return Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps")),
-                    ListKind::TimestampTzRange => check_period(cell.field, cell.array, cell.row)?,
                     ListKind::Map { .. } if !entries_ok => return Err(layout()),
                     _ => {}
                 }
@@ -384,9 +385,32 @@ impl ReadPlan {
     }
 }
 
-/// Refuses a range of two timestamps that does not start before it ends, as the read of its value does.
-fn check_period(field: &Field, array: &dyn Array, row: usize) -> Result<()> {
-    if crate::periods::bounds_arrow(array, field, None, row).is_none() { crate::read_value(field, array, row)?; }
+/// Whether a value of `field` can be or hold a period.
+pub(crate) fn holds_period(field: &Field) -> bool {
+    extension(field) == Some(crate::ExtensionType::TimestampTzRange) || match field.data_type() {
+        DataType::Struct(fields) => fields.iter().any(|field| holds_period(field)),
+        DataType::Union(fields, _) => fields.iter().any(|(_, field)| holds_period(field)),
+        DataType::List(field) | DataType::FixedSizeList(field, _) | DataType::Map(field, _)
+        | DataType::RunEndEncoded(_, field) => holds_period(field),
+        _ => false,
+    }
+}
+
+/// Refuses a cell with a range that does not start before it ends, as the read of its value does. Whoever reads a cell for an
+/// answer or takes one from a client asks this. A flush, a merge and the statistics do not, so that a damaged range stops
+/// none of them.
+pub(crate) fn check_periods(cell: crate::ArrowCell<'_>) -> Result<()> {
+    if !holds_period(cell.field) { return Ok(()); }
+    let cell = cell.physical()?;
+    if cell.is_null()? { return Ok(()); }
+    if extension(cell.field) == Some(crate::ExtensionType::TimestampTzRange) {
+        if crate::periods::bounds_arrow(cell.array, cell.field, None, cell.row).is_none() {
+            crate::read_value(cell.field, cell.array, cell.row)?;
+        }
+        return Ok(());
+    }
+    if let Some(mut children) = cell.structure() { return children.try_for_each(check_periods); }
+    if let Some(mut children) = cell.sequence() { return children.try_for_each(check_periods); }
     Ok(())
 }
 
@@ -439,7 +463,6 @@ fn check_cell(field: &Field, array: &dyn Array, row: usize, under_struct: bool) 
             if extension(field) == Some(crate::ExtensionType::TimestampTzRange) && (*width != 2 || !endpoints) {
                 return Err(Anomaly::from_code(crate::errors::TIMESTAMP_RANGE, "Timestamp range requires two non-null timestamps"));
             }
-            if extension(field) == Some(crate::ExtensionType::TimestampTzRange) { check_period(field, array, row)?; }
         }
         DataType::Map(child, _) => {
             let (entries, range) = crate::parts::children(array, row)?;
@@ -506,6 +529,9 @@ mod tests {
             let endpoints = Arc::new(TimestampMicrosecondArray::from(bounds.to_vec()).with_timezone("UTC"));
             let array = FixedSizeListArray::try_new(Arc::clone(child), *width, endpoints, None).unwrap();
             assert_eq!(validate(&field, &array).is_ok(), sound, "{bounds:?}");
+            let column: ArrayRef = Arc::new(array.clone());
+            assert_eq!(crate::validate_client_columns(&vec![Arc::new(field.clone())].into(), [&column]).is_ok(), sound, "{bounds:?}");
+            assert!(ColumnPresence::new(&field).unwrap().is_present(&array, 0).unwrap(), "a flush counts it: {bounds:?}");
             assert_eq!(crate::read_value(&field, &array, 0).is_ok(), sound, "{bounds:?}");
         }
     }

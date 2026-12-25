@@ -1071,7 +1071,7 @@ Five XTQL predicates answered by another rule than SQL does. They answer as SQL 
 === A period starts before it ends
 
 `PERIOD` refused a period that ends where it starts or before. A `tstzrange` that a client sent as a parameter, as text or in Transit was not asked, nor the literal `#xt/tstz-range` for equal bounds.
-Such a value holds no instant, but `CONTAINS` was true of it where its two bounds fitted. It is refused now, and a stored one is reported as damaged when it is read.
+Such a value holds no instant, but `CONTAINS` was true of it where its two bounds fitted. It is refused now, also in an Arrow batch of a client, and a stored one is reported as damaged when it is read.
 
 * PostgreSQL takes `[a,a)` for the empty range. RTDB refuses it, as XTDB does. The text `empty` is NULL, as before.
 * `(,b)` and `[a,]` are periods with an open end. They were NULL.

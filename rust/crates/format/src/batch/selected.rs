@@ -7,7 +7,7 @@ use arrow_data::ArrayData;
 use arrow_schema::{DataType, Field, UnionMode};
 use rtdb_budget::{credit::Credit, memory::MemoryBudget};
 use rtdb_columnar::{ColumnPresence, EXTENSION_NAME_KEY, FundedBinaryBuilder, FundedBooleanBuilder, FundedColumn, FundedColumnBuilder, FundedFixedSizeBinaryBuilder, FundedPrimitiveBuilder, FundedStringBuilder, copy_event_cells, copy_selected_cells, estimate_event_copy_cell_bytes, estimate_event_null_cell_bytes, from_field, pack_runs};
-use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, period_relation::Period, value::Value};
+use rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, RunEndWidth, ScalarType, TimeUnit}, value::Value};
 
 use crate::{event::{EncodedEvent, PutColumn, event_size}, ipc::funded::sole_grant};
 use super::cell_rules::{cells_meet, names_apart};
@@ -543,9 +543,9 @@ fn range_endpoint_type() -> LogicalType {
     LogicalType::Scalar(ScalarType::Timestamp { unit: TimeUnit::Microsecond, timezone: Some("UTC".to_owned()) })
 }
 
-/// The period of the ticks at the two ends of a stored range, or `None` where an end is missing or is no timestamp, or where
-/// the range does not start before it ends.
-fn range_endpoints(field: &Field, array: &dyn Array, row: usize) -> Option<Period> {
+/// The ticks at the two ends of a stored range, or `None` where an end is missing or is no timestamp. A copy keeps a range
+/// that does not start before it ends as it is, so that one damaged cell stops no flush and no merge. Its reader refuses it.
+fn range_endpoints(field: &Field, array: &dyn Array, row: usize) -> Option<[i64; 2]> {
     use arrow_array::types::{TimestampMicrosecondType, TimestampMillisecondType, TimestampNanosecondType, TimestampSecondType};
     let (field, values, start, _) = list_span(field, array, row);
     let endpoint = |position| {
@@ -558,7 +558,7 @@ fn range_endpoints(field: &Field, array: &dyn Array, row: usize) -> Option<Perio
             _ => return None,
         })
     };
-    Period::new(Some(endpoint(start)?), Some(endpoint(start + 1)?))
+    Some([endpoint(start)?, endpoint(start + 1)?])
 }
 
 fn admitted(target: &Field, cell: Cell<'_>) -> bool {
@@ -697,7 +697,7 @@ fn gather(target: &Field, cells: &[Cell<'_>]) -> Result<Option<ArrayRef>> {
                     valid.append_non_null();
                     picks.push(Some(endpoints.len()));
                     let Some(range) = range_endpoints(source, array, row) else { return Ok(None); };
-                    endpoints.extend([range.lower(), range.upper()]);
+                    endpoints.extend(range);
                 } else {
                     valid.append_null();
                     picks.push(None);
@@ -1100,6 +1100,20 @@ mod tests {
         let event = ArrowOnly(PutColumn::Stored(&field, &ranges, 0));
         let error = column(&[&event], &target, &logical, None, || Ok(())).unwrap_err();
         assert_eq!(error.code, rtdb_columnar::errors::TIMESTAMP_RANGE);
+    }
+
+    /// The reader refuses such a range, and a copy that did so would stop every merge of its file. (Unrun.)
+    #[test]
+    fn a_range_that_does_not_start_before_it_ends_is_copied_as_it_is() {
+        let logical = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(range_endpoint_type()) };
+        let field = to_field("v", &logical).unwrap();
+        let DataType::FixedSizeList(item, width) = field.data_type() else { unreachable!() };
+        let endpoints = Arc::new(TimestampMicrosecondArray::from(vec![6, 5, 5, 5]).with_timezone("UTC"));
+        let ranges = arrow_array::FixedSizeListArray::try_new(Arc::clone(item), *width, endpoints, None).unwrap();
+        let events = [0, 1].map(|row| ArrowOnly(PutColumn::Stored(&field, &ranges, row)));
+        let copied = column(&[&events[0], &events[1]], &field, &logical, None, || Ok(())).unwrap().unwrap();
+        assert_eq!(copied.as_fixed_size_list().values().as_primitive::<arrow_array::types::TimestampMicrosecondType>().values(), &[6, 5, 5, 5]);
+        assert_eq!(rtdb_columnar::read_value(&field, copied.as_ref(), 0).unwrap_err().code, rtdb_columnar::errors::TIMESTAMP_RANGE);
     }
 
     #[test]
