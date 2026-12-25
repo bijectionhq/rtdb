@@ -12411,3 +12411,13 @@ verification/verus/feed_page/area.json	-	verus	keep	r-w4-query	FEED-PAGE-1: a pa
 verification/verus/feed_page/area.json	feed_page	verus	keep	r-w4-query	FEED-PAGE-1: a page of a feed names every change that it leaves out, or holds a later one of the same row	design	active
 verification/verus/feed_page/proof.rs	-	verus	keep	r-w4-query	FEED-PAGE-1: a page of a feed names every change that it leaves out, or holds a later one of the same row	design	active
 verification/verus/feed_page/proof.rs	feed_page	verus	keep	r-w4-query	FEED-PAGE-1: a page of a feed names every change that it leaves out, or holds a later one of the same row	design	active
+verification/verus/restored_erase/area.json	-	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active
+verification/verus/restored_erase/area.json	restored_erase	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active
+verification/verus/restored_erase/laws.rs	-	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active
+verification/verus/restored_erase/laws.rs	restored_erase	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active
+verification/verus/restored_erase/proof.rs	-	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active
+verification/verus/restored_erase/proof.rs	restored_erase	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active
+rust/crates/erasure/src/passes/erasure/frame_bound.rs	restored_erase	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active
+rust/crates/fold-core/src/erasure/mask_step.rs	restored_erase	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active
+rust/crates/erasure/src/passes/erasure/images.rs	restored_erase	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active
+rust/crates/writer/src/pipeline/restore.rs	restored_erase	verus	keep	r-w1-core	An erase reaches a restored database (restored_erase)	design	active

@@ -1,0 +1,111 @@
+{
+  "summary": "An erase reaches a restored database. A root that a restore made answers for an erase exactly if the root under it did, so an erase accepted since is still owed after the restore and its review holds until a writer resolved it. Until then a read whose reading of the ledger has the erase shows no value of it. That a restore writes no mask, that no writer runs under its mark and that a read asks the ledger afresh stay with the callers.",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent",
+    "--verify-module",
+    "laws",
+    "--verify-module",
+    "frame_bound"
+  ],
+  "caller_sources": [
+    "rust/crates/erasure/src/passes/erasure/images.rs",
+    "rust/crates/writer/src/pipeline/restore.rs"
+  ],
+  "required_functions": {
+    "proof::laws::a_restored_root_answers_as_the_root_under_it": "verification/verus/restored_erase/laws.rs",
+    "proof::laws::an_erase_accepted_since_is_owed": "verification/verus/restored_erase/laws.rs",
+    "proof::laws::no_erased_value_comes_back": "verification/verus/restored_erase/laws.rs",
+    "proof::frame_bound::ordered": "rust/crates/erasure/src/passes/erasure/frame_bound.rs"
+  },
+  "controls": {
+    "a_resolution_can_lie_above_the_old_root": {
+      "defect": "A writer resolved the erase while the restore hid the head, so the old root did not show it and the new one does.",
+      "mutate": [
+        {
+          "file": "verification/verus/restored_erase/laws.rs",
+          "find": "        within(resolution, under.version),\n    ensures\n        out.0 is Some",
+          "replace": "    ensures\n        out.0 is Some"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_erase/laws.rs",
+          "function": "a_restored_root_answers_as_the_root_under_it",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_records_a_mask": {
+      "defect": "The restore writes down that it knows an erase whose rows nobody has removed.",
+      "mutate": [
+        {
+          "file": "verification/verus/restored_erase/laws.rs",
+          "find": "    &&& shown.mask is Some <==> under.mask is Some\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_erase/laws.rs",
+          "function": "an_erase_accepted_since_is_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_shared_erase_is_taken_for_a_later_one": {
+      "defect": "The database was born behind the erase and owes nothing.",
+      "mutate": [
+        {
+          "file": "verification/verus/restored_erase/laws.rs",
+          "find": "        !under.shared,\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_erase/laws.rs",
+          "function": "an_erase_accepted_since_is_owed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_read_goes_by_an_old_reading": {
+      "defect": "The read asks a reading from before the erase.",
+      "mutate": [
+        {
+          "file": "verification/verus/restored_erase/laws.rs",
+          "find": "        reaching(now@, Some(accepted@)),\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/restored_erase/laws.rs",
+          "function": "no_erased_value_comes_back",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mask_alone_ends_the_wait": {
+      "defect": "The review takes an erase by unit as done once its mask is recorded, although the restored root holds rows that nobody has named.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "find": "        (Some(masked), Some(resolved)) => Some(if masked <= resolved { resolved } else { masked }),\n        _ => None,",
+          "replace": "        (Some(masked), Some(resolved)) => Some(if masked <= resolved { resolved } else { masked }),\n        (Some(masked), None) => Some(masked),\n        _ => None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/passes/erasure/frame_bound.rs",
+          "function": "ordered",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

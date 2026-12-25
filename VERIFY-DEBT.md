@@ -9484,3 +9484,6 @@ rust/crates/columnar decide no scalar type. They stay for these reasons:
 Owed: `verus` for area `scalar_table` with 21 controls, and the tests of
 rtdb-columnar. `schema::list_of`, `schema::run_width`, `raw_cell::read` and
 `parts::held` take Arrow's own types and have no contract.
+- **An erase accepted during or after a restore still removes its bytes (2026-12-25, by reading).** The new Verus area `restored_erase` binds the restored root to `frame_bound.rs`, by which the erase review judges it, and to `mask_step.rs`, by which a read hides the value.
+  Owes the area with 5 controls. No Rust changed.
+  Read, not proved: the restore's record has no `LineageMask` section, no writer appends under a restore's mark, and a read asks the ledger of the issuer afresh. The follow-up due of the erase finds the database by its newest root (`Collector::awaits_writer`) and wakes it; its writer appends the resolution (`resolve_family_erase`), and the next pass rewrites and audits its files.
