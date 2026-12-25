@@ -9345,3 +9345,5 @@ It may name a row as stale because `glue.py` certifies the function; delete such
 - 2026-12-25, unread lane, unverified (P22-290): `owed_counters_abandoned` counts also while this node holds the writer whose park fails over an erase entry that can not be read (`PoolHeads::never_parks` takes the order).
   Owes the build and the tests of `rtdb-cell`, of them `a_held_writer_is_given_up_over_a_damaged_first_entry_and_over_an_unread_one_only_with_the_statement`, and the shell tests of `terminal-successor`. No test drops a database of a whole cell over a key home that is damaged while the writer is held.
   Open: a rewind that hides the head can bring back a hold that was lifted above its cut. An order that ends the base under it is judged over the holds of the base alone.
+- **Two tests ask no function any more that no read calls (format, 2026-12-25).** `ColumnSummary::may_match` and `scalar_compare` had no caller but these tests. Production skips a page by `Held::may_meet` (area `kind_summary`). They are deleted with `ScalarBounds`, `Comparison` and the two tests.
+  Owes the build and tests of `rtdb-format`.

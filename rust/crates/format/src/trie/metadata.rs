@@ -1,7 +1,5 @@
-use std::cmp::Ordering;
-
 use {
-    rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp, value::Value, coord::Version},
+    rtdb_value::{time::{EventHeader, EventOp, Interval, TemporalBounds}, id::Iid, timestamp::Timestamp, coord::Version},
     rtdb_value::object::ObjectRef,
 };
 
@@ -516,61 +514,4 @@ mod tests {
         assert!(page.may_hold(marker.iid));
     }
 
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct ScalarBounds { pub minimum: Value, pub maximum: Value }
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct ColumnSummary {
-    pub bounds: Option<ScalarBounds>,
-    pub null_count: Option<u64>,
-    pub value_count: Option<u64>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Comparison { Equal, NotEqual, Less, LessEqual, Greater, GreaterEqual }
-
-impl ColumnSummary {
-    /// False proves that no value matches; incomparable types, NaNs and unsigned physical bounds return true.
-    pub fn may_match(&self, comparison: Comparison, value: &Value) -> bool {
-        if self.value_count == Some(0) || matches!(value, Value::Null | Value::Undefined) { return false; }
-        let Some(bounds) = &self.bounds else { return true; };
-        if [&bounds.minimum, &bounds.maximum].iter().any(|value| matches!(value, Value::U8(_) | Value::U16(_) | Value::U32(_) | Value::U64(_))) { return true; }
-        let Some(minimum) = scalar_compare(&bounds.minimum, value) else { return true; };
-        let Some(maximum) = scalar_compare(&bounds.maximum, value) else { return true; };
-        match comparison {
-            Comparison::Equal => minimum != Ordering::Greater && maximum != Ordering::Less,
-            Comparison::NotEqual => minimum != Ordering::Equal || maximum != Ordering::Equal,
-            Comparison::Less => minimum == Ordering::Less,
-            Comparison::LessEqual => minimum != Ordering::Greater,
-            Comparison::Greater => maximum == Ordering::Greater,
-            Comparison::GreaterEqual => maximum != Ordering::Less,
-        }
-    }
-}
-
-fn scalar_compare(left: &Value, right: &Value) -> Option<Ordering> {
-    match (left, right) {
-        (Value::Bool(a), Value::Bool(b)) => Some(a.cmp(b)),
-        (Value::I8(a), Value::I8(b)) => Some(a.cmp(b)),
-        (Value::I16(a), Value::I16(b)) => Some(a.cmp(b)),
-        (Value::I32(a), Value::I32(b)) => Some(a.cmp(b)),
-        (Value::I64(a), Value::I64(b)) => Some(a.cmp(b)),
-        (Value::U8(a), Value::U8(b)) => Some(a.cmp(b)),
-        (Value::U16(a), Value::U16(b)) => Some(a.cmp(b)),
-        (Value::U32(a), Value::U32(b)) => Some(a.cmp(b)),
-        (Value::U64(a), Value::U64(b)) => Some(a.cmp(b)),
-        (Value::F32(a), Value::F32(b)) => a.partial_cmp(b),
-        (Value::F64(a), Value::F64(b)) => a.partial_cmp(b),
-        (Value::Utf8(a), Value::Utf8(b)) => Some(a.as_bytes().cmp(b.as_bytes())),
-        (Value::Binary(a), Value::Binary(b)) | (Value::FixedSizeBinary(a), Value::FixedSizeBinary(b)) => Some(a.cmp(b)),
-        (Value::Uuid(a), Value::Uuid(b)) => Some(a.cmp(b)),
-        (Value::DateDay(a), Value::DateDay(b)) => Some(a.cmp(b)),
-        (Value::DateMilli(a), Value::DateMilli(b)) => Some(a.cmp(b)),
-        (Value::Time { value: a, unit: au, bit_width: aw }, Value::Time { value: b, unit: bu, bit_width: bw }) if au == bu && aw == bw => Some(a.cmp(b)),
-        (Value::Timestamp { value: a, unit: au, timezone: az, .. }, Value::Timestamp { value: b, unit: bu, timezone: bz, .. }) if au == bu && az == bz => Some(a.cmp(b)),
-        (Value::Duration { value: a, unit: au }, Value::Duration { value: b, unit: bu }) if au == bu => Some(a.cmp(b)),
-        _ => None,
-    }
 }

@@ -38,8 +38,8 @@ pub use bloom::Bloom;
 pub use filter_frame::{bits_for, read_filter, write_filter};
 pub use filter_step::{admits_entry, mark_entry};
 pub use metadata::{
-    ColumnSummary, Comparison, FileClass, FileMeta, PageSummary, PieceHeader,
-    PruningOptions, ScalarBounds, Summary, TemporalSummary, select_pages,
+    FileClass, FileMeta, PageSummary, PieceHeader,
+    PruningOptions, Summary, TemporalSummary, select_pages,
     select_point_pages, summarize, summarize_derived, try_summarize,
 };
 #[doc(hidden)]

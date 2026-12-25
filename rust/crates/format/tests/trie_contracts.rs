@@ -1,29 +1,12 @@
 use std::{cell::RefCell, cmp::Reverse, convert::Infallible, sync::Arc};
 
-use rtdb_format::trie::{ColumnSummary, Comparison, MemoryHashTrie, PageSummary, PruningOptions, ScalarBounds, StoredNode, TemporalSummary, TrieConfig, TrieNode, base4_bucket, select_pages};
-use rtdb_value::{id::{Iid, IidReader}, time::{EventHeader, EventOp, Interval, TemporalBounds}, error::Result, timestamp::Timestamp, value::Value};
+use rtdb_format::trie::{MemoryHashTrie, PageSummary, PruningOptions, StoredNode, TemporalSummary, TrieConfig, TrieNode, base4_bucket, select_pages};
+use rtdb_value::{id::{Iid, IidReader}, time::{EventHeader, EventOp, Interval, TemporalBounds}, error::Result, timestamp::Timestamp};
 
 fn iid(value: u32) -> Iid {
     let mut iid = [0; 16];
     iid[..4].copy_from_slice(&value.to_be_bytes());
     Iid(iid)
-}
-
-#[test]
-fn unsigned_physical_extrema_never_prune_signed_execution_predicates() {
-    for (minimum, maximum, probes) in [
-        (Value::U8(0), Value::U8(255), vec![Value::I8(-1), Value::I8(127), Value::U8(255)]),
-        (Value::U16(32767), Value::U16(32768), vec![Value::I16(i16::MIN), Value::I16(i16::MAX)]),
-        (Value::U32(0), Value::U32(u32::MAX), vec![Value::I32(-1), Value::I32(0)]),
-        (Value::U64(1 << 63), Value::U64(u64::MAX), vec![Value::I64(i64::MIN), Value::I64(-1), Value::U64(0)]),
-    ] {
-        let summary = ColumnSummary { bounds: Some(ScalarBounds { minimum, maximum }), null_count: Some(0), value_count: Some(2) };
-        for probe in probes {
-            for comparison in [Comparison::Equal, Comparison::NotEqual, Comparison::Less, Comparison::LessEqual, Comparison::Greater, Comparison::GreaterEqual] {
-                assert!(summary.may_match(comparison, &probe));
-            }
-        }
-    }
 }
 
 fn indices(trie: &MemoryHashTrie, iids: &[Iid]) -> Vec<u32> {
@@ -465,11 +448,4 @@ fn missing_metadata_retains_pages_and_bypass_keeps_iid_filter() {
     opts.bypass_temporal_pruning = true;
     opts.iid = Some(iid(3));
     assert_eq!(select_pages(&pages, opts, |_| false).iter().map(|p| p.page_index).collect::<Vec<_>>(), vec![1]);
-}
-
-#[test]
-fn unknown_or_incomparable_statistics_cannot_reject_a_page() {
-    let stats = ColumnSummary { bounds: Some(ScalarBounds { minimum: Value::F64(f64::NAN), maximum: Value::F64(3.0) }), null_count: None, value_count: Some(5) };
-    assert!(stats.may_match(Comparison::Greater, &Value::F64(10.0)));
-    assert!(stats.may_match(Comparison::Equal, &Value::I64(1)));
 }
