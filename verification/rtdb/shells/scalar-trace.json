@@ -6,7 +6,7 @@
         "the result matrix distinguishes a null-only equality from nullable Boolean OR": "\\(\"SELECT NULL IN \\(1\\)\", Layout::NULL, vec!\\[Value::Null\\]\\),[\\s\\S]*?\\(\"SELECT 1 IN \\(NULL,NULL\\)\", Layout::NULLABLE_BOOL, vec!\\[Value::Null\\]\\)",
         "the result matrix checks both schema phases and the emitted field": "assert_eq!\\(Layout::of\\(field\\), executing\\);[\\s\\S]*?assert_eq!\\(trace.described, layout,[^;]*;\\s*assert_eq!\\(trace.executing, layout,",
         "the page-width characterization compares the two typed errors": "\\[\\(1, DIVISION_BY_ZERO\\), \\(2, OVERFLOW_ERROR\\)\\][\\s\\S]*?assert_eq!\\(failure.code, expected,",
-        "the finite-list characterization observes candidate construction across the length boundary": "\\(\"1,2,3,4,5,6,7\", Duration::ZERO\\),\\s*\\(\"1,2,3,4,5,6,7,8\", Duration::from_secs\\(1\\)\\)[\\s\\S]*?assert_eq!\\(trace.elapsed, elapsed,"
+        "the finite-list characterization observes that no candidate behind an equal one is asked at either length": "for prefix in \\[\"1,2,3,4,5,6,7\", \"1,2,3,4,5,6,7,8\"\\][\\s\\S]*?assert_eq!\\(trace.elapsed, Duration::ZERO,"
       }
     },
     {
