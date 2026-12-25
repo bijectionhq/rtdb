@@ -54,6 +54,7 @@ pub mod codec;
 pub mod container_bytes;
 pub mod coord;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub mod cosine_range;
 pub mod counter;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod cut_selection;

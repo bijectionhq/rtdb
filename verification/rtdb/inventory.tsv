@@ -12837,3 +12837,10 @@ verification/verus/witness_recheck/laws.rs	-	verus	keep	r-w1-core	A witness is j
 verification/verus/witness_recheck/laws.rs	witness_recheck	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
 verification/verus/witness_recheck/proof.rs	-	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
 verification/verus/witness_recheck/proof.rs	witness_recheck	verus	keep	r-w1-core	A witness is judged again when its time has passed [rtdb-adapter-server]	design	active
+rust/crates/value/src/cosine_range.rs	cosine_range	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
+rust/crates/lang/src/functions/search.rs	cosine_range	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
+rust/crates/index/src/router.rs	cosine_range	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
+verification/verus/cosine_range/area.json	-	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
+verification/verus/cosine_range/area.json	cosine_range	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
+verification/verus/cosine_range/proof.rs	-	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active
+verification/verus/cosine_range/proof.rs	cosine_range	verus	keep	r-w4-query	A cosine distance lies in [0, 2], and only one that rounding put outside is changed (cosine_range).	design	active

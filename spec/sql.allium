@@ -130,6 +130,7 @@
 -- A period STRICTLY OVERLAPS another that starts before it and ends after it.
 -- A period LAGS another where it ends later and starts no earlier, IMMEDIATELY where both start at once and STRICTLY where it starts later.
 -- A period LEADS another where it starts earlier and ends no later, IMMEDIATELY where both end at once and STRICTLY where it ends earlier. XTQL has the same rules.
+-- Each cosine distance lies in [0, 2]. COSINE_DISTANCE and COSINE_DISTANCE_F32 differ in their precision, in the vectors that they take and in what they do with zeros.
 -- COSINE_DISTANCE refuses a vector of zeros on either side, because it has no direction.
 -- COSINE_DISTANCE_F32 refuses a probe of zeros too, whatever the stored vector is, and is null for a stored vector of zeros, so one such row does not fail a search.
 -- HAS_TABLE_PRIVILEGE, HAS_ANY_COLUMN_PRIVILEGE and HAS_SCHEMA_PRIVILEGE answer for the user of the connection, and refuse another user.

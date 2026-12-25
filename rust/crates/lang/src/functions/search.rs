@@ -3,6 +3,7 @@
 use rtdb_text::{Analyzer, query::Query, score::stored_length};
 use sha2::{Digest, Sha256};
 use rtdb_value::{
+    cosine_range,
     error::{Anomaly, Result},
     logical::{LogicalType, ScalarType},
     value::Value,
@@ -60,8 +61,7 @@ pub fn cosine_distance_with(
         norm_a += x * x;
         norm_b += y * y;
     }
-    let similarity = dot / (norm_a * norm_b).sqrt();
-    Ok(1.0 - similarity.clamp(-1.0, 1.0))
+    Ok(cosine_range::distance(dot / (norm_a * norm_b).sqrt()))
 }
 
 fn eval_cosine_distance(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Value> {
@@ -124,7 +124,7 @@ fn eval_cosine_distance_f32(args: &[Value], _ctx: &EvalContext<'_>) -> Result<Va
     Ok(if vec_sq == 0.0 {
         Value::Null
     } else {
-        Value::F64(1.0 - dot / (probe_sq.sqrt() * vec_sq.sqrt()))
+        Value::F64(cosine_range::distance(dot / (probe_sq.sqrt() * vec_sq.sqrt())))
     })
 }
 
@@ -463,6 +463,22 @@ mod tests {
         assert_eq!(matches("dogs paid", query).unwrap(), Value::Bool(false));
         assert_eq!(matches("foxes", "fox*").unwrap(), Value::Bool(true));
         assert_eq!(matches("red fox", r#""red"#).unwrap_err().code, rtdb_text::errors::INVALID_SEARCH_QUERY);
+    }
+
+    /// The rounded cosine of (1, 1, 1) with itself passes 1 where the two lengths are rooted apart. (Unrun.)
+    #[test]
+    fn the_two_cosine_distances_have_one_range() {
+        let budget = MemoryBudget::new(4 << 20);
+        let allocation = rtdb_budget::allocation::AllocationScope::new(&budget).unwrap();
+        let ctx = test_ctx(&budget, &allocation);
+        let vector = |components: &[f32]| Value::list(components.iter().copied().map(Value::F32).collect());
+        let root = 3.0_f64.sqrt();
+        assert!(1.0 - 3.0 / (root * root) < 0.0);
+        for (left, right, expected) in [([1.0, 1.0, 1.0], [1.0, 1.0, 1.0], 0.0), ([1.0, 1.0, 1.0], [-1.0, -1.0, -1.0], 2.0)] {
+            let args = [vector(&left), vector(&right)];
+            assert_eq!(eval_cosine_distance_f32(&args, &ctx).unwrap(), Value::F64(expected));
+            assert_eq!(eval_cosine_distance(&args, &ctx).unwrap(), Value::F64(expected));
+        }
     }
 
     #[test]

@@ -1,0 +1,66 @@
+{
+  "summary": "A cosine distance lies in [0, 2]: a value that rounding put below or above is the nearest end, and any other stays. Read, not proved: that a float is subtracted from 1 as IEEE 754 says, and that to_bits and from_bits keep the bits.",
+  "caller_sources": [
+    "rust/crates/lang/src/functions/search.rs",
+    "rust/crates/index/src/router.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::cosine_range::in_range": "rust/crates/value/src/cosine_range.rs"
+  },
+  "controls": {
+    "a_distance_below_zero_stays": {
+      "defect": "COSINE_DISTANCE_F32 of a vector and itself is below 0, and such a row comes before every other.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cosine_range.rs",
+          "find": "if bits <= 0xfff0_0000_0000_0000 { 0 } else { bits }",
+          "replace": "bits"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cosine_range.rs",
+          "function": "in_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_distance_above_two_stays": {
+      "defect": "The distance of two opposite vectors is above 2.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cosine_range.rs",
+          "find": "return if bits <= 0x7ff0_0000_0000_0000 { 0x4000_0000_0000_0000 } else { bits };",
+          "replace": "return bits;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cosine_range.rs",
+          "function": "in_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_missing_number_is_the_nearest": {
+      "defect": "A distance that is no number becomes 0, and its row comes first.",
+      "mutate": [
+        {
+          "file": "rust/crates/value/src/cosine_range.rs",
+          "find": "if bits <= 0xfff0_0000_0000_0000 { 0 } else { bits }",
+          "replace": "0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/value/src/cosine_range.rs",
+          "function": "in_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

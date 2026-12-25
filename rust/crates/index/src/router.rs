@@ -259,7 +259,7 @@ impl<'a, T: Copy + Into<f32>> CosineProbe<'a, T> {
 
 fn cosine_from_products(dot: f64, stored_norm: f64, probe_length: f64) -> Option<f64> {
     let divisor = stored_norm.sqrt() * probe_length;
-    (divisor.is_finite() && divisor > 0.0).then(|| 1.0 - (dot / divisor).clamp(-1.0, 1.0))
+    (divisor.is_finite() && divisor > 0.0).then(|| rtdb_value::cosine_range::distance(dot / divisor))
 }
 
 /// Bound the opposite half-space. Rounding a unit projection to ±1
