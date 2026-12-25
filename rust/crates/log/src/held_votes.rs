@@ -136,9 +136,10 @@ impl DatabaseLog {
         }
     }
 
-    /// The votes stored for `segment`, unverified. `None` when there are none or they cannot be read.
-    pub async fn kept_votes(&self, segment: &SegmentRef) -> Option<KeptVotes> {
-        self.scoped_heads.as_ref()?.kept_votes(segment).await.ok().flatten()
+    /// The votes stored for `segment`, unverified. `None` only when a read found none.
+    pub async fn kept_votes(&self, segment: &SegmentRef) -> ReadResult<Option<KeptVotes>> {
+        let Some(registers) = &self.scoped_heads else { return Ok(None) };
+        registers.kept_votes(segment).await.map_err(crate::scoped_head::read_error)
     }
 }
 

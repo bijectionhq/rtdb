@@ -1870,9 +1870,9 @@ async fn the_votes_of_a_quorum_are_stored_before_the_segment_is_fenced() {
         let end = segment.genesis.base;
         let record = Record::plain(Bytes::from_static(b"x"), [0; 32]);
         seat.send(end, vec![record], AppendKind::Other, keepers.identities()).await.unwrap().await.unwrap();
-        assert_eq!(log.kept_votes(&segment).await, None, "an append stores nothing");
+        assert_eq!(log.kept_votes(&segment).await.unwrap(), None, "an append stores nothing");
         if withdrawn { drop(seat.withdraw().await.unwrap()); } else { log.keep_open_votes(&hot.value).await; }
-        let kept = log.kept_votes(&segment).await.expect("the votes were stored");
+        let kept = log.kept_votes(&segment).await.unwrap().expect("the votes were stored");
         assert_eq!(kept.last, Lsn(end.0));
         let seal = log.segments.latest_seal(&segment).await.unwrap().unwrap();
         assert!(kept.votes.check(&segment, &seal, &[], log.verifier.as_ref()).is_some());
@@ -1883,7 +1883,7 @@ async fn the_votes_of_a_quorum_are_stored_before_the_segment_is_fenced() {
     }
     log.seal_hot_decided(&head).await.unwrap();
     for (segment, seal) in stored {
-        let kept = log.kept_votes(&segment).await.expect("a fence takes no stored votes away");
+        let kept = log.kept_votes(&segment).await.unwrap().expect("a fence takes no stored votes away");
         assert!(kept.votes.check(&segment, &seal, &[], log.verifier.as_ref()).is_some());
     }
 }

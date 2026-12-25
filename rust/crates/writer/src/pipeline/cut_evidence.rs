@@ -46,7 +46,7 @@ pub(super) use packs::PACK_RECORDS;
 #[cfg(test)]
 pub(crate) use packs::{ERASURE_RESERVE_RECORDS, KEPT_EVIDENCE_QUOTAS};
 use link_step::{Link, Shown, shown_by};
-use shown_run::By;
+use shown_run::{By, Found};
 use holder_step::{Behind, Named};
 use own_birth::{Before, BirthCopy, BirthWord};
 use packs::{ArchivedPacks, PacksOwed};
@@ -319,7 +319,8 @@ impl WriteView<'_> {
     /// `frame` with what shows it committed, when its own seal does not: that seal signed again by a writer that still holds
     /// the segment's key, later seals that link onto it, the writer of the segment that continues it, or the keeper votes
     /// stored before its segment was fenced.
-    /// The frame comes back as it was when no signature here reaches it.
+    /// The frame comes back as it was when no signature here reaches it, also when a way could not be read. It then shows no
+    /// commit, which says nothing about whether the record committed.
     pub(super) async fn commit_shown(&self, mut frame: SealedFrame) -> Result<SealedFrame> {
         let at = frame.position()?;
         let sealed = frame.witness.seal.ok_or_else(invalid_evidence)?;
@@ -334,23 +335,27 @@ impl WriteView<'_> {
             shown_run::Refusal::Broken | shown_run::Refusal::Stray => invalid_evidence(),
         })?;
         match shown {
-            None | Some(By::Own) => {}
-            Some(By::Again) => frame.witness.seal = Some(again.ok_or_else(invalid_evidence)?),
-            Some(By::Links | By::Successor | By::Votes) => frame.commit = proof,
+            Found::Nowhere | Found::NotKnown | Found::By(By::Own) => {}
+            Found::By(By::Again) => frame.witness.seal = Some(again.ok_or_else(invalid_evidence)?),
+            Found::By(By::Links | By::Successor | By::Votes) => frame.commit = proof,
         }
         Ok(frame)
     }
 
     /// The stored votes that hold the batch `seal` seals, with how many of the later `links` lead to the batch they were kept
-    /// for. `None` unless they verify.
-    async fn held_votes(&self, genesis: &SegmentGenesis, seal: &BatchSeal, links: &[BatchSeal]) -> Option<(usize, HeldVotes)> {
-        let log = &self.database.db_log.seat()?.log;
+    /// for. `None` when none are stored or they do not verify.
+    async fn held_votes(
+        log: &DatabaseLog, genesis: &SegmentGenesis, seal: &BatchSeal, links: &[BatchSeal],
+    ) -> std::result::Result<Option<(usize, HeldVotes)>, Refusal> {
         let segment = SegmentRef::new(genesis.clone());
-        let kept = log.kept_votes(&segment).await?;
+        let Some(kept) = log.kept_votes(&segment).await? else { return Ok(None) };
         let ends: Vec<u64> = links.iter().map(|link| link.last.0).collect();
-        let between = shown_run::links_to_votes(kept.last.0, seal.last.0, &ends)?;
-        kept.votes.check(&segment, seal, links.get(..between)?, log.verifier.as_ref())?;
-        Some((between, kept.votes))
+        let counted = || {
+            let between = shown_run::links_to_votes(kept.last.0, seal.last.0, &ends)?;
+            kept.votes.check(&segment, seal, links.get(..between)?, log.verifier.as_ref())?;
+            Some(between)
+        };
+        Ok(counted().map(|between| (between, kept.votes)))
     }
 
     /// The seals of the batches after `after`, in order, from the keepers of the segment that holds the next record or
@@ -1066,6 +1071,11 @@ struct ShownPort<'r, 'a> {
     end: BatchSeal,
 }
 
+/// Whether the writer's refusal to sign a batch again is its answer. After any other refusal it was not asked.
+fn signs_no_more(refusal: &Refusal) -> bool {
+    matches!(refusal, Refusal::NotFound | Refusal::Needed { .. } | Refusal::Uncommitted { .. } | Refusal::Fenced | Refusal::NotWriter)
+}
+
 impl ShownPort<'_, '_> {
     async fn answer(&mut self, ask: shown_run::Ask) -> Result<shown_run::Told<Anomaly>> {
         use rtdb_history::{commit_proof::{MAX_LINKS, predecessor_end}, writer_evidence::BatchEnd};
@@ -1076,7 +1086,14 @@ impl ShownPort<'_, '_> {
             By::Own => Told::Commit(Some(self.sealed.commit.0)),
             By::Again => {
                 self.again = match seat {
-                    Some(seat) => seat.writer.committed_seal_holding(Lsn(ask.at)).await.ok().filter(|fresh| fresh.reseals(&self.sealed)),
+                    Some(seat) => match seat.writer.committed_seal_holding(Lsn(ask.at)).await {
+                        Ok(fresh) => Some(fresh).filter(|fresh| fresh.reseals(&self.sealed)),
+                        Err(refusal) if signs_no_more(&refusal) => None,
+                        Err(refusal) => {
+                            tracing::debug!(at = ask.at, ?refusal, "The writer was not asked for a fresh seal of a batch");
+                            return Ok(Told::Unread);
+                        }
+                    },
                     None => None,
                 };
                 Told::Commit(self.again.as_ref().map(|fresh| fresh.commit.0))
@@ -1100,11 +1117,15 @@ impl ShownPort<'_, '_> {
             }
             By::Successor => {
                 let first = next(self.end.last)?;
+                let mut unread = false;
                 let live = match seat {
                     Some(seat) => match seat.writer.committed_seal_holding(first).await {
                         Ok(seal) => seat.stand().segment_holding(first)
                             .map(|(segment, _)| WriterSeal { genesis: segment.genesis.clone(), seal: Some(seal) }),
-                        Err(_) => None,
+                        Err(refusal) => {
+                            unread = !signs_no_more(&refusal);
+                            None
+                        }
                     },
                     None => None,
                 };
@@ -1118,11 +1139,18 @@ impl ShownPort<'_, '_> {
                     let onto = predecessor_end(&later.genesis) == Some(end);
                     shown_run::fixes_the_end(seal.commit.0, later.genesis.base.0, onto).then(|| Box::new((later.genesis, seal)))
                 });
-                Told::Reaches(self.proof.successor.is_some())
+                if unread && self.proof.successor.is_none() { Told::Unread } else { Told::Reaches(self.proof.successor.is_some()) }
             }
             By::Votes => {
-                let Some((between, votes)) = self.view.held_votes(self.genesis, &self.sealed, &self.proof.links).await else {
-                    return Ok(Told::Reaches(false));
+                // Without a seat nobody here reads the stored votes.
+                let Some(seat) = seat else { return Ok(Told::Unread) };
+                let (between, votes) = match WriteView::held_votes(&seat.log, self.genesis, &self.sealed, &self.proof.links).await {
+                    Ok(Some(held)) => held,
+                    Ok(None) => return Ok(Told::Reaches(false)),
+                    Err(refusal) => {
+                        tracing::debug!(at = ask.at, ?refusal, "The stored votes of a segment were not read");
+                        return Ok(Told::Unread);
+                    }
                 };
                 self.proof.links.truncate(between);
                 self.proof.held = Some(votes);

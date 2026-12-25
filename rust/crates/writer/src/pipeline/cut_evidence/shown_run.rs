@@ -2,7 +2,8 @@
 //!
 //! A writer signs a batch before a quorum holds it, so a seal shows a commit only by the position that it states as
 //! committed. There are five ways to such a statement, from the batch's own seal to the votes of its keepers. A record is
-//! told as shown only by a way that reaches it, and as not shown only after all five were asked.
+//! told as shown only by a way that reaches it, and as not shown only after all five answered. When none reaches it and one
+//! could not be read, whether a signature shows it is not known.
 //! `verification/verus/shown_run` mounts this file.
 
 #![allow(unexpected_cfgs)]
@@ -37,9 +38,21 @@ pub enum Told<E> {
     Commit(Option<u64>),
     /// Whether the way reaches the record.
     Reaches(bool),
+    /// The way could not be read. Another may still reach the record.
+    Unread,
     /// A seal that is needed does not link onto the one before it.
     Broken,
     Failed(E),
+}
+
+/// What the search found.
+#[derive(Clone, Copy)]
+pub enum Found {
+    By(By),
+    /// Every way answered, and none reaches the record.
+    Nowhere,
+    /// No way that answered reaches the record, and one did not answer.
+    NotKnown,
 }
 
 pub enum Refusal<E> {
@@ -54,9 +67,11 @@ pub enum Refusal<E> {
 pub struct ShownRun {
     at: u64,
     by: By,
+    /// A way before this one could not be read.
+    unread: bool,
 }
 
-type End<E> = Result<Option<By>, Refusal<E>>;
+type End<E> = Result<Found, Refusal<E>>;
 type Step<E> = Next<Ask, ShownRun, End<E>>;
 
 #[cfg(verus_keep_ghost)]
@@ -68,6 +83,8 @@ verus! {
 pub uninterp spec fn committed(at: u64) -> bool;
 /// This way shows the record at this position.
 pub uninterp spec fn shows(by: By, at: u64) -> bool;
+/// The read of this way for the record at this position failed.
+pub uninterp spec fn missed(by: By, at: u64) -> bool;
 
 pub open spec fn answered<E>(ask: Ask, told: Told<E>) -> bool {
     match told {
@@ -76,6 +93,7 @@ pub open spec fn answered<E>(ask: Ask, told: Told<E>) -> bool {
             && (shows(ask.by, ask.at) ==> committed(ask.at)),
         Told::Reaches(yes) => !(ask.by is Own || ask.by is Again) && shows(ask.by, ask.at) == yes
             && (yes ==> committed(ask.at)),
+        Told::Unread => missed(ask.by, ask.at),
         Told::Broken => ask.by is Links,
         Told::Failed(_) => true,
     }
@@ -93,7 +111,8 @@ impl ShownRun {
     pub closed spec fn sought(self) -> u64 { self.at }
 
     pub closed spec fn asks(self, ask: Ask) -> bool {
-        ask.at == self.at && ask.by == self.by && silent_before(self.by, self.at)
+        &&& ask.at == self.at && ask.by == self.by
+        &&& if self.unread { exists|by: By| #[trigger] missed(by, self.at) } else { silent_before(self.by, self.at) }
     }
 
     pub closed spec fn rest(self) -> nat {
@@ -103,8 +122,9 @@ impl ShownRun {
 
 pub open spec fn true_of<E>(at: u64, end: End<E>) -> bool {
     match end {
-        Ok(Some(by)) => shows(by, at) && committed(at),
-        Ok(None) => forall|by: By| !(#[trigger] shows(by, at)),
+        Ok(Found::By(by)) => shows(by, at) && committed(at),
+        Ok(Found::Nowhere) => forall|by: By| !(#[trigger] shows(by, at)),
+        Ok(Found::NotKnown) => exists|by: By| #[trigger] missed(by, at),
         Err(Refusal::Stray) => false,
         Err(_) => true,
     }
@@ -129,14 +149,21 @@ impl<E> Law<Ask, Told<E>, End<E>> for ShownRun {
 #[cfg_attr(verus_keep_ghost, verus_spec(out =>
     ensures leads::<Ask, Told<E>, End<E>, ShownRun>(out, at),
 ))]
-pub fn begin<E>(at: u64) -> Step<E> { Next::Ask(Ask { by: By::Own, at }, ShownRun { at, by: By::Own }) }
+pub fn begin<E>(at: u64) -> Step<E> {
+    Next::Ask(Ask { by: By::Own, at }, ShownRun { at, by: By::Own, unread: false })
+}
 
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 impl<E> Plan<Ask, Told<E>, End<E>> for ShownRun {
     fn step(self, answer: Told<E>) -> Step<E> {
-        let ShownRun { at, by } = self;
+        let ShownRun { at, by, unread } = self;
+        let mut unread = unread;
         let shown = match (by, answer) {
             (_, Told::Failed(why)) => return Next::Done(Err(Refusal::Failed(why))),
+            (_, Told::Unread) => {
+                unread = true;
+                false
+            }
             (By::Links, Told::Broken) => return Next::Done(Err(Refusal::Broken)),
             (By::Own | By::Again, Told::Commit(reach)) => match reach {
                 Some(commit) => at <= commit,
@@ -145,15 +172,15 @@ impl<E> Plan<Ask, Told<E>, End<E>> for ShownRun {
             (By::Links | By::Successor | By::Votes, Told::Reaches(yes)) => yes,
             _ => return Next::Done(Err(Refusal::Stray)),
         };
-        if shown { return Next::Done(Ok(Some(by))); }
+        if shown { return Next::Done(Ok(Found::By(by))); }
         let by = match by {
             By::Own => By::Again,
             By::Again => By::Links,
             By::Links => By::Successor,
             By::Successor => By::Votes,
-            By::Votes => return Next::Done(Ok(None)),
+            By::Votes => return Next::Done(Ok(if unread { Found::NotKnown } else { Found::Nowhere })),
         };
-        Next::Ask(Ask { by, at }, ShownRun { at, by })
+        Next::Ask(Ask { by, at }, ShownRun { at, by, unread })
     }
 }
 

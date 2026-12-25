@@ -1,5 +1,5 @@
 {
-  "summary": "Which evidence shows that a record committed. A record is told as shown only by a way that reaches it, and as not shown only after all five ways were asked. Votes count only for the batch that the links lead to. That each signature verifies stays with the callers.",
+  "summary": "Which evidence shows that a record committed. A record is told as shown only by a way that reaches it, and as not shown only after all five ways answered. A way that could not be read leaves the end not known. Votes count only for the batch that the links lead to. That each signature verifies stays with the callers.",
   "flags": [
     "--edition",
     "2024",
@@ -23,8 +23,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
-          "find": "Next::Ask(Ask { by: By::Own, at }, ShownRun { at, by: By::Own })",
-          "replace": "Next::Ask(Ask { by: By::Again, at }, ShownRun { at, by: By::Again })"
+          "find": "Next::Ask(Ask { by: By::Own, at }, ShownRun { at, by: By::Own, unread: false })",
+          "replace": "Next::Ask(Ask { by: By::Again, at }, ShownRun { at, by: By::Again, unread: false })"
         }
       ],
       "expect": [
@@ -58,7 +58,41 @@
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
           "find": "            By::Successor => By::Votes,\n",
-          "replace": "            By::Successor => return Next::Done(Ok(None)),\n"
+          "replace": "            By::Successor => return Next::Done(Ok(if unread { Found::NotKnown } else { Found::Nowhere })),\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_unread_way_counts_as_silent": {
+      "defect": "A way that could not be read counts as one that does not reach the record.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "find": "                unread = true;\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "function": "step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_search_that_all_answered_is_not_known": {
+      "defect": "The search ends as not known although every way answered.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
+          "find": "if unread { Found::NotKnown } else { Found::Nowhere }",
+          "replace": "{ let _ = unread; Found::NotKnown }"
         }
       ],
       "expect": [
@@ -74,8 +108,8 @@
       "mutate": [
         {
           "file": "rust/crates/writer/src/pipeline/cut_evidence/shown_run.rs",
-          "find": "        if shown { return Next::Done(Ok(Some(by))); }\n",
-          "replace": "        let _ = shown;\n        if let By::Votes = by { return Next::Done(Ok(Some(by))); }\n"
+          "find": "        if shown { return Next::Done(Ok(Found::By(by))); }\n",
+          "replace": "        let _ = shown;\n        if let By::Votes = by { return Next::Done(Ok(Found::By(by))); }\n"
         }
       ],
       "expect": [
