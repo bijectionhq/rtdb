@@ -290,6 +290,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "every_cell_is_the_first_face": {
+      "defect": "Each cell is told to be the whole first face.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "fn face_ij(self) -> (u8, u32, u32, u32) {\n",
+          "replace": "fn face_ij(self) -> (u8, u32, u32, u32) {\n    return (0, 0, 0, 0);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "function": "face_ij",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_square_has_the_first_leaf": {
+      "defect": "Each square is given the first leaf of the first face.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "find": "fn from_face_ij(face: u8, i: u32, j: u32) -> Self {\n",
+          "replace": "fn from_face_ij(face: u8, i: u32, j: u32) -> Self {\n    return Self::of(1);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/curve.rs",
+          "function": "from_face_ij",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

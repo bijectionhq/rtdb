@@ -156,6 +156,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "no_range_is_appended": {
+      "defect": "The cells of a cover give no range.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "fn append_below(ranges: &mut Vec<KeyRange>, class: u8, cover: &[CellId]) {\n",
+          "replace": "fn append_below(ranges: &mut Vec<KeyRange>, class: u8, cover: &[CellId]) {\n    return;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "function": "append_below",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_is_sought": {
+      "defect": "No range is sought at all.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "find": "fn sought_ranges<E, C: Covers<E>>(\n    covers: &mut C, reaches: &[f64], exact_reach: f64, unknown: bool, shapes: u8, room: usize,\n) -> Result<Vec<KeyRange>, E> {\n",
+          "replace": "fn sought_ranges<E, C: Covers<E>>(\n    covers: &mut C, reaches: &[f64], exact_reach: f64, unknown: bool, shapes: u8, room: usize,\n) -> Result<Vec<KeyRange>, E> {\n    return Ok(Vec::new());\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_index/sought.rs",
+          "function": "sought_ranges",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

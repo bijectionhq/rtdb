@@ -10129,3 +10129,5 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   `Claimed::covers`, `LastSeen` and the lapse of a claim, which compare clock values (`plaintext_hold`, and the constant assertions beside them);
   `feed_head`, `confirm_head_read_captured`, `require_writable` and `replica_cut`, which only ask a proved question (`is_seat`, `is_stateless_analytical`, `of_replica`) and refuse;
   the coalescing of notices, because a wrong choice there only delays a read of the log until the next poll.
+- test(geometry): 35 functions of the crate had planted errors that an assert or an invariant meets first, so none broke the contract. Each has one more control now, which answers wrongly at once and declares the postcondition. Owes the controls of the 12 areas `angular_sectors`, `arc_signs`, `box_sides`, `box_tree`, `cell_curve`, `cover_reach`, `pole_angles`, `polygon_regions`, `seam_cuts`, `spatial_candidates`, `spatial_key` and `topology_matrix`.
+- `Lune::beside` rests on `arcs::direction` keeping two neighbouring longitudes in their order. A sample of 159,600 neighbouring pairs in Python showed none turned round, which is no proof.

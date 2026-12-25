@@ -86,6 +86,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "no_run_covers_anything": {
+      "defect": "What the runs cover is told to be nothing.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "find": "fn counted_once(runs: &[(f64, f64)]) -> Vec<(f64, f64)> {\n",
+          "replace": "fn counted_once(runs: &[(f64, f64)]) -> Vec<(f64, f64)> {\n    return Vec::new();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/poles.rs",
+          "function": "counted_once",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

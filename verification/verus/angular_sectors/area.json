@@ -228,6 +228,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "no_ray_has_a_sector": {
+      "defect": "No heading is told for any ray.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "fn headings<N, E, B: Exact<N>, K: Keeps<N, E, B>>(rays: Vec<Flat<N>>, by: &B, keeper: &mut K) -> Result<Vec<Flat<N>>, E> {\n",
+          "replace": "fn headings<N, E, B: Exact<N>, K: Keeps<N, E, B>>(rays: Vec<Flat<N>>, by: &B, keeper: &mut K) -> Result<Vec<Flat<N>>, E> {\n    return Ok(Vec::new());\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "headings",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_ray_is_flattened_to_nothing": {
+      "defect": "A ray has no direction in the plane.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "find": "fn flattened<B: Exact<N>>(&self, ray: &[N; 3], by: &B) -> Flat<N> {\n",
+          "replace": "fn flattened<B: Exact<N>>(&self, ray: &[N; 3], by: &B) -> Flat<N> {\n    return Flat { x: by.minus(&ray[0], &ray[0]), y: by.minus(&ray[0], &ray[0]) };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/sectors.rs",
+          "function": "flattened",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

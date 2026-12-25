@@ -237,6 +237,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "every_run_is_a_cut": {
+      "defect": "Each run on the antimeridian is told to be a cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "find": "fn is_cut(&self, run: &[Pos]) -> bool {\n",
+          "replace": "fn is_cut(&self, run: &[Pos]) -> bool {\n    return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "function": "is_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_two_edges_are_a_cut": {
+      "defect": "The two sides of a cut are not told as such.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "find": "fn two_sides(&self, a: (Pos, Pos), b: (Pos, Pos)) -> bool {\n",
+          "replace": "fn two_sides(&self, a: (Pos, Pos), b: (Pos, Pos)) -> bool {\n    return false;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/seam.rs",
+          "function": "two_sides",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

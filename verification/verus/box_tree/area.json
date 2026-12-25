@@ -1333,6 +1333,244 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "a_parent_is_not_added": {
+      "defect": "The parent is named and not added.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "fn add_parent(&mut self, level: &[usize], from: usize, to: usize) -> usize {\n",
+          "replace": "fn add_parent(&mut self, level: &[usize], from: usize, to: usize) -> usize {\n    return self.list.len();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "add_parent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_level_has_no_parents": {
+      "defect": "A level above a level is empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "fn add_level(&mut self, level: &[usize]) -> Vec<usize> {\n",
+          "replace": "fn add_level(&mut self, level: &[usize]) -> Vec<usize> {\n    return Vec::new();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "add_level",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_child_is_awaited": {
+      "defect": "The children of an opened node are not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "fn await_children(&self, id: usize, pending: &mut Vec<usize>) {\n",
+          "replace": "fn await_children(&self, id: usize, pending: &mut Vec<usize>) {\n    return;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "await_children",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_pair_of_children_is_awaited": {
+      "defect": "The pairs of children of one node are not looked at.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "fn await_own_pairs(&self, id: usize, pending: &mut Vec<(usize, usize)>) {\n",
+          "replace": "fn await_own_pairs(&self, id: usize, pending: &mut Vec<(usize, usize)>) {\n    return;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "await_own_pairs",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_node_of_a_pair_is_opened": {
+      "defect": "A pair of nodes is dropped where one should be opened.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "fn split(&self, left: usize, other: &Self, right: usize, pending: &mut Vec<(usize, usize)>) {\n",
+          "replace": "fn split(&self, left: usize, other: &Self, right: usize, pending: &mut Vec<(usize, usize)>) {\n    return;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_pair_is_shown": {
+      "defect": "The search ends before it has shown a pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "fn paired<E, V: VisitsPairs<E>>(&self, root: usize, by: &mut V) -> Result<bool, E> {\n",
+          "replace": "fn paired<E, V: VisitsPairs<E>>(&self, root: usize, by: &mut V) -> Result<bool, E> {\n    return Ok(false);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "paired",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_node_has_a_time_span": {
+      "defect": "No span is told for any node.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "find": "fn hulls(&self, times: &[[i64; 2]]) -> Option<Vec<[i64; 2]>> {\n",
+          "replace": "fn hulls(&self, times: &[[i64; 2]]) -> Option<Vec<[i64; 2]>> {\n    return Some(Vec::new());\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/nodes.rs",
+          "function": "hulls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_box_is_tried_on_no_turn": {
+      "defect": "A box is compared on no turn at all.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "fn turns(geographic: bool, bounds: Bounds) -> Vec<Bounds> {\n",
+          "replace": "fn turns(geographic: bool, bounds: Bounds) -> Vec<Bounds> {\n    return Vec::new();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "turns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_way_has_no_parts": {
+      "defect": "The way from west to east is told to be empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "find": "fn way_in_parts(west: f64, east: f64) -> Vec<(f64, f64)> {\n",
+          "replace": "fn way_in_parts(west: f64, east: f64) -> Vec<(f64, f64)> {\n    return Vec::new();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/places.rs",
+          "function": "way_in_parts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_waiting_pair_is_forgotten": {
+      "defect": "A pair that should wait is dropped.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "find": "fn add(&mut self, pair: Waiting) {\n",
+          "replace": "fn add(&mut self, pair: Waiting) {\n    return;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "nothing_ever_waits": {
+      "defect": "Nothing is told to wait while pairs do.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "find": "fn take(&mut self) -> Option<Waiting> {\n",
+          "replace": "fn take(&mut self) -> Option<Waiting> {\n    return None;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/frontier.rs",
+          "function": "take",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_runs_merge_to_nothing": {
+      "defect": "No node of the two runs is written.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "fn merge(nodes: &Nodes, ids: &[usize], lo: usize, mid: usize, hi: usize, across: bool, out: &mut Vec<usize>) {\n",
+          "replace": "fn merge(nodes: &Nodes, ids: &[usize], lo: usize, mid: usize, hi: usize, across: bool, out: &mut Vec<usize>) {\n    return;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "function": "merge",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_is_ordered_to_nothing": {
+      "defect": "A part comes back without its nodes.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "fn in_order_of_middles(nodes: &Nodes, ids: &[usize], from: usize, to: usize, across: bool) -> Vec<usize> {\n",
+          "replace": "fn in_order_of_middles(nodes: &Nodes, ids: &[usize], from: usize, to: usize, across: bool) -> Vec<usize> {\n    return Vec::new();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "function": "in_order_of_middles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_is_cleared": {
+      "defect": "Every node is taken away.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "find": "fn arrange_part(nodes: &Nodes, ids: &mut Vec<usize>, from: usize, to: usize, across: bool) {\n",
+          "replace": "fn arrange_part(nodes: &Nodes, ids: &mut Vec<usize>, from: usize, to: usize, across: bool) {\n    ids.clear(); return;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_tree/tiles.rs",
+          "function": "arrange_part",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

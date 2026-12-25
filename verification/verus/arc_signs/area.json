@@ -286,6 +286,40 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "a_point_is_never_added": {
+      "defect": "A common point is not written down.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "fn add<P, E, S: Orients<P, E>>(p: &P, found: &mut Vec<P>, by: &mut S) -> Result<(), E> {\n",
+          "replace": "fn add<P, E, S: Orients<P, E>>(p: &P, found: &mut Vec<P>, by: &mut S) -> Result<(), E> {\n    return Ok(());\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "add",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_chain_is_crossed": {
+      "defect": "Each path is told to cross the chain an even number of times.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "find": "fn crosses_oddly<P, E, S: Orients<P, E>, C: Chains<P> + ?Sized>(from: &P, to: &P, chain: &C, by: &mut S) -> Result<bool, E> {\n",
+          "replace": "fn crosses_oddly<P, E, S: Orients<P, E>, C: Chains<P> + ?Sized>(from: &P, to: &P, chain: &C, by: &mut S) -> Result<bool, E> {\n    return Ok(false);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/arcs/signs.rs",
+          "function": "crosses_oddly",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

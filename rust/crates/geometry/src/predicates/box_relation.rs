@@ -181,7 +181,9 @@ impl Lune {
     /// The point of the equator halfway round the gap between the box's
     /// meridians. As a longitude it would round to a side of the box where the
     /// gap is a few roundings wide, so there it is taken exactly between the
-    /// sides' directions. Sides that name one direction leave nothing out.
+    /// sides' directions. Sides that name one direction leave nothing out. That
+    /// this lies in the gap rests on `direction`, which must not turn two
+    /// neighbouring longitudes round. No contract says so yet.
     fn beside(&self, work: &mut GeometryWork) -> Result<Option<Point>, GeometryRefusal> {
         let gap = 360.0 - (self.east - self.west);
         if gap >= 1.0 {

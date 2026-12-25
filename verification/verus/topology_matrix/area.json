@@ -326,6 +326,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "no_relation_is_turned": {
+      "defect": "A relation is asked of the exchanged shapes as it is.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "find": "fn transposed(self) -> Self {\n",
+          "replace": "fn transposed(self) -> Self {\n    return self;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/matrix.rs",
+          "function": "transposed",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

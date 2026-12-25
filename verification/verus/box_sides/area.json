@@ -87,19 +87,19 @@
       ]
     },
     "no_meridians_are_opposite": {
-      "defect": "Hardly any meridians are told as opposite, so an edge over the pole is taken round the earth.",
+      "defect": "No meridians are told as opposite, so an edge over the pole is taken round the earth.",
       "mutate": [
         {
           "file": "rust/crates/geometry/src/predicates/box_sides.rs",
-          "find": "    let out = at_most(low, cross) && at_most(cross, bound);",
-          "replace": "    let out = at_most(bound, cross) && at_most(cross, bound);"
+          "find": "            assert(great_beside(cross, HALF_TURN_TANGENT, length));\n        }\n    }\n    out\n",
+          "replace": "            assert(great_beside(cross, HALF_TURN_TANGENT, length));\n        }\n    }\n    false\n"
         }
       ],
       "expect": [
         {
           "file": "rust/crates/geometry/src/predicates/box_sides.rs",
           "function": "are_opposite",
-          "category": "assertion failed"
+          "category": "postcondition not satisfied"
         }
       ]
     },
@@ -117,6 +117,40 @@
           "file": "verification/verus/box_sides/laws.rs",
           "function": "an_edge_on_a_side_is_in_the_box",
           "category": "assertion failed"
+        }
+      ]
+    },
+    "a_box_is_on_one_turn_alone": {
+      "defect": "The sides of the box are not moved by any turn.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "find": "fn on_every_turn(west: f64, east: f64) -> [(f64, f64); 5] {\n",
+          "replace": "fn on_every_turn(west: f64, east: f64) -> [(f64, f64); 5] {\n    return [(west, east); 5];\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "function": "on_every_turn",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_part_is_between_the_sides": {
+      "defect": "No part of an edge is told to be between the sides.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "find": "fn clip(west: f64, east: f64, from: f64, to: f64) -> Vec<(f64, f64)> {\n",
+          "replace": "fn clip(west: f64, east: f64, from: f64, to: f64) -> Vec<(f64, f64)> {\n    return Vec::new();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/box_sides.rs",
+          "function": "clip",
+          "category": "postcondition not satisfied"
         }
       ]
     }

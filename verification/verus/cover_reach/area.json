@@ -127,6 +127,40 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "every_distance_is_within": {
+      "defect": "Each distance is told to be within the limit.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "find": "fn within_slack(distance: f64, limit: f64) -> bool {\n",
+          "replace": "fn within_slack(distance: f64, limit: f64) -> bool {\n    return true;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "function": "within_slack",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_reach_is_zero": {
+      "defect": "A cover reaches no farther than the shape.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "find": "fn distance_reach(limit: f64) -> f64 {\n",
+          "replace": "fn distance_reach(limit: f64) -> f64 {\n    return 0.0;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/predicates/reach.rs",
+          "function": "distance_reach",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

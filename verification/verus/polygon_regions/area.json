@@ -305,6 +305,23 @@
           "category": "assertion failed"
         }
       ]
+    },
+    "every_span_is_lost": {
+      "defect": "The spans of a trajectory come back as none.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "find": "fn merged(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {\n",
+          "replace": "fn merged(ranges: &[(usize, usize)]) -> Vec<(usize, usize)> {\n    return Vec::new();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/topology/regions.rs",
+          "function": "merged",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

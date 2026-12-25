@@ -357,6 +357,74 @@
           "category": "invariant not satisfied at end of loop body"
         }
       ]
+    },
+    "a_cover_is_empty": {
+      "defect": "A cover has no cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "find": "fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Result<Vec<CellId>, E> {\n",
+          "replace": "fn refine<E, T: Relates<E>>(target: &mut T, max_cells: usize) -> Result<Vec<CellId>, E> {\n    return Ok(Vec::new());\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "function": "refine",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_cell_splits_to_nothing": {
+      "defect": "A cell is split into no part.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "find": "fn split<E, T: Relates<E>>(target: &mut T, id: CellId, room: usize) -> Result<Option<(Vec<CellId>, Vec<CellId>)>, E> {\n",
+          "replace": "fn split<E, T: Relates<E>>(target: &mut T, id: CellId, room: usize) -> Result<Option<(Vec<CellId>, Vec<CellId>)>, E> {\n    return Ok(Some((Vec::new(), Vec::new())));\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/cells/cover.rs",
+          "function": "split",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "ranges_join_to_none": {
+      "defect": "Ranges are joined to none.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "fn joined(ranges: &[KeyRange]) -> Vec<KeyRange> {\n",
+          "replace": "fn joined(ranges: &[KeyRange]) -> Vec<KeyRange> {\n    return Vec::new();\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "no_range_holds_a_key": {
+      "defect": "No key is told to be in a range.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "find": "fn holds_key(ranges: &[KeyRange], key: i64) -> bool {\n",
+          "replace": "fn holds_key(ranges: &[KeyRange], key: i64) -> bool {\n    return false;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/spatial_key.rs",
+          "function": "holds_key",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }
