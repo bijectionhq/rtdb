@@ -9576,7 +9576,8 @@ Owed: `verus` for the areas `scalar_table` with 26 controls, `column_page` with
 27, `flat_key` with 7 and `column_presence` with 6, the nine other areas that mount
 `value/src/column_type.rs` (paths changed only), the whole-crate runs of rtdb-value and rtdb-columnar,
 the Lean build of `RTDB.Query.Relational` (a comment), and the tests of rtdb-columnar,
-rtdb-format, rtdb-value, rtdb-query-operators and rtdb-resolve (`mutation_encoding`). `schema::list_of`, `schema::run_width`, `raw_cell::Cells`,
+rtdb-format, rtdb-value, rtdb-query-operators, rtdb-lang and rtdb-resolve (`mutation_encoding`),
+and `projection_step` with its new control `a_reader_takes_places_for_columns`. `schema::list_of`, `schema::run_width`, `raw_cell::Cells`,
 `Raw::as_double` and `parts::held` take Arrow's own types and have no contract.
 - **An erase accepted during or after a restore still removes its bytes (2026-12-25, by reading).** The new Verus area `restored_erase` binds the restored root to `frame_bound.rs`, by which the erase review judges it, and to `mask_step.rs`, by which a read hides the value.
   Owes the area with 5 controls. No Rust changed.

@@ -191,6 +191,23 @@
         }
       ]
     },
+    "a_reader_takes_places_for_columns": {
+      "defect": "A reader returns the places in the page as if they were the columns of the file.",
+      "mutate": [
+        {
+          "file": "verification/verus/projection_step/laws.rs",
+          "find": "    Some(found)\n}",
+          "replace": "    Some(places)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/projection_step/laws.rs",
+          "function": "a_reader_finds_its_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_step_of_the_path_is_left_out": {
       "defect": "The path below a column is not followed.",
       "mutate": [
