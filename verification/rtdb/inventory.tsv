@@ -14338,3 +14338,11 @@ verification/verus/row_heads/laws.rs	-	verus	keep	r-w4-query	RTDB.Repr.Heap: a s
 verification/verus/row_heads/laws.rs	row_heads	verus	keep	r-w4-query	RTDB.Repr.Heap: a scan reads the versions of a row newest first over all its pages, each row of a page once, and leaves an answered row in every page and no other row [spec/read.allium]	design	active
 verification/verus/row_heads/proof.rs	-	verus	keep	r-w4-query	RTDB.Repr.Heap: a scan reads the versions of a row newest first over all its pages, each row of a page once, and leaves an answered row in every page and no other row [spec/read.allium]	design	active
 verification/verus/row_heads/proof.rs	row_heads	verus	keep	r-w4-query	RTDB.Repr.Heap: a scan reads the versions of a row newest first over all its pages, each row of a page once, and leaves an answered row in every page and no other row [spec/read.allium]	design	active
+rust/crates/session/src/session/state/end_step.rs	settings_end	verus	keep	r-w4-query	Which settings stand after each end of a transaction (settings_end)	design	active
+rust/crates/session/src/session/state.rs	settings_end	verus	keep	r-w4-query	Which settings stand after each end of a transaction (settings_end)	design	active
+verification/verus/settings_end/area.json	-	verus	keep	r-w4-query	Which settings stand after each end of a transaction (settings_end)	design	active
+verification/verus/settings_end/area.json	settings_end	verus	keep	r-w4-query	Which settings stand after each end of a transaction (settings_end)	design	active
+verification/verus/settings_end/laws.rs	-	verus	keep	r-w4-query	Which settings stand after each end of a transaction (settings_end)	design	active
+verification/verus/settings_end/laws.rs	settings_end	verus	keep	r-w4-query	Which settings stand after each end of a transaction (settings_end)	design	active
+verification/verus/settings_end/proof.rs	-	verus	keep	r-w4-query	Which settings stand after each end of a transaction (settings_end)	design	active
+verification/verus/settings_end/proof.rs	settings_end	verus	keep	r-w4-query	Which settings stand after each end of a transaction (settings_end)	design	active

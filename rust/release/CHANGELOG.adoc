@@ -976,7 +976,8 @@ No right was gained by it. Rights are on whole databases, so whoever could chang
 A write now carries its search path, its time zone and the tables that its names reached when it was prepared.
 If a name reaches another table when the write runs, because a table appeared earlier on the path, it is refused with `rtdb.resolve/names-moved` and writes nothing. Prepare it again.
 This is stricter than PostgreSQL, also within one pipeline. PostgreSQL also analyses a prepared statement again after the search path has changed, while here it keeps the path that it was prepared with.
-The digest of a write that carries a retry key covers the search path and the time zone, so a resend of a write that the earlier build took does not match its receipt.
+The digest of a write that carries a retry key covers the search path and the time zone, so it differs from the digest that the earlier build recorded.
+A resend, under the same key, of a SQL write that the earlier build has already decided is therefore refused as a conflict (`rtdb/idempotency-conflict`) and is never applied a second time. The conflict does not say whether the first one committed: read the rows before you send the write under a new key.
 
 === A setting that would change nothing is refused
 

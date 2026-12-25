@@ -20,8 +20,10 @@ use rtdb_database::{read_progress::InflightBasis, read_selector::ReadSelector};
 use rtdb_query::{HeldJudgement, QueryAdmission};
 use crate::{QueryCapture, capture::{HeldTransactionRead, HeldWatch}, node_runtime::Database, connection::{CommitKey, OpenWrite, SessionPlacement, WriteReadMode, may_draw}, session::{AccessSettings, AutonomousTxOptions, CommitMode, CommitResult, OptionUpdate, TransactionSettings, TransactionStatus}};
 use tokio_util::sync::CancellationToken;
+use end_step::{Ended, stand_after};
 
 mod applied;
+mod end_step;
 mod phase;
 
 use applied::head_covers;
@@ -308,7 +310,7 @@ impl SessionState {
     /// It raises no error of its own, so after a failed commit the caller tells the error of that commit. A cancelled
     /// session refuses [`Self::rollback_tx`], and that refusal says nothing about a write that may be held.
     pub fn abandon(&mut self) {
-        self.settings = self.scope().before;
+        self.settings = stand_after(self.scope().before, Arc::clone(&self.settings), Ended::RolledBack);
         self.end_unit();
         self.txn = TxnState::Idle;
     }
@@ -1156,21 +1158,26 @@ impl SessionState {
         self.end_unit();
         let kept = hears(self.txn.failed_by(), Asks::Commit);
         let WriteTxn { key, buffer, options, open, scope } = match std::mem::take(&mut self.txn) {
-            TxnState::Idle | TxnState::Reading(_) => return Ok(CommitResult::NoTransaction),
+            TxnState::Idle => return Ok(CommitResult::NoTransaction),
+            TxnState::Reading(ReadTxn { scope, .. }) => {
+                self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::Read);
+                return Ok(CommitResult::NoTransaction);
+            }
             TxnState::Failed(FailedTxn { scope, .. }) => {
-                self.settings = scope.before;
+                self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::RolledBack);
                 if kept == Heard::Overtaken { return Err(crate::restart::superseded()); }
                 return Err(Anomaly::from_code(crate::errors::TX_FAILED, "The transaction had failed, so COMMIT rolled it back"));
             }
             TxnState::Writing(tx) => tx,
         };
         if let Err(refused) = require_access(&scope) {
-            self.settings = scope.before;
+            self.settings = stand_after(scope.before, Arc::clone(&self.settings), Ended::RolledBack);
             return Err(refused);
         }
         let commit = self.commit_key(key);
-        // They stand until the writer has decided, so a commit that is stopped here keeps nothing either.
-        let settings = std::mem::replace(&mut self.settings, scope.before);
+        // A commit that is stopped while it waits for its writer keeps nothing either.
+        let (before, now) = (scope.before, Arc::clone(&self.settings));
+        self.settings = stand_after(Arc::clone(&before), Arc::clone(&now), Ended::Undecided);
         let mode = mode.unwrap_or(if options.asynchronous { CommitMode::Async } else { CommitMode::Sync });
         let (operations, reservations): (SessionWrites<Vec<TxOp>>, Vec<_>) = buffer.operations.into_iter().map(|entry| (entry.operation, entry._reservation)).unzip();
         let result = self.submit_to(self.database().to_owned(), operations, SubmitOptions {
@@ -1178,7 +1185,7 @@ impl SessionState {
             user: None, user_metadata: options.user_metadata,
         }, mode, open, commit).await;
         drop(reservations);
-        if result.as_ref().is_ok_and(CommitResult::committed) { self.settings = settings; }
+        if let Ok(decided) = &result { self.settings = stand_after(before, now, Ended::Decided { committed: decided.committed() }); }
         result
     }
     pub async fn commit(&mut self) -> Result<CommitResult> {

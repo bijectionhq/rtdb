@@ -1,0 +1,66 @@
+{
+  "summary": "Which settings stand after each end of a transaction: those of a transaction that read or that is known to have committed, and else those from before it. That every end asks, with the settings of its beginning, is read.",
+  "caller_sources": [
+    "rust/crates/session/src/session/state.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::end_step::stand_after": "rust/crates/session/src/session/state/end_step.rs",
+    "proof::laws::a_commit_keeps_its_settings_only_once_it_is_known": "verification/verus/settings_end/laws.rs"
+  },
+  "controls": {
+    "an_unknown_commit_keeps_its_settings": {
+      "defect": "A commit whose outcome nobody told keeps what it set, as one that is known to have applied.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/end_step.rs",
+          "find": "Ended::Read | Ended::Decided { committed: true } => now,\n        Ended::RolledBack | Ended::Undecided |",
+          "replace": "Ended::Read | Ended::Undecided | Ended::Decided { committed: true } => now,\n        Ended::RolledBack |"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/end_step.rs",
+          "function": "stand_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_rollback_keeps_the_settings": {
+      "defect": "A ROLLBACK keeps what the transaction set, such as a search path.",
+      "mutate": [
+        {
+          "file": "rust/crates/session/src/session/state/end_step.rs",
+          "find": "Ended::Read | Ended::Decided { committed: true } => now,\n        Ended::RolledBack |",
+          "replace": "Ended::Read | Ended::RolledBack | Ended::Decided { committed: true } => now,\n       "
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/session/src/session/state/end_step.rs",
+          "function": "stand_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_writer_refused_it": {
+      "defect": "The law holds for a commit that its writer refused.",
+      "mutate": [
+        {
+          "file": "verification/verus/settings_end/laws.rs",
+          "find": "stand_after(before, now, Ended::Decided { committed: true }))",
+          "replace": "stand_after(before, now, Ended::Decided { committed: false }))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/settings_end/laws.rs",
+          "function": "a_commit_keeps_its_settings_only_once_it_is_known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

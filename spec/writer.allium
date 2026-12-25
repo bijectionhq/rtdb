@@ -1198,7 +1198,7 @@ rule ReplayRecordedReceipt {
     -- The key matches only for the same request: the session's request digest is the SHA-256 of the buffered WriteIntent's canonical value under the domain tag rtdb.write-intent.v3, taken before resolution, so every re-resolution and resend of one request has one digest.
     -- The canonical value is the request as values (verb, table, valid-time bounds, documents, ids, SQL text with its search path and time zone, and argument rows), so row and Arrow documents with the same cells share it.
     -- The tables that the names of a prepared statement reached are no part of it, because a resend can find what the first send made.
-    -- Hard cutover: v3 added the search path and the time zone, so a receipt digested before it does not match a resend after it.
+    -- Hard cutover: v3 added the search path and the time zone, so a resend of a write that was decided before it is refused as a key conflict and is not applied again.
     -- Hard cutover (ex-transact-2): v2 replaced the v1 digest over the XTDB source-log envelope, so a receipt digested before the cutover does not match a resend after it.
     when: WriteRetried(writer, retry_key)
     requires: writer.receipts.contains(retry_key)
