@@ -19,7 +19,7 @@ use crate::{
 };
 use rtdb_format::event::{EventRef, StoredEvent, StoredOperation};
 use rtdb_tx::typed::{cells, derive::{RoutedDerivation, TypedDerivation}};
-use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, require_read_owner, section_coverage};
+use rtdb_fold_persisted::index::{SectionCoverage as PersistedCoverage, blamed_row, require_read_owner, section_coverage};
 use rtdb_fold_persisted::persisted::{ProjectedEvent, RowWindowAllowance};
 use rtdb_index::{derive::{Edit, Timeline}, projection::VersionId, router::CommittedRouter, section::{ScanDirection, SectionKey, front::{RangeFront, Reading}}};
 use rtdb_typed::{
@@ -1251,12 +1251,18 @@ impl SectionSource for DurableSections<'_> {
     async fn stage_progress(&self, key: &SectionKey) -> Result<StageProgress> {
         let position = self.cut.basis.position();
         let coverage = owner_coverage(self.head, key, position).await?;
+        let failure = match &coverage.stalled {
+            Some(stalled) => {
+                let files = self.storage.engine_files();
+                let row = blamed_row(self.head.fold().snapshot(), files.object_store(), key, stalled, files.read_memory()).await?;
+                let code = stalled.code.to_string();
+                Some(match row { Some(row) => read::StageFailure::Final { code, row }, None => read::StageFailure::Waits { code } })
+            }
+            None => None,
+        };
         Ok(StageProgress {
             coverage: coverage.counts(),
-            failure: coverage.stalled.map(|failure| {
-                let code = failure.code.to_string();
-                match failure.row { Some(row) => read::StageFailure::Final { code, row }, None => read::StageFailure::Waits { code } }
-            }),
+            failure,
         })
     }
 

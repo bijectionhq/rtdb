@@ -873,15 +873,15 @@ mod tests {
             name: Some(name(seq).into()), sha256: Some(vec![1; 32]), length: Some(4), ..Default::default()
         };
         let build = |base, outcome| crate::index_backfill(TABLE, Version(base), name(1), [1; 32], 2, outcome).unwrap();
-        let failure = |seq, row: Option<[u8; 16]>| Outcome::Failure(publication::IndexBuildFailure {
-            marker: Some(object(seq)), error_code: Some(crate::errors::ADMISSION.name.into()), row: row.map(|row| row.to_vec()),
+        let failure = |seq, of_a_row: bool| Outcome::Failure(publication::IndexBuildFailure {
+            marker: Some(object(seq)), error_code: Some(crate::errors::ADMISSION.name.into()), of_a_row: Some(of_a_row),
         });
-        let marker = build(6, failure(50, None));
-        let of_a_row = build(6, failure(60, Some([7; 16])));
+        let marker = build(6, failure(50, false));
+        let of_a_row = build(6, failure(60, true));
         let runs = build(7, Outcome::Runs(publication::IndexRuns { objects: vec![object(51), object(52)] }));
         let initial = TableCat::default().publish(Version(6), PRODUCER, PRODUCER, &record(flush(0, 5, 1))).unwrap();
         let failed = initial.publish(Version(7), PRODUCER, PRODUCER, &marker).unwrap();
-        assert_eq!(failed.decide(Version(8), PRODUCER, &build(6, failure(61, None))), Decision::AlreadyApplied);
+        assert_eq!(failed.decide(Version(8), PRODUCER, &build(6, failure(61, false))), Decision::AlreadyApplied);
         let ended = failed.publish(Version(8), PRODUCER, PRODUCER, &of_a_row).unwrap();
         assert_eq!(ended.live_entry(&name(1)).unwrap().descriptor().index_objects().collect::<Vec<_>>(), [([1; 32], name(60))]);
         assert_eq!(ended.decide(Version(9), PRODUCER, &marker), Decision::AlreadyApplied, "a failure that can pass takes back no final one");
@@ -901,7 +901,7 @@ mod tests {
             let object = derived(1, seq, 1).object.unwrap();
             let outcome = if seq == 50 {
                 Outcome::Failure(publication::IndexBuildFailure {
-                    marker: Some(object), error_code: Some(crate::errors::ADMISSION.name.into()), row: None,
+                    marker: Some(object), error_code: Some(crate::errors::ADMISSION.name.into()), of_a_row: None,
                 })
             } else {
                 Outcome::Runs(publication::IndexRuns { objects: vec![object] })

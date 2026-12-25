@@ -132,8 +132,10 @@ message Publication {
     message IndexBuildFailure {
         optional PhysicalObject marker = 1;
         optional string error_code = 2;
-        // The id of the row whose entries cannot be made. Without it the failure can pass, and it says why the section waits.
-        optional bytes row = 3;
+        // Whether one row is to blame, whose entries cannot be made. Without it the failure can pass, and it says why the section
+        // waits. A catalog holds no full iid, so the section `marker` names the row. The erase of the row drops the marker, as it
+        // drops every section that a backfill built.
+        optional bool of_a_row = 3;
     }
 
     message IndexBackfill {

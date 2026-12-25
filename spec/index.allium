@@ -793,7 +793,7 @@ rule DescribeStages {
     -- Describe returns the committed definition and added column positions at the selected cut.
     -- Each live stage includes its name, projection identity, owner, lease end and section coverage at that cut.
     -- If a missing section has a recorded backfill failure at the cut, the stage includes a diagnostic code for one such failure, a final one first.
-    -- A final failure also names the row that no build takes. Any other failure can pass, so the stage waits and is not refused.
+    -- A final failure also names the row that no build takes. The catalog says only that a row is to blame, and a stored section names it, which goes with the erase of the row. From then on the failure is not final. Any other failure can pass, so the stage waits and is not refused.
     -- This place-free read requires operator or kernel authority.
     when: TableDescribed(state, time, stages, coverage_at_cut)
     ensures:

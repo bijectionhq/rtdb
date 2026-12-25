@@ -65,7 +65,7 @@ async fn a_sidecar_publishes_all_runs_once_and_clears_the_file_failure() {
     use publication::index_backfill::Outcome;
     let error = rtdb_value::error::Anomaly::from_code(rtdb_fold_persisted::errors::SECTION_ROW_BUDGET, "oversized row");
     let failure = Outcome::Failure(publication::IndexBuildFailure {
-        marker: Some(object(49)), error_code: Some(error.code.name.to_owned()), row: None,
+        marker: Some(object(49)), error_code: Some(error.code.name.to_owned()), of_a_row: None,
     });
     let marker = rtdb_catalog::index_backfill(oid, Version(2), name(1), key.identity, key.generation, failure).unwrap();
     let failed = before.step(Version(3), &CatalogEvent::Publish(marker)).unwrap();

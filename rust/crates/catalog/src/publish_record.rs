@@ -523,7 +523,7 @@ impl publication::IndexBackfill {
         use publication::index_backfill::Outcome;
         match (&self.outcome, &later.outcome) {
             (Some(Outcome::Failure(_)), Some(Outcome::Runs(_))) => true,
-            (Some(Outcome::Failure(held)), Some(Outcome::Failure(later))) => held.row.is_none() && later.row.is_some(),
+            (Some(Outcome::Failure(held)), Some(Outcome::Failure(later))) => !held.of_a_row() && later.of_a_row(),
             _ => false,
         }
     }
@@ -550,9 +550,8 @@ impl publication::IndexBackfill {
         use publication::index_backfill::Outcome;
         match &self.outcome {
             Some(Outcome::Runs(runs)) if !runs.objects.is_empty() => {}
-            Some(Outcome::Failure(failure)) if failure.marker.is_some() && !failure.error_code().is_empty()
-                && failure.row.as_ref().is_none_or(|row| row.len() == 16) => {}
-            _ => return Err(invalid_publication("An index backfill needs runs or a failure marker with a code and at most one row")),
+            Some(Outcome::Failure(failure)) if failure.marker.is_some() && !failure.error_code().is_empty() => {}
+            _ => return Err(invalid_publication("An index backfill needs runs or a failure marker with a code")),
         }
         let mut names = std::collections::BTreeSet::new();
         for object in self.objects() {
@@ -1777,7 +1776,7 @@ mod tests {
         for outcome in [
             Outcome::Runs(publication::IndexRuns { objects: vec![] }),
             Outcome::Runs(publication::IndexRuns { objects: vec![object.clone(), object.clone()] }),
-            Outcome::Failure(publication::IndexBuildFailure { marker: Some(object), error_code: None, row: None }),
+            Outcome::Failure(publication::IndexBuildFailure { marker: Some(object), error_code: None, of_a_row: None }),
         ] {
             assert!(index_backfill(7, Version(6), name(7), [5; 32], 1, outcome).is_err());
         }

@@ -17,14 +17,11 @@ use rtdb_value::{error::Result, id::{Iid, TableRef}, object::ObjectName, timesta
 
 use super::{line_step, plan::{SourceCut, SourceCuts}, unseen::{Shown, hidden, may_hide}};
 
-/// The object of each index section beside `file`: those written with it, and those that a backfill built later. A failed
-/// backfill has none.
+/// The object of each index section beside `file`: those written with it, and those that a backfill built later. That of a
+/// failed backfill names the row to blame, if there is one.
 pub(super) fn section_objects(file: &publication::File) -> impl Iterator<Item = &publication::PhysicalObject> {
-    use publication::index_backfill::Outcome;
-
     file.sections.iter().filter_map(|held| held.object.as_ref())
-        .chain(file.index_backfills.iter().filter(|backfill| matches!(backfill.outcome, Some(Outcome::Runs(_))))
-            .flat_map(publication::IndexBackfill::objects))
+        .chain(file.index_backfills.iter().flat_map(publication::IndexBackfill::objects))
 }
 
 /// What the retained roots show of one file, and the bounds of the versions that its sections can name. Every entry of a

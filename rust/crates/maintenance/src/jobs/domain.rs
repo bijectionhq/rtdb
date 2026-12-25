@@ -24,8 +24,9 @@ use rtdb_fold_persisted::live::LiveIndex;
 use rtdb_fold_persisted::{PartitionValue, head::HeadState};
 use rtdb_format::trie::TrieConfig;
 use rtdb_catalog::{ColdPlan, PublishRecord, proto::publication};
-use rtdb_fold_persisted::index::{FileSection, Repair, SectionDerivation, file_section, unsectioned};
-use rtdb_fold_persisted::persisted::{SectionRows, cold_run_trie, file_row_groups};
+use rtdb_fold_persisted::index::{FileSection, Repair, SectionDerivation, derive::naming, file_section, unsectioned};
+use rtdb_format::event::StoredEvent;
+use rtdb_fold_persisted::persisted::{cold_run_trie, file_row_groups};
 use rtdb_index::section::{Section, SectionKey};
 use rtdb_unit_store::cache::BufferPool;
 use rtdb_unit_store::allocation::ObjectAllocator;
@@ -183,16 +184,22 @@ struct Removal {
     paces: super::removal_pace::RemovalPaces,
 }
 
-/// The first row of `rows` whose entries alone cannot be made, with its refusal. `None` where the derivation fails without a row
-/// too, so no row is to blame.
-fn failing_row(derivation: &dyn SectionDerivation, key: &SectionKey, rows: &SectionRows) -> Option<(Iid, Anomaly)> {
+/// An event of the first row of `events` whose entries cannot be made of it and its own history alone, with the refusal. A
+/// derivation reads all the histories that it is given, so with those of its neighbours a row would answer for theirs. `None` where
+/// no row fails by itself, or the derivation fails without a row too: no row is to blame then.
+fn failing_row<'a>(
+    derivation: &dyn SectionDerivation, key: &SectionKey, events: &'a [StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>,
+) -> Option<(&'a StoredEvent, Anomaly)> {
     derivation.derive(key, &[], &BTreeMap::new()).ok()?;
-    rows.events.chunk_by(|event, next| event.iid == next.iid)
-        .find_map(|row| Some((row.first()?.iid, derivation.derive(key, row, &rows.histories).err()?)))
+    events.chunk_by(|event, next| event.iid == next.iid).find_map(|row| {
+        let event = row.first()?;
+        let history = histories.get(&event.iid).map(|history| (event.iid, history.clone())).into_iter().collect();
+        Some((event, derivation.derive(key, row, &history).err()?))
+    })
 }
 
 /// The outcome of deriving `key`'s section of one run, hot or cold (`input`, as every reader views it): its stored runs,
-/// or a failure marker ([`super::section_step`]), which names the row that no derivation takes or else says why the section waits.
+/// or a failure marker ([`super::section_step`]), whose stored section names the row that no derivation takes, or else says why the section waits.
 /// A coverage answer tells of the marker of a hot run only, so with `cold` a failure that can pass is given back as the error.
 /// `None` where the run already records the failure, or a final one, so nothing new is published. A run is stored as soon as the
 /// held entries pass their limit. Those of a derivation that then fails are named by nothing, and collection takes them.
@@ -216,8 +223,8 @@ async fn section_outcome(
         };
         match repair.derivation.derive(key, &rows.events, &rows.histories) {
             Ok(section) => runs.extend(key.clone(), section)?,
-            Err(error) => break Some(match failing_row(repair.derivation, key, &rows) {
-                Some((row, error)) => (Step::Row, Some(row), error),
+            Err(error) => break Some(match failing_row(repair.derivation, key, &rows.events, &rows.histories) {
+                Some((event, error)) => (Step::Row, Some(naming(event)), error),
                 None => (Step::Rows, None, error),
             }),
         }
@@ -236,12 +243,14 @@ async fn section_outcome(
                 Verdict::Waits if !cold => None,
                 Verdict::Waits | Verdict::Again => return Err(error),
             };
-            tracing::warn!(table = %key.table, trie = %input.key, projection = ?key.identity, code = %error.code.name, row = ?row,
+            tracing::warn!(table = %key.table, trie = %input.key, projection = ?key.identity, code = %error.code.name, of_a_row = row.is_some(),
                 "Building an index section failed");
             if input.index_sections().failure(key).is_some_and(|held| held.row.is_some() || row.is_none()) { return Ok(None); }
-            let Ok(marker) = put_section_object(store, names, Section::default()).await else { return Err(error) };
+            let of_a_row = row.is_some();
+            // The catalog says only that a row is to blame. The stored section names it, and goes with the erase of the row.
+            let Ok(marker) = put_section_object(store, names, row.unwrap_or_default()).await else { return Err(error) };
             Ok(Some(Outcome::Failure(publication::IndexBuildFailure {
-                marker: Some(marker), error_code: Some(error.code.name.to_owned()), row: row.map(|row| row.0.to_vec()),
+                marker: Some(marker), error_code: Some(error.code.name.to_owned()), of_a_row: Some(of_a_row),
             })))
         }
     }
@@ -1467,6 +1476,35 @@ mod tests {
         }
         assert_eq!(events, expected);
         Ok(())
+    }
+
+    /// Unrun. A derivation goes through every history that it is given, as `derive_file` does. The damaged row is the second of its
+    /// group, and the first is not blamed for it.
+    #[test]
+    fn a_row_is_not_blamed_for_its_neighbour() {
+        use rtdb_format::event::StoredOperation;
+        use rtdb_value::time::Interval;
+
+        struct Damaged(Iid);
+        impl SectionDerivation for Damaged {
+            fn derive(&self, _: &SectionKey, _: &[StoredEvent], histories: &BTreeMap<Iid, Vec<StoredEvent>>) -> Result<Section> {
+                if histories.contains_key(&self.0) { return Err(crate::invalid("An image cannot be made")); }
+                Ok(Section::default())
+            }
+        }
+        let event = |iid: u8| StoredEvent {
+            admission: None, position: None, origin: None, entity_key: None, iid: Iid([iid; 16]), system_from: Timestamp(10),
+            commit_position: 3, valid_time: Interval::new(Timestamp(20), Timestamp::MAX).unwrap(), recency: None,
+            operation: StoredOperation::Put(Default::default()),
+        };
+        let key = SectionKey { table: TableRef::new("public", "docs"), identity: [1; 32], generation: 0 };
+        let events = [event(1), event(2), event(3)];
+        let histories: BTreeMap<_, _> = events.iter().map(|event| (event.iid, vec![event.clone()])).collect();
+        let blamed = |iid: u8| failing_row(&Damaged(Iid([iid; 16])), &key, &events, &histories).map(|(event, _)| event.iid);
+        assert_eq!(blamed(2), Some(Iid([2; 16])));
+        assert_eq!(blamed(9), None, "no row fails by itself");
+        let stored = Section::decode(&naming(&events[1]).encode()).unwrap();
+        assert_eq!(stored.entries().iter().map(|entry| (entry.version.iid, entry.at)).collect::<Vec<_>>(), [([2; 16], 3)]);
     }
 
     /// SHARD-v2 §5.1 K11, X20: the removal pass resolves a due unit through its segment index to exactly the files whose sets

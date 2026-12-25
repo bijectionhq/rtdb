@@ -3,11 +3,20 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use rtdb_format::event::{EncodedEvent, StoredEvent};
-use rtdb_index::{derive::{Asserted, IndexTarget, ProjectableImage, claim::{Claim, claims}}, projection::VersionId, section::{IndexDelta, Section}};
+use rtdb_index::{derive::{Asserted, IndexTarget, ProjectableImage, claim::{Claim, claims}}, projection::VersionId, section::{IndexDelta, Section, Sign, SignedEntry, Summary}};
 use rtdb_value::{error::{Anomaly, Result}, id::Iid, time::{EventOp, Interval, RowVersion}, timestamp::Timestamp};
 
 pub fn version_of(event: &StoredEvent) -> VersionId {
     event.header().version().into()
+}
+
+/// The section that a failed build stores to name the row of `event`: one entry with an empty key. An erase of that version finds
+/// it as it finds the entries of every section.
+pub fn naming(event: &StoredEvent) -> Section {
+    Section::new(vec![SignedEntry {
+        key: Vec::new(), version: version_of(event), at: event.commit_position, time: event.system_from.0,
+        sign: Sign::Plus, payload: Vec::new(), summary: Summary::default(),
+    }])
 }
 
 /// Distinct valid-time pieces can share the same source version.

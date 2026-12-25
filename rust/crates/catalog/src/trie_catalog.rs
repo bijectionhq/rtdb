@@ -7,7 +7,7 @@ use rtdb_value::object::published_object_key;
 use rtdb_store::ExpectedObject;
 use rtdb_blob::key::ObjectKey;
 use rtdb_value::object::ObjectName;
-use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::{Iid, TableRef}, timestamp::Timestamp};
+use rtdb_value::{coord::Version, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
 impl ForkCap {
     /// The valid-time window `[Timestamp::MIN, valid_time]` admitted by this cap, if bitemporally capped.
@@ -89,11 +89,11 @@ pub struct TrieSections {
 }
 
 /// Why a section of a file could not be built.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SectionFailure {
     pub code: Arc<str>,
-    /// The row whose entries cannot be made. Without it the failure can pass, and the section waits.
-    pub row: Option<Iid>,
+    /// The stored section that names the row whose entries cannot be made. Without it the failure can pass, and the section waits.
+    pub row: Option<PublishedObject>,
 }
 
 impl TrieSections {
@@ -127,8 +127,7 @@ impl TrieSections {
                     }
                 }
                 Some(Outcome::Failure(failure)) if !failure.error_code().is_empty() => {
-                    let row = failure.row.as_deref().map(|row| row.try_into().map(Iid)).transpose()
-                        .map_err(|_| invalid("A failed index section names no row"))?;
+                    let row = failure.of_a_row().then(|| PublishedObject::of(&failure.marker, "failed index section")).transpose()?;
                     failures.push((key, SectionFailure { code: Arc::from(failure.error_code()), row }));
                 }
                 _ => return Err(invalid("A published index backfill has no outcome")),

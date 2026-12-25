@@ -208,7 +208,7 @@ pub fn unsectioned<'a>(snapshot: &'a Snapshot, key: &SectionKey) -> Vec<&'a Cata
 /// reads that hold rows of the index's generation carry its section (`held`), and how many do not (`missing`). The
 /// evidence is the sections alone: a row count, or an empty row result, says nothing of coverage. `owners` is one
 /// for an owner's answer, so that an activation can tell no answer from a covered index.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SectionCoverage {
     pub held: u64,
     pub missing: u64,
@@ -217,12 +217,28 @@ pub struct SectionCoverage {
     pub stalled: Option<SectionBuildFailure>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct SectionBuildFailure {
     pub trie: rtdb_format::table_keys::TrieKey,
     pub code: Arc<str>,
-    /// The row that no build takes. Without it the failure can pass, and the section waits.
-    pub row: Option<Iid>,
+    /// The stored section that names the row that no build takes ([`blamed_row`]). Without it the failure can pass, and the section
+    /// waits.
+    pub row: Option<PublishedObject>,
+    cap: Option<ForkCap>,
+}
+
+/// The row that ends the build which `failure` tells of, or `None` where no row does: the failure can pass, `snapshot` holds the
+/// row as erased or not at all, or the section that names it is gone. The failure then passes with the next build.
+pub async fn blamed_row(
+    snapshot: &Snapshot, store: &UnitStore, key: &SectionKey, failure: &SectionBuildFailure, memory: &Arc<MemoryBudget>,
+) -> Result<Option<Iid>> {
+    let Some(object) = &failure.row else { return Ok(None) };
+    let Some(named) = read_section(store, object, key, None, memory).await? else { return Ok(None) };
+    let Some(entry) = named.entries().first() else { return Ok(None) };
+    let (iid, version) = (Iid(entry.version.iid), &entry.version);
+    let shown = failure.cap.is_none_or(|cap| cap.includes(Timestamp(entry.time), Some(entry.at)))
+        && !snapshot.lineage_erasures().erases(&key.table, iid, Timestamp(version.system_from), version.version, version.ordinal);
+    Ok(shown.then_some(iid))
 }
 
 impl SectionCoverage {
@@ -249,7 +265,7 @@ pub fn section_coverage(snapshot: &Snapshot, key: &SectionKey, cut: u64) -> Sect
                 if let Some(failure) = trie.index_sections().failure(key)
                     && stalled.as_ref().is_none_or(|held: &SectionBuildFailure| held.row.is_none() && failure.row.is_some())
                 {
-                    stalled = Some(SectionBuildFailure { trie: trie.key.clone(), code: Arc::clone(&failure.code), row: failure.row });
+                    stalled = Some(SectionBuildFailure { trie: trie.key.clone(), code: Arc::clone(&failure.code), row: failure.row.clone(), cap: trie.fork_cap });
                 }
             }
         }
