@@ -273,7 +273,7 @@ pub fn rewrite_parquet_metadata(
     if rebuilt != leaves.len() { return Err(invalid("A rewritten Row Group has no metadata leaf")); }
     let file = MetadataFile::from_nodes(nodes, opened.file.recency_branches())?;
     let mut sink = rtdb_format::ipc::ArrowFileBuffer::new(memory)?;
-    let written = file.write_to(&mut sink).map(drop);
+    let written = file.write_to(&mut sink, memory).map(drop);
     let (bytes, _) = sink.finish(written)?;
     Ok(PatchedMetadata { bytes, run_index: None })
 }
@@ -308,8 +308,8 @@ pub fn patch_metadata(
     if rebuilt != blocks.len() { return Err(invalid("A patched block has no leaf in its file's metadata")) }
     let file = MetadataFile::from_nodes(nodes, opened.file.recency_branches())?;
     let written = match opened.point {
-        Some(point) => file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink).map(|(_, index)| Some(index)),
-        None => file.with_page_directory(&directory)?.write_to(&mut sink).map(|_| None),
+        Some(point) => file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink, memory).map(|(_, index)| Some(index)),
+        None => file.with_page_directory(&directory)?.write_to(&mut sink, memory).map(|_| None),
     };
     let (bytes, run_index) = sink.finish(written)?;
     Ok(PatchedMetadata { bytes, run_index })
@@ -387,7 +387,7 @@ mod tests {
     }
 
     fn encoded(batch: &RecordBatch) -> Vec<u8> {
-        rtdb_format::ipc::write_file_pages(batch.schema().as_ref(), [batch]).unwrap()
+        rtdb_format::ipc::write_file_pages(batch.schema().as_ref(), [batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
     }
 
     #[test]
@@ -422,7 +422,7 @@ mod tests {
         assert_eq!(events.read_event(0).unwrap(), put(Iid([1; 16]), 10, "alpha"));
         assert_eq!(events.read_event(1).unwrap(), StoredEvent { admission: None, operation: StoredOperation::DELETE, ..delete });
         assert!(slot(&slotted.batch).is_none());
-        let original = rtdb_format::ipc::write_file_pages(batch.schema().as_ref(), [&batch]).unwrap();
+        let original = rtdb_format::ipc::write_file_pages(batch.schema().as_ref(), [&batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         assert!(encoded(&slotted.batch).len() <= original.len());
     }
 
@@ -485,7 +485,7 @@ mod tests {
             page("secret"),
             build_event_batch(&[put(Iid([9; 16]), 30, "omega"), put(Iid([9; 16]), 40, "omega again")], Some(fields()), None).unwrap(),
         ];
-        let file = rtdb_format::ipc::write_file_pages(pages[0].schema().as_ref(), &pages).unwrap();
+        let file = rtdb_format::ipc::write_file_pages(pages[0].schema().as_ref(), &pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         (pages, file)
     }
 
@@ -550,11 +550,11 @@ mod tests {
         let patched = patch_block(&decoder, 1, block(&decoder, &file, 1), hides, true, rtdb_keys::memory::stats_seed(), &MemoryBudget::new(1 << 20)).unwrap().unwrap();
         let blocks = BTreeMap::from([(1, (patched.leaf.clone(), patched.digest))]);
 
-        let basis = patch_basis(original.write().unwrap().into(), None, &memory).unwrap();
+        let basis = patch_basis(original.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into(), None, &memory).unwrap();
         assert_eq!(basis.passed_over(0, &pages[0]).unwrap(), 0);
         assert_eq!(basis.passed_over(pages.len(), &pages[0]).unwrap(), 0, "no leaf records that page");
         let narrow = PatchBasis { times: BTreeMap::from([(0, LeafTimes { most_system_from: Some(Timestamp(i64::MIN)), ..LeafTimes::default() })]),
-            ..patch_basis(original.write().unwrap().into(), None, &memory).unwrap() };
+            ..patch_basis(original.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into(), None, &memory).unwrap() };
         assert_eq!(narrow.passed_over(0, &pages[0]).unwrap(), pages[0].num_rows());
         let (published, footer) = basis.pages(file.len() as u64).unwrap();
         let mut taken = block(&footer, &file, 1);
@@ -562,8 +562,8 @@ mod tests {
         *taken.last_mut().unwrap() ^= 1;
         assert_eq!(published.verify(1, &taken).unwrap_err().code.name, "rtdb.format/frame-digest");
         assert!(basis.pages(file.len() as u64 + 1).is_err());
-        assert!(patch_basis(metadata_of(&pages).write().unwrap().into(), None, &memory).unwrap().pages(file.len() as u64).is_err());
-        let rebuilt = patch_metadata(original.write().unwrap().into(), None, &blocks, &memory).unwrap();
+        assert!(patch_basis(metadata_of(&pages).write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into(), None, &memory).unwrap().pages(file.len() as u64).is_err());
+        let rebuilt = patch_metadata(original.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into(), None, &blocks, &memory).unwrap();
         assert!(rebuilt.run_index.is_none());
         let read = MetadataFile::read_reader(Cursor::new(rebuilt.bytes)).unwrap();
         assert_eq!(read.column_sketches().unwrap(), None, "a register cannot forget a value, so the sketches go");
@@ -575,7 +575,7 @@ mod tests {
         assert_eq!(patched_directory.digest(0).unwrap(), directory.digest(0).unwrap());
         assert_eq!(patched_directory.digest(2).unwrap(), directory.digest(2).unwrap());
 
-        let (indexed, index) = metadata_of(&pages).write_run_index(&directory, Vec::new()).unwrap();
+        let (indexed, index) = metadata_of(&pages).write_run_index(&directory, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let rebuilt = patch_metadata(indexed.into(), Some(&index), &blocks, &memory).unwrap();
         let index = rebuilt.run_index.expect("a run index is patched as a run index");
         let length = rebuilt.bytes.len() as u64;
@@ -607,7 +607,7 @@ mod tests {
 
     /// The page as one block of a file, and what its patch puts into that block.
     fn patched_in_place(batch: &RecordBatch, slot: impl Fn(Iid, Timestamp, u64, u64) -> Option<Slot>) -> Option<PatchedBlock> {
-        let file = rtdb_format::ipc::write_file_pages(batch.schema().as_ref(), [batch]).unwrap();
+        let file = rtdb_format::ipc::write_file_pages(batch.schema().as_ref(), [batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let decoder = decoder_of(&file);
         let memory = MemoryBudget::new(1 << 28);
         patch_block_slots(&decoder, 0, block(&decoder, &file, 0), slot, |_| (), false, rtdb_keys::memory::stats_seed(), &memory).unwrap()

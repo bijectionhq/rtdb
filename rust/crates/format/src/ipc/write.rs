@@ -19,24 +19,28 @@ use super::{
     STREAM_ALIGNMENT,
     admission::{
         allocation_add, allocation_mul, dictionary_count,
-        retained_stream_schema_bound,
     },
     canonical, decoded_schema::normalize_stream_slices, funded::sole_grant, invalid,
     read::message_fault,
     zeros,
 };
 
-pub fn write_file(schema: &Schema, pages: &[RecordBatch]) -> Result<Vec<u8>> {
-    write_file_pages(schema, pages)
+/// Each writer here takes a budget, which pays for the copies that clear a page. The caller reserves the rest.
+pub fn write_file(schema: &Schema, pages: &[RecordBatch], memory: &Arc<MemoryBudget>) -> Result<Vec<u8>> {
+    write_file_pages(schema, pages, memory)
 }
 
-pub fn write_file_pages<'a>(schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>) -> Result<Vec<u8>> {
-    write_file_pages_to(schema, pages, Vec::new())
+pub fn write_file_pages<'a>(
+    schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, memory: &Arc<MemoryBudget>,
+) -> Result<Vec<u8>> {
+    write_file_pages_to(schema, pages, Vec::new(), memory)
 }
 
-pub(crate) fn write_file_pages_to<'a, W: Write>(schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, sink: W) -> Result<W> {
+pub(crate) fn write_file_pages_to<'a, W: Write>(
+    schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, sink: W, memory: &Arc<MemoryBudget>,
+) -> Result<W> {
     let mut writer = CanonicalFile::new(sink, schema)?;
-    for page in pages { writer.write(page, None)?; }
+    for page in pages { writer.write(page, memory)?; }
     writer.finish()
 }
 
@@ -133,7 +137,7 @@ impl PreparedArrowPage {
         let scratch = allocation_add(schema_charge.bytes(), allocation_mul(page.get_array_memory_size(), 4)?)?;
         let _scratch = memory.reserve(scratch)?;
         let mut frame = ArrowFileBuffer::new(memory)?;
-        let encoded = canonical::encode_record_batch(&schema, page, Some(memory), &mut frame);
+        let encoded = canonical::encode_record_batch(&schema, page, memory, &mut frame);
         let (frame, (metadata_length, body_length)) = frame.finish(encoded)?;
         Ok(Self { schema, metadata_length, body_length, frame, _schema: schema_charge })
     }
@@ -152,7 +156,7 @@ impl<W: Write> ArrowFileEncoder<W> {
         let scratch = allocation_add(self.schema.bytes(), allocation_mul(page.get_array_memory_size(), 4)?)?;
         let _scratch = self.schema.budget().reserve(scratch)?;
         self.reserve_block()?;
-        self.file.write(page, Some(self.schema.budget()))
+        self.file.write(page, self.schema.budget())
     }
 
     pub fn write_prepared(&mut self, page: &PreparedArrowPage) -> Result<()> {
@@ -183,7 +187,7 @@ impl<W: Write> CanonicalFile<W> {
     }
     fn validate_batch(&self, page: &RecordBatch) -> Result<()> { self.writer.validate_batch(page) }
     /// The copies that clear `page` are paid from `memory`.
-    fn write(&mut self, page: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Result<()> {
+    fn write(&mut self, page: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
         self.validate_batch(page)?;
         self.writer.write_batch(page, memory)
     }
@@ -191,11 +195,12 @@ impl<W: Write> CanonicalFile<W> {
     fn finish(self) -> Result<W> { self.writer.finish() }
 }
 
-pub struct ArrowFileWriter<W: Write> { writer: CanonicalFile<LimitedFile<W>>, allocation: WriterAllocation }
-
-enum WriterAllocation {
-    CallerReserved,
-    Owned { memory: Arc<MemoryBudget>, _schema: Arc<MemoryReservation>, blocks: Vec<Arc<MemoryReservation>>, block_bound: usize },
+pub struct ArrowFileWriter<W: Write> {
+    writer: CanonicalFile<LimitedFile<W>>,
+    memory: Arc<MemoryBudget>,
+    schema: Arc<MemoryReservation>,
+    blocks: Vec<Arc<MemoryReservation>>,
+    block_bound: usize,
 }
 
 struct LimitedFile<W: Write> {
@@ -223,18 +228,6 @@ impl<W: Write> Write for LimitedFile<W> {
 }
 
 impl<W: Write + Seek> ArrowFileWriter<W> {
-    /// The file must be empty and positioned at offset zero.
-    /// The caller reserves schema translation, Arrow encoding and footer scratch through `finish`.
-    pub fn new(file: W, schema: &Schema) -> Result<Self> {
-        Self::new_bounded(file, schema, u64::MAX)
-    }
-
-    /// Rejects a write before the file would exceed `byte_limit`, including its footer.
-    /// The caller reserves schema translation, Arrow encoding and footer scratch through `finish`.
-    pub fn new_bounded(file: W, schema: &Schema, byte_limit: u64) -> Result<Self> {
-        Self::new_sink(Self::check_empty(file)?, schema, byte_limit, None, None)
-    }
-
     /// Reserves schema translation, block inventory and footer copies for this writer's lifetime.
     /// The file must be empty at offset zero; callers separately reserve each page's encoding scratch.
     pub fn new_reserved(file: W, schema: &Schema, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -246,6 +239,7 @@ impl<W: Write + Seek> ArrowFileWriter<W> {
         Self::new_funded_sink(Self::check_empty(file)?, schema, u64::MAX, memory, None, Some(memory.reserve(64 * 1024)?))
     }
 
+    /// Rejects a write before the file would exceed `byte_limit`, including its footer.
     /// Applies both the output-byte limit and the shared schema/footer memory budget.
     /// The file must be empty at offset zero; callers separately reserve each page's encoding scratch.
     pub fn new_bounded_reserved(file: W, schema: &Schema, byte_limit: u64, memory: &Arc<MemoryBudget>) -> Result<Self> {
@@ -271,25 +265,16 @@ impl<W: Write> ArrowFileWriter<W> {
         Self::new_funded_sink(sink, schema, u64::MAX, memory, None, None)
     }
 
-    fn new_sink(
-        file: W, schema: &Schema, limit: u64, sha256: Option<sha2::Sha256>,
-        buffer: Option<Arc<MemoryReservation>>,
-    ) -> Result<Self> {
-        let capacity = buffer.as_ref().map_or(0, |buffer| buffer.bytes());
-        let file = BufWriter::with_capacity(capacity, file);
-        let writer = CanonicalFile::new(LimitedFile { file, _buffer: buffer, position: 0, limit, sha256 }, schema)?;
-        Ok(Self { writer, allocation: WriterAllocation::CallerReserved })
-    }
-
     fn new_funded_sink(
         file: W, schema: &Schema, byte_limit: u64, memory: &Arc<MemoryBudget>,
         sha256: Option<sha2::Sha256>, buffer: Option<Arc<MemoryReservation>>,
     ) -> Result<Self> {
         let reservation = memory.reserve(schema_translation_bound(schema)?)?;
         let block_bound = allocation_mul(allocation_add(dictionary_count(schema)?, 1)?, 512)?;
-        let mut writer = Self::new_sink(file, schema, byte_limit, sha256, buffer)?;
-        writer.allocation = WriterAllocation::Owned { memory: Arc::clone(memory), _schema: reservation, blocks: Vec::new(), block_bound };
-        Ok(writer)
+        let capacity = buffer.as_ref().map_or(0, |buffer| buffer.bytes());
+        let file = BufWriter::with_capacity(capacity, file);
+        let writer = CanonicalFile::new(LimitedFile { file, _buffer: buffer, position: 0, limit: byte_limit, sha256 }, schema)?;
+        Ok(Self { writer, memory: Arc::clone(memory), schema: reservation, blocks: Vec::new(), block_bound })
     }
 
     pub fn bytes_written(&mut self) -> u64 { self.writer.sink().position }
@@ -303,11 +288,8 @@ impl<W: Write> ArrowFileWriter<W> {
     }
 
     pub fn write(&mut self, page: &RecordBatch) -> Result<()> {
-        let memory = match &self.allocation {
-            WriterAllocation::CallerReserved => None,
-            WriterAllocation::Owned { memory, .. } => Some(Arc::clone(memory)),
-        };
-        self.write_page(page, memory.as_ref())
+        let memory = Arc::clone(&self.memory);
+        self.write_page(page, &memory)
     }
 
     /// Writes a compact event page, charging IPC scratch through the write.
@@ -316,19 +298,14 @@ impl<W: Write> ArrowFileWriter<W> {
             allocation_add(bytes, allocation_mul(column.get_array_memory_size(), 4)?)
         })?;
         let _encoding = memory.reserve(bound)?;
-        self.write_page(page, Some(memory))
+        self.write_page(page, memory)
     }
 
-    fn write_page(&mut self, page: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Result<()> {
+    fn write_page(&mut self, page: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
         self.writer.validate_batch(page)?;
-        let block = match &self.allocation {
-            WriterAllocation::CallerReserved => None,
-            WriterAllocation::Owned { memory, block_bound, .. } => Some(memory.reserve(*block_bound)?),
-        };
+        let block = self.memory.reserve(self.block_bound)?;
         self.writer.write(page, memory)?;
-        if let (WriterAllocation::Owned { blocks, .. }, Some(block)) = (&mut self.allocation, block) {
-            blocks.push(block);
-        }
+        self.blocks.push(block);
         Ok(())
     }
 
@@ -344,112 +321,14 @@ impl<W: Write> ArrowFileWriter<W> {
     }
 
     fn finish_file(self) -> Result<LimitedFile<W>> {
-        let _footer = match &self.allocation {
-            WriterAllocation::CallerReserved => None,
-            WriterAllocation::Owned { memory, _schema, blocks, block_bound } => Some(memory.reserve(allocation_add(_schema.bytes(), allocation_mul(blocks.len(), *block_bound)?)?)?),
-        };
+        let footer = allocation_add(self.schema.bytes(), allocation_mul(self.blocks.len(), self.block_bound)?)?;
+        let _footer = self.memory.reserve(footer)?;
         self.writer.finish()
     }
 }
 
-pub fn write_stream(schema: &Schema, pages: &[RecordBatch]) -> Result<Vec<u8>> {
-    write_stream_to(schema, pages, Vec::new())
-}
-
-/// Prepares the schema frame for independently encoded single-row stream messages.
-/// The caller reserves codec scratch and accounts for the retained frames.
-pub struct RowStreamEncoder {
-    schema: SchemaRef,
-    schema_frame: Vec<u8>,
-    dictionaries: usize,
-    options: IpcWriteOptions,
-}
-
-/// Detached dictionary and record messages for one row of a V5 stream with 8-byte alignment.
-pub struct PreparedStreamRow {
-    messages: Box<[(MessageFrame, EncodedData)]>,
-    framed_len: usize,
-}
-
-impl PreparedStreamRow {
-    pub fn framed_len(&self) -> usize {
-        self.framed_len
-    }
-
-    /// Appends the messages without allocating an intermediate framed copy of their bodies.
-    pub fn append_to(&self, bytes: &mut Vec<u8>) {
-        for (frame, message) in &self.messages {
-            put_message(bytes, *frame, &message.ipc_message, &message.arrow_data);
-        }
-    }
-}
-
-impl RowStreamEncoder {
-    pub fn new(schema: &SchemaRef) -> Result<Self> {
-        let options = write_options()?;
-        let decimal_schema = crate::ipc_decimal::DecimalSchema::new(schema)?;
-        let mut tracker = DictionaryTracker::new(false);
-        let mut message = IpcDataGenerator::default().schema_to_bytes_with_dictionary_tracker(
-            &decimal_schema.wire,
-            &mut tracker,
-            &options,
-        );
-        decimal_schema.patch_message(&mut message.ipc_message)?;
-        let mut bytes = Vec::new();
-        write_message(&mut bytes, message, &options).map_err(invalid)?;
-        Ok(Self {
-            schema: Arc::clone(schema),
-            schema_frame: bytes,
-            dictionaries: tracker.dict_id().len(),
-            options,
-        })
-    }
-
-    pub fn schema_frame(&self) -> &[u8] {
-        &self.schema_frame
-    }
-
-    /// Borrows the input schema supplied to `new`.
-    pub fn schema_ref(&self) -> &SchemaRef {
-        &self.schema
-    }
-
-    /// Bounds the retained schema and its wire frame, including the encoder's inline storage.
-    pub fn retained_bytes(&self) -> Result<usize> {
-        let schema = retained_stream_schema_bound(&self.schema)?;
-        let frame = allocation_add(schema, self.schema_frame.capacity())?;
-        allocation_add(std::mem::size_of::<Self>(), frame)
-    }
-
-    /// Encodes a row's dictionary and record frames. A complete stream also needs its schema and end marker.
-    pub fn encode(&self, row: &RecordBatch) -> Result<Vec<u8>> {
-        let row = self.prepare(row)?;
-        let mut bytes = Vec::with_capacity(row.framed_len());
-        row.append_to(&mut bytes);
-        Ok(bytes)
-    }
-
-    /// Validates framing and measures the exact wire length while encoding the candidate row.
-    pub fn prepare(&self, row: &RecordBatch) -> Result<PreparedStreamRow> {
-        let (dictionaries, record) = self.messages(row)?;
-        let mut framed_len = 0;
-        let messages = dictionaries.into_iter().chain(std::iter::once(record)).map(|message| {
-            if !message.arrow_data.len().is_multiple_of(STREAM_ALIGNMENT) {
-                return Err(invalid(ArrowError::MemoryError("Arrow data not aligned".into())));
-            }
-            let (frame, length) = encapsulated(&message.ipc_message, &message.arrow_data)?;
-            framed_len = allocation_add(framed_len, length)?;
-            Ok((frame, message))
-        }).collect::<Result<Box<[_]>>>()?;
-        Ok(PreparedStreamRow { messages, framed_len })
-    }
-
-    fn messages(&self, row: &RecordBatch) -> Result<(Vec<EncodedData>, EncodedData)> {
-        if row.num_rows() != 1 || row.schema_ref() != &self.schema {
-            return Err(invalid("Arrow row differs from its declared stream schema or row count"));
-        }
-        encode_stream_batch(row, self.dictionaries, &self.options, &mut CompressionContext::default(), None)
-    }
+pub fn write_stream(schema: &Schema, pages: &[RecordBatch], memory: &Arc<MemoryBudget>) -> Result<Vec<u8>> {
+    write_stream_to(schema, pages, Vec::new(), memory)
 }
 
 /// Encodes a batch independently, with dictionary IDs assigned by its stream schema.
@@ -458,7 +337,7 @@ pub(super) fn encode_stream_batch(
     dictionary_count: usize,
     options: &IpcWriteOptions,
     compression: &mut CompressionContext,
-    memory: Option<&Arc<MemoryBudget>>,
+    memory: &Arc<MemoryBudget>,
 ) -> Result<(Vec<EncodedData>, EncodedData)> {
     let mut tracker = DictionaryTracker::new(false);
     for _ in 0..dictionary_count {
@@ -472,7 +351,7 @@ pub(super) fn encode_tracked_stream_batch(
     tracker: &mut DictionaryTracker,
     options: &IpcWriteOptions,
     compression: &mut CompressionContext,
-    memory: Option<&Arc<MemoryBudget>>,
+    memory: &Arc<MemoryBudget>,
     map_arrow_error: impl FnOnce(ArrowError) -> Anomaly,
 ) -> Result<(Vec<EncodedData>, EncodedData)> {
     let (normalized, _charges) = normalize_stream_slices(batch, memory)?;
@@ -500,17 +379,22 @@ pub fn encapsulate(metadata: &[u8], body: &[u8], memory: &Arc<MemoryBudget>) -> 
 
 /// Encodes a standard Arrow stream, retaining the caller's alignment and end-marker convention.
 /// The caller reserves schema translation and encoding scratch, and retains the returned bytes' allocation charge.
-pub fn write_arrow_stream(schema: &Schema, pages: &[RecordBatch], options: IpcWriteOptions) -> Result<Vec<u8>> {
-    write_prefixed_arrow_stream(schema, pages, options, &[])
+/// `memory` pays for the copies that clear a page, one page at a time.
+pub fn write_arrow_stream(
+    schema: &Schema, pages: &[RecordBatch], options: IpcWriteOptions, memory: &Arc<MemoryBudget>,
+) -> Result<Vec<u8>> {
+    write_prefixed_arrow_stream(schema, pages, options, &[], memory)
 }
 
 /// Encodes the IPC stream into the same allocation as its transport prefix.
-pub fn write_prefixed_arrow_stream(schema: &Schema, pages: &[RecordBatch], options: IpcWriteOptions, prefix: &[u8]) -> Result<Vec<u8>> {
+pub fn write_prefixed_arrow_stream(
+    schema: &Schema, pages: &[RecordBatch], options: IpcWriteOptions, prefix: &[u8], memory: &Arc<MemoryBudget>,
+) -> Result<Vec<u8>> {
     let decimal_schema = crate::ipc_decimal::DecimalSchema::new(schema)?;
     for page in pages { decimal_schema.validate_batch(page)?; }
     let mut writer = StreamWriter::try_new_with_options(prefix.to_vec(), &decimal_schema.wire, options).map_err(invalid)?;
     for page in pages {
-        let (normalized, _) = normalize_stream_slices(page, None)?;
+        let (normalized, _charges) = normalize_stream_slices(page, memory)?;
         writer.write(&normalized).map_err(invalid)?;
     }
     writer.finish().map_err(invalid)?;
@@ -601,14 +485,10 @@ pub fn write_uncompressed_stream_from_buffers(
 /// Writes pages without buffering the complete stream in canonical RTDB Arrow V5 framing; the
 /// sink owns and enforces its allocation bound. The caller reserves schema translation and initial
 /// encoded schema frame through this call. A page with different native field metadata is rejected
-/// before encoding; the sink may already contain a valid prefix.
-pub fn write_stream_to<'a, W: Write>(schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, sink: W) -> Result<W> {
-    write_stream_within(schema, pages, None, sink)
-}
-
-/// [`write_stream_to`] with the copies that clear a page paid from `memory`, one page at a time.
-pub(super) fn write_stream_within<'a, W: Write>(
-    schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, memory: Option<&Arc<MemoryBudget>>, sink: W,
+/// before encoding; the sink may already contain a valid prefix. The copies that clear a page are paid from
+/// `memory`, one page at a time.
+pub fn write_stream_to<'a, W: Write>(
+    schema: &Schema, pages: impl IntoIterator<Item = &'a RecordBatch>, sink: W, memory: &Arc<MemoryBudget>,
 ) -> Result<W> {
     if canonical::supports(schema) {
         return canonical::write_stream(schema, pages, memory, sink);

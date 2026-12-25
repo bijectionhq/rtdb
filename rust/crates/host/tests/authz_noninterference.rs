@@ -465,7 +465,7 @@ fn protected_row(id: i64, label: &'static [u8], body: &str, divisor: i64, extra:
 
 fn scalar(value: ArrayRef) -> native::Cell {
     let batch = RecordBatch::try_from_iter([("value", value)]).unwrap();
-    let bytes = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+    let bytes = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     native::Cell { value: Some(native::cell::Value::ArrowIpc(bytes)) }
 }
 

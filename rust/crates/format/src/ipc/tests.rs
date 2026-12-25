@@ -27,7 +27,7 @@ fn the_deepest_schema_that_is_written_is_the_deepest_that_is_read() {
         Schema::new(vec![(0..depth).fold(leaf, |field, _| arrow_schema::Field::new_list("item", field, true))])
     };
     let deepest = nested(rtdb_columnar::ipc::DEEPEST_TYPE);
-    let bytes = write_file_pages(&deepest, [&RecordBatch::new_empty(Arc::new(deepest.clone()))]).unwrap();
+    let bytes = write_file_pages(&deepest, [&RecordBatch::new_empty(Arc::new(deepest.clone()))], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let tail = bytes.len() - 10;
     let length = i32::from_le_bytes(bytes[tail..tail + 4].try_into().unwrap()) as usize;
     assert!(arrow_ipc::root_as_footer(&bytes[tail - length..tail]).is_ok());
@@ -59,21 +59,18 @@ fn standard_ipc_writes_empty_run_slices() {
         ("runs", Arc::new(runs.slice(2, 0)) as ArrayRef),
         ("view", Arc::new(view.slice(1, 0)) as ArrayRef),
     ]).unwrap();
-    let bytes = write_arrow_stream(empty.schema_ref(), std::slice::from_ref(&empty), IpcWriteOptions::default()).unwrap();
+    let bytes = write_arrow_stream(empty.schema_ref(), std::slice::from_ref(&empty), IpcWriteOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let page = ArrowStream::from_reader(bytes.as_slice(), None).unwrap().next().unwrap().unwrap();
     assert_eq!(page, empty);
     assert!(page.column(0).as_run::<Int16Type>().run_ends().values().is_empty());
     assert!(page.column(1).as_list_view::<i32>().values().as_run::<Int16Type>().run_ends().values().is_empty());
 
     let nonempty = RecordBatch::try_from_iter([("runs", Arc::new(runs.slice(1, 2)) as ArrayRef)]).unwrap();
-    assert!(matches!(normalize_stream_slices(&nonempty, None).unwrap().0, Cow::Borrowed(_)));
+    assert!(matches!(normalize_stream_slices(&nonempty, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().0, Cow::Borrowed(_)));
 
     let lists = ListArray::new(item, OffsetBuffer::new(vec![0, 2, 2, 4].into()), Arc::new(runs), None);
     let nested = RecordBatch::try_from_iter([("list", Arc::new(lists.slice(1, 1)) as ArrayRef)]).unwrap();
-    let encoder = RowStreamEncoder::new(nested.schema_ref()).unwrap();
-    let mut bytes = encoder.schema_frame().to_vec();
-    bytes.extend(encoder.encode(&nested).unwrap());
-    bytes.extend([0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0]);
+    let bytes = write_arrow_stream(nested.schema_ref(), std::slice::from_ref(&nested), IpcWriteOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let page = ArrowStream::from_reader(bytes.as_slice(), None).unwrap().next().unwrap().unwrap();
     assert_eq!(page, nested);
     assert!(page.column(0).as_list::<i32>().values().as_run::<Int16Type>().run_ends().values().is_empty());
@@ -93,7 +90,7 @@ fn arrow_stream_retries_interrupted_message_prefix_reads() {
     }
 
     let page = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![Some(7), None])) as ArrayRef)]).unwrap();
-    let bytes = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), IpcWriteOptions::default()).unwrap();
+    let bytes = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), IpcWriteOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let end = [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0];
     let without_end = bytes.strip_suffix(&end).unwrap();
     for input in [bytes.as_slice(), without_end] {
@@ -118,7 +115,7 @@ fn an_arrow_stream_with_a_false_length_is_refused_before_its_memory_is_taken() {
     }
 
     let page = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from_iter_values(0..40_001)) as ArrayRef)]).unwrap();
-    let bytes = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), IpcWriteOptions::default()).unwrap();
+    let bytes = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), IpcWriteOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut whole = ArrowStream::from_reader(bytes.as_slice(), None).unwrap();
     assert_eq!(whole.next().unwrap().unwrap(), page, "a body in several parts");
     assert!(whole.next().is_none());
@@ -153,7 +150,7 @@ fn a_decoded_length_that_zstd_cannot_give_is_refused_before_its_memory_is_taken(
 
     let page = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![7; 100_000])) as ArrayRef)]).unwrap();
     let options = IpcWriteOptions::default().try_with_compression(Some(arrow_ipc::CompressionType::ZSTD)).unwrap();
-    let bytes = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), options).unwrap();
+    let bytes = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     assert!(bytes.len() < 100_000, "the values are compressed");
     assert_eq!(ArrowStream::from_reader(bytes.as_slice(), None).unwrap().next().unwrap().unwrap(), page);
 
@@ -191,7 +188,7 @@ fn native_stream_normalization_rebases_sliced_list_runs_without_copying_values()
     let memory = MemoryBudget::new(16 << 20);
     let input = FundedBatch::admit_raw(batch, &memory).unwrap();
     let batch = input.as_record_batch();
-    let reference = write_stream(batch.schema_ref(), std::slice::from_ref(batch)).unwrap();
+    let reference = write_stream(batch.schema_ref(), std::slice::from_ref(batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let reference = OwnedStream::read(&reference, &memory).unwrap();
     let charge = memory.reserve(schema_translation_bound(batch.schema_ref()).unwrap()).unwrap();
     let normalized = normalize_native_stream_batch(&input, charge).unwrap();
@@ -223,7 +220,7 @@ fn stream_reader_borrows_aligned_bodies_with_the_same_batch_memory_size() {
 
     let page = RecordBatch::try_from_iter([("n", Arc::new(Int64Array::from(vec![3, -5, 7])) as ArrayRef)]).unwrap();
     let options = IpcWriteOptions::try_new(64, false, arrow_ipc::MetadataVersion::V5).unwrap();
-    let stream = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), options).unwrap();
+    let stream = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let reference = ArrowStream::from_reader(stream.as_slice(), None).unwrap().next().unwrap().unwrap();
     let memory = MemoryBudget::new(1 << 20);
     for offset in [0, 1] {
@@ -261,7 +258,7 @@ fn stream_reader_borrows_bodies_at_the_alignment_their_schema_needs() {
         .with_precision_and_scale(20, 2).unwrap()) as ArrayRef)]).unwrap();
     let options = IpcWriteOptions::try_new(8, false, arrow_ipc::MetadataVersion::V5).unwrap();
     for (page, borrowed_shifts) in [(integers, 2), (decimals, 1)] {
-        let stream = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), options.clone()).unwrap();
+        let stream = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), options.clone(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let reference = ArrowStream::from_reader(stream.as_slice(), None).unwrap().next().unwrap().unwrap();
         let borrowed = (0..16).filter(|&shift| {
             let mut envelope = vec![0; shift];
@@ -336,7 +333,7 @@ fn ipc_readers_preserve_repeated_projected_columns() {
     };
 
     let pages = std::slice::from_ref(&source);
-    let stream = write_arrow_stream(source.schema_ref(), pages, IpcWriteOptions::default()).unwrap();
+    let stream = write_arrow_stream(source.schema_ref(), pages, IpcWriteOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut reader = ArrowStream::from_bytes(Bytes::from(stream), Some(projection.clone())).unwrap();
     assert_eq!(reader.schema(), expected.schema());
     assert_page(reader.next().unwrap().unwrap());
@@ -345,7 +342,7 @@ fn ipc_readers_preserve_repeated_projected_columns() {
     let mut writer = FileWriter::try_new(Vec::new(), source.schema_ref()).unwrap();
     writer.write(&source).unwrap();
     let native_file = writer.into_inner().unwrap();
-    let java_file = write_file(source.schema_ref(), pages).unwrap();
+    let java_file = write_file(source.schema_ref(), pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     for bytes in [native_file, java_file] {
         let bytes: Arc<[u8]> = bytes.into();
         let unique = ArrowFile::open(Arc::clone(&bytes), Some(vec![1, 0])).unwrap();
@@ -524,7 +521,7 @@ fn legacy_file_range_keeps_funded_backing_after_null_count_normalization() {
 #[cfg(test)]
 fn single_page_file(batch: &RecordBatch, canonical_layout: bool) -> (Vec<u8>, PageDecoder, Range<usize>) {
     let bytes = if canonical_layout {
-        write_file(batch.schema_ref(), std::slice::from_ref(batch)).unwrap()
+        write_file(batch.schema_ref(), std::slice::from_ref(batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
     } else {
         let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
         writer.write(batch).unwrap();
@@ -702,7 +699,7 @@ fn ipc_file_pages_decode_dense_unions_from_unaligned_ranges() {
     let mut writer = arrow_ipc::writer::FileWriter::try_new(Vec::new(), expected.schema_ref()).unwrap();
     writer.write(&expected).unwrap();
     let standard = writer.into_inner().unwrap();
-    let classic = write_file(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap();
+    let classic = write_file(expected.schema_ref(), std::slice::from_ref(&expected), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     for file in [standard, classic] {
         let file = Buffer::from_slice_ref(&file);
         let reader = ArrowFile::from_buffer(file.clone(), None).unwrap();
@@ -784,7 +781,7 @@ fn owned_ipc_decodes_dense_unions_from_an_unaligned_envelope() {
     ]).unwrap();
     let page = RecordBatch::try_from_iter([("value", Arc::new(union) as ArrayRef)]).unwrap();
     let mut envelope = vec![0];
-    write_stream_to(page.schema_ref(), [&page], &mut envelope).unwrap();
+    write_stream_to(page.schema_ref(), [&page], &mut envelope, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let bytes = Buffer::from_slice_ref(&envelope).slice(1);
     let mut position = 0;
     stream_message(&bytes, &mut position).unwrap().unwrap();
@@ -800,7 +797,7 @@ fn owned_stream_frames_accept_both_ipc_end_markers() {
     use arrow_array::Int32Array;
 
     let page = RecordBatch::try_from_iter([("value", Arc::new(Int32Array::from(vec![Some(17), None])) as ArrayRef)]).unwrap();
-    let standard = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), IpcWriteOptions::default()).unwrap();
+    let standard = write_arrow_stream(page.schema_ref(), std::slice::from_ref(&page), IpcWriteOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let standard_end = super::canonical::EOS_MARKER;
     let mut legacy = standard.strip_suffix(&standard_end).unwrap().to_vec();
     legacy.extend_from_slice(&[0; 4]);
@@ -842,7 +839,7 @@ fn owned_stream_frames_hold_only_the_wire_for_live_dictionary_generations() {
     };
     let first = dictionary_page("first dictionary generation");
     let second = dictionary_page("second dictionary generation");
-    let bytes = write_arrow_stream(first.schema_ref(), &[first.clone(), second.clone()], IpcWriteOptions::default()).unwrap();
+    let bytes = write_arrow_stream(first.schema_ref(), &[first.clone(), second.clone()], IpcWriteOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let wire = MemoryBudget::new(1 << 20);
     let mut frames = Vec::new();
     let mut position = 0;
@@ -886,7 +883,7 @@ fn owned_stream_delta_dictionaries_leave_earlier_pages_unchanged() {
     let first = dictionary_page(vec![0], vec!["first"]);
     let second = dictionary_page(vec![1, 0], vec!["first", "second"]);
     let options = IpcWriteOptions::default().with_dictionary_handling(DictionaryHandling::Delta);
-    let bytes = write_arrow_stream(first.schema_ref(), &[first.clone(), second.clone()], options).unwrap();
+    let bytes = write_arrow_stream(first.schema_ref(), &[first.clone(), second.clone()], options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut has_delta = false;
     visit_stream_frames(&bytes, true, |frame| {
         has_delta |= frame.message.header_as_dictionary_batch().is_some_and(|dictionary| dictionary.isDelta());
@@ -906,7 +903,7 @@ fn complete_stream_reports_late_framing_errors_when_its_frame_cache_cannot_be_fu
     use arrow_array::Int64Array;
 
     let batch = RecordBatch::try_from_iter([("n", Arc::new(Int64Array::from(vec![1])) as ArrayRef)]).unwrap();
-    let bytes = write_arrow_stream(batch.schema_ref(), &[batch.clone(), batch.clone()], IpcWriteOptions::default()).unwrap();
+    let bytes = write_arrow_stream(batch.schema_ref(), &[batch.clone(), batch.clone()], IpcWriteOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut position = 0;
     stream_message(&bytes, &mut position).unwrap().unwrap();
     stream_message(&bytes, &mut position).unwrap().unwrap();
@@ -941,7 +938,7 @@ fn owned_stream_rejects_lz4_output_larger_than_its_declared_buffer() {
 
     let batch = RecordBatch::try_from_iter([("n", Arc::new(Int64Array::from(vec![7; 4096])) as ArrayRef)]).unwrap();
     let options = IpcWriteOptions::default().try_with_compression(Some(arrow_ipc::CompressionType::LZ4_FRAME)).unwrap();
-    let mut bytes = write_arrow_stream(batch.schema_ref(), std::slice::from_ref(&batch), options).unwrap();
+    let mut bytes = write_arrow_stream(batch.schema_ref(), std::slice::from_ref(&batch), options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let start = {
         let mut position = 0;
         stream_message(&bytes, &mut position).unwrap().unwrap();
@@ -964,7 +961,7 @@ fn owned_stream_revalidates_batch_layout_after_normalizing_metadata() {
     let page = |rows| RecordBatch::try_from_iter([("n", Arc::new(Int64Array::from(vec![1; rows])) as ArrayRef)]).unwrap();
     let first = page(4);
     let second = page(8);
-    let bytes = write_arrow_stream(first.schema_ref(), &[first.clone(), second], IpcWriteOptions::default()).unwrap();
+    let bytes = write_arrow_stream(first.schema_ref(), &[first.clone(), second], IpcWriteOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut position = 0;
     stream_message(&bytes, &mut position).unwrap().unwrap();
     let first = stream_message(&bytes, &mut position).unwrap().unwrap();
@@ -981,7 +978,7 @@ fn owned_stream_compressed_batches_fund_decoded_buffers_and_release_on_drop() {
 
     let batch = RecordBatch::try_from_iter([("n", Arc::new(Int64Array::from(vec![42; 512])) as ArrayRef)]).unwrap();
     let options = IpcWriteOptions::default().try_with_compression(Some(arrow_ipc::CompressionType::ZSTD)).unwrap();
-    let bytes = write_arrow_stream(batch.schema_ref(), std::slice::from_ref(&batch), options).unwrap();
+    let bytes = write_arrow_stream(batch.schema_ref(), std::slice::from_ref(&batch), options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let memory = MemoryBudget::new(4 << 20);
     let stream = OwnedStream::read(&bytes, &memory).unwrap();
     assert_eq!(stream.pages().len(), 1);

@@ -896,8 +896,8 @@ mod tests {
         let expected = copy_event_batch_with_recency(&stored(values), Some(fields.clone()), None, false).unwrap();
         let memory = MemoryBudget::new(8 << 20);
         let actual = copy_compaction_batch(events, Some(fields), None, false, false, None, &memory).unwrap();
-        assert_eq!(write_stream(&expected.schema(), &[expected.clone()]).unwrap(),
-            write_stream(&actual.as_record_batch().schema(), &[actual.as_record_batch().clone()]).unwrap());
+        assert_eq!(write_stream(&expected.schema(), &[expected.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
+            write_stream(&actual.as_record_batch().schema(), &[actual.as_record_batch().clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
         drop(actual);
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -1003,8 +1003,8 @@ mod tests {
         let operation = actual.as_record_batch().column_by_name("op").unwrap().as_union();
         let list = operation.child(operation.type_id(0)).as_struct().column(0).as_list::<i32>();
         assert_eq!(list.values().as_union().type_ids().as_ref(), &[0, 1, 0, 1]);
-        assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
-            write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
+        assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
+            write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch()), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
     }
 
     #[test]
@@ -1159,8 +1159,8 @@ mod tests {
         let fields = Some(StructFields::from([("v".into(), target)]));
         let expected = copy_event_batch_with_recency(&stored(vec![value; events.len()]), fields.clone(), None, false).unwrap();
         let actual = copy_compaction_batch(&events, fields, None, false, false, None, &memory).unwrap();
-        assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
-            write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
+        assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
+            write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch()), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
         drop(actual);
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -1187,8 +1187,8 @@ mod tests {
         drop(charge);
         let actual = copy_compaction_batch(&events, fields.clone(), None, false, false, None, &memory).unwrap();
         let expected = copy_event_batch_with_recency(&stored(values), fields, None, false).unwrap();
-        assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
-            write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
+        assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
+            write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch()), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
         drop(actual);
         assert_eq!(memory.used_bytes(), 0);
     }
@@ -1239,8 +1239,8 @@ mod tests {
                     super::super::owned_event_batch(&events, Some(fields.clone()), true, &memory).unwrap(),
                 )
             };
-            assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
-                write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
+            assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
+                write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch()), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
             let held = actual.as_record_batch().clone();
             drop(actual);
             assert!(memory.used_bytes() > 0);
@@ -1280,8 +1280,8 @@ mod tests {
             drop(charge);
 
             let actual = copy_compaction_batch(&events, Some(fields), None, false, false, None, &memory).unwrap();
-            assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
-                write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
+            assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
+                write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch()), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
             let retained = actual.as_record_batch().clone();
             drop(actual);
             assert!(memory.used_bytes() > 0);
@@ -1325,8 +1325,8 @@ mod tests {
             Value::Utf8("first".into())]), Some(fields.clone()), None, false).unwrap();
         let memory = MemoryBudget::new(1 << 20);
         let actual = copy_compaction_batch(&events, Some(fields), None, false, false, None, &memory).unwrap();
-        assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap(),
-            write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap());
+        assert_eq!(write_stream(expected.schema_ref(), std::slice::from_ref(&expected), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
+            write_stream(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch()), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
         assert!(plain_leaf_column(&[&pick(), &Mixed(&Value::I64(2), None)], &field, &ty, &memory).unwrap().is_none());
     }
 

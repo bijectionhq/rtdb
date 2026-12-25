@@ -86,7 +86,7 @@ pub(super) fn supports(schema: &Schema) -> bool {
 pub(super) fn write_stream<'a, W: Write>(
     schema: &Schema,
     pages: impl IntoIterator<Item = &'a RecordBatch>,
-    memory: Option<&Arc<MemoryBudget>>,
+    memory: &Arc<MemoryBudget>,
     sink: W,
 ) -> Result<W> {
     write_pages(schema, pages.into_iter().map(Ok), memory, sink)
@@ -95,7 +95,7 @@ pub(super) fn write_stream<'a, W: Write>(
 pub(super) fn write_pages<W: Write, P: Borrow<RecordBatch>>(
     schema: &Schema,
     pages: impl IntoIterator<Item = Result<P>>,
-    memory: Option<&Arc<MemoryBudget>>,
+    memory: &Arc<MemoryBudget>,
     mut sink: W,
 ) -> Result<W> {
     let metadata = schema_message(schema)?;
@@ -154,7 +154,7 @@ impl<W: Write> FileWriter<W> {
     }
 
     /// Writes one page whose schema matches this file's schema.
-    pub(super) fn write_batch(&mut self, page: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Result<()> {
+    pub(super) fn write_batch(&mut self, page: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
         let (metadata_length, body_length) =
             write_record_batch(&self.schema, &mut self.body, page, memory, &mut self.sink)?;
         self.record_block(metadata_length, body_length)
@@ -212,7 +212,7 @@ impl<W: Write> FileWriter<W> {
 pub(super) fn encode_record_batch(
     schema: &Schema,
     page: &RecordBatch,
-    memory: Option<&Arc<MemoryBudget>>,
+    memory: &Arc<MemoryBudget>,
     mut sink: impl Write,
 ) -> Result<(i32, i64)> {
     write_record_batch(schema, &mut Body::default(), page, memory, &mut sink)
@@ -225,7 +225,7 @@ pub(super) fn encode_padded_record_batch(
     schema: &Schema, page: &RecordBatch, metadata_length: i32, body_length: i64, memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<u8>> {
     let mut body = Body::default();
-    body.page(schema, page, Some(memory))?;
+    body.page(schema, page, memory)?;
     let metadata = body.message_of_length(page.num_rows(), body_length)?;
     let (metadata_end, body_end) = (
         usize::try_from(metadata_length).map_err(invalid)?,
@@ -247,7 +247,7 @@ fn write_record_batch(
     schema: &Schema,
     body: &mut Body,
     page: &RecordBatch,
-    memory: Option<&Arc<MemoryBudget>>,
+    memory: &Arc<MemoryBudget>,
     sink: &mut impl Write,
 ) -> Result<(i32, i64)> {
     body.clear();
@@ -604,7 +604,7 @@ struct Body {
 
 impl Body {
     /// Takes the columns of `page`, with nothing in them but the rows of the page.
-    fn page(&mut self, schema: &Schema, page: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Result<()> {
+    fn page(&mut self, schema: &Schema, page: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
         let (page, charges) = rtdb_columnar::rows_only_paid(page, memory)?;
         self.charges.extend(charges);
         for (field, column) in schema.fields().iter().zip(page.columns()) {
@@ -878,12 +878,12 @@ mod tests {
         ]));
         let batch = RecordBatch::try_new(Arc::clone(&schema), vec![ints, texts, lists, runs]).unwrap();
 
-        let file_bytes = write_file(&schema, std::slice::from_ref(&batch)).unwrap();
+        let file_bytes = write_file(&schema, std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let file = ArrowFile::open(file_bytes.into(), None).unwrap();
         let decoded: Vec<_> = file.collect::<Result<_>>().unwrap();
         assert_eq!(decoded, vec![batch.clone()]);
 
-        let stream_bytes = write_stream_to(&schema, [&batch], Vec::new()).unwrap();
+        let stream_bytes = write_stream_to(&schema, [&batch], Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         assert_eq!(&stream_bytes[stream_bytes.len() - 8..], &EOS_MARKER);
         let stream = ArrowStream::open(stream_bytes.into(), None).unwrap();
         let decoded: Vec<_> = stream.collect::<Result<_>>().unwrap();
@@ -891,7 +891,7 @@ mod tests {
 
         let bool_schema = Arc::new(Schema::new(vec![Field::new("b", DataType::Boolean, false)]));
         let bool_batch = RecordBatch::try_new(Arc::clone(&bool_schema), vec![bools]).unwrap();
-        let bool_stream = write_stream_to(&bool_schema, [&bool_batch], Vec::new()).unwrap();
+        let bool_stream = write_stream_to(&bool_schema, [&bool_batch], Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let decoded: Vec<_> = ArrowStream::open(bool_stream.into(), None).unwrap().collect::<Result<_>>().unwrap();
         assert_eq!(decoded, vec![bool_batch]);
     }
@@ -905,7 +905,7 @@ mod tests {
         )
         .unwrap();
         let mut raw = Vec::new();
-        let (meta_len, body_len) = encode_record_batch(&schema, &page, None, &mut raw).unwrap();
+        let (meta_len, body_len) = encode_record_batch(&schema, &page, &MemoryBudget::new(1 << 20), &mut raw).unwrap();
         let padded = encode_padded_record_batch(&schema, &page, meta_len + 16, body_len + 24, &MemoryBudget::new(1 << 20)).unwrap();
         assert_eq!(padded.len(), (meta_len as usize + 16) + (body_len as usize + 24));
         assert!(padded[padded.len() - 24..].iter().all(|&b| b == 0));

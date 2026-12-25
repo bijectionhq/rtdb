@@ -45,7 +45,7 @@ fn staged_mixed_row_and_arrow_writes_keep_vector_layout_and_command_order() {
         event.position = Some(EventPosition { transaction: key.tx_id, ordinal: ordinal as u64 });
     }
     let expected = owned_event_batch(&reference, Some(batch.put_types().clone()), true, &memory).unwrap();
-    let ipc = |batch: &RecordBatch| rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(batch)).unwrap();
+    let ipc = |batch: &RecordBatch| rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     assert_eq!(ipc(batch.arrow()), ipc(expected.as_record_batch()));
 }
 

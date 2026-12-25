@@ -1191,8 +1191,8 @@ mod tests {
         };
         let flush = async |catalog: BoundedCatalog, sequence: u64, tail: (Version, Version),
             pages: &[arrow_array::RecordBatch], (metadata, counts): (MetadataFile, rtdb_format::trie::proto::TrieMetadata)| -> Result<(BoundedCatalog, [u8; 32])> {
-            let data = write_file(pages[0].schema_ref(), pages)?;
-            let metadata = metadata.with_page_directory(&PageDirectory::capture_bytes(&data, &memory)?)?.write()?;
+            let data = write_file(pages[0].schema_ref(), pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
+            let metadata = metadata.with_page_directory(&PageDirectory::capture_bytes(&data, &memory)?)?.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
             let data = store.put_unit(&unit(name(sequence))?, &ARROW_FILE, data.into()).await?;
             let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_layout::FIXED, metadata.into()).await?;
             let file = publication::File {
@@ -1341,8 +1341,8 @@ mod tests {
             metadata.write_leaf(&page)?;
             let (metadata, counts) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
             let sequence = n * 10;
-            let data = write_file(page.schema_ref(), &[page.clone()])?;
-            let metadata = metadata.with_page_directory(&PageDirectory::capture_bytes(&data, &memory)?)?.write()?;
+            let data = write_file(page.schema_ref(), &[page.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
+            let metadata = metadata.with_page_directory(&PageDirectory::capture_bytes(&data, &memory)?)?.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
             let data = store.put_unit(&unit(name(sequence))?, &ARROW_FILE, data.into()).await?;
             let meta = store.put_unit(&unit(name(sequence + 1))?, &rtdb_layout::FIXED, metadata.into()).await?;
             let unit_set = if lost {
@@ -1536,12 +1536,12 @@ mod tests {
             ])),
         };
         let batch = build_event_batch(&[row(9, 1), row(10, if mixed { 2 } else { 1 })], Some(fields), Some(RunEndWidth::I32))?;
-        let arrow_bytes = write_file(batch.schema_ref(), std::slice::from_ref(&batch))?;
+        let arrow_bytes = write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
         let dir = PageDirectory::capture(&mut std::io::Cursor::new(&arrow_bytes), &memory)?;
         let mut meta_builder = MetadataBuilder::new(true, true, seed);
         meta_builder.write_leaf(&batch)?;
         let (meta_file, details) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
-        let (meta_buf, run_index) = meta_file.write_run_index(&dir, BufWriter::new(Vec::new()))?;
+        let (meta_buf, run_index) = meta_file.write_run_index(&dir, BufWriter::new(Vec::new()), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
         let meta_bytes = meta_buf.into_inner().unwrap();
 
         let name = |seq| PhysicalObjectName { database_id: database, sequence: seq }.history_name();

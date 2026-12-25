@@ -256,7 +256,7 @@ pub(crate) async fn write_l0(
     metadata.require_placed(trie.part())?;
     let iids = metadata.iid_prefixes();
     let (metadata_file, mut summary) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
-    let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new())?;
+    let (bytes, run_index) = metadata_file.write_run_index(&directory, Vec::new(), memory)?;
     let metadata = objects.put(store, reserved.metadata, Output::Fixed(Bytes::from(bytes))).await?;
 
     let (first_valid_from, last_valid_from) = covered.valid_from_range();

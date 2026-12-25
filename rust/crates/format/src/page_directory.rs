@@ -444,7 +444,7 @@ mod tests {
     #[test]
     fn published_directory_detects_changed_frame_bytes() {
         let batch = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![17])) as arrow_array::ArrayRef)]).unwrap();
-        let mut data = write_file(&batch.schema(), &[batch.clone(), batch]).unwrap();
+        let mut data = write_file(&batch.schema(), &[batch.clone(), batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let published = PageDirectory::capture(&mut Cursor::new(data.as_slice()), &memory).unwrap();
         let slices = PageDirectory::capture_bytes(&data, &memory).unwrap();
@@ -462,7 +462,7 @@ mod tests {
     fn a_file_held_to_its_directory_reads_no_changed_page_and_no_other_layout() {
         let page = |value| RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![value])) as arrow_array::ArrayRef)]).unwrap();
         let (first, second) = (page(17), page(18));
-        let mut data = write_file(&first.schema(), &[first.clone(), second.clone()]).unwrap();
+        let mut data = write_file(&first.schema(), &[first.clone(), second.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let captured = PageDirectory::capture_bytes(&data, &memory).unwrap();
         let (directory, published) = PageDirectory::decode(&captured.encode().unwrap(), |bound| memory.reserve(bound)).unwrap();
@@ -482,7 +482,7 @@ mod tests {
         assert_eq!(file.read_page(0).unwrap(), first);
         assert_eq!(file.read_page(1).unwrap_err().code.name, "rtdb.format/frame-digest");
 
-        let shorter = write_file(&first.schema(), &[first]).unwrap();
+        let shorter = write_file(&first.schema(), &[first], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         assert_eq!(open(&shorter).hold_to(&directory, &published, &memory).unwrap_err().code, crate::errors::CORRUPT_PAGE_DIRECTORY.code());
     }
 
@@ -490,7 +490,7 @@ mod tests {
     fn page_directory_slice_capture_matches_stream_for_large_frames() {
         let array = Arc::new(Int64Array::from_iter_values(0..4096)) as arrow_array::ArrayRef;
         let batch = RecordBatch::try_from_iter([("value", array)]).unwrap();
-        let data = write_file(&batch.schema(), &[batch.clone(), batch]).unwrap();
+        let data = write_file(&batch.schema(), &[batch.clone(), batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let streamed = PageDirectory::capture(&mut Cursor::new(data.as_slice()), &memory).unwrap();
         let slices = PageDirectory::capture_bytes(&data, &memory).unwrap();
@@ -504,7 +504,7 @@ mod tests {
     #[test]
     fn page_directory_slice_capture_rejects_invalid_trailers_and_frames() {
         let batch = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![17])) as arrow_array::ArrayRef)]).unwrap();
-        let data = write_file(&batch.schema(), &[batch]).unwrap();
+        let data = write_file(&batch.schema(), &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let no_frames = [&data[..8], &data[footer_in(&data).unwrap().start..]].concat();
         let mut bad_magic = data.clone();
@@ -519,7 +519,7 @@ mod tests {
     #[test]
     fn page_directory_slice_capture_reserves_before_building_the_directory() {
         let batch = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![17])) as arrow_array::ArrayRef)]).unwrap();
-        let data = write_file(&batch.schema(), &[batch]).unwrap();
+        let data = write_file(&batch.schema(), &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let memory = MemoryBudget::new(1);
         let error = PageDirectory::capture_bytes(&data, &memory).err().unwrap();
         assert_eq!(error.code.name, "rtdb/memory-budget-exceeded");
@@ -534,7 +534,7 @@ mod tests {
     #[test]
     fn page_directory_v2_reads_back_the_row_roots_it_stores() {
         let batch = RecordBatch::try_from_iter([("value", Arc::new(Int64Array::from(vec![17, 19])) as arrow_array::ArrayRef)]).unwrap();
-        let data = write_file(&batch.schema(), &[batch.clone(), batch]).unwrap();
+        let data = write_file(&batch.schema(), &[batch.clone(), batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let mut directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
         directory.audit = Some(row_roots(2));
@@ -594,7 +594,7 @@ mod tests {
         ]);
         let page0 = build_event_batch(&[make_ev(1, (100, 200), b"alpha", b"u-alpha")], Some(fields.clone()), None).unwrap();
         let page1 = build_event_batch(&[make_ev(2, (500, 600), b"beta", b"u-beta")], Some(fields), None).unwrap();
-        let data = write_file(&page0.schema(), &[page0, page1]).unwrap();
+        let data = write_file(&page0.schema(), &[page0, page1], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let memory = MemoryBudget::new(1 << 24);
         let unit_salt = [0x33; 32];
 

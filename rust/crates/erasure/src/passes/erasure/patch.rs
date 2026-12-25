@@ -318,7 +318,7 @@ impl<'a> Patcher<'a> {
                 batches.push(next);
                 funding.push(funded);
             }
-            let bytes = write_parquet_pages(reader.full_schema().as_ref(), &batches, ParquetWriteOptions::indexed_cold())?;
+            let bytes = write_parquet_pages(reader.full_schema().as_ref(), &batches, ParquetWriteOptions::indexed_cold(), memory)?;
             let _output = memory.reserve(bytes.len())?;
             let name = PhysicalObjectName { database_id: Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()), sequence: 0 };
             let stored = sealing.put_unit(&UnitName::new(ObjectKey::new(name.to_string())?)?, &PARQUET_FILE, Bytes::from(bytes)).await?;

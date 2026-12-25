@@ -987,7 +987,7 @@ mod tests {
     use rtdb_columnar::arguments::ArgumentLimits;
 
     fn admit_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> ArgumentBatch {
-        let ipc = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(batch)).unwrap();
+        let ipc = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let stream = rtdb_format::ipc::OwnedStream::read_buffer(Buffer::from_vec(ipc), memory).unwrap();
         ArgumentBatch::from_funded(stream.pages()[0].clone(), memory, ArgumentLimits::single_row()).unwrap()
     }

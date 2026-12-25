@@ -160,7 +160,7 @@ fn block_pages_preserve_order_and_layout_across_live_batches() {
             if layout_changes {
                 assert!(pages.copy_relayout(&[3, 0, 2]).unwrap().is_some());
             }
-            let bytes = |batch: &RecordBatch| rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch)).unwrap();
+            let bytes = |batch: &RecordBatch| rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
             assert_eq!(bytes(actual.as_record_batch()), bytes(expected.arrow()));
         }
     }
@@ -216,7 +216,7 @@ fn block_relayout_remaps_redaction_tags_without_reordering_nested_values() {
     let expected = rtdb_format::batch::copy_compaction_batch(
         &expected, Some(table.column_types().clone()), None, false, true, None, &memory,
     ).unwrap();
-    let bytes = |batch: &RecordBatch| rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch)).unwrap();
+    let bytes = |batch: &RecordBatch| rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     assert_eq!(bytes(output.as_record_batch()), bytes(expected.as_record_batch()));
 
     // Split through the redaction arm, drop the input batches and gather

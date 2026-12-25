@@ -32,7 +32,7 @@ fn page_events_encode_to_the_bytes_their_decoded_events_encode_to() {
     let decoded = (0..batch.len()).map(|row| batch.read_event(row)).collect::<Result<Vec<_>, _>>().unwrap();
     let expected = copy_event_batch_with_recency(&decoded, Some(output.clone()), None, true).unwrap();
     let actual = copy_encoded_batch_with_recency(&batch.page_events().unwrap(), Some(output), None, true).unwrap();
-    assert_eq!(write_file(actual.schema().as_ref(), &[actual]).unwrap(), write_file(expected.schema().as_ref(), &[expected]).unwrap());
+    assert_eq!(write_file(actual.schema().as_ref(), &[actual], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(), write_file(expected.schema().as_ref(), &[expected], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
 }
 
 #[test]
@@ -87,7 +87,7 @@ fn flat_columns_copied_from_several_pages_encode_to_the_bytes_their_decoded_even
     let decoded: Vec<_> = order.iter().map(|index| decoded[*index].clone()).collect();
     let expected = copy_event_batch_with_recency(&decoded, Some(full.clone()), None, false).unwrap();
     let actual = copy_encoded_batch_with_recency(&encoded, Some(full), None, false).unwrap();
-    assert_eq!(write_file(actual.schema().as_ref(), &[actual]).unwrap(), write_file(expected.schema().as_ref(), &[expected]).unwrap());
+    assert_eq!(write_file(actual.schema().as_ref(), &[actual], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(), write_file(expected.schema().as_ref(), &[expected], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
 }
 
 struct ArrowEvent(PageEvent);
@@ -145,8 +145,8 @@ fn compaction_copies_evolving_nested_layouts_from_selected_arrow_positions() {
 
     let expected = copy_event_batch_with_recency(&[right_rows[0].clone(), absent[0].clone(), left_rows[1].clone()],
         Some(output), None, true).unwrap();
-    assert_eq!(write_file(actual.as_record_batch().schema().as_ref(), &[actual.as_record_batch().clone()]).unwrap(),
-        write_file(expected.schema().as_ref(), &[expected]).unwrap());
+    assert_eq!(write_file(actual.as_record_batch().schema().as_ref(), &[actual.as_record_batch().clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
+        write_file(expected.schema().as_ref(), &[expected], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
     assert!(memory.peak_bytes() < width as usize);
     assert!(memory.used_bytes() > 0);
     drop(actual);
@@ -199,8 +199,8 @@ fn compaction_preserves_ipc_bytes_of_unions_below_null_parents() {
     let actual = copy_compaction_batch(&selection, Some(fields.clone()), None, false, false, None, &memory).unwrap();
     let expected = copy_event_batch_with_recency(&[events[2].clone(), events[1].clone(), events[0].clone()], Some(fields), None, false).unwrap();
 
-    assert_eq!(write_file(actual.as_record_batch().schema().as_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap(),
-        write_file(expected.schema().as_ref(), &[expected]).unwrap());
+    assert_eq!(write_file(actual.as_record_batch().schema().as_ref(), std::slice::from_ref(actual.as_record_batch()), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
+        write_file(expected.schema().as_ref(), &[expected], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
 }
 
 #[test]
@@ -229,8 +229,8 @@ fn compaction_preserves_bottom_fields_when_widening_a_visible_struct_to_a_union(
     let actual = copy_compaction_batch(&selection, Some(target.clone()), None, false, false, None, &memory).unwrap();
     let expected = copy_event_batch_with_recency(&events, Some(target), None, false).unwrap();
 
-    assert_eq!(write_file(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap(),
-        write_file(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap());
+    assert_eq!(write_file(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch()), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
+        write_file(expected.schema_ref(), std::slice::from_ref(&expected), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
 }
 
 #[test]
@@ -253,7 +253,7 @@ fn compaction_retries_nested_undefined_encoding_without_allocating_inactive_unio
         event(2, Value::Null),
     ];
     let batch = copy_event_batch_with_recency(&events, Some(fields), None, false).unwrap();
-    let reference = write_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+    let reference = write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let file = tempfile::NamedTempFile::new().unwrap();
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 19);
     let mut writer = rtdb_format::ipc::ArrowFileWriter::new_reserved(file.reopen().unwrap(), batch.schema_ref(), &memory).unwrap();
@@ -298,8 +298,8 @@ fn compaction_keeps_canonical_union_offsets_when_widening_one_arrow_source() {
             Some(target.clone()), None, false).unwrap();
         let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
         let actual = copy_compaction_batch(&selected, Some(target), None, false, false, None, &memory).unwrap();
-        assert_eq!(write_file(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch())).unwrap(),
-            write_file(expected.schema_ref(), std::slice::from_ref(&expected)).unwrap());
+        assert_eq!(write_file(actual.as_record_batch().schema_ref(), std::slice::from_ref(actual.as_record_batch()), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
+            write_file(expected.schema_ref(), std::slice::from_ref(&expected), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
         drop(actual);
         assert_eq!(memory.used_bytes(), 0);
     }

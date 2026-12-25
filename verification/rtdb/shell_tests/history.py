@@ -3713,9 +3713,9 @@ class HistoryShellTests(ShellCase):
                                                                   "    let digests"),
              ("let mut sink = previous_sketches;\n"
               "    let digests")),
-            ("patched run index metadata discards old sketches", "file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink)",
-             "file.write_slot_overlay(&directory, &point.directory, &bytes, previous_sketches)"),
-            ("patched run index metadata discards old sketches", "file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink)",
+            ("patched run index metadata discards old sketches", "file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink, memory)",
+             "file.write_slot_overlay(&directory, &point.directory, &bytes, previous_sketches, memory)"),
+            ("patched run index metadata discards old sketches", "file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink, memory)",
              "file.write_run_index(&directory, &mut sink)"),
         ):
             self.check_rejected_replacements("page-values", law, original, (replacement,))

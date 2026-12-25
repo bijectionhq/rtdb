@@ -169,9 +169,9 @@ async fn actual_metadata_upload_failure_preserves_storage_anomaly_and_emits_the_
         let data = build_event_batch(&rows, Some(StructFields::from([("value".into(), LogicalType::Scalar(ScalarType::I64))])), None).unwrap();
         let mut metadata = MetadataBuilder::new(false, true, rtdb_keys::memory::stats_seed()); metadata.write_leaf(&data).unwrap();
         let (metadata, _) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-        let data = Bytes::from(write_file(&data.schema(), &[data]).unwrap());
+        let data = Bytes::from(write_file(&data.schema(), &[data], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
         let directory = PageDirectory::capture_bytes(&data, &MemoryBudget::new(1 << 20)).unwrap();
-        let metadata = Bytes::from(metadata.with_page_directory(&directory).unwrap().write().unwrap());
+        let metadata = Bytes::from(metadata.with_page_directory(&directory).unwrap().write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
         let unit = |name: ObjectName| UnitName::new(ObjectKey::new(published_object_key(name).unwrap()).unwrap()).unwrap();
         let data = store.put_unit(&unit(input_name(1)), &ARROW_FILE, data).await.unwrap();
         let metadata = store.put_unit(&unit(input_name(2)), &ARROW_FILE, metadata).await.unwrap();

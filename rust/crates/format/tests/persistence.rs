@@ -173,13 +173,13 @@ fn every_iid_run_row_survives_arrow_file_and_stream_roundtrips() {
     let events = events();
     for encoding in [None, Some(RunEndWidth::I16), Some(RunEndWidth::I32), Some(RunEndWidth::I64)] {
         let batch = build_event_batch(&events, Some(StructFields::from([("price".into(), LogicalType::Scalar(ScalarType::I64))])), encoding).unwrap();
-        let bytes = ipc::write_file(batch.schema().as_ref(), &[batch.clone()]).unwrap();
+        let bytes = ipc::write_file(batch.schema().as_ref(), &[batch.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut file = ipc::ArrowFile::open(bytes.into(), None).unwrap();
         let decoded = EventBatch::new(file.read_page(0).unwrap()).unwrap();
         assert_eq!(decoded.header(0).unwrap().op, EventOp::Erase);
         assert_eq!(decoded.header(1).unwrap().op, EventOp::Delete);
         for (row, event) in events.iter().enumerate() { assert_eq!(&decoded.read_event(row).unwrap(), event); }
-        let bytes = ipc::write_stream(batch.schema().as_ref(), &[batch]).unwrap();
+        let bytes = ipc::write_stream(batch.schema().as_ref(), &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         assert_eq!(&bytes[bytes.len() - 4..], &[0, 0, 0, 0]);
         let (_, pages) = ipc::read_stream(Arc::from(bytes)).unwrap();
         assert_eq!(pages.len(), 1);
@@ -219,9 +219,9 @@ fn uuid_columns_round_trip_through_arrow_file_and_stream() {
         assert_eq!(rtdb_columnar::from_field(page.schema().field(0)).unwrap(), logical);
         (0..page.num_rows()).map(|row| rtdb_columnar::read_value(page.schema().field(0), page.column(0).as_ref(), row).unwrap()).collect::<Vec<_>>()
     };
-    let mut file = ipc::ArrowFile::open(ipc::write_file(&schema, &[page.clone()]).unwrap().into(), None).unwrap();
+    let mut file = ipc::ArrowFile::open(ipc::write_file(&schema, &[page.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into(), None).unwrap();
     assert_eq!(read_back(&file.read_page(0).unwrap()), cells);
-    let (stream_schema, pages) = ipc::read_stream(Arc::from(ipc::write_stream(&schema, &[page]).unwrap())).unwrap();
+    let (stream_schema, pages) = ipc::read_stream(Arc::from(ipc::write_stream(&schema, &[page], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap())).unwrap();
     assert_jvm_uuid_field(stream_schema.field(0));
     assert_eq!(pages.len(), 1);
     assert_eq!(read_back(&pages[0]), cells);
@@ -234,7 +234,7 @@ fn uuid_put_documents_are_read_back_through_the_event_schema() {
     let events = vec![put(1, uuid), put(2, Value::Null), put(3, Value::Uuid([0; 16]))];
     let fields = BTreeMap::from([("ref".into(), LogicalType::Scalar(ScalarType::Uuid).maybe())]);
     let batch = build_event_batch(&events, Some(fields.into()), None).unwrap();
-    let bytes = ipc::write_file(batch.schema().as_ref(), &[batch]).unwrap();
+    let bytes = ipc::write_file(batch.schema().as_ref(), &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut file = ipc::ArrowFile::open(bytes.into(), None).unwrap();
     let uuids: Vec<_> = file.schema().fields().iter().flat_map(|field| uuid_fields(field)).collect();
     assert_eq!(uuids.len(), 1);

@@ -131,8 +131,8 @@ mod tests {
         let memory = MemoryBudget::new(64 * 1024 * 1024);
         let batch = sample_batch();
 
-        let arrow_bytes = write_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
-        let parquet_bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let arrow_bytes = write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+        let parquet_bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let (mut arrow_reader, _arrow_res) = open_event_input(Cursor::new(arrow_bytes), &memory).unwrap();
         let (mut parquet_reader, _parquet_res) = open_event_input(Cursor::new(parquet_bytes), &memory).unwrap();

@@ -2005,7 +2005,7 @@ mod batch_tests {
         ]);
         let b0 = build_event_batch(&[make_ev(0x10, (100, 200), b"team-x")], Some(fields.clone()), None).unwrap();
         let b1 = build_event_batch(&[make_ev(0x50, (500, 600), b"team-y")], Some(fields), None).unwrap();
-        let data_bytes = write_file(&b0.schema(), &[b0.clone(), b1.clone()]).unwrap();
+        let data_bytes = write_file(&b0.schema(), &[b0.clone(), b1.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let unit_salt = [0x44; 32];
         let zm_salt = derive_zone_map_salt(&unit_salt);
@@ -2015,7 +2015,7 @@ mod batch_tests {
         meta_builder.write_iid_branch([Some(l0), Some(l1), None, None]).unwrap();
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &unit_salt, Some("label"), &memory).unwrap();
-        let meta_bytes = metadata.with_page_directory(&dir).unwrap().write().unwrap();
+        let meta_bytes = metadata.with_page_directory(&dir).unwrap().write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000002/00".parse().unwrap();
         let data_name = PhysicalObjectName { sequence: 1, ..producer };
@@ -2160,13 +2160,13 @@ mod batch_tests {
                 page_batches.push(build_event_batch(&rows, Some(fields.clone()), None).unwrap());
             }
             async move {
-                let data_bytes = write_file(&page_batches[0].schema(), &page_batches).unwrap();
+                let data_bytes = write_file(&page_batches[0].schema(), &page_batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
                 let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
                 let leaves: Vec<usize> = page_batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
                 meta_builder.write_iid_branch([Some(leaves[0]), Some(leaves[1]), Some(leaves[2]), Some(leaves[3])]).unwrap();
                 let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
                 let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &unit_salt, None, &memory).unwrap();
-                let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+                let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
                 let producer: PhysicalObjectName = "~objects/00000000000040008000000000000009/00".parse().unwrap();
                 let data_name = PhysicalObjectName { sequence: run_idx * 10 + 1, ..producer };
@@ -2376,7 +2376,7 @@ mod batch_tests {
             page_batches.push(build_event_batch(&[ev], Some(fields.clone()), None).unwrap());
         }
 
-        let data_bytes = write_file(&page_batches[0].schema(), &page_batches).unwrap();
+        let data_bytes = write_file(&page_batches[0].schema(), &page_batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
         let leaves: Vec<usize> = page_batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
         let mut sub_branches = [None; 4];
@@ -2391,7 +2391,7 @@ mod batch_tests {
         meta_builder.write_iid_branch(sub_branches).unwrap();
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x88; 32], None, &memory).unwrap();
-        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000010/00".parse().unwrap();
         let data_name = PhysicalObjectName { sequence: 1, ..producer };
@@ -2665,7 +2665,7 @@ mod batch_tests {
             bucket.sort_by_key(|ev| ev.iid);
             page_batches.push(build_event_batch(bucket, Some(fields.clone()), None).unwrap());
         }
-        let data_bytes = write_file(&page_batches[0].schema(), &page_batches).unwrap();
+        let data_bytes = write_file(&page_batches[0].schema(), &page_batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
         let leaves: Vec<usize> = page_batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
         meta_builder
@@ -2673,7 +2673,7 @@ mod batch_tests {
             .unwrap();
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x33; 32], None, &memory).unwrap();
-        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000019/00".parse().unwrap();
         let data_name = PhysicalObjectName { sequence: 1, ..producer };

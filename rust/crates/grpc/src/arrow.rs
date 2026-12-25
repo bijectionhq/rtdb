@@ -112,7 +112,7 @@ impl Decoder {
 pub fn parameter_ipc(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<Option<Bytes>, Status> {
     if batch.num_columns() == 0 { return Ok(None); }
     let charge = memory.reserve(add(mul(batch.get_array_memory_size(), 4)?, schema_bound(batch.schema().as_ref())?)?).map_err(status)?;
-    let output = rtdb_format::ipc::write_arrow_stream(batch.schema().as_ref(), std::slice::from_ref(batch), IpcWriteOptions::default()).map_err(status)?;
+    let output = rtdb_format::ipc::write_arrow_stream(batch.schema().as_ref(), std::slice::from_ref(batch), IpcWriteOptions::default(), memory).map_err(status)?;
     Ok(Some(retain(output, charge)))
 }
 pub fn parameter_batch(bytes: &Bytes, memory: &Arc<MemoryBudget>) -> Result<FundedBatch, Status> {

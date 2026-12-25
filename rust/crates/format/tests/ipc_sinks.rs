@@ -54,7 +54,7 @@ fn uncompressed_ipc_round_trips_full_decimal_schema_parameters() {
         let batch = RecordBatch::try_new(Arc::clone(&schema), vec![array]).unwrap();
         let mut encoded = Vec::new();
         write_uncompressed_stream_from_buffers(&mut encoded, &schema, 1, &[1], &mut [Slice(&[]), Slice(&bytes)]).unwrap();
-        assert_eq!(encoded, write_arrow_stream(&schema, std::slice::from_ref(&batch), options.clone()).unwrap());
+        assert_eq!(encoded, write_arrow_stream(&schema, std::slice::from_ref(&batch), options.clone(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
 
         let stream = OwnedStream::read(&encoded, &memory).unwrap();
         assert_eq!(rtdb_columnar::from_field(stream.schema().field(0)).unwrap(), logical);
@@ -70,7 +70,7 @@ fn owned_ipc_reuses_aligned_message_values_and_retains_their_reservation() {
 
     let batch = page();
     let memory = MemoryBudget::new(1 << 20);
-    let encoded = write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+    let encoded = write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let encoded = RetainedBytes::new(encoded, &memory).unwrap();
     let input_charge = encoded.reservation_bytes();
     let encoded = Buffer::from(encoded.into_bytes());
@@ -107,7 +107,7 @@ fn owned_stream_from_bytes_preserves_frame_bounds_and_charges() {
 
     let batch = page();
     let options = IpcWriteOptions::try_new(64, false, MetadataVersion::V5).unwrap();
-    let ipc = write_arrow_stream(batch.schema_ref(), std::slice::from_ref(&batch), options).unwrap();
+    let ipc = write_arrow_stream(batch.schema_ref(), std::slice::from_ref(&batch), options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let memory = MemoryBudget::new(1 << 20);
     let copied = OwnedStream::read(&ipc, &memory).unwrap();
     let decode_charge = memory.used_bytes();
@@ -166,7 +166,7 @@ fn owned_stream_releases_lz4_workspace_and_unreferenced_backing_allocations() {
         ("right", Arc::new(Int64Array::from(vec![2; 16_384])) as ArrayRef),
     ]).unwrap();
     let options = IpcWriteOptions::default().try_with_compression(Some(CompressionType::LZ4_FRAME)).unwrap();
-    let encoded = write_arrow_stream(batch.schema_ref(), &[batch.clone(), batch.clone()], options).unwrap();
+    let encoded = write_arrow_stream(batch.schema_ref(), &[batch.clone(), batch.clone()], options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     assert!(encoded.len() < 16 << 10);
     let memory = MemoryBudget::new(72 << 20);
     let stream = OwnedStream::read(&encoded, &memory).unwrap();
@@ -198,7 +198,7 @@ fn owned_stream_admits_wide_arrow_batches_without_row_value_materialization() {
     let fields = (0..1000).map(|index| Field::new(format!("v{index}"), DataType::Int64, true)).collect::<Vec<_>>();
     let columns = (0..1000).map(|index| Arc::new(Int64Array::from_iter((0..100).map(|row| (row == index / 10).then_some(i64::from(index))))) as ArrayRef).collect();
     let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
-    let bytes = write_stream(&batch.schema(), std::slice::from_ref(&batch)).unwrap();
+    let bytes = write_stream(&batch.schema(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let memory = MemoryBudget::new(1 << 25);
     let stream = OwnedStream::read(&bytes, &memory).unwrap();
     let column = Arc::clone(stream.pages()[0].as_record_batch().column(992));
@@ -237,8 +237,8 @@ fn file_and_stream_decoding_admit_logical_nulls_in_nested_dense_unions() {
     let DataType::Struct(fields) = put.data_type() else { panic!("event document") };
     assert!(fields.find("v").unwrap().1.is_nullable());
 
-    let mut file = ArrowFile::open(Arc::from(write_file(&schema, std::slice::from_ref(&batch)).unwrap()), None).unwrap();
-    let mut stream = ArrowStream::open(Arc::from(write_stream(&schema, &[batch]).unwrap()), None).unwrap();
+    let mut file = ArrowFile::open(Arc::from(write_file(&schema, std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()), None).unwrap();
+    let mut stream = ArrowStream::open(Arc::from(write_stream(&schema, &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()), None).unwrap();
     for (decoded, admitted_schema) in [(file.read_page(0).unwrap(), file.schema()), (stream.next().unwrap().unwrap(), stream.schema())] {
         assert_eq!(decoded.schema(), admitted_schema);
         let decoded = EventBatch::new(decoded).unwrap();
@@ -266,8 +266,8 @@ fn decoding_a_map_preserves_the_nonnullable_union_key_field() {
     let map = MapArray::try_new(entry_field, OffsetBuffer::new(ScalarBuffer::from(vec![0, 2])), entries, None, false).unwrap();
     let schema = Arc::new(Schema::new(vec![Field::new("m", map.data_type().clone(), false)]));
     let batch = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(map)]).unwrap();
-    let mut file = ArrowFile::open(Arc::from(write_file(&schema, std::slice::from_ref(&batch)).unwrap()), None).unwrap();
-    let mut stream = ArrowStream::open(Arc::from(write_stream(&schema, &[batch]).unwrap()), None).unwrap();
+    let mut file = ArrowFile::open(Arc::from(write_file(&schema, std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()), None).unwrap();
+    let mut stream = ArrowStream::open(Arc::from(write_stream(&schema, &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()), None).unwrap();
     for batch in [file.read_page(0).unwrap(), stream.next().unwrap().unwrap()] {
         assert_eq!(batch.schema(), schema);
         assert_eq!(rtdb_columnar::read_value(schema.field(0), batch.column(0).as_ref(), 0).unwrap(), Value::Map {
@@ -279,15 +279,15 @@ fn decoding_a_map_preserves_the_nonnullable_union_key_field() {
 #[test]
 fn incremental_sinks_match_buffered_canonical_end_markers() {
     let batch = page();
-    let expected = write_file(&batch.schema(), std::slice::from_ref(&batch)).unwrap();
-    let mut writer = ArrowFileWriter::new(tempfile::tempfile().unwrap(), &batch.schema()).unwrap();
+    let expected = write_file(&batch.schema(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+    let mut writer = ArrowFileWriter::new_reserved(tempfile::tempfile().unwrap(), &batch.schema(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     writer.write(&batch).unwrap();
     let mut file = writer.finish().unwrap();
     file.seek(SeekFrom::Start(0)).unwrap();
     let mut actual = Vec::new();
     file.read_to_end(&mut actual).unwrap();
     assert_eq!(actual, expected);
-    let streamed = write_stream_to(&batch.schema(), [&batch], Vec::new()).unwrap();
+    let streamed = write_stream_to(&batch.schema(), [&batch], Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     assert_eq!(
         &streamed[streamed.len() - 8..],
         [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0],
@@ -302,23 +302,23 @@ fn incremental_sinks_match_buffered_canonical_end_markers() {
 fn the_incremental_writer_accepts_an_empty_memory_sink_at_zero() {
     let batch = page();
     let schema = batch.schema();
-    let expected = write_file(&schema, std::slice::from_ref(&batch)).unwrap();
-    let mut writer = ArrowFileWriter::new(std::io::Cursor::new(Vec::new()), &schema).unwrap();
+    let expected = write_file(&schema, std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+    let mut writer = ArrowFileWriter::new_reserved(std::io::Cursor::new(Vec::new()), &schema, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     writer.write(&batch).unwrap();
     assert_eq!(writer.finish().unwrap().into_inner(), expected);
 
     let occupied = std::io::Cursor::new(vec![0]);
-    assert!(ArrowFileWriter::new(occupied, &schema).is_err());
+    assert!(ArrowFileWriter::new_reserved(occupied, &schema, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).is_err());
     let mut displaced = std::io::Cursor::new(Vec::new());
     displaced.set_position(1);
-    assert!(ArrowFileWriter::new(displaced, &schema).is_err());
+    assert!(ArrowFileWriter::new_reserved(displaced, &schema, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).is_err());
 }
 
 #[test]
 fn append_only_file_writer_emits_reference_bytes_and_releases_its_reservation() {
     let batch = page();
     let schema = batch.schema();
-    let expected = write_file(&schema, std::slice::from_ref(&batch)).unwrap();
+    let expected = write_file(&schema, std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);
     let mut writer = ArrowFileWriter::new_reserved_sink(Vec::new(), &schema, &memory).unwrap();
     writer.write(&batch).unwrap();
@@ -332,7 +332,7 @@ fn buffered_file_writer_flushes_reference_bytes_and_releases_its_reservation() {
     let schema = small.schema();
     let values = Int64Array::from_iter_values(0..16_384);
     let large = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(values)]).unwrap();
-    let expected = write_file(schema.as_ref(), &[small.clone(), large.clone()]).unwrap();
+    let expected = write_file(schema.as_ref(), &[small.clone(), large.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 22);
     let file = tempfile::tempfile().unwrap();
     let observer = file.try_clone().unwrap();
@@ -355,7 +355,7 @@ fn output_limit_rejects_growth_before_touching_the_file() {
     let batch = page();
     let file = tempfile::tempfile().unwrap();
     let observer = file.try_clone().unwrap();
-    let mut writer = ArrowFileWriter::new(file, &batch.schema()).unwrap();
+    let mut writer = ArrowFileWriter::new_reserved(file, &batch.schema(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let initial = writer.bytes_written();
     writer.set_byte_limit(initial).unwrap();
     assert!(writer.write(&batch).is_err());
@@ -388,7 +388,7 @@ fn reserved_file_writer_precharges_schema_inventory_and_footer_before_writes() {
 #[test]
 fn inspection_must_acquire_a_guard_before_allocating_a_footer() {
     let batch = page();
-    let bytes = write_file(&batch.schema(), &[batch]).unwrap();
+    let bytes = write_file(&batch.schema(), &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut calls = 0;
     let result = inspect_file_reserved(&mut std::io::Cursor::new(bytes), |size| -> rtdb_value::error::Result<()> {
         assert!(size > 0);
@@ -402,8 +402,8 @@ fn inspection_must_acquire_a_guard_before_allocating_a_footer() {
 #[test]
 fn allocation_inspection_rejects_truncated_file_blocks_and_stream_messages() {
     let batch = page();
-    let file = write_file(&batch.schema(), std::slice::from_ref(&batch)).unwrap();
-    let stream = write_stream(&batch.schema(), &[batch]).unwrap();
+    let file = write_file(&batch.schema(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+    let stream = write_stream(&batch.schema(), &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     assert!(rtdb_format::ipc::file_allocation_bound(&file).unwrap() > file.len());
     assert!(rtdb_format::ipc::stream_allocation_bound(&stream).unwrap() > stream.len());
     for length in [0, 1, 3, 9, file.len() - 1] { assert!(rtdb_format::ipc::file_allocation_bound(&file[..length]).is_err()); }
@@ -442,7 +442,7 @@ fn compressed_buffer_declared_size_is_budgeted_before_decoding() {
 #[test]
 fn file_bounds_include_padding_between_the_message_header_and_body() {
     let batch = page();
-    let mut bytes = write_file(&batch.schema(), std::slice::from_ref(&batch)).unwrap();
+    let mut bytes = write_file(&batch.schema(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let original = inspect_file_reserved(&mut std::io::Cursor::new(&bytes), |_| Ok(())).unwrap();
     let original_total = rtdb_format::ipc::file_allocation_bound(&bytes).unwrap();
     let padding = 1 << 20;
@@ -521,7 +521,7 @@ fn empty_dense_union_stream_keeps_offset_buffers_aligned() {
     let fields = arrow_schema::UnionFields::try_new([0], [Field::new("n", DataType::Int64, true)]).unwrap();
     let schema = Arc::new(Schema::new(vec![Field::new("op", DataType::Union(fields, arrow_schema::UnionMode::Dense), false)]));
     let batch = RecordBatch::new_empty(Arc::clone(&schema));
-    let bytes = write_stream(&schema, &[batch]).unwrap();
+    let bytes = write_stream(&schema, &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut reader = rtdb_format::ipc::ArrowStream::open(Arc::from(bytes), None).unwrap();
     let batch = reader.next().unwrap().unwrap();
     assert_eq!(batch.num_rows(), 0);
@@ -557,7 +557,7 @@ fn spatial_arrow_projects_iids_and_put_children_from_the_same_file() {
         ("payload".into(), LogicalType::Scalar(ScalarType::Utf8)),
     ]);
     let batch = build_event_batch(&events, Some(put), Some(RunEndWidth::I32)).unwrap();
-    let bytes = write_file(&batch.schema(), &[batch]).unwrap();
+    let bytes = write_file(&batch.schema(), &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let tail = bytes.len() - 10;
     let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
     let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();
@@ -584,7 +584,7 @@ fn spatial_arrow_hashing_writer_keeps_the_complete_ipc_bytes() {
     use sha2::{Digest, Sha256};
 
     let batch = page();
-    let expected = write_file(&batch.schema(), std::slice::from_ref(&batch)).unwrap();
+    let expected = write_file(&batch.schema(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let output = tempfile::NamedTempFile::new().unwrap();
     let file = std::fs::OpenOptions::new().write(true).open(output.path()).unwrap();
     let memory = rtdb_budget::memory::MemoryBudget::new(1 << 20);

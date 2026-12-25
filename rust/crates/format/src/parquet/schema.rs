@@ -32,6 +32,7 @@ use parquet::{
     file::metadata::ParquetMetaData,
     schema::types::SchemaDescriptor,
 };
+use rtdb_budget::memory::{MemoryBudget, MemoryReservation};
 use rtdb_columnar::IidView;
 use rtdb_value::error::Result;
 
@@ -196,9 +197,12 @@ impl EventParquetSchema {
     }
 
     /// Encodes a validated logical `EventBatch` `RecordBatch` into its physical Parquet `RecordBatch`.
-    pub(crate) fn encode_batch(&self, batch: &RecordBatch) -> Result<RecordBatch> {
+    /// It holds only the rows of the batch, and comes with what `memory` was charged for the copies that see to it.
+    pub(crate) fn encode_batch(
+        &self, batch: &RecordBatch, memory: &Arc<MemoryBudget>,
+    ) -> Result<(RecordBatch, Vec<Arc<MemoryReservation>>)> {
         EventBatch::new(batch.clone())?;
-        let batch = rtdb_columnar::rows_only(batch)?;
+        let (batch, charges) = rtdb_columnar::rows_only_paid(batch, memory)?;
         let input_schema = batch.schema_ref();
         if input_schema.fields().len() != self.logical_schema.fields().len() {
             return Err(invalid("Event batch column count disagrees with Parquet writer schema"));
@@ -233,12 +237,13 @@ impl EventParquetSchema {
         phys_columns.iter().try_for_each(|column| decimals::refuse_cut(column, None))?;
 
         let options = RecordBatchOptions::new().with_row_count(Some(num_rows));
-        RecordBatch::try_new_with_options(
+        let physical = RecordBatch::try_new_with_options(
             Arc::clone(&self.physical_schema),
             phys_columns,
             &options,
         )
-        .map_err(invalid)
+        .map_err(invalid)?;
+        Ok((physical, charges))
     }
 
     /// Reconstructs a logical `EventBatch` `RecordBatch` from a decoded physical Parquet `RecordBatch`.

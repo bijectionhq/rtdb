@@ -617,7 +617,7 @@ fn fts_arrow_projection_keeps_event_headers_and_only_selected_put_fields() {
     let utf8 = LogicalType::Scalar(ScalarType::Utf8);
     let put_fields = StructFields::from([("body".into(), utf8.clone()), ("payload".into(), utf8)]);
     let batch = build_event_batch(&events, Some(put_fields), Some(RunEndWidth::I32)).unwrap();
-    let file = write_file(&batch.schema(), &[batch]).unwrap();
+    let file = write_file(&batch.schema(), &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let tail = file.len() - 10;
     let footer = tail - arrow_ipc::reader::read_footer_length(file[tail..].try_into().unwrap()).unwrap();
     let decoder = PageDecoder::from_footer(&file[footer..tail], footer as u64, None).unwrap();

@@ -69,7 +69,7 @@ pub(super) fn native_stream_ready(batch: &RecordBatch) -> bool {
 /// The batch as a stream carries it: its slices stand alone, and nothing lies in them but their rows. The charges are those of
 /// the copies that clear it, and are held until the batch is encoded.
 pub(super) fn normalize_stream_slices<'a>(
-    batch: &'a RecordBatch, memory: Option<&Arc<MemoryBudget>>,
+    batch: &'a RecordBatch, memory: &Arc<MemoryBudget>,
 ) -> Result<(Cow<'a, RecordBatch>, Vec<Arc<MemoryReservation>>)> {
     let (clear, charges) = rtdb_columnar::rows_only_paid(batch, memory)?;
     let batch = match clear {

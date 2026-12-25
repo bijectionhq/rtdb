@@ -32,14 +32,14 @@ fn column_meta_and_arrow_preserve_signed_precision_and_raw_coefficients() {
                 assert_eq!(columns::type_from_proto(&columns::type_to_proto(&logical).unwrap()).unwrap(), logical);
                 for values in [vec![], vec![Value::Null], vec![Value::Null, value]] {
                     let page = batch(&logical, &values); let schema = page.schema();
-                    let bytes = ipc::write_stream(&schema, std::slice::from_ref(&page)).unwrap();
+                    let bytes = ipc::write_stream(&schema, std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
                     let header = ipc::write_schema_message(&schema).unwrap();
                     let wire = arrow_ipc::root_as_message(&header[8..]).unwrap().header_as_schema().unwrap().fields().unwrap().get(0).type_as_decimal().unwrap();
                     assert_eq!((wire.precision(), wire.scale(), wire.bitWidth()), (precision, scale, i32::from(width)));
-                    let streamed = ipc::write_stream_to(&schema, [&page], Vec::new()).unwrap();
+                    let streamed = ipc::write_stream_to(&schema, [&page], Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
                     check(&ipc::ArrowStream::open(streamed.into(), None).unwrap().next().unwrap().unwrap(), &logical, &values);
                     check(&ipc::ArrowStream::open(bytes.into(), None).unwrap().next().unwrap().unwrap(), &logical, &values);
-                    let bytes = ipc::write_file(&schema, std::slice::from_ref(&page)).unwrap();
+                    let bytes = ipc::write_file(&schema, std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
                     let mut file = ipc::ArrowFile::open(bytes.clone().into(), None).unwrap();
                     check(&file.read_page(0).unwrap(), &logical, &values);
                     let memory = MemoryBudget::new(16 << 20);
@@ -63,7 +63,7 @@ fn nested_unions_and_run_ends_preserve_independent_precision_carriers() {
     let logical = LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(structure) };
     let value = Value::Struct(StructFields::from([("items".into(), Value::list(vec![first, Value::Null, second]))]));
     let values = [value.clone(), value]; let page = batch(&logical, &values);
-    let bytes = ipc::write_stream(&page.schema(), &[page]).unwrap();
+    let bytes = ipc::write_stream(&page.schema(), &[page], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     check(&ipc::ArrowStream::open(bytes.into(), None).unwrap().next().unwrap().unwrap(), &logical, &values);
 }
 
@@ -74,9 +74,9 @@ fn differing_full_precisions_are_rejected_before_incremental_writer_effects() {
         batch(&LogicalType::Struct(StructFields::from([("decimal".into(), logical)])), &[Value::Struct(StructFields::from([("decimal".into(), value)]))])
     };
     let declared = nested(256); let different = nested(257); let schema = declared.schema();
-    assert!(ipc::write_file(&schema, std::slice::from_ref(&different)).is_err());
-    assert!(ipc::write_stream(&schema, std::slice::from_ref(&different)).is_err());
-    assert!(ipc::write_stream_to(&schema, [&different], Vec::new()).is_err());
+    assert!(ipc::write_file(&schema, std::slice::from_ref(&different), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).is_err());
+    assert!(ipc::write_stream(&schema, std::slice::from_ref(&different), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).is_err());
+    assert!(ipc::write_stream_to(&schema, [&different], Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).is_err());
     let memory = MemoryBudget::new(16 << 20);
     let mut writer = ipc::ArrowFileWriter::new_reserved(tempfile::tempfile().unwrap(), &schema, &memory).unwrap();
     let before = (writer.bytes_written(), memory.used_bytes());
@@ -91,7 +91,7 @@ fn narrow_precision_schema_and_stream_bytes_match_arrow_writer() {
         let options = arrow_ipc::writer::IpcWriteOptions::default();
         let mut writer = arrow_ipc::writer::StreamWriter::try_new_with_options(Vec::new(), &page.schema(), options.clone()).unwrap();
         writer.write(&page).unwrap(); writer.finish().unwrap();
-        assert_eq!(ipc::write_arrow_stream(&page.schema(), &[page], options).unwrap(), writer.into_inner().unwrap());
+        assert_eq!(ipc::write_arrow_stream(&page.schema(), &[page], options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(), writer.into_inner().unwrap());
     }
 }
 

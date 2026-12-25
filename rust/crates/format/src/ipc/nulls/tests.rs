@@ -50,7 +50,7 @@ fn unknown_null_counts_are_derived_for_nested_compressed_and_dictionary_buffers(
     let batch = batch();
     for compression in [None, Some(CompressionType::LZ4_FRAME), Some(CompressionType::ZSTD)] {
         let options = IpcWriteOptions::default().try_with_compression(compression).unwrap();
-        let bytes = ipc::write_arrow_stream(batch.schema().as_ref(), &[batch.clone()], options).unwrap();
+        let bytes = ipc::write_arrow_stream(batch.schema().as_ref(), &[batch.clone()], options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let bytes = replace_null_counts(bytes, -1);
         let memory = rtdb_budget::memory::MemoryBudget::new(72 << 20);
         let owned = ipc::OwnedStream::read(&bytes, &memory).unwrap();
@@ -66,7 +66,7 @@ fn unknown_null_counts_are_derived_for_nested_compressed_and_dictionary_buffers(
 #[test]
 fn null_counts_below_the_unknown_sentinel_remain_invalid() {
     let batch = batch();
-    let bytes = ipc::write_arrow_stream(batch.schema().as_ref(), &[batch], IpcWriteOptions::default()).unwrap();
+    let bytes = ipc::write_arrow_stream(batch.schema().as_ref(), &[batch], IpcWriteOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     assert!(ipc::read_stream(replace_null_counts(bytes, -2).into()).is_err());
 }
 

@@ -5,7 +5,9 @@
 //! for timestamps and integer governance columns, `DELTA_LENGTH_BYTE_ARRAY` for variable-length binary
 //! governance columns) and full `rtdb.logical_schema` metadata.
 
-use std::io::{BufWriter, Seek, SeekFrom, Write};
+use std::io::{BufWriter, Write};
+#[cfg(test)]
+use std::io::{Seek, SeekFrom};
 use std::sync::Arc;
 
 use arrow_array::RecordBatch;
@@ -40,20 +42,22 @@ use super::{
 };
 
 /// Writes a sequence of validated `EventBatch` pages to a Parquet file in memory.
-pub fn write_parquet_file(schema: &Schema, pages: &[RecordBatch]) -> Result<Vec<u8>> {
-    write_parquet_pages(schema, pages, ParquetWriteOptions::default())
+pub fn write_parquet_file(schema: &Schema, pages: &[RecordBatch], memory: &Arc<MemoryBudget>) -> Result<Vec<u8>> {
+    write_parquet_pages(schema, pages, ParquetWriteOptions::default(), memory)
 }
 
 /// Writes an iterator of validated `EventBatch` pages to a Parquet file in memory with `options`.
+/// `memory` pays for the schema, the footer and the copies that clear a page. The caller reserves the encoding.
 /// Each non-empty page is flushed as one Row Group so `PageDirectory` leaf indices stay 1-to-1 with Row Groups.
 pub fn write_parquet_pages<'a>(
     schema: &Schema,
     pages: impl IntoIterator<Item = &'a RecordBatch>,
     options: ParquetWriteOptions,
+    memory: &Arc<MemoryBudget>,
 ) -> Result<Vec<u8>> {
-    let mut writer = ParquetEventWriter::new_sink_with_options(Vec::new(), schema, options, u64::MAX, None, None)?;
+    let mut writer = ParquetEventWriter::new_reserved_sink(Vec::new(), schema, options, memory)?;
     for page in pages {
-        writer.write_page_unfunded(page)?;
+        writer.write_page(page, memory)?;
     }
     writer.finish()
 }
@@ -168,56 +172,20 @@ impl<W: Write> Write for LimitedSink<W> {
     }
 }
 
-enum WriterAllocation {
-    CallerReserved,
-    Owned {
-        memory: Arc<MemoryBudget>,
-        _schema: Arc<MemoryReservation>,
-        row_groups: Vec<Arc<MemoryReservation>>,
-        row_group_meta_bound: usize,
-    },
-}
-
 /// Incremental Parquet event file writer matching [`crate::ipc::ArrowFileWriter`] ergonomics.
 pub struct ParquetEventWriter<W: Write + Send> {
     writer: ArrowWriter<LimitedSink<W>>,
     plan: EventParquetSchema,
     options: ParquetWriteOptions,
-    allocation: WriterAllocation,
+    memory: Arc<MemoryBudget>,
+    schema: Arc<MemoryReservation>,
+    row_groups: Vec<Arc<MemoryReservation>>,
+    row_group_meta_bound: usize,
 }
 
+#[cfg(test)]
 impl<W: Write + Seek + Send> ParquetEventWriter<W> {
-    /// Opens a Parquet event writer over an empty seekable file positioned at offset zero.
-    pub fn new(file: W, schema: &Schema) -> Result<Self> {
-        Self::new_with_options(file, schema, ParquetWriteOptions::default())
-    }
-
-    /// Opens a Parquet event writer with explicit [`ParquetWriteOptions`].
-    pub fn new_with_options(
-        file: W,
-        schema: &Schema,
-        options: ParquetWriteOptions,
-    ) -> Result<Self> {
-        Self::new_bounded_with_options(file, schema, options, u64::MAX)
-    }
-
-    /// Rejects writes before the Parquet file would exceed `byte_limit`, including its footer.
-    pub fn new_bounded(file: W, schema: &Schema, byte_limit: u64) -> Result<Self> {
-        Self::new_bounded_with_options(file, schema, ParquetWriteOptions::default(), byte_limit)
-    }
-
-    /// Rejects writes before the Parquet file would exceed `byte_limit`, using `options`.
-    pub fn new_bounded_with_options(
-        file: W,
-        schema: &Schema,
-        options: ParquetWriteOptions,
-        byte_limit: u64,
-    ) -> Result<Self> {
-        Self::new_sink_with_options(Self::check_empty(file)?, schema, options, byte_limit, None, None)
-    }
-
     /// Writes Parquet with `options` while hashing every byte written to the underlying sink.
-    #[cfg(test)]
     pub fn new_hashed_bounded_reserved_with_options(
         file: W,
         schema: &Schema,
@@ -257,34 +225,6 @@ impl<W: Write + Send> ParquetEventWriter<W> {
         Self::new_funded_sink(sink, schema, options, u64::MAX, memory, None, None)
     }
 
-    fn new_sink_with_options(
-        file: W,
-        schema: &Schema,
-        options: ParquetWriteOptions,
-        limit: u64,
-        sha256: Option<Sha256>,
-        buffer: Option<Arc<MemoryReservation>>,
-    ) -> Result<Self> {
-        let plan = EventParquetSchema::from_logical_schema(schema)?;
-        let props = build_writer_properties(&plan, options)?;
-        let capacity = buffer.as_ref().map_or(0, |buffer| buffer.bytes());
-        let sink = LimitedSink {
-            file: BufWriter::with_capacity(capacity, file),
-            _buffer: buffer,
-            position: 0,
-            limit,
-            sha256,
-        };
-        let writer = ArrowWriter::try_new(sink, Arc::clone(&plan.physical_schema), Some(props))
-            .map_err(invalid)?;
-        Ok(Self {
-            writer,
-            plan,
-            options,
-            allocation: WriterAllocation::CallerReserved,
-        })
-    }
-
     fn new_funded_sink(
         file: W,
         schema: &Schema,
@@ -296,17 +236,28 @@ impl<W: Write + Send> ParquetEventWriter<W> {
     ) -> Result<Self> {
         let schema_bound = allocation_add(schema_translation_bound(schema)?, 4096)?;
         let reservation = memory.reserve(schema_bound)?;
-        let mut writer =
-            Self::new_sink_with_options(file, schema, options, byte_limit, sha256, buffer)?;
-        let leaf_count = writer.plan.physical_schema.fields().len().max(1);
-        let row_group_meta_bound = allocation_mul(leaf_count, 512)?;
-        writer.allocation = WriterAllocation::Owned {
+        let plan = EventParquetSchema::from_logical_schema(schema)?;
+        let props = build_writer_properties(&plan, options)?;
+        let capacity = buffer.as_ref().map_or(0, |buffer| buffer.bytes());
+        let sink = LimitedSink {
+            file: BufWriter::with_capacity(capacity, file),
+            _buffer: buffer,
+            position: 0,
+            limit: byte_limit,
+            sha256,
+        };
+        let writer = ArrowWriter::try_new(sink, Arc::clone(&plan.physical_schema), Some(props))
+            .map_err(invalid)?;
+        let row_group_meta_bound = allocation_mul(plan.physical_schema.fields().len().max(1), 512)?;
+        Ok(Self {
+            writer,
+            plan,
+            options,
             memory: Arc::clone(memory),
-            _schema: reservation,
+            schema: reservation,
             row_groups: Vec::new(),
             row_group_meta_bound,
-        };
-        Ok(writer)
+        })
     }
 
     /// Logical event schema accepted by this writer.
@@ -331,12 +282,7 @@ impl<W: Write + Send> ParquetEventWriter<W> {
         if batch.num_rows() == 0 {
             return Ok(());
         }
-        let clear = match &self.allocation {
-            WriterAllocation::CallerReserved => None,
-            WriterAllocation::Owned { memory, .. } => rtdb_columnar::rows_only_within(batch, memory)?,
-        };
-        let batch = clear.as_ref().map_or(batch, |(clear, _)| clear);
-        let physical = self.plan.encode_batch(batch)?;
+        let (physical, _charges) = self.plan.encode_batch(batch, &self.memory)?;
         let max_rows = self.options.max_row_group_rows;
         let mut offset = 0usize;
         while offset < physical.num_rows() {
@@ -367,23 +313,18 @@ impl<W: Write + Send> ParquetEventWriter<W> {
         page: &RecordBatch,
         memory: &Arc<MemoryBudget>,
     ) -> Result<()> {
-        let bound = page.columns().iter().try_fold(
-            allocation_add(schema_translation_bound(page.schema_ref())?, 4096)?,
-            |bytes, column| allocation_add(bytes, allocation_mul(column.get_array_memory_size(), 4)?),
-        )?;
-        let _encoding = memory.reserve(bound)?;
-        let clear = rtdb_columnar::rows_only_within(page, memory)?;
-        self.write_page_unfunded(clear.as_ref().map_or(page, |(clear, _)| clear))
+        let _encoding = memory.reserve(encoding_bound(page)?)?;
+        self.write_page(page, memory)
     }
 
-    fn write_page_unfunded(&mut self, page: &RecordBatch) -> Result<()> {
+    fn write_page(&mut self, page: &RecordBatch, memory: &Arc<MemoryBudget>) -> Result<()> {
         if page.num_rows() == 0 {
             return Ok(());
         }
         if self.writer.in_progress_rows() > 0 {
             self.flush_row_group()?;
         }
-        let physical = self.plan.encode_batch(page)?;
+        let (physical, _charges) = self.plan.encode_batch(page, memory)?;
         self.writer.write(&physical).map_err(invalid)?;
         self.flush_row_group()
     }
@@ -392,20 +333,9 @@ impl<W: Write + Send> ParquetEventWriter<W> {
         if self.writer.in_progress_rows() == 0 {
             return Ok(());
         }
-        let rg_charge = match &self.allocation {
-            WriterAllocation::CallerReserved => None,
-            WriterAllocation::Owned {
-                memory,
-                row_group_meta_bound,
-                ..
-            } => Some(memory.reserve(*row_group_meta_bound)?),
-        };
+        let charge = self.memory.reserve(self.row_group_meta_bound)?;
         self.writer.flush().map_err(invalid)?;
-        if let (WriterAllocation::Owned { row_groups, .. }, Some(charge)) =
-            (&mut self.allocation, rg_charge)
-        {
-            row_groups.push(charge);
-        }
+        self.row_groups.push(charge);
         Ok(())
     }
 
@@ -431,20 +361,20 @@ impl<W: Write + Send> ParquetEventWriter<W> {
         if self.writer.in_progress_rows() > 0 {
             self.flush_row_group()?;
         }
-        let _footer = match &self.allocation {
-            WriterAllocation::CallerReserved => None,
-            WriterAllocation::Owned {
-                memory,
-                _schema,
-                row_groups,
-                row_group_meta_bound,
-            } => Some(memory.reserve(allocation_add(
-                _schema.bytes(),
-                allocation_mul(row_groups.len(), *row_group_meta_bound)?,
-            )?)?),
-        };
+        let _footer = self.memory.reserve(allocation_add(
+            self.schema.bytes(),
+            allocation_mul(self.row_groups.len(), self.row_group_meta_bound)?,
+        )?)?;
         self.writer.into_inner().map_err(invalid)
     }
+}
+
+/// What encoding one page can take besides the page.
+fn encoding_bound(page: &RecordBatch) -> Result<usize> {
+    page.columns().iter().try_fold(
+        allocation_add(schema_translation_bound(page.schema_ref())?, 4096)?,
+        |bytes, column| allocation_add(bytes, allocation_mul(column.get_array_memory_size(), 4)?),
+    )
 }
 
 /// A single redacted Parquet Row Group zero-padded to an exact target byte length, together with
@@ -465,7 +395,8 @@ pub struct PaddedRowGroup {
 ///
 /// Returns `Ok(Some(padded))` when the encoded redacted Row Group fits within `orig_len`, or
 /// `Ok(None)` when `redacted_len > orig_len` (signaling the caller to fall back to a whole-file
-/// erasure rewrite).
+/// erasure rewrite). `memory` pays for the encoding while it runs. The caller reserves `orig_len` for the result.
+#[allow(clippy::too_many_arguments)]
 pub fn write_redacted_row_group_padded(
     schema: &Schema,
     redacted_batch: &RecordBatch,
@@ -473,6 +404,7 @@ pub fn write_redacted_row_group_padded(
     orig_len: usize,
     row_group_ordinal: i16,
     options: ParquetWriteOptions,
+    memory: &Arc<MemoryBudget>,
 ) -> Result<Option<PaddedRowGroup>> {
     if orig_row_group_offset < 4 {
         return Err(invalid("Parquet row group offset cannot precede PAR1 header"));
@@ -482,7 +414,8 @@ pub fn write_redacted_row_group_padded(
     }
     let plan = EventParquetSchema::from_logical_schema(schema)?;
     let props = build_writer_properties(&plan, options)?;
-    let physical = plan.encode_batch(redacted_batch)?;
+    let _encoding = memory.reserve(encoding_bound(redacted_batch)?)?;
+    let (physical, _charges) = plan.encode_batch(redacted_batch, memory)?;
 
     let mut standalone = Vec::new();
     let metadata = {

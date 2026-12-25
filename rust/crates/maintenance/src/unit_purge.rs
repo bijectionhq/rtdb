@@ -450,6 +450,8 @@ pub enum ParquetPatchOutcome {
 /// Falls back automatically to [`ParquetPatchOutcome::FullRewrite`] whenever either padded helper
 /// returns `None` (outgrown page or footer), cumulative patched Row Groups exceed
 /// `max_patch_ratio_bps` (default 25%), the unit is empty, or per-page zone maps are absent.
+///
+/// `memory` pays for one decoded Row Group at a time, and for the patched ones until they are stored.
 #[allow(clippy::too_many_arguments)]
 pub async fn publish_parquet_row_group_patch<F>(
     store: &UnitStore,
@@ -461,6 +463,7 @@ pub async fn publish_parquet_row_group_patch<F>(
     closed_units: &[[u8; 32]],
     max_patch_ratio_bps: u32,
     options: ParquetWriteOptions,
+    memory: &Arc<MemoryBudget>,
     mut redact_row_group: F,
 ) -> Result<ParquetPatchOutcome>
 where
@@ -528,6 +531,7 @@ where
     let base = store.unit_reader(&base_key).await?;
     let mut patched_meta = Vec::with_capacity(affected.len());
     let mut patched_rgs = Vec::with_capacity(affected.len());
+    let mut patched_charges = Vec::with_capacity(affected.len());
     for &rg_u32 in &affected {
         let rg_idx = usize::try_from(rg_u32).map_err(crate::invalid)?;
         let phys_page = parquet_row_group_page(rg_u32)
@@ -539,8 +543,9 @@ where
             .ok_or_else(|| crate::invalid("Parquet Row Group byte range is inverted"))?;
         let orig_len = usize::try_from(orig_len_u64).map_err(crate::invalid)?;
         let rg_ordinal = i16::try_from(rg_idx).map_err(crate::invalid)?;
-        let orig_batch = parquet.read_page(rg_idx)?;
-        let redacted_batch = redact_row_group(rg_u32, orig_batch)?;
+        let original = parquet.read_page_funded(rg_idx, memory)?;
+        let redacted_batch = redact_row_group(rg_u32, original.as_record_batch().clone())?;
+        patched_charges.push(memory.reserve(orig_len)?);
         let Some(padded) = write_redacted_row_group_padded(
             schema.as_ref(),
             &redacted_batch,
@@ -548,6 +553,7 @@ where
             orig_len,
             rg_ordinal,
             options,
+            memory,
         )? else {
             return Ok(ParquetPatchOutcome::FullRewrite(RewriteReason::PageGrowth {
                 page: rg_u32,
@@ -925,7 +931,7 @@ mod tests {
             build_rg(3, 16, false, false),
         ];
         let options = ParquetWriteOptions::indexed_cold();
-        let parquet_bytes = write_parquet_pages(batches[0].schema_ref(), batches.iter(), options).unwrap();
+        let parquet_bytes = write_parquet_pages(batches[0].schema_ref(), batches.iter(), options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let base_key = ObjectKey::new("~objects/00000000000040008000000000000001/01").unwrap();
         let base_unit = UnitName::new(base_key.clone()).unwrap();
@@ -970,6 +976,7 @@ mod tests {
             &[unit_rg1.0],
             DEFAULT_MAX_PATCH_RATIO_BPS,
             options,
+            &MemoryBudget::new(1 << 30),
             |rg, _orig| {
                 assert_eq!(rg, 1);
                 Ok(build_rg(1, 16, true, false))
@@ -1010,6 +1017,7 @@ mod tests {
             &[unit_rg2.0],
             DEFAULT_MAX_PATCH_RATIO_BPS,
             options,
+            &MemoryBudget::new(1 << 30),
             |_rg, _orig| panic!("ratio check must short-circuit before redacting"),
         )
         .await
@@ -1034,6 +1042,7 @@ mod tests {
             &[unit_rg1.0],
             DEFAULT_MAX_PATCH_RATIO_BPS,
             options,
+            &MemoryBudget::new(1 << 30),
             |_rg, _orig| Ok(build_rg(1, 16, false, true)),
         )
         .await
@@ -1060,6 +1069,7 @@ mod tests {
                 &[closed.0],
                 PATCH_RATIO_DENOMINATOR as u32,
                 options,
+                &MemoryBudget::new(1 << 30),
                 |_rg, _orig| Ok(build_rg(row_group, 16, true, false)),
             )
             .await
@@ -1089,6 +1099,7 @@ mod tests {
             &[unit_rg1.0],
             DEFAULT_MAX_PATCH_RATIO_BPS,
             options,
+            &MemoryBudget::new(1 << 30),
             |_rg, _orig| Ok(build_rg(1, 15, true, false)),
         )
         .await;

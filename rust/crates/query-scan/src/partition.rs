@@ -1834,9 +1834,9 @@ mod pruning_tests {
         let (mut meta_file, stats) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
 
         let point = if let Some(label_col) = zone_map_label_col {
-            let data_bytes = write_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+            let data_bytes = write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
             let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x42; 32], label_col, memory).unwrap();
-            let (run_bytes, _) = meta_file.write_run_index(&dir, Vec::new()).unwrap();
+            let (run_bytes, _) = meta_file.write_run_index(&dir, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
             let opened = MetadataFile::read_reserved(std::io::Cursor::new(run_bytes), None, memory).unwrap();
             meta_file = opened.file;
             opened.point.map(|p| p.directory)

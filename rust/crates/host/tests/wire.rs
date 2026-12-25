@@ -1465,7 +1465,7 @@ async fn arrow_copy_reads_unsigned_values_as_signed_and_refuses_those_above_the_
     for (table, file) in [("unsigned_stream", false), ("unsigned_file", true)] {
         for (value, answer) in [(1 << 63, &b"EZ"[..]), (i64::MAX as u64, &b"CZ"[..])] {
             let batch = batch(value);
-            let bytes = if file { rtdb_format::ipc::write_file(batch.schema().as_ref(), std::slice::from_ref(&batch)).unwrap() } else { rtdb_format::ipc::write_stream(batch.schema().as_ref(), std::slice::from_ref(&batch)).unwrap() };
+            let bytes = if file { rtdb_format::ipc::write_file(batch.schema().as_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap() } else { rtdb_format::ipc::write_stream(batch.schema().as_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap() };
             client.send(b'Q', &cstring(&format!("COPY {table} FROM STDIN WITH (FORMAT '{}')", if file { "arrow-file" } else { "arrow-stream" }))).await;
             assert_eq!(client.receive().await.0, b'G');
             client.send(b'd', &bytes).await; client.send(b'c', &[]).await;
@@ -2928,8 +2928,8 @@ async fn arrow_copy_vectors_rank_after_flush_for_both_ipc_formats() {
         ("embedding", Arc::new(embedding) as ArrayRef),
     ]).unwrap();
     for (table, file) in [("stream_vectors", false), ("file_vectors", true)] {
-        let bytes = if file { rtdb_format::ipc::write_file(batch.schema().as_ref(), std::slice::from_ref(&batch)).unwrap() }
-            else { rtdb_format::ipc::write_stream(batch.schema().as_ref(), std::slice::from_ref(&batch)).unwrap() };
+        let bytes = if file { rtdb_format::ipc::write_file(batch.schema().as_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap() }
+            else { rtdb_format::ipc::write_stream(batch.schema().as_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap() };
         let format = if file { "arrow-file" } else { "arrow-stream" };
         client.send(b'Q', &cstring(&format!("COPY {table} FROM STDIN WITH (FORMAT '{format}')"))).await;
         assert_eq!(client.receive().await.0, b'G');

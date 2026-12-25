@@ -818,7 +818,7 @@ async fn spatial_iid_nomination_admits_wide_pages_and_refuses_over_limit_before_
     let pages = [&events[..1], &events[1..]].map(|events| {
         build_event_batch(events, Some(fields.clone()), Some(rtdb_value::logical::RunEndWidth::I32)).unwrap()
     });
-    let data = write_file(pages[0].schema_ref(), &pages).unwrap();
+    let data = write_file(pages[0].schema_ref(), &pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let store = rtdb_unit_store::memory::writer();
     rtdb_unit_store::memory::put(&store, &key, &ARROW_FILE, data.into()).await.unwrap();
     let storage = Arc::new(BufferPool::new(store.clone(), 128 << 20, rtdb_effects::system::monotonic()));
@@ -874,13 +874,13 @@ async fn persisted_pages_on(units: &MemoryUnits, misplaced: bool, publish_direct
     builder.write_iid_branch(children).unwrap();
     let (metadata, statistics) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
     if misplaced { pages[0] = pages[1].clone(); }
-    let data = write_file(pages[0].schema().as_ref(), &pages).unwrap();
+    let data = write_file(pages[0].schema().as_ref(), &pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let probe = MemoryBudget::new(1 << 24);
     let (meta, run_index) = if publish_directory {
         let directory = PageDirectory::capture(&mut Cursor::new(data.as_slice()), &probe).unwrap();
-        let (bytes, index) = metadata.write_run_index(&directory, Vec::new()).unwrap();
+        let (bytes, index) = metadata.write_run_index(&directory, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         (bytes, Some(index))
-    } else { (metadata.write().unwrap(), None) };
+    } else { (metadata.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(), None) };
     let opened = MetadataFile::read_reserved(Cursor::new(meta.clone()), run_index.as_ref().map(|index| (index, meta.len() as u64)), &probe).unwrap();
     let metadata_charge = opened.reservation.bytes();
     drop(opened);
@@ -923,14 +923,14 @@ async fn cold_sparse_projection_skips_uncacheable_put_children_and_keeps_arrow_l
     let mut metadata = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
     metadata.write_leaf(&page).unwrap();
     let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-    let data = write_file(page.schema().as_ref(), &[page]).unwrap();
+    let data = write_file(page.schema().as_ref(), &[page], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let memory = MemoryBudget::new(1 << 20);
     let file = rtdb_format::ipc::inspect_file(&mut Cursor::new(data.as_slice())).unwrap();
     assert!(file.page_encoded_bytes[0] + file.page_decoding_bounds[0] > memory.limit_bytes());
     let mut addition = published_fixture_trie(&trie, data.len(), 16);
     addition.metadata = Some(statistics);
     let store = rtdb_unit_store::memory::writer();
-    rtdb_unit_store::memory::put(&store, &addition.metadata_key(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
+    rtdb_unit_store::memory::put(&store, &addition.metadata_key(), &ARROW_FILE, metadata.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into()).await.unwrap();
     let key = addition.data_key();
     rtdb_unit_store::memory::put(&store, &key, &ARROW_FILE, data.into()).await.unwrap();
     state.replace_live_tries(table.clone(), [addition]).unwrap();
@@ -1278,12 +1278,12 @@ async fn buffered_primary_points_surface_a_page_fault_only_when_the_visitor_reac
     let second_leaf = metadata.write_leaf(&pages[1]).unwrap();
     metadata.write_recency_branch(vec![(Timestamp(100), first_leaf), (Timestamp::MAX, second_leaf)]).unwrap();
     let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-    let data = write_file(pages[0].schema().as_ref(), &pages).unwrap();
+    let data = write_file(pages[0].schema().as_ref(), &pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut stored = published_fixture_trie(&trie, data.len(), 16);
     stored.metadata = Some(statistics);
     let key = stored.data_key();
     let metadata_key = stored.metadata_key();
-    rtdb_unit_store::memory::put(&store, &metadata_key, &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
+    rtdb_unit_store::memory::put(&store, &metadata_key, &ARROW_FILE, metadata.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into()).await.unwrap();
     rtdb_unit_store::memory::put(&store, &key, &ARROW_FILE, data.into()).await.unwrap();
     state.replace_live_tries(table.clone(), [stored]).unwrap();
 
@@ -1364,7 +1364,7 @@ async fn primary_point_reads_keep_the_origins_locations_and_exact_keys_of_collid
     other.origin = Some(origins[2]);
     let puts = value.live().tables()[&table].column_types().clone();
     let page = build_event_batch(&[first, second, other], Some(puts), None).unwrap();
-    let data = write_file(page.schema().as_ref(), std::slice::from_ref(&page)).unwrap();
+    let data = write_file(page.schema().as_ref(), std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut builder = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
     builder.write_leaf(&page).unwrap();
     let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
@@ -1374,7 +1374,7 @@ async fn primary_point_reads_keep_the_origins_locations_and_exact_keys_of_collid
     let key = addition.data_key();
     rtdb_unit_store::memory::put(&store, &key, &ARROW_FILE, data.into()).await.unwrap();
     let metadata_key = addition.metadata_key();
-    rtdb_unit_store::memory::put(&store, &metadata_key, &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
+    rtdb_unit_store::memory::put(&store, &metadata_key, &ARROW_FILE, metadata.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into()).await.unwrap();
     state.replace_live_tries(table.clone(), [addition]).unwrap();
     let storage = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
     // `TransactionBuffer::append_to` and `StagedWrite::new` refuse entity keys, so no live row stands beside these.
@@ -1413,9 +1413,9 @@ async fn indexed_file(
     store: &Arc<UnitStore>, key: &TrieKey, first_object: u64, pages: &[arrow_array::RecordBatch], metadata: MetadataBuilder,
 ) -> CatalogTrie {
     let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-    let data = write_file(pages[0].schema().as_ref(), pages).unwrap();
+    let data = write_file(pages[0].schema().as_ref(), pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let directory = PageDirectory::capture(&mut Cursor::new(data.as_slice()), &MemoryBudget::new(1 << 24)).unwrap();
-    let (meta, run_index) = metadata.write_run_index(&directory, Vec::new()).unwrap();
+    let (meta, run_index) = metadata.write_run_index(&directory, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut file = published_fixture_trie(key, data.len(), first_object);
     file.metadata = Some(statistics);
     file.metadata_file_size = Some(meta.len() as u64);
@@ -1561,7 +1561,7 @@ async fn a_point_read_of_a_fork_ancestors_file_skips_its_assertions_above_the_ca
     let erase = StoredEvent { system_from: Timestamp(180), operation: StoredOperation::Erase, ..older.clone() };
     let puts = value.live().tables()[&table].column_types().clone();
     let page = build_event_batch(&[erase, newer, older], Some(puts), None).unwrap();
-    let data = write_file(page.schema().as_ref(), std::slice::from_ref(&page)).unwrap();
+    let data = write_file(page.schema().as_ref(), std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut builder = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
     builder.write_leaf(&page).unwrap();
     let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
@@ -1569,7 +1569,7 @@ async fn a_point_read_of_a_fork_ancestors_file_skips_its_assertions_above_the_ca
     addition.metadata = Some(summary);
     let store = rtdb_unit_store::memory::writer();
     rtdb_unit_store::memory::put(&store, &addition.data_key(), &ARROW_FILE, data.into()).await.unwrap();
-    rtdb_unit_store::memory::put(&store, &addition.metadata_key(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
+    rtdb_unit_store::memory::put(&store, &addition.metadata_key(), &ARROW_FILE, metadata.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into()).await.unwrap();
     state.replace_live_tries(table.clone(), [addition]).unwrap();
     let storage = Arc::new(BufferPool::new(store, 16 << 20, rtdb_effects::system::monotonic()));
     let snapshot = state.snapshot();
@@ -1678,14 +1678,14 @@ async fn gap_nomination_without_entity_history_declines_a_wide_first_page_by_the
     let mut metadata = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
     metadata.write_leaf(&page).unwrap();
     let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-    let bytes = write_file(page.schema().as_ref(), &[page]).unwrap();
+    let bytes = write_file(page.schema().as_ref(), &[page], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let units = MemoryUnits::new();
     let inner = Arc::clone(units.writer());
     let mut addition = published_fixture_trie(&trie, bytes.len(), 16);
     addition.metadata = Some(statistics);
     let data = addition.data_key();
     rtdb_unit_store::memory::put(&inner, &data, &ARROW_FILE, bytes.into()).await.unwrap();
-    rtdb_unit_store::memory::put(&inner, &addition.metadata_key(), &ARROW_FILE, metadata.write().unwrap().into()).await.unwrap();
+    rtdb_unit_store::memory::put(&inner, &addition.metadata_key(), &ARROW_FILE, metadata.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into()).await.unwrap();
     state.replace_live_tries(table.clone(), [addition]).unwrap();
 
     let probe = Probe::new();

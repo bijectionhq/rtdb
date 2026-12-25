@@ -472,7 +472,7 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget,
             let _metadata_serialization = memory.reserve(serialization)?;
             let (metadata_file, details) = output.metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
             let sink = input.spill.create().map_err(crate::invalid)?;
-            let (sink, run_index) = metadata_file.write_run_index(&directory_pages, BufWriter::with_capacity(8 * 1024, sink))?;
+            let (sink, run_index) = metadata_file.write_run_index(&directory_pages, BufWriter::with_capacity(8 * 1024, sink), memory)?;
             let metadata = sink.into_inner().map_err(crate::invalid)?.finish().map_err(crate::invalid)?;
             (metadata, Some(run_index), details)
         }
@@ -480,7 +480,7 @@ fn normalize_to_files(input: &MergeOutput, table: &TableRef, target: ColdTarget,
             let _metadata_serialization = memory.reserve(output.metadata.serialization_bound()?)?;
             let (metadata_file, details) = output.metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
             let sink = input.spill.create().map_err(crate::invalid)?;
-            let sink = metadata_file.write_to(BufWriter::with_capacity(8 * 1024, sink))?;
+            let sink = metadata_file.write_to(BufWriter::with_capacity(8 * 1024, sink), memory)?;
             let metadata = sink.into_inner().map_err(crate::invalid)?.finish().map_err(crate::invalid)?;
             (metadata, None, details)
         }

@@ -1005,7 +1005,7 @@ class ReclamationShellTests(ShellCase):
 
     def test_erasure_metadata_covers_only_the_patched_blocks_and_dropped_objects(self):
         patched = "let digests = blocks.iter().map(|(block, (_, digest))| (*block, *digest));"
-        sketches = "file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink)"
+        sketches = "file.write_slot_overlay(&directory, &point.directory, &bytes, &mut sink, memory)"
         drops = "file.artefacts.iter().filter(|artefact| artefact.metadata.as_ref().map_or(OwnerView::Stored, |record| record.typed_owner_view()) == replaced_view)"
         for law, original, replacements in (
             ("metadata adopts the patched block digests without reusing sketches",

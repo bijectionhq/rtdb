@@ -49,13 +49,13 @@ async fn recency_at_cut_keeps_the_compacted_historical_winner() -> Result<()> {
     for (sequence, name, event) in [(16, "l01-r19700102-b00", &historical), (18, "l01-rc-b00", &current)] {
         let trie: TrieKey = name.parse()?;
         let page = build_event_batch(std::slice::from_ref(event), Some(fields.clone()), None)?;
-        let data = write_file(page.schema_ref(), std::slice::from_ref(&page))?;
+        let data = write_file(page.schema_ref(), std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?;
         let mut builder = MetadataBuilder::new(false, false, rtdb_keys::memory::stats_seed());
         builder.write_leaf(&page)?;
         let (metadata, summary) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS)?;
         let mut addition = super::published_fixture_trie(&trie, data.len(), sequence);
         addition.metadata = Some(summary);
-        memory::put(&store, &addition.metadata_key(), &ARROW_FILE, metadata.write()?.into()).await?;
+        memory::put(&store, &addition.metadata_key(), &ARROW_FILE, metadata.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30))?.into()).await?;
         memory::put(&store, &addition.data_key(), &ARROW_FILE, data.into()).await?;
         tries.push(addition);
     }

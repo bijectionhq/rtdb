@@ -124,7 +124,7 @@
         "rust/crates/format/src/parquet/schema.rs"
       ],
       "require": {
-        "a Parquet file takes only the rows of a page": "let\\s+batch\\s+=\\s+rtdb_columnar::rows_only\\(batch\\)\\?;"
+        "a Parquet file takes only the rows of a page": "let\\s+\\(batch,\\s+charges\\)\\s+=\\s+rtdb_columnar::rows_only_paid\\(batch,\\s+memory\\)\\?;"
       }
     },
     {
@@ -132,7 +132,7 @@
         "rust/crates/format/src/parquet/write.rs"
       ],
       "require": {
-        "the copy for a Parquet page is paid from its budget": "let\\s+clear\\s+=\\s+rtdb_columnar::rows_only_within\\(page,\\s+memory\\)\\?;"
+        "the copy for a Parquet page is paid from its budget": "let\\s+\\(physical,\\s+_charges\\)\\s+=\\s+self\\.plan\\.encode_batch\\(page,\\s+memory\\)\\?;"
       }
     }
   ]

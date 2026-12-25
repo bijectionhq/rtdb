@@ -1056,7 +1056,7 @@ async fn query_parameters_require_one_row_and_continuations_bind_the_exact_ipc()
         RecordBatch::try_from_iter([(name, Arc::new(Int64Array::from(values)) as ArrayRef)]).unwrap()
     }
     fn stream(batch: &RecordBatch, count: usize) -> Vec<u8> {
-        rtdb_format::ipc::write_stream(batch.schema_ref(), &vec![batch.clone(); count]).unwrap()
+        rtdb_format::ipc::write_stream(batch.schema_ref(), &vec![batch.clone(); count], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
     }
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
@@ -1106,7 +1106,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
         let nullable = values.is_nullable();
         let batch =
             RecordBatch::try_from_iter_with_nullable([("argument", values, nullable)]).unwrap();
-        rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap()
+        rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
     }
 
     let running = Running::start(Some("secret"), FlightTransport::default()).await;
@@ -1328,7 +1328,7 @@ async fn query_parameter_binding_preserves_result_types_and_errors() {
         let mut request = input("SELECT 10::BIGINT / $1 AS n, $2 AS address");
         request.track = track;
         request.params_ipc = Some(
-            rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap(),
+            rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
         );
         let status = get::<_, v1::QueryTrailer>(&mut client, request).await.unwrap_err();
         let detail = error(status, rtdb_value::error::Kind::Incorrect(rtdb_value::error::IncorrectKind::Invalid));
@@ -1351,7 +1351,7 @@ async fn query_parameter_binding_tracks_the_same_row_as_scalar_binding() {
     let parameters = |field: Field| {
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![field])),
             vec![Arc::new(UInt64Array::from(vec![1]))]).unwrap();
-        rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap()
+        rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
     };
     let field = Field::new("id", DataType::UInt64, false);
     bound.params_ipc = Some(parameters(field.clone().with_metadata([("client".into(), "scalar".into())].into())));
@@ -1401,7 +1401,7 @@ async fn tracked_query_retains_mixed_integer_list_parameters_without_changing_cl
         if annotate { list_field = list_field.with_metadata([("client".into(), "scalar".into())].into()); }
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("id", DataType::UInt64, false), list_field])),
             vec![Arc::new(UInt64Array::from(vec![1])), Arc::new(list)]).unwrap();
-        rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap()
+        rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
     };
     request.params_ipc = Some(parameters(true));
     let (rows, expected) = query(&mut client, request.clone()).await;
@@ -1433,7 +1433,7 @@ async fn tracked_query_keeps_plain_byte_arguments_with_client_annotations() {
         });
         let batch = RecordBatch::try_new(Arc::new(Schema::new(fields.to_vec())),
             vec![Arc::new(StringArray::from(vec!["left"])), Arc::new(BinaryArray::from(vec![payload]))]).unwrap();
-        rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap()
+        rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
     };
     let mut request = input("SELECT n, $2 AS payload FROM byte_claim_rows WHERE _id = $1");
     request.source.as_mut().unwrap().at = Some(v1::At { selection: Some(Selection::Linearizable(())) });
@@ -1469,7 +1469,7 @@ async fn scalar_run_query_conversion_preserves_rows_and_tracked_claims() {
         }
         let batch = RecordBatch::try_new(Arc::new(Schema::new(vec![Field::new("id", DataType::Int64, false), field])),
             vec![Arc::new(Int64Array::from(vec![-1])), Arc::new(run)]).unwrap();
-        rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap()
+        rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
     };
     for track in [false, true] {
         let mut request = input(sql);
@@ -1521,7 +1521,7 @@ async fn all_byte_run_query_bindings_preserve_the_scalar_result_and_claim() {
             arrays.push(Arc::new(run));
         }
         let batch = RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays).unwrap();
-        rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap()
+        rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
     };
     for (sql, id, n, include_payload) in [
         ("SELECT n FROM byte_run_claim_rows WHERE _id = $1", "left", 10, false),
@@ -1713,7 +1713,7 @@ async fn rtdb_v1_sql_parameters_search_nearest_and_history() {
     )])
     .unwrap();
     search.params_ipc = Some(
-        rtdb_format::ipc::write_stream(parameters.schema().as_ref(), &[parameters.clone()])
+        rtdb_format::ipc::write_stream(parameters.schema().as_ref(), &[parameters.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30))
             .unwrap(),
     );
     assert_eq!(ints(&query(&mut client, search.clone()).await.0), [1]);
@@ -1978,7 +1978,7 @@ fn scalar_cell(value: arrow_array::ArrayRef) -> v1::Cell {
     let batch = RecordBatch::try_from_iter([("value", value)]).unwrap();
     v1::Cell {
         value: Some(v1::cell::Value::ArrowIpc(
-            rtdb_format::ipc::write_stream(batch.schema_ref(), &[batch.clone()]).unwrap(),
+            rtdb_format::ipc::write_stream(batch.schema_ref(), &[batch.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
         )),
     }
 }
@@ -2076,7 +2076,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
     );
     let probe = arrow_array::ListArray::from_iter_primitive::<arrow_array::types::Float32Type, _, _>([Some([Some(1.0), Some(0.0)])]);
     let params = RecordBatch::try_from_iter([("probe", Arc::new(probe) as arrow_array::ArrayRef)]).unwrap();
-    request.params_ipc = Some(rtdb_format::ipc::write_stream(params.schema_ref(), &[params.clone()]).unwrap());
+    request.params_ipc = Some(rtdb_format::ipc::write_stream(params.schema_ref(), &[params.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
     request.source.as_mut().unwrap().at = Some(v1::At { selection: original.basis.clone().map(Selection::Exactly) });
     request.track = true;
     request.require_clear_rank_input = true;

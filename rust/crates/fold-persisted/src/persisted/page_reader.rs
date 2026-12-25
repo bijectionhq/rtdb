@@ -2609,7 +2609,7 @@ pub(in crate::persisted) mod zone_map_tests {
             .iter()
             .map(|evs| build_event_batch(evs, Some(fields.clone()), None).unwrap())
             .collect();
-        let data_bytes = write_file(&batches[0].schema(), &batches).unwrap();
+        let data_bytes = write_file(&batches[0].schema(), &batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let unit_salt = [0x5A; 32];
         let zm_salt = derive_zone_map_salt(&unit_salt);
@@ -2629,7 +2629,7 @@ pub(in crate::persisted) mod zone_map_tests {
                 } else {
                     PageDirectory::capture_bytes(&data_bytes, &memory).unwrap()
                 };
-                let meta_bytes = metadata.with_page_directory(&dir).unwrap().write().unwrap();
+                let meta_bytes = metadata.with_page_directory(&dir).unwrap().write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
                 let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
                 let data_name = PhysicalObjectName { sequence: seq_base, ..producer };
@@ -2966,7 +2966,7 @@ pub(in crate::persisted) mod zone_map_tests {
         meta_builder.write_iid_branch([Some(leaf), None, None, None]).unwrap();
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x33; 32], None, memory).unwrap();
-        let meta_bytes = metadata.with_page_directory(&dir).unwrap().write().unwrap();
+        let meta_bytes = metadata.with_page_directory(&dir).unwrap().write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         drop(dir);
 
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000003/00".parse().unwrap();
@@ -3015,7 +3015,7 @@ pub(in crate::persisted) mod zone_map_tests {
             recency: None,
         };
         let batch = build_event_batch(&[event(1, Value::Null), event(2, Value::I64(NEXT))], None, None).unwrap();
-        let clear = write_file(&batch.schema(), std::slice::from_ref(&batch)).unwrap();
+        let clear = write_file(&batch.schema(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let slots = [0, NEXT].map(i64::to_le_bytes).concat();
         let slot = clear.windows(slots.len()).position(|window| window == slots).unwrap();
         for hidden in [0u8, 9] {
@@ -3074,7 +3074,7 @@ pub(in crate::persisted) mod zone_map_tests {
             recency: None,
         };
         let batch = build_event_batch(&[ev], Some(fields), None).unwrap();
-        let data_bytes = write_file(&batch.schema(), std::slice::from_ref(&batch)).unwrap();
+        let data_bytes = write_file(&batch.schema(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let (trie, stored_data) = published_page(&units, &batch, data_bytes, &memory).await;
         let data_key = trie.data_key();
@@ -3252,7 +3252,7 @@ pub(in crate::persisted) mod zone_map_tests {
             };
             batches.push(build_event_batch(&[ev], Some(fields.clone()), None).unwrap());
         }
-        let data_bytes = write_file(&batches[0].schema(), &batches).unwrap();
+        let data_bytes = write_file(&batches[0].schema(), &batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
         let leaves: Vec<usize> = batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
@@ -3270,7 +3270,7 @@ pub(in crate::persisted) mod zone_map_tests {
         meta_builder.write_iid_branch(sub_branches).unwrap();
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x77; 32], None, &memory).unwrap();
-        let meta_bytes = metadata.with_page_directory(&dir).unwrap().write().unwrap();
+        let meta_bytes = metadata.with_page_directory(&dir).unwrap().write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000004/00".parse().unwrap();
         let data_name = PhysicalObjectName { sequence: 1, ..producer };
@@ -3490,7 +3490,7 @@ pub(in crate::persisted) mod zone_map_tests {
             batches.push(build_event_batch(&events, Some(fields.clone()), None).unwrap());
         }
 
-        let data_bytes = write_file(&batches[0].schema(), &batches).unwrap();
+        let data_bytes = write_file(&batches[0].schema(), &batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let raw_data_len = data_bytes.len();
         let memory = MemoryBudget::new(32 << 20);
         let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x33; 32], None, &memory).unwrap();
@@ -3508,7 +3508,7 @@ pub(in crate::persisted) mod zone_map_tests {
         }
         meta_builder.write_iid_branch(sub_branches).unwrap();
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let store = rtdb_unit_store::memory::writer();
         // Size the buffer pool generously enough for 2x raw file size, but far below 15-25x bloat!
@@ -3668,6 +3668,7 @@ pub(in crate::persisted) mod zone_map_tests {
             b0.schema_ref(),
             [&b0, &b1],
             ParquetWriteOptions::indexed_cold(),
+            &rtdb_budget::memory::MemoryBudget::new(1 << 30),
         )
         .unwrap();
 
@@ -3676,7 +3677,7 @@ pub(in crate::persisted) mod zone_map_tests {
         let l1 = (leaves == 2).then(|| meta_builder.write_leaf(&b1).unwrap());
         meta_builder.write_iid_branch([Some(l0), l1, None, None]).unwrap();
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-        let meta_bytes = metadata.write().unwrap();
+        let meta_bytes = metadata.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let store = rtdb_unit_store::memory::writer();
         let pool = Arc::new(BufferPool::new(store, 8 << 20, rtdb_effects::system::monotonic()));

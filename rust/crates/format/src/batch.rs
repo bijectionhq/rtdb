@@ -1679,7 +1679,7 @@ mod tests {
         columns.push(Arc::new(FixedSizeBinaryBuilder::new(24).finish()));
         let retired = RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap();
         assert!(EventBatch::new(retired.clone()).is_err());
-        let bytes = crate::ipc::write_file(retired.schema_ref(), &[retired.clone()]).unwrap();
+        let bytes = crate::ipc::write_file(retired.schema_ref(), &[retired.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let projection = Some(vec![retired.schema().index_of("_iid").unwrap()]);
         assert!(crate::ipc::ArrowFile::open(bytes.into(), projection).is_err());
     }

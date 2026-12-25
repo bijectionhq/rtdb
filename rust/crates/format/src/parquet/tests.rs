@@ -132,8 +132,8 @@ fn all_four_event_ops_and_governance_columns_round_trip_identically_to_arrow_ipc
     ];
 
     let batch = build_event_batch(&events, Some(put_fields), None).unwrap();
-    let arrow_bytes = write_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
-    let parquet_bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+    let arrow_bytes = write_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+    let parquet_bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
     let mut arrow_file = EventFile::open(Arc::from(arrow_bytes)).unwrap();
     let mut parquet_file = EventFile::open(Arc::from(parquet_bytes)).unwrap();
@@ -167,7 +167,7 @@ fn run_end_encoded_iids_encode_and_decode_for_i16_i32_and_i64() {
 
     for width in [RunEndWidth::I16, RunEndWidth::I32, RunEndWidth::I64] {
         let batch = build_event_batch(&events, Some(put_fields.clone()), Some(width)).unwrap();
-        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
         assert_eq!(reader.page_count(), 1);
         let decoded = reader.read_page(0).unwrap();
@@ -187,7 +187,7 @@ fn all_put_fast_path_and_tombstone_only_batches_round_trip() {
         put_event(3, 102, 30, "three", None),
     ];
     let put_batch = build_event_batch(&all_puts, Some(put_fields), None).unwrap();
-    let put_bytes = write_parquet_file(put_batch.schema_ref(), std::slice::from_ref(&put_batch)).unwrap();
+    let put_bytes = write_parquet_file(put_batch.schema_ref(), std::slice::from_ref(&put_batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut put_reader = ParquetEventFile::open(Arc::from(put_bytes)).unwrap();
     assert_batches_equivalent(&put_batch, &put_reader.read_page(0).unwrap());
 
@@ -232,7 +232,7 @@ fn all_put_fast_path_and_tombstone_only_batches_round_trip() {
     ];
     let tomb_batch = build_event_batch(&tombstones, None, None).unwrap();
     let tomb_bytes =
-        write_parquet_file(tomb_batch.schema_ref(), std::slice::from_ref(&tomb_batch)).unwrap();
+        write_parquet_file(tomb_batch.schema_ref(), std::slice::from_ref(&tomb_batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut tomb_reader = ParquetEventFile::open(Arc::from(tomb_bytes)).unwrap();
     assert_batches_equivalent(&tomb_batch, &tomb_reader.read_page(0).unwrap());
 }
@@ -352,7 +352,7 @@ fn polymorphic_unions_intervals_extensions_and_empty_structs_round_trip() {
     ];
 
     let batch = build_event_batch(&events, Some(put_fields), None).unwrap();
-    let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+    let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
     let decoded = reader.read_page(0).unwrap();
     assert_batches_equivalent(&batch, &decoded);
@@ -402,7 +402,7 @@ fn a_decimal_of_any_parameters_keeps_its_whole_coefficient() {
                 })
                 .collect();
             let batch = build_event_batch(&events, Some(fields), None).unwrap();
-            let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+            let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
             let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
             assert_batches_equivalent(&batch, &reader.read_page(0).unwrap());
         }
@@ -435,7 +435,7 @@ fn a_coefficient_that_parquet_would_cut_is_refused() {
                 (LogicalType::list(ty.clone()), Value::list(vec![value.clone()])),
             ] {
                 let batch = amount_batch(ty, value);
-                let written = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch));
+                let written = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30));
                 assert_eq!(written.is_ok(), fits, "precision {precision} in {bit_width} bits");
                 if let Ok(bytes) = written {
                     let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
@@ -458,7 +458,7 @@ fn a_decimal_that_parquet_can_declare_stays_a_parquet_decimal() {
         let value = DecimalValue::new(5_i128.to_be_bytes().to_vec(), precision, scale, 128).unwrap();
         let ty = LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width: 128 });
         let batch = amount_batch(ty, Value::Decimal(value));
-        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
         let schema = reader.parquet_metadata().file_metadata().schema_descr();
         let amount = schema.columns().iter().find(|column| column.name() == "amount").unwrap();
@@ -491,7 +491,7 @@ fn with_binary_digits(array: &ArrayRef) -> ArrayRef {
 /// The file of `batch` as a build writes it that stores one-digit decimals in fixed-width binary.
 fn file_with_binary_digits(batch: &RecordBatch) -> Vec<u8> {
     let plan = EventParquetSchema::from_logical_schema(batch.schema_ref()).unwrap();
-    let physical: ArrayRef = Arc::new(StructArray::from(plan.encode_batch(batch).unwrap()));
+    let physical: ArrayRef = Arc::new(StructArray::from(plan.encode_batch(batch, &MemoryBudget::new(1 << 30)).unwrap().0));
     let physical = RecordBatch::from(with_binary_digits(&physical).as_struct());
     let logical = serde_json::to_string(plan.logical_schema.as_ref()).unwrap();
     let properties = WriterProperties::builder()
@@ -512,9 +512,10 @@ fn a_one_digit_decimal_is_read_from_both_of_its_forms_and_a_patch_does_not_mix_t
     };
     for value in [digit(64), digit(128), Value::list(vec![digit(128), digit(128)])] {
         let batch = amount_batch(value.logical_type(), value);
-        let plain = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let plain = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let patched = write_redacted_row_group_padded(
             batch.schema_ref(), &batch, 4, 1 << 20, 0, ParquetWriteOptions::default(),
+            &rtdb_budget::memory::MemoryBudget::new(1 << 30),
         ).unwrap().unwrap();
         for (bytes, same_form) in [(plain, true), (file_with_binary_digits(&batch), false)] {
             let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
@@ -533,7 +534,7 @@ fn a_run_end_column_keeps_the_type_of_its_values() {
     for value in [Value::Uri("https://bijection.dev/cold".into()), Value::Decimal(decimal)] {
         let ty = LogicalType::RunEndEncoded { width: RunEndWidth::I32, value: Box::new(value.logical_type()) };
         let batch = amount_batch(ty, value);
-        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
         assert_batches_equivalent(&batch, &reader.read_page(0).unwrap());
     }
@@ -564,7 +565,7 @@ fn runs_inside_lists_maps_and_structs_are_written_as_plain_values() {
         ),
     ] {
         let batch = amount_batch(ty, value);
-        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
         assert_batches_equivalent(&batch, &reader.read_page(0).unwrap());
     }
@@ -578,7 +579,7 @@ fn a_fixed_size_list_of_width_zero_keeps_its_rows() {
     ] {
         let ty = LogicalType::List { kind: ListKind::FixedSizeList(0), element: Box::new(element) };
         let batch = amount_batch(ty, Value::FixedSizeList(Vec::new().into()));
-        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut reader = ParquetEventFile::open(Arc::from(bytes)).unwrap();
         assert_batches_equivalent(&batch, &reader.read_page(0).unwrap());
     }
@@ -642,7 +643,7 @@ fn projection_pushdown_skips_unprojected_column_chunks_on_read() {
         ])),
     }];
     let batch = build_event_batch(&events, Some(put_fields), None).unwrap();
-    let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+    let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
     let reads = Arc::new(Mutex::new(Vec::new()));
     let tracker = TrackingReader {
@@ -695,7 +696,7 @@ fn bulk_cold_writes_only_change_column_encoding_and_statistics_on_unsampled_seed
         ];
         build_event_batch(&events, Some(fields.clone()), Some(RunEndWidth::I16)).unwrap()
     });
-    let write = || write_parquet_file(pages[0].schema_ref(), &pages).unwrap();
+    let write = || write_parquet_file(pages[0].schema_ref(), &pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     for kind in [
         ColdRun::BulkChaos(7),
         ColdRun::BulkChaos(8),
@@ -741,7 +742,7 @@ fn leased_parquet_open_charges_once_and_preserves_projection_across_pages() {
         let event = put_event(id, 100, i64::from(id), "payload", None);
         build_event_batch(&[event], Some(fields.clone()), None).unwrap()
     });
-    let bytes = bytes::Bytes::from(write_parquet_file(pages[0].schema_ref(), &pages).unwrap());
+    let bytes = bytes::Bytes::from(write_parquet_file(pages[0].schema_ref(), &pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
     let memory = MemoryBudget::new(1 << 24);
     let limited = MemoryBudget::new(1);
     assert!(ParquetEventFile::from_bytes_reserved(bytes.clone(), &limited).is_err());
@@ -783,7 +784,7 @@ fn parquet_paging_tiles_header_row_groups_and_footer_and_refuses_malformed_files
             build_event_batch(&events, Some(put_fields.clone()), None).unwrap()
         })
         .collect();
-    let bytes = write_parquet_file(pages[0].schema_ref(), &pages).unwrap();
+    let bytes = write_parquet_file(pages[0].schema_ref(), &pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
     let layout = PARQUET_FILE.layout_bytes(&bytes).unwrap();
     assert_eq!(layout.page_count(), 1 + 3 + 1, "PAR1 header, 3 Row Groups, and footer");
@@ -859,7 +860,7 @@ fn a_page_that_could_not_be_read_is_no_damaged_page() {
     let mut event = put_event(1, 100, 1, "payload", None);
     event.operation = StoredOperation::Put(StructFields::from([("_id".into(), Value::I64(1))]));
     let batch = build_event_batch(&[event], Some(fields), None).unwrap();
-    let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+    let bytes = write_parquet_file(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let page = ParquetEventFile::open(bytes.clone().into()).unwrap().page_range(0).unwrap();
     let read = |error| {
         let file = LostPages { file: std::io::Cursor::new(bytes.clone()), pages: page.clone(), error };
@@ -964,6 +965,7 @@ fn write_redacted_row_group_padded_and_patched_footer_produce_valid_in_place_red
         rg0.schema_ref(),
         [&rg0, &rg1, &rg2],
         ParquetWriteOptions::indexed_cold(),
+        &rtdb_budget::memory::MemoryBudget::new(1 << 30),
     )
     .unwrap();
 
@@ -982,6 +984,7 @@ fn write_redacted_row_group_padded_and_patched_footer_produce_valid_in_place_red
             8,
             1,
             ParquetWriteOptions::indexed_cold(),
+            &rtdb_budget::memory::MemoryBudget::new(1 << 30),
         )
         .unwrap()
         .is_none()
@@ -994,6 +997,7 @@ fn write_redacted_row_group_padded_and_patched_footer_produce_valid_in_place_red
         orig_rg1_len,
         1,
         ParquetWriteOptions::indexed_cold(),
+        &rtdb_budget::memory::MemoryBudget::new(1 << 30),
     )
     .unwrap()
     .expect("redacted row group fits inside original byte span");
@@ -1073,7 +1077,7 @@ fn event_file_and_hashed_writer_work_across_arrow_and_parquet() {
     let expected_digest: [u8; 32] = Sha256::digest(&parquet_bytes).into();
     assert_eq!(digest, expected_digest);
 
-    let arrow_bytes = write_file(page0.schema_ref(), &[page0.clone(), page1.clone()]).unwrap();
+    let arrow_bytes = write_file(page0.schema_ref(), &[page0.clone(), page1.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
     let mut arrow_reader = EventFile::from_buffer(Buffer::from(arrow_bytes)).unwrap();
     let mut parquet_reader = EventFile::from_buffer(Buffer::from(parquet_bytes.clone())).unwrap();

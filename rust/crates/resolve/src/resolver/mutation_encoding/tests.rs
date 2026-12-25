@@ -800,6 +800,6 @@ async fn an_inserted_sum_with_a_null_leaves_no_addend_in_the_written_bytes() -> 
     assert_eq!(batch.num_rows(), 2);
     let holds = |bytes: &[u8]| bytes.windows(8).any(|window| window == SECRET.to_le_bytes());
     assert!(!holds(rtdb_format::ipc::funded::encode(batch.schema_ref(), [batch], &memory)?.as_slice()));
-    assert!(!holds(&rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch))?));
+    assert!(!holds(&rtdb_format::ipc::write_file(batch.schema_ref(), std::slice::from_ref(batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))?));
     Ok(())
 }

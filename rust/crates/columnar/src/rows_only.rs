@@ -22,11 +22,10 @@ use crate::{
 };
 
 /// The page with nothing in its buffers but its rows, and what its copies were charged. A writer keeps the charges as long as
-/// the page. Without a budget nothing is charged: the caller has reserved a copy of the page already, or its page is small.
+/// the page. A column that is clear already is lent, not copied.
 pub fn rows_only_paid<'a>(
-    page: &'a RecordBatch, memory: Option<&Arc<MemoryBudget>>,
+    page: &'a RecordBatch, memory: &Arc<MemoryBudget>,
 ) -> Result<(Cow<'a, RecordBatch>, Vec<Arc<MemoryReservation>>)> {
-    let Some(memory) = memory else { return Ok((rows_only(page)?, Vec::new())); };
     Ok(match rows_only_within(page, memory)? {
         Some((copy, charges)) => (Cow::Owned(copy), charges),
         None => (Cow::Borrowed(page), Vec::new()),

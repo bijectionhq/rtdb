@@ -4622,7 +4622,7 @@ mod columnar_read_tests {
             ]),
         }, 6, None)).collect();
         let built = make_event_batch(&defined, db, &rows);
-        let bytes = write_file(&built.arrow().schema(), std::slice::from_ref(built.arrow())).unwrap();
+        let bytes = write_file(&built.arrow().schema(), std::slice::from_ref(built.arrow()), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut file = ArrowFile::from_reader(std::io::Cursor::new(bytes), None).unwrap();
         let page = EventBatch::new(file.read_page(0).unwrap()).unwrap();
         let visibility = Visibility { column: "tag".into() };
@@ -4646,7 +4646,7 @@ mod columnar_read_tests {
             }).collect();
             let reference = build_wire_batch_from_rows(&defined.def, &expected, Some(&project)).unwrap();
             assert_eq!(batch, reference);
-            let ipc = |b: &arrow_array::RecordBatch| write_stream(&b.schema(), std::slice::from_ref(b)).unwrap();
+            let ipc = |b: &arrow_array::RecordBatch| write_stream(&b.schema(), std::slice::from_ref(b), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
             assert_eq!(ipc(&batch), ipc(&reference));
             if selected.len() == page.len() {
                 let event = page.borrow_event(0).unwrap();
@@ -4976,7 +4976,7 @@ mod columnar_read_tests {
             rows.sort_by_key(|ev| ev.iid);
             page_batches.push(build_event_batch(&rows, Some(row_fields.clone()), None).unwrap());
         }
-        let data_bytes = write_file(&page_batches[0].schema(), &page_batches).unwrap();
+        let data_bytes = write_file(&page_batches[0].schema(), &page_batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let build_head = |seq_base: u64, with_zone_maps: bool| {
             let store_backend = Arc::clone(&store_backend);
@@ -4997,7 +4997,7 @@ mod columnar_read_tests {
                 } else {
                     PageDirectory::capture_bytes(&data_bytes, &memory).unwrap()
                 };
-                let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+                let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
                 let producer: PhysicalObjectName = "~objects/0000000000004000800000000000000a/00".parse().unwrap();
                 let data_name = PhysicalObjectName { sequence: seq_base, ..producer };
@@ -5468,13 +5468,13 @@ mod covering_scan_tests {
         }
         persisted_events.sort_by_key(|e| e.iid);
         let page_batch = build_event_batch(&persisted_events, Some(persisted_fields), None).unwrap();
-        let data_bytes = write_file(&page_batch.schema(), std::slice::from_ref(&page_batch)).unwrap();
+        let data_bytes = write_file(&page_batch.schema(), std::slice::from_ref(&page_batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
         let _leaf = meta_builder.write_leaf(&page_batch).unwrap();
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x73; 32], None, &memory).unwrap();
-        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let persisted_section = Section::new(persisted_section_entries);
         let section_bytes = persisted_section.encode();
@@ -5764,7 +5764,7 @@ mod covering_scan_tests {
         let expected = build_wire_batch_from_rows(&def, rows, None).unwrap();
         let actual = &direct.columnar_answers[&0].batch;
         assert_eq!(actual, &expected);
-        let ipc = |b: &arrow_array::RecordBatch| rtdb_format::ipc::write_stream(&b.schema(), std::slice::from_ref(b)).unwrap();
+        let ipc = |b: &arrow_array::RecordBatch| rtdb_format::ipc::write_stream(&b.schema(), std::slice::from_ref(b), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         assert_eq!(ipc(actual), ipc(&expected));
     }
 
@@ -6479,7 +6479,7 @@ mod covering_scan_tests {
         }
         assert_eq!(page_batches.len(), TOTAL_PAGES);
 
-        let data_bytes = write_file(&page_batches[0].schema(), &page_batches).unwrap();
+        let data_bytes = write_file(&page_batches[0].schema(), &page_batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
         let leaves: Vec<usize> = page_batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
         let mut sub_branches = [None; 4];
@@ -6494,7 +6494,7 @@ mod covering_scan_tests {
         meta_builder.write_iid_branch(sub_branches).unwrap();
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x91; 32], None, &memory).unwrap();
-        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let section_bytes = Section::new(section_entries).encode();
 
@@ -6794,7 +6794,7 @@ mod covering_scan_tests {
         for chunk in all_events.chunks(ROWS_PER_PAGE) {
             page_batches.push(build_event_batch(chunk, Some(persisted_fields.clone()), None).unwrap());
         }
-        let data_bytes = write_file(&page_batches[0].schema(), &page_batches).unwrap();
+        let data_bytes = write_file(&page_batches[0].schema(), &page_batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
         let leaves: Vec<usize> = page_batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
         meta_builder
@@ -6802,7 +6802,7 @@ mod covering_scan_tests {
             .unwrap();
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0x92; 32], None, &memory).unwrap();
-        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let section_bytes = Section::new(section_entries).encode();
 
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000034/00".parse().unwrap();
@@ -7449,7 +7449,7 @@ mod covering_scan_tests {
             );
         }
 
-        let data_bytes = write_file(&page_batches[0].schema(), &page_batches).unwrap();
+        let data_bytes = write_file(&page_batches[0].schema(), &page_batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
         let leaves: Vec<usize> = page_batches.iter().map(|b| meta_builder.write_leaf(b).unwrap()).collect();
         meta_builder
@@ -7457,7 +7457,7 @@ mod covering_scan_tests {
             .unwrap();
         let (metadata, _) = meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let dir = PageDirectory::capture_bytes_with_zone_maps(&data_bytes, &[0xA1; 32], None, &memory).unwrap();
-        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new()).unwrap();
+        let (meta_bytes, run_index) = metadata.write_run_index(&dir, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000044/00".parse().unwrap();
         let data_name = PhysicalObjectName { sequence: 1, ..producer };
@@ -7804,12 +7804,12 @@ mod covering_scan_tests {
             recency: None,
         };
         let ow_batch = build_event_batch(&[ow_ev], Some(persisted_fields), None).unwrap();
-        let ow_data = write_file(&ow_batch.schema(), &[ow_batch.clone()]).unwrap();
+        let ow_data = write_file(&ow_batch.schema(), &[ow_batch.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut ow_meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[0u8; 32]));
         ow_meta_builder.write_leaf(&ow_batch).unwrap();
         let (ow_metadata, _) = ow_meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let ow_dir = PageDirectory::capture_bytes_with_zone_maps(&ow_data, &[0xB2; 32], None, &memory).unwrap();
-        let (ow_meta_bytes, ow_run_index) = ow_metadata.write_run_index(&ow_dir, Vec::new()).unwrap();
+        let (ow_meta_bytes, ow_run_index) = ow_metadata.write_run_index(&ow_dir, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let ow_data_name = PhysicalObjectName { sequence: 3, ..producer };
         let ow_meta_name = PhysicalObjectName { sequence: 4, ..producer };
         let stored_ow_data = store_backend
@@ -8015,12 +8015,12 @@ mod covering_scan_tests {
             recency: None,
         };
         let def_batch = build_event_batch(&[def_event], Some(def_fields), None).unwrap();
-        let def_data_bytes = write_file(&def_batch.schema(), std::slice::from_ref(&def_batch)).unwrap();
+        let def_data_bytes = write_file(&def_batch.schema(), std::slice::from_ref(&def_batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut def_meta_builder = MetadataBuilder::new(false, false, StatsSeed::from_subkey(&[1u8; 32]));
         def_meta_builder.write_leaf(&def_batch).unwrap();
         let (def_meta, _) = def_meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let def_dir = PageDirectory::capture_bytes_with_zone_maps(&def_data_bytes, &[0x41; 32], None, &memory).unwrap();
-        let (def_meta_bytes, def_run_index) = def_meta.write_run_index(&def_dir, Vec::new()).unwrap();
+        let (def_meta_bytes, def_run_index) = def_meta.write_run_index(&def_dir, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let mut item_events = Vec::with_capacity(64);
         let mut item_fields = StructFields::new();
@@ -8078,11 +8078,11 @@ mod covering_scan_tests {
                 item_batches.push(batch);
             }
         }
-        let item_data_bytes = write_file(&item_batches[0].schema(), &item_batches).unwrap();
+        let item_data_bytes = write_file(&item_batches[0].schema(), &item_batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         item_meta_builder.write_iid_branch(branch_children).unwrap();
         let (item_meta, _) = item_meta_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let item_dir = PageDirectory::capture_bytes_with_zone_maps(&item_data_bytes, &[0x42; 32], None, &memory).unwrap();
-        let (item_meta_bytes, item_run_index) = item_meta.write_run_index(&item_dir, Vec::new()).unwrap();
+        let (item_meta_bytes, item_run_index) = item_meta.write_run_index(&item_dir, Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
 
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000044/00".parse().unwrap();
         let def_data_name = PhysicalObjectName { sequence: 1, ..producer };

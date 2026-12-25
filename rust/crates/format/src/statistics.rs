@@ -892,7 +892,7 @@ mod float_list_tests {
         ])));
         let ipc = |columns| MetadataFile::from_nodes(vec![
             MetadataNode::Leaf { data_page_index: 0, columns: LeafColumns::new(columns) },
-        ], false).unwrap().write().unwrap();
+        ], false).unwrap().write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         assert_eq!(ipc(actual), ipc(expected));
     }
 

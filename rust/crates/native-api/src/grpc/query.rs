@@ -683,7 +683,7 @@ mod tests {
     fn native_query_rejects_multiple_parameter_rows_and_releases_the_batch() {
         let memory = MemoryBudget::new(1 << 20);
         let batch = RecordBatch::try_from_iter([("p", Arc::new(Int64Array::from(vec![1, 2])) as ArrayRef)]).unwrap();
-        let ipc = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch)).unwrap();
+        let ipc = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let Err(error) = decode_query_arguments(Buffer::from_vec(ipc), &memory) else {
             panic!("native query requires a single argument row");
         };
@@ -710,7 +710,7 @@ mod tests {
         let batch =
             RecordBatch::try_from_iter([("p", Arc::new(Int64Array::from(vec![42])) as ArrayRef)])
                 .unwrap();
-        let bytes = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch))
+        let bytes = rtdb_format::ipc::write_stream(batch.schema_ref(), std::slice::from_ref(&batch), &rtdb_budget::memory::MemoryBudget::new(1 << 30))
             .unwrap();
         let start = bytes.as_ptr() as usize;
         let input = start..start + bytes.len();

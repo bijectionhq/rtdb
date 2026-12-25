@@ -9,7 +9,7 @@ use rtdb_format::ipc::{ArrowFile, PageDecoder, SparseFile, inspect_file_reserved
 fn a_file_opened_from_its_footer_reads_a_page_from_that_page_s_bytes_alone() {
     let schema = Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, false)]));
     let pages = (0..3i64).map(|page| RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(Int64Array::from_iter_values(page * 10..page * 10 + 10)) as ArrayRef]).unwrap()).collect::<Vec<_>>();
-    let bytes: Arc<Vec<u8>> = Arc::new(write_file(&schema, &pages).unwrap());
+    let bytes: Arc<Vec<u8>> = Arc::new(write_file(&schema, &pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
     let layout = inspect_file_reserved(&mut std::io::Cursor::new(bytes.as_slice()), |bytes| rtdb_budget::memory::MemoryBudget::new(1 << 30).reserve(bytes)).unwrap();
     let length = bytes.len() as u64;
     let footer = length - layout.footer_encoded_bytes as u64;
@@ -27,7 +27,7 @@ fn a_file_opened_from_its_footer_reads_a_page_from_that_page_s_bytes_alone() {
 fn a_page_decoder_retains_the_encoded_body_for_compatible_columns() {
     let schema = Arc::new(Schema::new(vec![Field::new("v", DataType::Int64, false)]));
     let page = RecordBatch::try_new(Arc::clone(&schema), vec![Arc::new(Int64Array::from(vec![11, 22, 33]))]).unwrap();
-    let bytes = write_file(&schema, std::slice::from_ref(&page)).unwrap();
+    let bytes = write_file(&schema, std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     let tail = bytes.len() - 10;
     let footer = tail - arrow_ipc::reader::read_footer_length(bytes[tail..].try_into().unwrap()).unwrap();
     let decoder = PageDecoder::from_footer(&bytes[footer..tail], footer as u64, None).unwrap();

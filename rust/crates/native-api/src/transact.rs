@@ -513,7 +513,7 @@ mod tests {
         let batch = RecordBatch::try_from_iter([("value", column)]).unwrap();
         proto::Cell {
             value: Some(proto::cell::Value::ArrowIpc(
-                rtdb_format::ipc::write_stream(batch.schema_ref(), &[batch.clone()]).unwrap(),
+                rtdb_format::ipc::write_stream(batch.schema_ref(), &[batch.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(),
             )),
         }
     }

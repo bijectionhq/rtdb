@@ -754,7 +754,7 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>, blo
         let mut metadata = MetadataBuilder::new(false, blooms, seed);
         metadata.write_leaf(&batch).unwrap();
         let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-        let bytes = write_file(batch.schema().as_ref(), &[batch]).unwrap();
+        let bytes = write_file(batch.schema().as_ref(), &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let metadata = fixture_metadata(&bytes, metadata);
         let trie = publish_fixture_trie(store, &key, bytes.into(), metadata, Some(statistics)).await;
         let live_tries = trie_catalog.iter_tries(table).cloned().chain([trie]);
@@ -781,7 +781,7 @@ async fn persist_with_blooms(state: &PartitionState, store: &Arc<UnitStore>, blo
 
 fn fixture_metadata(data: &[u8], metadata: rtdb_format::metadata::MetadataFile) -> bytes::Bytes {
     let directory = rtdb_format::page_directory::PageDirectory::capture_bytes(data, &MemoryBudget::new(1 << 24)).unwrap();
-    metadata.with_page_directory(&directory).unwrap().write().unwrap().into()
+    metadata.with_page_directory(&directory).unwrap().write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into()
 }
 
 async fn publish_fixture_trie(
@@ -1435,9 +1435,9 @@ async fn sql_scans_and_point_reads_serve_offloaded_cold_parquet_manifests_and_pr
     let mut metadata_builder = MetadataBuilder::new(false, false, seed);
     metadata_builder.write_leaf(&batch).unwrap();
     let (metadata_file, _statistics) = metadata_builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-    let parquet_bytes = write_parquet_pages(batch.schema().as_ref(), &[batch], ParquetWriteOptions::indexed_cold()).unwrap();
+    let parquet_bytes = write_parquet_pages(batch.schema().as_ref(), &[batch], ParquetWriteOptions::indexed_cold(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     // Cold Parquet metadata intentionally carries NO Arrow IPC PageDirectory.
-    let metadata_bytes: bytes::Bytes = metadata_file.write().unwrap().into();
+    let metadata_bytes: bytes::Bytes = metadata_file.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into();
 
     let data_key = ObjectKey::new("~objects/00000000000040008000000000000001/100").unwrap();
     let meta_key = ObjectKey::new("~objects/00000000000040008000000000000001/101").unwrap();

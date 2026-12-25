@@ -39,10 +39,10 @@ fn no_file_stream_or_record_holds_what_a_null_hides() {
     let memory = MemoryBudget::new(1 << 20);
     let page = page();
     let schema = page.schema();
-    let file = ipc::write_file(&schema, std::slice::from_ref(&page)).unwrap();
+    let file = ipc::write_file(&schema, std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     assert!(!holds_secret(&file));
-    assert!(!holds_secret(&ipc::write_stream(&schema, std::slice::from_ref(&page)).unwrap()));
-    assert!(!holds_secret(&ipc::write_arrow_stream(&schema, std::slice::from_ref(&page), IpcWriteOptions::default()).unwrap()));
+    assert!(!holds_secret(&ipc::write_stream(&schema, std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()));
+    assert!(!holds_secret(&ipc::write_arrow_stream(&schema, std::slice::from_ref(&page), IpcWriteOptions::default(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()));
     for spans in [RecordSpans::exact(&page, 64, &memory).unwrap(), RecordSpans::concat(&[&page, &page], 64, &memory).unwrap()] {
         let mut body = Vec::new();
         spans.unwrap().write_body(&mut body).unwrap();
@@ -82,7 +82,7 @@ fn a_put_that_shares_its_documents_leaves_no_hidden_value_in_the_flushed_file() 
 
     let flushed = FundedBatch::interleave_distinct_rows(&[&put], &[(0, 1), (0, 0)], &memory).unwrap();
     let page = flushed.as_record_batch();
-    let file = ipc::write_file(page.schema_ref(), std::slice::from_ref(page)).unwrap();
+    let file = ipc::write_file(page.schema_ref(), std::slice::from_ref(page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     assert!(!holds_secret(&file));
 }
 
@@ -94,7 +94,7 @@ fn pages_with_equal_rows_have_equal_bytes() {
         Arc::new(StructArray::new(vec![Field::new("value", DataType::Float64, true)].into(),
             vec![Arc::new(Float64Array::from(vec![None, Some(4.0)]))], Some(NullBuffer::from(vec![false, true])))),
     ]).unwrap();
-    let write = |page: &RecordBatch| ipc::write_file(&hidden.schema(), std::slice::from_ref(page)).unwrap();
+    let write = |page: &RecordBatch| ipc::write_file(&hidden.schema(), std::slice::from_ref(page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
     assert_eq!(write(&hidden), write(&rows));
 }
 
@@ -124,7 +124,7 @@ fn a_page_decoded_from_a_slice_is_no_slice() {
     for (start, rows) in [(0, 5), (1, 3), (2, 1), (4, 1), (0, 0), (3, 0), (5, 0)] {
         let page = long.slice(start, rows);
         if rows == 3 { assert!(!page_holds_only_rows(&page).unwrap(), "a slice keeps the texts beside its rows"); }
-        let mut files = vec![ipc::write_file(&page.schema(), std::slice::from_ref(&page)).unwrap()];
+        let mut files = vec![ipc::write_file(&page.schema(), std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()];
         for packed in [None, Some(CompressionType::LZ4_FRAME), Some(CompressionType::ZSTD)] {
             let options = IpcWriteOptions::default().try_with_compression(packed).unwrap();
             let mut writer = FileWriter::try_new_with_options(Vec::new(), &page.schema(), options).unwrap();

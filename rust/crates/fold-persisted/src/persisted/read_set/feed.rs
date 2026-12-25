@@ -1031,12 +1031,12 @@ mod tests {
             ("notes".into(), Value::Binary(Vec::new()).logical_type()),
         ]);
         let page = build_event_batch(&prior, Some(fields.clone()), None).unwrap();
-        let data = write_file(&page.schema(), std::slice::from_ref(&page)).unwrap();
+        let data = write_file(&page.schema(), std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut builder = MetadataBuilder::new(true, false, StatsSeed::from_subkey(&[1; 32]));
         builder.write_leaf(&page).unwrap();
         let (metadata, _) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
-        let meta = metadata.with_page_directory(&directory).unwrap().write().unwrap();
+        let meta = metadata.with_page_directory(&directory).unwrap().write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000029/00".parse().unwrap();
         let object = |sequence| ObjectKey::new(PhysicalObjectName { sequence, ..producer }.to_string()).unwrap();
         let data_key = object(1);
@@ -1151,9 +1151,9 @@ mod tests {
         }
         builder.write_iid_branch(branches).unwrap();
         let (metadata, _) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
-        let data = write_file(&pages[0].schema(), &pages).unwrap();
+        let data = write_file(&pages[0].schema(), &pages, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
-        let meta = metadata.with_page_directory(&directory).unwrap().write().unwrap();
+        let meta = metadata.with_page_directory(&directory).unwrap().write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let (data_key, meta_key) = (object(3), object(4));
         let data = store.put_unit(&UnitName::new(data_key.clone()).unwrap(), &ARROW_FILE, data.into()).await.unwrap();
         let meta = store.put_unit(&UnitName::new(meta_key.clone()).unwrap(), &ARROW_FILE, meta.into()).await.unwrap();
@@ -1251,12 +1251,12 @@ mod tests {
                 ("_id".into(), Value::Binary(Vec::new()).logical_type()), ("score".into(), Value::I64(0).logical_type()),
             ]);
             let page = build_event_batch(std::slice::from_ref(&event), Some(fields), None).unwrap();
-            let data = write_file(&page.schema(), std::slice::from_ref(&page)).unwrap();
+            let data = write_file(&page.schema(), std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
             let mut builder = MetadataBuilder::new(true, false, StatsSeed::from_subkey(&[1; 32]));
             builder.write_leaf(&page).unwrap();
             let (metadata, _) = builder.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
             let directory = PageDirectory::capture_bytes(&data, &memory).unwrap();
-            let meta = metadata.with_page_directory(&directory).unwrap().write().unwrap();
+            let meta = metadata.with_page_directory(&directory).unwrap().write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
             let object = |sequence| ObjectKey::new(PhysicalObjectName { sequence, ..producer }.to_string()).unwrap();
             let (data_key, meta_key) = (object(2 * at), object(2 * at + 1));
             let data = store.put_unit(&UnitName::new(data_key.clone()).unwrap(), &ARROW_FILE, data.into()).await.unwrap();

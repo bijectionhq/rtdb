@@ -969,32 +969,34 @@ impl MetadataFile {
         self.schema.metadata().get(PAGE_DIRECTORY).map(|encoded| PageDirectory::decode(encoded, reserve)).transpose()
     }
 
-    pub fn write(&self) -> Result<Vec<u8>> {
-        self.write_to(Vec::new())
+    pub fn write(&self, memory: &Arc<MemoryBudget>) -> Result<Vec<u8>> {
+        self.write_to(Vec::new(), memory)
     }
 
     /// Writes JVM-compatible metadata IPC into the supplied sink.
     /// The caller reserves metadata assembly and encoding scratch and owns any sink quota.
-    pub fn write_to<W: std::io::Write>(&self, sink: W) -> Result<W> {
+    pub fn write_to<W: std::io::Write>(&self, sink: W, memory: &Arc<MemoryBudget>) -> Result<W> {
         let batch = if self.stored_bytes != 0 { self.imported_batch()? } else { self.native_batch()? };
-        crate::ipc::write_file_pages_to(&self.schema, [&batch], sink)
+        crate::ipc::write_file_pages_to(&self.schema, [&batch], sink, memory)
     }
 
     /// Writes a native run index into a caller-funded sink. The sealed unit it is stored as authenticates it.
-    pub fn write_run_index<W: Write>(&self, directory: &PageDirectory, sink: W) -> Result<(W, RunIndexRef)> {
-        self.write_index(directory, run_index::Source::Pages, sink)
+    pub fn write_run_index<W: Write>(
+        &self, directory: &PageDirectory, sink: W, memory: &Arc<MemoryBudget>,
+    ) -> Result<(W, RunIndexRef)> {
+        self.write_index(directory, run_index::Source::Pages, sink, memory)
     }
 
     /// Slot substitution preserves every physical IID and row address, including tombstones.
     /// Carry forward only verified membership from the original sealed metadata, retaining v1 for old runs.
     pub fn write_slot_overlay<W: Write>(
-        &self, directory: &PageDirectory, original: &PointDirectory, bytes: &[u8], sink: W,
+        &self, directory: &PageDirectory, original: &PointDirectory, bytes: &[u8], sink: W, memory: &Arc<MemoryBudget>,
     ) -> Result<(W, RunIndexRef)> {
-        self.write_index(directory, run_index::Source::Slots(original, bytes), sink)
+        self.write_index(directory, run_index::Source::Slots(original, bytes), sink, memory)
     }
 
     fn write_index<W: Write>(
-        &self, directory: &PageDirectory, source: run_index::Source<'_>, mut sink: W,
+        &self, directory: &PageDirectory, source: run_index::Source<'_>, mut sink: W, memory: &Arc<MemoryBudget>,
     ) -> Result<(W, RunIndexRef)> {
         let (prefix, blocks) = PointDirectory::encode(&self.nodes, directory, source)?;
         let prefix_length = u32::try_from(prefix.len()).map_err(invalid)?;
@@ -1015,7 +1017,7 @@ impl MetadataFile {
         let sketches = self.schema.metadata().get(COLUMN_SKETCHES).map(|sketches| (COLUMN_SKETCHES.to_owned(), sketches.clone()));
         let schema = Arc::new(Schema::new(vec![field]).with_metadata(sketches.into_iter().collect()));
         let batch = RecordBatch::try_new(Arc::clone(&schema), vec![values]).map_err(invalid)?;
-        let sink = crate::ipc::write_file_pages_to(&schema, [&batch], sink)?;
+        let sink = crate::ipc::write_file_pages_to(&schema, [&batch], sink, memory)?;
         Ok((sink, RunIndexRef { prefix_length }))
     }
 
@@ -1757,8 +1759,8 @@ mod metadata_wave_tests {
                 }).collect::<Vec<_>>();
                 let legacy = MetadataFile::from_nodes(old_nodes, recency).unwrap();
                 assert_eq!(file.schema(), legacy.schema());
-                let bytes = file.write().unwrap();
-                assert_eq!(bytes, crate::ipc::write_file(legacy.schema(), &[legacy.imported_batch().unwrap()]).unwrap());
+                let bytes = file.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
+                assert_eq!(bytes, crate::ipc::write_file(legacy.schema(), &[legacy.imported_batch().unwrap()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap());
                 let mut mixed = file.nodes.iter().map(|node| match node {
                     MetadataNode::Leaf { data_page_index, columns } => {
                         let LeafSource::Page(records, physical, base) = columns.0.as_ref() else { panic!("expected page statistics") };
@@ -1771,7 +1773,7 @@ mod metadata_wave_tests {
                 mixed[1] = file.nodes[1].clone();
                 mixed[5] = file.nodes[5].clone();
                 let mixed = MetadataFile::from_nodes(mixed, recency).unwrap();
-                assert_eq!(mixed.write().unwrap(), bytes);
+                assert_eq!(mixed.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap(), bytes);
                 let loaded = MetadataFile::read(bytes.into()).unwrap();
                 assert_eq!(loaded.leaves(), file.leaves());
                 let MetadataNode::Leaf { columns, .. } = &loaded.nodes[2] else { panic!("expected leaf") };
@@ -1836,7 +1838,7 @@ mod metadata_wave_tests {
         let schema = Arc::new(Schema::new(vec![field.clone()]));
         let encode = |array: ArrayRef| {
             let batch = RecordBatch::try_new(schema.clone(), vec![array]).unwrap();
-            crate::ipc::write_file(&schema, &[batch]).unwrap()
+            crate::ipc::write_file(&schema, &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap()
         };
 
         let actual = assemble_statistics(&field, &spans, 5).unwrap();
@@ -1882,7 +1884,7 @@ mod metadata_wave_tests {
     fn metadata_ipc_in_memory_buffer_outlives_its_reader() {
         let schema = Arc::new(Schema::new(vec![Field::new("n", DataType::Int64, false)]));
         let batch = RecordBatch::try_new(schema.clone(), vec![Arc::new(arrow_array::Int64Array::from(vec![-1, 4, 6]))]).unwrap();
-        let bytes: Arc<[u8]> = crate::ipc::write_file(&schema, &[batch]).unwrap().into();
+        let bytes: Arc<[u8]> = crate::ipc::write_file(&schema, &[batch], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into();
         let range = bytes.as_ptr_range();
         let mut file = ArrowFile::open(Arc::clone(&bytes), None).unwrap();
         let read = file.read_page(0).unwrap();
@@ -1951,7 +1953,7 @@ mod metadata_wave_tests {
                 .map(|(iid, unit, wide)| builder.write_leaf(&page(iid, unit, wide)).unwrap());
             builder.write_iid_branch([Some(leaves[0]), Some(leaves[1]), Some(leaves[2]), None]).unwrap();
             let (built, _) = builder.finish(35 * 86_400_000_000).unwrap();
-            let read = MetadataFile::read(built.write().unwrap().into()).unwrap();
+            let read = MetadataFile::read(built.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into()).unwrap();
             for original in [&built, &read] {
                 assert_eq!(units(original), [b"first".to_vec(), b"second".to_vec(), b"third".to_vec()]);
                 let mut nodes = original.nodes().to_vec();
@@ -1960,7 +1962,7 @@ mod metadata_wave_tests {
                 let rebuilt = MetadataFile::from_nodes(nodes, false).unwrap();
                 let expected = [b"first".to_vec(), b"patched".to_vec(), b"third".to_vec()];
                 assert_eq!(units(&rebuilt), expected);
-                assert_eq!(units(&MetadataFile::read(rebuilt.write().unwrap().into()).unwrap()), expected);
+                assert_eq!(units(&MetadataFile::read(rebuilt.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap().into()).unwrap()), expected);
             }
         }
     }
@@ -2053,7 +2055,7 @@ mod metadata_wave_tests {
             let l1 = builder.write_leaf(&page1).unwrap();
             builder.write_iid_branch([Some(l0), None, Some(l1), None]).unwrap();
             let (in_memory, _) = builder.finish(35 * 86_400_000_000).unwrap();
-            let encoded = in_memory.write().unwrap();
+            let encoded = in_memory.write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
             let reopened = MetadataFile::read(encoded.into()).unwrap();
             for file in [&in_memory, &reopened] {
                 let leaves: Vec<&LeafColumns> = file.nodes().iter().filter_map(|node| match node {

@@ -989,12 +989,12 @@ mod tests {
             ])),
         });
         let events = rtdb_format::batch::copy_event_batch_with_recency(&events, Some(batches_columns()), None, false).unwrap();
-        let data = rtdb_format::ipc::write_file(events.schema_ref(), std::slice::from_ref(&events)).unwrap();
+        let data = rtdb_format::ipc::write_file(events.schema_ref(), std::slice::from_ref(&events), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let mut metadata = MetadataBuilder::new(false, false, catalogs.lineage_keys.stats_seed());
         metadata.write_leaf(&events).unwrap();
         let (metadata, statistics) = metadata.finish(rtdb_fold_core::erasure::VALID_TIME_GRAIN_MICROS).unwrap();
         let directory = PageDirectory::capture_bytes(&data, &catalogs.memory).unwrap();
-        let metadata = metadata.with_page_directory(&directory).unwrap().write().unwrap();
+        let metadata = metadata.with_page_directory(&directory).unwrap().write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let producer: PhysicalObjectName = "~objects/00000000000040008000000000000001/00".parse().unwrap();
         let put = async |sequence, bytes: Vec<u8>| {
             let name = PhysicalObjectName { sequence, ..producer };

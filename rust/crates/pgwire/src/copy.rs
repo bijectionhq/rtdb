@@ -462,7 +462,7 @@ mod tests {
             let schema = Arc::new(arrow_schema::Schema::new(vec![rtdb_columnar::to_field("value", &ty).unwrap()]));
             let page = RecordBatch::try_new(schema.clone(), vec![rtdb_columnar::copy_array(&ty, std::slice::from_ref(&value)).unwrap()]).unwrap();
             for is_file in [false, true] {
-                let bytes = if is_file { rtdb_format::ipc::write_file(&schema, std::slice::from_ref(&page)).unwrap() } else { rtdb_format::ipc::write_stream(&schema, std::slice::from_ref(&page)).unwrap() };
+                let bytes = if is_file { rtdb_format::ipc::write_file(&schema, std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap() } else { rtdb_format::ipc::write_stream(&schema, std::slice::from_ref(&page), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap() };
                 let format = if is_file { CopyFormat::ArrowFile } else { CopyFormat::ArrowStream };
                 let table = rtdb_value::id::TableRef::new("public", "docs");
                 let mut copy = CopyInput::new(table, format, &memory, bytes.len() as u64, false).unwrap();
@@ -518,7 +518,7 @@ mod tests {
         for value in ["first", "second", "first"] { values.append(value).unwrap(); }
         let batch = RecordBatch::try_from_iter([("value", Arc::new(values.finish()) as ArrayRef)]).unwrap();
         let options = IpcWriteOptions::default().try_with_compression(Some(CompressionType::ZSTD)).unwrap();
-        let stream = rtdb_format::ipc::write_arrow_stream(batch.schema_ref(), &[batch.clone(), batch.clone()], options).unwrap();
+        let stream = rtdb_format::ipc::write_arrow_stream(batch.schema_ref(), &[batch.clone(), batch.clone()], options, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let end = stream.len() - 8;
         let terminator = &stream[end..];
         assert_eq!(terminator, &[255, 255, 255, 255, 0, 0, 0, 0]);
@@ -580,7 +580,7 @@ mod tests {
         let memory = MemoryBudget::new(1 << 20);
         let payload = vec![42; COPY_INPUT_SCRATCH_BYTES];
         let batch = RecordBatch::try_from_iter([("payload", Arc::new(BinaryArray::from(vec![Some(payload.as_slice())])) as ArrayRef)]).unwrap();
-        let bytes = rtdb_format::ipc::write_stream(batch.schema_ref(), &[batch.clone(), batch.clone()]).unwrap();
+        let bytes = rtdb_format::ipc::write_stream(batch.schema_ref(), &[batch.clone(), batch.clone()], &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         let bound = stream_decoder_bound(&mut Cursor::new(&bytes), bytes.len() as u64, &memory, |_, _, _| {}).unwrap();
 
         for pressure in [None, Some("append"), Some("preflight")] {

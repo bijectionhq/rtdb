@@ -311,10 +311,10 @@ pub(super) mod tests {
                 batches.push(batch);
             }
             if dated { metadata.write_recency_branch(leaves).unwrap(); }
-            let data = write_file(&batches[0].schema(), &batches).unwrap();
+            let data = write_file(&batches[0].schema(), &batches, &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
             let directory = PageDirectory::capture_bytes(&data, &self.memory).unwrap();
             let (metadata, _) = metadata.finish(VALID_TIME_GRAIN_MICROS).unwrap();
-            let metadata = metadata.with_page_directory(&directory).unwrap().write().unwrap();
+            let metadata = metadata.with_page_directory(&directory).unwrap().write(&rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
             let producer: PhysicalObjectName = "~objects/00000000000040008000000000000007/00".parse().unwrap();
             let mut stored = Vec::new();
             for (offset, bytes) in [data, metadata].into_iter().enumerate() {

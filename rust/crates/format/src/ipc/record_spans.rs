@@ -453,7 +453,7 @@ mod tests {
         let spans = RecordSpans::concat(&pages, STREAM_ALIGNMENT, &memory).unwrap().unwrap();
         let mut stream = Vec::new();
         spans.write_stream(batch.schema_ref(), &mut stream).unwrap();
-        let expected = super::super::write_stream_to(batch.schema_ref(), [&combined], Vec::new()).unwrap();
+        let expected = super::super::write_stream_to(batch.schema_ref(), [&combined], Vec::new(), &rtdb_budget::memory::MemoryBudget::new(1 << 30)).unwrap();
         assert_eq!(stream, expected);
     }
 }
