@@ -10011,3 +10011,7 @@ and `projection_step` with its new control `a_reader_takes_places_for_columns`. 
   By hand, no contract: `TrustRootAdmin::{apply, genesis, record_policy, record_revocations, rotate, activate_signer}` are async over the register, and ask the steps above.
 - A relayed probe refused for another replication policy keeps that reason.
   Owes the build and the tests of `rtdb-adapter-server` (new: `a_probe_refused_for_another_replication_policy_is_not_told_as_incomplete`).
+- Where the entries of a key range stand, and when a page has its rows (index, areas `section_fences` and `section_page_rows`).
+  `section/key_run.rs` finds the run of a range in memory, the part of a stored section between two restarts that holds the range, whether a section can hold it at all, and where a key that was read joins the known ones. `section/page_rows.rs` says when the front of a range stops and which pair it drops. The law of a part: no entry of the range stands outside of it.
+  Read, not proved: the closures that hand over the key of an entry (`Section::indexes_in_range`, `Restarts::seek`), `SectionDirectory::split` (both pieces meet at one restart, so it chooses only where to cut) and `SectionOutline::probes` (it names what to read next, and `around` decides what is enough).
+  Owes both areas with their 13 controls, and the build and tests of `rtdb-index`.

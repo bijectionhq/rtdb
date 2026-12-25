@@ -1,0 +1,105 @@
+{
+  "summary": "When the front of a key range holds the rows of its page: it stops only as it leaves a row key, with exactly as many rows as the page asked for, and it drops an entry only together with the one that it ends.",
+  "caller_sources": [
+    "rust/crates/index/src/section/front.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::page_rows::each_row_has_an_entry": "rust/crates/index/src/section/page_rows.rs",
+    "proof::page_rows::PageRows::is_short": "rust/crates/index/src/section/page_rows.rs",
+    "proof::page_rows::PageRows::new": "rust/crates/index/src/section/page_rows.rs",
+    "proof::page_rows::PageRows::leaves": "rust/crates/index/src/section/page_rows.rs",
+    "proof::page_rows::cancels": "rust/crates/index/src/section/page_rows.rs",
+    "proof::laws::a_front_stops_with_a_full_page": "verification/verus/section_page_rows/laws.rs",
+    "proof::laws::a_front_counts_what_it_met": "verification/verus/section_page_rows/laws.rs"
+  },
+  "controls": {
+    "a_page_of_nothing_has_no_row": {
+      "defect": "A front starts with one row that nobody kept.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/page_rows.rs",
+          "find": "Self { wanted, held: 0, settled: 0 }",
+          "replace": "Self { wanted, held: 1, settled: 0 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/page_rows.rs",
+          "function": "new",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_that_ended_fills_the_page": {
+      "defect": "A row key of which nothing stands counts as a row of the page, so the page comes short.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/page_rows.rs",
+          "find": "let another = kept > self.settled;",
+          "replace": "let another = kept >= self.settled;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/page_rows.rs",
+          "function": "leaves",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_page_stops_a_row_early": {
+      "defect": "A front stops with one row less than its page asked for.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/page_rows.rs",
+          "find": "if self.held >= wanted || another && self.held >= wanted - 1 { return None; }",
+          "replace": "if self.held >= wanted - 1 { return None; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/page_rows.rs",
+          "function": "leaves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_assertions_cancel": {
+      "defect": "An entry is dropped with the one before it although both assert the version.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/page_rows.rs",
+          "find": "same_version && last_asserts != next_asserts\n}",
+          "replace": "same_version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/page_rows.rs",
+          "function": "cancels",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_dropped_pair_counts": {
+      "defect": "The law expects that a dropped pair still counts.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_page_rows/laws.rs",
+          "find": "        kept.pop();\n",
+          "replace": "        kept.push(next);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_page_rows/laws.rs",
+          "function": "a_front_counts_what_it_met",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

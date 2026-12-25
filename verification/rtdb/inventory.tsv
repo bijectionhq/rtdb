@@ -14016,3 +14016,25 @@ verification/verus/sealed_place/laws.rs	-	verus	keep	r-w1-core	Bytes sealed for 
 verification/verus/sealed_place/laws.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 verification/verus/sealed_place/proof.rs	-	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
 verification/verus/sealed_place/proof.rs	sealed_place	verus	keep	r-w1-core	Bytes sealed for one place never open as another's (sealed_place)	design	active
+rust/crates/value/src/lex.rs	section_fences	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a stored section that is read for a range holds every entry of it (section_fences)	design	active
+rust/crates/value/src/byte_order_keys.rs	section_fences	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a stored section that is read for a range holds every entry of it (section_fences)	design	active
+rust/crates/value/src/lex_native.rs	section_fences	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a stored section that is read for a range holds every entry of it (section_fences)	design	active
+rust/crates/value/src/index_key/span.rs	section_fences	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a stored section that is read for a range holds every entry of it (section_fences)	design	active
+rust/crates/value/src/algebra/cut.rs	section_fences	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a stored section that is read for a range holds every entry of it (section_fences)	design	active
+rust/crates/index/src/section/key_run.rs	section_fences	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a stored section that is read for a range holds every entry of it (section_fences)	design	active
+rust/crates/index/src/section.rs	section_fences	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a stored section that is read for a range holds every entry of it (section_fences)	design	active
+rust/crates/index/src/section/part.rs	section_fences	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a stored section that is read for a range holds every entry of it (section_fences)	design	active
+verification/verus/section_fences/area.json	-	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a stored section that is read for a range holds every entry of it (section_fences)	design	active
+verification/verus/section_fences/area.json	section_fences	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a stored section that is read for a range holds every entry of it (section_fences)	design	active
+verification/verus/section_fences/laws.rs	-	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a stored section that is read for a range holds every entry of it (section_fences)	design	active
+verification/verus/section_fences/laws.rs	section_fences	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a stored section that is read for a range holds every entry of it (section_fences)	design	active
+verification/verus/section_fences/proof.rs	-	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a stored section that is read for a range holds every entry of it (section_fences)	design	active
+verification/verus/section_fences/proof.rs	section_fences	verus	keep	r-w4-query	SECTION-FENCES-1: the part of a stored section that is read for a range holds every entry of it (section_fences)	design	active
+rust/crates/index/src/section/page_rows.rs	section_page_rows	verus	keep	r-w4-query	SECTION-PAGE-ROWS-1..2: a front stops with a full page, and what it drops adds nothing (section_page_rows)	design	active
+rust/crates/index/src/section/front.rs	section_page_rows	verus	keep	r-w4-query	SECTION-PAGE-ROWS-1..2: a front stops with a full page, and what it drops adds nothing (section_page_rows)	design	active
+verification/verus/section_page_rows/area.json	-	verus	keep	r-w4-query	SECTION-PAGE-ROWS-1..2: a front stops with a full page, and what it drops adds nothing (section_page_rows)	design	active
+verification/verus/section_page_rows/area.json	section_page_rows	verus	keep	r-w4-query	SECTION-PAGE-ROWS-1..2: a front stops with a full page, and what it drops adds nothing (section_page_rows)	design	active
+verification/verus/section_page_rows/laws.rs	-	verus	keep	r-w4-query	SECTION-PAGE-ROWS-1..2: a front stops with a full page, and what it drops adds nothing (section_page_rows)	design	active
+verification/verus/section_page_rows/laws.rs	section_page_rows	verus	keep	r-w4-query	SECTION-PAGE-ROWS-1..2: a front stops with a full page, and what it drops adds nothing (section_page_rows)	design	active
+verification/verus/section_page_rows/proof.rs	-	verus	keep	r-w4-query	SECTION-PAGE-ROWS-1..2: a front stops with a full page, and what it drops adds nothing (section_page_rows)	design	active
+verification/verus/section_page_rows/proof.rs	section_page_rows	verus	keep	r-w4-query	SECTION-PAGE-ROWS-1..2: a front stops with a full page, and what it drops adds nothing (section_page_rows)	design	active

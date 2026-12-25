@@ -8,21 +8,16 @@ use std::{collections::BTreeSet, ops::Range};
 
 use rtdb_value::{error::Result, index_key::KeyRange};
 
-use super::{ENTRIES_START, Restarts, ScanDirection, SECTION_FORMAT, Section, SignedEntry, corrupt, take_entry};
+use super::{
+    ENTRIES_START, Restarts, ScanDirection, SECTION_FORMAT, Section, SignedEntry, corrupt,
+    key_run::{self, Fence, Place}, take_entry,
+};
 
 /// The search for one end of a range stops where the two known restarts around it are at most this many bytes apart.
 const NARROW: u64 = 128 << 10;
 
 /// The stored size of a restart in the directory.
 const RECORD: u64 = Restarts::RECORD as u64;
-
-/// A restart whose key is known.
-#[derive(Clone, Debug)]
-struct Fence {
-    slot: u64,
-    offset: u64,
-    key: Vec<u8>,
-}
 
 /// What a reader knows of a stored section before it reads entries.
 #[derive(Clone, Debug)]
@@ -33,7 +28,7 @@ pub struct SectionOutline {
     end: u64,
     /// The greatest key.
     last: Vec<u8>,
-    /// In order of their slots, and so of their keys. The first is the first restart.
+    /// In order of their slots, and so of their keys. The first is the first restart, and it is always there.
     fences: Vec<Fence>,
 }
 
@@ -174,7 +169,7 @@ fn position(at: u64) -> Result<usize> { usize::try_from(at).map_err(|_| corrupt(
 impl SectionOutline {
     /// Whether an entry can lie in `range`.
     pub fn may_hold(&self, (lo, hi): &KeyRange) -> bool {
-        *lo <= self.last && (hi.is_empty() || self.fences.first().is_some_and(|first| first.key < *hi))
+        key_run::may_hold(&self.fences, &self.last, lo, hi)
     }
 
     /// The memory that the outline holds.
@@ -184,13 +179,11 @@ impl SectionOutline {
 
     /// Adds the key of a restart. A key that contradicts a known one is damage.
     pub fn learn(&mut self, slot: u64, offset: u64, key: Vec<u8>) -> Result<()> {
-        let at = self.fences.partition_point(|fence| fence.slot < slot);
-        if self.fences.get(at).is_some_and(|fence| fence.slot == slot) { return Ok(()); }
-        let below = at.checked_sub(1).and_then(|before| self.fences.get(before));
-        if below.is_some_and(|fence| fence.key > key) || self.fences.get(at).is_some_and(|fence| fence.key < key) || key > self.last {
-            return Err(corrupt("An index section's entries are out of order"));
+        match key_run::joins(&self.fences, slot, &key, &self.last) {
+            Place::Known => {}
+            Place::At(at) => self.fences.insert(at, Fence { slot, offset, key }),
+            Place::Damage => return Err(corrupt("An index section's entries are out of order")),
         }
-        self.fences.insert(at, Fence { slot, offset, key });
         Ok(())
     }
 
@@ -199,11 +192,7 @@ impl SectionOutline {
 
     /// The last known restart below `range`, or the first of all, and the first known restart past `range`.
     /// Every entry in `range` lies between the two.
-    fn around(&self, (lo, hi): &KeyRange) -> (usize, usize) {
-        let from = self.fences.partition_point(|fence| fence.key < *lo).saturating_sub(1);
-        let to = if hi.is_empty() { self.fences.len() } else { self.fences.partition_point(|fence| fence.key < *hi) };
-        (from, to.max(from + 1))
-    }
+    fn around(&self, (lo, hi): &KeyRange) -> (usize, usize) { key_run::around(&self.fences, lo, hi) }
 
     /// The part that holds every entry of `range`, as far as the known restarts tell.
     pub fn part(&self, range: &KeyRange) -> SectionPart {

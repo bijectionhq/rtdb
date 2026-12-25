@@ -1,0 +1,242 @@
+//! Where the entries of a key range stand: in a run in memory, and in a stored section of which some restarts are known.
+//!
+//! The entries of a section are in key order, so those of a range are one run. A reader of a stored section knows the keys
+//! of some restarts only, its fences. It reads from the last fence below the range to the first one past it, and no entry of
+//! the range may lie outside of that. The Verus area is `section_fences`.
+
+#![allow(unexpected_cfgs, clippy::len_zero)]
+
+use std::cmp::Ordering;
+
+use rtdb_value::{algebra::cut, lex_native};
+#[cfg(verus_keep_ghost)]
+use rtdb_value::{index_key::ends_above, lex};
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// A restart whose key is known.
+#[cfg_attr(not(verus_keep_ghost), derive(Clone, Debug))]
+pub(super) struct Fence {
+    pub slot: u64,
+    pub offset: u64,
+    pub key: Vec<u8>,
+}
+
+/// What a reader does with the key of a restart that it was told.
+pub(super) enum Place {
+    Known,
+    /// The key joins the fences at this place.
+    At(usize),
+    /// It contradicts the order of the keys that are known.
+    Damage,
+}
+
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// The keys do not fall.
+pub(super) open spec fn in_key_order<T>(items: Seq<T>, key_of: spec_fn(T) -> Seq<u8>) -> bool {
+    forall|i: int, j: int| 0 <= i <= j < items.len() ==> !lex::before(key_of(#[trigger] items[j]), key_of(#[trigger] items[i]))
+}
+
+/// The fences are in the order of their slots, and their keys do not fall.
+pub(super) open spec fn fenced(fences: Seq<Fence>) -> bool {
+    &&& forall|i: int, j: int| 0 <= i <= j < fences.len() ==> !lex::before((#[trigger] fences[j]).key@, (#[trigger] fences[i]).key@)
+    &&& forall|i: int, j: int| 0 <= i < j < fences.len() ==> (#[trigger] fences[i]).slot < (#[trigger] fences[j]).slot
+}
+
+/// A fence with a new slot and a key between those of its neighbours leaves the fences in order.
+proof fn a_fence_between(fences: Seq<Fence>, at: int, new: Fence)
+    requires
+        fenced(fences), 0 <= at <= fences.len(),
+        at > 0 ==> fences[at - 1].slot < new.slot && !lex::before(new.key@, fences[at - 1].key@),
+        at < fences.len() ==> new.slot < fences[at].slot && !lex::before(fences[at].key@, new.key@),
+    ensures fenced(fences.insert(at, new)),
+{
+    let all = fences.insert(at, new);
+    let old = |i: int| if i < at { i } else { i - 1 };
+    assert forall|i: int| 0 <= i < all.len() && i != at implies #[trigger] all[i] == fences[old(i)] by {}
+    assert(all[at] == new);
+    assert forall|i: int, j: int| 0 <= i <= j < all.len()
+        implies !lex::before((#[trigger] all[j]).key@, (#[trigger] all[i]).key@) by {
+        if i == j {
+            lex::order(all[i].key@, all[i].key@);
+        } else if j == at {
+            assert(all[i] == fences[i]);
+            lex::chained(fences[i].key@, fences[at - 1].key@, new.key@);
+        } else if i == at {
+            assert(all[j] == fences[j - 1]);
+            lex::chained(new.key@, fences[at].key@, fences[j - 1].key@);
+        } else {
+            assert(all[i] == fences[old(i)] && all[j] == fences[old(j)]);
+        }
+    }
+    assert forall|i: int, j: int| 0 <= i < j < all.len() implies (#[trigger] all[i]).slot < (#[trigger] all[j]).slot by {
+        if j == at {
+            assert(all[i] == fences[i]);
+            assert(fences[i].slot <= fences[at - 1].slot);
+        } else if i == at {
+            assert(all[j] == fences[j - 1]);
+            assert(fences[at].slot <= fences[j - 1].slot);
+        } else {
+            assert(all[i] == fences[old(i)] && all[j] == fences[old(j)]);
+        }
+    }
+}
+
+}
+
+/// Where the items of a range start and end among items in key order. `below` tells that a key lies before the start of the
+/// range, and `reached` that it lies before its end.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    with Ghost(key_of): Ghost<spec_fn(T) -> Seq<u8>>, Ghost(low): Ghost<Seq<u8>>, Ghost(high): Ghost<Seq<u8>>
+    requires
+        in_key_order(items@, key_of),
+        forall|item: &T| #[trigger] call_requires(below, (item,)),
+        forall|item: &T, held: bool| #[trigger] call_ensures(below, (item,), held) ==> held == lex::before(key_of(*item), low),
+        forall|item: &T| #[trigger] call_requires(reached, (item,)),
+        forall|item: &T, held: bool| #[trigger] call_ensures(reached, (item,), held) ==> held == ends_above(high, key_of(*item)),
+    ensures
+        out.0 <= out.1 <= items@.len(),
+        forall|i: int| 0 <= i < items@.len() ==> (out.0 <= i < out.1)
+            == (!lex::before(key_of(#[trigger] items@[i]), low) && ends_above(high, key_of(items@[i]))),
+))]
+pub(super) fn run<T, B: Fn(&T) -> bool, R: Fn(&T) -> bool>(items: &[T], below: B, reached: R) -> (usize, usize) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost starts = |item: T| lex::before(key_of(item), low);
+        let ghost goes_on = |item: T| ends_above(high, key_of(item));
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int, j: int| 0 <= i < j < items@.len() && starts(#[trigger] items@[j])
+            implies starts(#[trigger] items@[i]) by { lex::trails(key_of(items@[i]), key_of(items@[j]), low); }
+        assert forall|i: int, j: int| 0 <= i < j < items@.len() && goes_on(#[trigger] items@[j])
+            implies goes_on(#[trigger] items@[i]) by {
+            if high.len() > 0 { lex::trails(key_of(items@[i]), key_of(items@[j]), high); }
+        }
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(starts) }
+    let first = cut::partition_point(items, below);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert(cut::descends(items@, goes_on, first as int, items@.len() as int));
+    }
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(goes_on) }
+    let past = cut::partition_within(items, first, items.len(), reached);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int| 0 <= i < items@.len() implies (first <= i < past)
+            == (!lex::before(key_of(#[trigger] items@[i]), low) && ends_above(high, key_of(items@[i]))) by {
+            if i < first { assert(starts(items@[i])); } else { assert(!starts(items@[i])); }
+            if first <= i {
+                if i < past { assert(goes_on(items@[i])); } else { assert(!goes_on(items@[i])); }
+            }
+        }
+    }
+    (first, past)
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == lex::before(left@, right@)))]
+fn before(left: &[u8], right: &[u8]) -> bool { matches!(lex_native::compare(left, right), Ordering::Less) }
+
+/// The last fence below the range, or the first of all, and the first fence past the range, or their number.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires fenced(fences@), fences@.len() > 0,
+    ensures
+        out.0 < out.1 <= fences@.len(),
+        out.0 > 0 ==> lex::before(fences@[out.0 as int].key@, lo@),
+        out.1 < fences@.len() ==> !ends_above(hi@, fences@[out.1 as int].key@),
+))]
+pub(super) fn around(fences: &[Fence], lo: &[u8], hi: &[u8]) -> (usize, usize) {
+    #[cfg(verus_keep_ghost)]
+    proof_decl! {
+        let ghost starts = |fence: Fence| lex::before(fence.key@, lo@);
+        let ghost goes_on = |fence: Fence| ends_above(hi@, fence.key@);
+    }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|i: int, j: int| 0 <= i < j < fences@.len() && starts(#[trigger] fences@[j])
+            implies starts(#[trigger] fences@[i]) by { lex::trails(fences@[i].key@, fences@[j].key@, lo@); }
+        assert forall|i: int, j: int| 0 <= i < j < fences@.len() && goes_on(#[trigger] fences@[j])
+            implies goes_on(#[trigger] fences@[i]) by {
+            if hi@.len() > 0 { lex::trails(fences@[i].key@, fences@[j].key@, hi@); }
+        }
+    }
+    let starts_below = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == lex::before(fence.key@, lo@)))]
+        |fence: &Fence| -> bool { before(fence.key.as_slice(), lo) }
+    };
+    let ends_past = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == ends_above(hi@, fence.key@)))]
+        |fence: &Fence| -> bool { hi.len() == 0 || before(fence.key.as_slice(), hi) }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(starts) }
+    let below = cut::partition_point(fences, starts_below);
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(goes_on) }
+    let reached = cut::partition_point(fences, ends_past);
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        if below > 0 { assert(starts(fences@[below - 1])); }
+        assert forall|i: int| reached <= i < fences@.len() implies !ends_above(hi@, (#[trigger] fences@[i]).key@) by {
+            assert(!goes_on(fences@[i]));
+        }
+    }
+    let from = if below == 0 { 0 } else { below - 1 };
+    (from, if reached > from { reached } else { from + 1 })
+}
+
+/// Whether a section between its first fence and its greatest key can hold an entry of the range.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires fences@.len() > 0,
+    ensures forall|key: Seq<u8>| !lex::before(key, fences@[0].key@) && !#[trigger] lex::before(last@, key)
+        && !lex::before(key, lo@) && ends_above(hi@, key) ==> out,
+))]
+pub(super) fn may_hold(fences: &[Fence], last: &[u8], lo: &[u8], hi: &[u8]) -> bool {
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|key: Seq<u8>| !lex::before(key, fences@[0].key@) && !#[trigger] lex::before(last@, key)
+            && !lex::before(key, lo@) && ends_above(hi@, key)
+            implies !lex::before(last@, lo@) && ends_above(hi@, fences@[0].key@) by {
+            lex::chained(lo@, key, last@);
+            if hi@.len() > 0 { lex::trails(fences@[0].key@, key, hi@); }
+        }
+    }
+    !before(last, lo) && (hi.len() == 0 || before(fences[0].key.as_slice(), hi))
+}
+
+/// Where the key of the restart in `slot` joins the fences of a section whose greatest key is `last`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires fenced(fences@),
+    ensures
+        out matches Place::At(at) ==> {
+            &&& at <= fences@.len()
+            &&& !lex::before(last@, key@)
+            &&& forall|new: Fence| new.slot == slot && new.key@ == key@ ==> #[trigger] fenced(fences@.insert(at as int, new))
+        },
+        out is Known ==> exists|i: int| 0 <= i < fences@.len() && (#[trigger] fences@[i]).slot == slot,
+))]
+pub(super) fn joins(fences: &[Fence], slot: u64, key: &[u8], last: &[u8]) -> Place {
+    let earlier = {
+        #[cfg_attr(verus_keep_ghost, verus_spec(held => ensures held == (fence.slot < slot)))]
+        |fence: &Fence| -> bool { fence.slot < slot }
+    };
+    #[cfg(verus_keep_ghost)]
+    proof_with! { Ghost(|fence: Fence| fence.slot < slot) }
+    let at = cut::partition_point(fences, earlier);
+    if at < fences.len() {
+        if fences[at].slot == slot { return Place::Known; }
+        if before(fences[at].key.as_slice(), key) { return Place::Damage; }
+    }
+    if at > 0 && before(key, fences[at - 1].key.as_slice()) || before(last, key) { return Place::Damage; }
+    #[cfg(verus_keep_ghost)]
+    proof! {
+        assert forall|new: Fence| new.slot == slot && new.key@ == key@
+            implies #[trigger] fenced(fences@.insert(at as int, new)) by { a_fence_between(fences@, at as int, new); }
+    }
+    Place::At(at)
+}

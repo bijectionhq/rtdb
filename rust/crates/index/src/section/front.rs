@@ -8,7 +8,7 @@ use std::borrow::Borrow;
 
 use rtdb_value::index_key::KeyRange;
 
-use super::{HeadSection, ScanDirection, Section, SignedEntry};
+use super::{HeadSection, ScanDirection, Section, Sign, SignedEntry, page_rows::{self, PageRows}, selection::Selection, weight};
 use crate::derive::sliced_entry_key;
 
 /// What a page asks of the front of a range.
@@ -40,16 +40,15 @@ pub struct Front<T> {
     cut: u64,
     reading: Reading,
     kept: Vec<T>,
-    /// The row keys before the current one of which an entry was kept, and how many entries were kept for them.
-    keys: usize,
-    settled: usize,
+    /// The row keys before the current one.
+    left: PageRows,
     at: Option<Vec<u8>>,
     goes_on: bool,
 }
 
 impl<T: Borrow<SignedEntry>> Front<T> {
     pub fn new(cut: u64, reading: Reading) -> Self {
-        Self { cut, reading, kept: Vec::new(), keys: 0, settled: 0, at: None, goes_on: false }
+        Self { cut, reading, kept: Vec::new(), left: PageRows::new(reading.keys), at: None, goes_on: false }
     }
 
     /// Takes the next entries of the range, which are given in key order. Tells whether the page needs more of them.
@@ -65,22 +64,21 @@ impl<T: Borrow<SignedEntry>> Front<T> {
     /// Stops only between two row keys, so no version of a row is left behind.
     fn offer(&mut self, entry: T) -> bool {
         let next: &SignedEntry = entry.borrow();
-        if next.at > self.cut { return true; }
+        if weight(Selection::All, self.cut, next) == 0 { return true; }
         let key = row_key(next, self.reading.sliced);
         if self.at.as_deref() != Some(key) {
-            if self.kept.len() > self.settled { self.keys += 1; }
-            self.settled = self.kept.len();
-            if self.keys >= self.reading.keys.max(1) {
+            let Some(left) = self.left.leaves(self.kept.len()) else {
                 self.goes_on = true;
                 return false;
-            }
+            };
+            self.left = left;
             let at = self.at.get_or_insert_default();
             at.clear();
             at.extend_from_slice(key);
         }
         let ends = self.kept.last().is_some_and(|last| {
             let last: &SignedEntry = last.borrow();
-            last.sign != next.sign && last.version == next.version && last.key == next.key
+            page_rows::cancels(last.version == next.version && last.key == next.key, last.sign == Sign::Plus, next.sign == Sign::Plus)
         });
         if ends { self.kept.pop(); } else { self.kept.push(entry); }
         true
@@ -135,7 +133,7 @@ impl HeadSection {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{projection::VersionId, section::{Sign, Summary}};
+    use crate::{projection::VersionId, section::Summary};
 
     const WHOLE: KeyRange = (Vec::new(), Vec::new());
 

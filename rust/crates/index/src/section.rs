@@ -32,6 +32,9 @@ mod clock;
 pub mod front;
 mod key;
 pub mod key_order;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod key_run;
+mod page_rows;
 pub mod part;
 mod selection;
 
@@ -659,11 +662,9 @@ impl Section {
     /// Positions in the shared run, confined to this section's window.
     fn indexes_in_range(&self, range: &KeyRange) -> Range<usize> {
         let held = self.entries();
-        let first = held.partition_point(|entry| entry.key.as_slice() < range.0.as_slice());
-        let (_, from) = held.split_at(first);
-        let length = from.partition_point(|entry| KeySpan::of(range).holds(&entry.key));
-        let start = self.window.start + first;
-        start..start + length
+        let starts = KeySpan::new(&range.0, &[]);
+        let (first, past) = key_run::run(held, |entry| !starts.holds(&entry.key), |entry| KeySpan::of(range).reaches(&entry.key));
+        self.window.start + first..self.window.start + past
     }
 
     fn is_sliced(&self, range: &KeyRange) -> bool {

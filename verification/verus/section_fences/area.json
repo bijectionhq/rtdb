@@ -1,0 +1,157 @@
+{
+  "summary": "Where the entries of a key range stand in a section: among entries in memory they are one run, and in a stored section of which some restarts are known the part between two fences holds every one of them. A section is passed over only where no key of the range lies between its first and its greatest key, and the key of a restart joins the fences only where they stay in order.",
+  "caller_sources": [
+    "rust/crates/index/src/section.rs",
+    "rust/crates/index/src/section/part.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::key_run::a_fence_between": "rust/crates/index/src/section/key_run.rs",
+    "proof::key_run::run": "rust/crates/index/src/section/key_run.rs",
+    "proof::key_run::before": "rust/crates/index/src/section/key_run.rs",
+    "proof::key_run::around": "rust/crates/index/src/section/key_run.rs",
+    "proof::key_run::may_hold": "rust/crates/index/src/section/key_run.rs",
+    "proof::key_run::joins": "rust/crates/index/src/section/key_run.rs",
+    "proof::laws::a_part_holds_its_range": "verification/verus/section_fences/laws.rs"
+  },
+  "controls": {
+    "the_run_ends_an_entry_early": {
+      "defect": "The last entry of a range is not in its run.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "    (first, past)\n",
+          "replace": "    (first, if past > first { past - 1 } else { past })\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "function": "run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_equal_key_is_before": {
+      "defect": "A key counts as lying before one that is equal to it, so a range loses its first key.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "matches!(lex_native::compare(left, right), Ordering::Less) }",
+          "replace": "!matches!(lex_native::compare(left, right), Ordering::Greater) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "function": "before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_starts_at_the_first_fence_of_the_range": {
+      "defect": "A part starts at the first fence that lies in the range, so the entries before that fence are lost.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "let from = if below == 0 { 0 } else { below - 1 };",
+          "replace": "let from = if below == fences.len() { below - 1 } else { below };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "function": "around",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_part_ends_a_fence_early": {
+      "defect": "A part ends one fence before the range does.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "(from, if reached > from { reached } else { from + 1 })",
+          "replace": "(from, from + 1)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "function": "around",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_section_that_ends_in_the_range_is_skipped": {
+      "defect": "A section is passed over because it ends before the range does.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "!before(last, lo) && (hi.len()",
+          "replace": "!before(last, hi) && (hi.len()"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_key_out_of_order_is_learned": {
+      "defect": "The key of a restart above the greatest key of its section joins the fences.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": " || before(last, key) { return Place::Damage; }",
+          "replace": " { return Place::Damage; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_fence_is_known_before_it_is_read": {
+      "defect": "A restart whose key is not known counts as known.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "find": "if fences[at].slot == slot { return Place::Known; }",
+          "replace": "if fences[at].slot >= slot { return Place::Known; }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/section/key_run.rs",
+          "function": "joins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_entry_at_the_end_of_a_part_is_expected": {
+      "defect": "An entry of the range may stand at the fence at which the part ends.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_fences/laws.rs",
+          "find": "==> at[out.0 as int] <= e && (out.1 < fences@.len() ==> e < at[out.1 as int]),",
+          "replace": "==> at[out.0 as int] < e && (out.1 < fences@.len() ==> e < at[out.1 as int]),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_fences/laws.rs",
+          "function": "a_part_holds_its_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}
