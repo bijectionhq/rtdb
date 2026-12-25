@@ -11,6 +11,8 @@ use crate::{
 pub mod claim;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 pub mod ended;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod entry_changes;
 #[allow(clippy::indexing_slicing, clippy::unwrap_used, reason = "Verus proves that nothing here panics.")]
 pub mod moves;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -20,6 +22,8 @@ mod instant;
 mod timeline;
 
 pub use timeline::{Edit, Timeline};
+
+use entry_changes::{ALL_TIME, Change, Holding};
 
 /// Adapts a stored row version for the shared valid-time index derivation.
 pub trait ProjectableImage {
@@ -111,14 +115,35 @@ pub fn signed<I: ProjectableImage>(
     target: &IndexTarget<'_, I::Backfill>, stamp: (u64, i64), image: &I, sign: Sign, slices: &[(i64, i64)], whole: bool,
     entries: &mut Vec<SignedEntry>,
 ) {
-    signed_change(target, stamp, image, (sign, slices), std::iter::empty(), whole, entries);
+    let asserts = sign == Sign::Plus;
+    let one = [Change { asserts, slice: ALL_TIME }];
+    match holding(&target.projection) {
+        Holding::Slices => {
+            let changes: Vec<_> = slices.iter().map(|&slice| Change { asserts, slice }).collect();
+            write_changes(target, stamp, image, &changes, entries);
+        }
+        Holding::Present => write_changes(target, stamp, image, &one, entries),
+        Holding::Whole => if whole { write_changes(target, stamp, image, &one, entries) },
+    }
 }
 
-/// Retraction and surviving edges share the same version, projection and routing decision.
-fn signed_change<I: ProjectableImage>(
-    target: &IndexTarget<'_, I::Backfill>, stamp: (u64, i64), image: &I,
-    (sign, slices): (Sign, &[(i64, i64)]), surviving: impl Iterator<Item = (i64, i64)>, whole: bool, entries: &mut Vec<SignedEntry>,
+/// How an index of the projection keeps a version.
+fn holding(projection: &Projection) -> Holding {
+    if matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })) {
+        Holding::Present
+    } else if carries_valid_slices(projection) {
+        Holding::Slices
+    } else {
+        Holding::Whole
+    }
+}
+
+/// The signed entries of the changes to one version. All of them share its image, projection and routing decision, so a
+/// retraction names exactly the entries that the assertion wrote.
+fn write_changes<I: ProjectableImage>(
+    target: &IndexTarget<'_, I::Backfill>, stamp: (u64, i64), image: &I, changes: &[Change], entries: &mut Vec<SignedEntry>,
 ) {
+    if changes.is_empty() { return; }
     let projected = image.project(target.added);
     let learned;
     let routing: &dyn VectorRouting = if let Some(router) = target.router {
@@ -132,13 +157,9 @@ fn signed_change<I: ProjectableImage>(
     if carries_valid_slices(projection) {
         let derived = projection.derive(&projected, routing);
         let version = projected.version();
-        let folded = matches!(projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. }));
-        let all_time = [(i64::MIN, i64::MAX)];
-        let slices = if folded { &all_time[..] } else { slices };
+        let folded = holding(projection) == Holding::Present;
         let expiry = if folded { i64::MAX } else { image.expires().unwrap_or(i64::MAX) };
-        let changes = slices.iter().map(|&slice| (sign, slice))
-            .chain(surviving.map(|slice| (Sign::Plus, slice)));
-        for (sign, (from, to)) in changes {
+        for &Change { asserts, slice: (from, to) } in changes {
             if from >= to { continue; }
             entries.extend(derived.entries.iter().map(|(key, payload, summary)| {
                 let mut key = key.clone();
@@ -147,16 +168,17 @@ fn signed_change<I: ProjectableImage>(
                 let mut payload = payload.clone();
                 payload.extend_from_slice(&expiry.to_be_bytes());
                 SignedEntry {
-                    key, version, at: stamp.0, time: stamp.1, sign, payload, summary: summary.clone(),
+                    key, version, at: stamp.0, time: stamp.1, sign: if asserts { Sign::Plus } else { Sign::Minus }, payload,
+                    summary: summary.clone(),
                 }
             }));
         }
-    } else if whole {
-        let (before, after) = match sign {
-            Sign::Minus => (Some(&projected as &dyn RowImage), None),
-            Sign::Plus => (None, Some(&projected as &dyn RowImage)),
-        };
-        entries.extend(projection.delta(stamp, before, after, routing));
+    } else {
+        for change in changes {
+            let row = Some(&projected as &dyn RowImage);
+            let (before, after) = if change.asserts { (None, row) } else { (row, None) };
+            entries.extend(projection.delta(stamp, before, after, routing));
+        }
     }
 }
 
@@ -170,7 +192,6 @@ pub fn whole_slices(projection: &Projection) -> bool {
 }
 
 /// Apply an event over the same timeline for write, history replay and file repair.
-#[allow(clippy::indexing_slicing, reason = "`ended::ended` gives a run inside `remaining`; Verus proves it.")]
 pub fn derive_event<I: ProjectableImage>(
     held: &mut Vec<Asserted<I>>, replaced: (i64, i64), put: Option<I>, stamp: Option<(u64, i64)>,
     indexes: &[IndexTarget<'_, I::Backfill>], delta: &mut IndexDelta,
@@ -180,23 +201,10 @@ pub fn derive_event<I: ProjectableImage>(
         let remaining = &mut version.remaining;
         // Every interior slice ends completely. Only the two outside edges can survive.
         let Some(ended) = ended::ended(remaining, lo, hi) else { return true; };
-        let asserted = &remaining[ended.start..ended.end];
         if let Some(stamp) = stamp {
-            let removed = ended.whole(remaining.len());
-            let at_stamp = std::cell::LazyCell::new(|| {
-                lo <= stamp.1 && stamp.1 < hi && instant::contains_instant(asserted, stamp.1)
-            });
             for target in indexes {
-                let entries = delta.entry(target.key.clone()).or_default();
-                if matches!(target.projection.kind, Kind::Ordered(Ordered::ExpiryFoldedTotal { .. })) {
-                    if *at_stamp {
-                        signed(target, stamp, &version.image, Sign::Minus, asserted, true, entries);
-                    }
-                } else if carries_valid_slices(&target.projection) {
-                    signed_change(target, stamp, &version.image, (Sign::Minus, asserted), ended.surviving(), true, entries);
-                } else if removed {
-                    signed(target, stamp, &version.image, Sign::Minus, asserted, true, entries);
-                }
+                let changes = entry_changes::edited(holding(&target.projection), remaining, ended, lo, hi, stamp.1);
+                write_changes(target, stamp, &version.image, &changes, delta.entry(target.key.clone()).or_default());
             }
         }
         remaining.splice(ended.start..ended.end, ended.surviving());
@@ -204,13 +212,13 @@ pub fn derive_event<I: ProjectableImage>(
     });
     // A put over no instant shows no row, so nothing would ever retract what it asserted.
     if let Some(image) = put.filter(|_| lo < hi) {
-        let remaining = vec![replaced];
         if let Some(stamp) = stamp {
             for target in indexes {
-                signed(target, stamp, &image, Sign::Plus, &remaining, true, delta.entry(target.key.clone()).or_default());
+                let change = entry_changes::put(holding(&target.projection), replaced);
+                write_changes(target, stamp, &image, &[change], delta.entry(target.key.clone()).or_default());
             }
         }
-        held.push(Asserted { image, remaining });
+        held.push(Asserted { image, remaining: vec![replaced] });
     }
 }
 

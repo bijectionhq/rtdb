@@ -104,7 +104,7 @@ pub(crate) proof fn widths_count_instants(cut: u64, edits: Seq<Signed>, window: 
 }
 
 // LAW SECTION-SELECTION-2. A read by valid time answers a version exactly where a full read shows it at some instant of the
-// window. An index retracts only what it asserted, so no instant stands below zero.
+// window. An index retracts only what it asserted, so no instant stands below zero (LAW ENTRY-CHANGES-1).
 pub(crate) proof fn a_window_answers_what_a_full_read_shows(cut: u64, edits: Seq<Signed>, window: Window, now: i64)
     requires
         forall|v: int| window.from <= v < window.to ==> #[trigger] stands(edits, cut, i64::MAX as int, v, now as int) >= 0,
@@ -141,8 +141,8 @@ proof fn widths_count_instants_as_of(cut: u64, edits: Seq<Signed>, born: i64, wi
 }
 
 // LAW SECTION-SELECTION-3. A read by both clocks answers a version exactly where a full read shows it at some instant of
-// both windows. The valid time of a version only shrinks after it was written, so the first instant at which it can be
-// seen decides.
+// both windows. The valid time of a version only shrinks after it was written (LAW ENTRY-CHANGES-2), so the first instant at
+// which it can be seen decides.
 pub(crate) proof fn both_windows_answer_what_a_full_read_shows(
     cut: u64, edits: Seq<Signed>, born: i64, window: Window, now: i64, system: Window,
 )

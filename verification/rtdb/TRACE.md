@@ -1092,6 +1092,7 @@ The table says what is registered. A run record says what passed.
 | [`ended_slot`](../verus/ended_slot/area.json) | 9 | 12 | `rust/crates/history/src/row_deadline/ended_slot.rs` |
 | [`entity_handle`](../verus/entity_handle/area.json) | 5 | 4 | `rust/crates/value/src/id/handle.rs` |
 | [`entry`](../verus/entry/area.json) | 73 | 45 | `rust/crates/fold-persisted/src/catalog/pages/head.rs`, `rust/crates/history/src/entry/placement.rs`, `rust/crates/history/src/entry/validation.rs`, `rust/crates/history/src/entry/wire.rs`, `rust/crates/value/src/schema/frame.rs`, `rust/crates/value/src/submessage.rs`, `rust/crates/value/src/varint.rs` |
+| [`entry_changes`](../verus/entry_changes/area.json) | 10 | 8 | `rust/crates/index/src/derive/entry_changes.rs` |
 | [`entry_step`](../verus/entry_step/area.json) | 3 | 2 | `rust/crates/cell/src/residency/entry_step.rs` |
 | [`epoch_mask`](../verus/epoch_mask/area.json) | 12 | 12 | `rust/crates/value/src/domain/declared.rs`, `rust/crates/value/src/epochs/mask.rs` |
 | [`epoch_step`](../verus/epoch_step/area.json) | 21 | 15 | `rust/crates/value/src/epochs/advance_step.rs`, `rust/crates/value/src/epochs/compare_step.rs` |

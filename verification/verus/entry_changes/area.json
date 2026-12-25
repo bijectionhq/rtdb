@@ -1,0 +1,159 @@
+{
+  "summary": "What an event writes into an index for one version of its row, for each way in which an index keeps a version: the entries add up to what the version has in the index after the event, less what it had. So no instant is taken back more often than it was put in, and what an index has of a version only shrinks.",
+  "caller_sources": [
+    "rust/crates/index/src/derive.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::entry_changes::count_joined": "rust/crates/index/src/derive/entry_changes.rs",
+    "proof::entry_changes::count_is_held": "rust/crates/index/src/derive/entry_changes.rs",
+    "proof::entry_changes::one_counts": "rust/crates/index/src/derive/entry_changes.rs",
+    "proof::entry_changes::an_edit_changes_the_count": "rust/crates/index/src/derive/entry_changes.rs",
+    "proof::entry_changes::the_edges_survive": "rust/crates/index/src/derive/entry_changes.rs",
+    "proof::entry_changes::one_more_change": "rust/crates/index/src/derive/entry_changes.rs",
+    "proof::entry_changes::edited": "rust/crates/index/src/derive/entry_changes.rs",
+    "proof::entry_changes::put": "rust/crates/index/src/derive/entry_changes.rs",
+    "proof::laws::the_index_has_what_is_left": "verification/verus/entry_changes/laws.rs",
+    "proof::laws::a_version_only_shrinks": "verification/verus/entry_changes/laws.rs"
+  },
+  "controls": {
+    "what_is_left_after_an_edit_is_lost": {
+      "defect": "The part of a slice after an edit is not put in again, so a search no longer finds the row there.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "                changes.push(Change { asserts: true, slice: right });\n",
+          "replace": "                let _ = right;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "function": "edited",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "what_is_left_before_an_edit_is_lost": {
+      "defect": "The part of a slice before an edit is not put in again.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "                changes.push(Change { asserts: true, slice: left });\n",
+          "replace": "                let _ = left;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "function": "edited",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "an_ended_slice_stays": {
+      "defect": "The slices that an edit ends stay in the index.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "                changes.push(ends);\n",
+          "replace": "                let _ = ends;\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "function": "edited",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_part_ends_the_whole": {
+      "defect": "An index with one entry for a version takes it back when a part of the version ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "if part.whole(slices.len()) {",
+          "replace": "if part.start == 0 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "function": "edited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_total_forgets_no_row": {
+      "defect": "A total that folds expiry keeps a row that no longer shows the present.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "if lo <= now && now < hi && instant",
+          "replace": "if lo < now && now < hi && instant"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "function": "edited",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_new_version_names_all_time": {
+      "defect": "A new version is put in over all of valid time, where the index has one entry for each slice.",
+      "mutate": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "find": "Holding::Slices => slice, _ => ALL_TIME",
+          "replace": "_ => ALL_TIME"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/index/src/derive/entry_changes.rs",
+          "function": "put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_last_edit_is_not_counted": {
+      "defect": "The law expects the index to have what stood before the last edit.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry_changes/laws.rs",
+          "find": "ensures sum(life, events, at) == (if held(life.lives[events - 1], at)",
+          "replace": "ensures sum(life, events - 1, at) == (if held(life.lives[events - 1], at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry_changes/laws.rs",
+          "function": "the_index_has_what_is_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_version_grows": {
+      "defect": "The law expects an index to have more of a version later.",
+      "mutate": [
+        {
+          "file": "verification/verus/entry_changes/laws.rs",
+          "find": "sum(life, late, at) <= sum(life, early, at)",
+          "replace": "sum(life, late, at) >= sum(life, early, at)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/entry_changes/laws.rs",
+          "function": "a_version_only_shrinks",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

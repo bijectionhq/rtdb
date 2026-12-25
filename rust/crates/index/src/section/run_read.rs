@@ -360,9 +360,7 @@ pub(super) fn read_run<'a, S: Stored<'a>>(
             return Err(stored.damage("An index key prefix is not maximal"));
         }
         if shared != 0 { stored.charge(shared)?; }
-        let Some((prefix, _)) = previous.split_at_checked(shared) else {
-            return Err(stored.damage("An index key prefix exceeds its predecessor or limit"));
-        };
+        let (prefix, _) = previous.split_at(shared);
         let mut key: Vec<u8> = Vec::with_capacity(if suffix.len() < usize::MAX - shared { shared + suffix.len() } else { shared });
         key.extend_from_slice(prefix);
         key.extend_from_slice(suffix);

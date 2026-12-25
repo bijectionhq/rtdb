@@ -5,9 +5,9 @@
         "rust/crates/index/src/derive.rs"
       ],
       "require": {
-        "a slice replacement selects the original overlapping assertions and preserves their outside fragments": "(?s)let remaining = &mut version\\.remaining;.*?let Some\\(ended\\) = ended::ended\\(remaining, lo, hi\\) else \\{ return true; \\};\\s*let asserted = &remaining\\[ended\\.start\\.\\.ended\\.end\\];.*?let removed = ended\\.whole\\(remaining\\.len\\(\\)\\);",
-        "original retractions and surviving fragments carry the source image at the replacing position": "(?s)let changes = slices\\.iter\\(\\)\\.map\\(\\|&slice\\| \\(sign, slice\\)\\)\\s*\\.chain\\(surviving\\.map\\(\\|slice\\| \\(Sign::Plus, slice\\)\\)\\);\\s*for \\(sign, \\(from, to\\)\\) in changes.*?else if carries_valid_slices\\(&target\\.projection\\) \\{\\s*signed_change\\(target, stamp, &version\\.image, \\(Sign::Minus, asserted\\), ended\\.surviving\\(\\), true, entries\\);.*?remaining\\.splice\\(ended\\.start\\.\\.ended\\.end, ended\\.surviving\\(\\)\\);",
-        "a put over no instant asserts nothing": "if let Some\\(image\\) = put\\.filter\\(\\|_\\| lo < hi\\) \\{\\s*let remaining = vec!\\[replaced\\];"
+        "a slice replacement selects the original overlapping assertions and preserves their outside fragments": "(?s)let remaining = &mut version\\.remaining;.*?let Some\\(ended\\) = ended::ended\\(remaining, lo, hi\\) else \\{ return true; \\};\\s*if let Some\\(stamp\\) = stamp \\{\\s*for target in indexes \\{\\s*let changes = entry_changes::edited\\(holding\\(&target\\.projection\\), remaining, ended, lo, hi, stamp\\.1\\);",
+        "original retractions and surviving fragments carry the source image at the replacing position": "(?s)for &Change \\{ asserts, slice: \\(from, to\\) \\} in changes \\{.*?sign: if asserts \\{ Sign::Plus \\} else \\{ Sign::Minus \\}.*?write_changes\\(target, stamp, &version\\.image, &changes, delta\\.entry\\(target\\.key\\.clone\\(\\)\\)\\.or_default\\(\\)\\);.*?remaining\\.splice\\(ended\\.start\\.\\.ended\\.end, ended\\.surviving\\(\\)\\);",
+        "a put over no instant asserts nothing": "(?s)if let Some\\(image\\) = put\\.filter\\(\\|_\\| lo < hi\\) \\{.*?entry_changes::put\\(holding\\(&target\\.projection\\), replaced\\);.*?remaining: vec!\\[replaced\\] \\}\\);"
       }
     },
     {

@@ -34,10 +34,10 @@ class ReadShellTests(ShellCase):
         geometry = "a slice replacement selects the original overlapping assertions and preserves their outside fragments"
         signs = "original retractions and surviving fragments carry the source image at the replacing position"
         for law, original, mutant in (
-            (geometry, "&remaining[ended.start..ended.end];", "&remaining[..ended.end];"),
-            (geometry, "ended.whole(remaining.len())", "ended.left.is_none()"),
-            (signs, "(Sign::Minus, asserted), ended.surviving()", "(Sign::Minus, asserted), std::iter::empty()"),
-            (signs, "(Sign::Plus, slice)", "(Sign::Minus, slice)"),
+            (geometry, "remaining, ended, lo, hi, stamp.1)", "remaining, ended, lo, hi, 0)"),
+            (geometry, "edited(holding(&target.projection), ", "edited(Holding::Slices, "),
+            (signs, "&version.image, &changes,", "&version.image, &changes[..1],"),
+            (signs, "sign: if asserts { Sign::Plus } else { Sign::Minus }", "sign: if asserts { Sign::Minus } else { Sign::Plus }"),
             (signs, "remaining.splice(ended.start..ended.end, ended.surviving());", "remaining.drain(ended.start..ended.end);"),
             ("a put over no instant asserts nothing", "put.filter(|_| lo < hi)", "put"),
             ("a pruning merge of a table with an archive reads what its rows keep there before it drops a version",
