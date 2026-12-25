@@ -2619,7 +2619,8 @@
         "rust/crates/history/src/frame_header/plain_commitment.rs",
         "rust/crates/history/src/frame_header/wire.rs",
         "rust/crates/history/src/lineage/audience/layout.rs",
-        "rust/crates/history/src/lineage/fork_genesis.rs"
+        "rust/crates/history/src/lineage/fork_genesis.rs",
+        "rust/crates/history/src/lineage/restore_fields.rs"
       ],
       "in_part": [
         "rust/crates/history/src/certificate.rs",
@@ -4880,6 +4881,7 @@
         "rust/crates/fold-persisted/src/census/held.rs",
         "rust/crates/fold-persisted/src/durable_roots/retained/selection.rs",
         "rust/crates/fold-persisted/src/history/folded_fields.rs",
+        "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
         "rust/crates/fold-persisted/src/history/lineage/caps.rs",
         "rust/crates/fold-persisted/src/history/reservation/grants.rs",
         "rust/crates/fold-persisted/src/history/reservation/listed.rs",
@@ -4894,7 +4896,8 @@
         "rust/crates/fold-persisted/src/persisted/read_set/file_choice.rs",
         "rust/crates/fold-persisted/src/persisted/visible/gather.rs",
         "rust/crates/fold-persisted/src/persisted/visible/receipt.rs",
-        "rust/crates/fold-persisted/src/said_limits.rs"
+        "rust/crates/fold-persisted/src/said_limits.rs",
+        "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs"
       ],
       "left_out": {
         "rust/crates/fold-persisted/src/sections/fields.rs": 2

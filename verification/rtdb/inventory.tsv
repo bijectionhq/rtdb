@@ -12183,3 +12183,11 @@ verification/verus/seek_choices/proof.rs	seek_choices	verus	keep	r-w4-query	SEEK
 verification/verus/filter_meaning/leaf.rs	filter_needs	verus	keep	r-w4-query	FILTER-NEEDS-1: every row that a filter selects meets each need that a seek takes from it	design	active
 verification/verus/typed_value_order/model.rs	filter_needs	verus	keep	r-w4-query	FILTER-NEEDS-1: every row that a filter selects meets each need that a seek takes from it	design	active
 verification/verus/typed_value_order/outside.rs	filter_needs	verus	keep	r-w4-query	FILTER-NEEDS-1: every row that a filter selects meets each need that a seek takes from it	design	active
+rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/fold-persisted/src/sections/catalog/root_fields.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/history/src/lineage/restore_fields.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/fold-persisted/src/history/edits.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/fold-persisted/src/history/lineage_mask.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/fold-persisted/src/sections/catalog.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/history/src/lineage/restore.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active
+rust/crates/tx/src/transact/entry.rs	told	verus	keep	r-w1-core	What was written is what is read, zero as well, and a field that was left out is refused by name (told) [rtdb-wire]	design	active

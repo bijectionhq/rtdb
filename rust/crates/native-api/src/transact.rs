@@ -16,7 +16,7 @@ use tonic::Status;
 
 use rtdb_wire::{told::{field::{present, Refused}, reach::limit_of}, v1 as proto};
 
-use crate::native_fields::{self, CountForm, CountGuardForm};
+use crate::native_fields::{self, CountForm, CountGuardForm, WindowForm, WriteForm};
 
 pub type IndexSpecValidator<'a> = &'a dyn Fn(
     &KindId,
@@ -33,32 +33,30 @@ pub fn request(
     memory: &Arc<MemoryBudget>,
     validate_spec: IndexSpecValidator<'_>,
 ) -> Result<ClientWrite, Status> {
-    let key = decode_retry_key(request.retry_key.as_ref())?.native_ledger_key();
-    let mut require = request.require;
+    let WriteForm { retry_key, mut require, window: WindowForm { not_before, before }, requires, guards, then, otherwise, anchor } =
+        native_fields::write(request);
+    let key = decode_retry_key(retry_key.as_ref())?.native_ledger_key();
     require.sort_unstable();
     require.dedup();
-    let window = request.window.unwrap_or_default();
     Ok(ClientWrite {
         key,
         require,
         window: Window {
-            not_before: window.not_before_micros.map(Timestamp),
-            before: window.before_micros.map(Timestamp),
+            not_before: limit_of("window.not_before", not_before).map_err(lost)?.map(Timestamp),
+            before: limit_of("window.before", before).map_err(lost)?.map(Timestamp),
         },
-        requires: request
-            .requires
+        requires: requires
             .into_iter()
             .map(|guard| decode_guard(guard, memory))
             .collect::<Result<_, _>>()?,
-        guards: request
-            .guards
+        guards: guards
             .into_iter()
             .map(|guard| decode_guard(guard, memory))
             .collect::<Result<_, _>>()?,
-        then: decode_branch(request.ops, memory, validate_spec)?,
-        otherwise: decode_branch(request.otherwise, memory, validate_spec)?,
+        then: decode_branch(then, memory, validate_spec)?,
+        otherwise: decode_branch(otherwise, memory, validate_spec)?,
         // An absent anchor keeps the receipt at Home (SHARD-v1 §11 F8).
-        anchor: request.anchor.map(|anchor| decode_anchor(anchor, memory)).transpose()?,
+        anchor: anchor.map(|anchor| decode_anchor(anchor, memory)).transpose()?,
         client_admission_tag,
     })
 }
@@ -592,20 +590,30 @@ mod tests {
         declared("units").unwrap();
     }
 
+    fn any_time() -> proto::Window {
+        proto::Window { start: Some(proto::window::Start::FromAny(())), end: Some(proto::window::End::ToAny(())) }
+    }
+
     #[test]
     fn a_native_keys_horizon_reaches_the_writer_with_or_without_a_time_window() {
+        use proto::window::{End, Start};
+
         let memory = MemoryBudget::new(1 << 20);
         let no_specs: IndexSpecValidator<'_> = &|_, _, _, _, _, _| Ok(Vec::new());
         let key = ClientKey::until(Timestamp(40), &[7; 16]).unwrap();
         for (window, expected_window) in [
-            (None, (None, None)),
-            (Some(proto::Window { not_before_micros: Some(10), before_micros: Some(25) }), (Some(Timestamp(10)), Some(Timestamp(25)))),
+            (any_time(), (None, None)),
+            (proto::Window { start: Some(Start::NotBefore(10)), end: Some(End::Before(25)) }, (Some(Timestamp(10)), Some(Timestamp(25)))),
         ] {
-            let wire = proto::TransactRequest { retry_key: Some(encode_retry_key(&key)), window, ..Default::default() };
+            let wire = proto::TransactRequest { retry_key: Some(encode_retry_key(&key)), window: Some(window), ..Default::default() };
             let client = request(wire, None, &memory, no_specs).unwrap();
             assert_eq!((client.window.not_before, client.window.before), expected_window);
             assert_eq!(client.key, key.native_ledger_key());
             assert_eq!(client.key.horizon(), Some(Timestamp(40)));
+        }
+        for lost in [None, Some(proto::Window { start: Some(Start::FromAny(())), end: None }), Some(proto::Window { start: None, end: Some(End::ToAny(())) })] {
+            let wire = proto::TransactRequest { retry_key: Some(encode_retry_key(&key)), window: lost, ..Default::default() };
+            assert_eq!(request(wire, None, &memory, no_specs).err().map(|status| status.code()), Some(tonic::Code::InvalidArgument));
         }
         assert_eq!(decode_retry_key(None).unwrap_err().code(), tonic::Code::InvalidArgument);
         assert_eq!(decode_retry_key(Some(&proto::RetryKey { kind: None })).unwrap_err().code(), tonic::Code::InvalidArgument);
@@ -623,7 +631,7 @@ mod tests {
 
         let memory = MemoryBudget::new(1 << 20);
         let key = ClientKey::until(Timestamp(40), &[7; 16]).unwrap();
-        let unanchored = proto::TransactRequest { retry_key: Some(encode_retry_key(&key)), ..Default::default() };
+        let unanchored = proto::TransactRequest { retry_key: Some(encode_retry_key(&key)), window: Some(any_time()), ..Default::default() };
         let bytes = unanchored.encode_to_vec();
         let no_specs: IndexSpecValidator<'_> = &|_, _, _, _, _, _| Ok(Vec::new());
         let decoded = proto::TransactRequest::decode(bytes.as_slice()).unwrap();

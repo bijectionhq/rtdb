@@ -210,6 +210,7 @@ impl World {
             .transact(authenticated(
                 OWNER,
                 native::TransactRequest {
+                    window: flight_support::any_time(),
                     database: MAIN.into(),
                     retry_key: flight_support::native_retry_key(3),
                     ops: vec![
@@ -300,6 +301,7 @@ impl World {
 
     async fn append_ranked_row(&self, id: u8, label: &'static [u8], place: &[u8], body: &str) {
         let reply = NativeClient::new(self.grpc.clone()).transact(authenticated(OWNER, native::TransactRequest {
+            window: flight_support::any_time(),
             database: MAIN.into(),
             retry_key: flight_support::native_retry_key(id + 16),
             ops: vec![native::Op { op: Some(native::op::Op::Put(native::Put {

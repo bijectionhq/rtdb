@@ -14,6 +14,7 @@ mod fork_wire;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod imported;
 pub mod restore;
+mod restore_fields;
 mod audience;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod statement;

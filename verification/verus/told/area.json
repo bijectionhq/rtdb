@@ -3,23 +3,28 @@
   "caller_sources": [
     "rust/crates/adapter-api/src/evidence/retired_wire.rs",
     "rust/crates/adapter-api/src/lib.rs",
+    "rust/crates/adapter-api/src/typed/append.rs",
     "rust/crates/adapter-api/src/typed/fences.rs",
+    "rust/crates/adapter-api/src/typed/retention.rs",
     "rust/crates/adapter-api/src/typed/submit.rs",
     "rust/crates/adapter-server/src/admin/cell_operator.rs",
+    "rust/crates/adapter-server/src/data/adapter/publication.rs",
     "rust/crates/adapter-server/src/protocol/decode/cell.rs",
     "rust/crates/adapter-server/src/protocol/decode/data.rs",
-    "rust/crates/adapter-server/src/data/adapter/publication.rs",
     "rust/crates/adapter-server/src/protocol/native.rs",
+    "rust/crates/fold-persisted/src/history/edits.rs",
     "rust/crates/fold-persisted/src/history/fence_floors.rs",
     "rust/crates/fold-persisted/src/history/held_copies.rs",
+    "rust/crates/fold-persisted/src/history/lineage_mask.rs",
     "rust/crates/fold-persisted/src/history/snapshots.rs",
-    "rust/crates/adapter-api/src/typed/append.rs",
-    "rust/crates/adapter-api/src/typed/retention.rs",
-    "rust/crates/tx/src/family/typed.rs",
-    "rust/crates/tx/src/transact/outcome.rs",
-    "rust/crates/tx/src/family/request.rs",
+    "rust/crates/fold-persisted/src/sections/catalog.rs",
+    "rust/crates/history/src/lineage/restore.rs",
+    "rust/crates/native-api/src/grpc/changes.rs",
     "rust/crates/native-api/src/transact.rs",
-    "rust/crates/native-api/src/grpc/changes.rs"
+    "rust/crates/tx/src/family/request.rs",
+    "rust/crates/tx/src/family/typed.rs",
+    "rust/crates/tx/src/transact/entry.rs",
+    "rust/crates/tx/src/transact/outcome.rs"
   ],
   "flags": [
     "--no-external-by-default",
@@ -49,6 +54,12 @@
     "kept_fields",
     "--verify-module",
     "folded_fields",
+    "--verify-module",
+    "hold_and_mask_fields",
+    "--verify-module",
+    "root_fields",
+    "--verify-module",
+    "restore_fields",
     "--verify-module",
     "laws"
   ],
@@ -120,6 +131,16 @@
     "proof::kept_fields::losses": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::count": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::kept_fields::count_message": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::window": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::window_message": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::write": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::write_message": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::hold_retain": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::hold_retain_message": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::hold_release": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::hold_release_message": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::hold_step": "rust/crates/tx/src/family/kept_fields.rs",
+    "proof::kept_fields::hold_step_message": "rust/crates/tx/src/family/kept_fields.rs",
     "proof::folded_fields::issuer_numbers": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::copies_span": "rust/crates/fold-persisted/src/history/folded_fields.rs",
     "proof::folded_fields::settled": "rust/crates/fold-persisted/src/history/folded_fields.rs",
@@ -139,12 +160,33 @@
     "proof::native_fields::count_guard": "rust/crates/native-api/src/native_fields.rs",
     "proof::native_fields::count_constraint": "rust/crates/native-api/src/native_fields.rs",
     "proof::native_fields::restored_message": "rust/crates/native-api/src/native_fields.rs",
+    "proof::native_fields::window": "rust/crates/native-api/src/native_fields.rs",
+    "proof::native_fields::write": "rust/crates/native-api/src/native_fields.rs",
     "proof::said_limits::key_bound": "rust/crates/fold-persisted/src/said_limits.rs",
     "proof::said_limits::key_bound_message": "rust/crates/fold-persisted/src/said_limits.rs",
     "proof::said_limits::valid_at": "rust/crates/fold-persisted/src/said_limits.rs",
     "proof::said_limits::valid_at_message": "rust/crates/fold-persisted/src/said_limits.rs",
     "proof::said_limits::group_width": "rust/crates/fold-persisted/src/said_limits.rs",
     "proof::said_limits::group_width_message": "rust/crates/fold-persisted/src/said_limits.rs",
+    "proof::hold_and_mask_fields::retain": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+    "proof::hold_and_mask_fields::retain_message": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+    "proof::hold_and_mask_fields::release": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+    "proof::hold_and_mask_fields::release_message": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+    "proof::hold_and_mask_fields::edit": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+    "proof::hold_and_mask_fields::edit_message": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+    "proof::hold_and_mask_fields::masked_row": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+    "proof::hold_and_mask_fields::masked_row_message": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+    "proof::hold_and_mask_fields::exact_mark": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+    "proof::hold_and_mask_fields::exact_mark_message": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+    "proof::hold_and_mask_fields::masked_subject": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+    "proof::hold_and_mask_fields::masked_subject_message": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+    "proof::root_fields::root": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+    "proof::root_fields::root_message": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+    "proof::root_fields::covered_version": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+    "proof::restore_fields::restored": "rust/crates/history/src/lineage/restore_fields.rs",
+    "proof::restore_fields::restored_message": "rust/crates/history/src/lineage/restore_fields.rs",
+    "proof::restore_fields::scope": "rust/crates/history/src/lineage/restore_fields.rs",
+    "proof::restore_fields::scope_message": "rust/crates/history/src/lineage/restore_fields.rs",
     "proof::laws::a_hold_decision_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_decision_without_its_reading_drops_nothing": "verification/verus/told/laws.rs",
     "proof::laws::silence_drops_nothing": "verification/verus/told/laws.rs",
@@ -175,7 +217,13 @@
     "proof::laws::a_kept_count_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_kept_constraint_crosses": "verification/verus/told/laws.rs",
     "proof::laws::a_guard_without_its_time_is_refused": "verification/verus/told/laws.rs",
-    "proof::laws::a_count_without_an_end_is_refused": "verification/verus/told/laws.rs"
+    "proof::laws::a_count_without_an_end_is_refused": "verification/verus/told/laws.rs",
+    "proof::laws::a_restore_goes_back_where_it_was_sent": "verification/verus/told/laws.rs",
+    "proof::laws::a_kept_write_keeps_its_arms": "verification/verus/told/laws.rs",
+    "proof::laws::a_hold_keeps_its_basis_and_its_end": "verification/verus/told/laws.rs",
+    "proof::laws::a_mask_reaches_what_it_named": "verification/verus/told/laws.rs",
+    "proof::laws::a_root_covers_what_it_said": "verification/verus/told/laws.rs",
+    "proof::laws::a_write_without_its_deadline_is_refused": "verification/verus/told/laws.rs"
   },
   "controls": {
     "a_missing_field_has_a_wrong_length": {
@@ -2412,6 +2460,720 @@
           "file": "rust/crates/fold-persisted/src/said_limits.rs",
           "function": "key_bound",
           "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_goes_back_to_its_root": {
+      "defect": "A replay takes the log position of the root for the version that the restore went back to.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "find": "    RestoredFields { cap, position, at, root,",
+          "replace": "    RestoredFields { cap, position: at, at: position, root,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "function": "restored",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_is_recorded_at_its_root": {
+      "defect": "The record of a restore names the position of the root as its version.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "find": "position: Some(position), at: Some(at), root: Some(root),",
+          "replace": "position: Some(at), at: Some(position), root: Some(root),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "function": "restored_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_restore_loses_the_one_before": {
+      "defect": "The record of a second restore says that it is the first.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "find": "root: Some(root),\n        kept, scope_change, previous_marker,",
+          "replace": "root: Some(root),\n        kept, scope_change, previous_marker: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "function": "restored_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_restored_database_is_the_kept_fork": {
+      "defect": "The database that was restored is read from the fork that keeps what was undone.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "find": "    ScopeFields { database, retry_digest, predecessor_epoch, successor_epoch, pool, cell, cut_time_micros, proof, kept_database }",
+          "replace": "    ScopeFields { database: kept_database, retry_digest, predecessor_epoch, successor_epoch, pool, cell, cut_time_micros, proof, kept_database: database }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "function": "scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_cell_of_a_restore_is_its_pool": {
+      "defect": "The record of a restore names its pool as the Cell.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "find": "pool: Some(pool), cell: Some(cell),",
+          "replace": "pool: Some(cell), cell: Some(pool),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "function": "scope_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hold_is_recorded_on_its_publication": {
+      "defect": "The record of a hold names the version of its publication as what it keeps.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "basis: Some(basis), valid_at: Some(valid_at), expires_at: Some(expires_at),\n        row: Some(row), address: Some(address), publication_written: Some(publication_written),",
+          "replace": "basis: Some(publication_written), valid_at: Some(valid_at), expires_at: Some(expires_at),\n        row: Some(row), address: Some(address), publication_written: Some(basis),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "retain_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_recorded_hold_expires_at_its_valid_time": {
+      "defect": "A hold that is read from its record expires at the time that it reads.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "    RetainFields { id, owner, basis, valid_at, expires_at,",
+          "replace": "    RetainFields { id, owner, basis, valid_at: expires_at, expires_at: valid_at,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "retain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hold_is_released_by_its_id": {
+      "defect": "The owner of a released hold is read from its id.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "    ReleaseFields { id, owner }",
+          "replace": "    ReleaseFields { id: owner, owner: id }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_release_is_recorded_backwards": {
+      "defect": "The record of a release names the owner as the hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "ScopedHoldRelease { id: Some(id), owner: Some(owner) }",
+          "replace": "ScopedHoldRelease { id: Some(owner), owner: Some(id) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "release_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_hold_is_observed_at_the_floor": {
+      "defect": "A hold is judged at the floor of the history, not at the time when it was observed.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "    EditFields { observed_at, floor, command }",
+          "replace": "    EditFields { observed_at: floor, floor: observed_at, command }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "edit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_floor_of_a_hold_is_its_time": {
+      "defect": "The record of a hold names the time of its observation as the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "ScopedHoldEdit { observed_at: Some(observed_at), floor: Some(floor),",
+          "replace": "ScopedHoldEdit { observed_at: Some(observed_at), floor: Some(observed_at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "edit_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_masked_row_swaps_position_and_ordinal": {
+      "defect": "The position of a masked version is read from its place in the commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "(Some(time), Some(version), Some(ordinal)) => Some(Mark { time, version, ordinal }),\n        _ => None,\n    };",
+          "replace": "(Some(time), Some(version), Some(ordinal)) => Some(Mark { time, version: ordinal, ordinal: version }),\n        _ => None,\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "masked_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_masked_row_loses_its_cell": {
+      "defect": "The record of a masked row of a Cell says that it was at home.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "place: Some(place), cell, row: Some(row),",
+          "replace": "place: Some(place), cell: None, row: Some(row),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "masked_row_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_masked_row_loses_its_deadline": {
+      "defect": "The record of a masked row says that it never expires.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "version_ordinal: Some(ordinal), deadline, projections, groups,",
+          "replace": "version_ordinal: Some(ordinal), deadline: None, projections, groups,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "masked_row_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exact_mark_swaps_version_and_ordinal": {
+      "defect": "An erase of one version reaches another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "MaskedVersionMark { time, ordinal, version } = wire;\n    match (time, version, ordinal) {",
+          "replace": "MaskedVersionMark { time, ordinal, version } = wire;\n    match (time, ordinal, version) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "exact_mark",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_exact_mark_is_recorded_backwards": {
+      "defect": "The record of an erase of one version names another one.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "version: Some(version), ordinal: Some(ordinal) }\n}",
+          "replace": "version: Some(ordinal), ordinal: Some(version) }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "exact_mark_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_torn_mark_is_none": {
+      "defect": "An erase of a whole row that lost a part of its mark is taken for none, so the row stays readable.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "        _ => Told::Torn,\n    };",
+          "replace": "        _ => Told::Nothing,\n    };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "masked_subject",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_subject_loses_its_mark": {
+      "defect": "The record of an erase of a whole row says that there was none.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "        Some(Mark { time, version, ordinal }) => (Some(time), Some(version), Some(ordinal)),",
+          "replace": "        Some(_) => (None, None, None),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "function": "masked_subject_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_swaps_its_floor": {
+      "defect": "The floor of the readers is read from the time that a root covers, so history goes that they still read.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+          "find": "fold, t_through, reader_lease_floor, writer_history_floor, frontier }\n}",
+          "replace": "fold, t_through: reader_lease_floor, reader_lease_floor: t_through, writer_history_floor, frontier }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+          "function": "root",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_raises_the_floor_of_the_writer": {
+      "defect": "The record of a root names all that it covers as the floor of its writer.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+          "find": "writer_history_floor: Some(writer_history_floor), frontier:",
+          "replace": "writer_history_floor: Some(through), frontier:"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+          "function": "root_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_loses_its_version": {
+      "defect": "The record of a root of a fork says that it covers the version of its log position.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+          "find": "frontier: if frontier == through { None } else { Some(frontier) },",
+          "replace": "frontier: None,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+          "function": "root_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_root_has_two_forms": {
+      "defect": "A root that repeats its position is accepted, so one state has two records.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+          "find": "        Some(frontier) => if frontier == through { None } else { Some(frontier) },\n    }\n}",
+          "replace": "        Some(frontier) => Some(frontier),\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+          "function": "covered_version",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_window_swaps_its_ends": {
+      "defect": "A replay takes the deadline of a write for its first moment.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "    WindowEnds { not_before, before }\n}",
+          "replace": "    WindowEnds { not_before: before, before: not_before }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_deadline_is_lost": {
+      "defect": "The record of a write says that it has no deadline.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "    Window { not_before, before }\n}",
+          "replace": "    Window { not_before, before: None }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "window_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_write_swaps_its_arms": {
+      "defect": "A replay writes the arm that was not decided.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "window, guards, then, otherwise, requires, adapter }\n}",
+          "replace": "window, guards, then: otherwise, otherwise: then, requires, adapter }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_write_swaps_its_guards": {
+      "defect": "The record of a write names what must hold as what chooses the arm.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "window: Some(window), guards, then: Some(then), otherwise: Some(otherwise), requires, adapter,",
+          "replace": "window: Some(window), guards: requires, then: Some(then), otherwise: Some(otherwise), requires: guards, adapter,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "write_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_hold_is_on_its_publication": {
+      "defect": "A hold is taken on the version that wrote its publication.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "    RetainFields { id, owner, basis, valid_at, expires_at, table, row, publication_written }",
+          "replace": "    RetainFields { id, owner, basis: publication_written, valid_at, expires_at, table, row, publication_written: basis }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "hold_retain",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_hold_is_recorded_to_expire_early": {
+      "defect": "The record of a hold names the time that it reads as its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "valid_at: Some(valid_at), expires_at: Some(expires_at),",
+          "replace": "valid_at: Some(valid_at), expires_at: Some(valid_at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "hold_retain_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_release_names_the_owner": {
+      "defect": "The hold that is released is read from its owner.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "    ReleaseFields { id, owner }",
+          "replace": "    ReleaseFields { id: owner, owner: id }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "hold_release",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_release_is_recorded_backwards": {
+      "defect": "The record of a release names the owner as the hold, in a share of a commit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "HoldRelease { id: Some(id), owner: Some(owner) }",
+          "replace": "HoldRelease { id: Some(owner), owner: Some(id) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "hold_release_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_kept_hold_is_observed_at_the_floor": {
+      "defect": "A replay judges a hold at the floor of the history.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "    StepFields { observed_at, floor, command }",
+          "replace": "    StepFields { observed_at: floor, floor: observed_at, command }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "hold_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_kept_floor_of_a_hold_is_its_time": {
+      "defect": "The record of a hold in a share names its observation as the floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "HoldStep { observed_at: Some(observed_at), floor: Some(floor),",
+          "replace": "HoldStep { observed_at: Some(observed_at), floor: Some(observed_at),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "function": "hold_step_message",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_deadline_is_none": {
+      "defect": "A write that lost its deadline lands after its sender gave it up.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "find": "            Some(End::Before(at)) => Some(Reach::To(at)),\n            None => None,",
+          "replace": "            Some(End::Before(at)) => Some(Reach::To(at)),\n            None => Some(Reach::Everything),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_lost_window_is_none": {
+      "defect": "A write that lost its whole window may commit at any time.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "find": "else { return WindowForm { not_before: None, before: None } };",
+          "replace": "else { return WindowForm { not_before: Some(Reach::Everything), before: Some(Reach::Everything) } };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "function": "window",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_arms_of_a_write_are_swapped": {
+      "defect": "A write runs the arm for a failed guard when the guards hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "find": "requires, guards, then: ops, otherwise, anchor }",
+          "replace": "requires, guards, then: otherwise, otherwise: ops, anchor }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "function": "write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_guards_of_a_write_are_swapped": {
+      "defect": "A guard that must hold only chooses the arm.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "find": "requires, guards, then: ops, otherwise, anchor }",
+          "replace": "requires: guards, guards: requires, then: ops, otherwise, anchor }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "function": "write",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_reader_of_a_write_promises_nothing": {
+      "defect": "The reader of a write does not say what it read of its window.",
+      "mutate": [
+        {
+          "file": "rust/crates/native-api/src/native_fields.rs",
+          "find": "out.window == window_says(wire.window),\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_write_without_its_deadline_is_refused",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_mask_promises_nothing": {
+      "defect": "The reader of an inherited erase does not say what it read of its mark.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "    out.through == told(wire.through_time, wire.through_version, wire.through_ordinal), out.exact == wire.exact,\n",
+          "replace": "    out.exact == wire.exact,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_mask_reaches_what_it_named",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_root_promises_nothing": {
+      "defect": "The reader of a root does not say which version it covers.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/sections/catalog/root_fields.rs",
+          "find": "out.frontier == wire.frontier,\n",
+          "replace": "\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_root_covers_what_it_said",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_restore_promises_nothing": {
+      "defect": "The reader of a restore does not say which version it goes back to.",
+      "mutate": [
+        {
+          "file": "rust/crates/history/src/lineage/restore_fields.rs",
+          "find": " out.position == wire.position,",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_restore_goes_back_where_it_was_sent",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_hold_promises_nothing": {
+      "defect": "The reader of a recorded hold does not say when it ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs",
+          "find": "    out.expires_at == wire.expires_at,",
+          "replace": "   "
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_hold_keeps_its_basis_and_its_end",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "the_reader_of_a_kept_write_promises_nothing": {
+      "defect": "The reader of a stored write does not say which arm it read.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/family/kept_fields.rs",
+          "find": "    out.then == wire.then, out.otherwise == wire.otherwise,",
+          "replace": "   "
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/told/laws.rs",
+          "function": "a_kept_write_keeps_its_arms",
+          "category": "assertion failed"
         }
       ]
     }

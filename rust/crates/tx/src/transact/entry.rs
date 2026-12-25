@@ -31,7 +31,8 @@ use rtdb_value::{coord::{HOME_OWNER, Version}, error::{Anomaly, Result}, id::Tab
 use super::{BranchTable, ResolvedTransact, TransactionRecord, stated};
 use crate::record_effect::Effect;
 use crate::errors::invalid_record;
-use crate::family::{self, array, cut, cut_of, entity_id, entity_id_of, proto, required, table_of, table_ref, timestamp_of};
+use crate::family::{self, array, cut, cut_of, entity_id, entity_id_of,
+    kept_fields::{self, ReleaseFields, ReleaseRow, RetainFields, RetainRow, StepFields, StepRow}, proto, required, table_of, table_ref, timestamp_of};
 
 /// What one transaction changes beyond its rows (Pass B §3.4): the definitions it sets, in its own order, then the
 /// scoped hold it takes or releases. The head folds it ahead of the transaction's rows, so a
@@ -303,39 +304,46 @@ impl Metadata {
 impl HoldStep {
     fn message(&self) -> proto::HoldStep {
         let command = match &self.command {
-            ScopedHoldCommand::Retain(hold) => proto::hold_step::Command::Retain(proto::HoldRetain {
-                id: Some(hold.id.to_vec()), owner: Some(hold.owner.to_vec()), basis: Some(cut(hold.basis)),
-                valid_at: Some(hold.valid_at.0), expires_at: Some(hold.expires_at.0),
-                table: Some(table_ref(&hold.publication.table)), row: Some(entity_id(&hold.publication.id)),
-                publication_written: Some(cut(hold.publication_written)),
-            }),
-            ScopedHoldCommand::Release { id, owner } => proto::hold_step::Command::Release(proto::HoldRelease {
-                id: Some(id.to_vec()), owner: Some(owner.to_vec()),
-            }),
+            ScopedHoldCommand::Retain(hold) => proto::hold_step::Command::Retain(kept_fields::hold_retain_message(RetainRow {
+                id: hold.id.to_vec(), owner: hold.owner.to_vec(), basis: cut(hold.basis),
+                valid_at: hold.valid_at.0, expires_at: hold.expires_at.0,
+                table: table_ref(&hold.publication.table), row: entity_id(&hold.publication.id),
+                publication_written: cut(hold.publication_written),
+            })),
+            ScopedHoldCommand::Release { id, owner } => proto::hold_step::Command::Release(kept_fields::hold_release_message(ReleaseRow {
+                id: id.to_vec(), owner: owner.to_vec(),
+            })),
         };
-        proto::HoldStep { observed_at: Some(self.observed_at.0), floor: Some(self.floor.0), command: Some(command) }
+        kept_fields::hold_step_message(StepRow { observed_at: self.observed_at.0, floor: self.floor.0, command })
     }
 
     fn of_message(step: proto::HoldStep) -> Result<Self> {
-        let command = match required(step.command, "a scoped hold's command")? {
-            proto::hold_step::Command::Retain(hold) => ScopedHoldCommand::Retain(HoldRequest {
-                id: array(required(hold.id, "a hold's id")?, "hold id")?,
-                owner: array(required(hold.owner, "a hold's owner")?, "hold owner")?,
-                basis: cut_of(hold.basis)?,
-                valid_at: timestamp_of(hold.valid_at, "a hold's valid time")?,
-                expires_at: timestamp_of(hold.expires_at, "a hold's expiry")?,
-                publication: PublicationRow { table: table_of(hold.table)?, id: entity_id_of(hold.row)? },
-                publication_written: cut_of(hold.publication_written)?,
-            }),
-            proto::hold_step::Command::Release(release) => ScopedHoldCommand::Release {
-                id: array(required(release.id, "a released hold's id")?, "hold id")?,
-                owner: array(required(release.owner, "a released hold's owner")?, "hold owner")?,
-            },
+        let StepFields { observed_at, floor, command } = kept_fields::hold_step(step);
+        let command = match required(command, "a scoped hold's command")? {
+            proto::hold_step::Command::Retain(hold) => {
+                let RetainFields { id, owner, basis, valid_at, expires_at, table, row, publication_written } = kept_fields::hold_retain(hold);
+                ScopedHoldCommand::Retain(HoldRequest {
+                    id: array(required(id, "a hold's id")?, "hold id")?,
+                    owner: array(required(owner, "a hold's owner")?, "hold owner")?,
+                    basis: cut_of(basis)?,
+                    valid_at: timestamp_of(valid_at, "a hold's valid time")?,
+                    expires_at: timestamp_of(expires_at, "a hold's expiry")?,
+                    publication: PublicationRow { table: table_of(table)?, id: entity_id_of(row)? },
+                    publication_written: cut_of(publication_written)?,
+                })
+            }
+            proto::hold_step::Command::Release(release) => {
+                let ReleaseFields { id, owner } = kept_fields::hold_release(release);
+                ScopedHoldCommand::Release {
+                    id: array(required(id, "a released hold's id")?, "hold id")?,
+                    owner: array(required(owner, "a released hold's owner")?, "hold owner")?,
+                }
+            }
         };
         Ok(Self {
             command,
-            observed_at: timestamp_of(step.observed_at, "a hold's observation time")?,
-            floor: timestamp_of(step.floor, "a hold's history floor")?,
+            observed_at: timestamp_of(observed_at, "a hold's observation time")?,
+            floor: timestamp_of(floor, "a hold's history floor")?,
         })
     }
 }

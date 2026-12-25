@@ -1491,6 +1491,12 @@ Control keeps who ordered each rotation and when.
 It protects only segments created after it: older segment keys stay under their old key, and no old key is retired.
 It is therefore not by itself an answer to a leaked key.
 
+=== A `Transact` of `rtdb.v1` says its window
+
+`TransactRequest.window` is required, and so are its two ends. Each is a time (`not_before`, `before`) or says that there is none (`from_any`, `to_any`).
+A request that leaves one out is refused as `Incorrect` with the name of the field. Until this release it had no deadline, so a write whose window was lost could land after its sender gave it up.
+A caller without a limit sends `from_any` and `to_any`. To close a key, send `from_any` and `before = 0`.
+
 === A guard or a constraint of `rtdb.v1` says its limits
 
 `Version.valid_at`, and `lower`, `upper` and `valid_at` of `CountAtMost` and `CountRangeConstraint`, are required now, and so are `width` and `valid_at` of `GroupedCountConstraint`.

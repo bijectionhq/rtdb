@@ -12,7 +12,10 @@ use crate::{
     sections::invalid,
 };
 
-use super::{InheritedEraseMarks, MaskedGroup, MaskedRow, MaskedTextSubjects};
+use super::{
+    hold_and_mask_fields::{self as fields, Mark, MaskedFacts, MaskedFields, SubjectFields, SubjectRow, Told}, InheritedEraseMarks, MaskedGroup, MaskedRow,
+    MaskedTextSubjects,
+};
 
 const MASK: RecordReader = RecordReader::new(crate::errors::FOLD_INVALID_SECTION, "A lineage mask");
 
@@ -91,58 +94,64 @@ impl TryFrom<proto::LineageMask> for LineageMask {
 }
 
 fn masked_row_to_proto(row: &MaskedRow) -> proto::MaskedRowEntry {
-    proto::MaskedRowEntry {
-        schema: Some(row.table.schema.clone()), table: Some(row.table.table.clone()), generation: Some(row.generation),
-        place: Some(row.place.clone()),
+    fields::masked_row_message(MaskedFacts {
+        schema: row.table.schema.clone(), table: row.table.table.clone(), generation: row.generation,
+        place: row.place.clone(),
         cell: match row.cell { rtdb_value::cell::Cell::Home => None, rtdb_value::cell::Cell::At(cell) => Some(cell) },
-        row: Some(row.row.to_vec()), version_time: Some(row.version.0), version_position: Some(row.version.1), version_ordinal: Some(row.version.2), deadline: row.deadline,
+        row: row.row.to_vec(), version: Mark { time: row.version.0, version: row.version.1, ordinal: row.version.2 }, deadline: row.deadline,
         projections: row.projections.iter().map(|projection| projection.to_vec()).collect(),
         groups: row.groups.iter().map(|group| proto::MaskedGroupEntry {
             projection: Some(group.projection.to_vec()), expiry_folded: Some(group.expiry_folded),
             ordered_group: Some(group.group.key().to_vec()),
             sums_i128: group.group.sums().iter().map(|sum| sum.to_be_bytes().to_vec()).collect(),
         }).collect(),
-    }
+    })
+}
+
+fn stored_mark(mark: &rtdb_fold_core::erasure::EraseMark) -> Mark {
+    Mark { time: mark.time.0, version: mark.version, ordinal: mark.ordinal }
+}
+
+fn erase_mark(mark: Mark) -> rtdb_fold_core::erasure::EraseMark {
+    rtdb_fold_core::erasure::EraseMark { time: rtdb_value::timestamp::Timestamp(mark.time), version: mark.version, ordinal: mark.ordinal }
 }
 
 fn masked_subject_to_proto(
     ((issuer_slot, table, iid), marks): (&(u32, rtdb_value::id::TableRef, rtdb_value::id::Iid), &InheritedEraseMarks),
 ) -> proto::MaskedSubjectEntry {
-    proto::MaskedSubjectEntry {
-        issuer_slot: Some(*issuer_slot),
-        schema: Some(table.schema.clone()), table: Some(table.table.clone()), row: Some(iid.0.to_vec()),
-        through_time: marks.through.map(|mark| mark.time.0), through_version: marks.through.map(|mark| mark.version), through_ordinal: marks.through.map(|mark| mark.ordinal),
-        exact: marks.exact.iter().map(|mark| proto::MaskedVersionMark { time: Some(mark.time.0), version: Some(mark.version), ordinal: Some(mark.ordinal) }).collect(),
-    }
+    fields::masked_subject_message(SubjectRow {
+        issuer_slot: *issuer_slot,
+        schema: table.schema.clone(), table: table.table.clone(), row: iid.0.to_vec(),
+        through: marks.through.as_ref().map(stored_mark),
+        exact: marks.exact.iter().map(|mark| fields::exact_mark_message(stored_mark(mark))).collect(),
+    })
 }
 
 fn masked_subject_of_proto(
     subject: proto::MaskedSubjectEntry,
 ) -> Result<((u32, rtdb_value::id::TableRef, rtdb_value::id::Iid), InheritedEraseMarks)> {
-    use rtdb_fold_core::erasure::EraseMark;
     let missing = || invalid("A lineage mask subject requires its issuer slot, table, row and marks");
-    let through = match (subject.through_time, subject.through_version, subject.through_ordinal) {
-        (Some(time), Some(version), Some(ordinal)) => Some(EraseMark { time: rtdb_value::timestamp::Timestamp(time), version, ordinal }),
-        (None, None, None) => None,
-        _ => return Err(missing()),
+    let SubjectFields { issuer_slot, schema, table, row, through, exact } = fields::masked_subject(subject);
+    let through = match through {
+        Told::Whole(mark) => Some(erase_mark(mark)),
+        Told::Nothing => None,
+        Told::Torn => return Err(missing()),
     };
-    let exact = MASK.set(subject.exact.into_iter().map(|mark| match (mark.time, mark.version, mark.ordinal) {
-        (Some(time), Some(version), Some(ordinal)) => Ok(EraseMark { time: rtdb_value::timestamp::Timestamp(time), version, ordinal }),
-        _ => Err(missing()),
-    }), "an exact erase mark of a row")?;
+    let exact = MASK.set(exact.into_iter().map(|mark| fields::exact_mark(mark).map(erase_mark).ok_or_else(missing)), "an exact erase mark of a row")?;
     if through.is_none() && exact.is_empty() { return Err(missing()); }
-    let table = rtdb_value::id::TableRef::new(subject.schema.ok_or_else(missing)?, subject.table.ok_or_else(missing)?);
-    let row: [u8; 16] = subject.row.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?;
-    let issuer_slot = subject.issuer_slot.ok_or_else(missing)?;
+    let table = rtdb_value::id::TableRef::new(schema.ok_or_else(missing)?, table.ok_or_else(missing)?);
+    let row: [u8; 16] = row.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?;
+    let issuer_slot = issuer_slot.ok_or_else(missing)?;
     Ok(((issuer_slot, table, rtdb_value::id::Iid(row)), InheritedEraseMarks { through, exact }))
 }
 
 fn masked_row_of_proto(row: proto::MaskedRowEntry) -> Result<MaskedRow> {
     let missing = || invalid("A lineage mask row requires every field of its evidence");
-    let place = row.place.ok_or_else(missing)?;
-    let projections = row.projections.into_iter().map(|bytes| bytes.try_into().map_err(|_| missing())).collect::<Result<Vec<[u8; 32]>>>()?;
-    let mut groups: Vec<MaskedGroup> = Vec::with_capacity(row.groups.len());
-    for entry in row.groups {
+    let MaskedFields { schema, table, generation, place, cell, row, version, deadline, projections, groups: stored } = fields::masked_row(row);
+    let place = place.ok_or_else(missing)?;
+    let projections = projections.into_iter().map(|bytes| bytes.try_into().map_err(|_| missing())).collect::<Result<Vec<[u8; 32]>>>()?;
+    let mut groups: Vec<MaskedGroup> = Vec::with_capacity(stored.len());
+    for entry in stored {
         let projection: [u8; 32] = entry.projection.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?;
         let sums = entry.sums_i128.into_iter()
             .map(|sum| <[u8; 16]>::try_from(sum).map(i128::from_be_bytes).map_err(|_| missing()))
@@ -156,14 +165,15 @@ fn masked_row_of_proto(row: proto::MaskedRowEntry) -> Result<MaskedRow> {
         }
         groups.push(MaskedGroup { projection, expiry_folded: entry.expiry_folded.ok_or_else(missing)?, group });
     }
+    let Mark { time, version, ordinal } = version.ok_or_else(missing)?;
     Ok(MaskedRow {
-        table: rtdb_value::id::TableRef::new(row.schema.ok_or_else(missing)?, row.table.ok_or_else(missing)?),
-        generation: row.generation.ok_or_else(missing)?,
+        table: rtdb_value::id::TableRef::new(schema.ok_or_else(missing)?, table.ok_or_else(missing)?),
+        generation: generation.ok_or_else(missing)?,
         place,
-        cell: row.cell.map_or(rtdb_value::cell::Cell::Home, rtdb_value::cell::Cell::At),
-        row: row.row.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?,
-        version: (row.version_time.ok_or_else(missing)?, row.version_position.ok_or_else(missing)?, row.version_ordinal.ok_or_else(missing)?),
-        deadline: row.deadline,
+        cell: cell.map_or(rtdb_value::cell::Cell::Home, rtdb_value::cell::Cell::At),
+        row: row.and_then(|bytes| bytes.try_into().ok()).ok_or_else(missing)?,
+        version: (time, version, ordinal),
+        deadline,
         projections,
         groups,
     })

@@ -152,7 +152,22 @@ message QueryFrame {
     QueryTrailer trailer = 2;
   }
 }
-message Window { optional sint64 not_before_micros = 1; optional sint64 before_micros = 2; }
+// The times between which a transaction may commit. Both ends are required, and an end without a limit says so: a write that
+// lost its deadline would land after its sender gave it up.
+message Window {
+  reserved 1, 2;
+  reserved "not_before_micros", "before_micros";
+  oneof start {
+    // Inclusive, in microseconds since the Unix epoch.
+    sint64 not_before = 3;
+    google.protobuf.Empty from_any = 4;
+  }
+  oneof end {
+    // Exclusive.
+    sint64 before = 5;
+    google.protobuf.Empty to_any = 6;
+  }
+}
 // A bounded retry identity whose receipt expires once keeper-witnessed time reaches horizon_micros.
 message BoundedRetryKey {
   // Nonnegative count of microseconds since the Unix epoch.
@@ -176,6 +191,7 @@ message TransactRequest {
   reserved 1;
   reserved "key";
   repeated string require = 2;
+  // Required.
   Window window = 3;
   repeated Guard guards = 4;
   repeated Op ops = 5;
@@ -197,7 +213,7 @@ message TransactRequest {
   // new key can have it applied twice.
   // Until each send under the key is answered, send the same request again. A caller that wants to give the intent up closes
   // the key instead: it sends another request with the same retry_key, database and anchor, with one of the original ops, no
-  // guards, and window.before_micros = 0. A Receipt whose outcome is refused with rtdb/window-expired says that the
+  // guards, and a window with before = 0. A Receipt whose outcome is refused with rtdb/window-expired says that the
   // original was not applied and never will be, however late it arrives. The refusal rtdb/idempotency-key says that the
   // original was decided first, and the original sent again returns that decision. Any other answer, rtdb/key-expired too,
   // settles nothing, so close the key before its horizon.

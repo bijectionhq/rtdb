@@ -19,6 +19,7 @@ use crate::{
 
 use super::{
     Addresses,
+    hold_and_mask_fields::{self as fields, EditFields, EditRow, ReleaseFields, ReleaseRow, RetainFields, RetainRow},
     snapshots::{basis, basis_entry, decode_branch_table, encode_branch_table, invalid, malformed, SNAPSHOT},
 };
 
@@ -115,45 +116,42 @@ impl Schema for ScopedHoldEdit {
 
     fn encode(&self) -> Result<Vec<u8>> {
         let command = match &self.change {
-            HoldChange::Retain { request, address } => proto::scoped_hold_edit::Command::Retain(proto::ScopedHoldRetain {
-                id: Some(request.id.to_vec()),
-                owner: Some(request.owner.to_vec()),
-                basis: Some(basis_entry(request.basis)),
-                valid_at: Some(request.valid_at.0),
-                expires_at: Some(request.expires_at.0),
-                row: Some(proto::HoldPublicationRow {
+            HoldChange::Retain { request, address } => proto::scoped_hold_edit::Command::Retain(fields::retain_message(RetainRow {
+                id: request.id.to_vec(),
+                owner: request.owner.to_vec(),
+                basis: basis_entry(request.basis),
+                valid_at: request.valid_at.0,
+                expires_at: request.expires_at.0,
+                row: proto::HoldPublicationRow {
                     table_schema: Some(request.publication.table.schema.clone()),
                     table_name: Some(request.publication.table.table.clone()),
                     id: Some(request.publication.id.handle_bytes()),
-                }),
-                address: Some(proto::PublicationAddressEntry { table: Some(address.table), iid: Some(address.iid.0.to_vec()) }),
-                publication_written: Some(basis_entry(request.publication_written)),
-            }),
-            HoldChange::Release { id, owner } => proto::scoped_hold_edit::Command::Release(proto::ScopedHoldRelease {
-                id: Some(id.to_vec()),
-                owner: Some(owner.to_vec()),
-            }),
+                },
+                address: proto::PublicationAddressEntry { table: Some(address.table), iid: Some(address.iid.0.to_vec()) },
+                publication_written: basis_entry(request.publication_written),
+            })),
+            HoldChange::Release { id, owner } => proto::scoped_hold_edit::Command::Release(fields::release_message(ReleaseRow {
+                id: id.to_vec(),
+                owner: owner.to_vec(),
+            })),
         };
-        Ok(proto::ScopedHoldEdit {
-            observed_at: Some(self.observed_at.0),
-            floor: Some(self.floor.0),
-            command: Some(command),
-        }.encode_to_vec())
+        Ok(fields::edit_message(EditRow { observed_at: self.observed_at.0, floor: self.floor.0, command }).encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
-        let section = proto::ScopedHoldEdit::decode(bytes).map_err(malformed)?;
-        let change = match SNAPSHOT.required(section.command, "a scoped hold's command")? {
+        let EditFields { observed_at, floor, command } = fields::edit(proto::ScopedHoldEdit::decode(bytes).map_err(malformed)?);
+        let change = match SNAPSHOT.required(command, "a scoped hold's command")? {
             proto::scoped_hold_edit::Command::Retain(retain) => {
-                let row = SNAPSHOT.required(retain.row, "a scoped hold's publication row")?;
-                let address = SNAPSHOT.required(retain.address, "a scoped hold's publication address")?;
+                let RetainFields { id, owner, basis: kept, valid_at, expires_at, row, address, publication_written } = fields::retain(retain);
+                let row = SNAPSHOT.required(row, "a scoped hold's publication row")?;
+                let address = SNAPSHOT.required(address, "a scoped hold's publication address")?;
                 HoldChange::Retain {
                     request: HoldRequest {
-                        id: SNAPSHOT.fixed::<16>(retain.id, "a scoped hold")?,
-                        owner: SNAPSHOT.fixed::<32>(retain.owner, "a scoped hold's owner")?,
-                        basis: basis(retain.basis)?,
-                        valid_at: Timestamp(SNAPSHOT.required(retain.valid_at, "a scoped hold's valid time")?),
-                        expires_at: Timestamp(SNAPSHOT.required(retain.expires_at, "a scoped hold's expiry")?),
+                        id: SNAPSHOT.fixed::<16>(id, "a scoped hold")?,
+                        owner: SNAPSHOT.fixed::<32>(owner, "a scoped hold's owner")?,
+                        basis: basis(kept)?,
+                        valid_at: Timestamp(SNAPSHOT.required(valid_at, "a scoped hold's valid time")?),
+                        expires_at: Timestamp(SNAPSHOT.required(expires_at, "a scoped hold's expiry")?),
                         publication: PublicationRow {
                             table: TableRef::new(
                                 SNAPSHOT.required(row.table_schema, "a publication row's table schema")?,
@@ -161,7 +159,7 @@ impl Schema for ScopedHoldEdit {
                             ),
                             id: EntityId::from_handle_bytes(&SNAPSHOT.required(row.id, "a publication row's id")?)?,
                         },
-                        publication_written: basis(retain.publication_written)?,
+                        publication_written: basis(publication_written)?,
                     },
                     address: PublicationAddress {
                         table: SNAPSHOT.required(address.table, "a scoped hold's publication table")?,
@@ -169,14 +167,17 @@ impl Schema for ScopedHoldEdit {
                     },
                 }
             }
-            proto::scoped_hold_edit::Command::Release(release) => HoldChange::Release {
-                id: SNAPSHOT.fixed::<16>(release.id, "a released scoped hold")?,
-                owner: SNAPSHOT.fixed::<32>(release.owner, "a released scoped hold's owner")?,
-            },
+            proto::scoped_hold_edit::Command::Release(release) => {
+                let ReleaseFields { id, owner } = fields::release(release);
+                HoldChange::Release {
+                    id: SNAPSHOT.fixed::<16>(id, "a released scoped hold")?,
+                    owner: SNAPSHOT.fixed::<32>(owner, "a released scoped hold's owner")?,
+                }
+            }
         };
         Ok(Self {
-            observed_at: Timestamp(SNAPSHOT.required(section.observed_at, "a scoped hold's observation time")?),
-            floor: Timestamp(SNAPSHOT.required(section.floor, "a scoped hold's history floor")?),
+            observed_at: Timestamp(SNAPSHOT.required(observed_at, "a scoped hold's observation time")?),
+            floor: Timestamp(SNAPSHOT.required(floor, "a scoped hold's history floor")?),
             change,
         })
     }

@@ -9,6 +9,8 @@ use rtdb_value::{
     timestamp::Timestamp,
 };
 
+use root_fields::{RootFields, RootRow};
+
 use crate::{
     proto,
     sections::{RootCovered, fields::{read_many, write_many}},
@@ -44,6 +46,7 @@ impl Schema for RootCovered {
     }
 }
 
+mod root_fields;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cut;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
@@ -107,18 +110,17 @@ impl RootPublish {
         if self.0.writer_history_floor > self.0.frontier.0 {
             return Err(invalid("Root publish writer history floor exceeds its covered version"));
         }
-        let frontier = (self.0.frontier != Version(self.0.through.0)).then_some(self.0.frontier.0);
-        Ok(proto::RootPublish {
-            through: Some(self.0.through.0),
-            root: Some(self.0.root.to_vec()),
-            codec: Some(FOLD_ENCODER),
-            chain: Some(self.0.chain.to_vec()),
-            fold: Some(self.0.fold.to_vec()),
-            t_through: Some(self.0.t_through.0),
-            reader_lease_floor: Some(self.0.reader_lease_floor.0),
-            writer_history_floor: Some(self.0.writer_history_floor),
-            frontier,
-        })
+        Ok(root_fields::root_message(RootRow {
+            through: self.0.through.0,
+            root: self.0.root.to_vec(),
+            codec: FOLD_ENCODER,
+            chain: self.0.chain.to_vec(),
+            fold: self.0.fold.to_vec(),
+            t_through: self.0.t_through.0,
+            reader_lease_floor: self.0.reader_lease_floor.0,
+            writer_history_floor: self.0.writer_history_floor,
+            frontier: self.0.frontier.0,
+        }))
     }
 }
 
@@ -140,34 +142,35 @@ impl TryFrom<proto::RootPublish> for RootPublish {
 
     fn try_from(wire: proto::RootPublish) -> Result<Self> {
         let missing = || invalid("A root publish section is missing a required field");
-        let named = wire.codec.ok_or_else(missing)?;
-        let wire = opened_base(named, wire)?;
+        let stored = root_fields::root(wire);
+        let named = stored.codec.ok_or_else(missing)?;
+        let RootFields { through, root, codec: _, chain, fold, t_through, reader_lease_floor, writer_history_floor, frontier } =
+            opened_base(named, stored)?;
         let digest = |bytes: Option<Vec<u8>>| {
             bytes
                 .ok_or_else(missing)?
                 .try_into()
                 .map_err(|_| invalid("A root publish digest has 32 bytes"))
         };
-        let through = wire.through.ok_or_else(missing)?;
+        let through = through.ok_or_else(missing)?;
         if !crate::catalog::readback::representable(through) {
             return Err(invalid("Root publish cut exceeds the top-page name space"));
         }
-        let writer_history_floor = wire.writer_history_floor.ok_or_else(missing)?;
+        let writer_history_floor = writer_history_floor.ok_or_else(missing)?;
         // The floor is a version, as the frontier is. The versions of an imported or forked line run ahead of its positions.
-        if writer_history_floor > wire.frontier.unwrap_or(through) {
+        let frontier = root_fields::covered_version(through, frontier)
+            .ok_or_else(|| invalid("Root publish repeats its covered position as its frontier"))?;
+        if writer_history_floor > frontier {
             return Err(invalid("Root publish writer history floor exceeds its covered version"));
         }
-        if wire.frontier == Some(through) {
-            return Err(invalid("Root publish repeats its covered position as its frontier"));
-        }
         Ok(Self(KernelRootPublish {
-            frontier: Version(wire.frontier.unwrap_or(through)),
+            frontier: Version(frontier),
             through: Lsn(through),
-            root: digest(wire.root)?,
-            chain: digest(wire.chain)?,
-            fold: digest(wire.fold)?,
-            t_through: Timestamp(wire.t_through.ok_or_else(missing)?),
-            reader_lease_floor: Timestamp(wire.reader_lease_floor.ok_or_else(missing)?),
+            root: digest(root)?,
+            chain: digest(chain)?,
+            fold: digest(fold)?,
+            t_through: Timestamp(t_through.ok_or_else(missing)?),
+            reader_lease_floor: Timestamp(reader_lease_floor.ok_or_else(missing)?),
             writer_history_floor,
         }))
     }

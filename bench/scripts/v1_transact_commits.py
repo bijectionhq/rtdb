@@ -99,6 +99,10 @@ def delete_op(table, identity):
 KEY_WINDOW_MICROS = 3_000_000_000
 
 
+# Window { from_any = {}, to_any = {} }: a request states that it has no limit at either end.
+ANY_TIME = length_delimited(4, b"") + length_delimited(6, b"")
+
+
 def retry_key(key):
     """RetryKey { bounded = { horizon_micros, nonce } } of the canonical bytes, whose first eight hold the horizon."""
     horizon = struct.unpack(">Q", key[:8])[0] & ~(1 << 63)
@@ -109,6 +113,7 @@ def retry_key(key):
 def transact_request(database, key, table, identity, *, payload=NO_PAYLOAD):
     return (length_delimited(14, retry_key(key))
             + length_delimited(5, put_op(table, identity, identity ^ 0x5A5A, payload=payload))
+            + length_delimited(3, ANY_TIME)
             + string(12, database))
 
 

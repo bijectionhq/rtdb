@@ -42,6 +42,12 @@ pub mod said_limits;
 mod kept_fields;
 #[path = "../../../rust/crates/fold-persisted/src/history/folded_fields.rs"]
 mod folded_fields;
+#[path = "../../../rust/crates/fold-persisted/src/history/hold_and_mask_fields.rs"]
+mod hold_and_mask_fields;
+#[path = "../../../rust/crates/fold-persisted/src/sections/catalog/root_fields.rs"]
+mod root_fields;
+#[path = "../../../rust/crates/history/src/lineage/restore_fields.rs"]
+mod restore_fields;
 
 mod laws;
 

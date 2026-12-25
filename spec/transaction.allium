@@ -316,7 +316,7 @@
 -- A closed key stays closed however late the earlier attempt arrives. A bounded key's receipt is dropped only under a witnessed bound that reached its horizon, that bound never falls, and from there on the key is refused KeyExpired. A perpetual key keeps its receipt row, so it is never decided again, but its answer to an adapter retry lapses after the configured retention, at most 24 hours or the history window.
 -- KeyExpired hides what was decided: an applied write and a refused one answer alike. If only a writer's fresh sample reached the horizon, the refusal does not even close the key, because the next writer can hold a weaker sample (RTDB.Core.KeyHorizon).
 -- A closing request answered KeyExpired settled nothing, so a caller closes a bounded key before its horizon.
--- A native Transact closes its key in the same way, with window.before_micros = 0. It records rtdb/window-expired, and the earlier attempt then returns rtdb/idempotency-key.
+-- A native Transact closes its key in the same way, with a window whose end is before = 0. It records rtdb/window-expired, and the earlier attempt then returns rtdb/idempotency-key.
 -- Pins armed on a submission refused before the comparison stay armed until a definite answer to that key or their fence.
 -- The Cell service refuses a served revision set, because Control or another node can apply the action it admits.
 -- A statement’s fixed clock, including the default valid time of a DML write, adds no database read region.

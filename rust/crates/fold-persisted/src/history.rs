@@ -37,6 +37,7 @@ mod group_counts;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod group_steps;
 mod held_copies;
+mod hold_and_mask_fields;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub mod held_copies_step;
 pub use held_copies::HeldPreparation;

@@ -505,7 +505,7 @@ class WriterShellTests(ShellCase):
             ("the retry fingerprint uses the explicit digest or the canonical request",
              "Some(intent) => crate::model::bind_client_admission_fingerprint(intent, self.client_admission_digest()),", "Some(intent) => intent,"),
             ("the selected window enters the canonical transaction bytes",
-             "window: Some(window(&request.window)),", "window: None,"),
+             "window: window(&request.window),", "window: window(&Window::default()),"),
             ("ordered retries compare the retained body before key admission",
              "request.retry_fingerprint(&request.canonical_request()?)", "stored.fingerprint"),
             ("retained and joined retries compare their own canonical fingerprints",

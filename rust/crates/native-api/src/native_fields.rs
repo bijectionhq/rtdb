@@ -11,7 +11,8 @@ use vstd::prelude::*;
 
 use rtdb_wire::{
     told::reach::Reach,
-    v1::{count_bound, group_width, valid_at, Basis, Cell, ChangesRestored, CountAtMost, CountBound, CountRangeConstraint, GroupWidth, ValidAt},
+    v1::{count_bound, group_width, valid_at, window::{End, Start}, Anchor, Basis, Cell, ChangesRestored, CountAtMost, CountBound, CountRangeConstraint, Guard, GroupWidth, Op, RetryKey, TransactRequest, ValidAt,
+        Window},
 };
 
 /// The range that a guard or a constraint counts. A limit that was left out is `None`, and one that is not there says so.
@@ -39,8 +40,46 @@ pub(crate) struct RestoredForm {
     pub(crate) at: Basis,
 }
 
+/// The times between which a write may commit. An end that was left out is `None`, and one without a limit says so.
+#[derive(Clone, Copy)]
+pub(crate) struct WindowForm {
+    pub(crate) not_before: Option<Reach<i64>>,
+    pub(crate) before: Option<Reach<i64>>,
+}
+
+/// A request to write, without the parts that the service reads before it.
+pub(crate) struct WriteForm {
+    pub(crate) retry_key: Option<RetryKey>,
+    pub(crate) require: Vec<String>,
+    pub(crate) window: WindowForm,
+    /// These refuse the whole request.
+    pub(crate) requires: Vec<Guard>,
+    /// These choose between the two arms.
+    pub(crate) guards: Vec<Guard>,
+    pub(crate) then: Vec<Op>,
+    pub(crate) otherwise: Vec<Op>,
+    /// `None` keeps the receipt at Home.
+    pub(crate) anchor: Option<Anchor>,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// What a window says. A window that was left out says nothing of either end.
+pub(crate) open spec fn window_says(wire: Option<Window>) -> WindowForm {
+    WindowForm {
+        not_before: match wire {
+            Some(Window { start: Some(Start::FromAny(_)), .. }) => Some(Reach::Everything),
+            Some(Window { start: Some(Start::NotBefore(at)), .. }) => Some(Reach::To(at)),
+            _ => None,
+        },
+        before: match wire {
+            Some(Window { end: Some(End::ToAny(_)), .. }) => Some(Reach::Everything),
+            Some(Window { end: Some(End::Before(at)), .. }) => Some(Reach::To(at)),
+            _ => None,
+        },
+    }
+}
 
 pub open spec fn bound_says(wire: Option<CountBound>) -> Option<Reach<Cell>> {
     match wire {
@@ -126,4 +165,33 @@ pub(crate) fn count_constraint(wire: CountRangeConstraint) -> CountForm {
 pub(crate) fn restored_message(mark: RestoredForm) -> ChangesRestored {
     let RestoredForm { position, cap_micros, at } = mark;
     ChangesRestored { position: Some(position), cap_micros, at: Some(at) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == window_says(wire)))]
+fn window(wire: Option<Window>) -> WindowForm {
+    let Some(Window { start, end }) = wire else { return WindowForm { not_before: None, before: None } };
+    WindowForm {
+        not_before: match start {
+            Some(Start::FromAny(_)) => Some(Reach::Everything),
+            Some(Start::NotBefore(at)) => Some(Reach::To(at)),
+            None => None,
+        },
+        before: match end {
+            Some(End::ToAny(_)) => Some(Reach::Everything),
+            Some(End::Before(at)) => Some(Reach::To(at)),
+            None => None,
+        },
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.retry_key == wire.retry_key, out.require == wire.require, out.window == window_says(wire.window),
+    out.requires == wire.requires, out.guards == wire.guards, out.then == wire.ops, out.otherwise == wire.otherwise,
+    out.anchor == wire.anchor,
+))]
+pub(crate) fn write(wire: TransactRequest) -> WriteForm {
+    let TransactRequest {
+        require, window: times, guards, ops, otherwise, requires, anchor, database: _, client_admission_tag: _, retry_key,
+    } = wire;
+    WriteForm { retry_key, require, window: window(times), requires, guards, then: ops, otherwise, anchor }
 }

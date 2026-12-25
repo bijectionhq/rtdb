@@ -1,5 +1,5 @@
-//! The declarations of the messages that `carried.rs`, `native_fields.rs`, `kept_fields.rs`, `folded_fields.rs` and
-//! `said_limits.rs` take apart.
+//! The declarations of the messages that `carried.rs`, `native_fields.rs`, `kept_fields.rs`, `folded_fields.rs`,
+//! `said_limits.rs`, `hold_and_mask_fields.rs`, `root_fields.rs` and `restore_fields.rs` take apart.
 //!
 //! prost makes the shipped ones from the .proto files. Each reader names every field of its message and leaves none out
 //! with `..`, so it compiles against these declarations and against the generated ones only while both have the same field
@@ -255,13 +255,35 @@ pub mod kept {
     }
     /// Carried whole.
     pub struct TableRef { pub schema: Option<String>, pub table: Option<String> }
+    /// These five are carried whole.
+    pub struct Cut { pub database: Option<Vec<u8>>, pub version: Option<u64> }
+    pub struct EntityId { pub kind: u8 }
+    pub struct Guard { pub guard: u8 }
+    pub struct Effects { pub catalog: u8, pub rows: u8 }
+    pub struct AdapterSubmission { pub principal: u8 }
+    #[derive(Clone, Copy)]
+    pub struct Window { pub not_before: Option<i64>, pub before: Option<i64> }
+    pub struct GuardedWrite {
+        pub key: Option<Vec<u8>>, pub require: Vec<String>, pub window: Option<Window>, pub guards: Vec<Guard>,
+        pub then: Option<Effects>, pub otherwise: Option<Effects>, pub requires: Vec<Guard>, pub adapter: Option<AdapterSubmission>,
+    }
+    pub struct HoldRetain {
+        pub id: Option<Vec<u8>>, pub owner: Option<Vec<u8>>, pub basis: Option<Cut>, pub valid_at: Option<i64>,
+        pub expires_at: Option<i64>, pub table: Option<TableRef>, pub row: Option<EntityId>, pub publication_written: Option<Cut>,
+    }
+    pub struct HoldRelease { pub id: Option<Vec<u8>>, pub owner: Option<Vec<u8>> }
+    pub struct HoldStep { pub observed_at: Option<i64>, pub floor: Option<i64>, pub command: Option<hold_step::Command> }
+    pub mod hold_step {
+        use super::{HoldRelease, HoldRetain};
+        pub enum Command { Retain(HoldRetain), Release(HoldRelease) }
+    }
     pub struct CountRange {
         pub table: Option<TableRef>, pub index: Option<String>, pub n: Option<u64>, pub lower: Option<KeyBound>,
         pub upper: Option<KeyBound>, pub valid_at: Option<ValidAt>,
     }
 }
 
-/// `rtdb.fold`.
+/// `rtdb.fold`, and the restore section of `rtdb.history`.
 pub mod folded {
     #[derive(Clone, Copy)]
     pub struct EmptyType {}
@@ -314,6 +336,51 @@ pub mod folded {
         settling_request: Option<Vec<u8>>, pub settles_on: Option<i32>, pub settling_fence: Option<i64>, pub account:
         Option<Vec<u8>>, pub account_quota: Option<u32>,
     }
+    /// Carried whole.
+    pub struct KeptFork { pub child: Option<Vec<u8>>, pub name: Option<String> }
+    pub struct RestoreScopeChange {
+        pub database: Option<Vec<u8>>, pub retry_digest: Option<Vec<u8>>, pub predecessor_epoch: Option<u64>,
+        pub successor_epoch: Option<u64>, pub pool: Option<String>, pub cell: Option<String>, pub cut_time_micros: Option<i64>,
+        pub kept_database: Option<Vec<u8>>, pub proof: Option<restore_scope_change::Proof>,
+    }
+    pub mod restore_scope_change {
+        /// Carried whole.
+        pub struct RestoredCutSeal { pub frame_digest: u8 }
+        pub enum Proof { Genesis(u8), Exact(RestoredCutSeal), ForkBirth(Vec<u8>), DeclaredLoss(u8) }
+    }
+    pub struct Restored {
+        pub cap: Option<i64>, pub position: Option<u64>, pub at: Option<u64>, pub root: Option<Vec<u8>>, pub kept: Option<KeptFork>,
+        pub scope_change: Option<RestoreScopeChange>, pub previous_marker: Option<u64>, pub marker_commit_micros: Option<i64>,
+    }
+    /// Carried whole.
+    pub struct HoldPublicationRow { pub table_schema: Option<String>, pub table_name: Option<String>, pub id: Option<Vec<u8>> }
+    pub struct ScopedHoldRetain {
+        pub id: Option<Vec<u8>>, pub owner: Option<Vec<u8>>, pub basis: Option<BasisEntry>, pub valid_at: Option<i64>,
+        pub expires_at: Option<i64>, pub row: Option<HoldPublicationRow>, pub address: Option<PublicationAddressEntry>,
+        pub publication_written: Option<BasisEntry>,
+    }
+    pub struct ScopedHoldRelease { pub id: Option<Vec<u8>>, pub owner: Option<Vec<u8>> }
+    pub struct ScopedHoldEdit { pub observed_at: Option<i64>, pub floor: Option<i64>, pub command: Option<scoped_hold_edit::Command> }
+    pub mod scoped_hold_edit {
+        use super::{ScopedHoldRelease, ScopedHoldRetain};
+        pub enum Command { Retain(ScopedHoldRetain), Release(ScopedHoldRelease) }
+    }
+    /// Carried whole.
+    pub struct MaskedGroupEntry { pub projection: Option<Vec<u8>> }
+    pub struct MaskedRowEntry {
+        pub schema: Option<String>, pub table: Option<String>, pub generation: Option<u64>, pub place: Option<Vec<u8>>,
+        pub cell: Option<u64>, pub row: Option<Vec<u8>>, pub version_time: Option<i64>, pub version_ordinal: Option<u64>,
+        pub deadline: Option<i64>, pub projections: Vec<Vec<u8>>, pub groups: Vec<MaskedGroupEntry>, pub version_position: Option<u64>,
+    }
+    pub struct MaskedVersionMark { pub time: Option<i64>, pub ordinal: Option<u64>, pub version: Option<u64> }
+    pub struct MaskedSubjectEntry {
+        pub schema: Option<String>, pub table: Option<String>, pub row: Option<Vec<u8>>, pub through_time: Option<i64>,
+        pub through_ordinal: Option<u64>, pub exact: Vec<MaskedVersionMark>, pub through_version: Option<u64>, pub issuer_slot: Option<u32>,
+    }
+    pub struct RootPublish {
+        pub through: Option<u64>, pub root: Option<Vec<u8>>, pub codec: Option<u64>, pub chain: Option<Vec<u8>>, pub fold: Option<Vec<u8>>,
+        pub t_through: Option<i64>, pub reader_lease_floor: Option<i64>, pub writer_history_floor: Option<u64>, pub frontier: Option<u64>,
+    }
     pub mod fence_floors {
         pub struct Issuer { pub generation: Option<u64>, pub lineage: u8, pub store_epoch: Option<u64> }
     }
@@ -337,6 +404,20 @@ pub mod folded {
 
 /// `rtdb.v1`. The empty message of Google is `()` in the generated ones.
 pub mod v1 {
+    pub struct Window { pub start: Option<window::Start>, pub end: Option<window::End> }
+    pub mod window {
+        pub enum Start { NotBefore(i64), FromAny(()) }
+        pub enum End { Before(i64), ToAny(()) }
+    }
+    /// These four are carried whole.
+    pub struct Guard { pub guard: u8 }
+    pub struct Op { pub op: u8 }
+    pub struct RetryKey { pub kind: u8 }
+    pub struct Anchor { pub group: u8, pub locality: u8 }
+    pub struct TransactRequest {
+        pub require: Vec<String>, pub window: Option<Window>, pub guards: Vec<Guard>, pub ops: Vec<Op>, pub otherwise: Vec<Op>,
+        pub requires: Vec<Guard>, pub anchor: Option<Anchor>, pub database: u8, pub client_admission_tag: u8, pub retry_key: Option<RetryKey>,
+    }
     /// These two are carried whole.
     pub struct Cell { pub value: u8 }
     pub struct Basis { pub value: Vec<u8> }

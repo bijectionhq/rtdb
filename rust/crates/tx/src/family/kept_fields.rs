@@ -16,8 +16,9 @@ use rtdb_typed::submit::Instant;
 use rtdb_wire::told::reach::{reach, Reach};
 
 use crate::family::proto::{
-    self, erase_units::Spared, mutation::{BindingRef, Retract}, retract_bound, typed_index_def::{total::{Bound, Limit}, Total}, typed_valid_time, BoundedAdd, CountRange, Empty, EraseUnits,
-    FieldDelta, HeldErasureLosses, LegalHold, PutRow, RetractBound, TableRef, TypedValidTime,
+    self, erase_units::Spared, hold_step::Command as HoldCommand, mutation::{BindingRef, Retract}, retract_bound, typed_index_def::{total::{Bound, Limit}, Total}, typed_valid_time, AdapterSubmission, BoundedAdd, CountRange, Cut, Effects,
+    Empty, EntityId, EraseUnits, FieldDelta, Guard, GuardedWrite, HeldErasureLosses, HoldRelease, HoldRetain, HoldStep, LegalHold, PutRow, RetractBound,
+    TableRef, TypedValidTime, Window,
 };
 
 /// The two ends of a stretch of time. An end that was left out is `None`, and one without a limit says so.
@@ -264,4 +265,169 @@ pub(crate) fn count_message(table: TableRef, index: String, ends: CountEnds, n: 
         table: Some(table), index: Some(index), n: Some(n),
         lower: Some(key_bound_message(lower)), upper: Some(key_bound_message(upper)), valid_at: Some(valid_at_message(time)),
     }
+}
+
+/// The times between which a write may commit. `None` is an end that nobody set.
+#[derive(Clone, Copy)]
+pub(crate) struct WindowEnds {
+    pub(crate) not_before: Option<i64>,
+    pub(crate) before: Option<i64>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.not_before == wire.not_before, out.before == wire.before))]
+pub(crate) fn window(wire: Window) -> WindowEnds {
+    let Window { not_before, before } = wire;
+    WindowEnds { not_before, before }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.not_before == ends.not_before, out.before == ends.before))]
+pub(crate) fn window_message(ends: WindowEnds) -> Window {
+    let WindowEnds { not_before, before } = ends;
+    Window { not_before, before }
+}
+
+/// A request to write, every field as it was stored.
+pub(crate) struct WriteFields {
+    pub(crate) key: Option<Vec<u8>>,
+    pub(crate) require: Vec<String>,
+    pub(crate) window: Option<Window>,
+    /// These choose between the two arms.
+    pub(crate) guards: Vec<Guard>,
+    pub(crate) then: Option<Effects>,
+    pub(crate) otherwise: Option<Effects>,
+    /// These refuse the whole request.
+    pub(crate) requires: Vec<Guard>,
+    pub(crate) adapter: Option<AdapterSubmission>,
+}
+
+/// The same as its writer has it.
+pub(crate) struct WriteRow {
+    pub(crate) key: Vec<u8>,
+    pub(crate) require: Vec<String>,
+    pub(crate) window: Window,
+    pub(crate) guards: Vec<Guard>,
+    pub(crate) then: Effects,
+    pub(crate) otherwise: Effects,
+    pub(crate) requires: Vec<Guard>,
+    pub(crate) adapter: Option<AdapterSubmission>,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.key == wire.key, out.require == wire.require, out.window == wire.window, out.guards == wire.guards,
+    out.then == wire.then, out.otherwise == wire.otherwise, out.requires == wire.requires, out.adapter == wire.adapter,
+))]
+pub(crate) fn write(wire: GuardedWrite) -> WriteFields {
+    let GuardedWrite { key, require, window, guards, then, otherwise, requires, adapter } = wire;
+    WriteFields { key, require, window, guards, then, otherwise, requires, adapter }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.key == Some(row.key), out.require == row.require, out.window == Some(row.window), out.guards == row.guards,
+    out.then == Some(row.then), out.otherwise == Some(row.otherwise), out.requires == row.requires, out.adapter == row.adapter,
+))]
+pub(crate) fn write_message(row: WriteRow) -> GuardedWrite {
+    let WriteRow { key, require, window, guards, then, otherwise, requires, adapter } = row;
+    GuardedWrite {
+        key: Some(key), require, window: Some(window), guards, then: Some(then), otherwise: Some(otherwise), requires, adapter,
+    }
+}
+
+/// A hold that a transaction takes, every field as it was stored.
+pub(crate) struct RetainFields {
+    pub(crate) id: Option<Vec<u8>>,
+    pub(crate) owner: Option<Vec<u8>>,
+    /// What the hold keeps.
+    pub(crate) basis: Option<Cut>,
+    pub(crate) valid_at: Option<i64>,
+    pub(crate) expires_at: Option<i64>,
+    pub(crate) table: Option<TableRef>,
+    pub(crate) row: Option<EntityId>,
+    /// The version that wrote the publication row.
+    pub(crate) publication_written: Option<Cut>,
+}
+
+/// The same as its writer has it.
+pub(crate) struct RetainRow {
+    pub(crate) id: Vec<u8>,
+    pub(crate) owner: Vec<u8>,
+    pub(crate) basis: Cut,
+    pub(crate) valid_at: i64,
+    pub(crate) expires_at: i64,
+    pub(crate) table: TableRef,
+    pub(crate) row: EntityId,
+    pub(crate) publication_written: Cut,
+}
+
+pub(crate) struct ReleaseFields {
+    pub(crate) id: Option<Vec<u8>>,
+    pub(crate) owner: Option<Vec<u8>>,
+}
+
+pub(crate) struct ReleaseRow {
+    pub(crate) id: Vec<u8>,
+    pub(crate) owner: Vec<u8>,
+}
+
+pub(crate) struct StepFields {
+    pub(crate) observed_at: Option<i64>,
+    /// The floor of the history when it was observed.
+    pub(crate) floor: Option<i64>,
+    pub(crate) command: Option<HoldCommand>,
+}
+
+pub(crate) struct StepRow {
+    pub(crate) observed_at: i64,
+    pub(crate) floor: i64,
+    pub(crate) command: HoldCommand,
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.id == wire.id, out.owner == wire.owner, out.basis == wire.basis, out.valid_at == wire.valid_at,
+    out.expires_at == wire.expires_at, out.table == wire.table, out.row == wire.row,
+    out.publication_written == wire.publication_written,
+))]
+pub(crate) fn hold_retain(wire: HoldRetain) -> RetainFields {
+    let HoldRetain { id, owner, basis, valid_at, expires_at, table, row, publication_written } = wire;
+    RetainFields { id, owner, basis, valid_at, expires_at, table, row, publication_written }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.id == Some(hold.id), out.owner == Some(hold.owner), out.basis == Some(hold.basis), out.valid_at == Some(hold.valid_at),
+    out.expires_at == Some(hold.expires_at), out.table == Some(hold.table), out.row == Some(hold.row),
+    out.publication_written == Some(hold.publication_written),
+))]
+pub(crate) fn hold_retain_message(hold: RetainRow) -> HoldRetain {
+    let RetainRow { id, owner, basis, valid_at, expires_at, table, row, publication_written } = hold;
+    HoldRetain {
+        id: Some(id), owner: Some(owner), basis: Some(basis), valid_at: Some(valid_at), expires_at: Some(expires_at),
+        table: Some(table), row: Some(row), publication_written: Some(publication_written),
+    }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.id == wire.id, out.owner == wire.owner))]
+pub(crate) fn hold_release(wire: HoldRelease) -> ReleaseFields {
+    let HoldRelease { id, owner } = wire;
+    ReleaseFields { id, owner }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out.id == Some(hold.id), out.owner == Some(hold.owner)))]
+pub(crate) fn hold_release_message(hold: ReleaseRow) -> HoldRelease {
+    let ReleaseRow { id, owner } = hold;
+    HoldRelease { id: Some(id), owner: Some(owner) }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.observed_at == wire.observed_at, out.floor == wire.floor, out.command == wire.command,
+))]
+pub(crate) fn hold_step(wire: HoldStep) -> StepFields {
+    let HoldStep { observed_at, floor, command } = wire;
+    StepFields { observed_at, floor, command }
+}
+
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out.observed_at == Some(step.observed_at), out.floor == Some(step.floor), out.command == Some(step.command),
+))]
+pub(crate) fn hold_step_message(step: StepRow) -> HoldStep {
+    let StepRow { observed_at, floor, command } = step;
+    HoldStep { observed_at: Some(observed_at), floor: Some(floor), command: Some(command) }
 }

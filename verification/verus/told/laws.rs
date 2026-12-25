@@ -13,15 +13,18 @@ use crate::cell::v1::{ForkFilterEntry, ForkRequest, IdRange};
 use crate::data::v1::{index_def::Total, EraseUnits, Retract};
 use crate::family::proto::{mutation::Retract as KeptRetract, typed_index_def::Total as KeptTotal, EraseUnits as KeptErase, TableRef};
 use crate::folded_fields;
+use crate::hold_and_mask_fields;
 use crate::issued::{issued_form, issued_of, one_issued, Issued, IssuedForm};
 use crate::kept_fields;
 use crate::native_fields;
 use crate::reach::{limit_of, one_limit, reach, says};
 use crate::submit::Instant;
 use crate::said_limits;
+use crate::restore_fields;
+use crate::root_fields;
 use crate::table::{field_at, Outside};
 use crate::unit::{one_unit, unit_form, unit_of, Unit, UnitForm};
-use crate::v1::{CountAtMost, CountRangeConstraint};
+use crate::v1::{CountAtMost, CountRangeConstraint, TransactRequest};
 use vstd::prelude::*;
 
 verus! {
@@ -304,6 +307,66 @@ fn a_count_without_an_end_is_refused(wire: CountRangeConstraint)
 {
     let told = native_fields::count_constraint(wire);
     let read = limit_of("count.upper", told.upper);
+    assert(read is Err);
+}
+/// A restore that is replayed goes back to the version that its writer named, and the database is not the kept fork.
+fn a_restore_goes_back_where_it_was_sent(row: restore_fields::RestoredRow, scope: restore_fields::ScopeRow) {
+    let ghost sent = row;
+    let ghost named = scope;
+    let told = restore_fields::restored(restore_fields::restored_message(row));
+    assert(told.position == Some(sent.position) && told.at == Some(sent.at) && told.previous_marker == sent.previous_marker);
+    assert(told.cap == Some(sent.cap) && told.marker_commit_micros == Some(sent.marker_commit_micros));
+    let whose = restore_fields::scope(restore_fields::scope_message(scope));
+    assert(whose.database == Some(named.database) && whose.kept_database == named.kept_database);
+    assert(whose.predecessor_epoch == Some(named.predecessor_epoch) && whose.successor_epoch == Some(named.successor_epoch));
+}
+
+/// A replay writes the arm that the writer decided, under the guards that chose it.
+fn a_kept_write_keeps_its_arms(row: kept_fields::WriteRow) {
+    let ghost sent = row;
+    let told = kept_fields::write(kept_fields::write_message(row));
+    assert(told.then == Some(sent.then) && told.otherwise == Some(sent.otherwise));
+    assert(told.guards == sent.guards && told.requires == sent.requires && told.window == Some(sent.window));
+}
+
+/// A hold is on the basis that was asked for and ends when it was to end, in both of its records.
+fn a_hold_keeps_its_basis_and_its_end(folded: hold_and_mask_fields::RetainRow, kept: kept_fields::RetainRow) {
+    let ghost asked = folded;
+    let ghost named = kept;
+    let told = hold_and_mask_fields::retain(hold_and_mask_fields::retain_message(folded));
+    assert(told.basis == Some(asked.basis) && told.publication_written == Some(asked.publication_written));
+    assert(told.expires_at == Some(asked.expires_at) && told.valid_at == Some(asked.valid_at));
+    let read = kept_fields::hold_retain(kept_fields::hold_retain_message(kept));
+    assert(read.basis == Some(named.basis) && read.publication_written == Some(named.publication_written));
+    assert(read.expires_at == Some(named.expires_at) && read.valid_at == Some(named.valid_at));
+}
+
+/// An inherited erase reaches the versions that it named, and one that lost a part of its mark is not taken for none.
+fn a_mask_reaches_what_it_named(subject: hold_and_mask_fields::SubjectRow, mark: hold_and_mask_fields::Mark) {
+    let ghost sent = subject;
+    let told = hold_and_mask_fields::masked_subject(hold_and_mask_fields::masked_subject_message(subject));
+    assert(sent.through matches Some(through) ==> told.through == hold_and_mask_fields::Told::Whole(through));
+    assert(sent.through is None ==> told.through is Nothing);
+    let exact = hold_and_mask_fields::exact_mark(hold_and_mask_fields::exact_mark_message(mark));
+    assert(exact == Some(mark));
+}
+
+/// A root covers the version that its writer said, where it is the log position as well.
+fn a_root_covers_what_it_said(row: root_fields::RootRow) {
+    let ghost sent = row;
+    let through = row.through;
+    let told = root_fields::root(root_fields::root_message(row));
+    let version = root_fields::covered_version(through, told.frontier);
+    assert(version == Some(sent.frontier) && told.writer_history_floor == Some(sent.writer_history_floor));
+    assert(told.through == Some(sent.through) && told.reader_lease_floor == Some(sent.reader_lease_floor));
+}
+
+/// A write whose deadline was lost is refused, also where its whole window was, and never lands at a later time.
+fn a_write_without_its_deadline_is_refused(wire: TransactRequest)
+    requires wire.window matches Some(window) ==> window.end is None,
+{
+    let told = native_fields::write(wire);
+    let read = limit_of("window.before", told.window.before);
     assert(read is Err);
 }
 

@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
+use super::restore_fields::{self, RestoredFields, RestoredRow, ScopeFields, ScopeRow};
 use crate::{
     proto,
     schemas::{RESTORED_ID, RESTORED_NAME},
@@ -91,19 +92,19 @@ impl Schema for Restored {
         }
         let scope_change = self.scope_change.as_ref().map(encode_scope).transpose()?;
         check_marker_time(self.cap, self.marker_commit_micros)?;
-        Ok(proto::Restored {
-            cap: Some(self.cap),
-            marker_commit_micros: Some(self.marker_commit_micros),
-            position: Some(self.position.0),
-            at: Some(self.at.0),
-            root: Some(self.root.to_vec()),
+        Ok(restore_fields::restored_message(RestoredRow {
+            cap: self.cap,
+            marker_commit_micros: self.marker_commit_micros,
+            position: self.position.0,
+            at: self.at.0,
+            root: self.root.to_vec(),
             kept: self.kept.as_ref().map(|kept| proto::KeptFork {
                 child: Some(kept.child.0.to_vec()),
                 name: Some(kept.name.clone()),
             }),
             scope_change,
             previous_marker: self.previous_marker.map(|marker| marker.0),
-        }.encode_to_vec())
+        }).encode_to_vec())
     }
 
     fn try_decode(bytes: &[u8]) -> Result<Self> {
@@ -115,17 +116,18 @@ impl TryFrom<proto::Restored> for Restored {
     type Error = Anomaly;
 
     fn try_from(restored: proto::Restored) -> Result<Self> {
-        if restored.previous_marker == Some(0) {
+        let RestoredFields { cap, marker_commit_micros, position, at, root, kept, scope_change, previous_marker } = restore_fields::restored(restored);
+        if previous_marker == Some(0) {
             return Err(invalid("A restore predecessor marker must be nonzero"));
         }
-        let cap = restored.cap.ok_or_else(|| invalid("A restore section requires its cap time"))?;
-        let marker_commit_micros = restored.marker_commit_micros.ok_or_else(|| invalid("A restore section requires its commit instant"))?;
+        let cap = cap.ok_or_else(|| invalid("A restore section requires its cap time"))?;
+        let marker_commit_micros = marker_commit_micros.ok_or_else(|| invalid("A restore section requires its commit instant"))?;
         check_marker_time(cap, marker_commit_micros)?;
-        let position = restored.position.ok_or_else(|| invalid("A restore section requires its target version"))?;
-        let at = restored.at.ok_or_else(|| invalid("A restore section requires its root position"))?;
-        let root = restored.root.and_then(|bytes| bytes.try_into().ok())
+        let position = position.ok_or_else(|| invalid("A restore section requires its target version"))?;
+        let at = at.ok_or_else(|| invalid("A restore section requires its root position"))?;
+        let root = root.and_then(|bytes| bytes.try_into().ok())
             .ok_or_else(|| invalid("A restore section requires a 32-byte root digest"))?;
-        let kept = restored.kept.map(|kept| {
+        let kept = kept.map(|kept| {
             let child = kept.child.and_then(|bytes| bytes.try_into().ok())
                 .map(DatabaseId)
                 .ok_or_else(|| invalid("A kept fork requires a 16-byte child database id"))?;
@@ -133,7 +135,7 @@ impl TryFrom<proto::Restored> for Restored {
                 .ok_or_else(|| invalid("A kept fork requires a non-empty name"))?;
             Ok::<_, Anomaly>(KeptFork { child, name })
         }).transpose()?;
-        let scope_change = restored.scope_change.map(decode_scope).transpose()?;
+        let scope_change = scope_change.map(decode_scope).transpose()?;
         Ok(Self {
             cap,
             marker_commit_micros,
@@ -142,7 +144,7 @@ impl TryFrom<proto::Restored> for Restored {
             root,
             kept,
             scope_change,
-            previous_marker: restored.previous_marker.map(Version),
+            previous_marker: previous_marker.map(Version),
         })
     }
 }
@@ -189,28 +191,31 @@ fn encode_scope(scope: &RestoreScopeChange) -> Result<proto::RestoreScopeChange>
         RestoreCutProof::ForkBirth(birth) => RestoreProof::ForkBirth(birth.clone()),
         RestoreCutProof::DeclaredLoss => RestoreProof::DeclaredLoss(proto::RestoreLoss {}),
     };
-    Ok(proto::RestoreScopeChange {
-        database: Some(scope.database.to_vec()),
-        retry_digest: Some(scope.retry_digest.to_vec()),
-        predecessor_epoch: Some(scope.predecessor_epoch),
-        successor_epoch: Some(scope.successor_epoch),
-        pool: Some(scope.pool.clone()),
-        cell: Some(scope.cell.clone()),
+    Ok(restore_fields::scope_message(ScopeRow {
+        database: scope.database.to_vec(),
+        retry_digest: scope.retry_digest.to_vec(),
+        predecessor_epoch: scope.predecessor_epoch,
+        successor_epoch: scope.successor_epoch,
+        pool: scope.pool.clone(),
+        cell: scope.cell.clone(),
         cut_time_micros: scope.cut_time_micros,
-        proof: Some(proof),
+        proof,
         kept_database: scope.kept_database.map(|database| database.to_vec()),
-    })
+    }))
 }
 
 fn decode_scope(scope: proto::RestoreScopeChange) -> Result<RestoreScopeChange> {
     use proto::restore_scope_change::Proof as RestoreProof;
     let malformed = malformed_scope;
-    let predecessor_epoch = scope.predecessor_epoch.ok_or_else(malformed)?;
-    let successor_epoch = scope.successor_epoch.ok_or_else(malformed)?;
-    let pool = scope.pool.ok_or_else(malformed)?;
-    let cell = scope.cell.ok_or_else(malformed)?;
+    let ScopeFields {
+        database, retry_digest, predecessor_epoch, successor_epoch, pool, cell, cut_time_micros, proof, kept_database,
+    } = restore_fields::scope(scope);
+    let predecessor_epoch = predecessor_epoch.ok_or_else(malformed)?;
+    let successor_epoch = successor_epoch.ok_or_else(malformed)?;
+    let pool = pool.ok_or_else(malformed)?;
+    let cell = cell.ok_or_else(malformed)?;
     check_scope(predecessor_epoch, successor_epoch, &pool, &cell)?;
-    let proof = match scope.proof.ok_or_else(malformed)? {
+    let proof = match proof.ok_or_else(malformed)? {
         RestoreProof::Genesis(_) => RestoreCutProof::Genesis,
         RestoreProof::Exact(exact) => RestoreCutProof::Exact(ExactRestoreCut {
             seal: RestoredCutSeal {
@@ -223,15 +228,15 @@ fn decode_scope(scope: proto::RestoreScopeChange) -> Result<RestoreScopeChange> 
         RestoreProof::DeclaredLoss(_) => RestoreCutProof::DeclaredLoss,
     };
     Ok(RestoreScopeChange {
-        database: scope.database.and_then(|bytes| bytes.try_into().ok()).ok_or_else(malformed)?,
-        retry_digest: scope.retry_digest.and_then(|bytes| bytes.try_into().ok()).ok_or_else(malformed)?,
+        database: database.and_then(|bytes| bytes.try_into().ok()).ok_or_else(malformed)?,
+        retry_digest: retry_digest.and_then(|bytes| bytes.try_into().ok()).ok_or_else(malformed)?,
         predecessor_epoch,
         successor_epoch,
         pool,
         cell,
-        cut_time_micros: scope.cut_time_micros,
+        cut_time_micros,
         proof: Some(proof),
-        kept_database: scope.kept_database
+        kept_database: kept_database
             .map(|bytes| bytes.try_into().map_err(|_| malformed()))
             .transpose()?,
     })

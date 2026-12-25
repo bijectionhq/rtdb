@@ -26,7 +26,7 @@ use rtdb_value::{error::{Anomaly, Result}, id::Place, ordered::StructFields, tim
 use sha2::{Digest as _, Sha256};
 
 use super::{
-    array, cut, cut_of, each_once, entity_id, entity_id_of, interval, interval_of, invalid, kept_fields::{self, CountFields}, placement, placement_of, proto, required,
+    array, cut, cut_of, each_once, entity_id, entity_id_of, interval, interval_of, invalid, kept_fields::{self, CountFields, WindowEnds, WriteFields, WriteRow}, placement, placement_of, proto, required,
     table_of, table_ref, typed, value, value_of,
 };
 use crate::errors::invalid_record;
@@ -44,13 +44,13 @@ pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
     } else {
         request.require.iter().collect::<BTreeSet<_>>().into_iter().cloned().collect()
     };
-    proto::GuardedWrite {
-        key: Some(request.key.as_bytes().to_vec()),
+    kept_fields::write_message(WriteRow {
+        key: request.key.as_bytes().to_vec(),
         require,
-        window: Some(window(&request.window)),
+        window: window(&request.window),
         guards: request.guards.iter().map(guard).collect(),
-        then: Some(effects(&request.then)),
-        otherwise: Some(effects(&request.otherwise)),
+        then: effects(&request.then),
+        otherwise: effects(&request.otherwise),
         requires: request.requires.iter().map(guard).collect(),
         adapter: request.adapter.as_ref().map(|adapter| proto::AdapterSubmission {
             principal: Some(adapter.principal.to_vec()),
@@ -59,21 +59,22 @@ pub(crate) fn guarded_write(request: &GuardedWrite) -> proto::GuardedWrite {
             publication_intent: adapter.publication_intent.map(|digest| digest.to_vec()),
             fences: super::fences::premises(&adapter.fences),
         }),
-    }
+    })
 }
 
 /// The request `message` encodes, anchored at `Home` and carrying no fingerprint or memory of its own.
 pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWrite> {
+    let WriteFields { key, require, window, guards, then, otherwise, requires, adapter } = kept_fields::write(message);
     Ok(GuardedWrite {
-        key: rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&required(message.key, "a request's key")?)
+        key: rtdb_value::retry_identity::RetryIdentity::decode_ledger_bytes(&required(key, "a request's key")?)
             .map_err(|_| invalid("a request's key is not a valid retry identity"))?,
-        require: message.require,
-        window: window_of(required(message.window, "a request's window")?),
-        guards: message.guards.into_iter().map(guard_of).collect::<Result<_>>()?,
-        then: effects_of(required(message.then, "a request's then branch")?)?,
-        otherwise: effects_of(required(message.otherwise, "a request's otherwise branch")?)?,
-        requires: message.requires.into_iter().map(guard_of).collect::<Result<_>>()?,
-        adapter: message.adapter.map(|adapter| {
+        require,
+        window: window_of(required(window, "a request's window")?),
+        guards: guards.into_iter().map(guard_of).collect::<Result<_>>()?,
+        then: effects_of(required(then, "a request's then branch")?)?,
+        otherwise: effects_of(required(otherwise, "a request's otherwise branch")?)?,
+        requires: requires.into_iter().map(guard_of).collect::<Result<_>>()?,
+        adapter: adapter.map(|adapter| {
             if adapter.publication_intent.is_some() && adapter.publication_manifest.is_none() {
                 return Err(invalid("A publication intent requires a manifest"));
             }
@@ -108,17 +109,15 @@ pub(crate) fn guarded_write_of(message: proto::GuardedWrite) -> Result<GuardedWr
 }
 
 fn window(window: &Window) -> proto::Window {
-    proto::Window {
+    kept_fields::window_message(WindowEnds {
         not_before: window.not_before.map(|time| time.0),
         before: window.before.map(|time| time.0),
-    }
+    })
 }
 
 fn window_of(window: proto::Window) -> Window {
-    Window {
-        not_before: window.not_before.map(Timestamp),
-        before: window.before.map(Timestamp),
-    }
+    let WindowEnds { not_before, before } = kept_fields::window(window);
+    Window { not_before: not_before.map(Timestamp), before: before.map(Timestamp) }
 }
 
 fn count_range(range: &CountRange) -> proto::CountRange {

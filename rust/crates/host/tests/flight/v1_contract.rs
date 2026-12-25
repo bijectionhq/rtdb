@@ -281,6 +281,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     let mut writer = V1::connect_with_database(&running.server, Some("rtdb:secret"), Some("writer-db")).await;
     async fn commit(writer: &mut V1, id: i64, key_byte: u8) -> v1::Basis {
         let request = v1::TransactRequest {
+            window: support::any_time(),
             retry_key: v1_retry_key(key_byte),
             ops: vec![v1::Op {
                 op: Some(v1::op::Op::Put(v1::Put {
@@ -354,6 +355,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     assert_eq!(page_one.basis.as_ref().unwrap().value, second.value);
     let next = page_one.next.clone().expect("continuation token");
     let protected = |key, id, label: &'static [u8]| v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(key),
         ops: vec![
             v1::Op { op: Some(v1::op::Op::Declare(v1::Declare {
@@ -449,7 +451,7 @@ async fn exact_replica_reads_serve_only_exact_queries_of_databases_outside_the_w
     tracked.track = true;
     assert_eq!(get::<_, v1::QueryTrailer>(&mut replica, tracked).await.unwrap_err().code(), tonic::Code::Unimplemented);
     assert_eq!(replica.tx_status(v1::TxStatusRequest { retry_key: v1_retry_key(1), ..Default::default() }).await.unwrap_err().code(), tonic::Code::PermissionDenied);
-    assert_eq!(replica.transact(v1::TransactRequest { retry_key: v1_retry_key(9), ..Default::default() }).await.unwrap_err().code(), tonic::Code::PermissionDenied);
+    assert_eq!(replica.transact(v1::TransactRequest { window: support::any_time(), retry_key: v1_retry_key(9), ..Default::default() }).await.unwrap_err().code(), tonic::Code::PermissionDenied);
 
     *resolver.0.lock().unwrap() = None;
     let error = get::<_, v1::QueryTrailer>(
@@ -709,6 +711,7 @@ async fn exact_replica_mid_stream_erasure_and_revocation_abort_delivery() {
     let mut writer = V1::connect_with_database(&running.server, Some("rtdb:secret"), Some("writer-db")).await;
     async fn commit(writer: &mut V1, id: i64, key_byte: u8) -> v1::Basis {
         let request = v1::TransactRequest {
+            window: support::any_time(),
             retry_key: v1_retry_key(key_byte),
             ops: vec![v1::Op {
                 op: Some(v1::op::Op::Put(v1::Put {
@@ -915,6 +918,7 @@ async fn an_account_that_its_provider_withdraws_ends_a_query_at_the_next_frame()
         });
         let put = v1::op::Op::Put(v1::Put { table: "items".into(), rows: rows.into(), if_absent: false });
         let written = writer.transact(v1::TransactRequest {
+            window: support::any_time(),
             retry_key: v1_retry_key(1), ops: vec![v1::Op { op: Some(put) }], ..Default::default()
         }).await.unwrap().basis.unwrap();
 
@@ -1832,6 +1836,7 @@ async fn rtdb_v1_changes_returns_singleton_images_and_progress_covers_the_same_g
         })),
     };
     let request = |key, ops| v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(key),
         ops,
         ..Default::default()
@@ -1999,6 +2004,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
         })),
     }).collect();
     let defined = transact_wire(&mut client, v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(3), require: vec!["declare.ranked-index".into()], ops: declarations, ..Default::default()
     }).await.unwrap();
     assert!(matches!(defined.outcome, Some(v1::receipt::Outcome::Then(()))), "{defined:?}");
@@ -2016,6 +2022,7 @@ async fn rtdb_v1_ranks_rows_at_the_native_receipt_basis() {
         }
     };
     let put = |key: u8, rows| v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(key),
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
             table: "public.ranked_rows".into(), rows, if_absent: false,
@@ -2165,6 +2172,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         })),
     };
     let first = transact_wire(&mut client, v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(1),
         ops: vec![declare_index("events_by_partition", &["partition_key", "sequence_no"])],
         ..Default::default()
@@ -2198,6 +2206,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         }))),
     ];
     let ranked = transact_wire(&mut client, v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(20), require: vec!["declare.ranked-index".into()], ops: declarations,
         ..Default::default()
     }).await.unwrap();
@@ -2214,6 +2223,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     assert_eq!(ints(&query(&mut client, read).await.0), [0]);
 
     let second = transact_wire(&mut client, v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(2),
         ops: vec![declare_index("events_by_sequence", &["sequence_no", "partition_key"])],
         ..Default::default()
@@ -2234,6 +2244,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
         })),
     };
     let installed = transact_wire(&mut client, v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(3),
         require: vec!["declare.constraint.count-range".into()],
         ops: vec![constraint(v1::constraint::Change::CountRange(v1::CountRangeConstraint {
@@ -2247,6 +2258,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     assert_eq!(ints(&query(&mut client, read.clone()).await.0), [1]);
 
     let put = transact_wire(&mut client, v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(4),
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
             table: "public.events".into(),
@@ -2266,6 +2278,7 @@ async fn rtdb_v1_reads_compound_index_catalog_at_the_declaration_receipt() {
     assert!(!format!("{anomaly:?}").contains("event_capacity"));
 
     let dropped = transact_wire(&mut client, v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(5),
         ops: vec![constraint(v1::constraint::Change::Drop(()))],
         ..Default::default()
@@ -2293,9 +2306,11 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
         valid_at: Some(at_transaction()), expect: Some(expect),
     })) };
     let owner = transact_wire(&mut client, v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(1), ops: vec![put(1, 10)], ..Default::default()
     }).await.unwrap();
     let successor = transact_wire(&mut client, v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(2), ops: vec![put(1, 20)], ..Default::default()
     }).await.unwrap();
     let read_version = input("SELECT _rtdb_written_basis FROM wire_owner WHERE _id = 1");
@@ -2307,6 +2322,7 @@ async fn rtdb_v1_default_startup_fences_both_arms_and_recovers_receipts() {
     assert!(all[0].schema().field_with_name("_rtdb_written_basis").is_err());
 
     let stale = v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(3), require: vec!["transact.requires".into()],
         requires: vec![version(1, Expect::Written(owner.basis.unwrap()))],
         guards: vec![version(2, Expect::Present(()))],
@@ -2370,6 +2386,7 @@ async fn all_label_native_receipts_are_private_to_the_authenticated_principal() 
     let mut alice = V1::connect(&running.server, Some("alice:secret")).await;
     let mut bob = V1::connect(&running.server, Some("bob:secret")).await;
     let put = |key, n| v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(key),
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
             table: "public.receipt_isolation".into(),
@@ -2439,6 +2456,7 @@ async fn while_control_is_silent_a_native_request_gets_only_the_receipt_of_its_o
     let mut alice = V1::connect(&running.server, Some("alice:secret")).await;
     let mut bob = V1::connect(&running.server, Some("bob:secret")).await;
     let put = |key, n| v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(key),
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
             table: "public.silent_control".into(), if_absent: false,
@@ -2496,6 +2514,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     let mut writer = V1::connect(&running.server, Some("writer:secret")).await;
     let table = "public.labelled_receipts";
     owner.transact(v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(1),
         ops: vec![v1::Op { op: Some(v1::op::Op::Declare(v1::Declare {
             table: table.into(), change: Some(v1::declare::Change::Visibility(v1::Visibility { column: "label".into() })),
@@ -2506,6 +2525,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     let wire_key = v1_retry_key(2);
     let key = rtdb_native_api::transact::decode_retry_key(wire_key.as_ref()).unwrap().native_ledger_key();
     let write = v1::TransactRequest {
+        window: support::any_time(),
         retry_key: wire_key.clone(),
         ops: vec![v1::Op { op: Some(v1::op::Op::Put(v1::Put {
             table: table.into(), if_absent: false,
@@ -2527,6 +2547,7 @@ async fn a_labelled_principals_tx_status_finds_its_own_write() {
     assert_eq!(writer.transact(write).await.unwrap(), status);
 
     let guard_only = v1::TransactRequest {
+        window: support::any_time(),
         retry_key: wire_key.clone(),
         guards: vec![v1::Guard { guard: Some(v1::guard::Guard::Version(v1::Version {
             table: table.into(), id: Some(integer_cell(2)), valid_at: Some(at_transaction()),
@@ -2879,6 +2900,7 @@ async fn protecting_rows_requires_the_read_protected_right_in_the_delegated_leaf
     let mut setup = V1::connect(&running.server, None).await;
     setup.flight.update("INSERT INTO public_rows (_id, n) VALUES (1, 21)", None).await;
     let written = setup.transact(v1::TransactRequest {
+        window: support::any_time(),
         retry_key: v1_retry_key(93),
         ops: vec![
             v1::Op { op: Some(v1::op::Op::Declare(v1::Declare {

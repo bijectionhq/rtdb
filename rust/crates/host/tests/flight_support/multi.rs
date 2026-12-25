@@ -546,6 +546,13 @@ pub async fn run_flight(server: FlightServer, driver: FlightDriver, listener: rt
     served.and(drained)
 }
 
+/// A window without a limit at either end, which every request states.
+#[allow(dead_code)]
+pub fn any_time() -> Option<rtdb_wire::v1::Window> {
+    use rtdb_wire::v1::window::{End, Start};
+    Some(rtdb_wire::v1::Window { start: Some(Start::FromAny(())), end: Some(End::ToAny(())) })
+}
+
 /// A native retry key that names the same request for the whole run of this test process. Its horizon lies half an hour ahead.
 #[allow(dead_code)]
 pub fn native_retry_key(byte: u8) -> Option<rtdb_wire::v1::RetryKey> {
