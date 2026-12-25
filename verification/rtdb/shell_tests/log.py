@@ -1039,9 +1039,9 @@ class LogShellTests(ShellCase):
             (atomic, " && version == trim.over", ""),
             (projected, ".chain(self.pin)", ""),
             (projected, ".chain(head.meta.oldest_pin())", ""),
-            (policy, "!prepared.snapshot.still_applies(self.database)", "false"),
-            (policy, "self.database.pinned_floor_time() != prepared.pin", "false"),
-            (policy, "!= prepared.slots", "== prepared.slots"),
+            (policy, "same_holds: prepared.snapshot.still_applies(self.database),", "same_holds: true,"),
+            (policy, "same_pin: self.database.pinned_floor_time() == prepared.pin,", "same_pin: true,"),
+            (policy, "== prepared.slots,", "!= prepared.slots,"),
             (policy, "observed, prepared.floor, at, prepared.trim.as_ref()", "observed, prepared.floor, Lsn(prepared.floor.position), None"),
         ):
             self.check_rejected_replacements("restorable-floor", law, original, (replacement,))

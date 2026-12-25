@@ -1,4 +1,4 @@
-//! What a root rests on when it is published, and what a derived job's object is held by.
+//! What a root rests on when it is published or parked on, and what a derived job's object is held by.
 //!
 //! `verification/verus/root_basis` mounts this file.
 
@@ -27,8 +27,57 @@ pub struct Again {
     pub same_frontier: bool,
 }
 
+/// How the newest root compares with the head.
+#[derive(Clone, Copy)]
+pub struct NewestImage {
+    /// Its frontier reaches everything that the files of the head hold.
+    pub complete: bool,
+    /// It names the catalog of the head.
+    pub current: bool,
+}
+
+/// The head that a writer wants to park on.
+#[derive(Clone, Copy)]
+pub struct ParkedHead {
+    pub rows_wait: bool,
+    pub times_wait: bool,
+    pub cutting: bool,
+    pub root: Option<NewestImage>,
+}
+
+#[derive(Clone, Copy)]
+#[cfg_attr(not(verus_keep_ghost), derive(Debug, PartialEq, Eq))]
+pub enum ParkCheck {
+    /// Something of the head lies in no file yet.
+    Unflushed,
+    NoRoot,
+    /// The files moved past the newest root.
+    Moved,
+    /// A root cut now holds all of the head.
+    Stands,
+}
+
+/// What a prepared floor and trim were judged under, compared with what is in force now.
+#[derive(Clone, Copy)]
+pub struct Policy {
+    pub same_holds: bool,
+    pub same_floor: bool,
+    pub same_slots: bool,
+    pub same_pin: bool,
+}
+
+/// How a checkpoint compares with the seal that the record of a cut names.
+#[derive(Clone, Copy)]
+pub struct SealedTip {
+    pub same_position: bool,
+    pub same_chain: bool,
+}
+
 #[cfg(verus_keep_ghost)]
 verus! {
+
+/// Everything of the head lies in files.
+pub open spec fn flushed(head: ParkedHead) -> bool { !head.rows_wait && !head.times_wait && !head.cutting }
 
 pub open spec fn identical(again: Again) -> bool {
     again.same_object && again.same_fold && again.same_chain && again.same_time && again.same_frontier
@@ -47,4 +96,66 @@ pub fn repeats(again: Again) -> bool {
 #[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (now == prepared && same_predecessor && same_catalog)))]
 pub fn still_stands(now: u64, prepared: u64, same_predecessor: bool, same_catalog: bool) -> bool {
     now == prepared && same_predecessor && same_catalog
+}
+
+/// Whether a park may cut its root now, and what stands in its way.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out is Unflushed == !flushed(head),
+    out is NoRoot == (flushed(head) && head.root is None),
+    out is Stands == (flushed(head) && (head.root matches Some(root) && root.complete && root.current)),
+))]
+pub fn park_check(head: ParkedHead) -> ParkCheck {
+    if head.rows_wait || head.times_wait || head.cutting { return ParkCheck::Unflushed; }
+    match head.root {
+        None => ParkCheck::NoRoot,
+        Some(root) => if root.complete && root.current { ParkCheck::Stands } else { ParkCheck::Moved },
+    }
+}
+
+/// Whether a pending cut is completed now. `boundary` says that it ends a sealed segment, and `froze` that it holds rows to
+/// upload, which only an `uploading` caller does.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures out == (boundary && (froze ==> uploading))))]
+pub fn completes_now(boundary: bool, froze: bool, uploading: bool) -> bool { boundary && (uploading || !froze) }
+
+/// Whether a prepared floor and trim may go on the head: nothing that they were judged under changed.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (policy.same_holds && policy.same_floor && policy.same_slots && policy.same_pin),
+))]
+pub fn stays_in_force(policy: Policy) -> bool { policy.same_holds && policy.same_floor && policy.same_slots && policy.same_pin }
+
+/// Whether a checkpoint certifies the cut. A cut of the writer's own segment names a seal, `own`, and the checkpoint is of that
+/// position and that chain. Any other cut names none, and its checkpoint is compared with the fold alone.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (own matches Some(tip) ==> tip.same_position && tip.same_chain),
+))]
+pub fn certifies_cut(own: Option<SealedTip>) -> bool {
+    match own {
+        Some(tip) => tip.same_position && tip.same_chain,
+        None => true,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_park_needs_a_flushed_head_and_its_newest_root() {
+        let root = Some(NewestImage { complete: true, current: true });
+        let head = ParkedHead { rows_wait: false, times_wait: false, cutting: false, root };
+        assert_eq!(park_check(head), ParkCheck::Stands);
+        for waits in [ParkedHead { rows_wait: true, ..head }, ParkedHead { times_wait: true, ..head }, ParkedHead { cutting: true, ..head }] {
+            assert_eq!(park_check(waits), ParkCheck::Unflushed);
+        }
+        assert_eq!(park_check(ParkedHead { root: None, ..head }), ParkCheck::NoRoot);
+        for root in [NewestImage { complete: false, current: true }, NewestImage { complete: true, current: false }] {
+            assert_eq!(park_check(ParkedHead { root: Some(root), ..head }), ParkCheck::Moved);
+        }
+    }
+
+    #[test]
+    fn only_a_boundary_is_completed_and_its_rows_only_by_an_upload() {
+        assert!(completes_now(true, false, false) && completes_now(true, true, true));
+        assert!(!completes_now(true, true, false) && !completes_now(false, false, true));
+    }
 }

@@ -42,7 +42,7 @@
         "rust/crates/writer/src/pipeline/flush.rs"
       ],
       "require": {
-        "certification compares the checkpoint with the cut and with the fold": "Some\\(CutTip::Own\\(seal\\)\\) => seal\\.last == checkpoint\\.through && seal\\.chain == checkpoint\\.chain,[\\s\\S]*?if !cut_names \\{ return Err\\(another\\(\\)\\); \\}\\s*CertifiedRoot::of\\(root, checkpoint, consumed\\)\\?\\.ok_or_else\\(another\\)"
+        "certification compares the checkpoint with the cut and with the fold": "Some\\(CutTip::Own\\(seal\\)\\) => Some\\(SealedTip \\{ same_position: seal\\.last == checkpoint\\.through, same_chain: seal\\.chain == checkpoint\\.chain \\}\\),[\\s\\S]*?if !certifies_cut\\(own\\) \\{ return Err\\(another\\(\\)\\); \\}\\s*CertifiedRoot::of\\(root, checkpoint, consumed\\)\\?\\.ok_or_else\\(another\\)"
       }
     },
     {

@@ -1,5 +1,5 @@
 {
-  "summary": "What a root rests on when it is published. The masking mark is the one of its own database and answers through its frontier, a second publication of a cut repeats the first, and a prepared root goes only over the state that it was prepared for. An object of a derived job is held only by a claim of its writer that lasts as long as the job.",
+  "summary": "What a root rests on when it is published. The masking mark is the one of its own database and answers through its frontier, a second publication of a cut repeats the first, and a prepared root goes only over the state that it was prepared for. An object of a derived job is held only by a claim of its writer that lasts as long as the job. A park cuts its root only over a head whose rows and batch times all lie in files that the newest root reaches. A floor goes on the head only while nothing that it was judged under changed, and a checkpoint certifies the seal that its cut names.",
   "caller_sources": [
     "rust/crates/writer/src/pipeline/flush.rs"
   ],
@@ -13,7 +13,12 @@
     "proof::root_basis::still_stands": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
     "proof::laws::the_mark_of_another_database_says_nothing": "verification/verus/root_basis/laws.rs",
     "proof::laws::no_erase_below_the_frontier_is_left_out": "verification/verus/root_basis/laws.rs",
-    "proof::laws::a_root_of_an_older_catalog_is_not_published": "verification/verus/root_basis/laws.rs"
+    "proof::laws::a_root_of_an_older_catalog_is_not_published": "verification/verus/root_basis/laws.rs",
+    "proof::root_basis::park_check": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+    "proof::root_basis::completes_now": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+    "proof::root_basis::stays_in_force": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+    "proof::root_basis::certifies_cut": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+    "proof::laws::a_park_leaves_nothing_unflushed": "verification/verus/root_basis/laws.rs"
   },
   "controls": {
     "a_mark_below_the_frontier_is_enough": {
@@ -146,6 +151,113 @@
         {
           "file": "verification/verus/root_basis/laws.rs",
           "function": "a_root_of_an_older_catalog_is_not_published",
+          "category": "assertion failed"
+        }
+      ]
+    },
+    "a_park_forgets_the_batch_times": {
+      "defect": "A database parks while batch times lie in no file.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "if head.rows_wait || head.times_wait || head.cutting {",
+          "replace": "if head.rows_wait || head.cutting {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "function": "park_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_park_over_an_older_catalog": {
+      "defect": "A database parks although its catalog moved past the newest root.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "if root.complete && root.current {",
+          "replace": "if root.complete {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "function": "park_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_boundary_waits_for_no_upload": {
+      "defect": "A boundary cut that froze rows is completed by a caller that does not upload them.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "{ boundary && (uploading || !froze) }",
+          "replace": "{ boundary }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "function": "completes_now",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_moved_pin_is_not_seen": {
+      "defect": "A floor goes on the head although a pin moved since it was judged.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "{ policy.same_holds && policy.same_floor && policy.same_slots && policy.same_pin }",
+          "replace": "{ policy.same_holds && policy.same_floor && policy.same_slots }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "function": "stays_in_force",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_checkpoint_of_another_chain": {
+      "defect": "A root is certified by a checkpoint over another chain than its cut names.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "Some(tip) => tip.same_position && tip.same_chain,",
+          "replace": "Some(tip) => tip.same_position,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "function": "certifies_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "code_and_contract_park_over_rows": {
+      "defect": "Code and contract park over rows that lie in no file.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "{ !head.rows_wait && !head.times_wait && !head.cutting }",
+          "replace": "{ !head.times_wait && !head.cutting }"
+        },
+        {
+          "file": "rust/crates/writer/src/pipeline/flush/root_basis.rs",
+          "find": "if head.rows_wait || head.times_wait || head.cutting {",
+          "replace": "if head.times_wait || head.cutting {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/root_basis/laws.rs",
+          "function": "a_park_leaves_nothing_unflushed",
           "category": "assertion failed"
         }
       ]

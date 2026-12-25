@@ -129,7 +129,7 @@ class NativeDecisions(ShellCase):
             ("both replays stand on every packet they apply",
              "state.stand_on(consumed).map_err(ReplayError::Regressed)?;", ""),
             ("certification compares the checkpoint with the cut and with the fold",
-             " && seal.chain == checkpoint.chain", ""),
+             "same_chain: seal.chain == checkpoint.chain }", "same_chain: true }"),
             ("certification compares the checkpoint with the cut and with the fold",
              "CertifiedRoot::of(root, checkpoint, consumed)?", "CertifiedRoot::of(root, checkpoint, ImageEnd::Opened)?"),
             ("a root is certified only by a checkpoint that names what its image folded",

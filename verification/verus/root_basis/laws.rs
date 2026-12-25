@@ -19,6 +19,13 @@ fn no_erase_below_the_frontier_is_left_out(same_database: bool, told: u64, front
     assert(answers && erase <= frontier ==> erase <= told);
 }
 
+/// A park cuts its root only where no row, no batch time and no pending cut is left out of the files.
+fn a_park_leaves_nothing_unflushed(head: ParkedHead)
+{
+    let check = park_check(head);
+    assert(check is Stands ==> !head.rows_wait && !head.times_wait && !head.cutting);
+}
+
 /// A root that was prepared over another catalog is not published, whatever else stayed.
 fn a_root_of_an_older_catalog_is_not_published(now: u64, prepared: u64, same_predecessor: bool)
 {

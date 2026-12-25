@@ -19,7 +19,10 @@ use rtdb_effects::plan::{Next, drive, lent};
 use {rtdb_value::hash::Digest, rtdb_fold_core::digest::chain_link};
 use self::commit_step::{Standing, TableStep, standing, table_step};
 use self::derived_step::{PlanningRoot, keeps_judgement};
-use self::root_basis::{Again, answers_for, holds_object, repeats, still_stands};
+use self::root_basis::{
+    Again, NewestImage, ParkCheck, ParkedHead, Policy, SealedTip, answers_for, certifies_cut, completes_now, holds_object, park_check, repeats,
+    stays_in_force, still_stands,
+};
 use self::root_run::{Ask, Named, Refusal, RootRun, Told};
 use self::root_step::{Certificate, certificate, holds_prefix, may_cut, owes_jobs, parks_as_it_is};
 use self::drop_scope::{Boundary, JournalledDrop, JournalledKey, drop_end, drop_through, owed_outside, withheld};
@@ -1799,7 +1802,7 @@ impl FlushWriter<'_> {
     /// supersede it before its root retires the segments below. A failure leaves the cut pending for the flush loop.
     async fn complete_boundary(&mut self, writer_epoch: AppendAuthority, uploading: bool) {
         let owed = self.database.seat.phase.prefix().and_then(|state| state.cut.as_ref())
-            .is_some_and(|cut| (uploading || cut.hi.is_none()) && matches!(cut.tip, CutTip::Boundary { .. }));
+            .is_some_and(|cut| completes_now(matches!(cut.tip, CutTip::Boundary { .. }), cut.hi.is_some(), uploading));
         if !owed {
             return;
         }
@@ -1914,13 +1917,17 @@ impl FlushWriter<'_> {
         }
         let state = self.database.require_prefix()?;
         let head = state.transactions.head();
-        if !head.live().last_writes().is_empty() || !head.live().batch_times().is_empty() || state.cut.is_some() {
-            return Err(Anomaly::from_code(crate::errors::PARKING, "Batches remain unflushed at the parked head"));
-        }
-        let (_, newest) = state.root_publishes.as_ref()
-            .ok_or_else(|| Anomaly::from_code(crate::errors::PARKING, "The database has no published root to park on"))?;
-        if !head.catalog().image_complete(newest.root_publish.frontier) || !state.names_newest_root() {
-            return Err(Anomaly::from_code(crate::errors::PARKING, "The catalog moved past its newest root"));
+        let refused = |why: &'static str| Err(Anomaly::from_code(crate::errors::PARKING, why));
+        match park_check(ParkedHead {
+            rows_wait: !head.live().last_writes().is_empty(), times_wait: !head.live().batch_times().is_empty(), cutting: state.cut.is_some(),
+            root: state.root_publishes.as_ref().map(|(_, newest)| NewestImage {
+                complete: head.catalog().image_complete(newest.root_publish.frontier), current: state.names_newest_root(),
+            }),
+        }) {
+            ParkCheck::Stands => {}
+            ParkCheck::Unflushed => return refused("Batches remain unflushed at the parked head"),
+            ParkCheck::NoRoot => return refused("The database has no published root to park on"),
+            ParkCheck::Moved => return refused("The catalog moved past its newest root"),
         }
         let at = self.publish_current_root(writer_epoch).await?;
         let (_, newest) = self.database.require_prefix()?.root_publishes.as_ref().filter(|(_, newest)| newest.at == at)
@@ -2680,12 +2687,12 @@ async fn certify_root(
         Certificate::Open => seat.writer.checkpoint(through, digest, last_masking).await
             .map_err(|error| rtdb_log::segment_log::segment_log_error(rtdb_log::segment_log::log_error(error)))?,
     };
-    let cut_names = match tip {
-        Some(CutTip::Own(seal)) => seal.last == checkpoint.through && seal.chain == checkpoint.chain,
-        Some(CutTip::Boundary { .. }) | None => true,
+    let own = match tip {
+        Some(CutTip::Own(seal)) => Some(SealedTip { same_position: seal.last == checkpoint.through, same_chain: seal.chain == checkpoint.chain }),
+        Some(CutTip::Boundary { .. }) | None => None,
     };
     let another = || Anomaly::from_code(crate::errors::FLUSH, "A root's checkpoint names another history than its image holds");
-    if !cut_names { return Err(another()); }
+    if !certifies_cut(own) { return Err(another()); }
     CertifiedRoot::of(root, checkpoint, consumed)?.ok_or_else(another)
 }
 
@@ -2735,13 +2742,13 @@ impl FlushRead<'_> {
         let seat = self.database.db_log.seat().ok_or_else(no_writer)?;
         let log = &seat.log;
         if seat.segment().id != prepared.segment { return Err(no_writer()); }
-        if !prepared.snapshot.still_applies(self.database)
-            || RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)? != prepared.in_force
-            || log.retained_deadline_slots(&observed.head).await.map_err(rtdb_log::log_error)? != prepared.slots
-            || self.database.pinned_floor_time() != prepared.pin
-        {
-            return Ok(false);
-        }
+        let now = Policy {
+            same_holds: prepared.snapshot.still_applies(self.database),
+            same_floor: RestorableFloor::from_head(&observed.head).map_err(rtdb_log::log_error)? == prepared.in_force,
+            same_slots: log.retained_deadline_slots(&observed.head).await.map_err(rtdb_log::log_error)? == prepared.slots,
+            same_pin: self.database.pinned_floor_time() == prepared.pin,
+        };
+        if !stays_in_force(now) { return Ok(false); }
         let at = self.database.require_prefix()?.floor_lsn(Version(prepared.floor.position))?;
         let head = match log.compare_hot_retention(observed, prepared.floor, at, prepared.trim.as_ref()).await {
             Ok(head) => head,
