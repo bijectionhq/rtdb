@@ -362,6 +362,23 @@
         }
       ]
     },
+    "the_restore_that_a_decision_names_is_dropped": {
+      "defect": "The reader of a hold decision drops the restore over which the holds were decided.",
+      "mutate": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "find": "Some(exact::<32>(\"holds.hidden_restore_id\", restore)?)",
+          "replace": "None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/wire/src/told/holds.rs",
+          "function": "statement_of",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
     "a_missing_reading_is_zero": {
       "defect": "A decision that does not say when the holds were read is taken for one at the first version.",
       "mutate": [
