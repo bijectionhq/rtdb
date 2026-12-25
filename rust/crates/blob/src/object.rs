@@ -9,7 +9,7 @@ use crate::{
     error::{Error, Result},
     key::ObjectKey,
     namespace::NamespaceId,
-    read_back::holds,
+    read_back::{answers_range, holds},
 };
 
 use logkeeper_proto::Tag;
@@ -551,11 +551,14 @@ pub fn matches_read_response<'a>(
     fn decimal(value: &str) -> Option<u64> {
         value.bytes().all(|byte| byte.is_ascii_digit()).then(|| value.parse().ok()).flatten()
     }
+    let (Some(first), Some(last)) = (decimal(first), decimal(last)) else { return false };
+    let total = if size == "*" { None } else {
+        let Some(total) = decimal(size) else { return false };
+        Some(total)
+    };
     content_ranges.next().is_none()
         && unit.eq_ignore_ascii_case("bytes")
-        && decimal(first) == Some(range.start)
-        && decimal(last) == Some(range.end - 1)
-        && (size == "*" || decimal(size).is_some_and(|total| total >= range.end))
+        && answers_range(range.start, range.end, first, last, total)
 }
 
 #[cfg(test)]

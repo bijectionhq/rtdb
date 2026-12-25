@@ -1,5 +1,5 @@
 {
-  "summary": "What an answer about an object proves: whether it holds the expected content, whether a deletion left its key empty, and whether a name that a walk did not meet is absent. Premises: a digest that a provider states is the digest of the bytes that it holds, and an adapter gives the outcome that the provider answered.",
+  "summary": "What an answer about an object proves: whether it holds the expected content, whether a deletion left its key empty, whether a response holds the bytes that were asked for, and whether a name that a walk did not meet is absent. Premises: a digest that a provider states is the digest of the bytes that it holds, and an adapter gives the outcome that the provider answered.",
   "caller_sources": [
     "rust/crates/blob/src/object.rs",
     "rust/crates/blob/src/publish.rs",
@@ -29,7 +29,9 @@
     "proof::laws::metadata_and_bytes_agree": "verification/verus/blob_evidence/laws.rs",
     "proof::laws::a_told_deletion_left_nothing": "verification/verus/blob_evidence/laws.rs",
     "proof::laws::a_gap_never_proves_an_absence": "verification/verus/blob_evidence/laws.rs",
-    "proof::laws::a_no_is_whole": "verification/verus/blob_evidence/laws.rs"
+    "proof::laws::a_no_is_whole": "verification/verus/blob_evidence/laws.rs",
+    "proof::read_back::answers_range": "rust/crates/blob/src/read_back.rs",
+    "proof::laws::an_accepted_range_is_the_asked_one": "verification/verus/blob_evidence/laws.rs"
   },
   "controls": {
     "another_object_is_taken_as_published": {
@@ -181,6 +183,91 @@
         {
           "file": "rust/crates/blob/src/object/walked.rs",
           "function": "may_hold",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_gapped_walk_says_that_it_is_whole": {
+      "defect": "A walk with a gap answers that it has none.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "{ matches!(self, Self::Gapped(..)) }",
+          "replace": "{ matches!(self, Self::Whole(..)) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "function": "is_gapped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_mapped_walk_loses_its_gap": {
+      "defect": "Names are derived from a walk with a gap, and the result says that every link was followed.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "find": "Walked::Gapped(derive(seen), gap)",
+          "replace": "Walked::Whole(derive(seen))"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/object/walked.rs",
+          "function": "map",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_digests_are_equal_in_one_byte": {
+      "defect": "Two digests that share their first byte count as the same.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "find": "    let equal = *left == *right;\n",
+          "replace": "    let equal = left[0] == right[0];\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "function": "same_digest",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_range_past_the_end_is_accepted": {
+      "defect": "The object ends before the range that was asked for, and the response counts as its answer.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "find": "        Some(total) => end <= total,\n",
+          "replace": "        Some(_) => true,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "function": "answers_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "another_range_is_accepted": {
+      "defect": "A response holds as many bytes as asked, from another place.",
+      "mutate": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "find": "first == start && last == end - 1",
+          "replace": "last == end - 1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/blob/src/read_back.rs",
+          "function": "answers_range",
           "category": "postcondition not satisfied"
         }
       ]

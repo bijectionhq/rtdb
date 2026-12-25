@@ -68,6 +68,23 @@
           "category": "postcondition not satisfied"
         }
       ]
+    },
+    "an_edit_starts_in_doubt": {
+      "defect": "An edit that sent nothing says that a create of it can still land, and its first refusal is told as unknown.",
+      "mutate": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/create_doubt.rs",
+          "find": "Self { open: 0 }",
+          "replace": "Self { open: 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/reclaim-ledger/src/collection/create_doubt.rs",
+          "function": "none",
+          "category": "postcondition not satisfied"
+        }
+      ]
     }
   }
 }

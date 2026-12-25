@@ -57,3 +57,15 @@ pub(crate) fn by_head(wanted: &[u8; 32], length: Option<u64>, stated: Option<&[u
         },
     }
 }
+
+/// Whether a response that says it holds the bytes `first..=last`, of an object of `total` bytes where it states that, is
+/// the answer to a request for `start..end`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (start < end && first == start && last + 1 == end && (total matches Some(total) ==> end <= total)),
+))]
+pub(crate) fn answers_range(start: u64, end: u64, first: u64, last: u64, total: Option<u64>) -> bool {
+    start < end && first == start && last == end - 1 && match total {
+        None => true,
+        Some(total) => end <= total,
+    }
+}
