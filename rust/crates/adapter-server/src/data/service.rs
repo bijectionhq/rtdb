@@ -1342,7 +1342,8 @@ impl DataService {
         body.check_bytes(body.encoded_len())?;
         let resume_bytes = body.resume_bytes();
         let query_bytes = read_request_bytes(&mut body) - resume_bytes;
-        let charged = charge(admitted.memory(), 32 * query_bytes + 4 * resume_bytes, 1)?;
+        let queried = (32 * query_bytes).max(rtdb_adapter_api::typed::overlay_room(&body.queries));
+        let charged = charge(admitted.memory(), queried + 4 * resume_bytes, 1)?;
         let response = self.route_read(admitted, request_metadata, body, egress, report, deadline).await?;
         Ok(response.map(|replies| Self::read_replies(replies, controls, charged, report.clone(), ceiling, continues)))
     }
@@ -2225,6 +2226,8 @@ impl DataService {
         read_right(&admitted)?;
         let body = request.into_inner();
         let resume_bytes = body.resume_bytes();
+        let overlays = rtdb_adapter_api::typed::overlay_room(&body.queries);
+        let _overlay_charge = (overlays > 0).then(|| charge(admitted.memory(), overlays, 1)).transpose()?;
         let _cursor_charge = (resume_bytes > 0).then(|| charge(admitted.memory(), resume_bytes, 4)).transpose()?;
         let backend = self.heads(&admitted, None)?;
         let answer = run_until(&admitted, self.0.monotonic.as_ref(), controls.deadline, verbs::sealed_read(&backend, body, report), RefusalEffect::NotApplied).await??;

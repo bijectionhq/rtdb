@@ -731,8 +731,28 @@ fn bytes_between(offsets: &[i32]) -> usize {
     offsets.first().zip(offsets.last()).map_or(0, |(first, last)| usize::try_from(last.saturating_sub(*first)).unwrap_or(0))
 }
 
-/// Decodes a columnar Arrow IPC stream into `(Staged, edit_count)`.
-pub(super) fn decode_staged(bytes: &[u8]) -> Result<(Staged, usize), Status> {
+fn batch_weight(batch: &RecordBatch, held: usize) -> usize {
+    batch.schema_ref().fields().iter().zip(batch.columns())
+        .fold(held, |held, (field, column)| held.saturating_add(overlay_weight(field.name(), column.as_ref())))
+}
+
+/// `held` and the weight of the overlay in `bytes`, up to where [`decode_staged`] refuses it.
+pub(super) fn staged_weight(bytes: &[u8], held: usize) -> usize {
+    if bytes.is_empty() || bytes.len() > MAX_STAGED_BYTES || held > 2 * MAX_STAGED_BYTES { return held; }
+    let mut remaining = bytes;
+    let Ok(reader) = rows::open(&mut remaining, "staged arrow_ipc is not an Arrow IPC stream") else { return held; };
+    let mut held = held;
+    for batch in reader {
+        let Ok(batch) = batch else { break; };
+        held = batch_weight(&batch, held);
+        if held > 2 * MAX_STAGED_BYTES { break; }
+    }
+    held
+}
+
+/// Decodes a columnar Arrow IPC stream into `(Staged, edit_count)`. `held` is the weight of the overlays of the read so far, for
+/// which one limit stands.
+pub(super) fn decode_staged(bytes: &[u8], held: &mut usize) -> Result<(Staged, usize), Status> {
     if bytes.len() > MAX_STAGED_BYTES { return Err(invalid(STAGED_LIMIT)); }
     let mut remaining = bytes;
     let reader = rows::open(&mut remaining, "staged arrow_ipc is not an Arrow IPC stream")?;
@@ -743,14 +763,12 @@ pub(super) fn decode_staged(bytes: &[u8]) -> Result<(Staged, usize), Status> {
     let mut additions = Vec::new();
     let mut retractions = Vec::new();
     let mut edit_count = 0usize;
-    let mut held = 0usize;
 
     for batch in reader {
         let batch = batch.map_err(|error| rows::unread("staged arrow_ipc is not an Arrow IPC stream", &error))?;
         // Asked before a value is built: one bit of a list of booleans is a whole value in memory.
-        held = batch.schema_ref().fields().iter().zip(batch.columns())
-            .fold(held, |held, (field, column)| held.saturating_add(overlay_weight(field.name(), column.as_ref())));
-        if batch.num_rows() > MAX_STAGED_EDITS.saturating_sub(edit_count) || held > 2 * MAX_STAGED_BYTES {
+        *held = batch_weight(&batch, *held);
+        if batch.num_rows() > MAX_STAGED_EDITS.saturating_sub(edit_count) || *held > 2 * MAX_STAGED_BYTES {
             return Err(invalid(STAGED_LIMIT));
         }
         let ids = col_as::<BinaryArray>(&batch, ID, "staged edit lacks id")?;

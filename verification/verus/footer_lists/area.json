@@ -1,0 +1,74 @@
+{
+  "summary": "A Parquet footer goes to the Parquet crate only where a walk of it ends inside it and no list states more entries than bytes follow it.",
+  "caller_sources": [
+    "rust/crates/format/src/parquet/mod.rs",
+    "rust/crates/format/src/parquet/read.rs",
+    "rust/crates/format/src/parquet/pages.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::footer_lists::entries_fit": "rust/crates/format/src/parquet/footer_lists.rs",
+    "proof::footer_lists::number": "rust/crates/format/src/parquet/footer_lists.rs",
+    "proof::footer_lists::after": "rust/crates/format/src/parquet/footer_lists.rs",
+    "proof::footer_lists::read_alike": "rust/crates/format/src/parquet/footer_lists.rs",
+    "proof::footer_lists::list": "rust/crates/format/src/parquet/footer_lists.rs",
+    "proof::footer_lists::value": "rust/crates/format/src/parquet/footer_lists.rs",
+    "proof::footer_lists::fields": "rust/crates/format/src/parquet/footer_lists.rs",
+    "proof::laws::a_list_longer_than_its_footer_has_no_end": "verification/verus/footer_lists/laws.rs"
+  },
+  "controls": {
+    "a_list_of_any_length_passes": {
+      "defect": "A list may state one entry more than bytes follow it.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/footer_lists.rs",
+          "find": "{ count <= left as u64 }",
+          "replace": "{ count <= left as u64 + 1 }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/footer_lists.rs",
+          "function": "entries_fit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_text_may_pass_the_footer": {
+      "defect": "The bytes that a text states are not held to the footer.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/footer_lists.rs",
+          "find": "if entries_fit(count, left) { Some(at + count as usize) } else { None }",
+          "replace": "Some(length)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/footer_lists.rs",
+          "function": "after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_number_is_read_as_a_text": {
+      "defect": "A field that is stored as a list is read as a number.",
+      "mutate": [
+        {
+          "file": "rust/crates/format/src/parquet/footer_lists.rs",
+          "find": "| (Shape::List, Shape::List)",
+          "replace": "| (Shape::List, Shape::Number)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/format/src/parquet/footer_lists.rs",
+          "function": "read_alike",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

@@ -1486,6 +1486,7 @@ The table says what is registered. A run record says what passed.
 | [`park_step`](../verus/park_step/area.json) | 5 | 3 | `rust/crates/writer/src/pipeline/writer/park_step.rs` |
 | [`parked_drop_run`](../verus/parked_drop_run/area.json) | 4 | 10 | `rust/crates/writer/src/pipeline/restore/parked_drop_run.rs` |
 | [`parked_step`](../verus/parked_step/area.json) | 6 | 7 | `rust/crates/cell-records/src/standing/parked_step.rs` |
+| [`footer_lists`](../verus/footer_lists/area.json) | 8 | 3 | `rust/crates/format/src/parquet/footer_lists.rs` |
 | [`parquet_tail`](../verus/parquet_tail/area.json) | 2 | 2 | `rust/crates/format/src/parquet/tail.rs` |
 | [`part_merge`](../verus/part_merge/area.json) | 4 | 4 | `rust/crates/query-operators/src/part_merge.rs` |
 | [`pass_state`](../verus/pass_state/area.json) | 3 | 2 | `rust/crates/erasure/src/passes/erasure/pass_state.rs` |

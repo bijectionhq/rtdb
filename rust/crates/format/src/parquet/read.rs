@@ -286,12 +286,23 @@ fn inspect_bytes<T>(
     Ok((layout, charge))
 }
 
+/// The metadata that `footer` states. The Parquet crate makes room for as many entries as a list states, and an allocation that
+/// fails ends the process, so a list that is longer than the footer is refused before the crate sees it.
+pub(super) fn decode_footer(footer: &[u8]) -> std::result::Result<ParquetMetaData, ParquetError> {
+    if !super::footer_lists::may_be_parsed(footer) {
+        return Err(ParquetError::General(
+            "a Parquet footer is cut short, has a list longer than itself or stores a field as another type".to_owned(),
+        ));
+    }
+    ParquetMetaDataReader::decode_metadata(footer)
+}
+
 fn decode_layout(
     footer_bytes: &[u8],
     file_length: u64,
     footer_start: u64,
 ) -> Result<ParquetFileLayout> {
-    let metadata = Arc::new(ParquetMetaDataReader::decode_metadata(footer_bytes).map_err(damaged)?);
+    let metadata = Arc::new(decode_footer(footer_bytes).map_err(damaged)?);
     let (plan, schema_bytes) = EventParquetSchema::from_parquet_metadata(&metadata)?;
     let spans = row_group_column_spans(&metadata, footer_start).map_err(damaged)?;
     let mut row_group_ranges = Vec::with_capacity(spans.len());

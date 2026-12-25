@@ -12,11 +12,10 @@
 
 use std::io::SeekFrom;
 
-use parquet::file::metadata::ParquetMetaDataReader;
 use rtdb_layout::{Chunk, ChunkOf, PageLayout, Paging, ReadSeek, errors::PAGE_LAYOUT};
 use rtdb_value::error::{Anomaly, Result};
 
-use super::{PARQUET_MAGIC, tail::footer_place};
+use super::{PARQUET_MAGIC, read::decode_footer, tail::footer_place};
 
 /// Cuts a Parquet file at its header, Row-Group column chunks, and footer boundaries.
 pub struct ParquetFile;
@@ -155,7 +154,7 @@ fn parquet_pages(reader: &mut dyn ReadSeek, length: u64) -> Result<PageLayout> {
         footer_start,
         usize::try_from(footer.end - footer.start).map_err(invalid)?,
     )?;
-    let metadata = ParquetMetaDataReader::decode_metadata(&footer_bytes).map_err(invalid)?;
+    let metadata = decode_footer(&footer_bytes).map_err(invalid)?;
 
     let groups = row_group_column_spans(&metadata, footer_start).map_err(invalid)?;
 

@@ -297,11 +297,14 @@ pub(super) fn encode_batch(batch: &RecordBatch, memory: &Arc<MemoryBudget>) -> R
 }
 
 /// The stream of a batch whose columns were built in this crate, row by row. They hold nothing but their rows, so nothing is
-/// copied. A batch that holds more is refused. `memory`, where the stream is a reply, pays for its bytes.
+/// copied. A batch that holds more is refused. `memory`, where the stream is a reply, pays for its bytes, and for the columns while
+/// the stream is written beside them.
 pub(super) fn encode_built(batch: &RecordBatch, memory: Option<&Arc<MemoryBudget>>) -> Result<Bytes, Status> {
     if !rtdb_columnar::page_holds_only_rows(batch).map_err(rtdb_wire::grpc::anomaly)? {
         return Err(Status::internal("typed rows hold more than their values"));
     }
+    let _columns = memory.map(|memory| memory.reserve(batch.get_array_memory_size())).transpose()
+        .map_err(|error| rtdb_wire::grpc::anomaly(rtdb_budget::memory::end_of_read(error, false)))?;
     write_batch(batch, memory)
 }
 

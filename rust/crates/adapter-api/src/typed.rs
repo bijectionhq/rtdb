@@ -721,11 +721,9 @@ fn projection(projection: Option<&proto::Projection>) -> Projection {
     }
 }
 
-pub fn queries(queries: &[proto::Query]) -> Result<Vec<DecodedQuery>, Status> {
-    if queries.len() > MAX_QUERIES {
-        return Err(invalid("too many typed queries"));
-    }
-    let (legacy_edits, bytes) = queries.iter().flat_map(|query| {
+/// The overlays that the queries of a read bring.
+fn overlays(queries: &[proto::Query]) -> impl Iterator<Item = &proto::query::Staged> {
+    queries.iter().flat_map(|query| {
         let components = match &query.shape {
             Some(proto::query::Shape::Fuse(fuse)) => fuse.components.as_slice(),
             _ => &[],
@@ -736,13 +734,29 @@ pub fn queries(queries: &[proto::Query]) -> Result<Vec<DecodedQuery>, Status> {
             _ => None,
         };
         query.staged.iter().chain(joined).chain(components.iter().filter_map(|component| component.staged.as_ref()))
-    }).fold((0usize, 0usize), |(edits, bytes), staged| {
+    })
+}
+
+/// The memory that the values of the overlays of `queries` take once they are built, which a caller charges first. It counts
+/// them and builds none: one bit of a packed list becomes a whole value. What passes the limit of [`queries`] is not counted, because
+/// it is refused before a value is built.
+pub fn overlay_room(queries: &[proto::Query]) -> usize {
+    let held = overlays(queries).fold(0, |held, staged| wire_ipc::staged_weight(&staged.arrow_ipc, held));
+    held.min(2 * MAX_STAGED_BYTES).saturating_mul(std::mem::size_of::<Value>())
+}
+
+pub fn queries(queries: &[proto::Query]) -> Result<Vec<DecodedQuery>, Status> {
+    if queries.len() > MAX_QUERIES {
+        return Err(invalid("too many typed queries"));
+    }
+    let (legacy_edits, bytes) = overlays(queries).fold((0usize, 0usize), |(edits, bytes), staged| {
         (edits.saturating_add(staged.instant_series.len()).saturating_add(staged.additions.len()).saturating_add(staged.retractions.len()), bytes.saturating_add(staged.encoded_len()))
     });
     if legacy_edits > MAX_STAGED_EDITS || bytes > MAX_STAGED_BYTES {
         return Err(invalid("staged overlays exceed the read's edit or byte limit"));
     }
-    let decoded: Vec<DecodedQuery> = queries.iter().map(query).collect::<Result<_, _>>()?;
+    let mut held = 0;
+    let decoded: Vec<DecodedQuery> = queries.iter().map(|query| query_beside(query, &mut held)).collect::<Result<_, _>>()?;
     let total_edits: usize = decoded.iter().map(|q| {
         let fuse_edits: usize = match &q.query.shape {
             Shape::Fuse { components, .. } => components.iter().map(|c| c.staged.changes().count()).sum(),
@@ -820,7 +834,8 @@ pub fn vector_served_to_wire(served: &VectorServed) -> proto::VectorServed {
     }
 }
 
-fn staged(staged: &proto::query::Staged) -> Result<Staged, Status> {
+/// `held` is the weight of the overlays of the read so far. This one is added before a value of it is built.
+fn staged(staged: &proto::query::Staged, held: &mut usize) -> Result<Staged, Status> {
     if !staged.instant_series.is_empty() {
         if !staged.arrow_ipc.is_empty() || !staged.additions.is_empty() || !staged.retractions.is_empty() {
             return Err(invalid("series edits cannot be mixed with row replacements"));
@@ -833,7 +848,7 @@ fn staged(staged: &proto::query::Staged) -> Result<Staged, Status> {
         if !staged.additions.is_empty() || !staged.retractions.is_empty() {
             return Err(invalid("staged overlay cannot carry both protobuf rows and arrow_ipc"));
         }
-        let (decoded, edits) = wire_ipc::decode_staged(&staged.arrow_ipc)?;
+        let (decoded, edits) = wire_ipc::decode_staged(&staged.arrow_ipc, held)?;
         if edits > MAX_STAGED_EDITS {
             return Err(invalid("staged overlays exceed the read's edit or byte limit"));
         }
@@ -867,7 +882,10 @@ pub struct DecodedQuery {
     pub section_after: Option<SealedSectionCursor>,
 }
 
-pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
+pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> { query_beside(query, &mut 0) }
+
+/// Decodes a query of a read whose overlays so far weigh `held`.
+fn query_beside(query: &proto::Query, held: &mut usize) -> Result<DecodedQuery, Status> {
     use proto::{query::Shape as Wire, measure::Measure as WireMeasure};
     let shape = match query.shape.as_ref().ok_or_else(|| invalid("missing query shape"))? {
         Wire::Describe(describe) => {
@@ -992,7 +1010,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
                         filter: component.filter.as_ref().map(filter).transpose()?,
                     },
                     rank, weight: F64(present("fuse.weight", component.weight).map_err(field_refused)?),
-                    staged: component.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
+                    staged: component.staged.as_ref().map(|edits| staged(edits, held)).transpose()?.unwrap_or_default(),
                 })
             }).collect::<Result<Vec<_>, Status>>()?;
             Shape::Fuse {
@@ -1014,7 +1032,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
                     Area::Intersects(_) => return Err(invalid("spatial WKB exceeds 1 MiB")),
                     Area::Knn(area) => knn(area)?,
                 },
-                right: join_right(right)?,
+                right: join_right(right, held)?,
                 distance_m: join.distance_m.map(F64),
                 project: projection(join.project.as_ref()),
                 limit: join.limit,
@@ -1031,7 +1049,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
             Shape::NearestJoin {
                 left: Box::new(left),
                 origin: join.origin.clone(),
-                right: join_right(join.right.as_ref().ok_or_else(|| invalid("a correlated nearest read names its right side"))?)?,
+                right: join_right(join.right.as_ref().ok_or_else(|| invalid("a correlated nearest read names its right side"))?, held)?,
                 radius_m: said("nearest_join.radius_m", join.radius_m)?,
                 per: join.per,
                 after: join.after.as_ref().map(join_cursor).transpose()?,
@@ -1049,7 +1067,7 @@ pub fn query(query: &proto::Query) -> Result<DecodedQuery, Status> {
     };
     let query = Query {
         predicate: representative, shape,
-        staged: query.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
+        staged: query.staged.as_ref().map(|edits| staged(edits, held)).transpose()?.unwrap_or_default(),
         section_after: None,
     };
     if matches!(query.shape, Shape::Fuse { .. }) { query.check_fuse().map_err(tonic::Status::invalid_argument)?; }
@@ -1191,7 +1209,7 @@ fn knn(area: &proto::query::Knn) -> Result<SpatialArea, Status> {
     Ok(SpatialArea::Knn { lon: said("knn.lon", area.lon)?, lat: said("knn.lat", area.lat)? })
 }
 
-fn join_right(right: &proto::query::spatial_join::Right) -> Result<JoinRight, Status> {
+fn join_right(right: &proto::query::spatial_join::Right, held: &mut usize) -> Result<JoinRight, Status> {
     Ok(JoinRight {
         predicate: Predicate {
             table: table(right.table.as_ref())?,
@@ -1202,7 +1220,7 @@ fn join_right(right: &proto::query::spatial_join::Right) -> Result<JoinRight, St
         },
         index: right.index.clone(),
         project: projection(right.project.as_ref()),
-        staged: right.staged.as_ref().map(staged).transpose()?.unwrap_or_default(),
+        staged: right.staged.as_ref().map(|edits| staged(edits, held)).transpose()?.unwrap_or_default(),
     })
 }
 
@@ -1322,7 +1340,7 @@ mod tests {
         let overlay = Staged::new(Vec::new(), vec![(b"place".to_vec(), b"id".to_vec())]).unwrap();
         let honest = wire_ipc::encode_staged(&overlay).unwrap();
         let wire = |arrow_ipc: Vec<u8>| proto::query::Staged { arrow_ipc: arrow_ipc.into(), ..Default::default() };
-        assert!(staged(&wire(honest.to_vec())).is_ok());
+        assert!(staged(&wire(honest.to_vec()), &mut 0).is_ok());
 
         // The schema's message, then the prefix of the batch's message.
         let schema = u32::from_le_bytes(honest[4..8].try_into().unwrap()) as usize;
@@ -1334,7 +1352,7 @@ mod tests {
         for stated in [1i64 << 46, i64::MAX, -1] {
             let mut bytes = honest.to_vec();
             bytes[at..at + 8].copy_from_slice(&stated.to_le_bytes());
-            let refused = staged(&wire(bytes)).unwrap_err();
+            let refused = staged(&wire(bytes), &mut 0).unwrap_err();
             assert_eq!(refused.code(), tonic::Code::InvalidArgument, "{stated}");
         }
     }
@@ -1363,11 +1381,12 @@ mod tests {
             let (fields, columns): (Vec<_>, Vec<_>) = own.into_iter().chain(more).unzip();
             RecordBatch::try_new(Arc::new(Schema::new(fields)), columns).unwrap()
         };
-        let read = |batch: &RecordBatch, compression| {
+        let mut held = 0;
+        let mut read = |batch: &RecordBatch, compression| {
             let options = IpcWriteOptions::try_new(64, false, MetadataVersion::V5).unwrap().try_with_compression(compression).unwrap();
             let mut writer = StreamWriter::try_new_with_options(Vec::new(), batch.schema_ref(), options).unwrap();
             writer.write(batch).unwrap();
-            staged(&proto::query::Staged { arrow_ipc: writer.into_inner().unwrap().into(), ..Default::default() })
+            staged(&proto::query::Staged { arrow_ipc: writer.into_inner().unwrap().into(), ..Default::default() }, &mut held)
         };
         let text = |length| (Field::new("t", DataType::Utf8, true), Arc::new(StringArray::from(vec!["0".repeat(length)])) as ArrayRef);
         let flags = |count| {
@@ -1378,6 +1397,16 @@ mod tests {
         assert!(read(&batch(vec![text(9), flags(9)]), None).is_ok());
         assert!(read(&batch(vec![text(1 << 16)]), Some(CompressionType::ZSTD)).err().unwrap().message().contains("Compressed"));
         let limit = "staged overlays exceed the read's edit or byte limit";
+        // Three that pass alone do not pass in one read.
+        let overlay = |batch: &RecordBatch| {
+            let mut writer = StreamWriter::try_new(Vec::new(), batch.schema_ref()).unwrap();
+            writer.write(batch).unwrap();
+            proto::Query { staged: Some(proto::query::Staged { arrow_ipc: writer.into_inner().unwrap().into(), ..Default::default() }), ..Default::default() }
+        };
+        let [one, two] = [1, 2].map(|count| overlay_room(&vec![overlay(&batch(vec![flags(900_000)])); count]));
+        assert!(one >= 900_000 * std::mem::size_of::<Value>() && two == 2 * one);
+        for _ in 0..2 { assert!(read(&batch(vec![flags(900_000)]), None).is_ok()); }
+        assert!(read(&batch(vec![flags(900_000)]), None).err().unwrap().message().contains(limit));
         assert!(read(&batch(vec![flags(4 << 20)]), None).err().unwrap().message().contains(limit));
         assert!(read(&batch(vec![text(2 << 20)]), None).err().unwrap().message().contains(limit));
     }
