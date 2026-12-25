@@ -131,12 +131,13 @@ pub(crate) fn sealed_change_page(
 pub(super) fn owner_change_evidence(
     page: &proto::RowChangePage, through: u64, limit: Option<u64>,
 ) -> bool {
-    let certified = page.certificate.is_none() && page.owner_complete_through.as_ref().is_some_and(|progress| {
-        progress.version >= through && limit.is_none_or(|target| progress.version <= target)
-            && progress.certificate.as_ref().is_some_and(|proof| proof.version == progress.version)
-            && progress.time_micros.is_some() == progress.time_witness.is_some()
+    let claim = page.owner_complete_through.as_ref().map(|progress| super::change_step::OwnerClaim {
+        version: progress.version,
+        certificate: progress.certificate.as_ref().map(|proof| proof.version),
+        timed: progress.time_micros.is_some(),
+        witnessed: progress.time_witness.is_some(),
     });
-    certified && page.sealed.is_none() && page.frame.is_none() && page.inherited.is_none()
+    super::change_step::owner_proves(claim, through, limit) && page.certificate.is_none() && page.sealed.is_none() && page.frame.is_none() && page.inherited.is_none()
         && page.range_completeness.is_empty()
 }
 

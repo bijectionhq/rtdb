@@ -11926,3 +11926,12 @@ verification/verus/page_steps/area.json	-	verus	keep	r-w4-query	PAGE-STEPS-1: th
 verification/verus/page_steps/area.json	page_steps	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active
 verification/verus/page_steps/proof.rs	-	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active
 verification/verus/page_steps/proof.rs	page_steps	verus	keep	r-w4-query	PAGE-STEPS-1: the steps of a page miss no entry of its ranges and give none twice	design	active
+rust/crates/adapter-server/src/verbs/change_step.rs	change_page_fit	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/verbs/data.rs	change_page_fit	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
+rust/crates/adapter-server/src/verbs/directory.rs	change_page_fit	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
+verification/verus/change_page_fit/area.json	-	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
+verification/verus/change_page_fit/area.json	change_page_fit	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
+verification/verus/change_page_fit/laws.rs	-	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
+verification/verus/change_page_fit/laws.rs	change_page_fit	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
+verification/verus/change_page_fit/proof.rs	-	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active
+verification/verus/change_page_fit/proof.rs	change_page_fit	verus	keep	r-w1-core	A page of a change feed answers the feed that was opened [rtdb-adapter-server]	design	active

@@ -5,7 +5,7 @@
         "rust/crates/adapter-server/src/verbs/data.rs"
       ],
       "require": {
-        "SR1 validate the limit and its precise evidence": "open\\.through\\.is_some_and\\(\\|target\\| through > target\\)[\\s\\S]*?open\\.through == Some\\(through\\) && !page\\.certificate\\.as_ref\\(\\)\\.is_some_and\\(\\|proof\\| proof\\.version == through\\)"
+        "SR1 validate the limit and its precise evidence": "!page_fits\\(\\s*FeedTerms \\{ after, end: open\\.through,[\\s\\S]*?certificate: page\\.certificate\\.as_ref\\(\\)\\.map\\(\\|proof\\| proof\\.version\\),\\s*owner: page\\.owner_complete_through\\.as_ref\\(\\)\\.map\\(\\|owner\\| owner\\.version\\),"
       }
     },
     {

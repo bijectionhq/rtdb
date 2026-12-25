@@ -82,7 +82,7 @@
         "rust/crates/adapter-server/src/verbs/data.rs"
       ],
       "require": {
-        "the exposed positioned page enforces its delivery and full encoded field budgets": "(?s)let deliveries = change_groups\\(page, interests, through, open\\.event_limits\\.is_some\\(\\)\\)\\?;\\s*if let Some\\(limits\\) = open\\.event_limits \\{\\s*let bytes = rtdb_adapter_api::typed::changes::encoded_fields_len\\(&page\\.groups, &page\\.rows\\);\\s*if deliveries > limits\\.event_limit\\(\\) \\|\\| \\(deliveries != 1 && bytes > limits\\.byte_limit\\(\\)\\) \\{\\s*return Err\\(invalid\\(\\)\\);"
+        "the exposed positioned page enforces its delivery and full encoded field budgets": "(?s)let deliveries = change_groups\\(page, interests, through, open\\.event_limits\\.is_some\\(\\)\\)\\?;\\s*if let Some\\(limits\\) = open\\.event_limits \\{\\s*let bytes = rtdb_adapter_api::typed::changes::encoded_fields_len\\(&page\\.groups, &page\\.rows\\);\\s*if !within_limits\\(deliveries, limits\\.event_limit\\(\\), bytes, limits\\.byte_limit\\(\\)\\) \\{\\s*return Err\\(invalid\\(\\)\\);"
       }
     },
     {

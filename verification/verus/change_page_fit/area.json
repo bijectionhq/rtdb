@@ -1,0 +1,161 @@
+{
+  "summary": "Which page of a change feed answers the feed that was opened: where it begins and ends, what proves its end, and what an owner proves.",
+  "caller_sources": [
+    "rust/crates/adapter-server/src/verbs/data.rs",
+    "rust/crates/adapter-server/src/verbs/directory.rs"
+  ],
+  "flags": [
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::change_step::proves_its_end": "rust/crates/adapter-server/src/verbs/change_step.rs",
+    "proof::change_step::page_fits": "rust/crates/adapter-server/src/verbs/change_step.rs",
+    "proof::change_step::owner_proves": "rust/crates/adapter-server/src/verbs/change_step.rs",
+    "proof::change_step::moves_on": "rust/crates/adapter-server/src/verbs/change_step.rs",
+    "proof::change_step::within_limits": "rust/crates/adapter-server/src/verbs/change_step.rs",
+    "proof::laws::no_end_is_claimed_without_a_proof": "verification/verus/change_page_fit/laws.rs",
+    "proof::laws::no_evidence_comes_unasked": "verification/verus/change_page_fit/laws.rs",
+    "proof::laws::no_owner_time_goes_unwitnessed": "verification/verus/change_page_fit/laws.rs",
+    "proof::laws::no_page_stands_still": "verification/verus/change_page_fit/laws.rs"
+  },
+  "controls": {
+    "a_page_ends_past_the_feed": {
+      "defect": "A page reads past the end of the feed.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "find": "if page.through > end { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "function": "page_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_end_is_claimed_unproven": {
+      "defect": "A page that ends the feed is delivered without a proof of its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "find": "if page.through == end && !proves_its_end(page) { return false; }",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "function": "page_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "evidence_comes_unasked": {
+      "defect": "A page brings evidence that the reader did not ask for.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "find": "page.framed || page.inherited)\n}",
+          "replace": "page.framed)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "function": "page_fits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_certificate_of_another_position_proves_the_end": {
+      "defect": "A certificate below the end of a page proves the end.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "find": "Some(at) => at == page.through, None => page.framed",
+          "replace": "Some(at) => at <= page.through, None => page.framed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "function": "proves_its_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owner_proves_by_another_certificate": {
+      "defect": "The certificate of an owner names another position than the one it claims.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "find": "Some(at) => at == claim.version, None => false",
+          "replace": "Some(_) => true, None => false"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "function": "owner_proves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_owner_passes_the_end": {
+      "defect": "An owner claims more than the feed may read.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "find": "Some(end) => claim.version <= end, None => true",
+          "replace": "Some(_) => true, None => true"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "function": "owner_proves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_page_stands_still": {
+      "defect": "A page that ends where it began, at a whole commit, is delivered again and again.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "find": "    through != after || (began_within && !same_event)\n",
+          "replace": "    through != after || !same_event\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "function": "moves_on",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "two_deliveries_pass_the_byte_limit": {
+      "defect": "A page of more than one delivery is longer than its reader takes.",
+      "mutate": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "find": "    deliveries <= most && (deliveries == 1 || bytes <= most_bytes)\n",
+          "replace": "    deliveries <= most\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/adapter-server/src/verbs/change_step.rs",
+          "function": "within_limits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

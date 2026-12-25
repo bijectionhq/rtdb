@@ -12,6 +12,7 @@ use crate::protocol::{
 use crate::protocol::fields::*;
 use crate::protocol::read_step::PageCut;
 use super::answer_step::{Raise, raise_fits};
+use super::change_step::{FeedTerms, PageClaim, moves_on, page_fits, within_limits};
 
 /// An applied submit's reply: its cut, frame digest and time, and the proof of its own frame. The frame opens under the
 /// reply's Exact seal at its log position, its header carries the cut's version and time, and the reply opens the
@@ -176,16 +177,19 @@ pub(crate) fn change_page<A>(
     if page.after != after
         || page.after_event.as_ref() != after_event
         || cut.database_id.as_ref() != open.database.0
-        || through < page.after
-        || open.through.is_some_and(|target| through > target)
-        || (open.through == Some(through) && !page.certificate.as_ref().is_some_and(|proof| proof.version == through)
-            && !page.owner_complete_through.as_ref().is_some_and(|owner| owner.version == through)
-            && page.inherited.is_none()
-            && !(page.certificate.is_none() && page.frame.is_some()
-                && page.sealed.as_ref().is_some_and(|seal| seal.kind() == proto::SealKind::Exact)))
-        || (open.limit_groups != 0 && page.groups.len() > open.limit_groups as usize)
-        || ((page.sealed.is_some() || page.certificate.is_some() || page.frame.is_some() || page.inherited.is_some())
-            && !open.cut_evidence)
+        || !page_fits(
+            FeedTerms { after, end: open.through, groups: open.limit_groups as usize, evidence: open.cut_evidence },
+            PageClaim {
+                through,
+                certificate: page.certificate.as_ref().map(|proof| proof.version),
+                owner: page.owner_complete_through.as_ref().map(|owner| owner.version),
+                inherited: page.inherited.is_some(),
+                framed: page.frame.is_some(),
+                sealed: page.sealed.is_some(),
+                exact: page.sealed.as_ref().is_some_and(|seal| seal.kind() == proto::SealKind::Exact),
+                groups: page.groups.len(),
+            },
+        )
     {
         return Err(invalid());
     }
@@ -194,7 +198,7 @@ pub(crate) fn change_page<A>(
     }
     if open.owner_scope.is_some() {
         if !super::directory::owner_change_evidence(page, through, open.through)
-            || through == page.after && (page.after_event.is_none() || page.through_event == page.after_event)
+            || !moves_on(after, through, page.after_event.is_some(), page.through_event == page.after_event)
         {
             return Err(invalid());
         }
@@ -212,7 +216,7 @@ pub(crate) fn change_page<A>(
     let deliveries = change_groups(page, interests, through, open.event_limits.is_some())?;
     if let Some(limits) = open.event_limits {
         let bytes = rtdb_adapter_api::typed::changes::encoded_fields_len(&page.groups, &page.rows);
-        if deliveries > limits.event_limit() || (deliveries != 1 && bytes > limits.byte_limit()) {
+        if !within_limits(deliveries, limits.event_limit(), bytes, limits.byte_limit()) {
             return Err(invalid());
         }
     }

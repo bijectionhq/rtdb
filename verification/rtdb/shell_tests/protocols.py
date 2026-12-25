@@ -2460,8 +2460,7 @@ class ProtocolsShellTests(ShellCase):
         for law, original, mutants in (
             ("SR1 cap the read at through", "request.open.through",
              ("cap", "cap.into_iter().chain(request.open.through).max()")),
-            ("SR1 validate the limit and its precise evidence", "is_some_and(|proof| proof.version == through)",
-             ("is_some_and(|proof| proof.version <= through)",)),
+            ("SR1 validate the limit and its precise evidence", "end: open.through,", ("end: None,",)),
             ("SR1 close after delivering the completed cut", "completes(progress, open.through, through, after_event.is_none())",
              ("completes(progress, open.through, through, true)",)),
         ):

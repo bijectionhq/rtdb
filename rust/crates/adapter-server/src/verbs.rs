@@ -1979,6 +1979,7 @@ where
 
 mod acknowledge_step;
 mod answer_step;
+mod change_step;
 pub(crate) mod data;
 pub(crate) mod directory;
 pub(crate) mod lifecycle;
