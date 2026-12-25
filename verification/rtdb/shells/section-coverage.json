@@ -55,7 +55,7 @@
       ],
       "require": {
         "an unflushed segment of the table covers an index only through its head section (SHARD-v2 ix-guard)": "self\\.sections\\.get\\(key\\)\\.filter\\(\\|section\\| section\\.complete\\)\\.map\\(\\|section\\| &section\\.entries\\)[\\s\\S]*?if segment\\.complete_section\\(key\\)\\.is_some\\(\\) \\{ held \\+= 1 \\} else \\{ missing \\+= 1 \\}",
-        "a segment begun above the cut, or ended before the index's generation, owes no section": "self\\.last_rows_at\\.get\\(&key\\.table\\)\\.is_some_and\\(\\|last\\| \\*last >= key\\.generation\\)[\\s\\S]*?segment\\.span\\.is_some_and\\(\\|\\(first, _\\)\\| u64::try_from\\(first\\.tx_id\\.0\\)\\.unwrap_or\\(0\\) <= cut\\)\\s*&& segment\\.meets_generation\\(key\\)",
+        "a segment begun above the cut, or ended before the index's generation, owes no section": "self\\.segments\\(\\)\\.filter\\(move \\|segment\\| \\{\\s*section_mark::asked\\(segment\\.positions\\(\\)\\.map\\(\\|\\(first, _\\)\\| first\\), segment\\.mark\\(key\\), key\\.generation, cut\\)\\s*\\}\\)",
         "repair and coverage enumerate live sources at the same cut with the same completeness check": "self\\.section_sources_at\\(key, cut\\)\\.filter_map\\(move \\|segment\\| \\{\\s*if let Some\\(section\\) = segment\\.complete_section\\(key\\) \\{[\\s\\S]*?for segment in self\\.section_sources_at\\(key, cut\\)"
       }
     },

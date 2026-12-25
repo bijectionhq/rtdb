@@ -26,10 +26,14 @@ use rtdb_catalog::TableMeta;
 use crate::erasure::{stored_event_mask, unit_mask_columns};
 use rtdb_format::relation_types::{absent_type, declare_column_types, merge_column_types};
 
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod cut_step;
 mod index;
 mod masked_row;
 mod staged;
 mod table;
+#[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+mod time_step;
 #[cfg(test)]
 mod tests;
 

@@ -1,5 +1,5 @@
 {
-  "summary": "The mark of an index section in a live segment after a group of writes is the mark after its writes one by one, so a promoted group and the replay of its records agree. A section that stays complete was derived by every write that wrote rows of its generation.",
+  "summary": "The mark of an index section in a live segment after a group of writes is the mark after its writes one by one, so a promoted group and the replay of its records agree. A section that stays complete was derived by every write that wrote rows of its generation. Two segments merged into one answer for a section exactly where one segment that took all their writes would, and a segment that a read does not ask holds no row for it.",
   "caller_sources": [
     "rust/crates/fold-persisted/src/live/state/index.rs"
   ],
@@ -13,7 +13,13 @@
     "proof::laws::over_all": "verification/verus/section_group/laws.rs",
     "proof::laws::a_group_is_its_parts": "verification/verus/section_group/laws.rs",
     "proof::laws::a_gap_lasts": "verification/verus/section_group/laws.rs",
-    "proof::laws::a_complete_section_misses_no_write": "verification/verus/section_group/laws.rs"
+    "proof::laws::a_complete_section_misses_no_write": "verification/verus/section_group/laws.rs",
+    "proof::section_mark::joined": "rust/crates/fold-persisted/src/live/section_mark.rs",
+    "proof::section_mark::asked": "rust/crates/fold-persisted/src/live/section_mark.rs",
+    "proof::laws::a_segment_covers_without_a_gap": "verification/verus/section_group/laws.rs",
+    "proof::laws::a_merged_segment_is_one_that_took_all": "verification/verus/section_group/laws.rs",
+    "proof::laws::the_last_rows_are_noted": "verification/verus/section_group/laws.rs",
+    "proof::laws::a_segment_not_asked_has_no_row": "verification/verus/section_group/laws.rs"
   },
   "controls": {
     "a_run_over_writes_sees_none": {
@@ -132,6 +138,74 @@
           "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
           "function": "over",
           "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_merged_section_forgets_the_older_gap": {
+      "defect": "A section is complete in the merged segment though the older one has a gap.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "find": "    segment_covers(older.last_rows_at, older.complete, generation) && segment_covers(newer.last_rows_at, newer.complete, generation)\n",
+          "replace": "    segment_covers(newer.last_rows_at, newer.complete, generation)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_without_the_section_is_not_asked": {
+      "defect": "A read asks no segment that starts at its cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "find": "Some(first) => first <= cut && !segment_covers(",
+          "replace": "Some(first) => first < cut && !segment_covers("
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/section_mark.rs",
+          "function": "asked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_merge_of_the_law_leaves_out_the_older_segment": {
+      "defect": "The law joins the newer segment with itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "find": "joined(older, newer, generation);",
+          "replace": "{ let _ = older; joined(newer, newer, generation) };"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "function": "a_merged_segment_is_one_that_took_all",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_says_that_no_segment_is_asked": {
+      "defect": "The law answers for a segment without asking.",
+      "mutate": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "find": "    let out = asked(first, mark, generation, cut);\n",
+          "replace": "    let out = { let _ = asked(first, mark, generation, cut); false };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/section_group/laws.rs",
+          "function": "a_segment_not_asked_has_no_row",
+          "category": "postcondition not satisfied"
         }
       ]
     }

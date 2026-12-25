@@ -9,9 +9,9 @@
 
 #![allow(unexpected_cfgs)]
 
-use crate::index::section_status::{leaves_gap, marked};
+use crate::index::section_status::{leaves_gap, marked, segment_covers};
 #[cfg(verus_keep_ghost)]
-use crate::index::section_status::marked_spec;
+use crate::index::section_status::{marked_spec, segment_covers_spec};
 #[cfg(verus_keep_ghost)]
 use vstd::prelude::*;
 
@@ -110,9 +110,40 @@ pub(super) fn over<W, See: Fn(&W) -> Seen>(mark: Mark, generation: u64, writes: 
     out
 }
 
+/// Whether the section is complete in one segment that holds the rows of two. A gap in either one stays a gap.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (segment_covers_spec(older.last_rows_at, older.complete, generation)
+        && segment_covers_spec(newer.last_rows_at, newer.complete, generation)),
+))]
+pub(super) fn joined(older: Mark, newer: Mark, generation: u64) -> bool {
+    segment_covers(older.last_rows_at, older.complete, generation) && segment_covers(newer.last_rows_at, newer.complete, generation)
+}
+
+/// Whether a read of the section at `cut` asks the segment that starts at `first`: it starts at or below the cut and took rows
+/// of the generation.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => ensures
+    out == (first is Some && first->0 <= cut && !segment_covers_spec(mark.last_rows_at, false, generation)),
+))]
+pub(super) fn asked(first: Option<u64>, mark: Mark, generation: u64, cut: u64) -> bool {
+    match first {
+        Some(first) => first <= cut && !segment_covers(mark.last_rows_at, false, generation),
+        None => false,
+    }
+}
+
 #[cfg(all(test, not(verus_keep_ghost)))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_joined_section_is_complete_only_without_a_gap_in_either() {
+        let (whole, older_rows, gap) = (
+            Mark { complete: true, last_rows_at: Some(7) }, Mark { complete: false, last_rows_at: Some(4) }, Mark { complete: false, last_rows_at: Some(6) },
+        );
+        assert!(joined(whole, whole, 5) && joined(older_rows, whole, 5));
+        assert!(!joined(gap, whole, 5) && !joined(whole, gap, 5));
+        assert!(asked(Some(3), gap, 5, 3) && !asked(Some(4), gap, 5, 3) && !asked(Some(3), older_rows, 5, 3) && !asked(None, gap, 5, 3));
+    }
 
     #[test]
     fn a_group_marks_a_section_as_its_writes_one_by_one() {

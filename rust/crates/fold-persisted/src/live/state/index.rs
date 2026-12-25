@@ -5,6 +5,8 @@ use crate::live::boundary::{AdvanceError, BatchClock};
 use crate::live::install;
 use crate::live::section_mark::{self, Mark, Seen};
 use crate::index::section_status;
+use super::cut_step::{self, Ids, Leave, Unfrozen};
+use super::time_step;
 
 fn invalid_order(error: AdvanceError) -> Anomaly {
     invalid(match error {
@@ -44,14 +46,14 @@ impl BatchHistory {
     fn remember(&mut self, through: u64, row: Option<(u64, Timestamp)>) {
         let start = row.map_or(through, |(at, _)| at);
         if let Some((end, _)) = self.ranges.get_mut(&start) {
-            *end = (*end).max(through);
+            *end = time_step::reaches(*end, through);
             return;
         }
         // Even a flush larger than the index leaves the previous crossing and
         // its left neighbour resident. At most two disjoint ranges qualify.
         while self.ranges.len() == Self::LIMIT && let Some(oldest) = self.insertion_order.pop_front() {
             let Some(&(end, _)) = self.ranges.get(&oldest) else { continue };
-            if self.crossing.is_some_and(|at| oldest <= at.0 && end >= at.0.saturating_sub(1)) {
+            if time_step::guards(oldest, end, self.crossing.map(|at| at.0)) {
                 self.insertion_order.push_back(oldest);
             } else {
                 self.ranges.remove(&oldest);
@@ -62,8 +64,7 @@ impl BatchHistory {
     }
 
     fn lookup(&self, at: u64) -> Option<Option<(u64, Timestamp)>> {
-        let (&start, &(end, time)) = self.ranges.range(..=at).next_back()?;
-        (at <= end).then(|| time.map(|time| (start, time)))
+        time_step::known(self.ranges.range(..=at).next_back().map(|(&start, &(end, time))| (start, end, time)), at)
     }
 }
 
@@ -97,26 +98,26 @@ impl LiveSegment {
         self.span.map(|(first, last)| (first.version().unwrap_or_default().0, last.version().unwrap_or_default().0))
     }
 
-    pub(super) fn meets_generation(&self, key: &rtdb_index::section::SectionKey) -> bool {
-        self.last_rows_at.get(&key.table).is_some_and(|last| *last >= key.generation)
-    }
+    fn ids(&self) -> Ids { self.span.map(|(first, last)| (first.tx_id.0, last.tx_id.0)) }
 
     pub(super) fn complete_section(&self, key: &rtdb_index::section::SectionKey) -> Option<&crate::index::HeadSection> {
         self.sections.get(key).filter(|section| section.complete).map(|section| &section.entries)
     }
 
     pub(super) fn covers(&self, key: &rtdb_index::section::SectionKey) -> bool {
-        section_status::segment_covers(self.last_rows_at.get(&key.table).copied(), self.complete_section(key).is_some(), key.generation)
+        let mark = self.mark(key);
+        section_status::segment_covers(mark.last_rows_at, mark.complete, key.generation)
+    }
+
+    fn mark(&self, key: &rtdb_index::section::SectionKey) -> Mark {
+        Mark { complete: self.complete_section(key).is_some(), last_rows_at: self.last_rows_at.get(&key.table).copied() }
     }
 
     /// This segment followed by `newer`, as one segment: the rows, sections and spans of both, in apply order. A merged
     /// section is complete only where each segment covers its generation.
     pub(super) fn merged(&self, newer: &LiveSegment) -> Result<LiveSegment> {
         let mut merged = self.clone();
-        merged.span = match (self.span, newer.span) {
-            (Some((first, _)), Some((_, last))) => Some((first, last)),
-            (span, None) | (None, span) => span,
-        };
+        merged.span = cut_step::joined(self.span, newer.span);
         merged.rows = self.rows.checked_add(newer.rows).ok_or_else(|| invalid("Live row count overflow"))?;
         for (table, rows) in &newer.tables {
             let rows = match self.tables.get(table) {
@@ -135,7 +136,7 @@ impl LiveSegment {
                 (Some(only), None) | (None, Some(only)) => only.entries.clone(),
                 (None, None) => continue,
             };
-            merged.sections.insert(key.clone(), LiveSection { entries, complete: self.covers(&key) && newer.covers(&key) });
+            merged.sections.insert(key.clone(), LiveSection { entries, complete: section_mark::joined(self.mark(&key), newer.mark(&key), key.generation) });
         }
         Ok(merged)
     }
@@ -280,8 +281,7 @@ impl LiveIndex {
         &'a self, key: &'a rtdb_index::section::SectionKey, cut: u64,
     ) -> impl Iterator<Item = &'a LiveSegment> + 'a {
         self.segments().filter(move |segment| {
-            segment.span.is_some_and(|(first, _)| u64::try_from(first.tx_id.0).unwrap_or(0) <= cut)
-                && segment.meets_generation(key)
+            section_mark::asked(segment.positions().map(|(first, _)| first), segment.mark(key), key.generation, cut)
         })
     }
 
@@ -296,7 +296,7 @@ impl LiveIndex {
     /// The live rows of `table` a publication with tail `(lo, hi]` moves into its file: those of every segment the
     /// tail spans, which a flush cut froze, so writer and follower find the same ones.
     pub fn tail_tables(&self, table: &TableRef, lo: rtdb_value::position::TxId, hi: rtdb_value::position::TxId) -> Vec<Arc<LiveTable>> {
-        self.segments().filter(|segment| segment.span.is_some_and(|(first, last)| first.tx_id > lo && last.tx_id <= hi))
+        self.segments().filter(|segment| cut_step::in_tail(segment.ids(), lo.0, hi.0))
             .filter_map(|segment| segment.tables.get(table).cloned())
             .filter(|table| table.row_count() > 0)
             .collect()
@@ -307,10 +307,10 @@ impl LiveIndex {
     pub fn oldest_rows(&self) -> BTreeMap<TableRef, Version> {
         let mut oldest: BTreeMap<TableRef, Version> = BTreeMap::new();
         for segment in self.segments() {
-            let Some((first, _)) = segment.span else { continue; };
-            let first = first.version().unwrap_or_default();
-            for (table, _) in segment.tables.iter().filter(|(_, table)| table.row_count() > 0) {
-                oldest.entry(table.clone()).and_modify(|at| *at = (*at).min(first)).or_insert(first);
+            let Some((first, _)) = segment.positions() else { continue; };
+            for (table, live) in &segment.tables {
+                let held = oldest.get(table).map(|at| at.0);
+                if let Some(at) = cut_step::first_row(held, first, live.row_count() > 0) { oldest.insert(table.clone(), Version(at)); }
             }
         }
         oldest
@@ -320,7 +320,7 @@ impl LiveIndex {
     pub(crate) fn schema_only_through(&self, through: rtdb_value::position::TxId)
         -> impl Iterator<Item = (&TableRef, &StructFields<LogicalType>)> {
         self.segments()
-            .filter(move |segment| segment.span.is_some_and(|(_, last)| last.tx_id <= through))
+            .filter(move |segment| cut_step::ended_by(segment.ids(), through.0))
             .flat_map(|segment| &segment.tables)
             .filter(|(_, table)| table.row_count() == 0 && !table.declared_columns().is_empty())
             .map(|(table, live)| (table, live.declared_columns()))
@@ -397,7 +397,7 @@ impl LiveIndex {
             batches.insert(at, LiveBatch { t: system_time, labels: staged.labels.clone() });
             batch_times.insert(at, system_time);
         }
-        *span = Some((self.active.span.map_or(first.tx_key(), |(first, _)| first), last.tx_key()));
+        *span = cut_step::joined(self.active.span, Some((first.tx_key(), last.tx_key())));
         *next_clock = clock;
         Ok(next)
     }
@@ -426,20 +426,17 @@ impl LiveIndex {
     /// The live index split at `hi`: rows at or below `hi` are frozen for a flush cut.
     /// `hi` must end a segment, and the rows at or below it must lie in one segment: absorb an earlier cut first.
     pub fn freeze(&self, hi: TransactionKey) -> Result<FrozenLive> {
-        let mut frozen = None;
-        for segment in self.segments() {
-            let Some((first, last)) = segment.span else { continue; };
-            if first.tx_id > hi.tx_id { continue; }
-            if last.tx_id > hi.tx_id { return Err(invalid("A flush cut must end a live segment")); }
-            if frozen.replace(segment).is_some() { return Err(invalid("An earlier flush cut has not been absorbed")); }
-        }
-        if self.latest_completed_tx().is_none_or(|head| head.tx_id < hi.tx_id) {
-            return Err(invalid("A flush cut cannot lie above the live head"));
-        }
+        let segments: Vec<&LiveSegment> = self.segments().collect();
+        let head = self.latest_completed_tx().map(|head| head.tx_id.0);
+        let frozen = cut_step::frozen(&segments, |segment| segment.ids(), head, hi.tx_id.0).map_err(|refused| invalid(match refused {
+            Unfrozen::Split => "A flush cut must end a live segment",
+            Unfrozen::Unabsorbed => "An earlier flush cut has not been absorbed",
+            Unfrozen::AboveHead => "A flush cut cannot lie above the live head",
+        }))?.map(|at| segments.get(at).copied().ok_or_else(|| invalid("A frozen segment is missing"))).transpose()?;
         let batches = self.batches.range(..=position(hi)?).map(|(position, batch)| (*position, batch.clone())).collect();
         Ok(FrozenLive {
             flushed: self.flushed(), hi,
-            oldest: frozen.and_then(|segment| segment.span).map(|(first, _)| first.version().unwrap_or_default()),
+            oldest: frozen.and_then(LiveSegment::positions).map(|(first, _)| Version(first)),
             tables: frozen.map(|segment| segment.tables.clone()).unwrap_or_default(),
             sections: frozen.into_iter().flat_map(|segment| &segment.sections)
                 .filter(|(_, section)| section.complete)
@@ -452,16 +449,18 @@ impl LiveIndex {
     /// leaves a live index here and nowhere else (FL-1, FL-2). Rows above the cut stay. `database` is that of the head
     /// that holds this index: the cut of another one's catalog orders nothing here.
     pub(crate) fn leave(&self, database: DatabaseId, leaving: Leaving) -> Result<Option<LiveIndex>> {
-        if leaving.database() != database { return Err(invalid("A leaving cut belongs to another database")); }
-        let through = leaving.through();
-        let tx_id = i64::try_from(through).map(TxId).map_err(|_| invalid("A leaving cut exceeds the transaction id range"))?;
-        if self.flushed().is_some_and(|flushed| flushed.tx_id >= tx_id) {
-            if self.batch_times.range(..=leaving.timed()).next().is_none() { return Ok(None); }
-            let mut next = self.clone();
-            next.drop_batch_times(leaving.timed());
-            return Ok(Some(next));
-        }
-        let system_time = self.batch_times.get(&through).copied()
+        let tx_id = match cut_step::leaves(&leaving, database, self.flushed().map(|flushed| flushed.tx_id.0)) {
+            Leave::Foreign => return Err(invalid("A leaving cut belongs to another database")),
+            Leave::OutOfRange => return Err(invalid("A leaving cut exceeds the transaction id range")),
+            Leave::Times => {
+                if self.batch_times.range(..=leaving.timed()).next().is_none() { return Ok(None); }
+                let mut next = self.clone();
+                next.drop_batch_times(leaving.timed());
+                return Ok(Some(next));
+            }
+            Leave::Rows(through) => TxId(through),
+        };
+        let system_time = self.batch_times.get(&leaving.through()).copied()
             .or_else(|| self.latest_completed_tx().map(|key| key.system_time))
             .unwrap_or(Timestamp(0));
         self.leave_at(TransactionKey { tx_id, system_time }, leaving).map(Some)
@@ -476,7 +475,7 @@ impl LiveIndex {
         let mut next = self.clone();
         next.sealed = self.sealed.iter().zip(&stays).filter(|(_, stays)| **stays).map(|(segment, _)| segment.clone()).collect();
         if stays.last() == Some(&false) { next.active = LiveSegment::default(); }
-        Arc::make_mut(&mut next.last_writes).retain(|_, written| written.tx_id > hi.tx_id);
+        Arc::make_mut(&mut next.last_writes).retain(|_, written| cut_step::stays_after(written.tx_id.0, hi.tx_id.0));
         next.drop_batch_times(leaving.timed());
         next.clock = clock;
         Ok(next)
@@ -497,11 +496,9 @@ impl LiveIndex {
 
     fn drop_batch_times(&mut self, boundary: u64) {
         let mut history = self.history.lock().clone();
-        let mut end = boundary;
-        for (&at, &time) in self.batch_times.range(..=boundary).rev().take(BatchHistory::LIMIT) {
-            history.remember(end, Some((at, time)));
-            end = at.saturating_sub(1);
-        }
+        let newest: Vec<(u64, Timestamp)> = self.batch_times.range(..=boundary).rev().take(BatchHistory::LIMIT)
+            .map(|(&at, &time)| (at, time)).collect();
+        for (at, through, time) in time_step::predecessors(&newest, boundary) { history.remember(through, Some((at, time))); }
         self.history = Arc::new(parking_lot::Mutex::new(history));
         // `imbl::OrdMap::split(&boundary)` returns `(keys < boundary, keys > boundary)`.
         self.batches = self.batches.clone().split(&boundary).1;
@@ -538,7 +535,7 @@ impl LiveIndex {
         if let Some((&position, &time)) = self.batch_times.range(..=pos).next_back() {
             return TimeLookup::Live { position, time };
         }
-        TimeLookup::Predecessor { iid_hi: batch_iid(pos.min(flushed)) }
+        TimeLookup::Predecessor { iid_hi: batch_iid(time_step::filed(pos, flushed)) }
     }
 
     pub(crate) fn indexed_batch(&self, at: u64) -> Option<Option<(u64, Timestamp)>> {
@@ -547,13 +544,13 @@ impl LiveIndex {
         let flushed = self.flushed().map(position).transpose().ok()?.unwrap_or(0);
         match self.lookup_batch_time(flushed, at) {
             TimeLookup::Live { position, time } => Some(Some((position, time))),
-            TimeLookup::Predecessor { .. } => self.history.lock().lookup(at.min(flushed)),
+            TimeLookup::Predecessor { .. } => self.history.lock().lookup(time_step::filed(at, flushed)),
         }
     }
 
     pub(crate) fn remember_batch(&self, at: u64, row: Option<(u64, Timestamp)>) {
         if let Ok(flushed) = self.flushed().map(position).transpose() {
-            self.history.lock().remember(at.min(flushed.unwrap_or(0)), row);
+            self.history.lock().remember(time_step::filed(at, flushed.unwrap_or(0)), row);
         }
     }
 

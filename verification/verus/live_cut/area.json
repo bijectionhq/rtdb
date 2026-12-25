@@ -1,0 +1,464 @@
+{
+  "summary": "Which rows and batch times of a live index a cut takes. A flush cut freezes the one segment that holds every live row at or below it (frozen, a_freeze_takes_every_row_through_the_cut), and a node that replays the publication finds the same segment by its tail (in_tail, a_tail_takes_its_rows). Rows leave once, for the database whose cut it is (leaves, a_cut_read_again_drops_no_row). A table with a live row is never told as empty (first_row, the_oldest_row_is_told). A batch time that left still answers for the positions up to the next batch and for no other (predecessors, known, reaches, a_known_batch_is_the_predecessor).",
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "caller_sources": [
+    "rust/crates/fold-persisted/src/live/state/index.rs"
+  ],
+  "required_functions": {
+    "proof::cut_step::frozen": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+    "proof::cut_step::in_tail": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+    "proof::cut_step::begun_by": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+    "proof::cut_step::ended_by": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+    "proof::cut_step::joined": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+    "proof::cut_step::first_row": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+    "proof::cut_step::leaves": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+    "proof::cut_step::stays_after": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+    "proof::time_step::predecessors": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+    "proof::time_step::reaches": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+    "proof::time_step::known": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+    "proof::time_step::guards": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+    "proof::time_step::filed": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+    "proof::laws::a_tail_takes_its_rows": "verification/verus/live_cut/laws.rs",
+    "proof::laws::a_freeze_takes_every_row_through_the_cut": "verification/verus/live_cut/laws.rs",
+    "proof::laws::a_joined_segment_spans_both": "verification/verus/live_cut/laws.rs",
+    "proof::laws::the_oldest_row_is_told": "verification/verus/live_cut/laws.rs",
+    "proof::laws::a_cut_read_again_drops_no_row": "verification/verus/live_cut/laws.rs",
+    "proof::laws::what_leaves_is_proven": "verification/verus/live_cut/laws.rs",
+    "proof::laws::a_known_batch_is_the_predecessor": "verification/verus/live_cut/laws.rs",
+    "proof::laws::a_full_history_gives_one_up": "verification/verus/live_cut/laws.rs",
+    "proof::laws::the_files_answer_for_the_position": "verification/verus/live_cut/laws.rs"
+  },
+  "controls": {
+    "a_cut_inside_a_segment_freezes_it": {
+      "defect": "A cut that splits a segment freezes rows above it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "            if !ended_by(here, hi) { return Err(Unfrozen::Split); }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "function": "frozen",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "the_later_of_two_segments_is_frozen": {
+      "defect": "A cut freezes the last of two segments and leaves the rows of the earlier one out of the files.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "                return Err(Unfrozen::Unabsorbed);\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "function": "frozen",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_cut_above_the_head_is_frozen": {
+      "defect": "A cut above the last applied transaction is frozen, so its files miss rows that arrive later.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "if head < hi { Err(Unfrozen::AboveHead) } else { Ok(found) }",
+          "replace": "{ let _ = head; Ok(found) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "function": "frozen",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tail_takes_the_segment_before_it": {
+      "defect": "A publication takes over a segment that starts at its lower end.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "pub(super) fn in_tail(ids: Ids, lo: i64, hi: i64) -> bool {\n    match ids { Some((first, last)) => lo < first",
+          "replace": "pub(super) fn in_tail(ids: Ids, lo: i64, hi: i64) -> bool {\n    match ids { Some((first, last)) => lo <= first"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "function": "in_tail",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_that_starts_at_the_cut_has_not_begun": {
+      "defect": "A segment whose first transaction is the cut counts as above it.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "pub(super) fn begun_by(ids: Ids, cut: i64) -> bool {\n    match ids { Some((first, _)) => first <= cut",
+          "replace": "pub(super) fn begun_by(ids: Ids, cut: i64) -> bool {\n    match ids { Some((first, _)) => first < cut"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "function": "begun_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_segment_that_passes_the_cut_has_ended": {
+      "defect": "A segment counts as ended one transaction early.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "pub(super) fn ended_by(ids: Ids, through: i64) -> bool {\n    match ids { Some((_, last)) => last <= through",
+          "replace": "pub(super) fn ended_by(ids: Ids, through: i64) -> bool {\n    match ids { Some((_, last)) => last < through"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "function": "ended_by",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_joined_segment_ends_with_the_older_one": {
+      "defect": "Two segments join and end where the older one did, so a cut splits them unseen.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "            Some((_, end)) => Some((first, end)),\n            None => Some((first, last)),\n        },\n        None => newer,\n    }\n}\n\n/// The oldest",
+          "replace": "            Some((_, _end)) => Some((first, last)),\n            None => Some((first, last)),\n        },\n        None => newer,\n    }\n}\n\n/// The oldest"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "function": "joined",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_newest_row_is_told_as_the_oldest": {
+      "defect": "A later segment moves the oldest row up, so a cut between them owes no file.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "if at <= first { Some(at) } else { Some(first) }",
+          "replace": "if at <= first { Some(first) } else { Some(at) }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "function": "first_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_leave_at_the_cut_of_another_database": {
+      "defect": "The cut of another database drops rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "    if !leaving.database().same(database) { return Leave::Foreign; }\n",
+          "replace": ""
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "function": "leaves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "rows_leave_twice": {
+      "defect": "A cut that was absorbed drops rows again.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "if at >= through { Leave::Times }",
+          "replace": "if at > through { Leave::Times }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "function": "leaves",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_write_at_the_cut_counts_as_later": {
+      "defect": "The last write of a table stays though its rows left.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "find": "{ at > through }",
+          "replace": "{ at >= through }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/cut_step.rs",
+          "function": "stays_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_batch_answers_for_the_next_one": {
+      "defect": "A batch counts as the predecessor of the position of the next batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "through = if at == 0 { 0 } else { at - 1 };",
+          "replace": "through = at;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "function": "predecessors",
+          "category": "invariant not satisfied at end of loop body"
+        }
+      ]
+    },
+    "a_range_shrinks": {
+      "defect": "A second answer for the same batch shortens the range.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "{ if end < through { through } else { end } }",
+          "replace": "{ if end < through { end } else { through } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "function": "reaches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_answer_reaches_into_a_hole": {
+      "defect": "A range answers for the position after its end.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "if at <= end {\n            Some(match time",
+          "replace": "if at <= end || at - 1 == end {\n            Some(match time"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "function": "known",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_range_before_the_crossing_goes": {
+      "defect": "A full history gives up the range that ends just before the crossing.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "(at == 0 || at - 1 <= end)",
+          "replace": "(at == 0 || at <= end)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "function": "guards",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_position_above_the_files_is_asked": {
+      "defect": "The files are asked for a position above all they hold.",
+      "mutate": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "find": "{ if at <= flushed { at } else { flushed } }",
+          "replace": "{ if at <= flushed { at } else { at } }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/fold-persisted/src/live/state/time_step.rs",
+          "function": "filed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_of_the_tail_forgets_the_lower_end": {
+      "defect": "The law lets a tail take every earlier row.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "find": "    in_tail(piece.ids, lo, hi)\n",
+          "replace": "    in_tail(piece.ids, i64::MIN, hi)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "function": "a_tail_takes_its_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_of_the_freeze_asks_another_tail": {
+      "defect": "The law compares the frozen segment with the tail of no transaction.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "find": "    let same = in_tail(pieces[at].ids, lo, hi);\n",
+          "replace": "    let same = in_tail(pieces[at].ids, lo, lo);\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "function": "a_freeze_takes_every_row_through_the_cut",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_joins_the_wrong_way_round": {
+      "defect": "The law puts the newer segment first.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "find": "    joined(older.ids, newer.ids)\n",
+          "replace": "    joined(newer.ids, older.ids)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "function": "a_joined_segment_spans_both",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_skips_the_rows_it_walks": {
+      "defect": "The law walks the segments and tells none.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "find": "        i += 1;\n    }\n    held\n",
+          "replace": "        i += 1;\n    }\n    { let _ = held; None }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "function": "the_oldest_row_is_told",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_reads_the_cut_on_a_clock_that_stood": {
+      "defect": "The law reads the cut again as if no row had left.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "find": "Some(leaves(leaving, database, Some(through)))",
+          "replace": "Some({ let _ = through; leaves(leaving, database, flushed) })"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "function": "a_cut_read_again_drops_no_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_leaves_out_what_left": {
+      "defect": "The law answers with no range.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "find": "    let out = predecessors(times.as_slice(), boundary);\n",
+          "replace": "    let out: Vec<(u64, u64, u64)> = { let _ = predecessors(times.as_slice(), boundary); Vec::new() };\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "function": "what_leaves_is_proven",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_asks_for_an_earlier_position": {
+      "defect": "The law asks for position 0 instead of the one it was given.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "find": "    known(range, at)\n",
+          "replace": "    { let _ = at; known(range, 0) }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "function": "a_known_batch_is_the_predecessor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_keeps_any_range": {
+      "defect": "The law asks for one range only.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "find": "    guards(first.0, first.1, crossing) && guards(second.0, second.1, crossing) && guards(third.0, third.1, crossing)\n",
+          "replace": "    guards(first.0, first.1, crossing)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "function": "a_full_history_gives_one_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "the_law_does_not_cap": {
+      "defect": "The law asks the files for the position itself.",
+      "mutate": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "find": "    filed(at, flushed)\n",
+          "replace": "    { let _ = flushed; at }\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/live_cut/laws.rs",
+          "function": "the_files_answer_for_the_position",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

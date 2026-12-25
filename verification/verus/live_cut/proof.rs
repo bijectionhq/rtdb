@@ -1,0 +1,27 @@
+#![feature(proc_macro_hygiene)]
+
+extern crate self as rtdb_value;
+
+#[path = "../../../rust/crates/value/src/timestamp.rs"]
+mod timestamp;
+#[path = "../../../rust/crates/value/src/coord/line.rs"]
+mod line;
+#[path = "../../../rust/crates/value/src/coord/cut.rs"]
+mod cut;
+pub mod coord {
+    pub use crate::{cut::{Cut, DatabaseId, TimedCut}, line::{Version, WriterEpoch}};
+}
+
+#[path = "../../../rust/crates/fold-persisted/src/live/coverage.rs"]
+mod coverage;
+pub mod live {
+    pub use crate::coverage;
+}
+#[path = "../../../rust/crates/fold-persisted/src/live/state/cut_step.rs"]
+mod cut_step;
+#[path = "../../../rust/crates/fold-persisted/src/live/state/time_step.rs"]
+mod time_step;
+
+mod laws;
+
+fn main() {}
