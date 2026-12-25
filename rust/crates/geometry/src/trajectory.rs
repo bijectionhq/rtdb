@@ -17,11 +17,7 @@ pub use simplify::{
 };
 
 pub fn validate_position(point: Pos) -> Result<(), GeometryRefusal> {
-    if point[0].is_finite()
-        && point[1].is_finite()
-        && (-180.0..=180.0).contains(&point[0])
-        && (-90.0..=90.0).contains(&point[1])
-    {
+    if crate::boxes::on_earth(point[0], point[1]) {
         Ok(())
     } else {
         Err(crate::invalid(

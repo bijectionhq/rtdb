@@ -1,4 +1,4 @@
-use crate::boxes::{also_beyond, some_pass_the_seam, turns_beyond, Bounds, HALF_TURN, POLE, a_turn_on, all_round, around_sides, boxes_meet, edge_box, meet, one_holds, placed, some_boxes_meet, some_meet, tried, turns, western_end, within};
+use crate::boxes::{also_beyond, earth, on_earth, some_pass_the_seam, turns_beyond, Bounds, HALF_TURN, POLE, a_turn_on, all_round, around_sides, boxes_meet, edge_box, meet, one_holds, placed, some_boxes_meet, some_meet, tried, turns, western_end, within};
 use crate::float::{ieee, in_order, less, margin, number, one_is_at_most, ordered_are_numbers, rounds_in_order};
 use crate::frontier::Waiting;
 use crate::nearest::Found;
@@ -52,6 +52,38 @@ fn joined_edges_have_boxes_that_meet(a: [f64; 2], b: [f64; 2], c: [f64; 2])
     proof { a_common_point_is_in_boxes_that_meet(first, second, b@[0], b@[1]); }
     let met = boxes_meet(&first, &second);
     assert(met);
+}
+
+/// The box of an edge between two admitted positions has some longitude of the turn, as the laws of the seam ask of a box. So
+/// they hold of it. Premise: rounding keeps the order, by which the western end of the turn is one number.
+fn an_admitted_edge_is_placed(a: [f64; 2], b: [f64; 2]) -> (out: Option<Bounds>)
+    requires ieee(), rounds_in_order(),
+    ensures out matches Some(bounds) ==> placed(bounds) && within(bounds, a@[0], a@[1]) && within(bounds, b@[0], b@[1]),
+{
+    if !on_earth(a[0], a[1]) || !on_earth(b[0], b[1]) {
+        return None;
+    }
+    proof {
+        let all = choose|all: Bounds| #[trigger] earth(all) && within(all, a@[0], a@[1]);
+        let other = choose|all: Bounds| #[trigger] earth(all) && within(all, b@[0], b@[1]);
+        ordered_are_numbers(a@[0], all@[2]);
+        ordered_are_numbers(a@[1], all@[3]);
+        ordered_are_numbers(b@[0], other@[2]);
+        ordered_are_numbers(b@[1], other@[3]);
+    }
+    let bounds = edge_box(&(a, b));
+    proof {
+        let all = choose|all: Bounds| #[trigger] earth(all) && within(all, a@[0], a@[1]);
+        in_order(bounds@[0], a@[0], HALF_TURN);
+        assert forall|o: f64| #[trigger] western_end(o) implies o.ieee_le(bounds@[2]) by {
+            assert(0.0f64.ieee_le(0.0f64) && 0.0f64.ieee_le(180.0f64) && 180.0f64.ieee_le(1e308f64)) by (bit_vector);
+            assert(margin(HALF_TURN) && order_kept(0.0f64, 0.0f64, HALF_TURN));
+            assert(less(0.0f64, HALF_TURN, o) && less(0.0f64, HALF_TURN, all@[0]));
+            in_order(o, all@[0], a@[0]);
+            in_order(o, a@[0], bounds@[2]);
+        }
+    }
+    Some(bounds)
 }
 
 /// The western end of the turn is no further east than the eastern one.

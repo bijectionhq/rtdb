@@ -1125,7 +1125,7 @@ impl Ring {
         for p in open {
             if !(p[0].is_finite()
                 && p[1].is_finite()
-                && (!geographic || p[0].abs() <= 180.0 && p[1].abs() <= 90.0))
+                && (!geographic || crate::boxes::on_earth(p[0], p[1])))
             {
                 return Err(crate::invalid(
                     "Ring positions are finite coordinates of their frame",

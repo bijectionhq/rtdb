@@ -120,7 +120,7 @@ fn position(value: &Gv) -> Result<Pos, GeometryRefusal> {
     match value {
         Gv::Array(items) => match items.as_slice() {
             [x, y] => match (number(x), number(y)) {
-                (Some(x), Some(y)) if x.abs() <= 180.0 && y.abs() <= 90.0 => Ok([x, y]),
+                (Some(x), Some(y)) if crate::boxes::on_earth(x, y) => Ok([x, y]),
                 _ => Err(invalid("expected WGS84 longitude/latitude")),
             },
             _ => Err(invalid("expected WGS84 longitude/latitude")),

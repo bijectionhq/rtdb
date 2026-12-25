@@ -1326,7 +1326,7 @@ impl Admission<'_, '_> {
             (Some(x), Some(y)) => (x, y),
             _ => return Err(refused()),
         };
-        if self.space.frame.is_geographic() && (x.abs() > 180.0 || y.abs() > 90.0) {
+        if self.space.frame.is_geographic() && !boxes::on_earth(x, y) {
             return Err(refused());
         }
         if let Some(heights) = &mut self.heights {

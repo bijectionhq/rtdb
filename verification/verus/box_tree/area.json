@@ -41,6 +41,8 @@
     "proof::boxes::meet_round": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::up_to_the_pole": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::turns": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::holds": "rust/crates/geometry/src/boxes.rs",
+    "proof::boxes::on_earth": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::turns_beyond": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::some_pass_the_seam": "rust/crates/geometry/src/boxes.rs",
     "proof::boxes::some_boxes_meet": "rust/crates/geometry/src/boxes.rs",
@@ -123,6 +125,7 @@
     "proof::places::settled": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::in_circle": "rust/crates/geometry/src/predicates/places.rs",
     "proof::places::in_either": "rust/crates/geometry/src/predicates/places.rs",
+    "proof::laws::an_admitted_edge_is_placed": "verification/verus/box_tree/laws.rs",
     "proof::laws::all_round_meets_as_written": "verification/verus/box_tree/laws.rs",
     "proof::laws::what_is_tried_meets": "verification/verus/box_tree/laws.rs",
     "proof::laws::two_arcs_with_a_common_place_are_a_pair": "verification/verus/box_tree/laws.rs",
@@ -943,6 +946,57 @@
         {
           "file": "verification/verus/box_tree/laws.rs",
           "function": "no_pair_is_nearer_than_the_answer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_position_on_an_edge_is_outside": {
+      "defect": "A position on the northern edge is told as outside the box.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "at_most(bounds[1], y) && at_most(y, bounds[3])",
+          "replace": "at_most(bounds[1], y) && !at_most(bounds[3], y)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "holds",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "every_position_is_on_earth": {
+      "defect": "Any two numbers, and NaN, pass for a longitude and a latitude.",
+      "mutate": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "find": "    holds(&all, x, y)\n",
+          "replace": "    let _ = holds(&all, x, y);\n    true\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/geometry/src/boxes.rs",
+          "function": "on_earth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_edge_of_unadmitted_positions": {
+      "defect": "The box of an edge is given though its first end was not admitted.",
+      "mutate": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "find": "    if !on_earth(a[0], a[1]) || !on_earth(b[0], b[1]) {\n        return None;",
+          "replace": "    if !on_earth(a[0], a[1]) || !on_earth(b[0], b[1]) {\n        return Some([a[0], a[1], b[0], b[1]]);"
+        }
+      ],
+      "expect": [
+        {
+          "file": "verification/verus/box_tree/laws.rs",
+          "function": "an_admitted_edge_is_placed",
           "category": "postcondition not satisfied"
         }
       ]

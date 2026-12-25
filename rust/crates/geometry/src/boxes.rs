@@ -160,6 +160,34 @@ pub proof fn around_through(outer: Bounds, middle: Bounds, inner: Bounds)
 
 }
 
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Every longitude and latitude as they are written.
+pub open spec fn earth(b: Bounds) -> bool {
+    western_end(b@[0]) && south_pole(b@[1]) && b@[2] == HALF_TURN && b@[3] == POLE
+}
+
+}
+
+/// Whether the box holds a position, be it on an edge. None with NaN for a coordinate.
+#[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == within(*bounds, x, y)))]
+pub(crate) fn holds(bounds: &Bounds, x: f64, y: f64) -> bool {
+    at_most(bounds[0], x) && at_most(x, bounds[2]) && at_most(bounds[1], y) && at_most(y, bounds[3])
+}
+
+/// Whether these are a longitude and a latitude: from -180 to 180 and from -90 to 90, and numbers.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    requires ieee(),
+    ensures exists|all: Bounds| #[trigger] earth(all) && out == within(all, x, y),
+))]
+pub(crate) fn on_earth(x: f64, y: f64) -> bool {
+    let all = [lowered(0.0, HALF_TURN), lowered(0.0, POLE), HALF_TURN, POLE];
+    #[cfg(verus_keep_ghost)]
+    proof! { assert(earth(all)); }
+    holds(&all, x, y)
+}
+
 /// Whether two boxes have a common point, be it on an edge.
 #[cfg_attr(verus_keep_ghost, verus_spec(out => requires ieee(), ensures out == meet(*x, *y)))]
 pub fn boxes_meet(x: &Bounds, y: &Bounds) -> bool {

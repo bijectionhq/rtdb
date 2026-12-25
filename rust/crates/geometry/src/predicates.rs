@@ -562,7 +562,7 @@ fn validate_segment_coordinate(point: Pos, geographic: bool) -> Result<(), Geome
     if point.iter().any(|coordinate| !coordinate.is_finite()) {
         return Err(crate::invalid("Segment coordinates must be finite"));
     }
-    if geographic && (point[0].abs() > 540.0 || point[1].abs() > 90.0) {
+    if geographic && !crate::boxes::holds(&[-540.0, -90.0, 540.0, 90.0], point[0], point[1]) {
         return Err(crate::invalid(
             "Segment coordinates exceed adjacent WGS84 turns",
         ));
