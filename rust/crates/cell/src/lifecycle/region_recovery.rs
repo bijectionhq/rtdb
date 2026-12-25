@@ -29,6 +29,7 @@ pub mod barrier;
 pub mod buckets;
 pub mod enrollment;
 pub mod history;
+mod import_run;
 pub mod installer;
 pub mod partner;
 pub mod root;
@@ -329,7 +330,7 @@ impl RegionalRecovery for RecoveryLifecycle {
         let cut = selected.cell_cut();
         fence.verify(cut, &view)?;
         let database = selected.database();
-        if replacement.is_nil() || cut.database(replacement).is_ok() {
+        if replacement.is_nil() || cut.manifest().names(replacement) {
             return Err(out_of_scope("Regional import requires a distinct replacement database"));
         }
         let intent = ImportIntent {

@@ -1,4 +1,4 @@
-use std::{num::NonZeroU64, sync::atomic::{AtomicUsize, Ordering}};
+use std::{collections::BTreeSet, num::NonZeroU64, sync::atomic::{AtomicUsize, Ordering}};
 
 use parking_lot::Mutex;
 use rtdb_keys::family_head::recovery::{
@@ -96,11 +96,31 @@ struct History {
     /// The key that the Cell's trust history certifies now.
     control: Mutex<Vec<u8>>,
     births: AtomicUsize,
+    /// The ids that a database has or had.
+    used: Mutex<BTreeSet<Uuid>>,
+    /// The id that an ordinary birth takes right before the import reserves its route.
+    born_late: Mutex<Option<Uuid>>,
+    reserved: Mutex<BTreeSet<Uuid>>,
     admitted: Mutex<Vec<(Uuid, DeclaredLossBirth)>>,
 }
 
 #[async_trait]
 impl ReplacementHistory for History {
+    async fn is_free(&self, replacement: Uuid) -> Result<bool> {
+        Ok(!self.used.lock().contains(&replacement))
+    }
+
+    async fn reserve(&self, replacement: Uuid) -> Result<()> {
+        self.reserved.lock().insert(replacement);
+        if let Some(late) = self.born_late.lock().take() { self.used.lock().insert(late); }
+        Ok(())
+    }
+
+    async fn release(&self, replacement: Uuid) -> Result<()> {
+        self.reserved.lock().remove(&replacement);
+        Ok(())
+    }
+
     async fn bear(&self, intent: &ImportIntent) -> Result<[u8; 32]> {
         assert_eq!((intent.source, intent.database_certificate_digest, intent.covered_position), (SOURCE, [7; 32], 6));
         self.births.fetch_add(1, Ordering::SeqCst);
@@ -190,7 +210,7 @@ async fn replaying_the_same_birth_returns_the_recorded_receipt_without_a_second_
     births.create(&key, &born).await.unwrap();
     let selected = genesis(first.binding.replacement_birth_digest);
     assert!(installer.imports.restore_birth(selected, "recovery").await.unwrap_err().prior_use_unknown());
-    records.create_named(&cell, db, &born.named(REPLACEMENT)).await.unwrap();
+    records.create_imported(&cell, db, &born.named(REPLACEMENT), &born.enrollment).await.unwrap();
     assert!(installer.imports.restore_birth(selected, "recovery").await.is_err());
     records.publish_import(&cell, db, &born.enrollment).await.unwrap();
     assert!(installer.imports.restore_birth(selected, "other").await.is_err());
@@ -294,13 +314,65 @@ async fn stale_settler_can_recover_only_the_exact_installed_root() {
     let cut = verify_cell_cut(&certificate, "source", &view).unwrap();
     let installer = installer(Arc::new(History::default()));
     let intent = import_intent(fence(&certificate, 12), REPLACEMENT);
-    let prior = installer.imports.claim(&intent).await.unwrap();
+    let Told::<_, Tag, [u8; 32], _, _>::Taken(claim) = installer.imports.take(&intent).await.unwrap() else { panic!("a new claim") };
+    assert_eq!(claim.value.standing, ClaimStanding::Open);
+    let Found::Bound(prior) = installer.imports.bind(&intent).await.unwrap() else { panic!("a new import") };
     let winner = installer.install(&intent, &cut).await.unwrap();
     let control = installer.history.certify().await.unwrap();
     let receipt = |proof| InstalledBirth { proof, control: control.clone() };
-    let replay = installer.imports.settle(&intent, &prior.tag, receipt(winner.clone())).await.unwrap();
+    let replay = installer.imports.settle(&intent, &prior, receipt(winner.clone())).await.unwrap();
     assert_eq!(replay.proof, winner);
     let competing = intent.bind_birth([8; 32]).sign(&cut, installer.signer.as_ref()).unwrap();
-    assert!(installer.imports.settle(&intent, &prior.tag, receipt(competing)).await.is_err());
+    assert!(installer.imports.settle(&intent, &prior, receipt(competing)).await.is_err());
     assert_eq!(installer.installed(&intent).await.unwrap(), Some(winner));
+}
+
+/// An id that is used binds nothing, so the source is imported under another one. That is so for an id that was used before the
+/// import, and for one that another birth took between the first look and the reservation.
+#[tokio::test]
+async fn a_used_replacement_id_leaves_the_source_free_for_another_one() {
+    let certificate = certificate();
+    let view = view(&certificate);
+    let cut = verify_cell_cut(&certificate, "source", &view).unwrap();
+    let (first, second) = (Uuid::from_u128(21), Uuid::from_u128(22));
+    let history = Arc::new(History::default());
+    history.used.lock().insert(first);
+    let installer = installer(history.clone());
+    let taken = Kind::Forbidden(rtdb_value::error::ForbiddenKind::IdTaken);
+    let refused = installer.install(&import_intent(fence(&certificate, 12), first), &cut).await.unwrap_err();
+    assert!(refused.is(&taken) && !refused.prior_use_unknown());
+    assert!(installer.imports.claims.read(&installer.imports.claim_key(first).unwrap()).await.unwrap().is_none(), "nothing was written");
+
+    *history.born_late.lock() = Some(second);
+    for _ in 0..2 {
+        assert!(installer.install(&import_intent(fence(&certificate, 12), second), &cut).await.unwrap_err().is(&taken));
+        assert!(history.reserved.lock().is_empty(), "the route is given up");
+    }
+    let claim = installer.imports.claims.read(&installer.imports.claim_key(second).unwrap()).await.unwrap().unwrap().value;
+    assert_eq!(claim.standing, ClaimStanding::GivenBack);
+    assert_eq!(history.births.load(Ordering::SeqCst), 0);
+    installer.install(&import_intent(fence(&certificate, 12), REPLACEMENT), &cut).await.unwrap();
+}
+
+/// Two operators import one source under two ids. The loser gives its id back, and the import that stands keeps its own, also
+/// when it is asked for under another fence.
+#[tokio::test]
+async fn the_loser_of_two_imports_gives_its_id_back() {
+    let certificate = certificate();
+    let view = view(&certificate);
+    let cut = verify_cell_cut(&certificate, "source", &view).unwrap();
+    let history = Arc::new(History::default());
+    let installer = installer(history.clone());
+    let loser = import_intent(fence(&certificate, 12), Uuid::from_u128(21));
+    let Told::<_, Tag, [u8; 32], _, _>::Taken(claim) = installer.imports.take(&loser).await.unwrap() else { panic!("a new claim") };
+    history.reserve(loser.replacement).await.unwrap();
+    assert!(matches!(installer.imports.vouch::<[u8; 32]>(&loser, claim).await.unwrap(), Told::Vouched));
+    assert!(matches!(installer.imports.give_back(&loser, Why::Used).await.unwrap(), Given::Vouched), "its attempt may still bind it");
+
+    let winner = import_intent(fence(&certificate, 12), REPLACEMENT);
+    installer.install(&winner, &cut).await.unwrap();
+    assert!(installer.install(&loser, &cut).await.unwrap_err().is(&Kind::Conflict(ConflictKind::Fenced)));
+    assert_eq!(*history.reserved.lock(), BTreeSet::from([REPLACEMENT]));
+    assert!(installer.install(&import_intent(fence(&certificate, 13), REPLACEMENT), &cut).await.is_err());
+    assert_eq!(*history.reserved.lock(), BTreeSet::from([REPLACEMENT]), "the import that stands is not touched");
 }

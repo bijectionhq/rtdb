@@ -1,18 +1,20 @@
 //! The commissioned regional replacement installer on the partner Cell.
 //!
 //! Each declared loss imports a source database into exactly one replacement database, once.
-//! The replacement Cell's Control registers hold that mapping: the replacement's source claim is created first, then
-//! the source database's import record, which settles from claimed to installed with the signed birth receipt.
+//! The replacement Cell's Control registers hold that mapping: the replacement's source claim is created first. Once its id is
+//! known to be free and held against every other birth, the source database's import record is created, which settles from
+//! claimed to installed with the signed birth receipt. [`super::import_run`] decides the order of these acts.
 //! An exact retry returns the recorded receipt, and any other fence, replacement or certified cut is refused.
 //! The replacement's storage is born on the Cell's designated recovery node ([`super::partner`]); this Control owns
 //! the records, the signed receipt and the admission.
 
-use std::sync::Arc;
+use std::{convert::Infallible, sync::Arc};
 
 use async_trait::async_trait;
 use rtdb_blob::Tag;
 use rtdb_cell_records::records::{Cell, ControlFamily, ControlRecords, Db};
 use rtdb_crypto::{PublicKey, Signer};
+use rtdb_effects::plan::drive;
 use rtdb_history::lineage::ForkPoint;
 use rtdb_keys::family_head::recovery::{
     cell::{CellRecoveryView, DeclaredLossBirth, VerifiedCellCut},
@@ -25,11 +27,25 @@ use rtdb_value::error::{Anomaly, ConflictKind, Kind, Result};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{ImportIntent, history::BornReplacement};
+use super::{
+    ImportIntent,
+    history::BornReplacement,
+    import_run::{self, Found, Given, Told, Why},
+};
 
 /// The replacement's birth records in this Cell's Control.
 #[async_trait]
 pub trait ReplacementHistory: Send + Sync {
+    /// Whether no database of this Cell has the id of `replacement` or had it.
+    async fn is_free(&self, replacement: Uuid) -> Result<bool>;
+
+    /// Reserve the route of `replacement`. From then on no other birth is recorded under its id. A repeat finds the same
+    /// reservation.
+    async fn reserve(&self, replacement: Uuid) -> Result<()>;
+
+    /// Give up the reserved route of a `replacement` that no import is bound to. Idempotent.
+    async fn release(&self, replacement: Uuid) -> Result<()>;
+
     /// Have the designated recovery node bear `intent.replacement` as the `SucceedsLoss { lost: source, start:
     /// At(point) }` successor at the certified cut, from the source's checked image, then record the birth and
     /// re-establish its family founder. The born replacement stays unservable until [`Self::admit`].
@@ -81,15 +97,41 @@ pub enum ImportRecord {
     Installed(InstalledBirth),
 }
 
-/// The replacement database's one source, created once and never replaced.
+/// The replacement database's one source, which never changes.
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReplacementClaim {
     pub source_cell: String,
     pub source: Uuid,
+    pub standing: ClaimStanding,
+}
+
+/// Whether the source may be bound to the replacement of a claim.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub enum ClaimStanding {
+    /// Nobody judged the id since its route was reserved.
+    Open,
+    /// The id was free while its route was reserved for this import.
+    Vouched,
+    /// The id is used, or the source went to another replacement. No import binds it any more.
+    GivenBack,
+}
+
+impl ReplacementClaim {
+    fn names(&self, intent: &ImportIntent) -> bool {
+        self.source == intent.source && self.source_cell == intent.fence.loss.source_cell
+    }
 }
 
 impl ImportRecord {
+    fn replacement(&self) -> Uuid {
+        match self {
+            Self::Claimed(held) => held.replacement,
+            Self::Installed(InstalledBirth { proof, .. }) => proof.binding.replacement_database,
+        }
+    }
+
     fn matches(&self, intent: &ImportIntent) -> bool {
         match self {
             Self::Claimed(held) => held == intent,
@@ -105,6 +147,11 @@ impl ImportRecord {
         }
     }
 }
+
+/// A claim changes at most twice after it is created, so a write loses against that many others.
+const CLAIM_ATTEMPTS: usize = 3;
+
+type Heard<H> = Told<Tagged<ReplacementClaim>, Tag, H, InstalledBirth, Anomaly>;
 
 /// Control registers of this replacement Cell for regional imports.
 #[derive(Clone)]
@@ -180,21 +227,83 @@ impl RegionImports {
         }
     }
 
-    /// Claim the replacement for this source and then the source's import record. Return the durable record.
-    async fn claim(&self, intent: &ImportIntent) -> Result<Tagged<ImportRecord>> {
-        let claim = ReplacementClaim { source_cell: intent.fence.loss.source_cell.clone(), source: intent.source };
-        let claim_key = self.claim_key(intent.replacement)?;
-        if let CasOutcome::Conflict = self.claims.create(&claim_key, &claim).await? {
-            let held = self.claims.read(&claim_key).await?.ok_or_else(unsettled)?;
-            if held.value != claim {
-                return Err(another_import());
+    /// What the source's record says to this intent. The replacement of an installed import has to be claimed for this source.
+    async fn look(&self, intent: &ImportIntent) -> Result<Found<Tag, InstalledBirth>> {
+        let key = self.import_key(&intent.fence.loss.source_cell, intent.source)?;
+        let Some(Tagged { value, tag }) = self.imports.read(&key).await.map_err(Anomaly::with_prior_use_unknown)? else {
+            return Ok(Found::Nothing);
+        };
+        if value.replacement() != intent.replacement { return Ok(Found::Elsewhere); }
+        if !value.matches(intent) { return Ok(Found::Otherwise); }
+        Ok(match value.installed() {
+            None => Found::Bound(tag),
+            Some(installed) => {
+                self.require_claimed(intent).await?;
+                Found::Installed(installed)
             }
+        })
+    }
+
+    async fn require_claimed(&self, intent: &ImportIntent) -> Result<()> {
+        let key = self.claim_key(intent.replacement)?;
+        let claim = self.claims.read(&key).await.map_err(Anomaly::with_prior_use_unknown)?.ok_or_else(unsettled)?;
+        if !claim.value.names(intent) { return Err(another_import().with_prior_use_unknown()); }
+        Ok(())
+    }
+
+    /// Claims the replacement for the source of `intent`, or reads the claim that stands.
+    async fn take<H>(&self, intent: &ImportIntent) -> Result<Heard<H>> {
+        let claim = ReplacementClaim {
+            source_cell: intent.fence.loss.source_cell.clone(), source: intent.source, standing: ClaimStanding::Open,
+        };
+        let key = self.claim_key(intent.replacement)?;
+        if let CasOutcome::Applied(tag) = self.claims.create(&key, &claim).await? {
+            return Ok(Told::Taken(Tagged { value: claim, tag }));
         }
+        let held = self.claims.read(&key).await?.ok_or_else(unsettled)?;
+        Ok(match held.value.standing {
+            _ if !held.value.names(intent) => Told::OtherSource,
+            ClaimStanding::GivenBack => Told::TakenBack,
+            ClaimStanding::Open | ClaimStanding::Vouched => Told::Taken(held),
+        })
+    }
+
+    async fn vouch<H>(&self, intent: &ImportIntent, claim: Tagged<ReplacementClaim>) -> Result<Heard<H>> {
+        if claim.value.standing == ClaimStanding::Vouched { return Ok(Told::Vouched); }
+        let key = self.claim_key(intent.replacement)?;
+        let vouched = ReplacementClaim { standing: ClaimStanding::Vouched, ..claim.value };
+        if let CasOutcome::Applied(_) = self.claims.cas(&key, Some(&claim.tag), &vouched).await? { return Ok(Told::Vouched); }
+        match self.claims.read(&key).await?.map(|held| held.value.standing) {
+            Some(ClaimStanding::Vouched) => Ok(Told::Vouched),
+            Some(ClaimStanding::GivenBack) => Ok(Told::TakenBack),
+            Some(ClaimStanding::Open) | None => Err(unsettled()),
+        }
+    }
+
+    /// Records that no import binds the replacement any more. A claim that was vouched for ends only once the source went to
+    /// another replacement, since an attempt may be about to bind it.
+    async fn give_back(&self, intent: &ImportIntent, why: Why) -> Result<Given> {
+        let key = self.claim_key(intent.replacement)?;
+        for _ in 0..CLAIM_ATTEMPTS {
+            let Some(held) = self.claims.read(&key).await?.filter(|held| held.value.names(intent)) else { return Ok(Given::Nothing) };
+            match (held.value.standing, why) {
+                (ClaimStanding::GivenBack, _) => return Ok(Given::Back),
+                (ClaimStanding::Vouched, Why::Used) => return Ok(Given::Vouched),
+                (ClaimStanding::Open, _) | (ClaimStanding::Vouched, Why::Elsewhere) => {}
+            }
+            let given = ReplacementClaim { standing: ClaimStanding::GivenBack, ..held.value };
+            if let CasOutcome::Applied(_) = self.claims.cas(&key, Some(&held.tag), &given).await? { return Ok(Given::Back); }
+        }
+        Err(unsettled())
+    }
+
+    /// Creates the source's record, or reads the one that stands.
+    async fn bind(&self, intent: &ImportIntent) -> Result<Found<Tag, InstalledBirth>> {
         let key = self.import_key(&intent.fence.loss.source_cell, intent.source)?;
         if let CasOutcome::Applied(tag) = self.imports.create(&key, &ImportRecord::Claimed(intent.clone())).await? {
-            return Ok(Tagged { value: ImportRecord::Claimed(intent.clone()), tag });
+            return Ok(Found::Bound(tag));
         }
-        self.read(intent).await?.ok_or_else(unsettled)
+        self.look(intent).await
     }
 
     /// Settle the claimed record with its signed receipt, or return the receipt an earlier attempt settled.
@@ -263,6 +372,7 @@ impl RegionalReplacementInstaller {
         Ok(proof)
     }
 
+    #[cfg(test)]
     pub(super) async fn installed(&self, intent: &ImportIntent) -> Result<Option<DeclaredLossBirth>> {
         Ok(self.recorded(intent).await?.map(|installed| installed.proof))
     }
@@ -271,11 +381,7 @@ impl RegionalReplacementInstaller {
         let Some(installed) = self.imports.read(intent).await?.and_then(|record| record.value.installed()) else {
             return Ok(None);
         };
-        let key = self.imports.claim_key(intent.replacement)?;
-        let claim = self.imports.claims.read(&key).await.map_err(Anomaly::with_prior_use_unknown)?.ok_or_else(unsettled)?;
-        if claim.value.source != intent.source || claim.value.source_cell != intent.fence.loss.source_cell {
-            return Err(another_import().with_prior_use_unknown());
-        }
+        self.imports.require_claimed(intent).await?;
         Ok(Some(installed))
     }
 
@@ -286,30 +392,58 @@ impl RegionalReplacementInstaller {
         {
             return Err(another_import());
         }
-        if let Some(proof) = self.installed(intent).await? {
-            return Ok(proof);
-        }
-        let claimed = self.imports.claim(intent).await?;
-        if let Some(installed) = claimed.value.installed() {
-            return Ok(installed.proof);
-        }
-        let committed_birth_digest = match self.history.bear(intent).await {
-            Ok(digest) => digest,
-            // A concurrent winner may already have woken the parked root.
-            // Only its durable installation can enter the normal re-opening path.
-            Err(error) => return self.installed(intent).await.map_err(Anomaly::with_prior_use_unknown)?
-                .ok_or_else(|| error.with_prior_use_unknown()),
+        let port = |act| async move {
+            Ok::<_, Infallible>(self.import_act(intent, cut, act).await.unwrap_or_else(Told::Failed))
         };
-        let receipt = async {
-            let control = self.history.certify().await?;
-            if control.spki != self.signer.spki() {
-                return Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, "The birth receipt has another signer than this Control"));
-            }
-            let proof = intent.bind_birth(committed_birth_digest).sign(cut, self.signer.as_ref())?;
-            self.imports.settle(intent, &claimed.tag, InstalledBirth { proof, control }).await
-        };
-        Ok(receipt.await.map_err(Anomaly::with_prior_use_unknown)?.proof)
+        let Ok(end) = drive(import_run::begin(), port).await;
+        end.map(|installed| installed.proof).map_err(|unfinished| match unfinished {
+            import_run::Unfinished::Refused(Why::Used) => used_id(intent.replacement),
+            import_run::Unfinished::Refused(Why::Elsewhere) => another_import(),
+            import_run::Unfinished::Failed { why, wrote: false } => why,
+            import_run::Unfinished::Failed { why, wrote: true } => why.with_prior_use_unknown(),
+            import_run::Unfinished::Unsettled => unsettled(),
+        })
     }
+
+    /// Carries out one act of the import. An error says nothing of whether a write landed.
+    async fn import_act(
+        &self, intent: &ImportIntent, cut: &VerifiedCellCut<'_>, act: import_run::Act<Tagged<ReplacementClaim>, Tag, [u8; 32]>,
+    ) -> Result<Heard<[u8; 32]>> {
+        use import_run::Act;
+        let replacement = intent.replacement;
+        Ok(match act {
+            Act::Look | Act::Again => Told::Found(self.imports.look(intent).await?),
+            Act::Check => Told::Free(self.history.is_free(replacement).await?),
+            Act::Take => self.imports.take(intent).await?,
+            Act::Reserve(claim) => {
+                self.history.reserve(replacement).await?;
+                Told::Reserved(claim)
+            }
+            Act::Vet(claim) => Told::Vetted { claim, free: self.history.is_free(replacement).await? },
+            Act::Vouch(claim) => self.imports.vouch(intent, claim).await?,
+            Act::GiveBack(why) => Told::Given(self.imports.give_back(intent, why).await?),
+            Act::Release => {
+                self.history.release(replacement).await?;
+                Told::Released
+            }
+            Act::Bind => Told::Found(self.imports.bind(intent).await?),
+            Act::Bear(bound) => Told::Born { bound, born: self.history.bear(intent).await? },
+            Act::Settle { bound, born } => {
+                let control = self.history.certify().await?;
+                if control.spki != self.signer.spki() {
+                    return Err(Anomaly::from_code(rtdb_keys::errors::KEY_HOME_FAULT, "The birth receipt has another signer than this Control"));
+                }
+                let proof = intent.bind_birth(born).sign(cut, self.signer.as_ref())?;
+                Told::Settled(self.imports.settle(intent, &bound, InstalledBirth { proof, control }).await?)
+            }
+        })
+    }
+}
+
+fn used_id(replacement: Uuid) -> Anomaly {
+    Anomaly::from_code(rtdb_cell_records::errors::CLAIMED_ID_TAKEN, format!(
+        "{replacement} is or was the id of another database, and the source is not bound to it; import under another id",
+    ))
 }
 
 fn another_import() -> Anomaly {

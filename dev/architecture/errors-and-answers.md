@@ -190,7 +190,6 @@ A row can name several functions that ask one question.
 | `cell/src/lifecycle/node_heads.rs` | `apply_seal` | `unwrap_or(false)` | May the seal be sent again? | safe | The first error is returned. |
 | `cell/src/lifecycle/pool_heads.rs` | `corroborated_batch`, `disputed_tails` | `.ok()?`, `.ok().flatten()` | Which batch shows the end? | safe | A batch is only a hint. The drop needs a fence quorum, else it is refused and can be sent again. |
 | `cell/src/lifecycle/incident.rs` | `left_at`, `continues_held` | `.ok()`, `.is_ok()` | Did the log leave the disputed segment? | safe | A failed check proves nothing, so the quarantine stays. |
-| `cell/src/lifecycle/region_recovery.rs`, `region_recovery/partner.rs` | `import`, `bear` | `database(..).is_ok()` | Is the replacement already in the cut? | cannot fail | The cut is verified. The lookup's only error is "not a member". |
 | `cell/src/lifecycle/region_recovery/barrier.rs` | `reusable` | `.is_ok()` | Can this barrier be used again? | safe | A new one is reserved. |
 | `cell/src/lifecycle/seats/fork.rs` | `prepare_fork` | `.is_err()` | Was the parent edge closed? | safe | The edge stays and its timer closes it. It keeps more. |
 | `cell/src/lifecycle/seats/fork.rs` | `verify_fork_log_cut_at` | `.is_ok()` | Is the cut sealed? | safe | The fork is refused. |

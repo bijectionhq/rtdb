@@ -1021,6 +1021,40 @@ async fn regional_publication_cannot_reclaim_a_vacancy_or_adopt_a_second_enrollm
     assert!(records.reserve_import(&cell, &pool, db(602)).await.is_err());
 }
 
+/// The import reserves the route first, and a birth reads the route after it wrote its record. So whichever comes second sees
+/// the first, and the id has one database.
+#[tokio::test]
+async fn an_id_that_an_import_holds_takes_no_other_birth() {
+    let (records, cell) = records();
+    let (pool, held) = (Pool::new("recovery"), db(611));
+    let birth = crate::records::NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap());
+    let enrolled = records.reserve_import(&cell, &pool, held).await.unwrap();
+    for _ in 0..2 {
+        assert_eq!(records.create_named(&cell, held, &birth).await.unwrap_err().code, crate::errors::CLAIMED_ID_TAKEN);
+        assert!(records.named(&cell, held).await.unwrap().is_none());
+    }
+    let imported = crate::records::NamedRecord::at_birth(None, birth.statement);
+    records.create_imported(&cell, held, &imported, &enrolled).await.unwrap().applied().unwrap();
+    assert!(records.create_named(&cell, held, &birth).await.is_err());
+    assert!(records.named(&cell, held).await.unwrap().is_some(), "the record of the import stays");
+
+    // The record of a birth that stopped stands, and the import reserved the route after it.
+    let stopped = db(612);
+    records.create_named(&cell, stopped, &birth).await.unwrap().applied().unwrap();
+    records.reserve_import(&cell, &pool, stopped).await.unwrap();
+    assert!(records.create_named(&cell, stopped, &birth).await.is_err(), "its repeat does not go on over the reservation");
+    records.release_reserved(&cell, &Pool::new("other"), stopped).await.unwrap();
+    assert!(records.birth_reserved(&cell, stopped).await.unwrap(), "another pool gives nothing up");
+    records.release_reserved(&cell, &pool, stopped).await.unwrap();
+    assert_eq!(records.create_named(&cell, stopped, &birth).await.unwrap(), CasOutcome::Conflict, "the birth goes on");
+
+    // No route of an import that ended keeps the pool.
+    records.drain_route_pool(&cell, &pool).await.unwrap();
+    assert_eq!(records.retire_route_pool(&cell, &pool).await.unwrap_err().code, crate::errors::POOL_NOT_EMPTY);
+    records.release_reserved(&cell, &pool, held).await.unwrap();
+    records.retire_route_pool(&cell, &pool).await.unwrap();
+}
+
 #[tokio::test]
 async fn a_departed_database_is_gone_only_at_its_end_and_a_stale_pool_learns_the_current_one() {
     use logkeeper_contract::{ColdImage, Cut, EndCause, Head, HeadVersion, Lsn, RootBasis, Versioned};

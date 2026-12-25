@@ -150,6 +150,27 @@ impl ImportedHistory {
 
 #[async_trait]
 impl ReplacementHistory for ImportedHistory {
+    async fn is_free(&self, replacement: Uuid) -> Result<bool> {
+        let (cell, db) = (&self.cell, Db(replacement));
+        // Disposal records the end before it deletes the birth record, so reading them in this order misses neither.
+        Ok(self.records.named(cell, db).await?.is_none()
+            && self.records.ended(cell, db).await?.is_none()
+            && self.records.unborn_birth(cell, db).await?.is_none())
+    }
+
+    async fn reserve(&self, replacement: Uuid) -> Result<()> {
+        self.records.reserve_import(&self.cell, &self.founders.pool, Db(replacement)).await.map(drop)
+    }
+
+    async fn release(&self, replacement: Uuid) -> Result<()> {
+        let db = Db(replacement);
+        // The attach of a prepared fork reserves the route of the fork under the same state, and it ends its own.
+        if self.records.named(&self.cell, db).await?.is_some_and(|birth| birth.value.fork_reservation_pool.is_some()) {
+            return Ok(());
+        }
+        self.records.release_reserved(&self.cell, &self.founders.pool, db).await
+    }
+
     async fn bear(&self, intent: &ImportIntent) -> Result<[u8; 32]> {
         let enrollment = self.records.reserve_import(&self.cell, &self.founders.pool, Db(intent.replacement)).await?;
         let request = PartnerBirthRequest { fence: intent.fence.clone(), source: intent.source, replacement: intent.replacement };
@@ -208,7 +229,7 @@ impl ReplacementHistory for ImportedHistory {
         }
         // The replacement succeeds its source and inherits the source's family founder, as an in-Cell loss successor does.
         let named = born.named(replacement);
-        if let CasOutcome::Conflict = self.records.create_named(&self.cell, db, &named).await?
+        if let CasOutcome::Conflict = self.records.create_imported(&self.cell, db, &named, &born.enrollment).await?
             && self.records.named(&self.cell, db).await?.ok_or_else(unsettled)?.value != named
         {
             return Err(another_birth());

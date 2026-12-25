@@ -515,6 +515,11 @@ The two coincide only on an aligned stream with no offset, so after an in-place 
 The verifier needs an independently authenticated replacement signer and birth digest.
 `OperatorRecovery::commissioned` assembles that lifecycle with `CertifiedImageBuilder` and `RegionalReplacementInstaller` (`rtdb-cell` `lifecycle/region_recovery/installer.rs`).
 The installer refuses an image whose cut disagrees with the certified database cut, then claims the replacement and the source database's import in the `region-import` Control registers.
+`region_recovery/import_run.rs` decides the order of these acts.
+The source's import record names one replacement for good, so it is created last: the replacement's claim names the source, its route is reserved in the recovery pool, its id is looked at once more, and the claim vouches for it.
+An id that a database of the Cell has or had is refused (`rtdb.multi/claimed-id-taken`), its claim is given back, its route is given up, and the source can be imported under another id.
+The loser of two imports of one source gives its id back in the same way.
+No other birth is recorded under an id whose route is reserved for an import: `ControlRecords::create_named` reads the route before and after it writes the birth record, and takes its own record back.
 It bears the replacement through the `ReplacementHistory` data-plane port as the `SucceedsLoss` successor at the certified logical cut, signs the `DeclaredLossBirth` bound to the fenced generation, settles the import record and only then admits the replacement.
 An exact retry reads the recorded signed binding directly.
 Before admission, Control rereads the witness, rechecks live coverage against the same loss and verifies the signed binding.

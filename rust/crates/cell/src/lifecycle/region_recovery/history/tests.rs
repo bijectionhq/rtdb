@@ -568,7 +568,34 @@ async fn another_named_birth_with_the_same_source_and_access_cannot_publish() {
     let other = NamedRecord {
         birth_access: Some(TenantAccess::Open), succeeds: Some(Db(SOURCE)), ..NamedRecord::new("other", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())
     };
-    fixture.records.create_named(&cell, db, &other).await.unwrap();
+    let refused = fixture.records.create_named(&cell, db, &other).await.unwrap_err();
+    assert_eq!(refused.code, rtdb_cell_records::errors::CLAIMED_ID_TAKEN);
+    assert!(fixture.records.named(&cell, db).await.unwrap().is_none(), "the refused birth leaves no record");
+    fixture.history.admit(point(&image).cut, &proof(digest)).await.unwrap();
+    assert!(fixture.records.read_route(&cell, db).await.unwrap().is_some());
+}
+
+/// An id that a database has or had is not free, and the reservation of one is given up.
+#[tokio::test]
+async fn a_used_id_is_not_free_for_an_import() {
+    let fixture = fixture().await;
+    let (cell, db) = (Cell::new("partner"), Db(REPLACEMENT));
+    assert!(fixture.history.is_free(REPLACEMENT).await.unwrap());
+    fixture.history.reserve(REPLACEMENT).await.unwrap();
+    assert!(fixture.records.birth_reserved(&cell, db).await.unwrap());
+    fixture.history.release(REPLACEMENT).await.unwrap();
+    assert!(!fixture.records.birth_reserved(&cell, db).await.unwrap());
+    fixture.records.create_named(&cell, db, &NamedRecord::new("orders", rtdb_history::lineage::BirthStatement::new([0x5a; 32]).unwrap())).await.unwrap();
+    assert!(!fixture.history.is_free(REPLACEMENT).await.unwrap());
+}
+
+#[tokio::test]
+async fn an_import_whose_reservation_is_gone_is_not_admitted() {
+    let fixture = fixture().await;
+    let image = image(ImageClass::Data, ImageAccess::Open).await;
+    let digest = fixture.bear(birth(&image), &intent()).await.unwrap();
+    let (cell, db) = (Cell::new("partner"), Db(REPLACEMENT));
+    fixture.history.release(REPLACEMENT).await.unwrap();
     assert!(fixture.history.admit(point(&image).cut, &proof(digest)).await.is_err());
     assert!(fixture.records.read_route(&cell, db).await.unwrap().is_none());
 }

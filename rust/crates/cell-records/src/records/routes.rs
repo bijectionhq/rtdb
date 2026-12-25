@@ -239,6 +239,21 @@ impl ControlRecords {
         Ok(slot.and_then(|slot| slot.value.state().import_reference()).as_ref() == Some(enrolled))
     }
 
+    /// Whether the route of `db` is reserved and not published. Of a database with a birth record that is no fork, only an import
+    /// that has not ended leaves it so.
+    pub async fn birth_reserved(&self, cell: &Cell, db: Db) -> Result<bool> {
+        let slot = self.routes().read(&self.route_key(cell, db)?).await?;
+        Ok(slot.is_some_and(|slot| matches!(slot.value.state(), RouteState::BirthReserved(_))))
+    }
+
+    /// Gives up the route that is reserved for `db` in `pool` and was never published. A published route stays.
+    pub async fn release_reserved(&self, cell: &Cell, pool: &Pool, db: Db) -> Result<()> {
+        self.transit_route(cell, db, None, |state| Ok(match state {
+            RouteState::BirthReserved(reference) if reference.pool() == pool => RouteStep::Vacate,
+            _ => RouteStep::Done(()),
+        })).await
+    }
+
     /// Re-evaluate the exact enrollment inside every journal retry, including after helping another intent.
     pub async fn publish_import(&self, cell: &Cell, db: Db, enrolled: &PoolReference) -> Result<()> {
         self.transit_route(cell, db, Some(enrolled.pool()), |state| {

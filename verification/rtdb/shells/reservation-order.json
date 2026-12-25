@@ -365,7 +365,7 @@
         "rust/crates/cell-records/src/records.rs"
       ],
       "require": {
-        "a birth record's ordering provision cannot be replaced under its current tag (P11)": "(?s)pub async fn create_named\\(&self, cell: &Cell, db: Db, record: &NamedRecord\\) -> Result<CasOutcome> \\{(?:(?!\\n    \\}).)*?self\\.name_bindings\\(\\)\\.create\\(&key, &record\\)\\.await\\s*\\}"
+        "a birth record's ordering provision cannot be replaced under its current tag (P11)": "(?s)async fn write_named\\(&self, cell: &Cell, db: Db, record: &NamedRecord\\) -> Result<CasOutcome> \\{(?:(?!\\n    \\}).)*?self\\.name_bindings\\(\\)\\.create\\(&key, &record\\)\\.await\\s*\\}"
       }
     },
     {

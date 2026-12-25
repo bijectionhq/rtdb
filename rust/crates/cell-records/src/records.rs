@@ -737,6 +737,10 @@ pub struct ControlRecords {
     route_appender: Option<Arc<RouteAppends>>,
 }
 
+fn held_by_import(db: Db) -> Anomaly {
+    Anomaly::from_code(crate::errors::CLAIMED_ID_TAKEN, format!("{db} is held for an import from a lost region; create under another id"))
+}
+
 fn unrecorded_statement(db: Db) -> Anomaly {
     Anomaly::from_code(crate::errors::STATEMENT_UNRECORDED, format!("{db} has no recorded birth statement"))
 }
@@ -1037,9 +1041,37 @@ impl ControlRecords {
         Ok(Some(access))
     }
 
-    /// Records the birth of `db`, create-only. An id with a recorded end takes no second record: its birth would be refused, and until
-    /// then the record would give the old database another audience and hide its recorded end.
+    /// Records the birth of `db`, create-only. An id that an import from a lost region holds takes no other birth.
+    ///
+    /// The import reserves the route of its id and then looks for a birth record, and a birth writes its record and then looks
+    /// at the route. So one of the two sees the other, and no import is bound to an id under which another database is born.
+    /// Only a prepared fork has a birth record before its own route is reserved.
     pub async fn create_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<CasOutcome> {
+        if self.named(cell, db).await?.is_none() && self.birth_reserved(cell, db).await? {
+            return Err(held_by_import(db));
+        }
+        let written = self.write_named(cell, db, record).await?;
+        let first = matches!(written, CasOutcome::Applied(_));
+        if (first || record.fork_reservation_pool.is_none()) && self.birth_reserved(cell, db).await? {
+            if let CasOutcome::Applied(tag) = &written {
+                let _ = self.name_bindings().delete_tagged(&self.named_key(cell, db)?, tag).await?;
+            }
+            return Err(held_by_import(db));
+        }
+        Ok(written)
+    }
+
+    /// Records the birth of an import, whose route is still reserved as `enrolled` or already published from it.
+    pub async fn create_imported(&self, cell: &Cell, db: Db, record: &NamedRecord, enrolled: &PoolReference) -> Result<CasOutcome> {
+        if !self.import_enrolled(cell, db, enrolled).await? {
+            return Err(Anomaly::from_code(crate::errors::LIFECYCLE_CONFLICT, format!("{db}'s import holds no reservation")));
+        }
+        self.write_named(cell, db, record).await
+    }
+
+    /// An id with a recorded end takes no second record: its birth would be refused, and until then the record would give the old
+    /// database another audience and hide its recorded end.
+    async fn write_named(&self, cell: &Cell, db: Db, record: &NamedRecord) -> Result<CasOutcome> {
         if let Some(name) = &record.name {
             rtdb_store::register::check_component(name)?;
         }
