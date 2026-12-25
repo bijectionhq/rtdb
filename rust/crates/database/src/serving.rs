@@ -1691,9 +1691,6 @@ impl HostedDatabase {
     }
 }
 
-    }
-}
-
 fn analytical_read_only_refusal() -> Anomaly {
     Anomaly::from_code(
         crate::errors::FOLLOWER_SOURCE,
