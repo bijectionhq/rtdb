@@ -84,6 +84,7 @@ pub mod materialized;
 pub mod mark;
 mod group_admission;
 mod mark_pairs;
+mod part_merge;
 pub mod join_key;
 mod join_sides;
 mod run_starts;

@@ -42,6 +42,7 @@ use crate::flat_keys::flat;
 use crate::group_table::GroupTable;
 use crate::grouped::{GroupMapping, GroupStates, ScalarGroups};
 use crate::invalid;
+use crate::part_merge::{refuses, wins};
 use crate::morsel::{
     MorselConfig, MorselOutcome, ScopedMorselWork, run_morsel_workers, slice_arrow_batch_readonly,
 };
@@ -567,7 +568,7 @@ impl VectorizedAccumulator {
                 match sum.total() {
                     Total::Empty => None,
                     Total::Integer(value) => Some(value as f64),
-                    Total::Float(value) if sql_sum && value.is_infinite() && !sum.is_special() => return Err(overflow()),
+                    Total::Float(value) if refuses(sql_sum, value.is_infinite(), sum.is_special()) => return Err(overflow()),
                     Total::Float(value) => Some(value),
                 }
             })), field, memory),
@@ -585,8 +586,8 @@ impl VectorizedAccumulator {
     ///
     /// MIN and MAX offer `other`'s answer to `self`'s as one more value through the verified rule
     /// `extremum::replaces`, so merging the parts answers what one fold over the whole input does (Lean
-    /// `RTDB.Read.WholeAggregate.extremum_append`, `keep`). DOUBLE answers tracked with their rows order by the value
-    /// and then by the row, the earlier row first, which is the serial fold's tie.
+    /// `RTDB.Read.WholeAggregate.extremum_append`, `keep`). Where two DOUBLE answers tie, the earlier row wins, as in the
+    /// serial fold (`part_merge::wins`).
     #[allow(clippy::indexing_slicing, reason = "`id_map` names a group for each group of `other`, below `dst_groups`, to which the states were sized.")]
     pub(crate) fn merge_from(
         &mut self,
@@ -661,16 +662,9 @@ impl VectorizedAccumulator {
                     }
                     let g = group(lgid);
                     let src_row = f64_tie.as_ref().map_or(usize::MAX, |(_, sr)| sr[lgid]);
-                    // Values tracked with their rows order by the value, then the earlier row first (so a tie keeps
-                    // the earlier row, as the serial fold does): `extremum_append` over (value, row) pairs.
-                    let candidate = (valid[g] != 0).then(|| {
-                        let rows = f64_tie.as_ref().map_or(Order::Equal, |(dst_rows, _)| {
-                            let earlier = scalar_order::integers(src_row as i128, dst_rows[g] as i128);
-                            if is_min { earlier } else { scalar_order::reversed(earlier) }
-                        });
-                        scalar_order::then(scalar_order::floats(v.to_bits(), values[g].to_bits()), rows)
-                    });
-                    if extremum::replaces(candidate, is_min) {
+                    let kept_row = f64_tie.as_ref().map_or(usize::MAX, |(dst_rows, _)| dst_rows[g]);
+                    let order = (valid[g] != 0).then(|| scalar_order::floats(v.to_bits(), values[g].to_bits()));
+                    if wins(order, src_row, kept_row, is_min) {
                         values[g] = v;
                         valid[g] = 1;
                         if let Some((dst_rows, _)) = &mut f64_tie {

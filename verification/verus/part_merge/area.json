@@ -1,0 +1,91 @@
+{
+  "summary": "The winner of a part replaces the kept one where it is better, or where the two tie and it stood in an earlier row. So the parts of a batch give the answer of one fold in each order. An SQL SUM refuses an infinite total without an infinite input, on each path alike.",
+  "caller_sources": [
+    "rust/crates/query-operators/src/reduction.rs",
+    "rust/crates/query-operators/src/vectorized_agg.rs"
+  ],
+  "flags": [
+    "--no-external-by-default"
+  ],
+  "required_functions": {
+    "proof::part_merge::one_of_two_wins": "rust/crates/query-operators/src/part_merge.rs",
+    "proof::part_merge::winners_are_transitive": "rust/crates/query-operators/src/part_merge.rs",
+    "proof::part_merge::wins": "rust/crates/query-operators/src/part_merge.rs",
+    "proof::part_merge::refuses": "rust/crates/query-operators/src/part_merge.rs"
+  },
+  "controls": {
+    "a_tie_goes_to_the_later_part": {
+      "defect": "The answer of a tie depends on which worker is merged last.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "find": "        Some(Order::Equal) => offered_row < kept_row,",
+          "replace": "        Some(Order::Equal) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "function": "wins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_maximum_takes_the_smaller": {
+      "defect": "MAX over two parts gives the smaller of their answers.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "find": "        Some(Order::Less) => minimum,",
+          "replace": "        Some(Order::Less) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "function": "wins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "a_tie_of_a_maximum_has_no_winner": {
+      "defect": "The better of two rows is not told where they tie, so the order of the parts decides.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "find": "        Order::Equal => offered < kept,",
+          "replace": "        Order::Equal => minimum && offered < kept,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "function": "one_of_two_wins",
+          "category": "postcondition not satisfied"
+        },
+        {
+          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "function": "wins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "an_infinite_input_is_an_overflow": {
+      "defect": "SUM over a column with an infinity fails.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "find": "    is_sql && is_infinite && !has_special_input\n}",
+          "replace": "    is_sql && is_infinite\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/part_merge.rs",
+          "function": "refuses",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

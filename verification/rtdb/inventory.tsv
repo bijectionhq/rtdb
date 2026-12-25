@@ -12244,3 +12244,11 @@ verification/verus/item_walks/laws.rs	-	verus	keep	r-w1-core	A walk gives every 
 verification/verus/item_walks/laws.rs	item_walks	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
 verification/verus/item_walks/proof.rs	-	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
 verification/verus/item_walks/proof.rs	item_walks	verus	keep	r-w1-core	A walk gives every item to its step once and in order, and ends at the first refusal (item_walks)	design	active
+rust/crates/query-operators/src/part_merge.rs	part_merge	verus	keep	r-w4-query	The parts of a batch give the extremum of one fold, and each path refuses the same totals (part_merge).	design	active
+rust/crates/value/src/truth.rs	part_merge	verus	keep	r-w4-query	The parts of a batch give the extremum of one fold, and each path refuses the same totals (part_merge).	design	active
+rust/crates/query-operators/src/reduction.rs	part_merge	verus	keep	r-w4-query	The parts of a batch give the extremum of one fold, and each path refuses the same totals (part_merge).	design	active
+rust/crates/query-operators/src/vectorized_agg.rs	part_merge	verus	keep	r-w4-query	The parts of a batch give the extremum of one fold, and each path refuses the same totals (part_merge).	design	active
+verification/verus/part_merge/area.json	-	verus	keep	r-w4-query	The parts of a batch give the extremum of one fold, and each path refuses the same totals (part_merge).	design	active
+verification/verus/part_merge/area.json	part_merge	verus	keep	r-w4-query	The parts of a batch give the extremum of one fold, and each path refuses the same totals (part_merge).	design	active
+verification/verus/part_merge/proof.rs	-	verus	keep	r-w4-query	The parts of a batch give the extremum of one fold, and each path refuses the same totals (part_merge).	design	active
+verification/verus/part_merge/proof.rs	part_merge	verus	keep	r-w4-query	The parts of a batch give the extremum of one fold, and each path refuses the same totals (part_merge).	design	active

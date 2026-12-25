@@ -199,7 +199,7 @@ fn sql_linear_value(sum: &LinearSum, output: &LogicalType) -> Result<Value> {
         Value::F32(value) => value.is_infinite(),
         _ => false,
     };
-    if infinite && !sum.is_special() { Err(overflow()) } else { Ok(value) }
+    if crate::part_merge::refuses(true, infinite, sum.is_special()) { Err(overflow()) } else { Ok(value) }
 }
 
 /// One aggregate's state. `squares` is the exact sum of squares a variance reads (`ScalarState::Linear`), empty
