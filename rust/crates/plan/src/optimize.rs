@@ -1102,6 +1102,17 @@ mod tests {
     }
 
     #[test]
+    fn a_distinct_keeps_the_columns_that_its_parent_does_not_read() {
+        let [a, b, unused] = [0, 1, 2].map(field);
+        let named = |field: &Field| NamedExpr { field: field.clone(), expr: field.expression() };
+        let pairs = Arc::new(base_scan(vec![a.clone(), b.clone(), unused]).project(vec![named(&a), named(&b)]).unwrap());
+        let distinct = Arc::new(Relation::new(pairs.schema().clone(), RelationNode::Distinct { input: pairs }).unwrap());
+        let prepared = prepare(Arc::new(distinct.project(vec![named(&a)]).unwrap())).unwrap();
+        let scanned: Vec<_> = prepared.nodes().into_iter().filter(|node| matches!(node.node(), RelationNode::Scan(_))).map(|scan| scan.schema().ids()).collect();
+        assert_eq!(scanned, [BTreeSet::from([a.id, b.id])]);
+    }
+
+    #[test]
     fn a_relation_joins_the_plan_once_a_condition_connects_it_and_the_written_column_order_is_kept() {
         let [a, b, c] = [0, 1, 2].map(field);
         let crossed = Relation::join(Arc::new(Relation::join(base_scan(vec![a.clone()]), base_scan(vec![b.clone()]), JoinKind::Cross, None).unwrap()), base_scan(vec![c.clone()]), JoinKind::Cross, None).unwrap();

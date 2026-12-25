@@ -11968,3 +11968,9 @@ verification/verus/region_pass/laws.rs	-	verus	keep	r-w1-core	A database that a 
 verification/verus/region_pass/laws.rs	region_pass	verus	keep	r-w1-core	A database that a region loss would not bring back is told, and an image is replaced before its keys end (region_pass)	design	active
 verification/verus/region_pass/proof.rs	-	verus	keep	r-w1-core	A database that a region loss would not bring back is told, and an image is replaced before its keys end (region_pass)	design	active
 verification/verus/region_pass/proof.rs	region_pass	verus	keep	r-w1-core	A database that a region loss would not bring back is told, and an image is replaced before its keys end (region_pass)	design	active
+rust/crates/plan/src/column_need.rs	column_need	verus	keep	r-w4-query	An operator asks each input for the columns that it and its reader need (column_need).	design	active
+rust/crates/plan/src/rules/columns.rs	column_need	verus	keep	r-w4-query	An operator asks each input for the columns that it and its reader need (column_need).	design	active
+verification/verus/column_need/area.json	-	verus	keep	r-w4-query	An operator asks each input for the columns that it and its reader need (column_need).	design	active
+verification/verus/column_need/area.json	column_need	verus	keep	r-w4-query	An operator asks each input for the columns that it and its reader need (column_need).	design	active
+verification/verus/column_need/proof.rs	-	verus	keep	r-w4-query	An operator asks each input for the columns that it and its reader need (column_need).	design	active
+verification/verus/column_need/proof.rs	column_need	verus	keep	r-w4-query	An operator asks each input for the columns that it and its reader need (column_need).	design	active

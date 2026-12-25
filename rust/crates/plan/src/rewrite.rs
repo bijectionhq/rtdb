@@ -3,7 +3,16 @@ use std::sync::Arc;
 use crate::{ColumnId, Relation, RelationNode};
 use rtdb_value::error::Result;
 
-pub fn with_children(relation: &Arc<Relation>, mut f: impl FnMut(&Arc<Relation>) -> Result<Arc<Relation>>) -> Result<Arc<Relation>> {
+/// The relation over the inputs that `f` gives, which have the columns of the old ones.
+pub fn with_children(relation: &Arc<Relation>, f: impl FnMut(&Arc<Relation>) -> Result<Arc<Relation>>) -> Result<Arc<Relation>> {
+    match over_children(relation, f)? {
+        Some(node) => Ok(Arc::new(Relation::new(relation.schema().clone(), node)?)),
+        None => Ok(Arc::clone(relation)),
+    }
+}
+
+/// The operator of the relation over the inputs that `f` gives, or `None` where each of them is the old one.
+pub fn over_children(relation: &Relation, mut f: impl FnMut(&Arc<Relation>) -> Result<Arc<Relation>>) -> Result<Option<RelationNode>> {
     let mut changed = false;
     let mut map = |child: &Arc<Relation>| -> Result<Arc<Relation>> {
         let mapped = f(child)?;
@@ -12,108 +21,108 @@ pub fn with_children(relation: &Arc<Relation>, mut f: impl FnMut(&Arc<Relation>)
     };
     let node = match relation.node() {
         RelationNode::Values { .. } | RelationNode::LiteralPages { .. } | RelationNode::ArrowLiteralPages { .. } | RelationNode::List { .. }
-        | RelationNode::ColumnTable { .. } | RelationNode::Scan(_) | RelationNode::Reference { .. } => return Ok(Arc::clone(relation)),
+        | RelationNode::ColumnTable { .. } | RelationNode::Scan(_) | RelationNode::Reference { .. } => return Ok(None),
         RelationNode::Ordinality { input, field, scope } => {
             let input = map(input)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Ordinality { input, field: field.clone(), scope: *scope }
         }
         RelationNode::Project { input, expressions } => {
             let input = map(input)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Project { input, expressions: expressions.clone() }
         }
         RelationNode::Extend { input, expressions } => {
             let input = map(input)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Extend { input, expressions: expressions.clone() }
         }
         RelationNode::Rename { input, prefix, expressions } => {
             let input = map(input)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Rename { input, prefix: prefix.clone(), expressions: expressions.clone() }
         }
         RelationNode::Let { binding, body } => {
             let body = map(body)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Let { binding: Arc::clone(binding), body }
         }
         RelationNode::Filter { input, predicate } => {
             let input = map(input)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Filter { input, predicate: predicate.clone() }
         }
         RelationNode::Join { left, right, kind, condition } => {
             let left = map(left)?;
             let right = map(right)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Join { left, right, kind: *kind, condition: condition.clone() }
         }
         RelationNode::Apply { input, dependent, arguments, kind, output } => {
             let input = map(input)?;
             let dependent = map(dependent)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Apply { input, dependent, arguments: arguments.clone(), kind: *kind, output: output.clone() }
         }
         RelationNode::Mark { input, dependent, arguments, condition, comparison, output } => {
             let input = map(input)?;
             let dependent = map(dependent)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Mark { input, dependent, arguments: arguments.clone(), condition: condition.clone(), comparison: comparison.clone(), output: output.clone() }
         }
         RelationNode::Aggregate { input, groups, aggregates } => {
             let input = map(input)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Aggregate { input, groups: groups.clone(), aggregates: aggregates.clone() }
         }
         RelationNode::Window { input, partition_by, order_by, expressions } => {
             let input = map(input)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Window { input, partition_by: partition_by.clone(), order_by: order_by.clone(), expressions: expressions.clone() }
         }
         RelationNode::Sort { input, order_by } => {
             let input = map(input)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Sort { input, order_by: order_by.clone() }
         }
         RelationNode::SortLimit { input, order_by, offset, fetch } => {
             let input = map(input)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::SortLimit { input, order_by: order_by.clone(), offset: offset.clone(), fetch: fetch.clone() }
         }
         RelationNode::Limit { input, offset, fetch } => {
             let input = map(input)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Limit { input, offset: offset.clone(), fetch: fetch.clone() }
         }
         RelationNode::Distinct { input } => {
             let input = map(input)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Distinct { input }
         }
         RelationNode::Set { left, right, operator, all } => {
             let left = map(left)?;
             let right = map(right)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Set { left, right, operator: *operator, all: *all }
         }
         RelationNode::Unnest { input, expr, element, ordinality, outer } => {
             let input = map(input)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Unnest { input, expr: expr.clone(), element: element.clone(), ordinality: ordinality.clone(), outer: *outer }
         }
         RelationNode::PatchGaps { input, iid, valid_from, valid_to, document, from, to } => {
             let input = map(input)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::PatchGaps { input, iid: *iid, valid_from: *valid_from, valid_to: *valid_to, document: *document, from: *from, to: *to }
         }
         RelationNode::Effect { input, dispatch, args, output } => {
             let input = map(input)?;
-            if !changed { return Ok(Arc::clone(relation)); }
+            if !changed { return Ok(None); }
             RelationNode::Effect { input, dispatch: dispatch.clone(), args: args.clone(), output: output.clone() }
         }
     };
-    Ok(Arc::new(Relation::new(relation.schema().clone(), node)?))
+    Ok(Some(node))
 }
 
 /// Column ids no field or expression of the plan uses, for the columns the optimizer adds.

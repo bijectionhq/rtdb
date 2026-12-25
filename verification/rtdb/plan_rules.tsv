@@ -18,8 +18,8 @@ sort_with_no_bound	rule_shapes::sort_with_no_bound	Failures.Step.sliceNothing	st
 bound_with_no_sort	rule_shapes::bound_with_no_sort	Plan.Refines.refl	stays
 fuse_bounds	rule_shapes::fuse_bounds	Failures.Step.fuseSlices	stays
 bound_below_projection	rule_shapes::bound_below_projection	Failures.Step.sliceBelowProject	is_copying
-count_presence	open	Aggregates.count_reads_presence	stays
-without_unused_columns	open	Columns.a_pruned_plan_refines	is_volatile
+count_presence	row_need::presence_serves	Aggregates.count_reads_presence	stays
+without_unused_columns	column_need::asked	Columns.a_pruned_plan_refines Columns.a_distinct_needs_every_column	is_volatile
 condition_by_conjuncts	rule_shapes::condition_by_conjuncts	Failures.Step.restateCondition	is_steady
 select_beneath_apply	rule_shapes::select_beneath_apply	Semantics.selection_on_apply_input Semantics.selection_on_apply_dependent	is_steady
 select_applied_mark	apply_shapes::mark_joined	Apply.exists_is_mark Apply.selected_in_is_semi Apply.selected_not_in_is_anti	Applied

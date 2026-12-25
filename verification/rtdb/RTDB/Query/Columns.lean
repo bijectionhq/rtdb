@@ -22,8 +22,10 @@ operator has one law here. It says what an input must show, so that the operator
 * A scan leaves columns out (`shows_rows`).
 
 At the root the reader sees each column, so the plan refines the query (`a_pruned_plan_refines`). The columns that are left
-out are not computed, so a plan fails for no row that the query had an answer for. That the Rust walk asks each input for the
-columns of its law is by reading and by test. `Relation::new` refuses an operator that reads a column its input lacks.
+out are not computed, so a plan fails for no row that the query had an answer for. What each
+operator asks of an input is the contract of Rust `column_need::asked` (Verus area `column_need`). Which operator a node of
+the plan is and what its expressions read is by reading. `Relation::new` refuses an operator that reads a column its input
+lacks.
 -/
 
 namespace RTDB.Query.Columns

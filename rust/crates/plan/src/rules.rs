@@ -15,7 +15,7 @@
 //! is a whole pass, and `RTDB.Query.Columns` has a law for each operator that it meets.
 //! `rule_shapes` holds the rules whose plan is under contract: each takes the query apart, checks the conditions and builds
 //! the shape that its Lean namesake names. `join_order` does so for a run of joins. `verification/rtdb/plan_rules.tsv`
-//! pairs each rule with its contract and its law, and marks as `open` those whose plan is by reading and by test.
+//! pairs each rule with its contract and its law. A rule whose plan were by reading alone would stand there as `open`.
 
 mod columns;
 mod decorrelate;
@@ -34,7 +34,9 @@ use crate::can_fail::{Tests, decides};
 use equalities::{constant_equality, equality_constants, input_equalities};
 pub(crate) use equalities::EqualityClasses;
 pub(crate) use decorrelate::{apply_as_join, mark_as_join, numbers_rows, select_applied_mark, select_beneath_apply, select_mark, selects_applied_mark};
+pub(crate) use columns::without_unused_columns;
 pub(crate) use membership::failing_candidates_apart;
+pub(crate) use presence::count_presence;
 pub use decorrelate::filtered_left_unnest_source;
 
 /// A plan that answers a query: each answer of `plan` is an allowed answer of `query`.
@@ -455,25 +457,6 @@ pub(crate) fn fuse_bounds(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
 /// backfill fails for no row. Even an immutable computation can fail on a row discarded by OFFSET.
 pub(crate) fn bound_below_projection(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     Ok(rule_shapes::bound_below_projection(query)?.map(|plan| Rewrite::to(query, plan)))
-}
-
-/// `Aggregates.count_reads_presence`: a scan gives only the presence of a column that `COUNT` alone reads.
-pub(crate) fn count_presence(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
-    let RelationNode::Aggregate { input, groups, aggregates } = query.node() else { return Ok(None) };
-    match presence::of_counted_columns(input, groups, aggregates)? {
-        Some((input, aggregates)) => {
-            let node = RelationNode::Aggregate { input, groups: groups.clone(), aggregates };
-            Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), node)?))))
-        }
-        None => Ok(None),
-    }
-}
-
-/// `Columns.a_pruned_plan_refines`: drops each column that nothing above it reads.
-pub(crate) fn without_unused_columns(query: &Arc<Relation>) -> Result<Rewrite> {
-    let plan = columns::prune(Arc::clone(query), &query.schema().ids())?;
-    if plan.schema() != query.schema() { return Err(broken("A plan without its unused columns lost a column that is read")); }
-    Ok(Rewrite::to(query, plan))
 }
 
 /// `Rule.restateCondition`: a condition whose tests stand in stages (`Tests::condition`) as conjuncts, so that a join finds

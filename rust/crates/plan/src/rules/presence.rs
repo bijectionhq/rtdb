@@ -3,9 +3,22 @@
 use std::{collections::BTreeSet, sync::Arc};
 use rtdb_value::{error::Result, logical::{LogicalType, ScalarType}};
 use crate::{AggregateExpr, AggregateFunction, ColumnId, Expr, NamedExpr, Relation, RelationNode, Schema, row_need};
+use super::Rewrite;
+
+/// `Aggregates.count_reads_presence`: a scan gives only the presence of a column that `COUNT` alone reads.
+pub(crate) fn count_presence(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
+    let RelationNode::Aggregate { input, groups, aggregates } = query.node() else { return Ok(None) };
+    match of_counted_columns(input, groups, aggregates)? {
+        Some((input, aggregates)) => {
+            let node = RelationNode::Aggregate { input, groups: groups.clone(), aggregates };
+            Ok(Some(Rewrite::to(query, Arc::new(Relation::new(query.schema().clone(), node)?))))
+        }
+        None => Ok(None),
+    }
+}
 
 /// The input and the aggregates that read presence, where there is a column to read so.
-pub(super) fn of_counted_columns(
+fn of_counted_columns(
     input: &Arc<Relation>, groups: &[NamedExpr], aggregates: &[AggregateExpr],
 ) -> Result<Option<(Arc<Relation>, Vec<AggregateExpr>)>> {
     let mut valued: BTreeSet<ColumnId> = groups.iter().flat_map(|group| group.expr.referenced_columns()).collect();

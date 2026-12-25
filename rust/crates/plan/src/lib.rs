@@ -48,6 +48,7 @@ pub use explain::{ExplainMode, ExplainPlan, explain_analyze_schema};
 
 mod apply_push;
 mod apply_shapes;
+mod column_need;
 mod constants;
 mod equal_columns;
 mod group_filter;
