@@ -1,0 +1,1778 @@
+{
+  "summary": "Pure Verus-verified state machines and decision steps carved out of writer (pipeline, pipeline/writer/row_deadlines, pipeline/seat, pipeline/writer/ports), tx (transact/adapter_resolve/predecessor, transact/entry), erasure (progress), and cell-due (due_runner).",
+  "caller_sources": [
+    "rust/crates/writer/src/pipeline.rs",
+    "rust/crates/writer/src/pipeline/writer/row_deadlines.rs",
+    "rust/crates/writer/src/pipeline/seat.rs",
+    "rust/crates/writer/src/pipeline/writer/ports.rs",
+    "rust/crates/tx/src/transact/adapter_resolve/predecessor.rs",
+    "rust/crates/tx/src/transact/entry.rs",
+    "rust/crates/erasure/src/progress.rs",
+    "rust/crates/cell-due/src/due_runner.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::pipeline_step::pin_read_incomplete": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::restorable_floor_advances": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::follower_assign_admitted": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::follower_state_admitted": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::writer_authority_matches": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::durable_uses_writer": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::keeper_time_source_kind": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::exact_mirror_eligible": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::follower_needs_catch_up": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::prefix_status": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::pipeline_step::saturating_duration_micros": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+    "proof::row_deadline_step::can_skip_deadline_decode": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+    "proof::row_deadline_step::control_restore_consistent": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+    "proof::row_deadline_step::control_edits_needed": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+    "proof::row_deadline_step::automatic_expiry_is_empty": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+    "proof::row_deadline_step::needs_automatic_expiry_coverage": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+    "proof::row_deadline_step::trim_should_stop": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+    "proof::row_deadline_step::lane_cursor_needs_retained_check": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+    "proof::row_deadline_step::rewind_applicable": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+    "proof::row_deadline_step::reserve_missing_reporter": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+    "proof::row_deadline_step::reaction_layout_valid": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+    "proof::row_deadline_step::head_epoch_matches": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+    "proof::row_deadline_step::keyed_custody_admitted": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+    "proof::row_deadline_step::edits_require_deadline_store": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+    "proof::seat_step::look_needs_catch_up": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::open_writer_needs_cold_put": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::preload_own_ledgers_eligible": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::parked_drop_is_current": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::fork_basis_matches": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::fork_inherited_root_matches": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::needs_reseal_flags": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::birth_filter_consistent": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::empty_birth_needs_put": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::seat_step::fallback_cold_put_needed": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+    "proof::ports_step::local_head_status_ok": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+    "proof::ports_step::local_head_stand_ok": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+    "proof::ports_step::local_head_covers_floors": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+    "proof::ports_step::region_exposure_versions": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+    "proof::ports_step::masks_use_live_snapshot": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+    "proof::ports_step::equivocation_disposition": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+    "proof::ports_step::fork_birth_kind": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+    "proof::ports_step::cut_opening_source": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+    "proof::ports_step::accept_job_disposition": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+    "proof::view_step::row_needs_read": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::view_step::predecessor_through_max": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::view_step::open_ancestor_flag": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::view_step::unchanged_guard_available": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::view_step::expiry_fold_row_matches": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::view_step::preload_binding_eligible": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::view_step::binding_unit_is_open": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::view_step::definitions_cache_eligible": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::view_step::definitions_cache_hit": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::view_step::series_sample_visible_and_blocked": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::view_step::staged_unique_index_eligible": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::view_step::definition_event_visible": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+    "proof::entry_step::metadata_is_empty": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::metadata_has_stored_edits": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::metadata_has_non_staging": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::custody_edep_applicable": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::instant_series_delta_non_empty": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::marker_put_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::family_erase_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::held_copies_steps_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::rows_owed_admitted": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::custody_edep_valid": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::entry_section_gate": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::orphan_qualifier_without_batch": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::entry_step::is_trust_authority_tag": "rust/crates/tx/src/transact/entry/entry_step.rs",
+    "proof::progress_step::database_owes_root_flag": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::progress_step::waits_for_audit_flag": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::progress_step::audited_under_flag": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::progress_step::frames_destroyed_flag": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::progress_step::frames_destroyed_time": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::progress_step::frames_held_visible": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::progress_step::images_retired_flag": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::progress_step::images_retired_time_source": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::progress_step::max_u64": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::progress_step::min_u64": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::progress_step::max_i64": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::progress_step::saturating_add_u64": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::progress_step::swept_has_punctures": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::progress_step::swap_intent_rejected": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::progress_step::disposal_end_conflicts": "rust/crates/erasure/src/progress/progress_step.rs",
+    "proof::runner_step::drop_retained_through": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::runner_step::drop_expiry_millis": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::runner_step::failure_counter_index": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::runner_step::deadline_schedule_action": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::runner_step::report_apply_verdict": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::runner_step::clamp_min_one_u32": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::runner_step::clamp_min_one_usize": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::runner_step::clamp_millis": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::runner_step::clamp_micros_i64": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::runner_step::wall_clock_went_backwards": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::runner_step::due_is_ready": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::runner_step::due_issuer_matches": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::runner_step::row_deadlines_ended_has_work": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::runner_step::until_wall_should_sleep": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+    "proof::laws::pipeline_authority_follower_and_saturating_sound": "verification/verus/w10_wte_steps/laws.rs",
+    "proof::laws::row_deadlines_skip_and_restore_sound": "verification/verus/w10_wte_steps/laws.rs",
+    "proof::laws::seat_preload_and_parked_drop_sound": "verification/verus/w10_wte_steps/laws.rs",
+    "proof::laws::ports_local_head_and_exposure_sound": "verification/verus/w10_wte_steps/laws.rs",
+    "proof::laws::predecessor_through_and_unchanged_sound": "verification/verus/w10_wte_steps/laws.rs",
+    "proof::laws::entry_rows_owed_edep_and_orphan_sound": "verification/verus/w10_wte_steps/laws.rs",
+    "proof::laws::progress_disposal_and_counter_sound": "verification/verus/w10_wte_steps/laws.rs",
+    "proof::laws::due_runner_retention_and_index_sound": "verification/verus/w10_wte_steps/laws.rs"
+  },
+  "controls": {
+    "w10_pipeline_step_pin_read_incomplete_allows_equal": {
+      "defect": "pin_read_incomplete treats an equal head position as incomplete.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "pub fn pin_read_incomplete(head_pos: u64, at_pos: u64) -> bool {\n    head_pos < at_pos\n}",
+          "replace": "pub fn pin_read_incomplete(head_pos: u64, at_pos: u64) -> bool {\n    head_pos <= at_pos\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "pin_read_incomplete",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_pipeline_step_restorable_floor_advances_allows_equal": {
+      "defect": "restorable_floor_advances treats an unchanged floor as advancing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "pub fn restorable_floor_advances(floor_pos: u64, seen_pos: u64) -> bool {\n    floor_pos > seen_pos\n}",
+          "replace": "pub fn restorable_floor_advances(floor_pos: u64, seen_pos: u64) -> bool {\n    floor_pos >= seen_pos\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "restorable_floor_advances",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_pipeline_step_follower_assign_admitted_ignores_writer": {
+      "defect": "follower_assign_admitted admits a follower while a writer is seated.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "pub fn follower_assign_admitted(has_writer: bool, follower_count: usize) -> bool {\n    !has_writer && follower_count == 0\n}",
+          "replace": "pub fn follower_assign_admitted(has_writer: bool, follower_count: usize) -> bool {\n    follower_count == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "follower_assign_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_pipeline_step_follower_state_admitted_ignores_writer": {
+      "defect": "follower_state_admitted allows follower state reads while a writer is active.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "pub fn follower_state_admitted(same_owner: bool, has_writer: bool) -> bool {\n    same_owner && !has_writer\n}",
+          "replace": "pub fn follower_state_admitted(same_owner: bool, has_writer: bool) -> bool {\n    same_owner\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "follower_state_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_pipeline_step_writer_authority_matches_ignores_epoch": {
+      "defect": "writer_authority_matches ignores the expected writer epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "pub fn writer_authority_matches(has_writer: bool, current_epoch: u64, expected_epoch: u64) -> bool {\n    has_writer && current_epoch == expected_epoch\n}",
+          "replace": "pub fn writer_authority_matches(has_writer: bool, current_epoch: u64, expected_epoch: u64) -> bool {\n    has_writer\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "writer_authority_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_pipeline_step_durable_uses_writer_ignores_cut": {
+      "defect": "durable_uses_writer ignores whether the writer shares the committed cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "pub fn durable_uses_writer(has_writer: bool, same_cut: bool) -> bool {\n    has_writer && same_cut\n}",
+          "replace": "pub fn durable_uses_writer(has_writer: bool, same_cut: bool) -> bool {\n    has_writer\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "durable_uses_writer",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_pipeline_step_keeper_time_source_kind_writer_falls_through": {
+      "defect": "keeper_time_source_kind returns Fresh when a writer is active.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "    if has_writer {\n        KeeperTimeSourceKind::Writer\n",
+          "replace": "    if has_writer {\n        KeeperTimeSourceKind::Fresh\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "keeper_time_source_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_pipeline_step_exact_mirror_eligible_ignores_unread_erase": {
+      "defect": "exact_mirror_eligible exposes an exact mirror while an erase is unread.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "pub fn exact_mirror_eligible(is_ready: bool, has_unread_erase: bool) -> bool {\n    is_ready && !has_unread_erase\n}",
+          "replace": "pub fn exact_mirror_eligible(is_ready: bool, has_unread_erase: bool) -> bool {\n    is_ready\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "exact_mirror_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_pipeline_step_follower_needs_catch_up_ignores_seat": {
+      "defect": "follower_needs_catch_up requests catch-up without a seat.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "pub fn follower_needs_catch_up(has_seat: bool, target_head: u64, follower_pos: u64) -> bool {\n    has_seat && target_head > follower_pos\n}",
+          "replace": "pub fn follower_needs_catch_up(has_seat: bool, target_head: u64, follower_pos: u64) -> bool {\n    target_head > follower_pos\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "follower_needs_catch_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_pipeline_step_prefix_status_regressed_as_missing": {
+      "defect": "prefix_status classifies a regressed seat as Missing.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "    } else if has_regressed {\n        PrefixStatus::Regressed\n",
+          "replace": "    } else if has_regressed {\n        PrefixStatus::Missing\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "prefix_status",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_pipeline_step_saturating_duration_micros_overflow_returns_zero": {
+      "defect": "saturating_duration_micros returns 0 instead of u64::MAX on overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "find": "    if micros <= u64::MAX as u128 {\n        micros as u64\n    } else {\n        u64::MAX\n    }",
+          "replace": "    if micros <= u64::MAX as u128 {\n        micros as u64\n    } else {\n        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/pipeline_step.rs",
+          "function": "saturating_duration_micros",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_row_deadline_step_can_skip_deadline_decode_ignores_reaction_edits": {
+      "defect": "can_skip_deadline_decode skips decoding when reaction edits are present.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "find": "    skip_decode && !reaction_edits && auto_empty && removals_empty && registry_empty\n}",
+          "replace": "    skip_decode && auto_empty && removals_empty && registry_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "function": "can_skip_deadline_decode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_row_deadline_step_control_restore_consistent_ignores_mismatch": {
+      "defect": "control_restore_consistent accepts mismatched restore section and rewind.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "find": "pub fn control_restore_consistent(has_index: bool, restores: bool, has_rewind: bool) -> bool {\n    !has_index || restores == has_rewind\n}",
+          "replace": "pub fn control_restore_consistent(has_index: bool, restores: bool, has_rewind: bool) -> bool {\n    !has_index || restores || has_rewind\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "function": "control_restore_consistent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_row_deadline_step_control_edits_needed_ignores_removals": {
+      "defect": "control_edits_needed ignores head removals.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "find": "pub fn control_edits_needed(has_rewind: bool, head_removals_empty: bool) -> bool {\n    has_rewind || !head_removals_empty\n}",
+          "replace": "pub fn control_edits_needed(has_rewind: bool, head_removals_empty: bool) -> bool {\n    has_rewind\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "function": "control_edits_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_row_deadline_step_automatic_expiry_is_empty_ignores_entries": {
+      "defect": "automatic_expiry_is_empty ignores automatic expiry entries.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "find": "pub fn automatic_expiry_is_empty(removals_empty: bool, entries_empty: bool) -> bool {\n    removals_empty && entries_empty\n}",
+          "replace": "pub fn automatic_expiry_is_empty(removals_empty: bool, entries_empty: bool) -> bool {\n    removals_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "function": "automatic_expiry_is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_row_deadline_step_needs_automatic_expiry_coverage_ignores_existing_coverage": {
+      "defect": "needs_automatic_expiry_coverage re-initializes coverage when already present.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "find": "pub fn needs_automatic_expiry_coverage(has_armed: bool, has_coverage: bool) -> bool {\n    has_armed && !has_coverage\n}",
+          "replace": "pub fn needs_automatic_expiry_coverage(has_armed: bool, has_coverage: bool) -> bool {\n    has_armed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "function": "needs_automatic_expiry_coverage",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_row_deadline_step_trim_should_stop_ignores_end": {
+      "defect": "trim_should_stop continues trimming on a terminal Head::End.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "find": "pub fn trim_should_stop(floor: u64, is_end: bool) -> bool {\n    floor == 0 || is_end\n}",
+          "replace": "pub fn trim_should_stop(floor: u64, is_end: bool) -> bool {\n    floor == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "function": "trim_should_stop",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_row_deadline_step_lane_cursor_needs_retained_check_skips_when_equal": {
+      "defect": "lane_cursor_needs_retained_check checks even when through equals lost_through.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "find": "    !has_lost || lost_through < through_version\n}",
+          "replace": "    !has_lost || lost_through <= through_version\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "function": "lane_cursor_needs_retained_check",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_row_deadline_step_rewind_applicable_ignores_folded_rows": {
+      "defect": "rewind_applicable skips staging when roots are default but folded rows exist.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "find": "pub fn rewind_applicable(roots_default: bool, folded_rows_empty: bool) -> bool {\n    !roots_default || !folded_rows_empty\n}",
+          "replace": "pub fn rewind_applicable(roots_default: bool, folded_rows_empty: bool) -> bool {\n    !roots_default\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "function": "rewind_applicable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_row_deadline_step_reserve_missing_reporter_ignores_conversions": {
+      "defect": "reserve_missing_reporter ignores pending reaction conversions without a reporter.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "find": "    !has_reporter && (!timers_empty || !conversions_empty)\n}",
+          "replace": "    !has_reporter && !timers_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "function": "reserve_missing_reporter",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_row_deadline_step_reaction_layout_valid_strict_inequality": {
+      "defect": "reaction_layout_valid rejects a layout whose generation equals the head version.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "find": "pub fn reaction_layout_valid(generation: u64, at: u64) -> bool {\n    generation <= at\n}",
+          "replace": "pub fn reaction_layout_valid(generation: u64, at: u64) -> bool {\n    generation < at\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "function": "reaction_layout_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_row_deadline_step_head_epoch_matches_allows_greater": {
+      "defect": "head_epoch_matches accepts a newer observed epoch.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "find": "pub fn head_epoch_matches(observed_epoch: u64, authority_epoch: u64) -> bool {\n    observed_epoch == authority_epoch\n}",
+          "replace": "pub fn head_epoch_matches(observed_epoch: u64, authority_epoch: u64) -> bool {\n    observed_epoch >= authority_epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "function": "head_epoch_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_row_deadline_step_keyed_custody_admitted_ignores_placed": {
+      "defect": "keyed_custody_admitted admits keyed custody on a placed database.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "find": "pub fn keyed_custody_admitted(is_placed: bool, has_row_addresses_schema: bool) -> bool {\n    !is_placed && has_row_addresses_schema\n}",
+          "replace": "pub fn keyed_custody_admitted(is_placed: bool, has_row_addresses_schema: bool) -> bool {\n    has_row_addresses_schema\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "function": "keyed_custody_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_row_deadline_step_edits_require_deadline_store_ignores_lanes": {
+      "defect": "edits_require_deadline_store ignores reaction lane edits.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "find": "    !edits_empty || !auto_entries_empty || has_reactions || has_keyed || !lanes_empty\n}",
+          "replace": "    !edits_empty || !auto_entries_empty || has_reactions || has_keyed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/row_deadlines/row_deadline_step.rs",
+          "function": "edits_require_deadline_store",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_seat_step_look_needs_catch_up_allows_equal": {
+      "defect": "look_needs_catch_up requests catch-up when prefix_head already equals through.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "pub fn look_needs_catch_up(prefix_head: u64, through: u64) -> bool {\n    prefix_head < through\n}",
+          "replace": "pub fn look_needs_catch_up(prefix_head: u64, through: u64) -> bool {\n    prefix_head <= through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "look_needs_catch_up",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_seat_step_open_writer_needs_cold_put_ignores_basis": {
+      "defect": "open_writer_needs_cold_put ignores whether the basis is a checkpoint.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "pub fn open_writer_needs_cold_put(is_root: bool, is_checkpoint_basis: bool) -> bool {\n    is_root && is_checkpoint_basis\n}",
+          "replace": "pub fn open_writer_needs_cold_put(is_root: bool, is_checkpoint_basis: bool) -> bool {\n    is_root\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "open_writer_needs_cold_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_seat_step_preload_own_ledgers_eligible_ignores_loss": {
+      "defect": "preload_own_ledgers_eligible preloads own ledgers even after a declared loss.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "pub fn preload_own_ledgers_eligible(depth: u32, has_lost: bool) -> bool {\n    depth == 0 && !has_lost\n}",
+          "replace": "pub fn preload_own_ledgers_eligible(depth: u32, has_lost: bool) -> bool {\n    depth == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "preload_own_ledgers_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_seat_step_parked_drop_is_current_ignores_archive": {
+      "defect": "parked_drop_is_current drops a parked segment without archive coverage.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "    !walked_unretired && !older_outstanding && seal_selected && has_archive\n}",
+          "replace": "    !walked_unretired && !older_outstanding && seal_selected\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "parked_drop_is_current",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_seat_step_fork_basis_matches_ignores_cap": {
+      "defect": "fork_basis_matches ignores the fork cap LSN.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "pub fn fork_basis_matches(parent_matches: bool, cap: u64, parent_through: u64) -> bool {\n    parent_matches && cap == parent_through\n}",
+          "replace": "pub fn fork_basis_matches(parent_matches: bool, cap: u64, parent_through: u64) -> bool {\n    parent_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "fork_basis_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_seat_step_fork_inherited_root_matches_ignores_root_digest": {
+      "defect": "fork_inherited_root_matches ignores whether the root digest matches.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "    through == fork_at && frontier == fork_frontier && same_root\n}",
+          "replace": "    through == fork_at && frontier == fork_frontier\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "fork_inherited_root_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_seat_step_needs_reseal_flags_ignores_quarantine": {
+      "defect": "needs_reseal_flags ignores local quarantine state.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "pub fn needs_reseal_flags(quarantined: bool, seat_needs_reseal: bool) -> bool {\n    quarantined || seat_needs_reseal\n}",
+          "replace": "pub fn needs_reseal_flags(quarantined: bool, seat_needs_reseal: bool) -> bool {\n    seat_needs_reseal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "needs_reseal_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_seat_step_birth_filter_consistent_accepts_missing_opening": {
+      "defect": "birth_filter_consistent accepts a staged filter without an opening.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "pub fn birth_filter_consistent(has_opening: bool, has_staged: bool) -> bool {\n    has_opening || !has_staged\n}",
+          "replace": "pub fn birth_filter_consistent(has_opening: bool, has_staged: bool) -> bool {\n    has_opening || has_staged\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "birth_filter_consistent",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_seat_step_empty_birth_needs_put_ignores_unwritten": {
+      "defect": "empty_birth_needs_put writes a birth root even after records were written.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "pub fn empty_birth_needs_put(is_empty_cold: bool, unwritten: bool) -> bool {\n    is_empty_cold && unwritten\n}",
+          "replace": "pub fn empty_birth_needs_put(is_empty_cold: bool, unwritten: bool) -> bool {\n    is_empty_cold\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "empty_birth_needs_put",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_seat_step_fallback_cold_put_needed_ignores_clean_cold": {
+      "defect": "fallback_cold_put_needed repeats the cold put even after a clean cold open.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "find": "pub fn fallback_cold_put_needed(clean_cold: bool, needs_cold_put: bool) -> bool {\n    !clean_cold && needs_cold_put\n}",
+          "replace": "pub fn fallback_cold_put_needed(clean_cold: bool, needs_cold_put: bool) -> bool {\n    needs_cold_put\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/seat/seat_step.rs",
+          "function": "fallback_cold_put_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_ports_step_local_head_status_ok_ignores_failure": {
+      "defect": "local_head_status_ok accepts a local head after a writer failure.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "find": "pub fn local_head_status_ok(input_closed: bool, is_writer: bool, has_failure: bool) -> bool {\n    !input_closed && is_writer && !has_failure\n}",
+          "replace": "pub fn local_head_status_ok(input_closed: bool, is_writer: bool, has_failure: bool) -> bool {\n    !input_closed && is_writer\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "function": "local_head_status_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_ports_step_local_head_stand_ok_ignores_unknown": {
+      "defect": "local_head_stand_ok ignores an unknown append on the stand.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "find": "pub fn local_head_stand_ok(has_committed: bool, fence_seen: bool, unknown_seen: bool) -> bool {\n    has_committed && !fence_seen && !unknown_seen\n}",
+          "replace": "pub fn local_head_stand_ok(has_committed: bool, fence_seen: bool, unknown_seen: bool) -> bool {\n    has_committed && !fence_seen\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "function": "local_head_stand_ok",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_ports_step_local_head_covers_floors_ignores_ack": {
+      "defect": "local_head_covers_floors ignores the acknowledged cut position.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "find": "pub fn local_head_covers_floors(position: u64, restorable_floor: u64, ack_position: u64) -> bool {\n    position >= restorable_floor && position >= ack_position\n}",
+          "replace": "pub fn local_head_covers_floors(position: u64, restorable_floor: u64, ack_position: u64) -> bool {\n    position >= restorable_floor\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "function": "local_head_covers_floors",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_ports_step_region_exposure_versions_zero_when_lagging": {
+      "defect": "region_exposure_versions returns 0 even when ack_version exceeds covered.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "find": "pub fn region_exposure_versions(ack_version: u64, covered: u64) -> u64 {\n    if ack_version >= covered { ack_version - covered } else { 0 }\n}",
+          "replace": "pub fn region_exposure_versions(ack_version: u64, covered: u64) -> u64 {\n    if ack_version > covered { 0 } else { 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "function": "region_exposure_versions",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_ports_step_masks_use_live_snapshot_ignores_closed": {
+      "defect": "masks_use_live_snapshot uses the live snapshot after input closes.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "find": "pub fn masks_use_live_snapshot(input_closed: bool, has_snapshot: bool, is_live: bool) -> bool {\n    !input_closed && has_snapshot && is_live\n}",
+          "replace": "pub fn masks_use_live_snapshot(input_closed: bool, has_snapshot: bool, is_live: bool) -> bool {\n    has_snapshot && is_live\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "function": "masks_use_live_snapshot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_ports_step_equivocation_disposition_report_dropped_on_err": {
+      "defect": "equivocation_disposition discards a captured report.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "find": "    if has_report {\n        EquivocationDisposition::ReturnReport\n",
+          "replace": "    if has_report {\n        EquivocationDisposition::ReturnErr\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "function": "equivocation_disposition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_ports_step_fork_birth_kind_always_shared": {
+      "defect": "fork_birth_kind selects Shared even when a filter selection is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "find": "pub fn fork_birth_kind(has_selection: bool) -> ForkBirthKind {\n    if has_selection { ForkBirthKind::Filtered } else { ForkBirthKind::Shared }\n}",
+          "replace": "pub fn fork_birth_kind(has_selection: bool) -> ForkBirthKind {\n    if has_selection { ForkBirthKind::Shared } else { ForkBirthKind::Shared }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "function": "fork_birth_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_ports_step_cut_opening_source_always_live": {
+      "defect": "cut_opening_source ignores a parked log and reads Live.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "find": "pub fn cut_opening_source(has_parked_log: bool) -> CutOpeningSource {\n    if has_parked_log { CutOpeningSource::Parked } else { CutOpeningSource::Live }\n}",
+          "replace": "pub fn cut_opening_source(has_parked_log: bool) -> CutOpeningSource {\n    if has_parked_log { CutOpeningSource::Live } else { CutOpeningSource::Live }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "function": "cut_opening_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_ports_step_accept_job_disposition_overtaken_as_err": {
+      "defect": "accept_job_disposition classifies LedgerOvertaken as Err instead of Overtaken.",
+      "mutate": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "find": "    } else if is_ledger_overtaken {\n        AcceptJobDisposition::Overtaken\n",
+          "replace": "    } else if is_ledger_overtaken {\n        AcceptJobDisposition::Err\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/writer/src/pipeline/writer/ports/ports_step.rs",
+          "function": "accept_job_disposition",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_view_step_row_needs_read_ignores_lacks": {
+      "defect": "row_needs_read skips reading a row that has unread cells in lacks.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "pub fn row_needs_read(in_rows: bool, in_lacks: bool) -> bool {\n    !in_rows || in_lacks\n}",
+          "replace": "pub fn row_needs_read(in_rows: bool, in_lacks: bool) -> bool {\n    !in_rows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "row_needs_read",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_view_step_predecessor_through_max_ignores_override": {
+      "defect": "predecessor_through_max ignores a higher override_through.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "        Some(t) => if t > head_through { t } else { head_through },\n",
+          "replace": "        Some(_t) => head_through,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "predecessor_through_max",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_view_step_open_ancestor_flag_ignores_closed": {
+      "defect": "open_ancestor_flag reports an open ancestor even when closed_ancestors is set.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "pub fn open_ancestor_flag(ancestors_empty: bool, closed_ancestors: bool) -> bool {\n    !ancestors_empty && !closed_ancestors\n}",
+          "replace": "pub fn open_ancestor_flag(ancestors_empty: bool, closed_ancestors: bool) -> bool {\n    !ancestors_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "open_ancestor_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_view_step_unchanged_guard_available_strict_inequality": {
+      "defect": "unchanged_guard_available rejects a guard whose since equals through.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "pub fn unchanged_guard_available(since: u64, through: u64) -> bool {\n    since <= through\n}",
+          "replace": "pub fn unchanged_guard_available(since: u64, through: u64) -> bool {\n    since < through\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "unchanged_guard_available",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_view_step_expiry_fold_row_matches_ignores_live": {
+      "defect": "expiry_fold_row_matches treats still-live rows as expired.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "pub fn expiry_fold_row_matches(valid_contains: bool, live_at_time: bool) -> bool {\n    valid_contains && !live_at_time\n}",
+          "replace": "pub fn expiry_fold_row_matches(valid_contains: bool, live_at_time: bool) -> bool {\n    valid_contains\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "expiry_fold_row_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_view_step_preload_binding_eligible_ignores_key_limit": {
+      "defect": "preload_binding_eligible preloads a binding whose place exceeds max_key_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "    !place_empty && place_len <= max_key_bytes && !already_loaded && at_cell\n}",
+          "replace": "    !place_empty && !already_loaded && at_cell\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "preload_binding_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_view_step_binding_unit_is_open_ignores_vacant": {
+      "defect": "binding_unit_is_open treats a Vacant binding as closed.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "pub fn binding_unit_is_open(is_live: bool, is_vacant: bool) -> bool {\n    is_live || is_vacant\n}",
+          "replace": "pub fn binding_unit_is_open(is_live: bool, is_vacant: bool) -> bool {\n    is_live\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "binding_unit_is_open",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_view_step_definitions_cache_eligible_ignores_reads_match": {
+      "defect": "definitions_cache_eligible shares cached definitions when reads do not match head.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "pub fn definitions_cache_eligible(cut_matches_head: bool, reads_match_head: bool) -> bool {\n    cut_matches_head && reads_match_head\n}",
+          "replace": "pub fn definitions_cache_eligible(cut_matches_head: bool, reads_match_head: bool) -> bool {\n    cut_matches_head\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "definitions_cache_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_view_step_definitions_cache_hit_ignores_generation": {
+      "defect": "definitions_cache_hit accepts a stale cached generation.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "pub fn definitions_cache_hit(has_cached: bool, cached_gen: u64, current_gen: u64) -> bool {\n    has_cached && cached_gen == current_gen\n}",
+          "replace": "pub fn definitions_cache_hit(has_cached: bool, cached_gen: u64, current_gen: u64) -> bool {\n    has_cached\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "definitions_cache_hit",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_view_step_series_sample_visible_and_blocked_blocks_hidden": {
+      "defect": "series_sample_visible_and_blocked treats hidden samples as label-blocked.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "pub fn series_sample_visible_and_blocked(hidden: bool, admitted: bool) -> bool {\n    !hidden && !admitted\n}",
+          "replace": "pub fn series_sample_visible_and_blocked(hidden: bool, admitted: bool) -> bool {\n    !admitted\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "series_sample_visible_and_blocked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_view_step_staged_unique_index_eligible_ignores_ordered": {
+      "defect": "staged_unique_index_eligible loads coverage for non-ordered staged indexes.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "pub fn staged_unique_index_eligible(already_defined: bool, is_ordered: bool) -> bool {\n    !already_defined && is_ordered\n}",
+          "replace": "pub fn staged_unique_index_eligible(already_defined: bool, is_ordered: bool) -> bool {\n    !already_defined\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "staged_unique_index_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_view_step_definition_event_visible_ignores_same_cut": {
+      "defect": "definition_event_visible hides an event at the same cut.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "find": "pub fn definition_event_visible(same_cut: bool, is_after: bool) -> bool {\n    same_cut || !is_after\n}",
+          "replace": "pub fn definition_event_visible(same_cut: bool, is_after: bool) -> bool {\n    !is_after\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/adapter_resolve/predecessor/view_step.rs",
+          "function": "definition_event_visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_entry_step_metadata_is_empty_ignores_generation_floors": {
+      "defect": "metadata_is_empty reports empty when generation floors are raised.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "pub fn metadata_is_empty(has_stored_edits: bool, has_generation_floors: bool) -> bool {\n    !has_stored_edits && !has_generation_floors\n}",
+          "replace": "pub fn metadata_is_empty(has_stored_edits: bool, has_generation_floors: bool) -> bool {\n    !has_stored_edits\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "metadata_is_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_entry_step_metadata_has_stored_edits_ignores_custody_edep": {
+      "defect": "metadata_has_stored_edits ignores custody-edep edits.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    has_non_staging || has_staging || has_custody_edep\n}",
+          "replace": "    has_non_staging || has_staging\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "metadata_has_stored_edits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_entry_step_metadata_has_non_staging_ignores_counter": {
+      "defect": "metadata_has_non_staging ignores counter edits.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    !defines_empty || has_hold || has_fence || has_globals || has_series || has_counter\n}",
+          "replace": "    !defines_empty || has_hold || has_fence || has_globals || has_series\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "metadata_has_non_staging",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_entry_step_custody_edep_applicable_ignores_instant_edits": {
+      "defect": "custody_edep_applicable ignores instant-series edits.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "pub fn custody_edep_applicable(writes_edep: bool, instant_edits_empty: bool) -> bool {\n    writes_edep || !instant_edits_empty\n}",
+          "replace": "pub fn custody_edep_applicable(writes_edep: bool, instant_edits_empty: bool) -> bool {\n    writes_edep\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "custody_edep_applicable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_entry_step_instant_series_delta_non_empty_ignores_edits": {
+      "defect": "instant_series_delta_non_empty ignores sample edits.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "pub fn instant_series_delta_non_empty(registrations_empty: bool, edits_empty: bool) -> bool {\n    !registrations_empty || !edits_empty\n}",
+          "replace": "pub fn instant_series_delta_non_empty(registrations_empty: bool, edits_empty: bool) -> bool {\n    !registrations_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "instant_series_delta_non_empty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_entry_step_marker_put_admitted_allows_without_adapter": {
+      "defect": "marker_put_admitted admits a marker put without an adapter frame.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "pub fn marker_put_admitted(has_adapter_frame: bool, has_marker_put: bool) -> bool {\n    has_adapter_frame || !has_marker_put\n}",
+          "replace": "pub fn marker_put_admitted(has_adapter_frame: bool, has_marker_put: bool) -> bool {\n    has_adapter_frame || has_marker_put\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "marker_put_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_entry_step_family_erase_admitted_allows_unmarked_record": {
+      "defect": "family_erase_admitted admits Effect::FamilyErase on non-resolution records.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "pub fn family_erase_admitted(has_family_erase: bool, is_family_erase_resolution: bool) -> bool {\n    !has_family_erase || is_family_erase_resolution\n}",
+          "replace": "pub fn family_erase_admitted(has_family_erase: bool, is_family_erase_resolution: bool) -> bool {\n    has_family_erase || is_family_erase_resolution\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "family_erase_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_entry_step_held_copies_steps_admitted_ignores_closed_empty": {
+      "defect": "held_copies_steps_admitted admits a single finished step without closing a unit.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    } else if is_single_finished {\n        has_adapter_frame && !closed_empty\n",
+          "replace": "    } else if is_single_finished {\n        has_adapter_frame\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "held_copies_steps_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_entry_step_rows_owed_admitted_admits_multiple_owed": {
+      "defect": "rows_owed_admitted admits more than one RowsOwed effect.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    } else if owed_count == 1 {\n        has_adapter_frame && !closed_empty\n    } else {\n        false\n    }",
+          "replace": "    } else if owed_count == 1 {\n        has_adapter_frame && !closed_empty\n    } else {\n        true\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "rows_owed_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_entry_step_custody_edep_valid_allows_refused_tx": {
+      "defect": "custody_edep_valid admits CustodyEdep on a refused transaction.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "        (writes_edep || !instant_edits_empty) && !is_refused && (has_adapter_frame || own_order)\n",
+          "replace": "        (writes_edep || !instant_edits_empty) && (has_adapter_frame || own_order)\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "custody_edep_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_entry_step_entry_section_gate_allows_gen_floor": {
+      "defect": "entry_section_gate lets GenerationFloorSection pass as Ok.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "    if has_gen_floor {\n        EntrySectionGate::InvalidRecord\n",
+          "replace": "    if has_gen_floor {\n        EntrySectionGate::Ok\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "entry_section_gate",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_entry_step_orphan_qualifier_without_batch_ignores_retirements": {
+      "defect": "orphan_qualifier_without_batch ignores orphaned reaction retirements.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "        || has_binding\n        || has_retirements\n}",
+          "replace": "        || has_binding\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "orphan_qualifier_without_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_entry_step_is_trust_authority_tag_wrong_tag_byte": {
+      "defect": "is_trust_authority_tag matches tag byte 0x60 instead of 0x62.",
+      "mutate": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "find": "        Some(b) => b == 0x62u8,\n",
+          "replace": "        Some(b) => b == 0x60u8,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/tx/src/transact/entry/entry_step.rs",
+          "function": "is_trust_authority_tag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_database_owes_root_flag_disposed_still_owes": {
+      "defect": "database_owes_root_flag says a disposed database still owes a root.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "pub fn database_owes_root_flag(is_disposed: bool, all_judged: bool) -> bool {\n    !is_disposed && !all_judged\n}",
+          "replace": "pub fn database_owes_root_flag(is_disposed: bool, all_judged: bool) -> bool {\n    !all_judged\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "database_owes_root_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_waits_for_audit_flag_ignores_owed_root": {
+      "defect": "waits_for_audit_flag ignores relatives that still owe an audit root.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "pub fn waits_for_audit_flag(audit_owed: bool, owes_root: bool) -> bool {\n    audit_owed || owes_root\n}",
+          "replace": "pub fn waits_for_audit_flag(audit_owed: bool, owes_root: bool) -> bool {\n    audit_owed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "waits_for_audit_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_audited_under_flag_ignores_audit_owed": {
+      "defect": "audited_under_flag returns true even while an audit is still owed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "pub fn audited_under_flag(passed_under: bool, audit_owed: bool) -> bool {\n    passed_under && !audit_owed\n}",
+          "replace": "pub fn audited_under_flag(passed_under: bool, audit_owed: bool) -> bool {\n    passed_under\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "audited_under_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_frames_destroyed_flag_ignores_disposed": {
+      "defect": "frames_destroyed_flag ignores database disposal.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "pub fn frames_destroyed_flag(has_destroyed: bool, is_disposed: bool) -> bool {\n    has_destroyed || is_disposed\n}",
+          "replace": "pub fn frames_destroyed_flag(has_destroyed: bool, is_disposed: bool) -> bool {\n    has_destroyed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "frames_destroyed_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_frames_destroyed_time_returns_audit_when_undisposed": {
+      "defect": "frames_destroyed_time returns the audit time even when not disposed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "        None => if is_disposed { audit_passed_at } else { None },\n",
+          "replace": "        None => audit_passed_at,\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "frames_destroyed_time",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_frames_held_visible_ignores_destroyed_at": {
+      "defect": "frames_held_visible keeps held frames visible after destruction is recorded.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "pub fn frames_held_visible(has_held: bool, has_destroyed_at: bool) -> bool {\n    has_held && !has_destroyed_at\n}",
+          "replace": "pub fn frames_held_visible(has_held: bool, has_destroyed_at: bool) -> bool {\n    has_held\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "frames_held_visible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_images_retired_flag_ignores_lease_expiry": {
+      "defect": "images_retired_flag treats images as retired before reader leases expire.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "pub fn images_retired_flag(is_disposed: bool, has_retired: bool, lease_expired: bool) -> bool {\n    is_disposed || (has_retired && lease_expired)\n}",
+          "replace": "pub fn images_retired_flag(is_disposed: bool, has_retired: bool, lease_expired: bool) -> bool {\n    is_disposed || has_retired\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "images_retired_flag",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_images_retired_time_source_disposed_as_none": {
+      "defect": "images_retired_time_source returns None for a disposed database.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "    if is_disposed {\n        RetiredTimeSource::DisposedAudit\n",
+          "replace": "    if is_disposed {\n        RetiredTimeSource::None\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "images_retired_time_source",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_max_u64_returns_min": {
+      "defect": "max_u64 returns the smaller argument instead of the larger.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "pub fn max_u64(a: u64, b: u64) -> u64 {\n    if a >= b { a } else { b }\n}",
+          "replace": "pub fn max_u64(a: u64, b: u64) -> u64 {\n    if a <= b { a } else { b }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "max_u64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_min_u64_returns_max": {
+      "defect": "min_u64 returns the larger argument instead of the smaller.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "pub fn min_u64(a: u64, b: u64) -> u64 {\n    if a <= b { a } else { b }\n}",
+          "replace": "pub fn min_u64(a: u64, b: u64) -> u64 {\n    if a >= b { a } else { b }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "min_u64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_max_i64_returns_min": {
+      "defect": "max_i64 returns the smaller timestamp instead of the larger.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "pub fn max_i64(a: i64, b: i64) -> i64 {\n    if a >= b { a } else { b }\n}",
+          "replace": "pub fn max_i64(a: i64, b: i64) -> i64 {\n    if a <= b { a } else { b }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "max_i64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_saturating_add_u64_overflow_returns_zero": {
+      "defect": "saturating_add_u64 returns 0 on overflow instead of u64::MAX.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "pub fn saturating_add_u64(a: u64, b: u64) -> u64 {\n    if a <= u64::MAX - b { a + b } else { u64::MAX }\n}",
+          "replace": "pub fn saturating_add_u64(a: u64, b: u64) -> u64 {\n    if a <= u64::MAX - b { a + b } else { 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "saturating_add_u64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_swept_has_punctures_accepts_zero": {
+      "defect": "swept_has_punctures treats zero punctures as contributing.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "pub fn swept_has_punctures(punctured: u64) -> bool {\n    punctured > 0\n}",
+          "replace": "pub fn swept_has_punctures(punctured: u64) -> bool {\n    punctured >= 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "swept_has_punctures",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_swap_intent_rejected_ignores_duplicate": {
+      "defect": "swap_intent_rejected accepts a duplicate swap attempt id.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "pub fn swap_intent_rejected(rings_empty: bool, duplicate_attempt: bool) -> bool {\n    rings_empty || duplicate_attempt\n}",
+          "replace": "pub fn swap_intent_rejected(rings_empty: bool, duplicate_attempt: bool) -> bool {\n    rings_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "swap_intent_rejected",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_progress_step_disposal_end_conflicts_ignores_prior_flag": {
+      "defect": "disposal_end_conflicts flags a conflict even when no prior disposal existed.",
+      "mutate": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "find": "pub fn disposal_end_conflicts(had_prior: bool, prior_end: u64, new_end: u64) -> bool {\n    had_prior && prior_end != new_end\n}",
+          "replace": "pub fn disposal_end_conflicts(had_prior: bool, prior_end: u64, new_end: u64) -> bool {\n    prior_end != new_end\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/erasure/src/progress/progress_step.rs",
+          "function": "disposal_end_conflicts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_runner_step_drop_retained_through_overflow_returns_zero": {
+      "defect": "drop_retained_through returns 0 on i64 overflow instead of i64::MAX.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "find": "    if unreadable_by_micros <= i64::MAX - retry_micros {\n        unreadable_by_micros + retry_micros\n    } else {\n        i64::MAX\n    }",
+          "replace": "    if unreadable_by_micros <= i64::MAX - retry_micros {\n        unreadable_by_micros + retry_micros\n    } else {\n        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "function": "drop_retained_through",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_runner_step_drop_expiry_millis_drops_plus_one": {
+      "defect": "drop_expiry_millis omits the +1 ceiling shift for non-negative timestamps.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "find": "    if retained_through >= 0 {\n        ((retained_through as u64) / 1_000) as i64 + 1\n",
+          "replace": "    if retained_through >= 0 {\n        ((retained_through as u64) / 1_000) as i64\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "function": "drop_expiry_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_runner_step_failure_counter_index_drops_bucket_offset": {
+      "defect": "failure_counter_index ignores the bucket offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "find": "pub fn failure_counter_index(kind_index: usize, num_buckets: usize, bucket: usize) -> usize {\n    kind_index * num_buckets + bucket\n}",
+          "replace": "pub fn failure_counter_index(kind_index: usize, num_buckets: usize, bucket: usize) -> usize {\n    kind_index * num_buckets\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "function": "failure_counter_index",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_runner_step_deadline_schedule_action_replaces_earlier_slot": {
+      "defect": "deadline_schedule_action replaces an earlier current slot.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "find": "        if current_le_at {\n            DeadlineScheduleAction::KeepCurrent\n",
+          "replace": "        if current_le_at {\n            DeadlineScheduleAction::Replace\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "function": "deadline_schedule_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_runner_step_report_apply_verdict_ignored_as_contended": {
+      "defect": "report_apply_verdict classifies an Ignored report as Contended.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "find": "    if is_applied || is_ignored {\n        ReportApplyVerdict::Ok\n",
+          "replace": "    if is_applied {\n        ReportApplyVerdict::Ok\n"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "function": "report_apply_verdict",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_runner_step_clamp_min_one_u32_allows_zero": {
+      "defect": "clamp_min_one_u32 returns 0 when given 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "find": "pub fn clamp_min_one_u32(value: u32) -> u32 {\n    if value == 0 { 1 } else { value }\n}",
+          "replace": "pub fn clamp_min_one_u32(value: u32) -> u32 {\n    value\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "function": "clamp_min_one_u32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_runner_step_clamp_min_one_usize_allows_zero": {
+      "defect": "clamp_min_one_usize returns 0 when given 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "find": "pub fn clamp_min_one_usize(value: usize) -> usize {\n    if value == 0 { 1 } else { value }\n}",
+          "replace": "pub fn clamp_min_one_usize(value: usize) -> usize {\n    value\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "function": "clamp_min_one_usize",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_runner_step_clamp_millis_overflow_returns_zero": {
+      "defect": "clamp_millis returns 0 instead of i64::MAX on overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "find": "pub fn clamp_millis(ms: u128) -> i64 {\n    if ms <= i64::MAX as u128 { ms as i64 } else { i64::MAX }\n}",
+          "replace": "pub fn clamp_millis(ms: u128) -> i64 {\n    if ms <= i64::MAX as u128 { ms as i64 } else { 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "function": "clamp_millis",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_runner_step_clamp_micros_i64_overflow_returns_zero": {
+      "defect": "clamp_micros_i64 returns 0 instead of i64::MAX on overflow.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "find": "pub fn clamp_micros_i64(us: u128) -> i64 {\n    if us <= i64::MAX as u128 { us as i64 } else { i64::MAX }\n}",
+          "replace": "pub fn clamp_micros_i64(us: u128) -> i64 {\n    if us <= i64::MAX as u128 { us as i64 } else { 0 }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "function": "clamp_micros_i64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_runner_step_wall_clock_went_backwards_flags_equal": {
+      "defect": "wall_clock_went_backwards flags an unchanged timestamp as backwards.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "find": "pub fn wall_clock_went_backwards(woke: i64, now: i64) -> bool {\n    woke < now\n}",
+          "replace": "pub fn wall_clock_went_backwards(woke: i64, now: i64) -> bool {\n    woke <= now\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "function": "wall_clock_went_backwards",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_runner_step_due_is_ready_strict_inequality": {
+      "defect": "due_is_ready delays an invitation whose due_at equals now.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "find": "pub fn due_is_ready(due_at: i64, now: i64) -> bool {\n    due_at <= now\n}",
+          "replace": "pub fn due_is_ready(due_at: i64, now: i64) -> bool {\n    due_at < now\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "function": "due_is_ready",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_runner_step_due_issuer_matches_allows_mismatch": {
+      "defect": "due_issuer_matches accepts any issuer id.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "find": "pub fn due_issuer_matches(expected: u128, actual: u128) -> bool {\n    expected == actual\n}",
+          "replace": "pub fn due_issuer_matches(expected: u128, actual: u128) -> bool {\n    expected <= actual\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "function": "due_issuer_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_runner_step_row_deadlines_ended_has_work_ignores_recorded": {
+      "defect": "row_deadlines_ended_has_work ignores recorded fired deadlines.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "find": "pub fn row_deadlines_ended_has_work(stored_empty: bool, recorded_empty: bool) -> bool {\n    !stored_empty || !recorded_empty\n}",
+          "replace": "pub fn row_deadlines_ended_has_work(stored_empty: bool, recorded_empty: bool) -> bool {\n    !stored_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "function": "row_deadlines_ended_has_work",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_runner_step_until_wall_should_sleep_sleeps_on_zero": {
+      "defect": "until_wall_should_sleep sleeps when nap is 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "find": "pub fn until_wall_should_sleep(nap: i64) -> bool {\n    nap != 0\n}",
+          "replace": "pub fn until_wall_should_sleep(nap: i64) -> bool {\n    nap >= 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/cell-due/src/due_runner/runner_step.rs",
+          "function": "until_wall_should_sleep",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

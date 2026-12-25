@@ -62,6 +62,8 @@ mod nominee;
 mod numbered;
 mod prefetch;
 mod reader;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reader_step;
 mod scan;
 mod selection;
 mod seek;

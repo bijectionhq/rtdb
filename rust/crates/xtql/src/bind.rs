@@ -1,5 +1,6 @@
 use rtdb_value::ordered::StructFields;
 use rtdb_lang::{FunctionCatalog, Resolved, ScalarId, Selected};
+use crate::bind_step::{self, ArgDemandKind, SleepDemandAction};
 use crate::{Binding, Clause, Expr, From, Query, RelationInput, SubqueryKind, Tail, TemporalFilter, error};
 use rtdb_plan::{AggregateExpr, AggregateFunction, ApplyKind, BinaryOp, Binder, Catalog, Expr as PExpr, Field, JoinKind, NamedExpr, PreparedStatement, QualifiedTable, Relation, RelationNode, Scan, Schema, SetOperator, SortExpr, Statement, TableBinding, TemporalFilter as PTemporal, UnaryOp};
 use {rtdb_value::{error::{Anomaly, Result}, logical::{ListKind, LogicalType, ScalarType, TimeUnit}, value::Value}, rtdb_budget::memory::MemoryBudget};
@@ -20,6 +21,28 @@ impl Default for CompileOptions {
     fn default() -> Self { Self { parameter_types: Vec::new(), parameter_indices: None, named_parameters: BTreeMap::new(), default_timezone: "UTC".into() } }
 }
 
+fn bind_top_function_params<'a>(
+    query: &'a Query,
+    options: &CompileOptions,
+    compiler: &mut Compiler<'_, '_>,
+    parameters: &mut Parameters,
+) -> Result<&'a Query> {
+    let Query::Function { parameters: names, body } = query else { return Ok(query); };
+    if !bind_step::fn_arity_valid(names.len(), options.parameter_indices.as_ref().map(Vec::len), options.parameter_types.len()) {
+        return Err(error(crate::errors::FN_ARITY_ERROR, "XTQL function argument count differs from its parameter vector"));
+    }
+    for (position, name) in names.iter().enumerate() {
+        let index = match &options.parameter_indices {
+            Some(indices) => *indices.get(position).ok_or_else(|| error(crate::errors::FN_ARITY_ERROR, "XTQL function argument count differs from its parameter vector"))?,
+            None => position,
+        };
+        let data_type = options.parameter_types.get(index).cloned().unwrap_or(LogicalType::Null);
+        parameters.lexical.insert(name.clone(), compiler.binder.parameter(index, data_type));
+        *compiler.next_parameter = (*compiler.next_parameter).max(parameter_after(index)?);
+    }
+    Ok(body.as_ref())
+}
+
 /// Binds XTQL source under the supplied memory budget.
 pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions, memory: &Arc<MemoryBudget>) -> Result<PreparedStatement> {
     let credit = rtdb_budget::credit::Credit::new(memory);
@@ -35,21 +58,7 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
     for (name, (index, data_type)) in &options.named_parameters {
         parameters.named.insert(normal(name), compiler.binder.parameter(*index, data_type.clone()));
     }
-    let body = if let Query::Function { parameters: names, body } = &query {
-        if options.parameter_indices.as_ref().is_some_and(|indices| indices.len() != names.len())
-            || (!options.parameter_types.is_empty() && options.parameter_indices.is_none() && options.parameter_types.len() != names.len())
-        { return Err(error(crate::errors::FN_ARITY_ERROR, "XTQL function argument count differs from its parameter vector")); }
-        for (position, name) in names.iter().enumerate() {
-            let index = match &options.parameter_indices {
-                Some(indices) => *indices.get(position).ok_or_else(|| error(crate::errors::FN_ARITY_ERROR, "XTQL function argument count differs from its parameter vector"))?,
-                None => position,
-            };
-            let data_type = options.parameter_types.get(index).cloned().unwrap_or(LogicalType::Null);
-            parameters.lexical.insert(name.clone(), compiler.binder.parameter(index, data_type));
-            *compiler.next_parameter = (*compiler.next_parameter).max(parameter_after(index)?);
-        }
-        body.as_ref()
-    } else { &query };
+    let body = bind_top_function_params(&query, options, &mut compiler, &mut parameters)?;
     let plan = compiler.query(body, &parameters)?;
     Ok(PreparedStatement { statement: Statement::Query(plan.relation), parameter_types: compiler.binder.parameter_types().clone(), source: source.into(), notices: Vec::new(), settings: Default::default() })
 }
@@ -58,7 +67,7 @@ pub fn compile_in(source: &str, catalog: &dyn Catalog, options: &CompileOptions,
 pub fn compile_query_in(query: &Query, catalog: &dyn Catalog, binder: &mut Binder, next_parameter: &mut usize, arguments: &[(usize, LogicalType)], timezone: &str, _memory: &Arc<MemoryBudget>) -> Result<Arc<Relation>> {
     let mut parameters = Parameters::default();
     let body = if let Query::Function { parameters: names, body } = query {
-        if names.len() != arguments.len() { return Err(error(crate::errors::FN_ARITY_ERROR, format!("XTQL fn expects {} argument(s), got {}", names.len(), arguments.len()))); }
+        if !bind_step::compile_query_arity_valid(names.len(), arguments.len()) { return Err(error(crate::errors::FN_ARITY_ERROR, format!("XTQL fn expects {} argument(s), got {}", names.len(), arguments.len()))); }
         for (name, (index, data_type)) in names.iter().zip(arguments) {
             *next_parameter = (*next_parameter).max(parameter_after(*index)?);
             parameters.lexical.insert(name.clone(), binder.parameter(*index, data_type.clone()));
@@ -117,12 +126,39 @@ impl Compiler<'_, '_> {
         Ok(index)
     }
 
+    fn union_all(&mut self, queries: &[Query], parameters: &Parameters) -> Result<Bound> {
+        let mut plans = queries.iter().map(|query| self.query(query, parameters)).collect::<Result<Vec<_>>>()?;
+        let names: BTreeSet<_> = plans.iter().flat_map(|plan| plan.variables.keys().cloned()).collect();
+        for plan in &mut plans {
+            let expressions = names.iter().map(|name| {
+                let expr = plan.variables.get(name).map_or(PExpr::Literal(Value::Null), Field::expression);
+                Ok(NamedExpr { field: self.binder.field(name, None, expr.data_type())?, expr })
+            }).collect::<Result<Vec<_>>>()?;
+            *plan = Bound::from_relation(plan.relation.clone().project(expressions)?);
+        }
+        let mut plans = plans.into_iter();
+        let mut result = plans.next().ok_or_else(|| error(crate::errors::MALFORMED_UNION, "Union requires an input"))?;
+        for right in plans {
+            let fields = result.relation.schema().fields().iter().zip(right.relation.schema().fields()).map(|(left, right)| {
+                self.binder.field(&left.name, None, left.data_type.join(&right.data_type))
+            }).collect::<Result<_>>()?;
+            result = Bound::from_relation(Relation::new(Schema::new(fields)?, RelationNode::Set {
+                left: result.relation, right: right.relation, operator: SetOperator::Union, all: true,
+            })?);
+        }
+        Ok(result)
+    }
+
+    fn query_function(&mut self, names: &[String], body: &Query, parameters: &Parameters) -> Result<Bound> {
+        if names.iter().any(|name| parameters.xtql(name).is_none()) {
+            return Err(error(crate::errors::FN_ARITY_ERROR, "Query function has unbound parameters"));
+        }
+        self.query(body, parameters)
+    }
+
     fn query(&mut self, query: &Query, parameters: &Parameters) -> Result<Bound> {
         match query {
-            Query::Function { parameters: names, body } => {
-                if names.iter().any(|name| parameters.xtql(name).is_none()) { return Err(error(crate::errors::FN_ARITY_ERROR, "Query function has unbound parameters")); }
-                self.query(body, parameters)
-            }
+            Query::Function { parameters: names, body } => self.query_function(names, body, parameters),
             Query::Pipeline { head, tails } => {
                 let mut bound = self.query(head, parameters)?;
                 for tail in tails { bound = self.tail(bound, tail, parameters)?; }
@@ -131,29 +167,35 @@ impl Compiler<'_, '_> {
             Query::From(from) => self.from(from, parameters),
             Query::Rel { input, bindings } => self.rel(input, bindings, parameters),
             Query::Unify(clauses) => self.unify(clauses, parameters),
-            Query::UnionAll(queries) => {
-                let mut plans = queries.iter().map(|query| self.query(query, parameters)).collect::<Result<Vec<_>>>()?;
-                let names: BTreeSet<_> = plans.iter().flat_map(|plan| plan.variables.keys().cloned()).collect();
-                for plan in &mut plans {
-                    let expressions = names.iter().map(|name| {
-                        let expr = plan.variables.get(name).map_or(PExpr::Literal(Value::Null), Field::expression);
-                        Ok(NamedExpr { field: self.binder.field(name, None, expr.data_type())?, expr })
-                    }).collect::<Result<Vec<_>>>()?;
-                    *plan = Bound::from_relation(plan.relation.clone().project(expressions)?);
-                }
-                let mut plans = plans.into_iter();
-                let mut result = plans.next().ok_or_else(|| error(crate::errors::MALFORMED_UNION, "Union requires an input"))?;
-                for right in plans {
-                    let fields = result.relation.schema().fields().iter().zip(right.relation.schema().fields()).map(|(left, right)| {
-                        self.binder.field(&left.name, None, left.data_type.join(&right.data_type))
-                    }).collect::<Result<_>>()?;
-                    result = Bound::from_relation(Relation::new(Schema::new(fields)?, RelationNode::Set {
-                        left: result.relation, right: right.relation, operator: SetOperator::Union, all: true,
-                    })?);
-                }
-                Ok(result)
+            Query::UnionAll(queries) => self.union_all(queries, parameters),
+        }
+    }
+
+    fn from_scan_columns(&mut self, from: &From, table: &TableBinding, system_time: &PTemporal) -> Result<Vec<Field>> {
+        let mut names: BTreeSet<String> = from.bindings.iter().map(|binding| normal(&binding.name)).collect();
+        if from.star { names.extend(table.columns.keys().cloned()); }
+        for (period, from_col, to_col) in [("_valid_time", "_valid_from", "_valid_to"), ("_system_time", "_system_from", "_system_to")] {
+            if names.remove(period) { names.insert(from_col.into()); names.insert(to_col.into()); }
+        }
+        names.iter().map(|name| self.binder.field(name, None, table.shown_column_type(name, system_time))).collect()
+    }
+
+    fn append_from_periods(&mut self, from: &From, mut bound: Bound) -> Result<Bound> {
+        let mut period_projections = Vec::new();
+        for (period, lower_name, upper_name) in [("_valid_time", "_valid_from", "_valid_to"), ("_system_time", "_system_from", "_system_to")] {
+            if from.bindings.iter().any(|binding| normal(&binding.name) == period) {
+                let lower = bound.variables.get(lower_name).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Temporal lower endpoint is missing"))?.expression();
+                let upper = bound.variables.get(upper_name).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Temporal upper endpoint is missing"))?.expression();
+                let data_type = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(timestamp_type()) };
+                period_projections.push(NamedExpr { field: self.binder.field(period, None, data_type)?, expr: PExpr::call(rtdb_plan::ScalarId::Period, vec![lower, upper])? });
             }
         }
+        if !period_projections.is_empty() {
+            let mut expressions = pass_through(&bound);
+            expressions.extend(period_projections);
+            bound = Bound::from_relation(bound.relation.project(expressions)?);
+        }
+        Ok(bound)
     }
 
     fn from(&mut self, from: &From, parameters: &Parameters) -> Result<Bound> {
@@ -162,48 +204,37 @@ impl Compiler<'_, '_> {
         let name = QualifiedTable { database, table: from.table.clone() };
         let table = self.catalog.table(&name)?.unwrap_or(TableBinding::new(name, None, StructFields::new()));
         let star_names: BTreeSet<_> = table.columns.keys().cloned().collect();
-        let mut names: BTreeSet<String> = from.bindings.iter().map(|binding| normal(&binding.name)).collect();
-        if from.star { names.extend(table.columns.keys().cloned()); }
-        for (period, from, to) in [("_valid_time", "_valid_from", "_valid_to"), ("_system_time", "_system_from", "_system_to")] {
-            if names.remove(period) { names.insert(from.into()); names.insert(to.into()); }
-        }
         let valid_time = self.temporal(from.valid_time.as_ref(), parameters)?;
         let system_time = self.temporal(from.system_time.as_ref(), parameters)?;
-        let columns = names.iter().map(|name| self.binder.field(name, None, table.shown_column_type(name, &system_time))).collect::<Result<Vec<_>>>()?;
-        let scan = Scan { table, columns, valid_time, system_time, clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false, };
-        let scan = Relation::shown_scan(scan, |name, ty| self.binder.field(name, None, ty))?;
-        let mut bound = Bound::from_relation(scan);
-        let mut period_projections = Vec::new();
-        for (period, lower_name, upper_name) in [("_valid_time", "_valid_from", "_valid_to"), ("_system_time", "_system_from", "_system_to")] {
-            if from.bindings.iter().any(|binding| normal(&binding.name) == period) {
-                let lower = bound.variables.get(lower_name).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Temporal lower endpoint is missing"))?.expression();
-                let upper = bound.variables.get(upper_name).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Temporal upper endpoint is missing"))?.expression();
-                let data_type = LogicalType::List { kind: ListKind::TimestampTzRange, element: Box::new(timestamp_type()) };
-                period_projections.push(NamedExpr { field: self.binder.field(period, None, data_type.clone())?, expr: PExpr::call(rtdb_plan::ScalarId::Period, vec![lower, upper])? });
-            }
-        }
-        if !period_projections.is_empty() {
-            let mut expressions = pass_through(&bound);
-            expressions.extend(period_projections);
-            bound = Bound::from_relation(bound.relation.project(expressions)?);
-        }
+        let columns = self.from_scan_columns(from, &table, &system_time)?;
+        let scan = Scan { table, columns, valid_time, system_time, clamp_valid_time: false, access: rtdb_plan::ScanAccess::default(), predicates: Vec::new(), nullness: Default::default(), includes_expired: false };
+        let bound = Bound::from_relation(Relation::shown_scan(scan, |name, ty| self.binder.field(name, None, ty))?);
+        let bound = self.append_from_periods(from, bound)?;
         self.outputs(bound, &from.bindings, from.star.then_some(&star_names), parameters)
     }
 
+    fn temporal_endpoint(&mut self, expr: &Expr, parameters: &Parameters) -> Result<PExpr> {
+        if contains_subquery(expr) {
+            return Err(error(crate::errors::INVALID_EXPRESSION, "Temporal scan filters cannot contain relational subqueries; pass the bound as a query parameter"));
+        }
+        self.expr(expr, &mut Bound::unit(), parameters)
+    }
+
+    fn optional_temporal_endpoint(&mut self, expr: Option<&Expr>, parameters: &Parameters) -> Result<PExpr> {
+        match expr {
+            Some(expr) => self.temporal_endpoint(expr, parameters),
+            None => Ok(PExpr::Literal(Value::Null)),
+        }
+    }
+
     fn temporal(&mut self, filter: Option<&TemporalFilter>, parameters: &Parameters) -> Result<PTemporal> {
-        let mut endpoint = |expr: &Expr| {
-            if contains_subquery(expr) {
-                return Err(error(crate::errors::INVALID_EXPRESSION, "Temporal scan filters cannot contain relational subqueries; pass the bound as a query parameter"));
-            }
-            self.expr(expr, &mut Bound::unit(), parameters)
-        };
         let filter = match filter {
             None => PTemporal::Default,
             Some(TemporalFilter::All) => PTemporal::All,
-            Some(TemporalFilter::At(at)) => PTemporal::At(endpoint(at)?),
+            Some(TemporalFilter::At(at)) => PTemporal::At(self.temporal_endpoint(at, parameters)?),
             Some(TemporalFilter::In { from, to }) => PTemporal::FromTo {
-                from: from.as_ref().map(&mut endpoint).transpose()?.unwrap_or(PExpr::Literal(Value::Null)),
-                to: to.as_ref().map(endpoint).transpose()?.unwrap_or(PExpr::Literal(Value::Null)),
+                from: self.optional_temporal_endpoint(from.as_ref(), parameters)?,
+                to: self.optional_temporal_endpoint(to.as_ref(), parameters)?,
             },
         };
         if filter.is_drawn() {
@@ -212,16 +243,15 @@ impl Compiler<'_, '_> {
         Ok(filter)
     }
 
-    fn outputs(&mut self, mut bound: Bound, bindings: &[Binding], star: Option<&BTreeSet<String>>, parameters: &Parameters) -> Result<Bound> {
-        let sources = bound.variables.clone();
-        let mut output: BTreeMap<String, NamedExpr> = BTreeMap::new();
-        let mut order = Vec::new();
-        if let Some(star) = star {
-            for (name, source) in sources.iter().filter(|(name, _)| star.contains(*name)) {
-                output.insert(name.clone(), NamedExpr { field: self.binder.field(name, None, source.data_type.clone())?, expr: source.expression() });
-            }
-        }
-        let mut predicates = Vec::new();
+    fn collect_output_variables(
+        &mut self,
+        sources: &BTreeMap<String, Field>,
+        bindings: &[Binding],
+        parameters: &Parameters,
+        output: &mut BTreeMap<String, NamedExpr>,
+        order: &mut Vec<String>,
+        predicates: &mut Vec<PExpr>,
+    ) -> Result<BTreeMap<String, Field>> {
         let mut expression_scope = BTreeMap::new();
         for binding in bindings {
             let source = sources.get(&normal(&binding.name)).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, format!("Missing source column {}", binding.name)))?;
@@ -230,74 +260,139 @@ impl Compiler<'_, '_> {
                 if !order.contains(&variable) { order.push(variable.clone()); }
                 if let Some(existing) = output.get(&variable) {
                     if existing.expr != source.expression() { predicates.push(PExpr::binary(BinaryOp::Eq, existing.expr.clone(), source.expression())); }
+                } else {
+                    output.insert(variable.clone(), NamedExpr { field: self.binder.field(&variable, None, source.data_type.clone())?, expr: source.expression() });
                 }
-                else { output.insert(variable.clone(), NamedExpr { field: self.binder.field(&variable, None, source.data_type.clone())?, expr: source.expression() }); }
                 expression_scope.insert(variable, source.clone());
             }
         }
-        if let Some(star) = star { expression_scope.extend(sources.iter().filter(|(name, _)| star.contains(*name)).map(|(name, field)| (name.clone(), field.clone()))); }
-        bound.variables = expression_scope;
+        Ok(expression_scope)
+    }
+
+    fn seed_star_outputs(&mut self, sources: &BTreeMap<String, Field>, star: Option<&BTreeSet<String>>, output: &mut BTreeMap<String, NamedExpr>) -> Result<()> {
+        if let Some(star) = star {
+            for (name, source) in sources.iter().filter(|(name, _)| star.contains(*name)) {
+                output.insert(name.clone(), NamedExpr { field: self.binder.field(name, None, source.data_type.clone())?, expr: source.expression() });
+            }
+        }
+        Ok(())
+    }
+
+    fn collect_output_predicates(&mut self, sources: &BTreeMap<String, Field>, bindings: &[Binding], bound: &mut Bound, parameters: &Parameters, predicates: &mut Vec<PExpr>) -> Result<()> {
         for binding in bindings {
             if binding_variable(&binding.expression, parameters).is_some() { continue; }
             let source = sources.get(&normal(&binding.name)).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Missing binding source"))?.expression();
-            let value = self.expr(&binding.expression, &mut bound, parameters)?;
+            let value = self.expr(&binding.expression, bound, parameters)?;
             predicates.push(PExpr::binary(BinaryOp::Eq, source, value));
         }
+        Ok(())
+    }
+
+    fn outputs(&mut self, mut bound: Bound, bindings: &[Binding], star: Option<&BTreeSet<String>>, parameters: &Parameters) -> Result<Bound> {
+        let sources = bound.variables.clone();
+        let mut output: BTreeMap<String, NamedExpr> = BTreeMap::new();
+        let mut order = Vec::new();
+        self.seed_star_outputs(&sources, star, &mut output)?;
+        let mut predicates = Vec::new();
+        let mut expression_scope = self.collect_output_variables(&sources, bindings, parameters, &mut output, &mut order, &mut predicates)?;
+        if let Some(star) = star { expression_scope.extend(sources.iter().filter(|(name, _)| star.contains(*name)).map(|(name, field)| (name.clone(), field.clone()))); }
+        bound.variables = expression_scope;
+        self.collect_output_predicates(&sources, bindings, &mut bound, parameters, &mut predicates)?;
         for predicate in predicates { bound.relation = Arc::new(bound.relation.filter(predicate)?); }
         let mut projections: Vec<_> = order.iter().filter_map(|name| output.remove(name)).collect();
         projections.extend(output.into_values());
         Ok(Bound::from_relation(bound.relation.project(projections)?))
     }
 
+    fn union_document_rows(fields: Vec<Field>, rows: Vec<(Bound, Vec<PExpr>)>) -> Result<Bound> {
+        let schema = Schema::new(fields.clone())?;
+        let mut rows = rows.into_iter();
+        let Some((row, expressions)) = rows.next() else { return Ok(Bound::from_relation(Relation::empty(schema))); };
+        let first = row.relation.project(fields.iter().cloned().zip(expressions).map(|(field, expr)| NamedExpr { field, expr }).collect())?;
+        let mut relation = Arc::new(first);
+        for (row, expressions) in rows {
+            let right = Arc::new(row.relation.project(fields.iter().cloned().zip(expressions).map(|(field, expr)| NamedExpr { field, expr }).collect())?);
+            relation = Arc::new(Relation::new(schema.clone(), RelationNode::Set { left: relation, right, operator: SetOperator::Union, all: true })?);
+        }
+        Ok(Bound { variables: fields.into_iter().map(|field| (field.name.clone(), field)).collect(), relation })
+    }
+
+    fn rel_documents(&mut self, documents: &[Vec<(String, Expr)>], requested: BTreeSet<String>, parameters: &Parameters) -> Result<Bound> {
+        let names: BTreeSet<_> = documents.iter().flat_map(|doc| doc.iter().map(|(name, _)| normal(name))).chain(requested).collect();
+        let mut types: StructFields<LogicalType> = names.iter().map(|name| (name.clone(), LogicalType::Nothing)).collect();
+        let mut rows = Vec::new();
+        for document in documents {
+            let document: BTreeMap<_, _> = document.iter().map(|(name, value)| (normal(name), value)).collect();
+            let mut row = Bound::unit();
+            let mut values = Vec::new();
+            for name in &names {
+                let expr = document.get(name).map(|expr| self.expr(expr, &mut row, parameters)).transpose()?.unwrap_or(PExpr::Literal(Value::Null));
+                types.entry(name.clone()).and_modify(|data_type| *data_type = data_type.join(&expr.data_type()));
+                values.push(expr);
+            }
+            rows.push((row, values));
+        }
+        let fields = names.iter().map(|name| {
+            let data_type = match types.get(name) { Some(LogicalType::Nothing) | None => LogicalType::Null, Some(data_type) => data_type.clone() };
+            self.binder.field(name, None, data_type)
+        }).collect::<Result<Vec<_>>>()?;
+        Self::union_document_rows(fields, rows)
+    }
+
+    fn rel_parameter(&mut self, name: &str, requested: BTreeSet<String>, parameters: &Parameters) -> Result<Bound> {
+        let expression = parameters.xtql(name).cloned().ok_or_else(|| error(crate::errors::REL, "Illegal second argument to `rel`"))?;
+        let element_type = list_element(&expression.data_type());
+        let element = self.binder.field("xt$document", None, element_type.clone())?;
+        let relation = Relation::new(Schema::new(vec![element.clone()])?, RelationNode::Unnest {
+            input: Arc::new(Relation::unit()), expr: expression, element: element.clone(), ordinality: None, outer: false,
+        })?;
+        let expressions = requested.iter().map(|name| {
+            let data_type = field_type(&element_type, name);
+            Ok(NamedExpr { field: self.binder.field(name, None, data_type.clone())?, expr: PExpr::Field { expr: Box::new(element.expression()), name: name.clone(), data_type } })
+        }).collect::<Result<Vec<_>>>()?;
+        Ok(Bound::from_relation(Arc::new(relation).project(expressions)?))
+    }
+
     fn rel(&mut self, input: &RelationInput, bindings: &[Binding], parameters: &Parameters) -> Result<Bound> {
         let requested: BTreeSet<_> = bindings.iter().map(|binding| normal(&binding.name)).collect();
         let bound = match input {
-            RelationInput::Documents(documents) => {
-                let names: BTreeSet<_> = documents.iter().flat_map(|doc| doc.iter().map(|(name, _)| normal(name))).chain(requested).collect();
-                let mut types: StructFields<LogicalType> = names.iter().map(|name| (name.clone(), LogicalType::Nothing)).collect();
-                let mut rows = Vec::new();
-                for document in documents {
-                    let document: BTreeMap<_, _> = document.iter().map(|(name, value)| (normal(name), value)).collect();
-                    let mut row = Bound::unit();
-                    let mut values = Vec::new();
-                    for name in &names {
-                        let expr = document.get(name).map(|expr| self.expr(expr, &mut row, parameters)).transpose()?.unwrap_or(PExpr::Literal(Value::Null));
-                        types.entry(name.clone()).and_modify(|data_type| *data_type = data_type.join(&expr.data_type()));
-                        values.push(expr);
-                    }
-                    rows.push((row, values));
-                }
-                let fields = names.iter().map(|name| {
-                    let data_type = match types.get(name) { Some(LogicalType::Nothing) | None => LogicalType::Null, Some(data_type) => data_type.clone() };
-                    self.binder.field(name, None, data_type)
-                }).collect::<Result<Vec<_>>>()?;
-                let schema = Schema::new(fields.clone())?;
-                let mut rows = rows.into_iter();
-                if let Some((row, expressions)) = rows.next() {
-                    let first = row.relation.project(fields.iter().cloned().zip(expressions).map(|(field, expr)| NamedExpr { field, expr }).collect())?;
-                    let mut relation = Arc::new(first);
-                    for (row, expressions) in rows {
-                        let right = Arc::new(row.relation.project(fields.iter().cloned().zip(expressions).map(|(field, expr)| NamedExpr { field, expr }).collect())?);
-                        relation = Arc::new(Relation::new(schema.clone(), RelationNode::Set { left: relation, right, operator: SetOperator::Union, all: true })?);
-                    }
-                    Bound { variables: fields.into_iter().map(|field| (field.name.clone(), field)).collect(), relation }
-                } else { Bound::from_relation(Relation::empty(schema)) }
-            }
-            RelationInput::Parameter(name) => {
-                let expression = parameters.xtql(name).cloned().ok_or_else(|| error(crate::errors::REL, "Illegal second argument to `rel`"))?;
-                let element_type = list_element(&expression.data_type());
-                let element = self.binder.field("xt$document", None, element_type.clone())?;
-                let relation = Relation::new(Schema::new(vec![element.clone()])?, RelationNode::Unnest {
-                    input: Arc::new(Relation::unit()), expr: expression, element: element.clone(), ordinality: None, outer: false,
-                })?;
-                let expressions = requested.iter().map(|name| {
-                    let data_type = field_type(&element_type, name);
-                    Ok(NamedExpr { field: self.binder.field(name, None, data_type.clone())?, expr: PExpr::Field { expr: Box::new(element.expression()), name: name.clone(), data_type } })
-                }).collect::<Result<Vec<_>>>()?;
-                Bound::from_relation(Arc::new(relation).project(expressions)?)
-            }
+            RelationInput::Documents(documents) => self.rel_documents(documents, requested, parameters)?,
+            RelationInput::Parameter(name) => self.rel_parameter(name, requested, parameters)?,
         };
         self.outputs(bound, bindings, None, parameters)
+    }
+
+    fn tail_limit_offset(&mut self, mut bound: Bound, expr: &Expr, is_limit: bool, parameters: &Parameters) -> Result<Bound> {
+        let expression = self.expr(expr, &mut bound, parameters)?;
+        let (is_param, is_i64, value) = match &expression {
+            PExpr::Parameter { .. } => (true, false, 0),
+            PExpr::Literal(Value::I64(value)) => (false, true, *value),
+            _ => (false, false, 0),
+        };
+        if !bind_step::limit_offset_bound_valid(is_param, is_i64, value) {
+            return Err(if is_limit { error(crate::errors::INVALID_LIMIT, "Limit must be a non-negative integer literal or parameter") }
+                else { error(crate::errors::INVALID_OFFSET, "Offset must be a non-negative integer literal or parameter") });
+        }
+        bound.relation = Arc::new(if is_limit { bound.relation.limit(None, Some(expression))? } else { bound.relation.limit(Some(expression), None)? });
+        Ok(bound)
+    }
+
+    fn tail_order_or_limit(&mut self, mut bound: Bound, tail: &Tail, parameters: &Parameters) -> Result<Bound> {
+        match tail {
+            Tail::Unnest(binding) => self.unnest(bound, binding, false, parameters),
+            Tail::Aggregate(bindings) => self.aggregate(bound, bindings, parameters),
+            Tail::OrderBy(order) => {
+                let mut order_by = Vec::new();
+                for order in order {
+                    order_by.push(SortExpr { expr: self.expr(&order.expression, &mut bound, parameters)?, descending: order.descending, nulls_first: bind_step::sort_nulls_first_default(order.nulls_first, order.descending) });
+                }
+                bound.relation = Arc::new(bound.relation.sort(order_by)?);
+                self.visible(bound)
+            }
+            Tail::Limit(expr) => self.tail_limit_offset(bound, expr, true, parameters),
+            Tail::Offset(expr) => self.tail_limit_offset(bound, expr, false, parameters),
+            _ => Ok(bound),
+        }
     }
 
     fn tail(&mut self, mut bound: Bound, tail: &Tail, parameters: &Parameters) -> Result<Bound> {
@@ -315,30 +410,19 @@ impl Compiler<'_, '_> {
                 for name in names { bound.variables.remove(&normal(name)); }
                 self.visible(bound)
             }
-            Tail::Unnest(binding) => self.unnest(bound, binding, false, parameters),
-            Tail::Aggregate(bindings) => self.aggregate(bound, bindings, parameters),
-            Tail::OrderBy(order) => {
-                let mut order_by = Vec::new();
-                for order in order {
-                    order_by.push(SortExpr { expr: self.expr(&order.expression, &mut bound, parameters)?, descending: order.descending, nulls_first: order.nulls_first.unwrap_or(order.descending) });
-                }
-                bound.relation = Arc::new(bound.relation.sort(order_by)?);
-                self.visible(bound)
-            }
-            Tail::Limit(expr) | Tail::Offset(expr) => {
-                let expression = self.expr(expr, &mut bound, parameters)?;
-                if !matches!(&expression, PExpr::Literal(Value::I64(value)) if *value >= 0) && !matches!(&expression, PExpr::Parameter { .. }) {
-                    return Err(if matches!(tail, Tail::Limit(_)) { error(crate::errors::INVALID_LIMIT, "Limit must be a non-negative integer literal or parameter") }
-                        else { error(crate::errors::INVALID_OFFSET, "Offset must be a non-negative integer literal or parameter") });
-                }
-                bound.relation = Arc::new(if matches!(tail, Tail::Limit(_)) { bound.relation.limit(None, Some(expression))? } else { bound.relation.limit(Some(expression), None)? });
-                Ok(bound)
-            }
+            other => self.tail_order_or_limit(bound, other, parameters),
         }
     }
 
     fn visible(&self, bound: Bound) -> Result<Bound> {
         Ok(Bound::from_relation(bound.relation.clone().project(pass_through(&bound))?))
+    }
+
+    fn upsert_projection(projections: &mut Vec<(String, NamedExpr)>, name: String, field: Field, expr: PExpr) {
+        match projections.iter_mut().find(|(existing, _)| *existing == name) {
+            Some((_, projection)) => *projection = NamedExpr { field, expr },
+            None => projections.push((name, NamedExpr { field, expr })),
+        }
     }
 
     fn projection(&mut self, mut bound: Bound, bindings: &[Binding], keep: bool, unify: bool, parameters: &Parameters) -> Result<Bound> {
@@ -349,14 +433,12 @@ impl Compiler<'_, '_> {
         for binding in bindings {
             let name = normal(&binding.name);
             let expr = self.expr_with_demand(&binding.expression, &mut bound, parameters, ExpressionDemand::Projection)?;
-            if unify {
-                if let Some(existing) = old.get(&name) { predicates.push(PExpr::binary(BinaryOp::Eq, existing.expression(), expr)); continue; }
+            if unify && let Some(existing) = old.get(&name) {
+                predicates.push(PExpr::binary(BinaryOp::Eq, existing.expression(), expr));
+                continue;
             }
             let field = self.binder.field(&name, None, expr.data_type())?;
-            match projections.iter_mut().find(|(existing, _)| *existing == name) {
-                Some((_, projection)) => *projection = NamedExpr { field, expr },
-                None => projections.push((name, NamedExpr { field, expr })),
-            }
+            Self::upsert_projection(&mut projections, name, field, expr);
         }
         for predicate in predicates { bound.relation = Arc::new(bound.relation.filter(predicate)?); }
         Ok(Bound::from_relation(bound.relation.project(projections.into_iter().map(|(_, projection)| projection).collect())?))
@@ -374,7 +456,25 @@ impl Compiler<'_, '_> {
         self.visible(bound)
     }
 
-    fn unify(&mut self, clauses: &[Clause], parameters: &Parameters) -> Result<Bound> {
+    fn apply_unify_clause(&mut self, mut bound: Bound, clause: Clause, parameters: &Parameters) -> Result<Bound> {
+        match clause {
+            Clause::Where(predicates) => self.tail(bound, &Tail::Where(predicates), parameters),
+            Clause::With(bindings) => self.projection(bound, &bindings, true, true, parameters),
+            Clause::Unnest(binding) => self.unnest(bound, &binding, true, parameters),
+            Clause::Join { left, query, arguments, bindings } => {
+                let (dependent, arguments) = self.subquery(&query, arguments.as_deref(), &mut bound, parameters)?;
+                let dependent = self.outputs(dependent, &bindings, None, parameters)?;
+                self.join(bound, dependent, left, Some(arguments))
+            }
+            Clause::Source(_) => Err(error(crate::errors::INVALID_EXPRESSION, "Source clause escaped source planning")),
+        }
+    }
+
+    fn unify_clause_tag(clause: &Clause) -> u8 {
+        match clause { Clause::Where(_) => 0, Clause::With(_) => 1, Clause::Join { .. } => 2, Clause::Unnest(_) => 3, Clause::Source(_) => 4 }
+    }
+
+    fn partition_unify_clauses(&mut self, clauses: &[Clause], parameters: &Parameters) -> Result<(Bound, Vec<Clause>)> {
         let mut bound = Bound::unit();
         let mut pending = Vec::new();
         for clause in clauses {
@@ -389,46 +489,45 @@ impl Compiler<'_, '_> {
                 clause => pending.push(clause.clone()),
             }
         }
-        pending.sort_by_key(|clause| match clause { Clause::Where(_) => 0, Clause::With(_) => 1, Clause::Join { .. } => 2, Clause::Unnest(_) => 3, Clause::Source(_) => 4 });
+        Ok((bound, pending))
+    }
+
+    fn unify(&mut self, clauses: &[Clause], parameters: &Parameters) -> Result<Bound> {
+        let (mut bound, mut pending) = self.partition_unify_clauses(clauses, parameters)?;
+        pending.sort_by_key(|clause| bind_step::unify_clause_priority(Self::unify_clause_tag(clause)));
         while !pending.is_empty() {
             let Some(index) = pending.iter().position(|clause| required_clause(clause, parameters).iter().all(|name| bound.variables.contains_key(name))) else {
                 return Err(error(crate::errors::NO_AVAILABLE_CLAUSES, "No available clauses: unresolved or cyclic variable dependencies"));
             };
-            match pending.remove(index) {
-                Clause::Where(predicates) => bound = self.tail(bound, &Tail::Where(predicates), parameters)?,
-                Clause::With(bindings) => bound = self.projection(bound, &bindings, true, true, parameters)?,
-                Clause::Unnest(binding) => bound = self.unnest(bound, &binding, true, parameters)?,
-                Clause::Join { left, query, arguments, bindings } => {
-                    let (dependent, arguments) = self.subquery(&query, arguments.as_deref(), &mut bound, parameters)?;
-                    let dependent = self.outputs(dependent, &bindings, None, parameters)?;
-                    bound = self.join(bound, dependent, left, Some(arguments))?;
-                }
-                Clause::Source(_) => return Err(error(crate::errors::INVALID_EXPRESSION, "Source clause escaped source planning")),
-            }
+            bound = self.apply_unify_clause(bound, pending.remove(index), parameters)?;
         }
         Ok(bound)
     }
 
-    fn join(&mut self, left: Bound, mut right: Bound, outer: bool, apply: Option<Vec<(usize, PExpr)>>) -> Result<Bound> {
-        // A join with arguments is the reference's left-outer apply, whose dependent-side variable replaces the outer one it unifies with;
-        // without arguments it is a left-outer join, which keeps the outer one.
-        let dependent_wins = outer && apply.as_ref().is_some_and(|arguments| !arguments.is_empty());
+    fn build_apply_join(&mut self, left: &Bound, mut right: Bound, shared: &[(Field, Field)], outer: bool, mut arguments: Vec<(usize, PExpr)>) -> Result<Relation> {
+        for (left, right_field) in shared {
+            let index = self.parameter_index()?;
+            arguments.push((index, left.expression()));
+            let parameter = PExpr::Parameter { index, data_type: left.data_type.clone() };
+            right.relation = Arc::new(right.relation.filter(PExpr::binary(BinaryOp::Eq, right_field.expression(), parameter))?);
+        }
+        let schema = left.relation.schema().concat(&if outer { right.relation.schema().nullable()? } else { right.relation.schema().clone() })?;
+        Relation::new(schema, RelationNode::Apply { input: Arc::clone(&left.relation), dependent: right.relation, arguments, kind: if outer { ApplyKind::Left } else { ApplyKind::Inner }, output: None })
+    }
+
+    fn join(&mut self, left: Bound, right: Bound, outer: bool, apply: Option<Vec<(usize, PExpr)>>) -> Result<Bound> {
+        let dependent_wins = bind_step::join_dependent_wins(outer, apply.as_ref().is_some_and(|arguments| !arguments.is_empty()));
         let shared: Vec<_> = left.variables.iter().filter_map(|(name, left)| right.variables.get(name).map(|right| (left.clone(), right.clone()))).collect();
-        let relation = if let Some(mut arguments) = apply {
-            for (left, right_field) in &shared {
-                let index = self.parameter_index()?;
-                arguments.push((index, left.expression()));
-                let parameter = PExpr::Parameter { index, data_type: left.data_type.clone() };
-                right.relation = Arc::new(right.relation.filter(PExpr::binary(BinaryOp::Eq, right_field.expression(), parameter))?);
+        let right_vars = right.variables.clone();
+        let relation = match apply {
+            Some(arguments) => self.build_apply_join(&left, right, &shared, outer, arguments)?,
+            None => {
+                let condition = and(shared.iter().map(|(left, right)| PExpr::binary(BinaryOp::Eq, left.expression(), right.expression())).collect());
+                Relation::join(left.relation, right.relation, if outer { JoinKind::Left } else { JoinKind::Inner }, condition)?
             }
-            let schema = left.relation.schema().concat(&if outer { right.relation.schema().nullable()? } else { right.relation.schema().clone() })?;
-            Relation::new(schema, RelationNode::Apply { input: left.relation, dependent: right.relation, arguments, kind: if outer { ApplyKind::Left } else { ApplyKind::Inner }, output: None })?
-        } else {
-            let condition = and(shared.iter().map(|(left, right)| PExpr::binary(BinaryOp::Eq, left.expression(), right.expression())).collect());
-            Relation::join(left.relation, right.relation, if outer { JoinKind::Left } else { JoinKind::Inner }, condition)?
         };
         let mut variables = left.variables;
-        for (name, mut field) in right.variables {
+        for (name, mut field) in right_vars {
             if outer { field.data_type = field.data_type.maybe(); }
             if dependent_wins { variables.insert(name, field); } else { variables.entry(name).or_insert(field); }
         }
@@ -439,7 +538,7 @@ impl Compiler<'_, '_> {
         let mut local = parameters.clone();
         let mut arguments = Vec::new();
         let body = if let Query::Function { parameters: names, body } = query {
-            if args.is_some_and(|args| args.len() != names.len()) { return Err(error(crate::errors::SUBQUERY_ARITY_ERROR, "Subquery arity error")); }
+            if !bind_step::subquery_arity_valid(true, names.len(), args.map(<[Expr]>::len)) { return Err(error(crate::errors::SUBQUERY_ARITY_ERROR, "Subquery arity error")); }
             for (position, name) in names.iter().enumerate() {
                 let implicit = Expr::Variable(name.clone());
                 let argument = match args {
@@ -453,7 +552,7 @@ impl Compiler<'_, '_> {
             }
             body.as_ref()
         } else {
-            if args.is_some_and(|args| !args.is_empty()) { return Err(error(crate::errors::SUBQUERY_ARITY_ERROR, "A query without a function takes no arguments")); }
+            if !bind_step::subquery_arity_valid(false, 0, args.map(<[Expr]>::len)) { return Err(error(crate::errors::SUBQUERY_ARITY_ERROR, "A query without a function takes no arguments")); }
             query
         };
         Ok((self.query(body, &local)?, arguments))
@@ -461,6 +560,49 @@ impl Compiler<'_, '_> {
 
     fn expr(&mut self, expr: &Expr, bound: &mut Bound, parameters: &Parameters) -> Result<PExpr> {
         self.expr_with_demand(expr, bound, parameters, ExpressionDemand::Value)
+    }
+
+    fn bind_subquery_expr(&mut self, kind: &SubqueryKind, query: &Query, arguments: Option<&[Expr]>, bound: &mut Bound, parameters: &Parameters) -> Result<PExpr> {
+        let (dependent, arguments) = self.subquery(query, arguments, bound, parameters)?;
+        let document = LogicalType::Struct(dependent.variables.iter().map(|(name, field)| (name.clone(), field.data_type.clone())).collect());
+        let (kind, data_type) = match kind {
+            SubqueryKind::Scalar => {
+                if !bind_step::scalar_subquery_width_valid(dependent.relation.schema().fields().len()) {
+                    return Err(error(crate::errors::INVALID_SCALAR_SUBQUERY, "Scalar subquery must only return a single column"));
+                }
+                let [column] = dependent.relation.schema().fields() else { return Err(error(crate::errors::INVALID_SCALAR_SUBQUERY, "Scalar subquery must only return a single column")); };
+                (ApplyKind::Scalar, column.data_type.clone().maybe())
+            }
+            SubqueryKind::Exists => (ApplyKind::Exists, LogicalType::Scalar(ScalarType::Bool)),
+            SubqueryKind::Pull => (ApplyKind::Pull, document.maybe()),
+            SubqueryKind::PullMany => (ApplyKind::PullMany, LogicalType::list(document).maybe()),
+        };
+        let output = self.binder.field("xt$subquery", None, data_type)?;
+        let schema = bound.relation.schema().concat(&Schema::new(vec![output.clone()])?)?;
+        bound.relation = Arc::new(Relation::new(schema, RelationNode::Apply { input: bound.relation.clone(), dependent: dependent.relation, arguments, kind, output: Some(output.clone()) })?);
+        Ok(output.expression())
+    }
+
+    fn bind_call_expr(&mut self, function: &str, arguments: &[Expr], bound: &mut Bound, parameters: &Parameters, demand: ExpressionDemand) -> Result<PExpr> {
+        if ["percentile-cont", "percentile_cont", "percentile-disc", "percentile_disc"].iter().any(|name| function.eq_ignore_ascii_case(name)) {
+            return Err(error(crate::errors::INVALID_EXPRESSION, "Ordered-set percentiles require SQL PERCENTILE_CONT or PERCENTILE_DISC with WITHIN GROUP"));
+        }
+        if aggregate_function(function).is_some() { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate functions require an aggregate clause")); }
+        self.scalar_expression(function, arguments, bound, parameters, demand)
+    }
+
+    fn expr_composite(&mut self, expr: &Expr, bound: &mut Bound, parameters: &Parameters, demand: ExpressionDemand) -> Result<PExpr> {
+        Ok(match expr {
+            Expr::List(values) => PExpr::List(values.iter().map(|value| self.expr(value, bound, parameters)).collect::<Result<_>>()?),
+            Expr::Set(values) => {
+                let args = values.iter().map(|value| self.expr(value, bound, parameters)).collect::<Result<Vec<_>>>()?;
+                PExpr::call(rtdb_plan::ScalarId::Set, args)?
+            }
+            Expr::Map(values) => PExpr::Struct(values.iter().map(|(name, value)| Ok((normal(name), self.expr(value, bound, parameters)?))).collect::<Result<_>>()?),
+            Expr::Call { function, arguments } => self.bind_call_expr(function, arguments, bound, parameters, demand)?,
+            Expr::Subquery { kind, query, arguments } => self.bind_subquery_expr(kind, query, arguments.as_deref(), bound, parameters)?,
+            _ => PExpr::Literal(Value::Null),
+        })
     }
 
     fn expr_with_demand(&mut self, expr: &Expr, bound: &mut Bound, parameters: &Parameters, demand: ExpressionDemand) -> Result<PExpr> {
@@ -471,98 +613,112 @@ impl Compiler<'_, '_> {
                 target.validate_source(&expr.data_type())?;
                 PExpr::written_cast(expr, target.bind_timezone(self.timezone))?
             }
-            Expr::Variable(name) => {
-                parameters.xtql(name).cloned()
-                    .or_else(|| bound.variables.get(&normal(name)).map(Field::expression))
-                    .ok_or_else(|| out_of_scope(name))?
-            }
-            Expr::LogicVariable(name) => bound.variables.get(&normal(name)).map(Field::expression)
+            Expr::Variable(name) => parameters.xtql(name).cloned()
+                .or_else(|| bound.variables.get(&normal(name)).map(Field::expression))
                 .ok_or_else(|| out_of_scope(name))?,
+            Expr::LogicVariable(name) => bound.variables.get(&normal(name)).map(Field::expression).ok_or_else(|| out_of_scope(name))?,
             Expr::Get { object, field } => {
                 let object = self.expr(object, bound, parameters)?;
-                let name = field.clone();
-                let data_type = field_type(&object.data_type(), &name);
-                PExpr::Field { expr: Box::new(object), name, data_type }
+                let data_type = field_type(&object.data_type(), field);
+                PExpr::Field { expr: Box::new(object), name: field.clone(), data_type }
             }
-            Expr::List(values) => PExpr::List(values.iter().map(|value| self.expr(value, bound, parameters)).collect::<Result<_>>()?),
-            Expr::Set(values) => {
-                let args = values.iter().map(|value| self.expr(value, bound, parameters)).collect::<Result<Vec<_>>>()?;
-                PExpr::call(rtdb_plan::ScalarId::Set, args)?
-            }
-            Expr::Map(values) => PExpr::Struct(values.iter().map(|(name, value)| Ok((normal(name), self.expr(value, bound, parameters)?))).collect::<Result<_>>()?),
-            Expr::Call { function, arguments } => {
-                if ["percentile-cont", "percentile_cont", "percentile-disc", "percentile_disc"]
-                        .iter().any(|name| function.eq_ignore_ascii_case(name))
-                {
-                    return Err(error(crate::errors::INVALID_EXPRESSION, "Ordered-set percentiles require SQL PERCENTILE_CONT or PERCENTILE_DISC with WITHIN GROUP"));
-                }
-                if aggregate_function(function).is_some() { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate functions require an aggregate clause")); }
-                self.scalar_expression(function, arguments, bound, parameters, demand)?
-            }
-            Expr::Subquery { kind, query, arguments } => {
-                let (dependent, arguments) = self.subquery(query, arguments.as_deref(), bound, parameters)?;
-                let document = LogicalType::Struct(dependent.variables.iter().map(|(name, field)| (name.clone(), field.data_type.clone())).collect());
-                let (kind, data_type) = match kind {
-                    SubqueryKind::Scalar => {
-                        let [column] = dependent.relation.schema().fields() else { return Err(error(crate::errors::INVALID_SCALAR_SUBQUERY, "Scalar subquery must only return a single column")); };
-                        (ApplyKind::Scalar, column.data_type.clone().maybe())
-                    }
-                    SubqueryKind::Exists => (ApplyKind::Exists, LogicalType::Scalar(ScalarType::Bool)),
-                    SubqueryKind::Pull => (ApplyKind::Pull, document.maybe()),
-                    SubqueryKind::PullMany => (ApplyKind::PullMany, LogicalType::list(document).maybe()),
-                };
-                let output = self.binder.field("xt$subquery", None, data_type)?;
-                let schema = bound.relation.schema().concat(&Schema::new(vec![output.clone()])?)?;
-                bound.relation = Arc::new(Relation::new(schema, RelationNode::Apply { input: bound.relation.clone(), dependent: dependent.relation, arguments, kind, output: Some(output.clone()) })?);
-                output.expression()
-            }
+            other => self.expr_composite(other, bound, parameters, demand)?,
         })
     }
 
-    fn scalar_expression(&mut self, function: &str, arguments: &[Expr], bound: &mut Bound, parameters: &Parameters, demand: ExpressionDemand) -> Result<PExpr> {
-        use ExpressionDemand as D;
-        let name = normal(function);
-        let catalog = FunctionCatalog::shared_builtins();
-        let id = match catalog.resolve(&name) {
-            Some(Resolved::Scalar(id)) => Some(id),
-            _ => None,
+    fn demand_to_kind(d: ExpressionDemand) -> ArgDemandKind {
+        match d {
+            ExpressionDemand::Value => ArgDemandKind::Value,
+            ExpressionDemand::Projection => ArgDemandKind::Projection,
+            ExpressionDemand::NullOnly => ArgDemandKind::NullOnly,
+            ExpressionDemand::Coalesce => ArgDemandKind::Coalesce,
+        }
+    }
+
+    fn kind_to_demand(k: ArgDemandKind) -> ExpressionDemand {
+        match k {
+            ArgDemandKind::Value => ExpressionDemand::Value,
+            ArgDemandKind::Projection => ExpressionDemand::Projection,
+            ArgDemandKind::NullOnly => ExpressionDemand::NullOnly,
+            ArgDemandKind::Coalesce => ExpressionDemand::Coalesce,
+        }
+    }
+
+    fn bind_sleep_expression(&mut self, catalog: &FunctionCatalog, args: Vec<PExpr>, bound: &mut Bound, demand: ExpressionDemand) -> Result<std::result::Result<PExpr, Vec<PExpr>>> {
+        let types = args.iter().map(PExpr::data_type).collect::<Vec<_>>();
+        let Selected::Effect { dispatch, result_type } = catalog.select_scalar(ScalarId::Sleep, &types)? else {
+            return Err(error(crate::errors::INVALID_EXPRESSION, "SLEEP is an effect callable"));
         };
+        match bind_step::sleep_demand_action(Self::demand_to_kind(demand), result_type == LogicalType::Null) {
+            SleepDemandAction::HoistEffect => {
+                let output = self.binder.field("xt$sleep", None, result_type)?;
+                bound.relation = Arc::new(Arc::clone(&bound.relation).effect(dispatch, args, output.clone())?);
+                Ok(Ok(output.expression()))
+            }
+            SleepDemandAction::FoldNull => Ok(Ok(PExpr::Literal(Value::Null))),
+            SleepDemandAction::FallbackCall => Ok(Err(args)),
+        }
+    }
+
+    fn scalar_arg_is_null_only(id: Option<ScalarId>) -> bool {
+        matches!(id, Some(ScalarId::Mod | ScalarId::ColDescription | ScalarId::PgIndexamHasProperty | ScalarId::Patch))
+    }
+
+    fn coalesce_short_circuits(name: &str, value: &PExpr) -> bool {
+        name == "coalesce" && matches!(value, PExpr::Literal(v) if !matches!(v, Value::Null | Value::Undefined))
+    }
+
+    fn bind_scalar_args(&mut self, name: &str, id: Option<ScalarId>, arguments: &[Expr], bound: &mut Bound, parameters: &Parameters, demand: ExpressionDemand) -> Result<Vec<PExpr>> {
+        let is_null_only_fn = Self::scalar_arg_is_null_only(id);
         let mut args = Vec::with_capacity(arguments.len());
         let mut reachable = true;
         for (index, argument) in arguments.iter().enumerate() {
-            let argument_demand = if !reachable || matches!(id, Some(ScalarId::Mod | ScalarId::ColDescription | ScalarId::PgIndexamHasProperty | ScalarId::Patch)) {
-                D::NullOnly
-            } else if name == "coalesce" {
-                match demand { D::Projection | D::Coalesce => D::Coalesce, demand => demand }
-            } else if index == 0 && id == Some(ScalarId::Nullif) && matches!(demand, D::Projection | D::Coalesce) {
-                D::Projection
-            } else if index == 0 && matches!(name.as_str(), "between" | "between_symmetric") {
-                demand
-            } else {
-                D::Value
-            };
-            let value = self.expr_with_demand(argument, bound, parameters, argument_demand)?;
-            if name == "coalesce" && matches!(&value, PExpr::Literal(value) if !matches!(value, Value::Null | Value::Undefined)) {
-                reachable = false;
-            }
+            let arg_demand = Self::kind_to_demand(bind_step::scalar_argument_demand(
+                reachable, is_null_only_fn, name == "coalesce",
+                index == 0 && id == Some(ScalarId::Nullif),
+                index == 0 && matches!(name, "between" | "between_symmetric"),
+                Self::demand_to_kind(demand),
+            ));
+            let value = self.expr_with_demand(argument, bound, parameters, arg_demand)?;
+            if Self::coalesce_short_circuits(name, &value) { reachable = false; }
             args.push(value);
         }
+        Ok(args)
+    }
+
+    fn scalar_expression(&mut self, function: &str, arguments: &[Expr], bound: &mut Bound, parameters: &Parameters, demand: ExpressionDemand) -> Result<PExpr> {
+        let name = normal(function);
+        let catalog = FunctionCatalog::shared_builtins();
+        let id = match catalog.resolve(&name) { Some(Resolved::Scalar(id)) => Some(id), _ => None };
+        let mut args = self.bind_scalar_args(&name, id, arguments, bound, parameters, demand)?;
         if id == Some(ScalarId::Sleep) {
-            let types = args.iter().map(PExpr::data_type).collect::<Vec<_>>();
-            let Selected::Effect { dispatch, result_type } = catalog.select_scalar(ScalarId::Sleep, &types)? else {
-                return Err(error(crate::errors::INVALID_EXPRESSION, "SLEEP is an effect callable"));
-            };
-            match demand {
-                D::Projection => {
-                    let output = self.binder.field("xt$sleep", None, result_type)?;
-                    bound.relation = Arc::new(Arc::clone(&bound.relation).effect(dispatch, args, output.clone())?);
-                    return Ok(output.expression());
-                }
-                D::NullOnly | D::Coalesce if result_type == LogicalType::Null => return Ok(PExpr::Literal(Value::Null)),
-                _ => {}
-            }
+            args = match self.bind_sleep_expression(catalog, args, bound, demand)? { Ok(expr) => return Ok(expr), Err(args) => args };
         }
         rtdb_plan::bind_clock_timezone(scalar_call(function, args)?, Some(self.timezone))
+    }
+
+    fn check_aggregate_scope(expression: &Expr, bound: &Bound, groups: &BTreeMap<String, NamedExpr>, parameters: &Parameters) -> Result<()> {
+        let mut required = BTreeSet::new();
+        required_expr(expression, parameters, &mut required);
+        let ungrouped = || required.iter().filter(|name| !name.starts_with("xt$aggregate$") && !groups.contains_key(*name));
+        if ungrouped().any(|name| !bound.variables.contains_key(name)) {
+            return Err(error(crate::errors::INVALID_EXPRESSION, "Not all variables in expression are in scope"));
+        }
+        if ungrouped().next().is_some() {
+            return Err(error(crate::errors::INVALID_EXPRESSION, "Variables outside of aggregate expressions must be grouping columns"));
+        }
+        Ok(())
+    }
+
+    fn adjust_grouped_array_agg(groups: &BTreeMap<String, NamedExpr>, aggregates: &mut [AggregateExpr]) -> Result<()> {
+        if groups.is_empty() { return Ok(()); }
+        for aggregate in aggregates {
+            if aggregate.function == AggregateFunction::ArrayAgg {
+                let input_type = aggregate.argument.as_ref().map(PExpr::data_type).unwrap_or(LogicalType::Null);
+                aggregate.field.data_type = aggregate_type(&aggregate.function, input_type, true)?;
+            }
+        }
+        Ok(())
     }
 
     fn aggregate(&mut self, mut bound: Bound, bindings: &[Binding], parameters: &Parameters) -> Result<Bound> {
@@ -577,25 +733,10 @@ impl Compiler<'_, '_> {
         let mut outputs = Vec::new();
         for binding in bindings {
             let expression = self.rewrite_aggregates(&binding.expression, &mut bound, parameters, &mut aggregates)?;
-            let mut required = BTreeSet::new();
-            required_expr(&expression, parameters, &mut required);
-            let ungrouped = || required.iter().filter(|name| !name.starts_with("xt$aggregate$") && !groups.contains_key(*name));
-            if ungrouped().any(|name| !bound.variables.contains_key(name)) {
-                return Err(error(crate::errors::INVALID_EXPRESSION, "Not all variables in expression are in scope"));
-            }
-            if ungrouped().next().is_some() {
-                return Err(error(crate::errors::INVALID_EXPRESSION, "Variables outside of aggregate expressions must be grouping columns"));
-            }
+            Self::check_aggregate_scope(&expression, &bound, &groups, parameters)?;
             outputs.push(Binding { name: binding.name.clone(), expression });
         }
-        if !groups.is_empty() {
-            for aggregate in &mut aggregates {
-                if aggregate.function == AggregateFunction::ArrayAgg {
-                    let input_type = aggregate.argument.as_ref().map(PExpr::data_type).unwrap_or(LogicalType::Null);
-                    aggregate.field.data_type = aggregate_type(&aggregate.function, input_type, true)?;
-                }
-            }
-        }
+        Self::adjust_grouped_array_agg(&groups, &mut aggregates)?;
         let mut variables: BTreeMap<_, _> = groups.iter().map(|(name, group)| (name.clone(), group.field.clone())).collect();
         variables.extend(aggregates.iter().map(|aggregate: &AggregateExpr| (aggregate.field.name.clone(), aggregate.field.clone())));
         let fields = groups.values().map(|group| group.field.clone()).chain(aggregates.iter().map(|aggregate| aggregate.field.clone())).collect();
@@ -603,42 +744,59 @@ impl Compiler<'_, '_> {
         self.projection(Bound { relation: Arc::new(relation), variables }, &outputs, false, false, parameters)
     }
 
-    fn rewrite_aggregates(&mut self, expr: &Expr, bound: &mut Bound, parameters: &Parameters, aggregates: &mut Vec<AggregateExpr>) -> Result<Expr> {
-        Ok(match expr {
-            Expr::Call { function, arguments } if aggregate_function(function).is_some() => {
-                let (function, distinct) = aggregate_function(function).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Unknown aggregate"))?;
-                if arguments.iter().any(contains_aggregate) { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate functions cannot be nested")); }
-                let argument = if function == AggregateFunction::CountStar {
-                    if !arguments.is_empty() { return Err(error(crate::errors::INVALID_EXPRESSION, "row-count takes no arguments")); }
-                    None
-                } else {
-                    let [argument] = arguments.as_slice() else { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate requires one argument")); };
-                    Some(self.expr(argument, bound, parameters)?)
-                };
-                let argument = match argument {
-                    Some(expr) if !matches!(expr, PExpr::Column { .. }) => {
-                        let field = self.binder.field(format!("xt$aggregate$input${}", aggregates.len()), None, expr.data_type())?;
-                        let mut projections = bound.relation.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect::<Vec<_>>();
-                        projections.push(NamedExpr { field: field.clone(), expr });
-                        bound.relation = Arc::new(Arc::clone(&bound.relation).project(projections)?);
-                        Some(field.expression())
-                    }
-                    argument => argument,
-                };
-                let input_type = argument.as_ref().map(PExpr::data_type).unwrap_or(LogicalType::Nothing);
-                let data_type = aggregate_type(&function, input_type, false)?;
-                let name = format!("xt$aggregate${}", aggregates.len());
-                let field = self.binder.field(&name, None, data_type)?;
-                aggregates.push(AggregateExpr { field, function, argument, distinct, filter: None, order_by: Vec::new() });
-                Expr::Variable(name)
+    fn project_aggregate_argument(&mut self, argument: Option<PExpr>, bound: &mut Bound, agg_idx: usize) -> Result<Option<PExpr>> {
+        match argument {
+            Some(expr) if !matches!(expr, PExpr::Column { .. }) => {
+                let field = self.binder.field(format!("xt$aggregate$input${agg_idx}"), None, expr.data_type())?;
+                let mut projections = bound.relation.schema().fields().iter().map(|field| NamedExpr { field: field.clone(), expr: field.expression() }).collect::<Vec<_>>();
+                projections.push(NamedExpr { field: field.clone(), expr });
+                bound.relation = Arc::new(Arc::clone(&bound.relation).project(projections)?);
+                Ok(Some(field.expression()))
             }
-            Expr::Call { function, arguments } => Expr::Call { function: function.clone(), arguments: arguments.iter().map(|expr| self.rewrite_aggregates(expr, bound, parameters, aggregates)).collect::<Result<_>>()? },
-            Expr::Cast { expr, target } => Expr::Cast { expr: Box::new(self.rewrite_aggregates(expr, bound, parameters, aggregates)?), target: target.clone() },
-            Expr::Get { object, field } => Expr::Get { object: Box::new(self.rewrite_aggregates(object, bound, parameters, aggregates)?), field: field.clone() },
+            argument => Ok(argument),
+        }
+    }
+
+    fn bind_aggregate_argument(&mut self, function: &AggregateFunction, arguments: &[Expr], bound: &mut Bound, parameters: &Parameters) -> Result<Option<PExpr>> {
+        if *function == AggregateFunction::CountStar {
+            if !bind_step::count_star_args_valid(arguments.len()) { return Err(error(crate::errors::INVALID_EXPRESSION, "row-count takes no arguments")); }
+            Ok(None)
+        } else {
+            if !bind_step::unary_aggregate_args_valid(arguments.len()) { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate requires one argument")); }
+            let [argument] = arguments else { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate requires one argument")); };
+            Ok(Some(self.expr(argument, bound, parameters)?))
+        }
+    }
+
+    fn rewrite_aggregate_call(&mut self, function: &str, arguments: &[Expr], bound: &mut Bound, parameters: &Parameters, aggregates: &mut Vec<AggregateExpr>) -> Result<Expr> {
+        let (function, distinct) = aggregate_function(function).ok_or_else(|| error(crate::errors::INVALID_EXPRESSION, "Unknown aggregate"))?;
+        if arguments.iter().any(contains_aggregate) { return Err(error(crate::errors::INVALID_EXPRESSION, "Aggregate functions cannot be nested")); }
+        let argument = self.bind_aggregate_argument(&function, arguments, bound, parameters)?;
+        let argument = self.project_aggregate_argument(argument, bound, aggregates.len())?;
+        let input_type = argument.as_ref().map(PExpr::data_type).unwrap_or(LogicalType::Nothing);
+        let data_type = aggregate_type(&function, input_type, false)?;
+        let name = format!("xt$aggregate${}", aggregates.len());
+        let field = self.binder.field(&name, None, data_type)?;
+        aggregates.push(AggregateExpr { field, function, argument, distinct, filter: None, order_by: Vec::new() });
+        Ok(Expr::Variable(name))
+    }
+
+    fn rewrite_aggregates_collection(&mut self, expr: &Expr, bound: &mut Bound, parameters: &Parameters, aggregates: &mut Vec<AggregateExpr>) -> Result<Expr> {
+        Ok(match expr {
             Expr::List(values) => Expr::List(values.iter().map(|expr| self.rewrite_aggregates(expr, bound, parameters, aggregates)).collect::<Result<_>>()?),
             Expr::Set(values) => Expr::Set(values.iter().map(|expr| self.rewrite_aggregates(expr, bound, parameters, aggregates)).collect::<Result<_>>()?),
             Expr::Map(values) => Expr::Map(values.iter().map(|(name, expr)| Ok((name.clone(), self.rewrite_aggregates(expr, bound, parameters, aggregates)?))).collect::<Result<_>>()?),
             expr => expr.clone(),
+        })
+    }
+
+    fn rewrite_aggregates(&mut self, expr: &Expr, bound: &mut Bound, parameters: &Parameters, aggregates: &mut Vec<AggregateExpr>) -> Result<Expr> {
+        Ok(match expr {
+            Expr::Call { function, arguments } if aggregate_function(function).is_some() => self.rewrite_aggregate_call(function, arguments, bound, parameters, aggregates)?,
+            Expr::Call { function, arguments } => Expr::Call { function: function.clone(), arguments: arguments.iter().map(|expr| self.rewrite_aggregates(expr, bound, parameters, aggregates)).collect::<Result<_>>()? },
+            Expr::Cast { expr, target } => Expr::Cast { expr: Box::new(self.rewrite_aggregates(expr, bound, parameters, aggregates)?), target: target.clone() },
+            Expr::Get { object, field } => Expr::Get { object: Box::new(self.rewrite_aggregates(object, bound, parameters, aggregates)?), field: field.clone() },
+            other => self.rewrite_aggregates_collection(other, bound, parameters, aggregates)?,
         })
     }
 }
@@ -678,9 +836,13 @@ fn selects_payload(expr: &PExpr) -> bool {
 
 fn truth(expr: PExpr, demand_payload: bool) -> Result<PExpr> {
     let ty = expr.data_type();
-    if !demand_payload && !selects_payload(&expr) && ty != LogicalType::Nothing && !ty.nullable()
-        && !ty.legs().contains(&LogicalType::Scalar(ScalarType::Bool))
-    {
+    if bind_step::truth_folds_to_true(
+        demand_payload,
+        selects_payload(&expr),
+        ty == LogicalType::Nothing,
+        ty.nullable(),
+        ty.legs().contains(&LogicalType::Scalar(ScalarType::Bool)),
+    ) {
         return Ok(PExpr::Literal(Value::Bool(true)));
     }
     PExpr::call(ScalarId::Boolean, vec![expr])
@@ -694,7 +856,7 @@ fn meets_short_integer(left: &PExpr, right: &PExpr) -> bool {
             legs.iter().any(|leg| matches!(leg, LogicalType::Scalar(ScalarType::I8 | ScalarType::I16 | ScalarType::I32))))
     };
     let ((left_real, left_short), (right_real, right_short)) = (holds(left), holds(right));
-    left_real && right_short || left_short && right_real
+    bind_step::meets_short_integer_pair(left_real, left_short, right_real, right_short)
 }
 
 /// A REAL with an integer of at most 32 bits is planned as a REAL. The integer of a row can have grown past its plan, and
@@ -703,114 +865,154 @@ fn meets_short_integer(left: &PExpr, right: &PExpr) -> bool {
 fn as_planned_real(expr: PExpr, rounds: bool) -> Result<PExpr> {
     let legs = expr.data_type().legs();
     let holds = |scalar| legs.contains(&LogicalType::Scalar(scalar));
-    if !rounds || !holds(ScalarType::F32) || holds(ScalarType::F64) { return Ok(expr); }
+    if !bind_step::planned_real_needs_round(rounds, holds(ScalarType::F32), holds(ScalarType::F64)) { return Ok(expr); }
     PExpr::call(ScalarId::DoubleAsReal, vec![expr])
 }
 
-fn scalar_call(name: &str, mut args: Vec<PExpr>) -> Result<PExpr> {
-    let binary = match name { "+" => Some(BinaryOp::Add), "-" => Some(BinaryOp::Subtract), "*" => Some(BinaryOp::Multiply), "/" => Some(BinaryOp::Divide),
-        "=" | "==" => Some(BinaryOp::Eq), "<>" | "not=" => Some(BinaryOp::NotEq), "<" => Some(BinaryOp::Lt), "<=" => Some(BinaryOp::LtEq), ">" => Some(BinaryOp::Gt), ">=" => Some(BinaryOp::GtEq), "and" => Some(BinaryOp::And), "or" => Some(BinaryOp::Or), _ => None };
-    if let Some(op) = binary {
-        if args.is_empty() {
-            return match name { "+" => Ok(PExpr::Literal(Value::I64(0))), "*" => Ok(PExpr::Literal(Value::I64(1))), "and" | "=" | "==" => Ok(PExpr::Literal(Value::Bool(true))), "or" => Ok(PExpr::Literal(Value::Bool(false))), _ => Err(error(crate::errors::MALFORMED_CALL, "Function requires arguments")) };
-        }
-        if let [arg] = args.as_slice() {
-            return Ok(match name { "-" => PExpr::unary_operator(UnaryOp::Negate, arg.clone())?, "/" => PExpr::operator(BinaryOp::Divide, PExpr::Literal(Value::I64(1)), arg.clone())?, "=" | "==" | "<" | "<=" | ">" | ">=" => PExpr::Literal(Value::Bool(true)), _ => arg.clone() });
-        }
-        if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
-            return and(args.iter().zip(args.iter().skip(1)).map(|(left, right)| PExpr::binary(op, left.clone(), right.clone())).collect()).ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Comparison requires operands"));
-        }
-        if matches!(op, BinaryOp::And | BinaryOp::Or) {
-            args = args.into_iter().map(|expr| {
-                if expr.data_type().legs().iter().all(|leg| matches!(leg, LogicalType::Null | LogicalType::Scalar(ScalarType::Bool))) {
-                    Ok(expr)
-                } else {
-                    truth(expr, true)
-                }
-            }).collect::<Result<_>>()?;
-        }
-        let mut args = args.into_iter();
-        let first = args.next().ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Function requires an operand"))?;
-        if matches!(op, BinaryOp::And | BinaryOp::Or) { return Ok(args.fold(first, |left, right| PExpr::binary(op, left, right))); }
-        return args.try_fold(first, |left, right| {
-            let rounds = meets_short_integer(&left, &right);
-            as_planned_real(PExpr::operator(op, left, right)?, rounds)
-        });
+fn binary_op_of_name(name: &str) -> Option<BinaryOp> {
+    Some(match name {
+        "+" => BinaryOp::Add, "-" => BinaryOp::Subtract, "*" => BinaryOp::Multiply, "/" => BinaryOp::Divide,
+        "=" | "==" => BinaryOp::Eq, "<>" | "not=" => BinaryOp::NotEq,
+        other => return cmp_or_logic_op_of_name(other),
+    })
+}
+
+fn cmp_or_logic_op_of_name(name: &str) -> Option<BinaryOp> {
+    Some(match name {
+        "<" => BinaryOp::Lt, "<=" => BinaryOp::LtEq, ">" => BinaryOp::Gt, ">=" => BinaryOp::GtEq,
+        "and" => BinaryOp::And, "or" => BinaryOp::Or,
+        _ => return None,
+    })
+}
+
+fn empty_binary_call(name: &str) -> Result<PExpr> {
+    match name {
+        "+" => Ok(PExpr::Literal(Value::I64(0))),
+        "*" => Ok(PExpr::Literal(Value::I64(1))),
+        "and" | "=" | "==" => Ok(PExpr::Literal(Value::Bool(true))),
+        "or" => Ok(PExpr::Literal(Value::Bool(false))),
+        _ => Err(error(crate::errors::MALFORMED_CALL, "Function requires arguments")),
     }
-    let unary = match name {
+}
+
+fn unary_binary_call(name: &str, arg: &PExpr) -> Result<PExpr> {
+    Ok(match name {
+        "-" => PExpr::unary_operator(UnaryOp::Negate, arg.clone())?,
+        "/" => PExpr::operator(BinaryOp::Divide, PExpr::Literal(Value::I64(1)), arg.clone())?,
+        "=" | "==" | "<" | "<=" | ">" | ">=" => PExpr::Literal(Value::Bool(true)),
+        _ => arg.clone(),
+    })
+}
+
+fn logical_binary_call(op: BinaryOp, args: Vec<PExpr>) -> Result<PExpr> {
+    let args: Vec<PExpr> = args.into_iter().map(|expr| {
+        if expr.data_type().legs().iter().all(|leg| matches!(leg, LogicalType::Null | LogicalType::Scalar(ScalarType::Bool))) { Ok(expr) } else { truth(expr, true) }
+    }).collect::<Result<_>>()?;
+    let mut iter = args.into_iter();
+    let first = iter.next().ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Function requires an operand"))?;
+    Ok(iter.fold(first, |left, right| PExpr::binary(op, left, right)))
+}
+
+fn binary_scalar_call(name: &str, op: BinaryOp, args: Vec<PExpr>) -> Result<PExpr> {
+    if args.is_empty() { return empty_binary_call(name); }
+    if let [arg] = args.as_slice() { return unary_binary_call(name, arg); }
+    if matches!(op, BinaryOp::Eq | BinaryOp::NotEq | BinaryOp::Lt | BinaryOp::LtEq | BinaryOp::Gt | BinaryOp::GtEq) {
+        return and(args.iter().zip(args.iter().skip(1)).map(|(left, right)| PExpr::binary(op, left.clone(), right.clone())).collect())
+            .ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Comparison requires operands"));
+    }
+    if matches!(op, BinaryOp::And | BinaryOp::Or) { return logical_binary_call(op, args); }
+    let mut args = args.into_iter();
+    let first = args.next().ok_or_else(|| error(crate::errors::MALFORMED_CALL, "Function requires an operand"))?;
+    args.try_fold(first, |left, right| { let rounds = meets_short_integer(&left, &right); as_planned_real(PExpr::operator(op, left, right)?, rounds) })
+}
+
+fn unary_op_of_name(name: &str) -> Option<UnaryOp> {
+    match name {
         "not" => Some(UnaryOp::Not),
         "nil?" | "null?" => Some(UnaryOp::IsNull),
         "true?" | "is-true" | "is_true" => Some(UnaryOp::IsTrue),
         "false?" | "is-false" | "is_false" => Some(UnaryOp::IsFalse),
         _ => None,
-    };
-    if let Some(op) = unary {
-        let [arg]: [PExpr; 1] = args.try_into()
-            .map_err(|_| error(crate::errors::MALFORMED_CALL, "Unary predicate requires one argument"))?;
-        return Ok(PExpr::unary(op, arg));
     }
-    if name == "===" {
-        return PExpr::call(ScalarId::StrictEq, args);
+}
+
+fn special_scalar_call(name: &str, args: Vec<PExpr>) -> Result<std::result::Result<PExpr, Vec<PExpr>>> {
+    if name == "===" { return Ok(Ok(PExpr::call(ScalarId::StrictEq, args)?)); }
+    if matches!(name, "between" | "between-symmetric" | "between_symmetric") {
+        let [operand, low, high]: [PExpr; 3] = args.try_into().map_err(|_| error(crate::errors::MALFORMED_CALL, "BETWEEN requires three arguments"))?;
+        return Ok(Ok(PExpr::between(operand, low, high, name != "between")));
     }
-    if matches!(name,"between" | "between-symmetric" | "between_symmetric") {
-        let [operand,low,high]: [PExpr;3] = args.try_into().map_err(|_|error(crate::errors::MALFORMED_CALL,"BETWEEN requires three arguments"))?;
-        return Ok(PExpr::between(operand,low,high,name != "between"));
-    }
-    if name == "coalesce" { return Ok(PExpr::Coalesce(args)); }
+    if name == "coalesce" { return Ok(Ok(PExpr::Coalesce(args))); }
     if name == "if" {
-        let [condition, then, otherwise]: [PExpr; 3] = args.try_into()
-            .map_err(|_| error(crate::errors::MALFORMED_CALL, "if requires condition, consequent, and alternative"))?;
-        return Ok(PExpr::Case { branches: vec![(truth(condition, false)?, then)], otherwise: Box::new(otherwise) });
+        let [condition, then, otherwise]: [PExpr; 3] = args.try_into().map_err(|_| error(crate::errors::MALFORMED_CALL, "if requires condition, consequent, and alternative"))?;
+        return Ok(Ok(PExpr::Case { branches: vec![(truth(condition, false)?, then)], otherwise: Box::new(otherwise) }));
     }
-    let name = normal(name);
+    Ok(Err(args))
+}
+
+fn resolve_xtql_catalog_method(name: &str) -> Option<ScalarId> {
+    use ScalarId as S;
+    match FunctionCatalog::shared_builtins().resolve(name) {
+        Some(Resolved::Scalar(S::BooleanPred | S::NumberPred | S::IntegerPred | S::FloatPred | S::StringPred
+            | S::KeywordPred | S::UuidPred | S::ListPred | S::SetPred | S::MapPred)) | None => None,
+        Some(Resolved::Scalar(_)) if matches!(name, "substr" | "char_length" | "bit_length") => None,
+        Some(Resolved::Scalar(id)) => Some(id),
+        _ => None,
+    }
+}
+
+fn null_specialized_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
+    let Some(null) = args.iter().position(|arg| arg.data_type() == LogicalType::Null) else {
+        return Err(error(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, format!("No matching XTQL method for {name}")));
+    };
+    let mut controls = args.into_iter().take(null + 1).filter(selects_payload).map(|arg| PExpr::Case {
+        branches: vec![(PExpr::unary(UnaryOp::IsNull, arg), PExpr::Literal(Value::Null))],
+        otherwise: Box::new(PExpr::Literal(Value::Null)),
+    }).collect::<Vec<_>>();
+    Ok(if controls.is_empty() { PExpr::Literal(Value::Null) } else { controls.push(PExpr::Literal(Value::Null)); PExpr::Coalesce(controls) })
+}
+
+fn named_scalar_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
     if name == "boolean" && args.len() == 1 {
         let [operand]: [PExpr; 1] = args.try_into().map_err(|_| error(crate::errors::MALFORMED_CALL, "BOOLEAN requires one argument"))?;
         return truth(operand, false);
     }
     if name == "get_field" {
-        let [object]: [PExpr; 1] = args.try_into()
-            .map_err(|_| error(crate::errors::MALFORMED_CALL, "GET_FIELD requires one argument"))?;
+        let [object]: [PExpr; 1] = args.try_into().map_err(|_| error(crate::errors::MALFORMED_CALL, "GET_FIELD requires one argument"))?;
         let data_type = field_type(&object.data_type(), "");
         return Ok(PExpr::Field { expr: Box::new(object), name: String::new(), data_type });
     }
-    if name == "generate_series" {
-        return PExpr::call(rtdb_plan::ScalarId::GenerateSeries, args);
-    }
-    use ScalarId as S;
-    let method = match FunctionCatalog::shared_builtins().resolve(&name) {
-        Some(Resolved::Scalar(S::BooleanPred | S::NumberPred | S::IntegerPred | S::FloatPred | S::StringPred
-            | S::KeywordPred | S::UuidPred | S::ListPred | S::SetPred | S::MapPred)) | None => None,
-        Some(Resolved::Scalar(_)) if matches!(name.as_str(), "substr" | "char_length" | "bit_length") => None,
-        Some(Resolved::Scalar(id)) => Some(id),
-        _ => None,
-    };
-    if let Some(method) = method {
-        let rounds = matches!((method, args.as_slice()), (S::Mod, [left, right]) if meets_short_integer(left, right));
+    if name == "generate_series" { return PExpr::call(rtdb_plan::ScalarId::GenerateSeries, args); }
+    if let Some(method) = resolve_xtql_catalog_method(name) {
+        let rounds = matches!((method, args.as_slice()), (ScalarId::Mod, [left, right]) if meets_short_integer(left, right));
         return as_planned_real(PExpr::call(method, args)?, rounds);
     }
-    let Some(null) = args.iter().position(|arg| arg.data_type() == LogicalType::Null) else {
-        return Err(error(rtdb_lang::errors::FUNCTION_TYPE_MISMATCH, format!("No matching XTQL method for {name}")));
-    };
-    // A strict null specialization reads preceding selection controls when it discards their payloads.
-    let mut controls = args.into_iter().take(null + 1).filter(selects_payload).map(|arg| PExpr::Case {
-        branches: vec![(PExpr::unary(UnaryOp::IsNull, arg), PExpr::Literal(Value::Null))],
-        otherwise: Box::new(PExpr::Literal(Value::Null)),
-    }).collect::<Vec<_>>();
-    Ok(if controls.is_empty() { PExpr::Literal(Value::Null) } else {
-        controls.push(PExpr::Literal(Value::Null));
-        PExpr::Coalesce(controls)
-    })
+    null_specialized_call(name, args)
+}
+
+fn scalar_call(name: &str, args: Vec<PExpr>) -> Result<PExpr> {
+    if let Some(op) = binary_op_of_name(name) { return binary_scalar_call(name, op, args); }
+    if let Some(op) = unary_op_of_name(name) {
+        let [arg]: [PExpr; 1] = args.try_into().map_err(|_| error(crate::errors::MALFORMED_CALL, "Unary predicate requires one argument"))?;
+        return Ok(PExpr::unary(op, arg));
+    }
+    let args = match special_scalar_call(name, args)? { Ok(expr) => return Ok(expr), Err(args) => args };
+    named_scalar_call(&normal(name), args)
+}
+fn required_expr_composite(expr: &Expr, parameters: &Parameters, result: &mut BTreeSet<String>) {
+    match expr {
+        Expr::Get { object, .. } | Expr::Cast { expr: object, .. } => required_expr(object, parameters, result),
+        Expr::Map(values) => for (_, value) in values { required_expr(value, parameters, result); },
+        Expr::Subquery { query, arguments, .. } => required_arguments(query, arguments.as_deref(), parameters, result),
+        _ => {}
+    }
 }
 fn required_expr(expr: &Expr, parameters: &Parameters, result: &mut BTreeSet<String>) {
     match expr {
         Expr::Variable(name) if parameters.xtql(name).is_none() => { result.insert(normal(name)); }
         Expr::LogicVariable(name) => { result.insert(normal(name)); }
         Expr::Call { arguments, .. } | Expr::List(arguments) | Expr::Set(arguments) => for argument in arguments { required_expr(argument, parameters, result); },
-        Expr::Get { object, .. } => required_expr(object, parameters, result),
-        Expr::Cast { expr, .. } => required_expr(expr, parameters, result),
-        Expr::Map(values) => for (_, value) in values { required_expr(value, parameters, result); },
-        Expr::Subquery { query, arguments, .. } => required_arguments(query, arguments.as_deref(), parameters, result),
-        _ => {}
+        other => required_expr_composite(other, parameters, result),
     }
 }
 fn required_arguments(query: &Query, arguments: Option<&[Expr]>, parameters: &Parameters, result: &mut BTreeSet<String>) {
@@ -830,9 +1032,8 @@ fn required_clause(clause: &Clause, parameters: &Parameters) -> BTreeSet<String>
     }
     result
 }
-fn aggregate_function(name: &str) -> Option<(AggregateFunction, bool)> {
-    let normalized = normalize_xtql_ident(name);
-    Some(match normalized.as_str() {
+fn basic_aggregate_function(normalized: &str) -> Option<(AggregateFunction, bool)> {
+    Some(match normalized {
         "row_count" => (AggregateFunction::CountStar, false),
         "count" | "count_all" => (AggregateFunction::Count, false),
         "count_distinct" => (AggregateFunction::Count, true),
@@ -840,6 +1041,11 @@ fn aggregate_function(name: &str) -> Option<(AggregateFunction, bool)> {
         "sum_distinct" => (AggregateFunction::Sum, true),
         "avg" | "avg_all" => (AggregateFunction::Average, false),
         "avg_distinct" => (AggregateFunction::Average, true),
+        _ => return None,
+    })
+}
+fn order_aggregate_function(normalized: &str) -> Option<(AggregateFunction, bool)> {
+    Some(match normalized {
         "min" | "min_all" => (AggregateFunction::Min, false),
         "min_distinct" => (AggregateFunction::Min, true),
         "max" | "max_all" => (AggregateFunction::Max, false),
@@ -847,6 +1053,11 @@ fn aggregate_function(name: &str) -> Option<(AggregateFunction, bool)> {
         "array_agg" => (AggregateFunction::ArrayAgg, false),
         "array_agg_distinct" => (AggregateFunction::ArrayAgg, true),
         "vec_agg" => (AggregateFunction::VecAgg, false),
+        _ => return None,
+    })
+}
+fn stats_aggregate_function(normalized: &str) -> Option<(AggregateFunction, bool)> {
+    Some(match normalized {
         "every" | "bool_and" => (AggregateFunction::Every, false),
         "bool_or" => (AggregateFunction::Any, false),
         "var_pop" => (AggregateFunction::VariancePopulation, false),
@@ -856,6 +1067,12 @@ fn aggregate_function(name: &str) -> Option<(AggregateFunction, bool)> {
         _ => return None,
     })
 }
+fn aggregate_function(name: &str) -> Option<(AggregateFunction, bool)> {
+    let normalized = normalize_xtql_ident(name);
+    basic_aggregate_function(&normalized)
+        .or_else(|| order_aggregate_function(&normalized))
+        .or_else(|| stats_aggregate_function(&normalized))
+}
 
 fn aggregate_type(function: &AggregateFunction, input: LogicalType, grouped: bool) -> Result<LogicalType> {
     rtdb_lang::aggregate::output_type_for(function.id(), &input, grouped, false)
@@ -864,8 +1081,7 @@ fn aggregate_type(function: &AggregateFunction, input: LogicalType, grouped: boo
 fn contains_aggregate(expr: &Expr) -> bool {
     match expr {
         Expr::Call { function, arguments } => aggregate_function(function).is_some() || arguments.iter().any(contains_aggregate),
-        Expr::Get { object, .. } => contains_aggregate(object),
-        Expr::Cast { expr, .. } => contains_aggregate(expr),
+        Expr::Get { object, .. } | Expr::Cast { expr: object, .. } => contains_aggregate(object),
         Expr::List(values) | Expr::Set(values) => values.iter().any(contains_aggregate),
         Expr::Map(values) => values.iter().any(|(_, value)| contains_aggregate(value)),
         _ => false,

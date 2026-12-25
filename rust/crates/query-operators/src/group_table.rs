@@ -22,6 +22,7 @@ use rtdb_value::{
 
 use crate::flat_keys::{HashedPlace, KeyCell, KeyColumn, KeyKind, Place};
 use crate::group_order::{Numbers, Refused};
+use crate::group_table_step::{self, FlatKeyTag, GroupLayoutKind, SlotStoreOutcome};
 use crate::invalid;
 use crate::reduction::without_nullability;
 use crate::slot_table::{SlotTable, Vacancy, bytes_hash, joined_hash, slot_hash, word_hash};
@@ -90,7 +91,7 @@ impl Keys for Texts {
     fn group(cell: HashedPlace) -> Place { cell.place }
     #[inline]
     fn is(&self, cell: HashedPlace, hash: u32, key: &[u8]) -> bool {
-        cell.hash == hash && self.key(cell.place.number()) == key
+        group_table_step::hashed_key_matches(cell.hash, hash, self.key(cell.place.number()) == key)
     }
     #[inline]
     fn hash_of(&self, cell: HashedPlace) -> u32 { cell.hash }
@@ -98,8 +99,7 @@ impl Keys for Texts {
     fn key(&self, group: usize) -> &[u8] { &self.bytes[self.offsets[group] as usize..self.offsets[group + 1] as usize] }
     fn push(&mut self, key: Option<&[u8]>) -> Result<()> {
         let text = key.unwrap_or(&[]);
-        let end = self.bytes.len().checked_add(text.len()).and_then(|end| i32::try_from(end).ok())
-            .ok_or_else(agg_size_error)?;
+        let end = group_table_step::text_offset_end(self.bytes.len(), text.len()).ok_or_else(agg_size_error)?;
         self.bytes.extend_from_slice(text);
         self.offsets.push(end);
         Ok(())
@@ -116,9 +116,20 @@ enum KeyStore {
     Texts { cells: Texts, present: Vec<bool> },
 }
 
+fn flat_key_tag(kind: KeyKind) -> FlatKeyTag {
+    match kind {
+        KeyKind::I64 => FlatKeyTag::I64,
+        KeyKind::Instant(_) => FlatKeyTag::Instant,
+        KeyKind::Bool => FlatKeyTag::Bool,
+        KeyKind::Utf8 => FlatKeyTag::Utf8,
+        KeyKind::Binary => FlatKeyTag::Binary,
+    }
+}
+
 impl KeyStore {
     /// `None` for a kind that this table does not group.
     fn new(kind: KeyKind) -> Option<Self> {
+        if !group_table_step::key_store_supported(flat_key_tag(kind)) { return None; }
         match kind {
             KeyKind::I64 | KeyKind::Instant(_) => Some(Self::Integers { cells: Integers::default(), present: Vec::new() }),
             KeyKind::Bool => Some(Self::Bools(Vec::new())),
@@ -323,10 +334,15 @@ impl<K: Keys> Numbering for Groups<K> {
         self.keys.push(key)?;
         if let Some(vacancy) = free {
             let cell = K::cell(vacancy.hash(), group);
-            if !self.slots.store(vacancy, cell) { return Err(crate::broken("The slot of a new group is taken")); }
-            if self.slots.crowded() {
-                let _wide = memory.reserve(self.slots.slots().saturating_mul(2 * size_of::<Option<K::Cell>>()))?;
-                self.slots = self.slots.doubled(|cell| self.keys.hash_of(cell)).ok_or_else(agg_size_error)?;
+            let stored = self.slots.store(vacancy, cell);
+            match group_table_step::slot_store_outcome(stored, self.slots.crowded()) {
+                SlotStoreOutcome::Conflict => return Err(crate::broken("The slot of a new group is taken")),
+                SlotStoreOutcome::Stored => {}
+                SlotStoreOutcome::StoredAndGrow => {
+                    let wide = group_table_step::doubled_slots_bytes(self.slots.slots(), size_of::<Option<K::Cell>>());
+                    let _wide = memory.reserve(wide)?;
+                    self.slots = self.slots.doubled(|cell| self.keys.hash_of(cell)).ok_or_else(agg_size_error)?;
+                }
             }
         }
         Ok(group.number())
@@ -350,12 +366,14 @@ impl Numbering for BoolGroups {
     fn len(&self) -> usize { self.numbers.len() }
 
     #[inline]
-    fn find(&self, key: Option<bool>) -> std::result::Result<Place, ()> { self.groups[key.map_or(2, usize::from)].ok_or(()) }
+    fn find(&self, key: Option<bool>) -> std::result::Result<Place, ()> {
+        self.groups[group_table_step::bool_group_slot(key)].ok_or(())
+    }
 
     fn insert(&mut self, (): (), key: Option<bool>, _: &Arc<MemoryBudget>) -> Result<usize> {
         let group = next_group(&mut self.numbers, key.is_none())?;
         self.keys.push(key);
-        self.groups[key.map_or(2, usize::from)] = Some(group);
+        self.groups[group_table_step::bool_group_slot(key)] = Some(group);
         Ok(group.number())
     }
 }
@@ -368,7 +386,9 @@ enum KeyGroups {
     Rows(Groups<Rows>),
 }
 
-fn some_null(nulls: NullBuffer) -> Option<NullBuffer> { (nulls.null_count() > 0).then_some(nulls) }
+fn some_null(nulls: NullBuffer) -> Option<NullBuffer> {
+    group_table_step::has_any_nulls(nulls.null_count()).then_some(nulls)
+}
 
 fn instants(unit: TimeUnit, values: Vec<i64>, nulls: Option<NullBuffer>, zone: &str) -> ArrayRef {
     fn of<T: ArrowTimestampType>(values: Vec<i64>, nulls: Option<NullBuffer>, zone: &str) -> ArrayRef {
@@ -403,11 +423,14 @@ impl GroupTable {
     pub(crate) fn new_empty_like(&self) -> Option<Self> { Self::of_kinds(self.kinds.clone(), &self.memory) }
 
     fn of_kinds(kinds: Vec<KeyKind>, memory: &Arc<MemoryBudget>) -> Option<Self> {
-        let groups = match kinds.as_slice() {
-            [KeyKind::I64 | KeyKind::Instant(_)] => KeyGroups::Integers(Groups::new(Integers::default())),
-            [KeyKind::Bool] => KeyGroups::Bools(BoolGroups::default()),
-            [KeyKind::Utf8] => KeyGroups::Texts(Groups::new(Texts::default())),
-            kinds => KeyGroups::Rows(Groups::new(Rows(kinds.iter().copied().map(KeyStore::new).collect::<Option<_>>()?))),
+        let first = flat_key_tag(*kinds.first()?);
+        let groups = match group_table_step::choose_group_layout(kinds.len(), first) {
+            GroupLayoutKind::Integers => KeyGroups::Integers(Groups::new(Integers::default())),
+            GroupLayoutKind::Bools => KeyGroups::Bools(BoolGroups::default()),
+            GroupLayoutKind::Texts => KeyGroups::Texts(Groups::new(Texts::default())),
+            GroupLayoutKind::Rows => KeyGroups::Rows(Groups::new(Rows(
+                kinds.iter().copied().map(KeyStore::new).collect::<Option<_>>()?,
+            ))),
         };
         let reservation = memory.try_reserve(groups.retained_bytes())?;
         Some(Self { kinds, groups, memory: Arc::clone(memory), reservation })
@@ -433,10 +456,10 @@ impl GroupTable {
 
     /// The key columns of `batch`, or `None` when one of them does not have the layout of this table.
     fn bind<'b>(&self, batch: &'b ColumnBatch, positions: &[usize]) -> Option<Vec<KeyColumn<'b>>> {
-        if positions.len() != self.kinds.len() { return None; }
+        if !group_table_step::batch_positions_match(positions.len(), self.kinds.len()) { return None; }
         positions.iter().zip(&self.kinds).map(|(&position, &wanted)| {
             let (kind, column) = KeyColumn::bind(batch.columns.get(position)?, batch.len)?;
-            kind.is_none_or(|kind| kind == wanted).then_some(column)
+            group_table_step::column_kind_compatible(kind.is_some(), kind == Some(wanted)).then_some(column)
         }).collect()
     }
 
@@ -459,7 +482,6 @@ impl GroupTable {
 
     /// Finds the group of every row and tells it to `admit(row, group, is_new)`. A new key becomes a group only where
     /// `admit` answers true. `Ok(false)` says that the batch has another layout and that nothing was admitted.
-    #[allow(clippy::indexing_slicing, reason = "`bind` admits a column only with a value for each row of the batch.")]
     pub(crate) fn try_admit_batch(
         &mut self,
         batch: &ColumnBatch,
@@ -470,26 +492,9 @@ impl GroupTable {
         let Some(bound) = self.bind(batch, positions) else { return Ok(false) };
         let (rows, memory) = (batch.len, &self.memory);
         match (&mut self.groups, bound.as_slice()) {
-            (KeyGroups::Integers(groups), &[KeyColumn::I64(values, None)]) => {
-                let values = &values[..rows];
-                admit_rows(groups, rows, |row| Some(values[row]), memory, work, admit)?
-            }
-            (KeyGroups::Integers(groups), &[KeyColumn::I64(values, Some(nulls))]) => {
-                let values = &values[..rows];
-                admit_rows(groups, rows, |row| nulls.is_valid(row).then(|| values[row]), memory, work, admit)?
-            }
-            (KeyGroups::Integers(groups), &[_]) => admit_rows(groups, rows, |_| None, memory, work, admit)?,
-            (KeyGroups::Bools(groups), &[column]) => admit_rows(groups, rows, |row| match column.cell(row) {
-                KeyCell::Bool(value) => Some(value),
-                _ => None,
-            }, memory, work, admit)?,
-            (KeyGroups::Texts(groups), &[KeyColumn::Utf8(texts)]) => match texts.nulls() {
-                None => admit_rows(groups, rows, |row| Some(texts.value(row).as_bytes()), memory, work, admit)?,
-                Some(nulls) => admit_rows(
-                    groups, rows, |row| nulls.is_valid(row).then(|| texts.value(row).as_bytes()), memory, work, admit,
-                )?,
-            },
-            (KeyGroups::Texts(groups), &[_]) => admit_rows(groups, rows, |_| None, memory, work, admit)?,
+            (KeyGroups::Integers(groups), [column]) => admit_integers_batch(groups, column, rows, memory, work, admit)?,
+            (KeyGroups::Bools(groups), [column]) => admit_bools_batch(groups, column, rows, memory, work, admit)?,
+            (KeyGroups::Texts(groups), [column]) => admit_texts_batch(groups, column, rows, memory, work, admit)?,
             (KeyGroups::Rows(groups), columns) =>
                 admit_rows(groups, rows, |row| Some(RowKey::Batch(columns, row)), memory, work, admit)?,
             _ => return Err(crate::broken("A table of one key bound several columns")),
@@ -511,7 +516,7 @@ impl GroupTable {
         let columns = stores.into_iter().zip(key_schema.fields())
             .map(|(column, field)| column.into_column(&field.name, &field.data_type))
             .collect::<Result<Vec<_>>>()?;
-        let mut bytes = columns.len().saturating_mul(size_of::<Column>()).saturating_add(256);
+        let mut bytes = group_table_step::group_keys_header_bytes(columns.len(), size_of::<Column>());
         for column in &columns {
             bytes = bytes.saturating_add(column.retained_bytes()?);
         }
@@ -521,9 +526,64 @@ impl GroupTable {
     }
 }
 
+#[allow(clippy::indexing_slicing, reason = "`bind` admits a column only with a value for each row of the batch.")]
+fn admit_integers_batch(
+    groups: &mut Groups<Integers>,
+    column: &KeyColumn<'_>,
+    rows: usize,
+    memory: &Arc<MemoryBudget>,
+    work: &impl BatchWork,
+    admit: impl FnMut(usize, usize, bool) -> Result<bool>,
+) -> Result<()> {
+    match *column {
+        KeyColumn::I64(values, None) => {
+            let values = &values[..rows];
+            admit_rows(groups, rows, |row| Some(values[row]), memory, work, admit)
+        }
+        KeyColumn::I64(values, Some(nulls)) => {
+            let values = &values[..rows];
+            admit_rows(groups, rows, |row| nulls.is_valid(row).then(|| values[row]), memory, work, admit)
+        }
+        _ => admit_rows(groups, rows, |_| None, memory, work, admit),
+    }
+}
+
+fn admit_bools_batch(
+    groups: &mut BoolGroups,
+    column: &KeyColumn<'_>,
+    rows: usize,
+    memory: &Arc<MemoryBudget>,
+    work: &impl BatchWork,
+    admit: impl FnMut(usize, usize, bool) -> Result<bool>,
+) -> Result<()> {
+    admit_rows(groups, rows, |row| match column.cell(row) {
+        KeyCell::Bool(value) => Some(value),
+        _ => None,
+    }, memory, work, admit)
+}
+
+fn admit_texts_batch(
+    groups: &mut Groups<Texts>,
+    column: &KeyColumn<'_>,
+    rows: usize,
+    memory: &Arc<MemoryBudget>,
+    work: &impl BatchWork,
+    admit: impl FnMut(usize, usize, bool) -> Result<bool>,
+) -> Result<()> {
+    match *column {
+        KeyColumn::Utf8(texts) => match texts.nulls() {
+            None => admit_rows(groups, rows, |row| Some(texts.value(row).as_bytes()), memory, work, admit),
+            Some(nulls) => admit_rows(
+                groups, rows, |row| nulls.is_valid(row).then(|| texts.value(row).as_bytes()), memory, work, admit,
+            ),
+        },
+        _ => admit_rows(groups, rows, |_| None, memory, work, admit),
+    }
+}
+
 impl KeyGroups {
     fn retained_bytes(&self) -> usize {
-        256usize.saturating_add(match self {
+        group_table_step::retained_with_overhead(match self {
             Self::Integers(groups) => groups.retained_bytes(),
             Self::Bools(groups) => groups.keys.capacity().saturating_mul(size_of::<Option<bool>>()),
             Self::Texts(groups) => groups.retained_bytes(),

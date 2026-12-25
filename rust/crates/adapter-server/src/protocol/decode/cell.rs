@@ -19,6 +19,13 @@ use rtdb_value::{coord::{DatabaseId, TerminalCut, Version}, error::Anomaly, id::
 use rtdb_wire::told::{cut::{Named, NamedForm, named_of}, field::{Refused, present}, reach::limit_of};
 use tonic::Status;
 
+use super::cell_step::{
+    SelectorPlacesCheck, attach_route_name_valid, check_selector_places, confirm_scopes_nonempty,
+    due_table_valid, fired_deadline_narrowed, lifecycle_mode_admitted, list_forks_has_after,
+    pool_watch_follow_within, restore_chain_marker_valid, route_wait_clamped,
+    scope_writer_epoch_valid, seal_history_genesis_within, seal_terminal_successor_nil_order,
+    split_child_distinct, writer_continuation_restored_valid,
+};
 use super::order_step::{
     ReplayEnd, ReplayFault, replay_fault,
     ArmedAsk, ArmedFault, Audience, CursorFault, Fired, MAX_ROW_KEY_PREFIX, SealBytes, armed_fault, audience, cursor_fault, ends_a_parent, fired,
@@ -34,12 +41,11 @@ pub(crate) fn selector(selector: Option<&proto::Selector>) -> std::result::Resul
 
     match selector.and_then(|selector| selector.kind.as_ref()) {
         Some(Kind::Places(places)) => {
-            if places.places.len() > MAX_SELECTOR_PLACES {
-                return Err("A selector names between one and 64 places");
-            }
             let set: std::collections::BTreeSet<Vec<u8>> = places.places.iter().map(|place| place.to_vec()).collect();
-            if set.len() != places.places.len() {
-                return Err("A selector names each place once");
+            match check_selector_places(places.places.len(), set.len(), MAX_SELECTOR_PLACES) {
+                SelectorPlacesCheck::TooMany => return Err("A selector names between one and 64 places"),
+                SelectorPlacesCheck::Duplicate => return Err("A selector names each place once"),
+                SelectorPlacesCheck::Valid => {}
             }
             let selector = Selector::Places(set);
             selector.check()?;
@@ -198,7 +204,10 @@ impl TryFrom<proto::WriterContinuationRequest> for DecodedWriterContinuation {
 
     fn try_from(request: proto::WriterContinuationRequest) -> Result<Self, Status> {
         let scope = decode_scope(request.scope.as_ref())?;
-        require(request.restored_at != Some(0), "a restore's log position is positive")?;
+        require(
+            writer_continuation_restored_valid(request.restored_at.is_some(), request.restored_at.unwrap_or(0)),
+            "a restore's log position is positive",
+        )?;
         Ok(Self { scope, restored_at: request.restored_at })
     }
 }
@@ -213,7 +222,7 @@ impl TryFrom<proto::ConfirmScopesRequest> for DecodedConfirmScopes {
     fn try_from(request: proto::ConfirmScopesRequest) -> Result<Self, Status> {
         const MESSAGE: &str = "Confirm scopes requires 1 to 1024 distinct database ids";
         require_at_most(request.database_ids.len(), MAX_HEADS, crate::protocol::proto::refusal::LimitKind::BatchSize, MESSAGE)?;
-        require(!request.database_ids.is_empty(), MESSAGE)?;
+        require(confirm_scopes_nonempty(request.database_ids.len()), MESSAGE)?;
         let mut seen = BTreeSet::new();
         let mut database_ids = Vec::with_capacity(request.database_ids.len());
         for bytes in request.database_ids {
@@ -238,7 +247,10 @@ impl TryFrom<proto::RouteChangesRequest> for DecodedRouteChanges {
     fn try_from(request: proto::RouteChangesRequest) -> Result<Self, Status> {
         let pool = route_pool(request.pool.as_deref())?;
         let limit = route_limit(request.limit, "invalid route changes page size")?;
-        let wait = Duration::from_millis(u64::from(request.wait_millis)).min(crate::protocol::fields::MAX_READ_WAIT);
+        let wait = Duration::from_millis(route_wait_clamped(
+            request.wait_millis,
+            crate::protocol::fields::MAX_READ_WAIT.as_millis() as u64,
+        ));
         Ok(Self { pool, after: RoutePosition(request.after), wait, limit })
     }
 }
@@ -305,7 +317,7 @@ impl TryFrom<proto::SealsAfterRequest> for DecodedSealsAfter {
                 let invalid = || invalid_request_status("invalid seal history genesis anchor");
                 let segment = SegmentId(u128::from_be_bytes(genesis.segment_id.as_ref().try_into().map_err(|_| invalid())?));
                 let chain = genesis.chain_base.as_ref().try_into().map_err(|_| invalid())?;
-                require(genesis.position <= through.position, "invalid seal history genesis anchor")?;
+                require(seal_history_genesis_within(genesis.position, through.position), "invalid seal history genesis anchor")?;
                 Ok(HistoryStart::Genesis { segment, chain, position: Lsn(genesis.position) })
             }
         };
@@ -328,8 +340,11 @@ impl TryFrom<proto::RestoreChainRequest> for DecodedRestoreChain {
 
     fn try_from(request: proto::RestoreChainRequest) -> Result<Self, Status> {
         let database = decode_database_id(&request.database_id)?;
-        let from_marker = request.from_marker.map(|marker| std::num::NonZeroU64::new(marker)
-            .ok_or_else(|| invalid_request_status("restore chain from_marker must be nonzero"))).transpose()?;
+        require(
+            restore_chain_marker_valid(request.from_marker.is_some(), request.from_marker.unwrap_or(0)),
+            "restore chain from_marker must be nonzero",
+        )?;
+        let from_marker = request.from_marker.and_then(std::num::NonZeroU64::new);
         Ok(Self { database, from_marker })
     }
 }
@@ -430,7 +445,7 @@ impl TryFrom<proto::PoolWatchRequest> for DecodedPoolWatch {
                 }));
             }
         }
-        require(request.follow.len() <= MAX_FOLLOWED_BY_ID, "adapter pool watch follows at most 1024 databases by id")?;
+        require(pool_watch_follow_within(request.follow.len(), MAX_FOLLOWED_BY_ID), "adapter pool watch follows at most 1024 databases by id")?;
         let mut follow = BTreeSet::new();
         for database in &request.follow {
             require(follow.insert(decode_database_id(database)?.uuid()), "adapter pool watch repeats a followed database")?;
@@ -576,44 +591,49 @@ impl TryFrom<proto::FiredDeadlinesRequest> for DecodedFiredDeadlines {
     type Error = Status;
 
     fn try_from(request: proto::FiredDeadlinesRequest) -> Result<Self, Status> {
-        use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE, valid_role};
+        use rtdb_history::row_deadline::{DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE};
         require(!request.pool.is_empty(), "a fired deadline page names its pool")?;
-        let narrowed = !request.purpose.is_empty() || !request.row_key_prefix.is_empty();
-        let table = match fired(request.table.is_some(), request.table_prefix.is_some(), request.one_per_database, narrowed) {
-            Fired::Table => Some(FiredDeadlineTable::Exact(due_table(request.table)?)),
-            Fired::Prefix => {
-                let prefix = request.table_prefix.unwrap_or_default();
-                require(rtdb_typed::model::typed_table(&prefix.schema, &prefix.name), "invalid typed fired deadline table prefix")?;
-                Some(FiredDeadlineTable::Prefix(TableRef::new(prefix.schema, prefix.name)))
-            }
-            Fired::OnePerDatabase => None,
-            Fired::Unformed => return Err(invalid_request_status(
-                "a fired deadline page names one table, one table prefix or one due per database, which takes no purpose or row key prefix",
-            )),
-        };
-        let selection = match table {
-            Some(table) => {
-                require(valid_role(&request.purpose), "a fired deadline page names one valid purpose")?;
-                require(request.row_key_prefix.len() <= MAX_ROW_KEY_PREFIX, "invalid fired deadline row key prefix")?;
-                DecodedFiredSelection::Rows { table, purpose: request.purpose, row_key_prefix: request.row_key_prefix }
-            }
-            None => DecodedFiredSelection::OnePerDatabase,
-        };
+        let selection = decode_fired_selection(
+            request.table, request.table_prefix, request.one_per_database, request.purpose, request.row_key_prefix,
+        )?;
         let limit = admit_page_limit(request.limit, DEFAULT_FIRED_PAGE_SIZE, MAX_FIRED_PAGE_SIZE,
             "invalid fired deadline page size")?;
         require_token(request.continuation.as_ref(), *FIRED_DEADLINES_CURSOR_BYTES, "invalid fired deadline continuation")?;
-        Ok(Self {
-            pool: Pool::new(request.pool),
-            selection,
-            limit,
-            continuation: request.continuation,
-        })
+        Ok(Self { pool: Pool::new(request.pool), selection, limit, continuation: request.continuation })
     }
 }
 
+fn decode_fired_selection(
+    table: Option<proto::Table>, table_prefix: Option<proto::Table>, one_per_database: bool,
+    purpose: String, row_key_prefix: Bytes,
+) -> Result<DecodedFiredSelection, Status> {
+    let narrowed = fired_deadline_narrowed(!purpose.is_empty(), !row_key_prefix.is_empty());
+    let table = match fired(table.is_some(), table_prefix.is_some(), one_per_database, narrowed) {
+        Fired::Table => Some(FiredDeadlineTable::Exact(due_table(table)?)),
+        Fired::Prefix => {
+            let prefix = table_prefix.ok_or_else(|| invalid_request_status("invalid typed fired deadline table prefix"))?;
+            require(rtdb_typed::model::typed_table(&prefix.schema, &prefix.name), "invalid typed fired deadline table prefix")?;
+            Some(FiredDeadlineTable::Prefix(TableRef::new(prefix.schema, prefix.name)))
+        }
+        Fired::OnePerDatabase => None,
+        Fired::Unformed => return Err(invalid_request_status(
+            "a fired deadline page names one table, one table prefix or one due per database, which takes no purpose or row key prefix",
+        )),
+    };
+    let Some(table) = table else { return Ok(DecodedFiredSelection::OnePerDatabase); };
+    require(rtdb_history::row_deadline::valid_role(&purpose), "a fired deadline page names one valid purpose")?;
+    require(row_key_prefix.len() <= MAX_ROW_KEY_PREFIX, "invalid fired deadline row key prefix")?;
+    Ok(DecodedFiredSelection::Rows { table, purpose, row_key_prefix })
+}
+
 fn due_table(table: Option<proto::Table>) -> Result<TableRef, Status> {
-    let table = table.filter(|table| !table.schema.is_empty() && !table.name.is_empty())
-        .ok_or_else(|| invalid_request_status("adapter table requires a schema and name"))?;
+    let valid = match &table {
+        Some(t) => due_table_valid(true, !t.schema.is_empty(), !t.name.is_empty()),
+        None => due_table_valid(false, false, false),
+    };
+    let Some(table) = table.filter(|_| valid) else {
+        return Err(invalid_request_status("adapter table requires a schema and name"));
+    };
     Ok(TableRef::new(table.schema, table.name))
 }
 
@@ -836,61 +856,54 @@ pub struct DecodedFork {
 
 impl DecodedFork {
     /// Decodes a fork order and its Exact parent seal.
-    pub fn decode(
-        request: &proto::ForkRequest,
-    ) -> Result<Self, Status> {
+    pub fn decode(request: &proto::ForkRequest) -> Result<Self, Status> {
         use crate::protocol::fields::{exact_writer_seal, reserved_uuid};
-
         let ForkForm { child, parent, inherits, audience } = carried::fork(request);
         let child = reserved_uuid(child)?;
-        let bound = rtdb_log::feed_key::MAX_FEED_KEY;
-        require_at_most(request.feed_key.len(), bound, proto::refusal::LimitKind::FeedKeyBytes, "adapter feed key is too long")?;
-        let retry_key = ForkRetryKey::from_wire(&request.retry_key)
-            .map_err(|error| invalid_request_status(error.message.unwrap_or_default()))?;
+        let (retry_key, statement, audience) = decode_fork_metadata(request, audience)?;
         let cut = request.parent_cut.as_ref().ok_or_else(|| invalid_request_status("adapter fork requires a parent cut"))?
             .told().map_err(field_refused)?;
-        let parent = Db(uuid::Uuid::from_bytes(decode_database_id(parent.unwrap_or_default())?.0));
+        let parent = Db(uuid::Uuid::from_bytes(decode_database_id(parent.ok_or_else(|| invalid_request_status("adapter database id must be 16 bytes"))?)?.0));
         require(parent != child, "adapter fork requires a distinct child")?;
         require(ends_a_parent(cut.position, cut.time_micros.is_some()), "adapter fork requires an exact timed parent cut")?;
         let filter = limit_of("fork.inherits", inherits).map_err(field_refused)?;
         let filter = filter.map(|filter| decode_fork_filter(&filter.entries)).transpose()?;
-        let purpose = match proto::ForkPurpose::try_from(request.purpose) {
-            Ok(proto::ForkPurpose::Continue) => ForkPurpose::Continue,
-            Ok(proto::ForkPurpose::Branch) => ForkPurpose::Branch,
-            Ok(proto::ForkPurpose::Unspecified) | Err(_) =>
-                return Err(invalid_request_status("adapter fork requires a purpose: continue the database or branch from it")),
-        };
+        let purpose = decode_fork_purpose(request.purpose)?;
         require_pair(filter.is_some(), Bound::Needs, purpose == ForkPurpose::Branch, "a fork that continues its parent takes no filter")?;
         let invalid = || invalid_request_status("adapter fork requires the parent's committed Exact seal with inline genesis");
-        let seal = request.parent_seal.as_ref()
-            .ok_or_else(|| invalid_request_status("adapter fork requires exactly one parent cut proof"))?;
+        let seal = request.parent_seal.as_ref().ok_or_else(|| invalid_request_status("adapter fork requires exactly one parent cut proof"))?;
         let writer = exact_writer_seal(seal).map_err(|_| invalid())?;
-        if writer.genesis.db.db.0.to_be_bytes() != *parent.0.as_bytes() {
-            return Err(invalid());
-        }
+        require(writer.genesis.db.db.0.to_be_bytes() == *parent.0.as_bytes(), "adapter fork requires the parent's committed Exact seal with inline genesis")?;
         let evidence = writer.bytes().ok_or_else(invalid)?;
-        let statement = request.statement.as_ref().map(|sent| {
-            BirthStatement::from_slice(sent).ok_or_else(|| invalid_request_status(STATEMENT_REQUIRED))
-        }).transpose()?;
-        let audience = limit_of("fork.bound_to", audience).map_err(field_refused)?.map(|sent| {
-            <[u8; 32]>::try_from(sent).map(AdmittedDigest::new)
-                .map_err(|_| invalid_request_status("an audience digest is exactly 32 bytes"))
-        }).transpose()?;
         Ok(Self {
-            child,
-            parent,
-            cut: TerminalCut { position: cut.position, time_micros: cut.time_micros },
-            filter,
-            custody_edep: request.custody_edep,
-            mode: lifecycle_mode(request.mode),
-            feed_key: request.feed_key.to_vec(),
-            retry_key,
-            evidence,
-            statement,
-            audience,
-            purpose,
+            child, parent, cut: TerminalCut { position: cut.position, time_micros: cut.time_micros }, filter,
+            custody_edep: request.custody_edep, mode: lifecycle_mode(request.mode), feed_key: request.feed_key.to_vec(),
+            retry_key, evidence, statement, audience, purpose,
         })
     }
+}
+
+fn decode_fork_purpose(raw: i32) -> Result<ForkPurpose, Status> {
+    match proto::ForkPurpose::try_from(raw) {
+        Ok(proto::ForkPurpose::Continue) => Ok(ForkPurpose::Continue),
+        Ok(proto::ForkPurpose::Branch) => Ok(ForkPurpose::Branch),
+        Ok(proto::ForkPurpose::Unspecified) | Err(_) =>
+                return Err(invalid_request_status("adapter fork requires a purpose: continue the database or branch from it")),
+    }
+}
+
+fn decode_fork_metadata(
+    request: &proto::ForkRequest, audience: Option<rtdb_wire::told::reach::Reach<&[u8]>>,
+) -> Result<(ForkRetryKey, Option<BirthStatement>, Option<AdmittedDigest>), Status> {
+    require_at_most(request.feed_key.len(), rtdb_log::feed_key::MAX_FEED_KEY, proto::refusal::LimitKind::FeedKeyBytes, "adapter feed key is too long")?;
+    let retry_key = ForkRetryKey::from_wire(&request.retry_key).map_err(|error| invalid_request_status(error.to_string()))?;
+    let statement = request.statement.as_ref().map(|sent| {
+        BirthStatement::from_slice(sent).ok_or_else(|| invalid_request_status(STATEMENT_REQUIRED))
+    }).transpose()?;
+    let audience = limit_of("fork.bound_to", audience).map_err(field_refused)?.map(|sent| {
+        <[u8; 32]>::try_from(sent).map(AdmittedDigest::new).map_err(|_| invalid_request_status("an audience digest is exactly 32 bytes"))
+    }).transpose()?;
+    Ok((retry_key, statement, audience))
 }
 
 fn decode_fork_filter(entries: &[proto::ForkFilterEntry]) -> Result<rtdb_history::fork_filter::ForkFilter, Status> {
@@ -929,40 +942,44 @@ impl TryFrom<proto::AttachRequest> for DecodedAttach {
         use LifecycleDecodeError::{Invalid, Malformed};
         let child = crate::protocol::fields::reserved_uuid(&request.child_database_id).map_err(Malformed)?;
         let fork_retry_key = ForkRetryKey::from_wire(&request.fork_retry_key)
-            .map_err(|error| Malformed(invalid_request_status(error.message.unwrap_or_default())))?;
-        require(request.name.as_deref().is_none_or(|name| !name.is_empty()), "an explicit route name is not empty")
+            .map_err(|error| Malformed(invalid_request_status(error.to_string())))?;
+        let has_nonempty_name = request.name.as_deref().map(|n| !n.is_empty());
+        require(attach_route_name_valid(has_nonempty_name.is_some(), has_nonempty_name == Some(true)), "an explicit route name is not empty")
             .map_err(Malformed)?;
         let name = request.name.as_deref().map(DatabaseName::parse).transpose()
             .map_err(|error| Invalid { database: child, error })?;
-        let named = audience(
-            request.tenant_disposition.is_some(), request.fresh_tenant_disposition.is_some(), request.fresh_publication_consent.is_some(),
-        );
-        let invalid = |error| Invalid { database: child, error };
-        let ceilings = explicit_ceilings(request.fresh_tenant_disposition.as_ref().or(request.tenant_disposition.as_ref()))
-            .map_err(invalid)?;
-        let audience = match named {
-            Audience::Fresh => {
-                let consent = request.fresh_publication_consent.unwrap_or_default();
-                let audience = tenant_disposition(request.fresh_tenant_disposition).map_err(invalid)?
-                    .ok_or_else(|| Malformed(invalid_request_status("a fresh tenant disposition requires an audience")))?;
-                AttachAudience::Fresh { audience, consent: PublicationConsent {
-                    subject_public_key: consent.subject_public_key.to_vec(), signed_statement: consent.signed_statement.to_vec(),
-                } }
-            }
-            Audience::Inherited => AttachAudience::Inherited(tenant_disposition(request.tenant_disposition).map_err(invalid)?),
-            Audience::TwoNamed => return Err(Malformed(invalid_request_status(
-                "inherited and fresh tenant dispositions are mutually exclusive"))),
-            Audience::Unpaired => return Err(Malformed(invalid_request_status(
-                "a fresh tenant disposition and its publication consent are given together"))),
-        };
-        Ok(Self {
-            child,
-            fork_retry_key,
-            name,
-            audience,
-            ceilings,
-        })
+        let (audience, ceilings) = decode_attach_audience(child, &request)?;
+        Ok(Self { child, fork_retry_key, name, audience, ceilings })
     }
+}
+
+fn decode_attach_audience(
+    child: Db, request: &proto::AttachRequest,
+) -> Result<(AttachAudience, rtdb_domain::tenant::ExplicitCeilings), LifecycleDecodeError> {
+    use LifecycleDecodeError::{Invalid, Malformed};
+    let named = audience(
+        request.tenant_disposition.is_some(), request.fresh_tenant_disposition.is_some(), request.fresh_publication_consent.is_some(),
+    );
+    let invalid = |error| Invalid { database: child, error };
+    let ceilings = explicit_ceilings(request.fresh_tenant_disposition.as_ref().or(request.tenant_disposition.as_ref()))
+        .map_err(invalid)?;
+    let audience = match named {
+        Audience::Fresh => {
+            let consent = request.fresh_publication_consent.as_ref()
+                .ok_or_else(|| Malformed(invalid_request_status("a fresh tenant disposition and its publication consent are given together")))?;
+            let audience = tenant_disposition(request.fresh_tenant_disposition.clone()).map_err(invalid)?
+                .ok_or_else(|| Malformed(invalid_request_status("a fresh tenant disposition requires an audience")))?;
+            AttachAudience::Fresh { audience, consent: PublicationConsent {
+                subject_public_key: consent.subject_public_key.to_vec(), signed_statement: consent.signed_statement.to_vec(),
+            } }
+        }
+        Audience::Inherited => AttachAudience::Inherited(tenant_disposition(request.tenant_disposition.clone()).map_err(invalid)?),
+        Audience::TwoNamed => return Err(Malformed(invalid_request_status(
+            "inherited and fresh tenant dispositions are mutually exclusive"))),
+        Audience::Unpaired => return Err(Malformed(invalid_request_status(
+            "a fresh tenant disposition and its publication consent are given together"))),
+    };
+    Ok((audience, ceilings))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -996,7 +1013,9 @@ pub fn hold_decision(wire: Option<rtdb_wire::admission::v1::HoldDecision>) -> Re
 
 /// The mode that a lifecycle request states. One that was left out is no mode, and so is an unknown number.
 fn lifecycle_mode(told: i32) -> Option<proto::LifecycleMode> {
-    proto::LifecycleMode::try_from(told).ok().filter(|mode| *mode != proto::LifecycleMode::Unspecified)
+    let parsed = proto::LifecycleMode::try_from(told).ok();
+    let is_unspec = parsed == Some(proto::LifecycleMode::Unspecified);
+    parsed.filter(|_| lifecycle_mode_admitted(true, is_unspec))
 }
 
 /// The cut that an order names in `field`, which is one of `database`. An order that leaves out the position is refused.
@@ -1095,10 +1114,7 @@ impl TryFrom<&proto::SealTerminalRequest> for DecodedSealTerminal {
     type Error = LifecycleDecodeError;
 
     fn try_from(request: &proto::SealTerminalRequest) -> Result<Self, Self::Error> {
-        use crate::protocol::fields::reserved_uuid;
-        use proto::seal_terminal_request::Cause;
-        use LifecycleDecodeError::{Invalid, Malformed};
-
+        use LifecycleDecodeError::Malformed;
         let SealForm { database, successor: named_successor } = carried::terminal_seal(request);
         let database = Db(uuid::Uuid::from_bytes(decode_database_id(database).map_err(Malformed)?.0));
         retry_key(&request.retry_key).map_err(Malformed)?;
@@ -1108,57 +1124,60 @@ impl TryFrom<&proto::SealTerminalRequest> for DecodedSealTerminal {
             .ok_or_else(|| Malformed(invalid_request_status("adapter seal_terminal requires a retention duration in seconds")))?;
         let cut = named_cut("expected_head", request.expected_head.as_ref(), database).map_err(Malformed)?;
         let mode = lifecycle_mode(request.mode);
-        let (successor, split_children, split_source) = match &request.cause {
-            Some(Cause::SuccessorDatabaseId(_)) => {
-                let successor = uuid::Uuid::from_bytes(decode_database_id(named_successor.unwrap_or_default()).map_err(Malformed)?.0);
-                require(database.0 != successor, "adapter seal_terminal names the database as its own successor")
-                    .map_err(Malformed)?;
-                if successor.is_nil() && mode == Some(proto::LifecycleMode::Order) {
-                    let error = Anomaly::from_code(crate::protocol::errors::DATABASE_ID, "A terminal successor requires a nonzero database id");
-                    return Err(Invalid { database, error });
-                }
-                (successor, Vec::new(), None)
-            }
-            Some(Cause::Split(split)) => {
-                require(ends_a_parent(cut.position, cut.time_micros.is_some()), "adapter split requires a positive cut and its recorded time")
-                    .map_err(Malformed)?;
-                let split_source = split.source.as_ref().map(|source| {
-                    let database = reserved_uuid(&source.database_id)?;
-                    let source = source.told().map_err(field_refused)?;
-                    require(ends_a_parent(source.position, source.time_micros.is_some()), "adapter split source requires a positive cut and its recorded time")?;
-                    Ok(TerminalSource { database, cut: TerminalCut { position: source.position, time_micros: source.time_micros } })
-                }).transpose().map_err(Malformed)?;
-                require(splits(split.children.len(), split_source.is_some()), "adapter split has an invalid number of children").map_err(Malformed)?;
-                let limit = logkeeper_contract::MAX_SPLIT_SUCCESSORS;
-                require_at_most(split.children.len(), limit, proto::refusal::LimitKind::SplitChildren, "adapter split has an invalid number of children").map_err(Malformed)?;
-                let mut ids = BTreeSet::new();
-                let mut children = Vec::with_capacity(split.children.len());
-                for child in &split.children {
-                    let child_db = reserved_uuid(&child.database_id).map_err(Malformed)?;
-                    require(child_db != database && ids.insert(child_db), "adapter split requires distinct child databases")
-                        .map_err(Malformed)?;
-                    let digest = child.filter_digest.as_ref().try_into()
-                        .map_err(|_| Malformed(invalid_request_status("adapter split child requires a 32-byte filter digest")))?;
-                    children.push((child_db, digest));
-                }
-                (uuid::Uuid::nil(), children, split_source)
-            }
-            None => return Err(Malformed(invalid_request_status("adapter seal_terminal requires a cause"))),
-        };
+        let (successor, split_children, split_source) = decode_seal_cause(database, cut, mode, &request.cause, named_successor)?;
         let evidence = TerminalSealEvidenceRecord {
-            database,
-            successor,
-            cut_version: rtdb_value::coord::Version(cut.position),
-            cut_time_micros: cut.time_micros,
-            capture_digest,
-            sealed_batch: None,
-            split_children,
-            split_source,
-            retain_for,
-            retain_until_micros: None,
+            database, successor, cut_version: rtdb_value::coord::Version(cut.position),
+            cut_time_micros: cut.time_micros, capture_digest, sealed_batch: None,
+            split_children, split_source, retain_for, retain_until_micros: None,
         };
         Ok(Self { evidence, mode, retry_key: request.retry_key.clone() })
     }
+}
+
+fn decode_seal_cause(
+    database: Db, cut: TerminalCut, mode: Option<proto::LifecycleMode>,
+    cause: &Option<proto::seal_terminal_request::Cause>, named_successor: Option<&[u8]>,
+) -> Result<(uuid::Uuid, Vec<(Db, [u8; 32])>, Option<TerminalSource>), LifecycleDecodeError> {
+    use proto::seal_terminal_request::Cause;
+    use LifecycleDecodeError::{Invalid, Malformed};
+    match cause {
+        Some(Cause::SuccessorDatabaseId(_)) => {
+            let bytes = named_successor.ok_or_else(|| Malformed(invalid_request_status("adapter database id must be 16 bytes")))?;
+            let successor = uuid::Uuid::from_bytes(decode_database_id(bytes).map_err(Malformed)?.0);
+            require(database.0 != successor, "adapter seal_terminal names the database as its own successor").map_err(Malformed)?;
+            if seal_terminal_successor_nil_order(successor.is_nil(), mode == Some(proto::LifecycleMode::Order)) {
+                let error = Anomaly::from_code(crate::protocol::errors::DATABASE_ID, "A terminal successor requires a nonzero database id");
+                return Err(Invalid { database, error });
+            }
+            Ok((successor, Vec::new(), None))
+        }
+        Some(Cause::Split(split)) => decode_split_cause(database, cut, split).map_err(Malformed),
+        None => Err(Malformed(invalid_request_status("adapter seal_terminal requires a cause"))),
+    }
+}
+
+fn decode_split_cause(
+    database: Db, cut: TerminalCut, split: &proto::TerminalSplit,
+) -> Result<(uuid::Uuid, Vec<(Db, [u8; 32])>, Option<TerminalSource>), Status> {
+    use crate::protocol::fields::reserved_uuid;
+    require(ends_a_parent(cut.position, cut.time_micros.is_some()), "adapter split requires a positive cut and its recorded time")?;
+    let split_source = split.source.as_ref().map(|source| {
+        let database = reserved_uuid(&source.database_id)?;
+        let source = source.told().map_err(field_refused)?;
+        require(ends_a_parent(source.position, source.time_micros.is_some()), "adapter split source requires a positive cut and its recorded time")?;
+        Ok(TerminalSource { database, cut: TerminalCut { position: source.position, time_micros: source.time_micros } })
+    }).transpose()?;
+    require(splits(split.children.len(), split_source.is_some()), "adapter split has an invalid number of children")?;
+    require_at_most(split.children.len(), logkeeper_contract::MAX_SPLIT_SUCCESSORS, proto::refusal::LimitKind::SplitChildren, "adapter split has an invalid number of children")?;
+    let mut ids = BTreeSet::new();
+    let mut children = Vec::with_capacity(split.children.len());
+    for child in &split.children {
+        let child_db = reserved_uuid(&child.database_id)?;
+        require(split_child_distinct(child_db != database, ids.insert(child_db)), "adapter split requires distinct child databases")?;
+        let digest = child.filter_digest.as_ref().try_into().map_err(|_| invalid_request_status("adapter split child requires a 32-byte filter digest"))?;
+        children.push((child_db, digest));
+    }
+    Ok((uuid::Uuid::nil(), children, split_source))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1199,7 +1218,7 @@ impl TryFrom<&proto::ListForksRequest> for DecodedListForks {
     type Error = Status;
 
     fn try_from(request: &proto::ListForksRequest) -> std::result::Result<Self, Status> {
-        let after = if request.after.is_empty() { None } else {
+        let after = if !list_forks_has_after(request.after.len()) { None } else {
             Some(Db(uuid::Uuid::from_bytes(decode_database_id(&request.after)?.0)))
         };
         Ok(Self { scope: decode_scope(request.scope.as_ref())?, after })
@@ -1236,7 +1255,7 @@ fn decode_scope(scope: Option<&proto::ScopeRef>) -> std::result::Result<ScopeRef
     let scope = scope.ok_or_else(|| invalid_request_status("adapter request must name its serving scope"))?;
     let database = decode_database_id(&scope.database_id)?;
     let database_id = Db(uuid::Uuid::from_bytes(database.0));
-    require(scope.writer_epoch > 0, "adapter scope reference requires an installed writer epoch")?;
+    require(scope_writer_epoch_valid(scope.writer_epoch), "adapter scope reference requires an installed writer epoch")?;
     Ok(ScopeRef { database_id, writer_epoch: scope.writer_epoch })
 }
 

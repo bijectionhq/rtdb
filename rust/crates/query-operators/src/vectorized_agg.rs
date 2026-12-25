@@ -49,6 +49,7 @@ use crate::morsel::{
     MorselConfig, MorselOutcome, ScopedMorselWork, run_morsel_workers, slice_arrow_batch_readonly,
 };
 use crate::reduction::{AggregateTypes, ScalarState, without_nullability};
+use crate::vectorized_agg_step::{self, TextNullability};
 
 pub(crate) fn agg_size_error() -> rtdb_value::error::Anomaly {
     invalid(crate::errors::AGGREGATE_SIZE, "Vectorized aggregate state exceeds addressable memory")
@@ -164,6 +165,31 @@ fn for_each_where(
     Ok(())
 }
 
+fn count_filtered_nulls(sel: &PredicateSelection, nulls: &NullBuffer, work: &impl BatchWork) -> Result<usize> {
+    let mut total = 0usize;
+    let sel_chunks = sel.mask().values().bit_chunks();
+    let null_chunks = nulls.inner().bit_chunks();
+    for (idx, (a, b)) in sel_chunks.iter().zip(null_chunks.iter()).enumerate() {
+        if idx & 15 == 0 { work.check_cancelled()?; }
+        total += (a & b).count_ones() as usize;
+    }
+    if sel_chunks.remainder_len() > 0 {
+        total += (sel_chunks.remainder_bits() & null_chunks.remainder_bits()).count_ones() as usize;
+    }
+    Ok(total)
+}
+
+fn global_count_delta(
+    len: usize, filter: Option<&PredicateSelection>, col_nulls: Option<&NullBuffer>, work: &impl BatchWork,
+) -> Result<usize> {
+    match (filter, col_nulls) {
+        (None, None) => Ok(len),
+        (Some(sel), None) => Ok(sel.count()),
+        (None, Some(nulls)) => Ok(len - nulls.null_count()),
+        (Some(sel), Some(nulls)) => count_filtered_nulls(sel, nulls, work),
+    }
+}
+
 /// Attempts to accumulate `COUNT(*)` or `COUNT(col)` directly over Arrow arrays
 /// and bitmaps. Returns `Ok(true)` if handled, or `Ok(false)` to fall back.
 #[allow(clippy::indexing_slicing, reason = "A row is below the page length, and a group is below the count its states were sized to.")]
@@ -177,46 +203,23 @@ pub(crate) fn try_accumulate_counts(
     work: &impl BatchWork,
 ) -> Result<bool> {
     let len = batch.len;
-    if len == 0 {
-        return Ok(true);
-    }
+    if len == 0 { return Ok(true); }
     let col_nulls = match counted_rows(batch, all, argument) {
         None => return Ok(false),
         Some(CountedRows::None) => return Ok(true),
         Some(CountedRows::All) => None,
         Some(CountedRows::Present(nulls)) => Some(nulls),
     };
-
     match mapping {
         GroupMapping::Global(_) => {
-            let delta: usize = match (filter, col_nulls) {
-                (None, None) => len,
-                (Some(sel), None) => sel.count(),
-                (None, Some(nulls)) => len - nulls.null_count(),
-                (Some(sel), Some(nulls)) => {
-                    let mut total = 0usize;
-                    let sel_chunks = sel.mask().values().bit_chunks();
-                    let null_chunks = nulls.inner().bit_chunks();
-                    for (idx, (a, b)) in sel_chunks.iter().zip(null_chunks.iter()).enumerate() {
-                        if idx & 15 == 0 {
-                            work.check_cancelled()?;
-                        }
-                        total += (a & b).count_ones() as usize;
-                    }
-                    if sel_chunks.remainder_len() > 0 {
-                        total += (sel_chunks.remainder_bits() & null_chunks.remainder_bits()).count_ones() as usize;
-                    }
-                    total
-                }
-            };
+            let delta = global_count_delta(len, filter, col_nulls, work)?;
             counts[0] = counts[0].wrapping_add(delta as i64);
-            Ok(true)
         }
         GroupMapping::Grouped(_) => {
             for_each_kept(len, col_nulls, mapping, filter, work, |_, group| counts[group] = counts[group].wrapping_add(1))?;
-            Ok(true)
         }
     }
+    Ok(true)
 }
 
 // ============================================================================
@@ -306,37 +309,36 @@ impl VectorizedAccumulator {
     }
 
     pub(crate) fn ensure(&mut self, count: usize) -> Result<()> {
-        let current = self.len();
-        if current >= count {
+        let Some(additional) = vectorized_agg_step::ensure_growth_needed(self.len(), count) else {
             return Ok(());
-        }
+        };
         let bytes = self.storage_bytes_for(count)?;
         let reservation = self.memory.reserve(bytes)?;
         match &mut self.storage {
             AccStorage::Linear { sums, counts } => {
-                sums.reserve_exact(count - current);
-                counts.reserve_exact(count - current);
+                sums.reserve_exact(additional);
+                counts.reserve_exact(additional);
                 sums.resize(count, 0);
                 counts.resize(count, 0);
             }
             AccStorage::ExactFloat { sums, .. } => {
-                sums.reserve_exact(count - current);
+                sums.reserve_exact(additional);
                 sums.resize_with(count, LinearSum::default);
             }
             AccStorage::I64 { values, valid } => {
-                values.reserve_exact(count - current);
-                valid.reserve_exact(count - current);
+                values.reserve_exact(additional);
+                valid.reserve_exact(additional);
                 values.resize(count, 0);
                 valid.resize(count, 0);
             }
             AccStorage::F64 { values, valid } => {
-                values.reserve_exact(count - current);
-                valid.reserve_exact(count - current);
+                values.reserve_exact(additional);
+                valid.reserve_exact(additional);
                 values.resize(count, 0.0);
                 valid.resize(count, 0);
             }
             AccStorage::Utf8 { values, .. } => {
-                values.reserve_exact(count - current);
+                values.reserve_exact(additional);
                 values.resize(count, None);
             }
         }
@@ -355,25 +357,16 @@ impl VectorizedAccumulator {
     }
 
     fn storage_bytes_for(&self, count: usize) -> Result<usize> {
-        match &self.storage {
-            AccStorage::Linear { .. } => count
-                .checked_mul(size_of::<i128>() + size_of::<i64>())
-                .ok_or_else(agg_size_error),
-            AccStorage::ExactFloat { fraction_bytes, .. } => count
-                .checked_mul(size_of::<LinearSum>())
-                .and_then(|b| b.checked_add(*fraction_bytes))
-                .ok_or_else(agg_size_error),
-            AccStorage::I64 { .. } => count
-                .checked_mul(size_of::<i64>() + size_of::<u8>())
-                .ok_or_else(agg_size_error),
-            AccStorage::F64 { .. } => count
-                .checked_mul(size_of::<f64>() + size_of::<u8>())
-                .ok_or_else(agg_size_error),
-            AccStorage::Utf8 { string_bytes, .. } => count
-                .checked_mul(size_of::<Option<String>>())
-                .and_then(|b| b.checked_add(*string_bytes))
-                .ok_or_else(agg_size_error),
-        }
+        let bytes = match &self.storage {
+            AccStorage::Linear { .. } => vectorized_agg_step::flat_pair_bytes(count, size_of::<i128>() + size_of::<i64>()),
+            AccStorage::ExactFloat { fraction_bytes, .. } =>
+                vectorized_agg_step::flat_plus_extra_bytes(count, size_of::<LinearSum>(), *fraction_bytes),
+            AccStorage::I64 { .. } => vectorized_agg_step::flat_pair_bytes(count, size_of::<i64>() + size_of::<u8>()),
+            AccStorage::F64 { .. } => vectorized_agg_step::flat_pair_bytes(count, size_of::<f64>() + size_of::<u8>()),
+            AccStorage::Utf8 { string_bytes, .. } =>
+                vectorized_agg_step::flat_plus_extra_bytes(count, size_of::<Option<String>>(), *string_bytes),
+        };
+        bytes.ok_or_else(agg_size_error)
     }
 
     /// Sets the reservation to what the groups hold now.
@@ -398,11 +391,41 @@ impl VectorizedAccumulator {
         self.try_accumulate_placed(batch, argument, mapping, filter, group_count, None, work)
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn accumulate_storage(
+        &mut self,
+        array: &dyn Array,
+        mapping: GroupMapping<'_>,
+        filter: Option<&PredicateSelection>,
+        winners: Option<(&mut PaidVec<usize>, usize)>,
+        work: &impl BatchWork,
+    ) -> Result<bool> {
+        let is_min = self.kind.is_min();
+        match &mut self.storage {
+            AccStorage::Linear { sums, counts } => {
+                let cells = array.as_primitive::<Int64Type>();
+                accumulate_integer_sum(sums, counts, cells.values(), cells.nulls(), mapping, filter, work)?;
+                Ok(false)
+            }
+            AccStorage::ExactFloat { sums, fraction_bytes } =>
+                accumulate_exact_float_storage(sums, fraction_bytes, array, mapping, filter, work),
+            AccStorage::I64 { values, valid } => {
+                let cells = array.as_primitive::<Int64Type>();
+                accumulate_extremum(values, valid, cells.values(), cells.nulls(), mapping, filter, is_min, work,
+                    |value, kept| scalar_order::integers(value.into(), kept.into()), |_, _| {})?;
+                Ok(false)
+            }
+            AccStorage::F64 { values, valid } =>
+                accumulate_f64_storage(values, valid, array, mapping, filter, is_min, winners, work),
+            AccStorage::Utf8 { values, string_bytes } =>
+                accumulate_utf8_storage(values, string_bytes, array, mapping, filter, is_min, work),
+        }
+    }
+
     /// [`Self::try_accumulate`] that also keeps, for a DOUBLE extremum, the input row of each group's winner. `winners`
     /// holds those rows and the input row of the batch's first row. A parallel merge reads them to keep the first of
     /// two values the order ties.
     #[allow(clippy::too_many_arguments)]
-    #[allow(clippy::indexing_slicing, reason = "A row is below the page length, and a group is below the count its states were sized to.")]
     fn try_accumulate_placed(
         &mut self,
         batch: &ColumnBatch,
@@ -418,38 +441,8 @@ impl VectorizedAccumulator {
         if let Some((rows, _)) = &mut winners { rows.fill_to(group_count, usize::MAX)?; }
         // Every aggregate here skips a NULL.
         if batch.len == 0 || array.data_type() == &DataType::Null { return Ok(true); }
-        let is_min = self.kind.is_min();
-        match &mut self.storage {
-            AccStorage::Linear { sums, counts } => {
-                let cells = array.as_primitive::<Int64Type>();
-                accumulate_integer_sum(sums, counts, cells.values(), cells.nulls(), mapping, filter, work)?;
-            }
-            AccStorage::ExactFloat { sums, fraction_bytes } => {
-                let cells = array.as_primitive::<Float64Type>();
-                let added = accumulate_exact_float_sum(sums, cells.values(), cells.nulls(), mapping, filter, work)?;
-                if added > 0 {
-                    *fraction_bytes = fraction_bytes.checked_add(added).ok_or_else(agg_size_error)?;
-                    self.settle()?;
-                }
-            }
-            AccStorage::I64 { values, valid } => {
-                let cells = array.as_primitive::<Int64Type>();
-                accumulate_extremum(values, valid, cells.values(), cells.nulls(), mapping, filter, is_min, work,
-                    |value, kept| scalar_order::integers(value.into(), kept.into()), |_, _| {})?;
-            }
-            AccStorage::F64 { values, valid } => {
-                let cells = array.as_primitive::<Float64Type>();
-                accumulate_extremum(values, valid, cells.values(), cells.nulls(), mapping, filter, is_min, work,
-                    |value: f64, kept: f64| scalar_order::floats(value.to_bits(), kept.to_bits()),
-                    |row, group| if let Some((rows, first)) = &mut winners { rows[group] = *first + row; })?;
-            }
-            AccStorage::Utf8 { values, string_bytes } => {
-                let delta = accumulate_extremum_utf8(values, array.as_string::<i32>(), mapping, filter, is_min, work)?;
-                if delta != 0 {
-                    *string_bytes = (*string_bytes as isize + delta) as usize;
-                    self.settle()?;
-                }
-            }
+        if self.accumulate_storage(array, mapping, filter, winners, work)? {
+            self.settle()?;
         }
         Ok(true)
     }
@@ -460,49 +453,8 @@ impl VectorizedAccumulator {
         let len = self.len();
         let mut groups = ScalarGroups::new(&self.memory)?;
         groups.ensure(len)?;
-        match (self.kind, self.storage) {
-            (VectorizedKind::SumI64 | VectorizedKind::AvgI64, AccStorage::Linear { sums, counts }) => {
-                let average = self.kind == VectorizedKind::AvgI64;
-                for (dst, (sum, count)) in groups.values.iter_mut().zip(sums.into_iter().zip(counts)) {
-                    if count != 0 {
-                        if average { dst.count = count; }
-                        dst.accumulator = ScalarState::linear(LinearSum::integers(sum, i128::from(count)), &self.memory)?;
-                    }
-                }
-            }
-            (VectorizedKind::SumF64 | VectorizedKind::SqlSumF64 | VectorizedKind::AvgF64, AccStorage::ExactFloat { sums, .. }) => {
-                let average = self.kind == VectorizedKind::AvgF64;
-                for (dst, sum) in groups.values.iter_mut().zip(sums) {
-                    if sum.contributors() != 0 {
-                        if average { dst.count = sum.contributors() as i64; }
-                        dst.accumulator = ScalarState::linear(sum, &self.memory)?;
-                    }
-                }
-            }
-            (VectorizedKind::MinI64 | VectorizedKind::MaxI64, AccStorage::I64 { values, valid }) => {
-                for (dst, (v, ok)) in groups.values.iter_mut().zip(values.into_iter().zip(valid)) {
-                    if ok != 0 {
-                        dst.accumulator = ScalarState::Integer(v);
-                    }
-                }
-            }
-            (VectorizedKind::MinF64 | VectorizedKind::MaxF64, AccStorage::F64 { values, valid }) => {
-                for (dst, (v, ok)) in groups.values.iter_mut().zip(values.into_iter().zip(valid)) {
-                    if ok != 0 {
-                        dst.accumulator = ScalarState::F64(v);
-                    }
-                }
-            }
-            (VectorizedKind::MinUtf8 | VectorizedKind::MaxUtf8, AccStorage::Utf8 { values, .. }) => {
-                for (dst, val) in groups.values.iter_mut().zip(values) {
-                    if let Some(s) = val {
-                        dst.accumulator = ScalarState::retain(Value::Utf8(s), &self.memory)?;
-                    }
-                }
-            }
-            _ => return Err(storage_mismatch()),
-        }
-        let _ = self.reservation;
+        demote_storage(self.kind, self.storage, &mut groups, &self.memory)?;
+        drop(self.reservation);
         Ok(groups)
     }
 
@@ -514,40 +466,15 @@ impl VectorizedAccumulator {
         work: &impl BatchWork,
     ) -> Result<(Column, Arc<MemoryReservation>)> {
         self.ensure(groups)?;
-        for _ in (0..groups).step_by(1024) {
-            work.check_cancelled()?;
-        }
+        for _ in (0..groups).step_by(1024) { work.check_cancelled()?; }
         let average = matches!(self.kind, VectorizedKind::AvgI64 | VectorizedKind::AvgF64);
         let sql_sum = self.kind == VectorizedKind::SqlSumF64;
         let memory = work.memory();
         match self.storage {
-            AccStorage::Linear { sums, counts } if average => {
-                // The exact quotient rounds once, by the scalar path's own answer.
-                emit::<Float64Type>(sums.iter().zip(&counts)
-                    .map(|(&sum, &count)| Ok(LinearSum::integers(sum, i128::from(count)).average())), field, memory)
-            }
-            AccStorage::Linear { sums, counts } => {
-                // One narrowing per group: a signed intermediate never refuses.
-                emit::<Int64Type>(sums.iter().zip(&counts).map(|(&sum, &count)| {
-                    sum_total::integer_total(i128::from(count), sum)
-                        .map(|sum| sum_total::narrow(sum, i64::MIN.into(), i64::MAX.into()).map(|sum| sum as i64).ok_or_else(overflow))
-                        .transpose()
-                }), field, memory)
-            }
-            AccStorage::ExactFloat { sums, .. } => emit::<Float64Type>(sums.iter().map(|sum| Ok(if average {
-                sum.average()
-            } else {
-                match sum.total() {
-                    Total::Empty => None,
-                    Total::Integer(value) => Some(value as f64),
-                    Total::Float(value) if refuses(sql_sum, value.is_infinite(), sum.is_special()) => return Err(overflow()),
-                    Total::Float(value) => Some(value),
-                }
-            })), field, memory),
-            AccStorage::I64 { values, valid } =>
-                emit::<Int64Type>(values.iter().zip(&valid).map(|(&value, &valid)| Ok((valid != 0).then_some(value))), field, memory),
-            AccStorage::F64 { values, valid } =>
-                emit::<Float64Type>(values.iter().zip(&valid).map(|(&value, &valid)| Ok((valid != 0).then_some(value))), field, memory),
+            AccStorage::Linear { sums, counts } => emit_linear(&sums, &counts, average, field, memory),
+            AccStorage::ExactFloat { sums, .. } => emit_exact_float(&sums, average, sql_sum, field, memory),
+            AccStorage::I64 { values, valid } => emit_valid::<Int64Type>(&values, &valid, field, memory),
+            AccStorage::F64 { values, valid } => emit_valid::<Float64Type>(&values, &valid, field, memory),
             AccStorage::Utf8 { values, .. } => emit_text(&values, memory),
         }
     }
@@ -560,115 +487,240 @@ impl VectorizedAccumulator {
     /// `extremum::replaces`, so merging the parts answers what one fold over the whole input does (Lean
     /// `RTDB.Read.WholeAggregate.extremum_append`, `keep`). Where two DOUBLE answers tie, the earlier row wins, as in the
     /// serial fold (`part_merge::wins`).
-    #[allow(clippy::indexing_slicing, reason = "`id_map` names a group for each group of `other`, below `dst_groups`, to which the states were sized.")]
     pub(crate) fn merge_from(
         &mut self,
         other: Self,
         id_map: Option<&[u32]>,
         dst_groups: usize,
-        mut f64_tie: Option<(&mut [usize], &[usize])>,
+        f64_tie: Option<(&mut [usize], &[usize])>,
     ) -> Result<()> {
         debug_assert_eq!(self.kind, other.kind);
         self.ensure(dst_groups)?;
-        let group = |local: usize| id_map.map_or(local, |map| map[local] as usize);
         let is_min = self.kind.is_min();
-        match (&mut self.storage, other.storage) {
-            (
-                AccStorage::Linear { sums, counts },
-                AccStorage::Linear { sums: src_sums, counts: src_counts },
-            ) => {
-                for (lgid, (s, c)) in src_sums.into_iter().zip(src_counts).enumerate() {
-                    if c == 0 {
-                        continue;
-                    }
-                    let g = group(lgid);
-                    sums[g] = sums[g].wrapping_add(s);
-                    counts[g] = counts[g].wrapping_add(c);
-                }
+        let needs_settle = match (&mut self.storage, other.storage) {
+            (AccStorage::Linear { sums, counts }, AccStorage::Linear { sums: src_sums, counts: src_counts }) => {
+                merge_linear(sums, counts, src_sums, src_counts, id_map);
+                false
             }
-            (
-                AccStorage::ExactFloat { sums, fraction_bytes },
-                AccStorage::ExactFloat { sums: src_sums, .. },
-            ) => {
-                let mut added_bytes = 0usize;
-                for (lgid, s) in src_sums.into_iter().enumerate() {
-                    if s.contributors() == 0 {
-                        continue;
-                    }
-                    let g = group(lgid);
-                    let before = sums[g].retained_bytes();
-                    sums[g].merge(&s);
-                    let after = sums[g].retained_bytes();
-                    if after > before {
-                        added_bytes = added_bytes.saturating_add(after - before);
-                    }
-                }
-                if added_bytes > 0 {
-                    *fraction_bytes = fraction_bytes.checked_add(added_bytes).ok_or_else(agg_size_error)?;
-                    self.settle()?;
-                }
+            (AccStorage::ExactFloat { sums, fraction_bytes }, AccStorage::ExactFloat { sums: src_sums, .. }) =>
+                merge_exact_float(sums, fraction_bytes, src_sums, id_map)?,
+            (AccStorage::I64 { values, valid }, AccStorage::I64 { values: src_vals, valid: src_valid }) => {
+                merge_i64_extremum(values, valid, src_vals, src_valid, id_map, is_min);
+                false
             }
-            (
-                AccStorage::I64 { values, valid },
-                AccStorage::I64 { values: src_vals, valid: src_valid },
-            ) => {
-                for (lgid, (v, ok)) in src_vals.into_iter().zip(src_valid).enumerate() {
-                    if ok == 0 {
-                        continue;
-                    }
-                    let g = group(lgid);
-                    // The later part's answer is one more value offered to the earlier part's (`extremum_append`).
-                    if extremum::replaces((valid[g] != 0).then(|| scalar_order::integers(v.into(), values[g].into())), is_min) {
-                        values[g] = v;
-                        valid[g] = 1;
-                    }
-                }
+            (AccStorage::F64 { values, valid }, AccStorage::F64 { values: src_vals, valid: src_valid }) => {
+                merge_f64_extremum(values, valid, src_vals, src_valid, id_map, is_min, f64_tie);
+                false
             }
-            (
-                AccStorage::F64 { values, valid },
-                AccStorage::F64 { values: src_vals, valid: src_valid },
-            ) => {
-                for (lgid, (v, ok)) in src_vals.into_iter().zip(src_valid).enumerate() {
-                    if ok == 0 {
-                        continue;
-                    }
-                    let g = group(lgid);
-                    let src_row = f64_tie.as_ref().map_or(usize::MAX, |(_, sr)| sr[lgid]);
-                    let kept_row = f64_tie.as_ref().map_or(usize::MAX, |(dst_rows, _)| dst_rows[g]);
-                    let order = (valid[g] != 0).then(|| scalar_order::floats(v.to_bits(), values[g].to_bits()));
-                    if wins(order, src_row, kept_row, is_min) {
-                        values[g] = v;
-                        valid[g] = 1;
-                        if let Some((dst_rows, _)) = &mut f64_tie {
-                            dst_rows[g] = src_row;
-                        }
-                    }
-                }
-            }
-            (
-                AccStorage::Utf8 { values, string_bytes },
-                AccStorage::Utf8 { values: src_vals, .. },
-            ) => {
-                let mut byte_delta = 0isize;
-                for (lgid, candidate) in src_vals.into_iter().enumerate() {
-                    let Some(cand) = candidate else { continue; };
-                    let g = group(lgid);
-                    let beats = extremum::replaces(
-                        values[g].as_ref().map(|prev| Order::from(lex_native::compare(cand.as_bytes(), prev.as_bytes()))),
-                        is_min,
-                    );
-                    if beats { byte_delta += replace_text(&mut values[g], cand); }
-                }
-                if byte_delta != 0 {
-                    *string_bytes = (*string_bytes as isize + byte_delta) as usize;
-                    self.settle()?;
-                }
-            }
+            (AccStorage::Utf8 { values, string_bytes }, AccStorage::Utf8 { values: src_vals, .. }) =>
+                merge_utf8_extremum(values, string_bytes, src_vals, id_map, is_min),
             _ => return Err(storage_mismatch()),
-        }
+        };
+        if needs_settle { self.settle()?; }
         drop(other.reservation);
         Ok(())
     }
+}
+
+fn demote_linear(average: bool, sums: Vec<i128>, counts: Vec<i64>, groups: &mut ScalarGroups, memory: &Arc<MemoryBudget>) -> Result<()> {
+    for (dst, (sum, count)) in groups.values.iter_mut().zip(sums.into_iter().zip(counts)) {
+        if count != 0 {
+            if average { dst.count = count; }
+            dst.accumulator = ScalarState::linear(LinearSum::integers(sum, i128::from(count)), memory)?;
+        }
+    }
+    Ok(())
+}
+
+fn demote_exact_float(average: bool, sums: Vec<LinearSum>, groups: &mut ScalarGroups, memory: &Arc<MemoryBudget>) -> Result<()> {
+    for (dst, sum) in groups.values.iter_mut().zip(sums) {
+        if sum.contributors() != 0 {
+            if average { dst.count = sum.contributors() as i64; }
+            dst.accumulator = ScalarState::linear(sum, memory)?;
+        }
+    }
+    Ok(())
+}
+
+fn accumulate_exact_float_storage(
+    sums: &mut [LinearSum], fraction_bytes: &mut usize, array: &dyn Array,
+    mapping: GroupMapping<'_>, filter: Option<&PredicateSelection>, work: &impl BatchWork,
+) -> Result<bool> {
+    let cells = array.as_primitive::<Float64Type>();
+    let added = accumulate_exact_float_sum(sums, cells.values(), cells.nulls(), mapping, filter, work)?;
+    if added > 0 { *fraction_bytes = fraction_bytes.checked_add(added).ok_or_else(agg_size_error)?; }
+    Ok(added > 0)
+}
+
+#[allow(clippy::too_many_arguments)]
+#[allow(clippy::indexing_slicing, reason = "A row is below the page length, and a group is below the count its states were sized to.")]
+fn accumulate_f64_storage(
+    values: &mut [f64], valid: &mut [u8], array: &dyn Array,
+    mapping: GroupMapping<'_>, filter: Option<&PredicateSelection>, is_min: bool,
+    mut winners: Option<(&mut PaidVec<usize>, usize)>, work: &impl BatchWork,
+) -> Result<bool> {
+    let cells = array.as_primitive::<Float64Type>();
+    accumulate_extremum(values, valid, cells.values(), cells.nulls(), mapping, filter, is_min, work,
+        |value: f64, kept: f64| scalar_order::floats(value.to_bits(), kept.to_bits()),
+        |row, group| if let Some((rows, first)) = &mut winners { rows[group] = *first + row; })?;
+    Ok(false)
+}
+
+fn accumulate_utf8_storage(
+    values: &mut [Option<String>], string_bytes: &mut usize, array: &dyn Array,
+    mapping: GroupMapping<'_>, filter: Option<&PredicateSelection>, is_min: bool, work: &impl BatchWork,
+) -> Result<bool> {
+    let delta = accumulate_extremum_utf8(values, array.as_string::<i32>(), mapping, filter, is_min, work)?;
+    if delta != 0 { *string_bytes = (*string_bytes as isize + delta) as usize; }
+    Ok(delta != 0)
+}
+
+fn emit_valid<T: ArrowPrimitiveType>(
+    values: &[T::Native], valid: &[u8], field: &PlanField, memory: &Arc<MemoryBudget>,
+) -> Result<(Column, Arc<MemoryReservation>)> {
+    emit::<T>(values.iter().zip(valid).map(|(&value, &valid)| Ok((valid != 0).then_some(value))), field, memory)
+}
+
+fn demote_i64(values: Vec<i64>, valid: Vec<u8>, groups: &mut ScalarGroups) -> Result<()> {
+    for (dst, (v, ok)) in groups.values.iter_mut().zip(values.into_iter().zip(valid)) {
+        if ok != 0 { dst.accumulator = ScalarState::Integer(v); }
+    }
+    Ok(())
+}
+
+fn demote_f64(values: Vec<f64>, valid: Vec<u8>, groups: &mut ScalarGroups) -> Result<()> {
+    for (dst, (v, ok)) in groups.values.iter_mut().zip(values.into_iter().zip(valid)) {
+        if ok != 0 { dst.accumulator = ScalarState::F64(v); }
+    }
+    Ok(())
+}
+
+fn demote_utf8(values: Vec<Option<String>>, groups: &mut ScalarGroups, memory: &Arc<MemoryBudget>) -> Result<()> {
+    for (dst, val) in groups.values.iter_mut().zip(values) {
+        if let Some(s) = val { dst.accumulator = ScalarState::retain(Value::Utf8(s), memory)?; }
+    }
+    Ok(())
+}
+
+fn demote_storage(kind: VectorizedKind, storage: AccStorage, groups: &mut ScalarGroups, memory: &Arc<MemoryBudget>) -> Result<()> {
+    match (kind, storage) {
+        (VectorizedKind::SumI64 | VectorizedKind::AvgI64, AccStorage::Linear { sums, counts }) =>
+            demote_linear(kind == VectorizedKind::AvgI64, sums, counts, groups, memory),
+        (VectorizedKind::SumF64 | VectorizedKind::SqlSumF64 | VectorizedKind::AvgF64, AccStorage::ExactFloat { sums, .. }) =>
+            demote_exact_float(kind == VectorizedKind::AvgF64, sums, groups, memory),
+        (VectorizedKind::MinI64 | VectorizedKind::MaxI64, AccStorage::I64 { values, valid }) =>
+            demote_i64(values, valid, groups),
+        (VectorizedKind::MinF64 | VectorizedKind::MaxF64, AccStorage::F64 { values, valid }) =>
+            demote_f64(values, valid, groups),
+        (VectorizedKind::MinUtf8 | VectorizedKind::MaxUtf8, AccStorage::Utf8 { values, .. }) =>
+            demote_utf8(values, groups, memory),
+        _ => Err(storage_mismatch()),
+    }
+}
+
+fn emit_linear(sums: &[i128], counts: &[i64], average: bool, field: &PlanField, memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
+    if average {
+        // The exact quotient rounds once, by the scalar path's own answer.
+        return emit::<Float64Type>(sums.iter().zip(counts)
+            .map(|(&sum, &count)| Ok(LinearSum::integers(sum, i128::from(count)).average())), field, memory);
+    }
+    // One narrowing per group: a signed intermediate never refuses.
+    emit::<Int64Type>(sums.iter().zip(counts).map(|(&sum, &count)| {
+        sum_total::integer_total(i128::from(count), sum)
+            .map(|sum| sum_total::narrow(sum, i64::MIN.into(), i64::MAX.into()).map(|sum| sum as i64).ok_or_else(overflow))
+            .transpose()
+    }), field, memory)
+}
+
+fn finish_exact_float_cell(sum: &LinearSum, average: bool, sql_sum: bool) -> Result<Option<f64>> {
+    if average { return Ok(sum.average()); }
+    match sum.total() {
+        Total::Empty => Ok(None),
+        Total::Integer(value) => Ok(Some(value as f64)),
+        Total::Float(value) if refuses(sql_sum, value.is_infinite(), sum.is_special()) => Err(overflow()),
+        Total::Float(value) => Ok(Some(value)),
+    }
+}
+
+fn emit_exact_float(sums: &[LinearSum], average: bool, sql_sum: bool, field: &PlanField, memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
+    emit::<Float64Type>(sums.iter().map(|sum| finish_exact_float_cell(sum, average, sql_sum)), field, memory)
+}
+
+#[allow(clippy::indexing_slicing, reason = "`id_map` names a group for each group of `other`, below `dst_groups`, to which the states were sized.")]
+fn mapped_group(id_map: Option<&[u32]>, local: usize) -> usize {
+    id_map.map_or(local, |map| map[local] as usize)
+}
+
+#[allow(clippy::indexing_slicing, reason = "`id_map` names a group for each group of `other`, below `dst_groups`, to which the states were sized.")]
+fn merge_linear(sums: &mut [i128], counts: &mut [i64], src_sums: Vec<i128>, src_counts: Vec<i64>, id_map: Option<&[u32]>) {
+    for (lgid, (s, c)) in src_sums.into_iter().zip(src_counts).enumerate() {
+        if c == 0 { continue; }
+        let g = mapped_group(id_map, lgid);
+        sums[g] = sums[g].wrapping_add(s);
+        counts[g] = counts[g].wrapping_add(c);
+    }
+}
+
+#[allow(clippy::indexing_slicing, reason = "`id_map` names a group for each group of `other`, below `dst_groups`, to which the states were sized.")]
+fn merge_exact_float(sums: &mut [LinearSum], fraction_bytes: &mut usize, src_sums: Vec<LinearSum>, id_map: Option<&[u32]>) -> Result<bool> {
+    let mut added_bytes = 0usize;
+    for (lgid, s) in src_sums.into_iter().enumerate() {
+        if s.contributors() == 0 { continue; }
+        let g = mapped_group(id_map, lgid);
+        let before = sums[g].retained_bytes();
+        sums[g].merge(&s);
+        added_bytes = added_bytes.saturating_add(vectorized_agg_step::fraction_growth(before, sums[g].retained_bytes()));
+    }
+    if added_bytes > 0 { *fraction_bytes = fraction_bytes.checked_add(added_bytes).ok_or_else(agg_size_error)?; }
+    Ok(added_bytes > 0)
+}
+
+#[allow(clippy::indexing_slicing, reason = "`id_map` names a group for each group of `other`, below `dst_groups`, to which the states were sized.")]
+fn merge_i64_extremum(values: &mut [i64], valid: &mut [u8], src_vals: Vec<i64>, src_valid: Vec<u8>, id_map: Option<&[u32]>, is_min: bool) {
+    for (lgid, (v, ok)) in src_vals.into_iter().zip(src_valid).enumerate() {
+        if ok == 0 { continue; }
+        let g = mapped_group(id_map, lgid);
+        // The later part's answer is one more value offered to the earlier part's (`extremum_append`).
+        if extremum::replaces((valid[g] != 0).then(|| scalar_order::integers(v.into(), values[g].into())), is_min) {
+            values[g] = v;
+            valid[g] = 1;
+        }
+    }
+}
+
+#[allow(clippy::indexing_slicing, reason = "`id_map` names a group for each group of `other`, below `dst_groups`, to which the states were sized.")]
+fn merge_f64_extremum(
+    values: &mut [f64], valid: &mut [u8], src_vals: Vec<f64>, src_valid: Vec<u8>,
+    id_map: Option<&[u32]>, is_min: bool, mut f64_tie: Option<(&mut [usize], &[usize])>,
+) {
+    for (lgid, (v, ok)) in src_vals.into_iter().zip(src_valid).enumerate() {
+        if ok == 0 { continue; }
+        let g = mapped_group(id_map, lgid);
+        let src_row = f64_tie.as_ref().map_or(usize::MAX, |(_, sr)| sr[lgid]);
+        let kept_row = f64_tie.as_ref().map_or(usize::MAX, |(dst_rows, _)| dst_rows[g]);
+        let order = (valid[g] != 0).then(|| scalar_order::floats(v.to_bits(), values[g].to_bits()));
+        if wins(order, src_row, kept_row, is_min) {
+            values[g] = v;
+            valid[g] = 1;
+            if let Some((dst_rows, _)) = &mut f64_tie { dst_rows[g] = src_row; }
+        }
+    }
+}
+
+#[allow(clippy::indexing_slicing, reason = "`id_map` names a group for each group of `other`, below `dst_groups`, to which the states were sized.")]
+fn merge_utf8_extremum(values: &mut [Option<String>], string_bytes: &mut usize, src_vals: Vec<Option<String>>, id_map: Option<&[u32]>, is_min: bool) -> bool {
+    let mut byte_delta = 0isize;
+    for (lgid, candidate) in src_vals.into_iter().enumerate() {
+        let Some(cand) = candidate else { continue; };
+        let g = mapped_group(id_map, lgid);
+        let beats = extremum::replaces(
+            values[g].as_ref().map(|prev| Order::from(lex_native::compare(cand.as_bytes(), prev.as_bytes()))),
+            is_min,
+        );
+        if beats { byte_delta += replace_text(&mut values[g], cand); }
+    }
+    if byte_delta != 0 { *string_bytes = (*string_bytes as isize + byte_delta) as usize; }
+    byte_delta != 0
 }
 
 /// The column of one number for each group. A group without a number is NULL, and the type is nullable only when one is.
@@ -695,10 +747,10 @@ fn emit<T: ArrowPrimitiveType>(
 /// The column of one text for each group, or of nulls when no group has one.
 fn emit_text(values: &[Option<String>], memory: &Arc<MemoryBudget>) -> Result<(Column, Arc<MemoryReservation>)> {
     let present = values.iter().flatten().count();
-    let logical = match present {
-        0 => LogicalType::Null,
-        _ if present < values.len() => LogicalType::Scalar(ScalarType::Utf8).maybe(),
-        _ => LogicalType::Scalar(ScalarType::Utf8),
+    let logical = match vectorized_agg_step::text_emit_nullability(present, values.len()) {
+        TextNullability::AllNull => LogicalType::Null,
+        TextNullability::Nullable => LogicalType::Scalar(ScalarType::Utf8).maybe(),
+        TextNullability::NonNull => LogicalType::Scalar(ScalarType::Utf8),
     };
     let field = Arc::new(rtdb_columnar::to_field("value", &logical)?);
     if present == 0 {
@@ -706,15 +758,10 @@ fn emit_text(values: &[Option<String>], memory: &Arc<MemoryBudget>) -> Result<(C
         return Ok((Column::Arrow { array: Arc::new(NullArray::new(values.len())), field, logical: Some(logical) }, charge));
     }
     let total_bytes: usize = values.iter().flatten().map(String::len).sum();
-    if total_bytes > i32::MAX as usize {
+    if !vectorized_agg_step::text_emit_total_valid(total_bytes) {
         return Err(agg_size_error());
     }
-    let charge = memory.reserve(
-        total_bytes
-            .saturating_add(values.len().saturating_add(1).saturating_mul(size_of::<i32>()))
-            .saturating_add(values.len().div_ceil(8))
-            .saturating_add(512),
-    )?;
+    let charge = memory.reserve(vectorized_agg_step::text_emit_charge_bytes(total_bytes, values.len(), size_of::<i32>()))?;
     let mut builder = arrow_array::builder::StringBuilder::with_capacity(values.len(), total_bytes);
     for value in values { builder.append_option(value.as_deref()); }
     Ok((Column::Arrow { array: Arc::new(builder.finish()), field, logical: Some(logical) }, charge))
@@ -736,7 +783,7 @@ fn accumulate_exact_float_sum(
         let sum = &mut sums[group];
         let before = sum.retained_bytes();
         sum.add_float(values[row], 1);
-        added_bytes = added_bytes.saturating_add(sum.retained_bytes().saturating_sub(before));
+        added_bytes = added_bytes.saturating_add(vectorized_agg_step::fraction_growth(before, sum.retained_bytes()));
     })?;
     Ok(added_bytes)
 }
@@ -892,7 +939,7 @@ impl ParallelAggTarget<'_> {
         let mut rows = vec![usize::MAX; groups];
         if let AccStorage::F64 { valid, .. } = &acc.storage {
             for (row, &ok) in rows.iter_mut().zip(valid) {
-                if ok != 0 { *row = 0; }
+                *row = vectorized_agg_step::f64_answer_row(ok != 0);
             }
         }
         Some(rows)
@@ -978,6 +1025,37 @@ fn worker_states<T>(outcome: Result<MorselOutcome<T>>) -> Result<Option<T>> {
     }
 }
 
+fn run_global_morsel<W: AggregateWork>(
+    worker_aggs: &mut [WorkerAggState],
+    shared: &[ParallelAggTarget<'_>],
+    batch: &ColumnBatch,
+    range: std::ops::Range<usize>,
+    execution: &W,
+    work: &impl BatchWork,
+) -> Result<MorselOutcome<()>> {
+    let Some(view) = slice_arrow_batch_readonly(batch, range.clone(), execution.memory())? else {
+        return Ok(MorselOutcome::Fallback);
+    };
+    let mapping = GroupMapping::Global(view.len);
+    for (agg, target) in worker_aggs.iter_mut().zip(shared) {
+        if !agg.accumulate(target, &view, mapping, 1, range.start, execution, work)? {
+            return Ok(MorselOutcome::Fallback);
+        }
+    }
+    Ok(MorselOutcome::Done(()))
+}
+
+fn merge_global_workers(targets: &mut [ParallelAggTarget<'_>], workers: Vec<Vec<WorkerAggState>>) -> Result<()> {
+    let mut answer_rows: Vec<_> = targets.iter().map(|target| target.answer_rows(1)).collect();
+    for target in targets.iter_mut() { target.ensure(1)?; }
+    for worker_aggs in workers {
+        for ((target, agg), rows) in targets.iter_mut().zip(worker_aggs).zip(&mut answer_rows) {
+            target.merge(agg, None, 1, rows.as_mut())?;
+        }
+    }
+    Ok(())
+}
+
 /// Parallel morsel-driven global (ungrouped) aggregation across all vectorized
 /// targets in one scoped pass. Returns `Ok(true)` if handled in parallel, or
 /// `Ok(false)` to use the serial path.
@@ -987,49 +1065,28 @@ pub(crate) fn try_accumulate_global_parallel<W: AggregateWork>(
     execution: &W,
     config: MorselConfig,
 ) -> Result<bool> {
-    if targets.is_empty() || !config.should_parallelize(batch.len) {
-        return Ok(false);
-    }
-    if !batch.columns.iter().all(|c| matches!(c, Column::Arrow { .. })) {
-        return Ok(false);
-    }
-    if !targets.iter().all(|target| target.suits_workers(batch)) {
-        return Ok(false);
-    }
+    let eligible = vectorized_agg_step::global_parallel_eligible(
+        !targets.is_empty(),
+        config.should_parallelize(batch.len),
+        batch.columns.iter().all(|c| matches!(c, Column::Arrow { .. })),
+        targets.iter().all(|target| target.suits_workers(batch)),
+    );
+    if !eligible { return Ok(false); }
     let shared: &[ParallelAggTarget<'_>] = targets;
-
     let memory = execution.memory();
     let ranges = config.balanced_morsel_ranges(batch.len, 2, 1);
-
     let outcome = run_morsel_workers(
-        config,
-        &ranges,
-        || execution.check_cancelled(),
+        config, &ranges, || execution.check_cancelled(),
         |_| -> Result<MorselOutcome<Vec<WorkerAggState>>> {
             Ok(MorselOutcome::Done(shared.iter().map(|target| target.worker_state(memory)).collect::<Result<_>>()?))
         },
-        |worker_aggs, _, range, aborted| -> Result<MorselOutcome<()>> {
+        |worker_aggs, _, range, aborted| {
             let work = ScopedMorselWork::new(execution, aborted);
-            let Some(view) = slice_arrow_batch_readonly(batch, range.clone(), memory)? else {
-                return Ok(MorselOutcome::Fallback);
-            };
-            let mapping = GroupMapping::Global(view.len);
-            for (agg, target) in worker_aggs.iter_mut().zip(shared) {
-                if !agg.accumulate(target, &view, mapping, 1, range.start, execution, &work)? { return Ok(MorselOutcome::Fallback); }
-            }
-            Ok(MorselOutcome::Done(()))
+            run_global_morsel(worker_aggs, shared, batch, range.clone(), execution, &work)
         },
     );
     let Some(workers) = worker_states(outcome)? else { return Ok(false); };
-
-    // Phase 2: Deterministic merge into the global target accumulators.
-    let mut answer_rows: Vec<_> = targets.iter().map(|target| target.answer_rows(1)).collect();
-    for target in targets.iter_mut() { target.ensure(1)?; }
-    for worker_aggs in workers {
-        for ((target, agg), rows) in targets.iter_mut().zip(worker_aggs).zip(&mut answer_rows) {
-            target.merge(agg, None, 1, rows.as_mut())?;
-        }
-    }
+    merge_global_workers(targets, workers)?;
     Ok(true)
 }
 
@@ -1039,6 +1096,148 @@ struct WorkerGroupState {
     aggs: Vec<WorkerAggState>,
     mapping: Vec<i32>,
     _mapping_res: Arc<MemoryReservation>,
+}
+
+fn init_worker_group_state(
+    global_table: &GroupTable,
+    shared: &[ParallelAggTarget<'_>],
+    morsel_cap: usize,
+    memory: &Arc<MemoryBudget>,
+) -> Result<MorselOutcome<WorkerGroupState>> {
+    let Some(table) = global_table.new_empty_like() else { return Ok(MorselOutcome::Fallback); };
+    let mapping_res = memory.reserve(morsel_cap.saturating_mul(size_of::<i32>()))?;
+    let aggs = shared.iter().map(|target| target.worker_state(memory)).collect::<Result<_>>()?;
+    Ok(MorselOutcome::Done(WorkerGroupState {
+        table, first_row: PaidVec::new(memory), aggs,
+        mapping: Vec::with_capacity(morsel_cap), _mapping_res: mapping_res,
+    }))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_grouped_morsel<W: AggregateWork>(
+    state: &mut WorkerGroupState,
+    batch: &ColumnBatch,
+    group_positions: &[usize],
+    shared: &[ParallelAggTarget<'_>],
+    range: std::ops::Range<usize>,
+    per_worker_spill_cap: Option<usize>,
+    execution: &W,
+    work: &impl BatchWork,
+) -> Result<MorselOutcome<()>> {
+    let Some(view) = slice_arrow_batch_readonly(batch, range.clone(), execution.memory())? else {
+        return Ok(MorselOutcome::Fallback);
+    };
+    state.mapping.clear();
+    let row_offset = range.start;
+    let admitted = state.table.try_admit_batch(&view, group_positions, work, |row, lgid, is_new| {
+        if is_new {
+            if !vectorized_agg_step::worker_group_id_sequential(lgid, state.first_row.len()) {
+                return Err(crate::broken("A new group has the number of another"));
+            }
+            state.first_row.push(row_offset + row)?;
+        }
+        state.mapping.push(lgid as i32);
+        Ok(true)
+    })?;
+    if !admitted || per_worker_spill_cap.is_some_and(|cap| state.table.retained_bytes() > cap) {
+        return Ok(MorselOutcome::Fallback);
+    }
+    accumulate_worker_group_aggs(state, &view, shared, row_offset, execution, work)
+}
+
+fn accumulate_worker_group_aggs<W: AggregateWork>(
+    state: &mut WorkerGroupState,
+    view: &ColumnBatch,
+    shared: &[ParallelAggTarget<'_>],
+    row_offset: usize,
+    execution: &W,
+    work: &impl BatchWork,
+) -> Result<MorselOutcome<()>> {
+    let local_groups = state.table.len();
+    let mapping = GroupMapping::Grouped(&state.mapping);
+    for (agg, target) in state.aggs.iter_mut().zip(shared) {
+        if !agg.accumulate(target, view, mapping, local_groups, row_offset, execution, work)? {
+            return Ok(MorselOutcome::Fallback);
+        }
+    }
+    Ok(MorselOutcome::Done(()))
+}
+
+fn build_merged_id_maps<W: AggregateWork>(
+    workers: &[WorkerGroupState],
+    global_table: &mut GroupTable,
+    execution: &W,
+) -> Result<Vec<Vec<u32>>> {
+    let mut id_maps: Vec<Vec<u32>> = workers.iter().map(|w| Vec::with_capacity(w.table.len())).collect();
+    let mut merge = Merge::new();
+    for worker in workers { merge.add(&worker.first_row); }
+    let mut merged_count = 0usize;
+    loop {
+        execution.check_cancelled_at(merged_count)?;
+        let (next, group) = match merge.next() {
+            Step::Group { worker, group } => (worker, group),
+            Step::Done => break,
+            Step::Late => return Err(crate::broken("The first rows of a worker's groups do not rise")),
+        };
+        let (Some(worker), Some(id_map)) = (workers.get(next), id_maps.get_mut(next)) else {
+            return Err(crate::broken("A merge of groups named a worker that there is not"));
+        };
+        id_map.push(global_table.insert_from_table(&worker.table, group)? as u32);
+        merged_count += 1;
+    }
+    global_table.sync_reservation()?;
+    Ok(id_maps)
+}
+
+fn merge_grouped_workers<W: AggregateWork>(
+    workers: Vec<WorkerGroupState>,
+    global_table: &mut GroupTable,
+    targets: &mut [ParallelAggTarget<'_>],
+    execution: &W,
+) -> Result<bool> {
+    let total_local_groups: usize = workers.iter().map(|w| w.table.len()).sum();
+    let extrema = targets.iter().filter(|target| target.is_f64_extremum()).count();
+    let merge_bytes = vectorized_agg_step::merge_reservation_bytes(
+        total_local_groups, workers.len(), global_table.len(), extrema,
+        size_of::<u32>(), size_of::<Vec<u32>>() + size_of::<crate::group_order::Head<'_>>(), size_of::<usize>(),
+    );
+    let Some(_merge) = execution.memory().try_reserve(merge_bytes) else { return Ok(false); };
+    let id_maps = build_merged_id_maps(&workers, global_table, execution)?;
+    let total_groups = global_table.len();
+    let mut answer_rows: Vec<_> = targets.iter().map(|target| target.answer_rows(total_groups)).collect();
+    for target in targets.iter_mut() { target.ensure(total_groups)?; }
+    for (worker, id_map) in workers.into_iter().zip(&id_maps) {
+        for ((target, agg), rows) in targets.iter_mut().zip(worker.aggs).zip(&mut answer_rows) {
+            target.merge(agg, Some(id_map), total_groups, rows.as_mut())?;
+        }
+    }
+    Ok(true)
+}
+
+fn max_morsel_cap(ranges: &[std::ops::Range<usize>]) -> usize {
+    ranges.iter().map(|r| r.len()).max().unwrap_or(1)
+}
+
+fn grouped_workers_exceed_spill(
+    workers: &[WorkerGroupState], num_aggs: usize, key_cols: usize, spill_allowance: Option<usize>,
+) -> bool {
+    let Some(allow) = spill_allowance else { return false };
+    let total_local_groups: usize = workers.iter().map(|w| w.table.len()).sum();
+    let keys = workers.iter().map(|worker| worker.table.retained_bytes()).fold(0, usize::saturating_add);
+    vectorized_agg_step::grouped_spill_exceeds_allowance(total_local_groups, num_aggs, key_cols, keys, allow)
+}
+
+fn can_run_grouped_parallel(
+    batch: &ColumnBatch, group_positions: &[usize], global_table: &GroupTable,
+    targets: &[ParallelAggTarget<'_>], spill_allowance: Option<usize>, config: MorselConfig,
+) -> bool {
+    vectorized_agg_step::grouped_parallel_eligible(
+        config.should_parallelize(batch.len),
+        spill_allowance,
+        batch.columns.iter().all(|c| matches!(c, Column::Arrow { .. })),
+        global_table.can_bind_batch(batch, group_positions),
+        targets.iter().all(|target| target.suits_workers(batch)),
+    )
 }
 
 /// Parallel two-phase morsel-driven `GROUP BY` + vectorized aggregation.
@@ -1062,139 +1261,28 @@ pub(crate) fn try_accumulate_grouped_parallel<W: AggregateWork>(
     execution: &W,
     config: MorselConfig,
 ) -> Result<bool> {
-    if !config.should_parallelize(batch.len) {
-        return Ok(false);
-    }
-    if spill_allowance == Some(0) {
-        return Ok(false);
-    }
-    if !batch.columns.iter().all(|c| matches!(c, Column::Arrow { .. })) {
-        return Ok(false);
-    }
-    if !global_table.can_bind_batch(batch, group_positions) {
-        return Ok(false);
-    }
-    if !targets.iter().all(|target| target.suits_workers(batch)) {
+    if !can_run_grouped_parallel(batch, group_positions, global_table, targets, spill_allowance, config) {
         return Ok(false);
     }
     let shared: &[ParallelAggTarget<'_>] = targets;
-
     let memory = execution.memory();
     let ranges = config.balanced_morsel_ranges(batch.len, 2, 1);
-    let morsel_cap = ranges.iter().map(|r| r.len()).max().unwrap_or(1);
-    let num_aggs = targets.len();
-    let per_worker_spill_cap = spill_allowance.map(|a| a / 2);
-
+    let morsel_cap = max_morsel_cap(&ranges);
+    let per_worker_spill_cap = vectorized_agg_step::per_worker_spill_cap(spill_allowance);
     let outcome = run_morsel_workers(
-        config,
-        &ranges,
-        || execution.check_cancelled(),
-        |_| -> Result<MorselOutcome<WorkerGroupState>> {
-            let Some(table) = global_table.new_empty_like() else {
-                return Ok(MorselOutcome::Fallback);
-            };
-            let mapping_res = memory.reserve(morsel_cap.saturating_mul(size_of::<i32>()))?;
-            let aggs = shared.iter().map(|target| target.worker_state(memory)).collect::<Result<_>>()?;
-            Ok(MorselOutcome::Done(WorkerGroupState {
-                table,
-                first_row: PaidVec::new(memory),
-                aggs,
-                mapping: Vec::with_capacity(morsel_cap),
-                _mapping_res: mapping_res,
-            }))
-        },
-        |state, _, range, aborted| -> Result<MorselOutcome<()>> {
+        config, &ranges, || execution.check_cancelled(),
+        |_| init_worker_group_state(global_table, shared, morsel_cap, memory),
+        |state, _, range, aborted| {
             let work = ScopedMorselWork::new(execution, aborted);
-            let Some(view) = slice_arrow_batch_readonly(batch, range.clone(), memory)? else {
-                return Ok(MorselOutcome::Fallback);
-            };
-            state.mapping.clear();
-            let row_offset = range.start;
-            let admitted = state.table.try_admit_batch(&view, group_positions, &work, |row, lgid, is_new| {
-                if is_new {
-                    if lgid != state.first_row.len() { return Err(crate::broken("A new group has the number of another")); }
-                    state.first_row.push(row_offset + row)?;
-                }
-                state.mapping.push(lgid as i32);
-                Ok(true)
-            })?;
-            if !admitted {
-                return Ok(MorselOutcome::Fallback);
-            }
-            if let Some(cap) = per_worker_spill_cap
-                && state.table.retained_bytes() > cap
-            {
-                return Ok(MorselOutcome::Fallback);
-            }
-            let local_groups = state.table.len();
-            let mapping = GroupMapping::Grouped(&state.mapping);
-            for (agg, target) in state.aggs.iter_mut().zip(shared) {
-                if !agg.accumulate(target, &view, mapping, local_groups, row_offset, execution, &work)? {
-                    return Ok(MorselOutcome::Fallback);
-                }
-            }
-            Ok(MorselOutcome::Done(()))
+            run_grouped_morsel(state, batch, group_positions, shared, range.clone(), per_worker_spill_cap, execution, &work)
         },
     );
     let Some(workers) = worker_states(outcome)? else { return Ok(false); };
-    if workers.is_empty() {
-        return Ok(true);
+    if workers.is_empty() { return Ok(true); }
+    if grouped_workers_exceed_spill(&workers, targets.len(), group_positions.len(), spill_allowance) {
+        return Ok(false);
     }
-
-    // Check GroupSpill allowance conservatively before committing any new group to `global_table`.
-    let total_local_groups: usize = workers.iter().map(|w| w.table.len()).sum();
-    if let Some(allow) = spill_allowance {
-        let est_per_group = 192usize.saturating_add(64usize.saturating_mul(num_aggs))
-            .saturating_add(group_positions.len().saturating_mul(32));
-        let keys = workers.iter().map(|worker| worker.table.retained_bytes()).fold(0, usize::saturating_add);
-        let est_new = total_local_groups.saturating_mul(est_per_group).saturating_add(keys);
-        if est_new > allow {
-            return Ok(false);
-        }
-    }
-
-    // Phase 2: Deterministic P-way merge in exact global `first_row` order!
-    // Each worker's `first_row` vector is strictly increasing because morsel
-    // indices were claimed monotonically via `AtomicUsize::fetch_add`. `Merge` refuses one that is not.
-    let extrema = targets.iter().filter(|target| target.is_f64_extremum()).count();
-    let best_rows = global_table.len().saturating_add(total_local_groups).saturating_mul(extrema);
-    let merge_bytes = total_local_groups.saturating_mul(size_of::<u32>())
-        .saturating_add(workers.len().saturating_mul(size_of::<Vec<u32>>() + size_of::<crate::group_order::Head<'_>>()))
-        .saturating_add(best_rows.saturating_mul(size_of::<usize>()));
-    let Some(_merge) = memory.try_reserve(merge_bytes) else { return Ok(false); };
-    let mut id_maps: Vec<Vec<u32>> = workers
-        .iter()
-        .map(|w| Vec::with_capacity(w.table.len()))
-        .collect();
-    let mut merge = Merge::new();
-    for worker in &workers { merge.add(&worker.first_row); }
-    let mut merged_count = 0usize;
-    loop {
-        execution.check_cancelled_at(merged_count)?;
-        let (next, group) = match merge.next() {
-            Step::Group { worker, group } => (worker, group),
-            Step::Done => break,
-            Step::Late => return Err(crate::broken("The first rows of a worker's groups do not rise")),
-        };
-        let (Some(worker), Some(id_map)) = (workers.get(next), id_maps.get_mut(next)) else {
-            return Err(crate::broken("A merge of groups named a worker that there is not"));
-        };
-        let ggid = global_table.insert_from_table(&worker.table, group)?;
-        id_map.push(ggid as u32);
-        merged_count += 1;
-    }
-    global_table.sync_reservation()?;
-
-    let total_groups = global_table.len();
-    let mut answer_rows: Vec<_> = targets.iter().map(|target| target.answer_rows(total_groups)).collect();
-    for target in targets.iter_mut() { target.ensure(total_groups)?; }
-    for (worker, id_map) in workers.into_iter().zip(&id_maps) {
-        for ((target, agg), rows) in targets.iter_mut().zip(worker.aggs).zip(&mut answer_rows) {
-            target.merge(agg, Some(id_map), total_groups, rows.as_mut())?;
-        }
-    }
-
-    Ok(true)
+    merge_grouped_workers(workers, global_table, targets, execution)
 }
 
 #[cfg(test)]

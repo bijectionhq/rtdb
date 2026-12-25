@@ -25,7 +25,14 @@ use crate::{
 use crate::page_note::{LeavesRead, end_page};
 use super::{Query, RankedWindow, Shape, leaf_walk::{LeafPlace, behind_page, same_leaf}, ranked::{Rank, RankedPosition}, region_end::{Before, Next, depends_through, next_entry}};
 
-pub const MAX_WKB_BYTES: usize = 1 << 20;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod spatial_step;
+use spatial_step::{
+    AreaKind, DistanceScoreDecision, LeafContinuationAction, MeetBeforeKind, MeetNextKind,
+    MeetOutcome, OrderCmp, RefusalMapping,
+};
+
+pub const MAX_WKB_BYTES: usize = spatial_step::MAX_WKB_BYTES;
 /// The first ring a distance read seeks, in metres, unless its continuation already lies farther out.
 const FIRST_REACH_M: f64 = 1_000.0;
 /// Each further ring's radius over the previous one.
@@ -151,19 +158,31 @@ impl<'a> SpatialProbe<'a> {
     /// reaching into it from before it, which stand at its first leaf.
     pub fn leaf_ranges<'p>(&'p self, place: &'p [u8], leaves: LeafRange) -> impl Iterator<Item = KeyRange> + 'p {
         let reaching = self.reaching(leaves);
+        let after = if let Shape::Spatial { after: Some(after), .. } = &self.query.shape {
+            Some(&after.position)
+        } else {
+            None
+        };
+        let action = match after {
+            Some(at) => spatial_step::leaf_continuation_action(
+                true, leaves.first, at.cell, place < at.place.as_slice(), place == at.place.as_slice(), at.version.0,
+            ),
+            None => LeafContinuationAction::Unclipped,
+        };
         self.prefixes.iter().flat_map(move |prefix| {
             let prefix = Self::partition_key(place, prefix);
             reaching.iter().map(|seek| {
                 let mut range = seek.keys(&prefix);
                 // Ancestor postings stand at this same logical floor. Skip
                 // the consumed IDs there too, retaining later valid slices.
-                if let Shape::Spatial { after: Some(after), .. } = &self.query.shape
-                    && leaves.first == after.position.cell
-                {
-                    let at = &after.position;
-                    ordered_bytes(&at.id, &mut range.0);
-                    if place < at.place.as_slice() || (place == at.place.as_slice() && at.version == Version(u64::MAX)) {
-                        range.0 = successor(&range.0);
+                if let Some(at) = after {
+                    match action {
+                        LeafContinuationAction::Unclipped => {}
+                        LeafContinuationAction::KeepAtId => ordered_bytes(&at.id, &mut range.0),
+                        LeafContinuationAction::AdvanceSuccessor => {
+                            ordered_bytes(&at.id, &mut range.0);
+                            range.0 = successor(&range.0);
+                        }
                     }
                 }
                 range
@@ -175,7 +194,7 @@ impl<'a> SpatialProbe<'a> {
     /// reaching into the range from before it stands at the range's first leaf.
     pub fn leaf_order(&self, entry: &SignedEntry, floor: u64) -> ReadResult<LeafOrder> {
         let (place, leaf, id) = split(entry, self.partitions.len())?;
-        Ok((leaf.max(floor), id, place))
+        Ok((spatial_step::effective_leaf_cell(leaf, floor), id, place))
     }
 
     /// Whether a region read meets the row of the entry at `order` there, by the entry alone: a point at its own leaf,
@@ -183,7 +202,8 @@ impl<'a> SpatialProbe<'a> {
     /// entry is another posting of a row the read meets elsewhere, so its row is not read.
     pub fn meets_here(&self, entry: &SignedEntry, order: &LeafOrder) -> ReadResult<bool> {
         let (_, leaf, _) = split(entry, self.partitions.len())?;
-        Ok(posting_meeting(entry, leaf, &self.full, &[])? == Some(order.0) && self.resumes(order))
+        let meeting = posting_meeting(entry, leaf, &self.full, &[])?;
+        Ok(spatial_step::region_meets_here(meeting, order.0, self.resumes(order)))
     }
 
     /// Distance order is independent of traversal order. Fetch a shape
@@ -194,10 +214,16 @@ impl<'a> SpatialProbe<'a> {
 
     /// Whether the page goes on at or behind `order`.
     pub(crate) fn resumes(&self, (cell, id, place): &LeafOrder) -> bool {
-        let Shape::Spatial { after: Some(after), .. } = &self.query.shape else { return true };
+        let Shape::Spatial { after: Some(after), .. } = &self.query.shape else {
+            return spatial_step::resumes_at_order(false, OrderCmp::Equal, 0);
+        };
         let at = &after.position;
-        let order = (*cell, id, place).cmp(&(at.cell, &at.id, &at.place));
-        order.is_gt() || (order.is_eq() && at.version != Version(u64::MAX))
+        let cmp = match (*cell, id, place).cmp(&(at.cell, &at.id, &at.place)) {
+            std::cmp::Ordering::Less => OrderCmp::Less,
+            std::cmp::Ordering::Equal => OrderCmp::Equal,
+            std::cmp::Ordering::Greater => OrderCmp::Greater,
+        };
+        spatial_step::resumes_at_order(true, cmp, at.version.0)
     }
 
     /// The continuation of a region page that ends after the entry at `order`, whatever its version and valid slice.
@@ -212,37 +238,41 @@ impl<'a> SpatialProbe<'a> {
     /// of its answer both go through here, so they end at one place. An entry costs one unit of work, whatever its slices.
     pub(crate) fn meet<R: Clone>(&mut self, window: &RankedWindow<'_, R>, order: LeafPlace<'_>, last: Option<LeafPlace<'_>>) -> Met {
         let behind = behind_page(window.last_place(), order);
-        let before = match last {
-            None => Before::Nothing,
-            Some(last) if same_leaf(last, order) => Before::Itself,
-            Some(_) => Before::Another,
-        };
-        match (next_entry(behind, before, || self.work.burn()), last) {
-            (Next::Take, _) | (Next::Leave, None) => Met::Taken,
-            (Next::End, _) => Met::Behind,
-            (Next::Leave, Some(last)) => Met::Left(self.region_cut(last)),
+        let before = meet_before_of(last, order);
+        let next = next_entry_kind(next_entry(behind, before, || self.work.burn()));
+        match (spatial_step::resolve_meet_outcome(next, last.is_some()), last) {
+            (MeetOutcome::Taken, _) => Met::Taken,
+            (MeetOutcome::Behind, _) => Met::Behind,
+            (MeetOutcome::Left, Some(last)) => Met::Left(self.region_cut(last)),
+            (MeetOutcome::Left, None) => Met::Taken,
         }
     }
 
     /// The cell of a live row's index entry, where this read seeks it: its partition is one the read fixes and its
     /// point lies in the leaves the read covers. Replay walks these entries in leaf order as the read did.
     pub fn sought_cell(&self, row: &Row) -> Option<u64> {
-        let cell = match row.columns.get(self.column)? {
-            Value::Point { lon, lat } => point_leaf([lon.0, lat.0])?,
+        let cell = self.row_cell(row)?;
+        if !self.matches_partition(row) { return None; }
+        self.leaves.iter().any(|leaves| spatial_step::cell_in_leaf_range(cell, leaves.first, leaves.last)).then_some(cell)
+    }
+
+    fn row_cell(&self, row: &Row) -> Option<u64> {
+        match row.columns.get(self.column)? {
+            Value::Point { lon, lat } => point_leaf([lon.0, lat.0]),
             // A value that is not admitted stands where its entries do, so the read meets it and refuses it.
             Value::Geometry(wkb) => match stored_shape(wkb) {
-                Some(geometry) => self.shape_cell(&geometry)?,
-                None => cover_cell_in(&unread_cover(), &self.full)?,
+                Some(geometry) => self.shape_cell(&geometry),
+                None => cover_cell_in(&unread_cover(), &self.full),
             },
-            _ => return None,
-        };
-        let tuple = self.partitions.iter()
-            .map(|field| row.columns.get(field).cloned().unwrap_or(Value::Null)).collect::<Vec<_>>();
-        let key = ordered_tuple_key(&row.place, &tuple)?;
-        if !self.prefixes.iter().any(|prefix| ordered_tuple_key(&row.place, prefix).is_some_and(|sought| sought == key)) {
-            return None;
+            _ => None,
         }
-        self.leaves.iter().any(|leaves| (leaves.first..=leaves.last).contains(&cell)).then_some(cell)
+    }
+
+    fn matches_partition(&self, row: &Row) -> bool {
+        let tuple: Vec<Value> = self.partitions.iter()
+            .map(|field| row.columns.get(field).cloned().unwrap_or(Value::Null)).collect();
+        let Some(key) = ordered_tuple_key(&row.place, &tuple) else { return false };
+        self.prefixes.iter().any(|prefix| ordered_tuple_key(&row.place, prefix).is_some_and(|sought| sought == key))
     }
 
     /// Where a region read meets a stored geometry in leaf order: a point's leaf, or the first leaf where a shape's
@@ -446,43 +476,75 @@ fn split(entry: &SignedEntry, partitions: usize) -> ReadResult<(Vec<u8>, u64, Ve
     for _ in 0..partitions { rest = skip_ordered_field(rest).ok_or_else(corrupt)?; }
     let (leaf, rest) = rest.split_first_chunk::<8>().ok_or_else(corrupt)?;
     let (id, rest) = split_ordered_place(rest).ok_or_else(corrupt)?;
-    if id.is_empty() || !rest.is_empty() { return Err(corrupt()); }
+    if !spatial_step::split_entry_id_valid(id.is_empty(), rest.is_empty()) { return Err(corrupt()); }
     Ok((place, u64::from_be_bytes(*leaf), id))
 }
 
 /// A read whose exact predicates exceed the geometry work bound is refused as a limit, as one over its candidate bound is.
 fn geometry_limit(refusal: GeometryRefusal) -> Anomaly {
-    if refusal.bound.is_some() {
-        return Anomaly::from_code(Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)).code(),
-            format!("The spatial read exceeds its geometry work limit: {refusal}"));
+    match spatial_step::map_geometry_refusal(refusal.bound.is_some()) {
+        RefusalMapping::RowCountLimit => Anomaly::from_code(
+            Kind::Incorrect(IncorrectKind::LimitExceeded(LimitKind::RowCount)).code(),
+            format!("The spatial read exceeds its geometry work limit: {refusal}"),
+        ),
+        RefusalMapping::GeometryError => geometry_error(refusal),
     }
-    geometry_error(refusal)
+}
+
+fn meet_before_of(last: Option<LeafPlace<'_>>, order: LeafPlace<'_>) -> Before {
+    match spatial_step::classify_meet_before(last.is_some(), last.is_some_and(|l| same_leaf(l, order))) {
+        MeetBeforeKind::Nothing => Before::Nothing,
+        MeetBeforeKind::Itself => Before::Itself,
+        MeetBeforeKind::Another => Before::Another,
+    }
+}
+
+fn next_entry_kind(next: Next) -> MeetNextKind {
+    match next {
+        Next::Take => MeetNextKind::Take,
+        Next::End => MeetNextKind::End,
+        Next::Leave => MeetNextKind::Leave,
+    }
+}
+
+fn prepare_within(west: F64, south: F64, east: F64, north: F64) -> Result<Area, String> {
+    let ok = spatial_step::prepare_within_valid(
+        (-180.0..=180.0).contains(&west.0), (-90.0..=90.0).contains(&south.0),
+        (-180.0..=180.0).contains(&east.0), (-90.0..=90.0).contains(&north.0),
+        south.0 <= north.0,
+    );
+    if ok {
+        Ok(Area::Box(BoxRegion { west: west.0, south: south.0, east: east.0, north: north.0 }))
+    } else {
+        Err("Invalid spatial coordinates, distance, or WKB size".into())
+    }
 }
 
 impl SpatialArea {
     pub(super) fn prepare(&self) -> Result<Area, String> {
         match self {
-            Self::Within { west, south, east, north }
-                if point(west.0, south.0) && point(east.0, north.0) && south.0 <= north.0 =>
-            {
-                Ok(Area::Box(BoxRegion { west: west.0, south: south.0, east: east.0, north: north.0 }))
-            }
+            Self::Within { west, south, east, north } => prepare_within(*west, *south, *east, *north),
             Self::Near { lon, lat, radius_m } if point(lon.0, lat.0) && distance(*radius_m) => {
                 Area::distance([lon.0, lat.0], radius_m.0)
             }
             Self::Knn { lon, lat } if point(lon.0, lat.0) => Area::distance([lon.0, lat.0], f64::INFINITY),
-            Self::Intersects { wkb, distance_m } if wkb.len() <= MAX_WKB_BYTES && distance_m.is_none_or(distance) => {
-                let declaration = GeometryDeclaration { space: GeometrySpace::wgs84_xy(), size: Size::Large };
-                let mut work = GeometryWork::default();
-                let region = decode_with_work(wkb, &declaration.space, &declaration.limits(), &mut work)
-                    .map_err(|refusal| refusal.to_string())?;
-                if region.is_empty() { return Ok(Area::Empty); }
-                let region = PreparedGeometry::new(region, Preparation::Topology, &mut work).map_err(|refusal| refusal.to_string())?;
-                Ok(Area::Region { region, distance_m: distance_m.map(|distance| distance.0) })
-            }
+            Self::Intersects { wkb, distance_m } => prepare_intersects(wkb, *distance_m),
             _ => Err("Invalid spatial coordinates, distance, or WKB size".into()),
         }
     }
+}
+
+fn prepare_intersects(wkb: &[u8], distance_m: Option<F64>) -> Result<Area, String> {
+    if !spatial_step::prepare_intersects_valid(wkb.len(), distance_m.is_some(), distance_m.is_none_or(distance)) {
+        return Err("Invalid spatial coordinates, distance, or WKB size".into());
+    }
+    let declaration = GeometryDeclaration { space: GeometrySpace::wgs84_xy(), size: Size::Large };
+    let mut work = GeometryWork::default();
+    let region = decode_with_work(wkb, &declaration.space, &declaration.limits(), &mut work)
+        .map_err(|refusal| refusal.to_string())?;
+    if region.is_empty() { return Ok(Area::Empty); }
+    let region = PreparedGeometry::new(region, Preparation::Topology, &mut work).map_err(|refusal| refusal.to_string())?;
+    Ok(Area::Region { region, distance_m: distance_m.map(|distance| distance.0) })
 }
 
 /// A prepared [`SpatialArea`]. One geometry kernel decides its cover and its exact predicate.
@@ -499,7 +561,34 @@ fn checked_distance(metres: f64) -> Result<f64, GeometryRefusal> {
     else { Err(rtdb_geometry::invalid("Invalid spatial distance")) }
 }
 
+fn judge_measured_distance(metres: f64, radius_m: f64) -> Result<Option<F64>, GeometryRefusal> {
+    match spatial_step::distance_score_decision(metres.is_finite(), metres >= 0.0, metres <= radius_m) {
+        DistanceScoreDecision::Invalid => Err(rtdb_geometry::invalid("Invalid spatial distance")),
+        DistanceScoreDecision::Accept => Ok(Some(F64(metres))),
+        DistanceScoreDecision::Reject => Ok(None),
+    }
+}
+
+fn score_point_distance(
+    centre: [f64; 2], radius_m: f64, position: [f64; 2], lookahead: Option<f64>,
+) -> Result<Option<F64>, GeometryRefusal> {
+    let cutoff = lookahead.map_or(radius_m, |score| score.min(radius_m));
+    // The meridian's least radius of curvature bounds every path between the two parallels.
+    let lower = (position[1] - centre[1]).abs().to_radians() * MIN_CURVATURE_RADIUS_METRES;
+    if lower * (1.0 - 1e-12) > cutoff + 1e-3 { return Ok(None); }
+    judge_measured_distance(point_distance(centre, position), radius_m)
+}
+
 impl Area {
+    fn kind(&self) -> AreaKind {
+        match self {
+            Self::Empty => AreaKind::Empty,
+            Self::Box(_) => AreaKind::Box,
+            Self::Distance { .. } => AreaKind::Distance,
+            Self::Region { .. } => AreaKind::Region,
+        }
+    }
+
     fn distance(centre: [f64; 2], radius_m: f64) -> Result<Self, String> {
         let origin = PreparedGeometry::new(ground_point(centre), Preparation::Topology, &mut GeometryWork::default())
             .map_err(|refusal| refusal.to_string())?;
@@ -507,10 +596,11 @@ impl Area {
     }
 
     /// Whether every hit scores zero and ranks by its leaf cell.
-    fn is_region(&self) -> bool { !matches!(self, Self::Distance { .. }) }
+    fn is_region(&self) -> bool { spatial_step::area_is_region(self.kind()) }
 
     fn rank(&self, score: F64, leaf: impl FnOnce() -> u64) -> Rank {
-        Rank { score, cell: if self.is_region() { leaf() } else { 0 } }
+        let raw = if self.is_region() { leaf() } else { 0 };
+        Rank { score, cell: spatial_step::rank_cell_for_area(self.kind(), raw) }
     }
 
     /// A distance area's first ring: the smaller of its radius and the first reach, or the continuation's distance.
@@ -544,14 +634,7 @@ impl Area {
         let held = match self {
             Self::Empty => false,
             Self::Box(area) => work.scoped(|work| classify_box(position, Some(0.0), *area, work))? == Classification::Inside,
-            Self::Distance { centre, radius_m, .. } => {
-                let cutoff = lookahead.map_or(*radius_m, |score| score.min(*radius_m));
-                // The meridian's least radius of curvature bounds every path between the two parallels.
-                let lower = (lat - centre[1]).abs().to_radians() * MIN_CURVATURE_RADIUS_METRES;
-                if lower * (1.0 - 1e-12) > cutoff + 1e-3 { return Ok(None); }
-                let distance = checked_distance(point_distance(*centre, position))?;
-                return Ok((distance <= *radius_m).then_some(F64(distance)));
-            }
+            Self::Distance { centre, radius_m, .. } => return score_point_distance(*centre, *radius_m, position, lookahead),
             Self::Region { region, distance_m: None } => region.holds(position, work)?,
             Self::Region { region, distance_m: Some(distance_m) } => work.scoped(|work| {
                 let position = PreparedGeometry::new(ground_point(position), Preparation::Metric, work)?;
@@ -569,19 +652,20 @@ impl Area {
         if let Coords::Point(position) = geometry.coords { return self.score(position, None, work); }
         work.scoped(|work| {
             let shape = PreparedGeometry::new(geometry, Preparation::Topology, work)?;
-            Ok(match self {
-                Self::Empty => None,
-                // A shape meets a box where a position of it lies between
-                // the box's meridians and parallels, sides included.
-                Self::Box(area) => box_intersects(&shape, *area, work)?.then_some(F64(0.0)),
-                Self::Distance { origin, radius_m, .. } => {
-                    let distance = checked_distance(origin.distance(&shape, work)?)?;
-                    (distance <= *radius_m).then_some(F64(distance))
-                }
-                Self::Region { region, distance_m: None } => region.intersects(&shape, work)?.then_some(F64(0.0)),
-                Self::Region { region, distance_m: Some(distance_m) } =>
-                    (checked_distance(region.distance(&shape, work)?)? <= *distance_m).then_some(F64(0.0)),
-            })
+            self.prepared_shape_score(&shape, work)
+        })
+    }
+
+    fn prepared_shape_score(&self, shape: &PreparedGeometry, work: &mut GeometryWork) -> Result<Option<F64>, GeometryRefusal> {
+        Ok(match self {
+            Self::Empty => None,
+            // A shape meets a box where a position of it lies between
+            // the box's meridians and parallels, sides included.
+            Self::Box(area) => box_intersects(shape, *area, work)?.then_some(F64(0.0)),
+            Self::Distance { origin, radius_m, .. } => judge_measured_distance(origin.distance(shape, work)?, *radius_m)?,
+            Self::Region { region, distance_m: None } => region.intersects(shape, work)?.then_some(F64(0.0)),
+            Self::Region { region, distance_m: Some(distance_m) } =>
+                judge_measured_distance(region.distance(shape, work)?, *distance_m)?.map(|_| F64(0.0)),
         })
     }
 }

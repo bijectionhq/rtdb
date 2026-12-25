@@ -29,7 +29,17 @@ use crate::protocol::{
     change_feed::WitnessAdvances,
 };
 
-use super::{reach_step::{SeatReach, same_owner, seat_reach}, sealed_changes::{archive_refusal, below_archive_floor, render_owner_page, sealed_error}, *};
+use super::{
+    owner_feed_step::{
+        CertifyStep, OwnerCaptureStep, OwnerInterestAuthAction, classify_owner_certify,
+        owner_authority_unchanged, owner_feed_capture_step, owner_feed_scope_matches_table,
+        owner_feed_table_admitted, owner_feed_target_version, owner_interest_auth_action,
+        owner_page_has_lapsed, same_owner_authority, unauthorized_masked_as_unknown,
+    },
+    reach_step::{SeatReach, same_owner, seat_reach},
+    sealed_changes::{archive_refusal, below_archive_floor, render_owner_page, sealed_error},
+    *,
+};
 
 /// A passive feed port. The protocol driver owns the stream and decides when to read, wait or process a command.
 pub struct OwnerFeedPort {
@@ -174,9 +184,14 @@ impl OwnerSnapshot {
 /// The refusal of a database that the caller may not read, which is the answer for an unknown id. A refused grant root says
 /// nothing of the database.
 fn as_unknown(refused: Reason) -> Reason {
-    match refused {
-        Reason::Unauthorized(refused) if refused.root_id.is_none() => Reason::Forbidden(Empty {}),
-        refused => refused,
+    let (is_unauth, has_root) = match &refused {
+        Reason::Unauthorized(u) => (true, u.root_id.is_some()),
+        _ => (false, false),
+    };
+    if unauthorized_masked_as_unknown(is_unauth, has_root) {
+        Reason::Forbidden(Empty {})
+    } else {
+        refused
     }
 }
 
@@ -227,12 +242,16 @@ impl OwnerFeedPort {
         }, authorized_pool, Arc::clone(&opener), origin, None).await?;
         let labels = port.check_interest(&opener).await?;
         let (interests, _) = decoded.interests.admit(labels);
-        if !interests.tables().eq(std::iter::once(&port.scope.table)) {
+        let mut tables = interests.tables();
+        let first = tables.next();
+        let single = first.is_some() && tables.next().is_none();
+        if !owner_feed_scope_matches_table(single, first == Some(&port.scope.table)) {
             return Err(invalid_owner_feed());
         }
         let snapshot = port.capture_for_time(request.after, request.through, false).await?;
+        let target = owner_feed_target_version(request.through.is_some(), request.through.unwrap_or(0));
         let certificate = snapshot.archive.certify(
-            Version(request.after), Version(request.through.unwrap_or(u64::MAX)), &snapshot.selection(&port.scope)?,
+            Version(request.after), Version(target), &snapshot.selection(&port.scope)?,
             Some(snapshot.seat.ordinal), false,
         ).await.map_err(archive_refusal)?;
         let page = render_owner_page(&snapshot.archive, certificate, request.database, &port.scope, TypedChangesRead {
@@ -247,9 +266,10 @@ impl OwnerFeedPort {
 
     async fn capture_for_time(&self, after: u64, through: Option<u64>, partial: bool) -> Reply<OwnerSnapshot> {
         let snapshot = self.capture(after).await?;
+        let target = owner_feed_target_version(through.is_some(), through.unwrap_or(0));
         if !partial
             && self.heads.access.advance_idle_owner_time(
-                &self.local_pool, &snapshot.archive, Version(after), Version(through.unwrap_or(u64::MAX)),
+                &self.local_pool, &snapshot.archive, Version(after), Version(target),
             ).await.map_err(archive_refusal)?
         {
             return self.capture(after).await;
@@ -260,11 +280,15 @@ impl OwnerFeedPort {
     async fn capture(&self, after: u64) -> Reply<OwnerSnapshot> {
         self.require_current_route().await?;
         let snapshot = OwnerSnapshot::capture(&self.heads, &self.authority, &self.local_pool, &self.scope, after).await?;
-        if !same_owner(Some(self.opening_seat.ordinal), snapshot.seat.ordinal, snapshot.seat.database == self.opening_seat.database) {
-            return Err(self.authority.moved(&snapshot.seat));
-        }
-        if let Some(expected) = &self.pin {
-            snapshot.named_pin(&self.heads, self.authority.database(), &expected.name, after, Some(expected)).await?;
+        let same = same_owner(Some(self.opening_seat.ordinal), snapshot.seat.ordinal, snapshot.seat.database == self.opening_seat.database);
+        match owner_feed_capture_step(same, self.pin.is_some()) {
+            OwnerCaptureStep::Moved => return Err(self.authority.moved(&snapshot.seat)),
+            OwnerCaptureStep::VerifyPin => {
+                if let Some(expected) = &self.pin {
+                    snapshot.named_pin(&self.heads, self.authority.database(), &expected.name, after, Some(expected)).await?;
+                }
+            }
+            OwnerCaptureStep::Ready => {}
         }
         Ok(snapshot)
     }
@@ -281,7 +305,7 @@ impl OwnerFeedPort {
 
     async fn require_current_route(&self) -> Reply<()> {
         let route = self.heads.owner_authority(&self.opener, self.authority.database(), Some(self.authority.name()?)).await?;
-        if route != self.authority {
+        if !owner_authority_unchanged(route.binding == self.authority.binding, route.generation == self.authority.generation) {
             return Err(Reason::Forbidden(Empty {}));
         }
         Ok(())
@@ -303,7 +327,7 @@ impl OwnerFeedPort {
         let now = self.wall.now();
         principal.revalidate(Timestamp(now.as_micros())).await.map_err(|error| refusal(&error))?;
         let binding = self.heads.owner_authority(principal, self.authority.database(), Some(self.authority.name()?)).await?;
-        if binding != self.authority {
+        if !owner_authority_unchanged(binding.binding == self.authority.binding, binding.generation == self.authority.generation) {
             return Err(Reason::Forbidden(Empty {}));
         }
         Ok(binding)
@@ -312,17 +336,17 @@ impl OwnerFeedPort {
     async fn read_page(
         &self, read: FeedRead<'_, Arc<Principal>>, snapshot: &OwnerSnapshot,
     ) -> Reply<OwnerPage> {
-        let target = Version(read.open.through.unwrap_or(u64::MAX));
+        let target = Version(owner_feed_target_version(read.open.through.is_some(), read.open.through.unwrap_or(0)));
         let certificate = snapshot.archive.certify(
             Version(read.after), target, &snapshot.selection(&self.scope)?, Some(snapshot.seat.ordinal),
             read.after_event.is_some(),
         ).await;
-        let certificate = match certificate {
-            Ok(certificate) => certificate,
-            Err(error) if rtdb_database::errors::needs_cut_certificate(&error) => {
-                return Ok(OwnerPage::Waiting);
-            }
-            Err(error) => return Err(archive_refusal(error)),
+        let needs_cert = matches!(&certificate, Err(error) if rtdb_database::errors::needs_cut_certificate(error));
+        let certificate = match (classify_owner_certify(certificate.is_ok(), needs_cert), certificate) {
+            (CertifyStep::Certified, Ok(certificate)) => certificate,
+            (CertifyStep::Waiting, _) => return Ok(OwnerPage::Waiting),
+            (CertifyStep::Refused, Err(error)) | (CertifyStep::Certified, Err(error)) => return Err(archive_refusal(error)),
+            (CertifyStep::Refused, Ok(certificate)) => certificate,
         };
         render_owner_page(&snapshot.archive, certificate, self.authority.database(), &self.scope, TypedChangesRead {
             interests: read.interests, after: read.after, through: read.open.through, limit_groups: read.open.limit_groups,
@@ -342,15 +366,16 @@ async fn owner_interest_principal(
     authority: &proto::InterestAuthority, opener: &Arc<Principal>, chains: Option<&ChainAdmission>,
     origin: &RequestOrigin, now: WallTime,
 ) -> Reply<Arc<Principal>> {
-    if authority.writer_epoch.is_some() {
-        return Err(invalid_owner_feed());
-    }
     let chain = authority.capability_chain.as_ref();
-    if chain.is_empty() {
-        return if opener.is_capability() { Err(Reason::Unauthorized(Default::default())) } else { Ok(Arc::clone(opener)) };
+    match owner_interest_auth_action(authority.writer_epoch.is_some(), chain.is_empty(), opener.is_capability()) {
+        OwnerInterestAuthAction::RejectWriterEpoch => Err(invalid_owner_feed()),
+        OwnerInterestAuthAction::RejectCapabilityWithoutChain => Err(Reason::Unauthorized(Default::default())),
+        OwnerInterestAuthAction::ReuseOpener => Ok(Arc::clone(opener)),
+        OwnerInterestAuthAction::VerifyChain => {
+            let chains = chains.ok_or(Reason::Unauthorized(Default::default()))?;
+            chains.subscription(chain, origin.proof, opener, now).await.map_err(|error| refusal(&error))
+        }
     }
-    let chains = chains.ok_or(Reason::Unauthorized(Default::default()))?;
-    chains.subscription(chain, origin.proof, opener, now).await.map_err(|error| refusal(&error))
 }
 
 fn invalid_owner_feed() -> Reason { Reason::InvalidRequest(Default::default()) }
@@ -378,11 +403,14 @@ impl ChangeFeedPort for OwnerFeedPort {
     }
 
     fn same_authority(&self, previous: &Self::Authority, next: &Self::Authority) -> bool {
-        previous.user_id() == next.user_id() && previous.receipt_namespace() == next.receipt_namespace()
+        same_owner_authority(
+            previous.user_id() == next.user_id(),
+            previous.receipt_namespace() == next.receipt_namespace(),
+        )
     }
 
     async fn admit(&self, admission: &Admission<Self::Authority>, selection: &Rows) -> Reply<()> {
-        if selection.table != self.scope.table {
+        if !owner_feed_table_admitted(selection.table == self.scope.table, true) {
             return Err(invalid_owner_feed());
         }
         self.check_interest(&admission.authority).await?;
@@ -417,7 +445,7 @@ impl ChangeFeedPort for OwnerFeedPort {
 
     async fn page(&self, read: FeedRead<'_, Self::Authority>) -> Reply<FeedPage> {
         let lapsed = read.interests.authorities_lapsed(|principal| async move { self.check_interest(principal).await.map(|_| ()) }).await;
-        if !lapsed.is_empty() { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
+        if owner_page_has_lapsed(lapsed.len()) { return Ok(FeedPage::AuthorityLapsed(lapsed)); }
         let snapshot = self.capture_for_time(read.after, read.open.through, read.after_event.is_some()).await?;
         let page = self.read_page(read, &snapshot).await;
         let release = match read.interests.authorities_released(|principal| self.release_interest(principal)).await {

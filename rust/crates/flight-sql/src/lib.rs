@@ -18,6 +18,8 @@ mod metadata;
 mod protocol;
 mod server;
 pub mod service;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod service_step;
 pub mod sessions;
 mod state;
 mod ticket;

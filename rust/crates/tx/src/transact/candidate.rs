@@ -567,6 +567,15 @@ impl<'a> Candidate<'a> {
         Ok(Some((defined, visible, deadline)))
     }
 
+    fn kept_on_erase<'d>(
+        &self, defined: &'d rtdb_typed::model::Defined,
+    ) -> Vec<(&'d str, rtdb_index::projection::Projection, &'d [rtdb_typed::model::ColumnDef], rtdb_index::section::SectionKey)> {
+        use rtdb_typed::index_projection;
+        index_projection::maintained_keys(defined, 0, self.cut.system_time.0)
+            .filter(|(_, projection, _, _)| index_projection::keeps_on_erase(projection))
+            .collect()
+    }
+
     /// Derive the carry from the exact version the erase ends, using the table generation's committed coverage.
     fn kept_counts(
         &self, table: &TableRef, row_id: &EntityId, iid: rtdb_value::id::Iid, versions: &[rtdb_fold_core::erasure::EraseMark],
@@ -575,10 +584,8 @@ impl<'a> Candidate<'a> {
 
         // The group and the sums of a kept event come from the row. A row that lacks a cell carries none, and no group is guessed.
         let Some((defined, visible, deadline)) = self.load_kept_target(table, row_id, iid)? else { return Ok(BTreeSet::new()); };
-        let kept: Vec<_> = index_projection::maintained_keys(&defined, 0, self.cut.system_time.0)
-            .filter(|(_, projection, _, _)| index_projection::keeps_on_erase(projection)
-                && index_projection::counts_erased(projection, deadline, self.cut.system_time.0))
-            .collect();
+        let mut kept = self.kept_on_erase(&defined);
+        kept.retain(|(_, projection, _, _)| index_projection::counts_erased(projection, deadline, self.cut.system_time.0));
         if kept.is_empty() { return Ok(BTreeSet::new()); }
         let forged = || super::db_writer::kept_event_forged("A kept transfer could not identify its erased predecessor");
         let stored = visible.cells.as_ref().ok_or_else(forged)?;

@@ -12,7 +12,12 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::{derived::{BuildId, DerivedOrigin, FormatGeneration, KindId, OwnerView}, table_name::{self, Owner, Place}, trie_place};
+use crate::{
+    derived::{BuildId, DerivedOrigin, FormatGeneration, KindId, OwnerView},
+    table_keys_step,
+    table_name::{self, Owner, Place},
+    trie_place,
+};
 
 fn nonnegative(value: i64, name: &str) -> Result<u64> {
     u64::try_from(value).map_err(|_| Anomaly::from_code(crate::errors::NEGATIVE_POSITION, format!("{name} must be non-negative")))
@@ -40,12 +45,10 @@ impl DataFormat {
 
     /// Infers the format from a storage key's file extension, or `None` if unrecognized.
     pub fn from_key(key: &str) -> Option<Self> {
-        if key.ends_with(".parquet") {
-            Some(Self::Parquet)
-        } else if key.ends_with(".arrow") {
-            Some(Self::ArrowIpc)
-        } else {
-            None
+        match table_keys_step::format_from_ext(key.ends_with(".parquet"), key.ends_with(".arrow")) {
+            table_keys_step::FormatKind::Parquet => Some(Self::Parquet),
+            table_keys_step::FormatKind::ArrowIpc => Some(Self::ArrowIpc),
+            table_keys_step::FormatKind::Unknown => None,
         }
     }
 }
@@ -86,7 +89,11 @@ impl FromStr for ArtefactId {
 
 /// Whether `text` names one directory or file of a path.
 fn path_component(text: &str) -> bool {
-    !(text.is_empty() || matches!(text, "." | "..") || text.contains(['/', '\\', '\0']))
+    table_keys_step::path_component_valid(
+        text.is_empty(),
+        matches!(text, "." | ".."),
+        text.contains(['/', '\\', '\0']),
+    )
 }
 
 impl TableSlug {
@@ -133,7 +140,7 @@ impl TableSlug {
         let (packed, name) = rest.strip_prefix("packs/").map_or((false, rest), |name| (true, name));
         let read = table_name::read_artefact(name.as_bytes())?;
         let owner = ArtefactOwner::of_named(read.owner)?;
-        if packed != matches!(owner, ArtefactOwner::Pack(_)) { return None; }
+        if !table_keys_step::artefact_packed_matches(packed, matches!(owner, ArtefactOwner::Pack(_))) { return None; }
         let (kind, encoding) = (name.get(read.kind.0..read.kind.1)?, name.get(read.encoding.0..read.encoding.1)?);
         if !path_component(kind) || !path_component(encoding) { return None; }
         Some((owner, kind.to_owned(), ArtefactId::new(read.ordinal, encoding), read.version))
@@ -176,7 +183,10 @@ pub struct TrieKey {
 impl TrieKey {
     pub fn new(level: i64, recency: Option<CivilDate>, part: Vec<u8>, through: Version) -> Result<Self> {
         nonnegative(level, "trie level")?;
-        if !trie_place::in_buckets(&part) || recency.is_some_and(|date| date.year() < 0) {
+        if !table_keys_step::trie_key_parts_valid(
+            trie_place::in_buckets(&part),
+            recency.is_some_and(|date| date.year() < 0),
+        ) {
             return Err(Anomaly::from_code(crate::errors::INVALID_TRIE_KEY, "Trie partitions use base-four buckets and recency years must be non-negative"));
         }
         Ok(Self { level, recency, part, through, ordinal: 0, epoch: 0 })
@@ -188,7 +198,7 @@ impl TrieKey {
         let throughs: Vec<u64> = inputs.into_iter().map(|input| input.through.0).collect();
         let through = trie_place::last_of(&throughs).map(Version)
             .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_TRIE_KEY, "A compaction output has no input"))?;
-        if level < 1 {
+        if !table_keys_step::compacted_level_valid(level) {
             return Err(Anomaly::from_code(crate::errors::INVALID_TRIE_KEY, "A compaction output is above level 0"));
         }
         Self::new(level, recency, part, through)
@@ -209,7 +219,7 @@ impl TrieKey {
 
     /// The key of the output `nth` of its date, for a merge that is planned to write `planned`.
     pub fn beside(self, planned: &Self, nth: u64) -> Result<Self> {
-        let ordinal = planned.ordinal.checked_add(nth)
+        let ordinal = table_keys_step::beside_ordinal(planned.ordinal, nth)
             .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_TRIE_KEY, "The ordinal of a file is at its limit"))?;
         Ok(Self { epoch: planned.epoch, ordinal, ..self })
     }
@@ -232,14 +242,22 @@ impl TrieKey {
         }
     }
 
+    fn parse_place_recency(date: Option<(u32, u8, u8)>) -> Option<Option<CivilDate>> {
+        match date {
+            Some((year, month, day)) => {
+                let year = i32::try_from(year).ok()?;
+                Some(Some(CivilDate::from_ymd(year, month, day).ok()?))
+            }
+            None => Some(None),
+        }
+    }
+
     /// The key at a place, `None` for a date that no calendar has and for a number that no key takes.
     fn at_place(place: Place) -> Option<Self> {
-        let recency = match place.date {
-            Some((year, month, day)) => Some(CivilDate::from_ymd(i32::try_from(year).ok()?, month, day).ok()?),
-            None => None,
-        };
-        i64::try_from(place.epoch).ok()?;
-        let key = Self::new(i64::try_from(place.level).ok()?, recency, place.part, Version(place.through)).ok()?;
+        let recency = Self::parse_place_recency(place.date)?;
+        let level = i64::try_from(place.level).ok()?;
+        let _epoch = i64::try_from(place.epoch).ok()?;
+        let key = Self::new(level, recency, place.part, Version(place.through)).ok()?;
         Some(Self { ordinal: place.ordinal, epoch: place.epoch, ..key })
     }
 
@@ -247,9 +265,14 @@ impl TrieKey {
     fn read(name: &str, lead: u8) -> Option<Self> {
         let plain = name.replacen("-r+", "-r", 1);
         let (place, end) = table_name::read_place(plain.as_bytes(), 0, lead)?;
-        if end != plain.len() { return None; }
         let key = Self::at_place(place)?;
-        (plain.len() == name.len() || key.recency.is_some_and(|date| date.year() > 9999)).then_some(key)
+        let valid = table_keys_step::read_key_exact(
+            end,
+            plain.len(),
+            plain.len() == name.len(),
+            key.recency.is_some_and(|date| date.year() > 9999),
+        );
+        valid.then_some(key)
     }
 
     pub fn level(&self) -> i64 { self.level }
@@ -336,9 +359,15 @@ impl ArtefactPack {
         members.sort_by(|a, b| a.part().cmp(b.part()));
         let recency = members.first().map(TrieKey::recency);
         let length = members.iter().map(|key| key.to_string().len() + 1).sum::<usize>();
-        if !(2..=Self::MAX_MEMBERS).contains(&members.len()) || length > 512
-            || members.iter().any(|key| key.level() == 0 || Some(key.recency()) != recency)
-            || !trie_place::all_apart(&members.iter().map(TrieKey::part).collect::<Vec<_>>()) {
+        let has_invalid = members.iter().any(|key| key.level() == 0 || Some(key.recency()) != recency);
+        let parts: Vec<&[u8]> = members.iter().map(TrieKey::part).collect();
+        if !table_keys_step::artefact_pack_valid(
+            members.len(),
+            Self::MAX_MEMBERS,
+            length,
+            has_invalid,
+            trie_place::all_apart(&parts),
+        ) {
             return Err(Anomaly::from_code(crate::errors::INVALID_ARTEFACT_PACK, "An artefact pack needs bounded, disjoint primary members with a shared recency"));
         }
         Ok(Self(members))
@@ -389,10 +418,14 @@ impl FromStr for ArtefactOwner {
     type Err = Anomaly;
 
     fn from_str(key: &str) -> Result<Self> {
-        if key.starts_with("pack") {
-            let owner = table_name::read_owner(key.as_bytes(), 0).filter(|(_, end)| *end == key.len());
-            owner.and_then(|(owner, _)| Self::of_named(owner)).ok_or_else(|| invalid_storage_key(key))
-        } else if key.starts_with('g') { key.parse().map(Self::Group) } else { key.parse().map(Self::Trie) }
+        match table_keys_step::owner_parse_kind(key.starts_with("pack"), key.starts_with('g')) {
+            table_keys_step::OwnerParseKind::Pack => {
+                let owner = table_name::read_owner(key.as_bytes(), 0).filter(|(_, end)| *end == key.len());
+                owner.and_then(|(owner, _)| Self::of_named(owner)).ok_or_else(|| invalid_storage_key(key))
+            }
+            table_keys_step::OwnerParseKind::Group => key.parse().map(Self::Group),
+            table_keys_step::OwnerParseKind::Trie => key.parse().map(Self::Trie),
+        }
     }
 }
 
@@ -501,38 +534,42 @@ impl fmt::Display for ObjectId {
     }
 }
 
+fn parse_object_kind(kind: &str) -> Option<ObjectKind> {
+    match kind {
+        "file" => Some(ObjectKind::File),
+        "manifest" => Some(ObjectKind::Manifest),
+        _ => None,
+    }
+}
+
+fn parse_hex_digest(hex: &str, has_trailing: bool) -> Option<[u8; 32]> {
+    if !table_keys_step::object_id_hex_valid(hex.len(), hex.is_ascii(), has_trailing) {
+        return None;
+    }
+    let mut digest = [0; 32];
+    for (i, byte) in digest.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok()?;
+    }
+    Some(digest)
+}
+
+fn parse_object_id_numbers(epoch: &str, seq: &str) -> Option<(u64, u64)> {
+    Some((epoch.parse().ok()?, seq.parse().ok()?))
+}
+
 impl FromStr for ObjectId {
     type Err = Anomaly;
 
     fn from_str(key: &str) -> Result<Self> {
         fn parse(key: &str) -> Option<ObjectId> {
             let mut parts = key.split('/');
-            if parts.next()? != "db" {
-                return None;
-            }
+            if parts.next()? != "db" { return None; }
             let database = parts.next()?.parse().ok()?;
-            let kind = match parts.next()? {
-                "file" => ObjectKind::File,
-                "manifest" => ObjectKind::Manifest,
-                _ => return None,
-            };
-            let epoch = parts.next()?.parse().ok()?;
-            let seq = parts.next()?.parse().ok()?;
+            let kind = parse_object_kind(parts.next()?)?;
+            let (epoch, seq) = parse_object_id_numbers(parts.next()?, parts.next()?)?;
             let hex = parts.next()?;
-            if hex.len() != 64 || !hex.is_ascii() || parts.next().is_some() {
-                return None;
-            }
-            let mut digest = [0; 32];
-            for (i, byte) in digest.iter_mut().enumerate() {
-                *byte = u8::from_str_radix(hex.get(2 * i..2 * i + 2)?, 16).ok()?;
-            }
-            Some(ObjectId {
-                database,
-                kind,
-                epoch,
-                seq,
-                digest,
-            })
+            let digest = parse_hex_digest(hex, parts.next().is_some())?;
+            Some(ObjectId { database, kind, epoch, seq, digest })
         }
 
         parse(key)
@@ -547,7 +584,9 @@ macro_rules! named_by_artefact_id {
             /// The definition and layout the record names, by ordinal and encoding.
             pub fn artefact_id(&self) -> ArtefactId { ArtefactId::new(self.definition_ordinal(), self.encoding()) }
 
-            pub fn names(&self, id: &ArtefactId) -> bool { self.definition_ordinal() == id.ordinal && self.encoding() == id.encoding }
+            pub fn names(&self, id: &ArtefactId) -> bool {
+                table_keys_step::artefact_record_names(self.definition_ordinal(), id.ordinal, self.encoding() == id.encoding)
+            }
         }
     )*};
 }
@@ -564,7 +603,9 @@ pub fn artefact_owner(trie: &TrieKey, record: &crate::trie::proto::ArtefactRecor
         crate::trie::proto::ArtefactScope::PartGroup => trie.part_group().map(ArtefactOwner::Group)
             .ok_or_else(|| Anomaly::from_code(crate::errors::INVALID_ARTEFACT_SCOPE, format!("Trie {trie} belongs to no partition group"))),
         crate::trie::proto::ArtefactScope::Pack => {
-            if record.pack_members.len() > ArtefactPack::MAX_MEMBERS { return Err(invalid_storage_key("artefact pack members")); }
+            if !table_keys_step::pack_members_len_valid(record.pack_members.len(), ArtefactPack::MAX_MEMBERS) {
+                return Err(invalid_storage_key("artefact pack members"));
+            }
             let members = record.pack_members.iter().map(|key| key.parse()).collect::<Result<Vec<_>>>()?;
             let pack = ArtefactPack::new(members)?;
             if !pack.members().contains(trie) || !pack.members().iter().map(ToString::to_string).eq(record.pack_members.iter().cloned()) {

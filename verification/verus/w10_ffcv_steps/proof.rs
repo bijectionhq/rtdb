@@ -1,0 +1,22 @@
+#![feature(proc_macro_hygiene)]
+
+#[path = "../../../rust/crates/catalog/src/cold_manifest/cold_manifest_step.rs"]
+mod cold_manifest_step;
+#[path = "../../../rust/crates/format/src/table_keys_step.rs"]
+mod table_keys_step;
+#[path = "../../../rust/crates/format/src/zone_map/zone_map_step.rs"]
+mod zone_map_step;
+#[path = "../../../rust/crates/format/src/ipc/admission_step.rs"]
+mod admission_step;
+#[path = "../../../rust/crates/columnar/src/documents/batch_step.rs"]
+mod batch_step;
+#[path = "../../../rust/crates/value/src/order/order_step.rs"]
+mod order_step;
+#[path = "../../../rust/crates/fold-persisted/src/meta/fold_meta_step.rs"]
+mod fold_meta_step;
+#[path = "../../../rust/crates/fold-persisted/src/persisted/read_set/reader_step.rs"]
+mod reader_step;
+
+mod laws;
+
+fn main() {}

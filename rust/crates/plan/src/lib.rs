@@ -21,7 +21,11 @@ mod lookup_replay;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod names_once;
 mod expr;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod expr_step;
 mod relation;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod relation_step;
 mod physical;
 mod statement;
 mod control;
@@ -98,6 +102,8 @@ mod row_estimate;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod row_need;
 mod rules;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod rules_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod selection_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

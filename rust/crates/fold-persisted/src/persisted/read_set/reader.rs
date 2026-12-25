@@ -6,6 +6,7 @@ use rtdb_catalog::rebuild_account::RebuildReason;
 use rtdb_format::{metadata::iid_path::{path_contains, path_range}, page_ids};
 use rtdb_value::coord::Version;
 use super::file_choice::{reaches, wanted_may_need};
+use super::reader_step;
 
 /// Batch IIDs sort by log position. A missing lower bound can never rule a file out.
 /// The last batch row at or below `target` that a file can show, or none where it starts above that. A fork or a restore
@@ -234,12 +235,14 @@ impl<'a> Reader<'a> {
         &self, table: &TableRef, tries: &[&CatalogTrie],
     ) -> Result<Vec<super::super::page_reader::KeyedTrie>> {
         let mut keyed = Vec::with_capacity(tries.len());
-        if let Some(entry) = self.snapshot.table_entry(table) {
+        let entry = self.snapshot.table_entry(table);
+        if reader_step::open_history_missing_entry(entry.is_some(), tries.is_empty()) {
+            return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE, "Seek files have no table directory entry"));
+        }
+        if let Some(entry) = entry {
             for trie in tries {
                 keyed.push(self.open_history_file(&entry.slug, trie).await?);
             }
-        } else if !tries.is_empty() {
-            return Err(Anomaly::from_code(crate::errors::CORRUPT_PAGE, "Seek files have no table directory entry"));
         }
         Ok(keyed)
     }
@@ -331,6 +334,77 @@ impl<'a> Reader<'a> {
         if self.admits(&event) { Ok(event) } else { Err(RebuildReason::Above) }
     }
 
+    fn open_feed_event(
+        &self,
+        masks: &rtdb_fold_core::erasure::LineageErasures,
+        table: &TableRef,
+        batch: &EventBatch,
+        row: usize,
+        trie: Option<&CatalogTrie>,
+        nominating: bool,
+        names: Option<&[String]>,
+    ) -> Result<(Option<StoredEvent>, Arc<MemoryReservation>)> {
+        let lease = batch.reserve_event_read(row, names, &self.memory)?;
+        let event = batch.read_event_with_put_columns(row, names)?;
+        self.storage.record_feed_event(nominating, || feed_event_bytes(&event).ok());
+        let clipped = match trie {
+            Some(source) => source.clip_event(event),
+            None => Some(event),
+        };
+        Ok((clipped.and_then(|event| masked_stored_event(masks, table, event)), lease))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn probe_feed_put(
+        &self,
+        masks: &rtdb_fold_core::erasure::LineageErasures,
+        table: &TableRef,
+        header: EventHeader,
+        batch: &EventBatch,
+        row: usize,
+        trie: Option<&CatalogTrie>,
+        identity: &[String],
+        nominating: bool,
+        visit: &mut Visit<'_>,
+    ) -> Result<bool> {
+        let version = header.version();
+        let has_slot = masks.slot(table, header.iid, header.system_from, version.transaction_version().0, version.ordinal()).is_some();
+        if !reader_step::feed_probe_required(identity.len(), has_slot) { return Ok(false); }
+        let (probe, _lease) = self.open_feed_event(masks, table, batch, row, trie, nominating, identity.get(1..))?;
+        let Some(event) = probe else { return Ok(true) };
+        if matches!(event.operation, StoredOperation::Put(_)) { return Ok(false); }
+        visit(event)?;
+        Ok(true)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn visit_feed_row(
+        &self,
+        masks: &rtdb_fold_core::erasure::LineageErasures,
+        table: &TableRef,
+        selected: EventSelection<'_>,
+        columns: Option<&[String]>,
+        identity: &[String],
+        nominating: bool,
+        batch: &EventBatch,
+        row: usize,
+        trie: Option<&CatalogTrie>,
+        visit: &mut Visit<'_>,
+    ) -> Result<()> {
+        self.storage.record_feed_visit(nominating);
+        let header = batch.header(row)?;
+        if !self.admits_header(header) || (nominating && header.op != EventOp::Put) { return Ok(()); }
+        if header.op == EventOp::Put
+            && self.probe_feed_put(masks, table, header, batch, row, trie, identity, nominating, visit)?
+        {
+            return Ok(());
+        }
+        if feed_row_outside_intervals(selected, batch, row)? { return Ok(()); }
+        let (event, _lease) = self.open_feed_event(masks, table, batch, row, trie, nominating, columns)?;
+        if let Some(event) = event { visit(event)?; }
+        Ok(())
+    }
+
     /// The page projection is a physical optimization. Also constrain row decoding for
     /// live batches and any file layout that returned a wider page.
     #[allow(clippy::too_many_arguments)]
@@ -341,41 +415,7 @@ impl<'a> Reader<'a> {
         let masks = self.snapshot.lineage_erasures();
         let nominating = matches!(selected, EventSelection::Intervals { .. });
         self.visit_source_rows(table, selected, columns, Some(cold), None, None, None, |batch, row, trie| {
-            self.storage.record_feed_visit(nominating);
-            let header = batch.header(row)?;
-            if !self.admits_header(header) { return Ok(()); }
-            if nominating && header.op != EventOp::Put { return Ok(()); }
-            let open = |names: Option<&[String]>| {
-                let lease = batch.reserve_event_read(row, names, &self.memory)?;
-                let event = batch.read_event_with_put_columns(row, names)?;
-                self.storage.record_feed_event(nominating, || feed_event_bytes(&event).ok());
-                let clipped = match trie {
-                    Some(source) => source.clip_event(event),
-                    None => Some(event),
-                };
-                Ok::<_, Anomaly>((clipped.and_then(|event| masked_stored_event(masks, table, event)), lease))
-            };
-            // A covered slice still participates as a redaction, but its put payload need
-            // never be copied. Inspect the unit column only when the captured mask needs it.
-            if header.op == EventOp::Put {
-                let version = header.version();
-                if identity.len() > 1 || masks.slot(table, header.iid, header.system_from,
-                    version.transaction_version().0, version.ordinal()).is_some()
-                {
-                    let (probe, _lease) = open(identity.get(1..))?;
-                    let Some(event) = probe else { return Ok(()) };
-                    if !matches!(event.operation, StoredOperation::Put(_)) { return visit(event); }
-                }
-            }
-            if let EventSelection::Intervals { keys, .. } = selected
-                && let Some(key) = batch.put_binary_cell(row, "_id")?
-                && !super::feed::contains(keys, key)
-            {
-                return Ok(());
-            }
-            let (event, _lease) = open(columns)?;
-            if let Some(event) = event { visit(event)?; }
-            Ok(())
+            self.visit_feed_row(masks, table, selected, columns, identity, nominating, batch, row, trie, visit)
         }).await
     }
 
@@ -558,21 +598,8 @@ impl<'a> Reader<'a> {
         let mut scratch = self.memory.reserve(held)?;
         let mut nominations = vec![BTreeMap::<Iid, (Vec<u8>, Vec<StoredEvent>)>::new(); bounds.len()];
         self.visit_identities(table, |iid, bytes| {
-            for (&(lo, hi), entries) in bounds.iter().zip(&mut nominations) {
-                if entries.contains_key(&iid) { continue; }
-                let key = match bytes {
-                    Some(key) if rtdb_value::index_key::KeySpan::new(lo, hi).holds(key) => key,
-                    Some(_) => continue,
-                    None if lo.is_empty() && hi.is_empty() => &iid.0,
-                    None => return Err(unordered_id(table)),
-                };
-                held = held.saturating_add(key.len()).saturating_add(96);
-                grow(&mut scratch, held)?;
-                entries.insert(iid, (key.to_vec(), Vec::new()));
-            }
-            Ok(())
+            nominate_range_row(table, bounds, iid, bytes, &mut nominations, &mut held, &mut scratch)
         }).await?;
-
         let mut results = Vec::with_capacity(bounds.len());
         for entries in nominations {
             results.push(self.range_history(table, entries, &mut scratch, held, charge).await?);
@@ -586,7 +613,7 @@ impl<'a> Reader<'a> {
     ) -> Result<RangeEntries> {
         // A wide range shares a second table pass rather than decoding the same
         // live segments and Arrow file pages once per matching entity.
-        if entries.len() > 8 {
+        if reader_step::range_uses_shared_pass(entries.len()) {
             grow(scratch, held.saturating_add(entries.len().saturating_mul(size_of::<Iid>())))?;
             let iids = entries.keys().copied().collect::<Vec<_>>();
             self.visit_selected(table, EventSelection::Selected(&iids), None, &mut |event| {
@@ -640,6 +667,29 @@ impl<'a> Reader<'a> {
         self.seek_projecting_with_zone_map(table, seeks, counts, versions, allowance, open, None, None, charge).await
     }
 
+    fn effective_seek_query<'q>(
+        &self,
+        zone_map: Option<&'q rtdb_format::zone_map::ZoneMapQuery>,
+    ) -> Option<std::borrow::Cow<'q, rtdb_format::zone_map::ZoneMapQuery>> {
+        let erased = self.snapshot.lineage_erasures();
+        let (has_query, prune_closed, digests_empty) = match zone_map {
+            Some(q) => (true, q.prune_closed_units, q.closed_unit_digests.is_empty()),
+            None => (false, false, true),
+        };
+        match (reader_step::effective_seek_query_mode(has_query, prune_closed, digests_empty, erased.has_closed_units()), zone_map) {
+            (reader_step::SeekQueryMode::AugmentQuery, Some(q)) => {
+                let mut augmented = q.clone();
+                augmented.closed_unit_digests = erased.closed_units().collect();
+                Some(std::borrow::Cow::Owned(augmented))
+            }
+            (reader_step::SeekQueryMode::BorrowQuery, Some(q)) => Some(std::borrow::Cow::Borrowed(q)),
+            (reader_step::SeekQueryMode::UnrestrictedClosed, _) => Some(std::borrow::Cow::Owned(
+                rtdb_format::zone_map::ZoneMapQuery::unrestricted().with_closed_units(erased.closed_units().collect()),
+            )),
+            _ => None,
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn seek_projecting_with_zone_map<E: HistoryEvent + Send>(
         &self, table: &TableRef, seeks: &[KeySeek<'_>], counts: &(dyn Fn(&[E]) -> bool + Send + Sync),
@@ -651,20 +701,7 @@ impl<'a> Reader<'a> {
         let mut work = OrderedWork::default();
         if seeks.is_empty() { return Ok(RangeSeek { entries: Vec::new(), work, exhausted: true }); }
         let erased = self.snapshot.lineage_erasures();
-        let effective_query: Option<std::borrow::Cow<'_, rtdb_format::zone_map::ZoneMapQuery>> =
-            match zone_map {
-                Some(q) if q.prune_closed_units && q.closed_unit_digests.is_empty() && erased.has_closed_units() => {
-                    let mut augmented = q.clone();
-                    augmented.closed_unit_digests = erased.closed_units().collect();
-                    Some(std::borrow::Cow::Owned(augmented))
-                }
-                Some(q) => Some(std::borrow::Cow::Borrowed(q)),
-                None if erased.has_closed_units() => Some(std::borrow::Cow::Owned(
-                    rtdb_format::zone_map::ZoneMapQuery::unrestricted()
-                        .with_closed_units(erased.closed_units().collect()),
-                )),
-                None => None,
-            };
+        let effective_query = self.effective_seek_query(zone_map);
         let history_query = effective_query
             .as_deref()
             .map(rtdb_format::zone_map::ZoneMapQuery::for_history_resolution)
@@ -726,7 +763,7 @@ impl<'a> Reader<'a> {
         let mut entries = Vec::with_capacity(seeks.len());
         let mut exhausted = true;
         for (seek, iid_bounds) in seeks.iter().zip(&seek_iid_bounds) {
-            if seek.wanted == Some(0) || allowance.as_deref().is_some_and(RowWindowAllowance::ended) {
+            if reader_step::seek_skip_entry(seek.wanted, allowance.as_deref().is_some_and(RowWindowAllowance::ended)) {
                 exhausted = false;
                 entries.push(Vec::new());
                 continue;
@@ -864,7 +901,7 @@ impl<'a> Reader<'a> {
             let mut walk = RangeWalk::new(seek.reverse, binary_tag, live_runs, waiting, pages);
             let raw = HeaderRange::of(unit_mask_columns(erased, table), seek.binary_payload());
             let lookahead = self.prefetch.normalized_lookahead();
-            let use_prefetch = allowance.is_none() && lookahead > 1 && walk.pages().len() > 1;
+            let use_prefetch = reader_step::use_nomination_prefetch(allowance.is_some(), lookahead, walk.pages().len());
             if use_prefetch {
                 // Open all tries up front (free no-op when PageDirectory is already loaded) so both
                 // nomination prefetch and history resolution borrow `&keyed` concurrently.
@@ -890,11 +927,7 @@ impl<'a> Reader<'a> {
                         Turn::Drained => break,
                         Turn::Keys(batch) => batch,
                         Turn::Page { .. } => {
-                            let window = if walk.untouched() && seek.wanted.is_some_and(|w| w <= 2) {
-                                lookahead.min(2)
-                            } else {
-                                lookahead
-                            };
+                            let window = reader_step::prefetch_window_size(walk.untouched(), seek.wanted, lookahead);
                             sent.follow(walk.at());
                             loop {
                                 let Some(next) = walk.pages().get(sent.next()) else { break };
@@ -1031,7 +1064,7 @@ impl<'a> Reader<'a> {
                         // A spent window that found no row looks at the rest of the keys that need no further page.
                         if allowance.ended() && counted > 0 { break; }
                     }
-                    if spent { search = search.saturating_mul(2).min(SPENT_WINDOW_KEYS); }
+                    if spent { search = reader_step::spent_search_step(search, SPENT_WINDOW_KEYS); }
                 }
             }
             // Prefetch submission is not consumption. Only a processed page leaves
@@ -1053,13 +1086,28 @@ impl<'a> Reader<'a> {
         for row in 0..events.len() {
             let Some(header) = trie.clip_header(events.header(row)?) else { continue };
             if !self.admits_header(header) { continue; }
-            match header.op {
-                EventOp::Delete => delete = Some(header),
-                EventOp::Put if delete.is_some_and(|delete| on_page(delete).hides(&on_page(header))) => { hidden.insert(row); }
-                EventOp::Put | EventOp::Erase | EventOp::Redacted => {}
-            }
+            track_hidden_row(header, row, &mut delete, &mut hidden);
         }
         Ok(hidden)
+    }
+
+    fn decoded_row_nominee(
+        &self,
+        table: &TableRef,
+        events: &EventBatch,
+        row: usize,
+        seek: &KeySeek<'_>,
+        window: Option<&RowWindowAllowance>,
+        given: &BTreeSet<[u8; 16]>,
+    ) -> Result<Option<Named>> {
+        let event = events.read_event(row)?;
+        if hides_stored_event(self.snapshot.lineage_erasures(), table, &event) { return Ok(None); }
+        let StoredOperation::Put(cells) = &event.operation else { return Ok(None) };
+        let Some(id) = (match window { Some(w) => Some(w.nomination_id(cells.get("_id"))?), None => cells.get("_id") }) else {
+            return Ok(None);
+        };
+        if given.contains(&event.iid.0) { return Ok(None); }
+        Ok(seek.nominee(table, id, event.iid)?.map(|(key, iid)| (key, iid.0)))
     }
 
     /// The key that row `row` of a page nominates in the range of `seek`: that of a put the read admits, which its
@@ -1069,28 +1117,14 @@ impl<'a> Reader<'a> {
         &self, table: &TableRef, trie: &CatalogTrie, events: &EventBatch, row: usize, seek: &KeySeek<'_>, raw: Option<&HeaderRange<'_>>,
         window: Option<&RowWindowAllowance>, given: &BTreeSet<[u8; 16]>,
     ) -> Result<Option<Named>> {
-        let erased = self.snapshot.lineage_erasures();
         let Some(header) = trie.clip_header(events.header(row)?) else { return Ok(None); };
         if header.op != EventOp::Put || !self.admits_header(header) { return Ok(None); }
-        if let Some(range) = raw
-            && let Some(id) = events.put_binary_cell(row, "_id")?
-        {
+        if let Some(range) = raw && let Some(id) = events.put_binary_cell(row, "_id")? {
             let tag = EntityId::Binary(Vec::new()).handle_parts(&mut [0; 8]).0;
-            let hidden = crate::erasure::hides_put_header(erased, table, header, range);
+            let hidden = crate::erasure::hides_put_header(self.snapshot.lineage_erasures(), table, header, range);
             return Ok(range.key(tag, id, hidden, given.contains(&header.iid.0)).map(|key| (key, header.iid.0)));
         }
-        let event = events.read_event(row)?;
-        if hides_stored_event(erased, table, &event) { return Ok(None); }
-        let StoredOperation::Put(cells) = &event.operation else { return Ok(None) };
-        let id = match window {
-            Some(window) => window.nomination_id(cells.get("_id"))?,
-            None => match cells.get("_id") {
-                Some(id) => id,
-                None => return Ok(None),
-            },
-        };
-        if given.contains(&event.iid.0) { return Ok(None); }
-        Ok(seek.nominee(table, id, event.iid)?.map(|(key, iid)| (key, iid.0)))
+        self.decoded_row_nominee(table, events, row, seek, window, given)
     }
 
     /// Resolves visible or retained histories directly for sorted, deduplicated physical [`Iid`]s
@@ -1159,61 +1193,79 @@ impl<'a> Reader<'a> {
         Ok((histories, work))
     }
 
+    fn iid_prefix_live_segments(
+        &self,
+        table: &TableRef,
+        (lo, hi): (Iid, Iid),
+        columns: &[String],
+        found: &mut FirstIds,
+    ) -> Result<()> {
+        for segment in self.snapshot.iter_segments(table) {
+            let walked = segment.trie().try_visit_leaves(|leaf| {
+                self.iid_prefix_live_leaf(table, segment.as_ref(), leaf, (lo, hi), columns, found)
+            });
+            if let Err(Some(error)) = walked { return Err(error); }
+        }
+        Ok(())
+    }
+
+    fn iid_prefix_live_leaf(
+        &self,
+        table: &TableRef,
+        segment: &LiveTable,
+        leaf: &rtdb_format::trie::Leaf,
+        (lo, hi): (Iid, Iid),
+        columns: &[String],
+        found: &mut FirstIds,
+    ) -> std::result::Result<(), Option<Anomaly>> {
+        let (first, last) = rtdb_format::metadata::iid_path::path_range(leaf.path()).map_err(Some)?;
+        if first > hi || found.passes(number(first)) { return Err(None); }
+        if last < lo { return Ok(()); }
+        let (rows, _charge) = leaf.sorted_rows_in(segment, &self.memory).map_err(Some)?;
+        for row in rows {
+            let source = segment.row(row).map_err(Some)?;
+            let header = source.header().map_err(Some)?;
+            if header.iid < lo { continue; }
+            if header.iid > hi || found.passes(number(header.iid)) { return Err(None); }
+            let event = source.batch.view().read_event_with_put_columns(source.row, Some(columns)).map_err(Some)?;
+            self.consider_prefix_event(table, found, event);
+        }
+        Ok(())
+    }
+
+    fn consider_prefix_event(&self, table: &TableRef, found: &mut FirstIds, event: StoredEvent) {
+        let erased = self.snapshot.lineage_erasures();
+        if self.admits(&event) && matches!(&event.operation, StoredOperation::Put(_)) && !hides_stored_event(erased, table, &event) {
+            found.take(number(event.iid));
+        }
+    }
+
+    fn scan_prefix_page(&self, table: &TableRef, (lo, hi): (Iid, Iid), source: &CatalogTrie, events: &EventBatch, found: &mut FirstIds) -> Result<()> {
+        for row in 0..events.len() {
+            let event = events.read_event(row)?;
+            if lo <= event.iid && event.iid <= hi && let Some(event) = source.clip_event(event) {
+                self.consider_prefix_event(table, found, event);
+            }
+        }
+        Ok(())
+    }
+
     /// Finds the first distinct admitted puts, skipping file pages past the settled IID frontier.
     pub(super) async fn iid_prefix(
         &self, table: &TableRef, (lo, hi): (Iid, Iid), tries: &[&CatalogTrie],
         keyed: &mut [crate::persisted::page_reader::KeyedTrie], wanted: usize,
     ) -> Result<Vec<Iid>> {
-        let erased = self.snapshot.lineage_erasures();
-        let columns: Vec<_> = unit_mask_columns(erased, table).iter().map(|column| (*column).to_owned()).collect();
+        let columns: Vec<_> = unit_mask_columns(self.snapshot.lineage_erasures(), table).iter().map(|c| (*c).to_owned()).collect();
         let _scratch = self.memory.reserve(wanted.saturating_mul(64))?;
         let mut found = FirstIds::new(wanted);
-        let consider = |found: &mut FirstIds, event: StoredEvent| {
-            if self.admits(&event) && matches!(&event.operation, StoredOperation::Put(_)) && !hides_stored_event(erased, table, &event) {
-                found.take(number(event.iid));
-            }
-        };
-        for segment in self.snapshot.iter_segments(table) {
-            let walked = segment.trie().try_visit_leaves(|leaf| {
-                let (first, last) = rtdb_format::metadata::iid_path::path_range(leaf.path()).map_err(Some)?;
-                if first > hi || found.passes(number(first)) { return Err(None); }
-                if last < lo { return Ok(()); }
-                let (rows, _charge) = leaf.sorted_rows_in(segment.as_ref(), &self.memory).map_err(Some)?;
-                for row in rows {
-                    let source = segment.row(row).map_err(Some)?;
-                    let header = source.header().map_err(Some)?;
-                    if header.iid < lo { continue; }
-                    if header.iid > hi || found.passes(number(header.iid)) { return Err(None); }
-                    let event = source.batch.view().read_event_with_put_columns(source.row, Some(&columns)).map_err(Some)?;
-                    consider(&mut found, event);
-                }
-                Ok(())
-            });
-            if let Err(Some(error)) = walked { return Err(error); }
-        }
-        let mut pages = Vec::new();
-        let looks = Looks { named: true, ..self.looks(Rows::Between(lo, hi)) };
-        for (index, trie) in keyed.iter().enumerate() {
-            for page in trie.pages.iter() {
-                if !looks.opens(&page.seen(None)) { continue; }
-                pages.push((page.iids.map_or(Iid::MIN, |(first, _)| first), index, page.page, page.only_row()));
-            }
-        }
-        pages.sort_unstable();
+        self.iid_prefix_live_segments(table, (lo, hi), &columns, &mut found)?;
+        let pages = collect_prefix_pages(keyed, Looks { named: true, ..self.looks(Rows::Between(lo, hi)) });
         for (first, trie, page, row) in pages {
             if found.passes(number(first)) { break; }
-            // Every version on the page is of a row that was found.
             if row.is_some_and(|row| found.holds(number(row))) { continue; }
             let source = numbered(tries, trie, miss)?;
             let (events, _charge) = numbered_mut(keyed, trie)?.event_page(page, &self.memory, Some(&columns)).await?;
-            for row in 0..events.len() {
-                let event = events.read_event(row)?;
-                if lo <= event.iid && event.iid <= hi
-                    && let Some(event) = source.clip_event(event)
-                {
-                    consider(&mut found, event);
-                }
-            }
+            self.scan_prefix_page(table, (lo, hi), source, &events, &mut found)?;
         }
         Ok(found.into_ids().into_iter().map(|id| Iid(id.to_be_bytes())).collect())
     }
@@ -1415,6 +1467,58 @@ impl<'a> Reader<'a> {
         Ok(histories)
     }
 
+    async fn open_start_cold_tries(
+        &self,
+        table: &TableRef,
+        undecided: &[(usize, Iid, i64, EventHeader)],
+    ) -> Result<Vec<CatalogTrie>> {
+        use crate::persisted::{ColdReadWindow, cold_manifests};
+        let Some(least) = undecided.iter().map(|(_, _, start, _)| Timestamp(*start)).min() else { return Ok(Vec::new()); };
+        let Some(written) = undecided.iter().map(|(_, _, _, shown)| shown.version().transaction_version()).min() else { return Ok(Vec::new()); };
+        let opened = self.effective_cold_window();
+        let earlier = ColdReadWindow { from: least.min(self.cut.system_time), to: self.cut.system_time };
+        cold_manifests::matching_cold_tries(
+            &self.snapshot, self.storage, &self.memory, table, earlier, written,
+            |entry| {
+                let cap = self.snapshot.inherited_cold_cap(table, entry.trie_key.through());
+                Ok(!cold_manifests::entry_matches_window(entry, opened, cap)
+                    && undecided.iter().any(|(_, iid, _, shown)| {
+                        reaches(entry.trie_key.through().0, shown.version().transaction_version().0) && entry.matches_iid(*iid)
+                    }))
+            },
+            None,
+        ).await
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn read_start_row_pages<E: HistoryEvent + Send>(
+        &self,
+        table: &TableRef,
+        tries: &[&CatalogTrie],
+        keyed: &mut [super::super::page_reader::KeyedTrie],
+        iid: Iid,
+        start: i64,
+        from: i64,
+        shown: EventHeader,
+        read: &mut BTreeMap<(usize, usize), u64>,
+        mut allowance: Option<&mut RowWindowAllowance>,
+        open: &OpenEvent<'_, E>,
+    ) -> Result<Vec<E>> {
+        let mut found = Vec::new();
+        let row = [iid];
+        let looks = Looks { valid: Some((start, from)), since: Some(shown.system_from), ..self.looks(Rows::Each(&row)) };
+        for trie in 0..tries.len() {
+            let pages: Vec<usize> = super::numbered(keyed, trie, miss)?.pages.iter()
+                .filter(|page| looks.opens(&page.seen(None)))
+                .map(|page| page.page)
+                .collect();
+            for page in pages {
+                self.read_iid_page(table, tries, keyed, trie, page, iid, read, allowance.as_deref_mut(), open, &|h| self.admits_header(h), &mut found).await?;
+            }
+        }
+        Ok(found)
+    }
+
     /// Reads the archived runs that decide where the rows of a window start.
     ///
     /// The window's floor leaves a run closed once none of its versions stands in the window. One of them may still be
@@ -1427,65 +1531,20 @@ impl<'a> Reader<'a> {
         decoded: &mut BTreeMap<(usize, usize), u64>, mut allowance: Option<&mut RowWindowAllowance>,
         open: &OpenEvent<'_, E>, charge: &mut ChargeEvent<'_, E>,
     ) -> Result<()> {
-        use crate::persisted::{ColdReadWindow, cold_manifests};
         let SeekVersions::VisibleWithin(valid) = versions else { return Ok(()); };
         if self.snapshot.cold_archive(table).is_none_or(|archive| archive.is_empty()) { return Ok(()); }
         let (from, to) = rtdb_typed::changes::HistoryWindow::of(valid).bounds();
-        let undecided: Vec<(usize, Iid, i64, EventHeader)> = iids.iter().zip(histories.iter()).enumerate().filter_map(|(index, (&iid, events))| {
-            let headers: Vec<EventHeader> = events.iter().map(HistoryEvent::header).collect();
-            visible::open_start(&headers, from, to).map(|(start, shown)| (index, iid, start, shown))
-        }).collect();
-        let Some(least) = undecided.iter().map(|(_, _, start, _)| Timestamp(*start)).min() else { return Ok(()); };
-        let Some(written) = undecided.iter().map(|(_, _, _, shown)| shown.version().transaction_version()).min() else { return Ok(()); };
-        let opened = self.effective_cold_window();
-        let earlier = ColdReadWindow { from: least.min(self.cut.system_time), to: self.cut.system_time };
-        let cold = cold_manifests::matching_cold_tries(
-            &self.snapshot, self.storage, &self.memory, table, earlier, written,
-            |entry| {
-                let cap = self.snapshot.inherited_cold_cap(table, entry.trie_key.through());
-                Ok(!cold_manifests::entry_matches_window(entry, opened, cap)
-                    && undecided.iter().any(|(_, iid, _, shown)| {
-                        reaches(entry.trie_key.through().0, shown.version().transaction_version().0) && entry.matches_iid(*iid)
-                    }))
-            },
-            None,
-        ).await?;
+        let undecided = collect_undecided_starts(iids, histories, from, to);
+        let cold = self.open_start_cold_tries(table, &undecided).await?;
         if cold.is_empty() { return Ok(()); }
         let tries: Vec<&CatalogTrie> = cold.iter().collect();
         let mut keyed = self.open_history_files(table, &tries).await?;
-        let admitted = |header: EventHeader| self.admits_header(header);
-        // Pages of these runs count beside those of the runs the caller numbered.
         let numbered = decoded.last_key_value().map_or(0, |((trie, _), _)| trie + 1);
         let mut read = BTreeMap::new();
         for (index, iid, start, shown) in undecided {
-            let mut found = Vec::new();
-            let row = [iid];
-            let looks = Looks { valid: Some((start, from)), since: Some(shown.system_from), ..self.looks(Rows::Each(&row)) };
-            for trie in 0..tries.len() {
-                let pages: Vec<usize> = super::numbered(&keyed, trie, miss)?.pages.iter()
-                    .filter(|page| looks.opens(&page.seen(None)))
-                    .map(|page| page.page)
-                    .collect();
-                for page in pages {
-                    self.read_iid_page(table, &tries, &mut keyed, trie, page, iid, &mut read, allowance.as_deref_mut(), open, &admitted, &mut found).await?;
-                }
-            }
+            let found = self.read_start_row_pages(table, &tries, &mut keyed, iid, start, from, shown, &mut read, allowance.as_deref_mut(), open).await?;
             if found.is_empty() { continue; }
-            let history = numbered_mut(histories, index)?;
-            let mut merged: Vec<(E, bool)> = std::mem::take(history).into_iter().map(|event| (event, true))
-                .chain(found.into_iter().map(|event| (event, false)))
-                .collect();
-            merged.sort_by_key(|(event, _)| std::cmp::Reverse(event.header().precedence()));
-            let headers: Vec<EventHeader> = merged.iter().map(|(event, _)| event.header()).collect();
-            let kept = rtdb_typed::changes::window_closure(&visible::by_valid(&headers), from, to);
-            for (position, (event, held)) in merged.into_iter().enumerate() {
-                if !held {
-                    if !kept.contains(&position) { continue; }
-                    if let Some(allowance) = allowance.as_deref_mut() { allowance.retain(); }
-                    charge(&event)?;
-                }
-                history.push(event);
-            }
+            merge_start_events(numbered_mut(histories, index)?, found, from, to, &mut allowance, charge)?;
         }
         decoded.extend(read.into_iter().map(|((trie, page), rows)| ((numbered + trie, page), rows)));
         Ok(())
@@ -1512,6 +1571,133 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    fn apply_opened_live_segments<E: HistoryEvent + Send>(
+        &self,
+        table: &TableRef,
+        iids: &[Iid],
+        histories: &mut [VisibleHistory<E>],
+        open: &OpenEvent<'_, E>,
+        charge: &mut ChargeEvent<'_, E>,
+    ) -> Result<u64> {
+        let mut live_versions = 0u64;
+        for segment in self.snapshot.iter_segments(table) {
+            for (&iid, history) in iids.iter().zip(histories.iter_mut()) {
+                let mut located = Vec::new();
+                for source in segment.iid_sources(iid, &self.memory)? {
+                    located.push(source?);
+                    live_versions = live_versions.saturating_add(1);
+                }
+                located.sort_by(|(left, _), (right, _)| right.precedence().cmp(&left.precedence()));
+                for (header, row) in located {
+                    if !self.admits_header(header) || !history.wants(&header) { continue; }
+                    let Some(event) = open(row.batch.view(), row.row, header)? else { continue; };
+                    offer(history, event, charge)?;
+                }
+            }
+        }
+        Ok(live_versions)
+    }
+
+    #[allow(clippy::too_many_arguments, clippy::type_complexity)]
+    fn enqueue_opened_trie_pages<'f, E: HistoryEvent>(
+        &'f self,
+        keyed_trie: &'f super::super::page_reader::KeyedTrie,
+        iids: &'f [Iid],
+        histories: &[VisibleHistory<E>],
+        compiled: Option<&rtdb_format::zone_map::CompiledZoneMapQuery>,
+        prepared_proj: crate::persisted::page_reader::PreparedProjection<'f>,
+        lookahead: usize,
+        pending: &mut std::iter::Peekable<std::vec::IntoIter<(usize, Option<(Iid, Iid)>, Option<Timestamp>)>>,
+        in_flight: &mut FuturesOrdered<std::pin::Pin<Box<dyn std::future::Future<Output = Result<(usize, Option<(Iid, Iid)>, Option<Timestamp>, crate::persisted::read_ahead::PageAhead, Option<(Arc<EventBatch>, bool, Arc<MemoryReservation>)>)>> + Send + 'f>>>,
+        ahead: &mut ReadAhead,
+        mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+    ) {
+        while ahead.has_room(lookahead) {
+            let Some(&(page, bounds, newest)) = pending.peek() else { break };
+            if !needs_history_page(iids, histories, bounds, newest) { pending.next(); continue; }
+            let Some(place) = ahead.start(lookahead, memory_left(&self.memory), keyed_trie.estimated_page_bytes(page)) else { break };
+            pending.next();
+            if !page_zone_map_allows(keyed_trie, page, compiled, false, stats.as_deref_mut()) { ahead.end(place); continue; }
+            let memory_ref = &self.memory;
+            if !in_flight.is_empty() { self.storage.record_lookahead(); }
+            in_flight.push_back(Box::pin(async move {
+                if !keyed_trie.admits_points(page, iids, memory_ref).await? { return Ok((page, bounds, newest, place, None)); }
+                let batch = keyed_trie.opened_event_batch_prepared(page, memory_ref, prepared_proj).await?;
+                Ok((page, bounds, newest, place, Some(batch)))
+            }));
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn scan_opened_trie_pages<E: HistoryEvent + Send>(
+        &self,
+        trie: usize,
+        source: &CatalogTrie,
+        keyed_trie: &super::super::page_reader::KeyedTrie,
+        iids: &[Iid],
+        histories: &mut [VisibleHistory<E>],
+        decoded: &mut BTreeMap<(usize, usize), u64>,
+        prepared_proj: crate::persisted::page_reader::PreparedProjection<'_>,
+        lookahead: usize,
+        open: &OpenEvent<'_, E>,
+        charge: &mut ChargeEvent<'_, E>,
+        history_zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
+        mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+    ) -> Result<()> {
+        let compiled = history_zone_map.and_then(|q| keyed_trie.compile_zone_map_query(q));
+        let mut pages = matching_pages(&keyed_trie.pages, self.looks(Rows::Each(iids)))
+            .map(|page| (page.page, page.iids, page.times.max_system_from))
+            .collect::<Vec<_>>();
+        pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(*newest));
+        let mut pending = pages.into_iter().peekable();
+        let mut in_flight = FuturesOrdered::new();
+        let mut ahead = ReadAhead::new(self.prefetch.max_in_flight_bytes);
+        loop {
+            self.enqueue_opened_trie_pages(
+                keyed_trie, iids, histories, compiled.as_ref(), prepared_proj, lookahead,
+                &mut pending, &mut in_flight, &mut ahead, stats.as_deref_mut(),
+            );
+            let Some(outcome) = next_prefetched(&self.cancellation, &mut in_flight).await? else { break };
+            let (page, bounds, newest, place, maybe_events) = outcome?;
+            ahead.end(place);
+            let Some((events, iids_sorted, _charge)) = maybe_events else { continue };
+            self.apply_opened_page_events(trie, page, source, &events, iids_sorted, iids, bounds, newest, histories, decoded, open, charge, stats.as_deref_mut())?;
+        }
+        Ok(())
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn apply_opened_page_events<E: HistoryEvent + Send>(
+        &self,
+        trie: usize,
+        page: usize,
+        source: &CatalogTrie,
+        events: &Arc<EventBatch>,
+        iids_sorted: bool,
+        iids: &[Iid],
+        bounds: Option<(Iid, Iid)>,
+        newest: Option<Timestamp>,
+        histories: &mut [VisibleHistory<E>],
+        decoded: &mut BTreeMap<(usize, usize), u64>,
+        open: &OpenEvent<'_, E>,
+        charge: &mut ChargeEvent<'_, E>,
+        stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+    ) -> Result<()> {
+        if let Some(s) = stats { s.record_decoded(); }
+        decoded.insert((trie, page), events.len() as u64);
+        if !needs_history_page(iids, histories, bounds, newest) { return Ok(()); }
+        let mut held = collect_matching_page_rows(source, events, iids_sorted, iids, bounds, &|h| self.admits_header(h))?;
+        held.sort_by_key(|(_, _, header)| std::cmp::Reverse(header.precedence()));
+        for (index, row, header) in held {
+            let history = numbered_mut(histories, index)?;
+            if !history.wants(&header) { continue; }
+            if let Some(event) = open(events.as_ref(), row, header)? {
+                offer(history, event, charge)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Prefetched shared-reference variant of [`Self::seek_histories_with_zone_map`]
     /// over already-opened [`KeyedTrie`]s when no [`RowWindowAllowance`] is active.
     #[allow(clippy::too_many_arguments)]
@@ -1523,26 +1709,8 @@ impl<'a> Reader<'a> {
         history_zone_map: Option<&rtdb_format::zone_map::ZoneMapQuery>,
         mut stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
     ) -> Result<(Vec<Vec<E>>, u64)> {
-        let mut live_versions = 0u64;
         let mut histories = iids.iter().map(|_| versions.history()).collect::<Vec<_>>();
-        let admitted = |header: EventHeader| self.admits_header(header);
-        for segment in self.snapshot.iter_segments(table) {
-            for (&iid, history) in iids.iter().zip(&mut histories) {
-                let mut located = Vec::new();
-                for source in segment.iid_sources(iid, &self.memory)? {
-                    located.push(source?);
-                    live_versions = live_versions.saturating_add(1);
-                }
-                located.sort_by(|(left, _), (right, _)| {
-                    right.precedence().cmp(&left.precedence())
-                });
-                for (header, row) in located {
-                    if !admitted(header) || !history.wants(&header) { continue; }
-                    let Some(event) = open(row.batch.view(), row.row, header)? else { continue; };
-                    offer(history, event, charge)?;
-                }
-            }
-        }
+        let live_versions = self.apply_opened_live_segments(table, iids, &mut histories, open, charge)?;
         let lookahead = self.prefetch.normalized_lookahead();
         let prepared_proj = crate::persisted::page_reader::PreparedProjection::new(
             put_columns.map_or(
@@ -1552,64 +1720,10 @@ impl<'a> Reader<'a> {
         );
         for (trie, keyed_trie) in keyed.iter().enumerate() {
             let source = numbered(tries, trie, miss)?;
-            let compiled = history_zone_map.and_then(|q| keyed_trie.compile_zone_map_query(q));
-            let mut pages = matching_pages(&keyed_trie.pages, self.looks(Rows::Each(iids)))
-                .map(|page| (page.page, page.iids, page.times.max_system_from))
-                .collect::<Vec<_>>();
-            pages.sort_by_key(|(_, _, newest)| std::cmp::Reverse(*newest));
-            let mut pending = pages.into_iter().peekable();
-            let mut in_flight = FuturesOrdered::new();
-            let mut ahead = ReadAhead::new(self.prefetch.max_in_flight_bytes);
-            loop {
-                while ahead.has_room(lookahead) {
-                    let Some(&(page, bounds, newest)) = pending.peek() else { break };
-                    if !needs_history_page(iids, &histories, bounds, newest) {
-                        pending.next();
-                        continue;
-                    }
-                    let bytes = keyed_trie.estimated_page_bytes(page);
-                    let Some(place) = ahead.start(lookahead, memory_left(&self.memory), bytes) else { break };
-                    pending.next();
-                    if let Some(compiled) = compiled.as_ref() {
-                        let decision = keyed_trie.evaluate_compiled_zone_map_query(page, compiled);
-                        if let Some(s) = stats.as_deref_mut() {
-                            s.record_decision(decision);
-                        }
-                        if !decision.may_match() {
-                            ahead.end(place);
-                            continue;
-                        }
-                    }
-                    let memory_ref = &self.memory;
-                    if !in_flight.is_empty() { self.storage.record_lookahead(); }
-                    in_flight.push_back(async move {
-                        if !keyed_trie.admits_points(page, iids, memory_ref).await? {
-                            return Ok::<_, Anomaly>((page, bounds, newest, place, None));
-                        }
-                        let (events, iids_sorted, charge_res) = keyed_trie.opened_event_batch_prepared(page, memory_ref, prepared_proj).await?;
-                        Ok((page, bounds, newest, place, Some((events, iids_sorted, charge_res))))
-                    });
-                }
-                let Some(outcome) = next_prefetched(&self.cancellation, &mut in_flight).await? else { break };
-                let (page, bounds, newest, place, maybe_events) = outcome?;
-                ahead.end(place);
-                let Some((events, iids_sorted, _charge)) = maybe_events else { continue };
-                if let Some(s) = stats.as_deref_mut() {
-                    s.record_decoded();
-                }
-                decoded.insert((trie, page), events.len() as u64);
-                // An earlier result may have settled this page while it was in flight.
-                if !needs_history_page(iids, &histories, bounds, newest) { continue; }
-                let mut held = collect_matching_page_rows(source, &events, iids_sorted, iids, bounds, &admitted)?;
-                held.sort_by_key(|(_, _, header)| std::cmp::Reverse(header.precedence()));
-                for (index, row, header) in held {
-                    let history = numbered_mut(&mut histories, index)?;
-                    if !history.wants(&header) { continue; }
-                    if let Some(event) = open(events.as_ref(), row, header)? {
-                        offer(history, event, charge)?;
-                    }
-                }
-            }
+            self.scan_opened_trie_pages(
+                trie, source, keyed_trie, iids, &mut histories, decoded, prepared_proj, lookahead,
+                open, charge, history_zone_map, stats.as_deref_mut(),
+            ).await?;
         }
         let mut histories: Vec<Vec<E>> = histories.into_iter().map(VisibleHistory::into_events).collect();
         self.read_starts(table, iids, &mut histories, versions, decoded, None, open, charge).await?;
@@ -1793,7 +1907,7 @@ impl WaitingKeys {
     const EACH: usize = 96;
 
     fn add(&mut self, key: usize) -> Result<()> {
-        self.bytes = self.bytes.saturating_add(key).saturating_add(Self::EACH);
+        self.bytes = reader_step::waiting_keys_add_bytes(self.bytes, key, Self::EACH);
         grow(&mut self.scratch, self.bytes)
     }
 
@@ -1805,7 +1919,7 @@ impl WaitingKeys {
 
     /// Frees the room of keys that the walk gave up, for the next ones.
     fn remove(&mut self, Shed { keys, bytes }: Shed) {
-        self.bytes = self.bytes.saturating_sub(bytes.saturating_add(keys.saturating_mul(Self::EACH)));
+        self.bytes = reader_step::waiting_keys_remove_bytes(self.bytes, bytes, keys, Self::EACH);
     }
 }
 
@@ -1840,10 +1954,9 @@ impl SeekVersions {
     /// The versions that a decision at `at` reads of each key it seeks in `table`. An entry of an index of a typed table or of the
     /// row deadlines is written again with its row, from the commit on, and its newest version tells all that a decision asks.
     pub(super) fn decided_on(table: &TableRef, at: Timestamp) -> Self {
-        if rtdb_typed::seek::Index::named(table).is_some() || *table == row_deadlines_table() {
-            Self::VisibleWithin(rtdb_typed::filter::ValidSelect::At(at.0))
-        } else {
-            Self::Visible
+        match reader_step::seek_versions_mode(rtdb_typed::seek::Index::named(table).is_some(), *table == row_deadlines_table()) {
+            reader_step::SeekVersionsMode::VisibleAt => Self::VisibleWithin(rtdb_typed::filter::ValidSelect::At(at.0)),
+            reader_step::SeekVersionsMode::VisibleAll => Self::Visible,
         }
     }
 
@@ -1869,6 +1982,45 @@ pub(super) fn matching_pages<'a>(pages: &'a [KeyedPage], looks: Looks<'a>) -> im
     })
 }
 
+fn collect_sorted_plain_iids(
+    trie: &CatalogTrie,
+    events: &EventBatch,
+    values: &arrow_array::FixedSizeBinaryArray,
+    targets: &[Iid],
+    start: usize,
+    admitted: &impl Fn(EventHeader) -> bool,
+) -> Result<Option<Vec<(usize, usize, EventHeader)>>> {
+    use arrow_array::Array as _;
+    let (offset, len) = (values.offset(), values.len());
+    let raw = values.value_data().get(offset * 16..(offset + len) * 16).ok_or_else(miss)?;
+    let (keys, tail) = raw.as_chunks::<16>();
+    if !reader_step::plain_iid_chunk_valid(true, tail.is_empty()) { return Ok(None); }
+    let mut held = Vec::with_capacity(targets.len());
+    for (rel_idx, row) in rtdb_format::matching_iid_rows(keys, targets) {
+        if let Some(header) = trie.clip_header(events.header(row)?) && admitted(header) {
+            held.push((start + rel_idx, row, header));
+        }
+    }
+    Ok(Some(held))
+}
+
+fn collect_generic_matching_rows(
+    trie: &CatalogTrie,
+    events: &EventBatch,
+    page_iids: rtdb_columnar::IidView<'_>,
+    targets: &[Iid],
+    start: usize,
+    admitted: &impl Fn(EventHeader) -> bool,
+) -> Result<Vec<(usize, usize, EventHeader)>> {
+    let mut held = Vec::with_capacity(targets.len());
+    for (rel_idx, row) in page_ids::matching_rows(events.len(), |row| page_iids.get(row), targets)? {
+        let Some(header) = trie.clip_header(events.header(row)?) else { continue; };
+        if !admitted(header) { continue; }
+        held.push((start + rel_idx, row, header));
+    }
+    Ok(held)
+}
+
 /// Merge the sorted IID column with the selection, decoding headers only for matches.
 pub(super) fn collect_matching_page_rows(
     trie: &CatalogTrie,
@@ -1878,41 +2030,138 @@ pub(super) fn collect_matching_page_rows(
     bounds: Option<(Iid, Iid)>,
     admitted: &impl Fn(EventHeader) -> bool,
 ) -> Result<Vec<(usize, usize, EventHeader)>> {
-    use arrow_array::Array as _;
-
     let (start, end) = page_ids::selected_on(iids, bounds);
     let targets = iids.get(start..end).ok_or_else(miss)?;
-    if targets.is_empty() || events.is_empty() {
-        return Ok(Vec::new());
-    }
-
-    let mut held = Vec::with_capacity(targets.len());
+    if targets.is_empty() || events.is_empty() { return Ok(Vec::new()); }
     let page_iids = events.iids()?;
-    if iids_sorted
+    if reader_step::plain_iid_chunk_valid(iids_sorted, true)
         && let rtdb_columnar::IidView::Plain(values) = page_iids
+        && let Some(held) = collect_sorted_plain_iids(trie, events, values, targets, start, admitted)?
     {
-        let offset = values.offset();
-        let len = values.len();
-        let raw = values.value_data().get(offset * 16..(offset + len) * 16).ok_or_else(miss)?;
-        let (keys, tail) = raw.as_chunks::<16>();
-        if tail.is_empty() {
-            for (rel_idx, row) in rtdb_format::matching_iid_rows(keys, targets) {
-                if let Some(header) = trie.clip_header(events.header(row)?)
-                    && admitted(header)
-                {
-                    held.push((start + rel_idx, row, header));
-                }
-            }
-            return Ok(held);
+        return Ok(held);
+    }
+    collect_generic_matching_rows(trie, events, page_iids, targets, start, admitted)
+}
+
+fn feed_row_outside_intervals(selected: EventSelection<'_>, batch: &EventBatch, row: usize) -> Result<bool> {
+    if let EventSelection::Intervals { keys, .. } = selected && let Some(key) = batch.put_binary_cell(row, "_id")? {
+        return Ok(!super::feed::contains(keys, key));
+    }
+    Ok(false)
+}
+
+fn match_range_key<'a>(table: &TableRef, (lo, hi): (&[u8], &[u8]), iid: &'a Iid, bytes: Option<&'a [u8]>) -> Result<Option<&'a [u8]>> {
+    match bytes {
+        Some(key) if rtdb_value::index_key::KeySpan::new(lo, hi).holds(key) => Ok(Some(key)),
+        Some(_) => Ok(None),
+        None if lo.is_empty() && hi.is_empty() => Ok(Some(&iid.0)),
+        None => Err(unordered_id(table)),
+    }
+}
+
+fn nominate_range_row(
+    table: &TableRef,
+    bounds: &[(&[u8], &[u8])],
+    iid: Iid,
+    bytes: Option<&[u8]>,
+    nominations: &mut [BTreeMap<Iid, (Vec<u8>, Vec<StoredEvent>)>],
+    held: &mut usize,
+    scratch: &mut Arc<MemoryReservation>,
+) -> Result<()> {
+    for (&span, entries) in bounds.iter().zip(nominations.iter_mut()) {
+        if entries.contains_key(&iid) { continue; }
+        let Some(key) = match_range_key(table, span, &iid, bytes)? else { continue };
+        *held = held.saturating_add(key.len()).saturating_add(96);
+        grow(scratch, *held)?;
+        entries.insert(iid, (key.to_vec(), Vec::new()));
+    }
+    Ok(())
+}
+
+fn page_zone_map_allows(
+    opened: &super::super::page_reader::KeyedTrie,
+    page: usize,
+    compiled: Option<&rtdb_format::zone_map::CompiledZoneMapQuery>,
+    record_uncompiled: bool,
+    stats: Option<&mut crate::persisted::page_reader::ZoneMapPruningStats>,
+) -> bool {
+    if let Some(compiled) = compiled {
+        let decision = opened.evaluate_compiled_zone_map_query(page, compiled);
+        if let Some(s) = stats { s.record_decision(decision); }
+        return decision.may_match();
+    }
+    if record_uncompiled && let Some(s) = stats {
+        s.record_decision(rtdb_format::zone_map::ZoneMapDecision::MayMatch);
+    }
+    true
+}
+
+fn track_hidden_row(header: EventHeader, row: usize, delete: &mut Option<EventHeader>, hidden: &mut BTreeSet<usize>) {
+    match header.op {
+        EventOp::Delete => *delete = Some(header),
+        EventOp::Put if delete.is_some_and(|delete| on_page(delete).hides(&on_page(header))) => { hidden.insert(row); }
+        EventOp::Put | EventOp::Erase | EventOp::Redacted => {}
+    }
+}
+
+fn collect_prefix_pages(
+    keyed: &[crate::persisted::page_reader::KeyedTrie],
+    looks: Looks<'_>,
+) -> Vec<(Iid, usize, usize, Option<Iid>)> {
+    let mut pages = Vec::new();
+    for (index, trie) in keyed.iter().enumerate() {
+        for page in trie.pages.iter() {
+            if !looks.opens(&page.seen(None)) { continue; }
+            pages.push((page.iids.map_or(Iid::MIN, |(first, _)| first), index, page.page, page.only_row()));
         }
     }
+    pages.sort_unstable();
+    pages
+}
 
-    for (rel_idx, row) in page_ids::matching_rows(events.len(), |row| page_iids.get(row), targets)? {
-        let Some(header) = trie.clip_header(events.header(row)?) else { continue; };
-        if !admitted(header) { continue; }
-        held.push((start + rel_idx, row, header));
+fn retain_charged<E: HistoryEvent>(
+    event: &E,
+    allowance: &mut Option<&mut RowWindowAllowance>,
+    charge: &mut ChargeEvent<'_, E>,
+) -> Result<()> {
+    if let Some(allowance) = allowance.as_deref_mut() { allowance.retain(); }
+    charge(event)
+}
+
+fn collect_undecided_starts<E: HistoryEvent>(
+    iids: &[Iid],
+    histories: &[Vec<E>],
+    from: i64,
+    to: i64,
+) -> Vec<(usize, Iid, i64, EventHeader)> {
+    iids.iter().zip(histories.iter()).enumerate().filter_map(|(index, (&iid, events))| {
+        let headers: Vec<EventHeader> = events.iter().map(HistoryEvent::header).collect();
+        visible::open_start(&headers, from, to).map(|(start, shown)| (index, iid, start, shown))
+    }).collect()
+}
+
+fn merge_start_events<E: HistoryEvent>(
+    history: &mut Vec<E>,
+    found: Vec<E>,
+    from: i64,
+    to: i64,
+    allowance: &mut Option<&mut RowWindowAllowance>,
+    charge: &mut ChargeEvent<'_, E>,
+) -> Result<()> {
+    let mut merged: Vec<(E, bool)> = std::mem::take(history).into_iter().map(|event| (event, true))
+        .chain(found.into_iter().map(|event| (event, false)))
+        .collect();
+    merged.sort_by_key(|(event, _)| std::cmp::Reverse(event.header().precedence()));
+    let headers: Vec<EventHeader> = merged.iter().map(|(event, _)| event.header()).collect();
+    let kept = rtdb_typed::changes::window_closure(&visible::by_valid(&headers), from, to);
+    for (position, (event, held)) in merged.into_iter().enumerate() {
+        if !held {
+            if !kept.contains(&position) { continue; }
+            retain_charged(&event, allowance, charge)?;
+        }
+        history.push(event);
     }
-    Ok(held)
+    Ok(())
 }
 
 pub(super) fn needs_history_page(

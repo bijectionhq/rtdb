@@ -1,0 +1,202 @@
+//! Pure comparison-arity, equality-mode, arrow-fast-path, truth-column scratch, and quantified
+//! `id_eq_any` fold state machines carved from `lang::functions::comparison`.
+//!
+//! `verification/verus/w10_plsx_steps` mounts this file and `rust/crates/lang` verifies it in place.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Initial dispatch decision for `_id_eq_any(needle, array)`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) enum IdEqAnyStart {
+    NullArray,
+    NonList,
+    EmptyList,
+    NullNeedle,
+    Scan,
+}
+
+/// One step of the 3-valued OR fold inside `_id_eq_any`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub(crate) struct IdEqAnyStep {
+    pub(crate) next_found: Option<bool>,
+    pub(crate) stop_early: bool,
+}
+
+/// Whether a binary comparison or equality callable received its required 2 arguments.
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    ensures
+        ok == (arg_count == 2),
+))]
+pub(crate) fn binary_arity_valid(arg_count: usize) -> bool {
+    arg_count == 2
+}
+
+/// Result of XTQL strict equality `===`: two sets are never equal; otherwise `values_equal`.
+#[cfg_attr(verus_keep_ghost, verus_spec(eq =>
+    ensures
+        eq == (!both_sets && values_equal),
+))]
+pub(crate) fn strict_eq_result(both_sets: bool, values_equal: bool) -> bool {
+    !both_sets && values_equal
+}
+
+/// Result of `_same_value`: true when both sides are absent/null or `Value::is_same` holds.
+#[cfg_attr(verus_keep_ghost, verus_spec(same =>
+    ensures
+        same == ((a_null && b_null) || is_same),
+))]
+pub(crate) fn same_value_result(a_null: bool, b_null: bool, is_same: bool) -> bool {
+    (a_null && b_null) || is_same
+}
+
+/// Result of `IS DISTINCT FROM` as the exact negation of `IS NOT DISTINCT FROM`.
+#[cfg_attr(verus_keep_ghost, verus_spec(distinct =>
+    ensures
+        distinct == !not_distinct,
+))]
+pub(crate) fn distinct_from_result(not_distinct: bool) -> bool {
+    !not_distinct
+}
+
+/// Whether an ordered comparison short-circuits to unknown/null because either operand is null.
+#[cfg_attr(verus_keep_ghost, verus_spec(short =>
+    ensures
+        short == (a_null || b_null),
+))]
+pub(crate) fn cmp_short_circuits_null(a_null: bool, b_null: bool) -> bool {
+    a_null || b_null
+}
+
+/// Whether two Arrow operands share a supported comparison type for the direct columnar path.
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    ensures
+        ok == (left_present && right_present && same_type),
+))]
+pub(crate) fn arrow_types_comparable(
+    left_present: bool,
+    right_present: bool,
+    same_type: bool,
+) -> bool {
+    left_present && right_present && same_type
+}
+
+/// Whether a column field carries no custom logical metadata blocking the direct Arrow comparison path.
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    ensures
+        ok == metadata_empty,
+))]
+pub(crate) fn arrow_column_metadata_eligible(metadata_empty: bool) -> bool {
+    metadata_empty
+}
+
+/// Converts a trichotomous ordering `(is_less, is_greater)` into `-1`, `0`, or `1`.
+#[cfg_attr(verus_keep_ghost, verus_spec(s =>
+    requires
+        !(is_less && is_greater),
+    ensures
+        is_less ==> s == -1i32,
+        is_greater ==> s == 1i32,
+        (!is_less && !is_greater) ==> s == 0i32,
+))]
+pub(crate) fn ordering_to_signum(is_less: bool, is_greater: bool) -> i32 {
+    if is_less {
+        -1
+    } else if is_greater {
+        1
+    } else {
+        0
+    }
+}
+
+/// Result of XTQL `boolean(x)`: false only for absent, null, undefined, or `false`.
+#[cfg_attr(verus_keep_ghost, verus_spec(truth =>
+    ensures
+        truth == !is_missing_or_null_or_false,
+))]
+pub(crate) fn boolean_truth_value(is_missing_or_null_or_false: bool) -> bool {
+    !is_missing_or_null_or_false
+}
+
+/// Whether `NOT` admits its operand (absent, null, undefined, or boolean).
+#[cfg_attr(verus_keep_ghost, verus_spec(ok =>
+    ensures
+        ok == is_absent_null_or_bool,
+))]
+pub(crate) fn not_operand_admissible(is_absent_null_or_bool: bool) -> bool {
+    is_absent_null_or_bool
+}
+
+/// Computes `ceil(len / 8) * 2` scratch bytes for direct `BooleanArray` truth evaluation without overflow.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out matches Some(bytes) ==> bytes as int == ((len as int + 7) / 8) * 2,
+        out is None ==> ((len as int + 7) / 8) * 2 > usize::MAX as int,
+))]
+pub(crate) fn truth_column_scratch_bytes(len: usize) -> Option<usize> {
+    let whole = len / 8;
+    let rem = len % 8;
+    let ceil_bytes = if rem == 0 { whole } else { whole + 1 };
+    ceil_bytes.checked_mul(2)
+}
+
+/// Initial dispatch for `_id_eq_any(needle, array)` before scanning elements.
+#[cfg_attr(verus_keep_ghost, verus_spec(start =>
+    ensures
+        array_null ==> (start is NullArray),
+        (!array_null && !array_is_list) ==> (start is NonList),
+        (!array_null && array_is_list && items_empty) ==> (start is EmptyList),
+        (!array_null && array_is_list && !items_empty && needle_null) ==> (start is NullNeedle),
+        (!array_null && array_is_list && !items_empty && !needle_null) ==> (start is Scan),
+))]
+pub(crate) fn id_eq_any_start(
+    array_null: bool,
+    array_is_list: bool,
+    items_empty: bool,
+    needle_null: bool,
+) -> IdEqAnyStart {
+    if array_null {
+        IdEqAnyStart::NullArray
+    } else if !array_is_list {
+        IdEqAnyStart::NonList
+    } else if items_empty {
+        IdEqAnyStart::EmptyList
+    } else if needle_null {
+        IdEqAnyStart::NullNeedle
+    } else {
+        IdEqAnyStart::Scan
+    }
+}
+
+/// Advances the 3-valued OR accumulator inside `_id_eq_any` and reports whether the scan stops early.
+#[cfg_attr(verus_keep_ghost, verus_spec(step =>
+    ensures
+        (found == Some(true) || equal == Some(true)) ==> (step.next_found == Some(true) && step.stop_early),
+        (found == Some(false) && equal == Some(false)) ==> (step.next_found == Some(false) && !step.stop_early),
+        ((found is None && equal != Some(true)) || (found == Some(false) && equal is None))
+            ==> (step.next_found is None && !step.stop_early),
+))]
+pub(crate) fn id_eq_any_fold_step(found: Option<bool>, equal: Option<bool>) -> IdEqAnyStep {
+    let next_found = match (found, equal) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(false), Some(false)) => Some(false),
+        _ => None,
+    };
+    let stop_early = matches!(next_found, Some(true));
+    IdEqAnyStep { next_found, stop_early }
+}
+
+/// Selects `IS TRUE` (`true`) vs `IS FALSE` (`false`) mode for `truth_column`.
+#[cfg_attr(verus_keep_ghost, verus_spec(is_true_mode =>
+    ensures
+        is_true_mode == expected,
+))]
+pub(crate) fn truth_test_is_true_mode(expected: bool) -> bool {
+    expected
+}

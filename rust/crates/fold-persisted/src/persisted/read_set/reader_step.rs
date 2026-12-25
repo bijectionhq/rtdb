@@ -1,0 +1,217 @@
+//! Pure verified state-decision and accounting steps for `persisted/read_set/reader.rs`.
+//!
+//! Covers range-history shared-pass gating, seek prefetch window sizing and room
+//! bounds, spent-window search doubling, nomination prefetch gating, waiting-key
+//! memory accounting, feed redaction probing, effective seek zone-map query routing,
+//! seek-version mode dispatch, plain IID chunk validation, and history-file checks.
+//!
+//! `verification/verus/w10_ffcv_steps` mounts this file and `rust/crates/fold-persisted` verifies it in place.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Whether `range_history` uses a shared second pass instead of per-entity point reads.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (entry_count > 8usize),
+))]
+pub fn range_uses_shared_pass(entry_count: usize) -> bool {
+    entry_count > 8
+}
+
+/// Bounded lookahead window for nomination prefetch: caps at 2 when untouched and `wanted <= 2`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= lookahead,
+        wanted matches Some(w) ==> (
+            (untouched && w <= 2usize) ==> (out <= 2usize && (out == lookahead || out == 2usize))
+        ),
+        wanted matches Some(w) ==> (
+            !(untouched && w <= 2usize) ==> out == lookahead
+        ),
+        wanted is None ==> out == lookahead,
+))]
+pub fn prefetch_window_size(untouched: bool, wanted: Option<usize>, lookahead: usize) -> usize {
+    let narrow = match wanted {
+        Some(w) => untouched && w <= 2,
+        None => false,
+    };
+    if narrow {
+        if lookahead < 2 { lookahead } else { 2 }
+    } else {
+        lookahead
+    }
+}
+
+/// Doubles the spent-window search batch size without overflow, capping at `cap`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out <= cap,
+        (search as int * 2 <= cap as int) ==> out as int == search as int * 2,
+        (search as int * 2 > cap as int) ==> out == cap,
+))]
+pub fn spent_search_step(search: usize, cap: usize) -> usize {
+    let doubled = if search <= usize::MAX / 2 {
+        search * 2
+    } else {
+        usize::MAX
+    };
+    if doubled <= cap { doubled } else { cap }
+}
+
+/// Whether nomination uses asynchronous page prefetch (no row allowance, lookahead > 1, multiple pages).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!has_allowance && lookahead > 1usize && page_count > 1usize),
+))]
+pub fn use_nomination_prefetch(has_allowance: bool, lookahead: usize, page_count: usize) -> bool {
+    !has_allowance && lookahead > 1 && page_count > 1
+}
+
+/// Whether a seek entry stops immediately with an empty result (`wanted == Some(0)` or allowance ended).
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        wanted matches Some(w) ==> (out <==> (w == 0usize || allowance_ended)),
+        wanted is None ==> (out <==> allowance_ended),
+))]
+pub fn seek_skip_entry(wanted: Option<usize>, allowance_ended: bool) -> bool {
+    match wanted {
+        Some(0) => true,
+        _ => allowance_ended,
+    }
+}
+
+/// Saturating memory-byte increment `current + key_len + each` for `WaitingKeys::add`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (current as int + key_len as int + each as int <= usize::MAX as int)
+            ==> out as int == current as int + key_len as int + each as int,
+        (current as int + key_len as int + each as int > usize::MAX as int)
+            ==> out == usize::MAX,
+))]
+pub fn waiting_keys_add_bytes(current: usize, key_len: usize, each: usize) -> usize {
+    let with_key = if key_len <= usize::MAX - current {
+        current + key_len
+    } else {
+        usize::MAX
+    };
+    if each <= usize::MAX - with_key {
+        with_key + each
+    } else {
+        usize::MAX
+    }
+}
+
+/// Saturating memory-byte decrement `current - (bytes + keys * each)` for `WaitingKeys::remove`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        (bytes as int + keys as int * each as int <= current as int)
+            ==> out as int == current as int - (bytes as int + keys as int * each as int),
+        (bytes as int + keys as int * each as int > current as int)
+            ==> out == 0usize,
+))]
+pub fn waiting_keys_remove_bytes(
+    current: usize,
+    bytes: usize,
+    keys: usize,
+    each: usize,
+) -> usize {
+    let overhead = match keys.checked_mul(each) {
+        Some(v) => v,
+        None => return 0,
+    };
+    let released = match bytes.checked_add(overhead) {
+        Some(v) => v,
+        None => return 0,
+    };
+    if released <= current {
+        current - released
+    } else {
+        0
+    }
+}
+
+/// Whether `visit_feed` must probe a put's unit columns before full projection.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (identity_len > 1usize || has_mask_slot),
+))]
+pub fn feed_probe_required(identity_len: usize, has_mask_slot: bool) -> bool {
+    identity_len > 1 || has_mask_slot
+}
+
+/// Routing for constructing the effective zone-map query in `seek_projecting_with_zone_map`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum SeekQueryMode {
+    AugmentQuery,
+    BorrowQuery,
+    UnrestrictedClosed,
+    None,
+}
+
+/// Selects how caller `zone_map` and snapshot closed units combine into the effective seek query.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is AugmentQuery <==> (has_query && prune_closed && digests_empty && has_closed_units),
+        out is BorrowQuery <==> (has_query && !(prune_closed && digests_empty && has_closed_units)),
+        out is UnrestrictedClosed <==> (!has_query && has_closed_units),
+        out is None <==> (!has_query && !has_closed_units),
+))]
+pub fn effective_seek_query_mode(
+    has_query: bool,
+    prune_closed: bool,
+    digests_empty: bool,
+    has_closed_units: bool,
+) -> SeekQueryMode {
+    if has_query {
+        if prune_closed && digests_empty && has_closed_units {
+            SeekQueryMode::AugmentQuery
+        } else {
+            SeekQueryMode::BorrowQuery
+        }
+    } else if has_closed_units {
+        SeekQueryMode::UnrestrictedClosed
+    } else {
+        SeekQueryMode::None
+    }
+}
+
+/// Version-selection mode for `SeekVersions::decided_on`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum SeekVersionsMode {
+    VisibleAt,
+    VisibleAll,
+}
+
+/// Routes index and row-deadline tables to `VisibleAt`, and ordinary tables to `VisibleAll`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is VisibleAt <==> (is_index_table || is_deadlines_table),
+        out is VisibleAll <==> (!is_index_table && !is_deadlines_table),
+))]
+pub fn seek_versions_mode(is_index_table: bool, is_deadlines_table: bool) -> SeekVersionsMode {
+    if is_index_table || is_deadlines_table {
+        SeekVersionsMode::VisibleAt
+    } else {
+        SeekVersionsMode::VisibleAll
+    }
+}
+
+/// Whether `collect_matching_page_rows` can use the sorted plain-IID 16-byte chunk fast path.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (iids_sorted && tail_empty),
+))]
+pub fn plain_iid_chunk_valid(iids_sorted: bool, tail_empty: bool) -> bool {
+    iids_sorted && tail_empty
+}
+
+/// Whether `open_history_files` must fail because tries exist without a table directory entry.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures out <==> (!has_entry && !tries_empty),
+))]
+pub fn open_history_missing_entry(has_entry: bool, tries_empty: bool) -> bool {
+    !has_entry && !tries_empty
+}

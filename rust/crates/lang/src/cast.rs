@@ -31,6 +31,7 @@ use rtdb_value::{
 use serde::{Deserialize, Serialize};
 
 use crate::arrow_kernel::{ArrowInput, NumericInput, SignedInput, check_row, filled_column, primitive_column};
+use crate::cast_step::{self, ArrowIntCastKind, TimestampZoneStep};
 use crate::cast_table::{Cast, Kind, cast_of, is_total_for_rows, qualified_interval_of};
 use crate::context::EvalContext;
 use crate::errors::overflow;
@@ -62,9 +63,10 @@ impl CastPlan {
             let leg_vol = leg_cast_volatility(&leg, target)?;
             volatile = volatile.combine(leg_vol);
         }
-        if matches!(target, CastTarget::RegClass | CastTarget::RegProc)
-            || target.reads_session_zone()
-        {
+        if cast_step::cast_plan_forces_stable(
+            matches!(target, CastTarget::RegClass | CastTarget::RegProc),
+            target.reads_session_zone(),
+        ) {
             volatile = volatile.combine(Volatility::Stable);
         }
         let result_type = target.result_type(source);
@@ -76,29 +78,22 @@ impl CastPlan {
         })
     }
 
-    /// Refuses a cast that exists for no value of `source` but NULL. It reads the table that [`Self::apply_value`] reads, so
-    /// what it refuses would fail for every such value. A list is refused by the type of its elements, as in PostgreSQL, so also
-    /// one that is empty or holds NULL alone. A source of an unknown type refuses nothing.
-    pub fn check_exists(source: &LogicalType, target: &CastTarget) -> Result<()> {
-        match target {
-            CastTarget::WithTemporalPrecision { target, .. } | CastTarget::SqlTemporal { target, .. } => return Self::check_exists(source, target),
-            CastTarget::List(element) => {
-                let mut refused = None;
-                for leg in source.legs() {
-                    match leg {
-                        LogicalType::Null => {}
-                        LogicalType::List { kind: ListKind::List, element: from } => match Self::check_exists(&from, element) {
-                            Ok(()) => return Ok(()),
-                            Err(error) => refused = Some(error),
-                        },
-                        _ => return Ok(()),
-                    }
-                }
-                return refused.map_or(Ok(()), Err);
+    fn check_list_exists(source: &LogicalType, element: &CastTarget) -> Result<()> {
+        let mut refused = None;
+        for leg in source.legs() {
+            match leg {
+                LogicalType::Null => {}
+                LogicalType::List { kind: ListKind::List, element: from } => match Self::check_exists(&from, element) {
+                    Ok(()) => return Ok(()),
+                    Err(error) => refused = Some(error),
+                },
+                _ => return Ok(()),
             }
-            _ => {}
         }
-        let Some(to) = kind_of_target(target) else { return Ok(()); };
+        refused.map_or(Ok(()), Err)
+    }
+
+    fn check_scalar_cast_exists(source: &LogicalType, to: Kind, target: &CastTarget) -> Result<()> {
         let mut refused = None;
         for leg in source.legs() {
             match &leg {
@@ -110,12 +105,24 @@ impl CastPlan {
         refused.map_or(Ok(()), |leg| Err(cast_err(format!("Unsupported cast: {leg:?} -> {:?}", target.logical_type()))))
     }
 
+    /// Refuses a cast that exists for no value of `source` but NULL. It reads the table that [`Self::apply_value`] reads, so
+    /// what it refuses would fail for every such value. A list is refused by the type of its elements, as in PostgreSQL, so also
+    /// one that is empty or holds NULL alone. A source of an unknown type refuses nothing.
+    pub fn check_exists(source: &LogicalType, target: &CastTarget) -> Result<()> {
+        match target {
+            CastTarget::WithTemporalPrecision { target, .. } | CastTarget::SqlTemporal { target, .. } => Self::check_exists(source, target),
+            CastTarget::List(element) => Self::check_list_exists(source, element),
+            _ => kind_of_target(target).map_or(Ok(()), |to| Self::check_scalar_cast_exists(source, to, target)),
+        }
+    }
+
     /// Constructs a [`CastPlan`] without rejecting unknown/deferred parameter source legs.
     pub fn deferred(source: &LogicalType, target: &CastTarget) -> Self {
         let mut volatile = Volatility::Immutable;
-        if matches!(target, CastTarget::RegClass | CastTarget::RegProc)
-            || target.reads_session_zone()
-        {
+        if cast_step::cast_plan_forces_stable(
+            matches!(target, CastTarget::RegClass | CastTarget::RegProc),
+            target.reads_session_zone(),
+        ) {
             volatile = volatile.combine(Volatility::Stable);
         }
         for leg in source.legs() {
@@ -157,40 +164,18 @@ impl CastPlan {
         apply_cast_value(value, &self.target, ctx)
     }
 
-    /// Applies a direct Arrow cast where the physical source and SQL cast agree.
-    pub fn try_apply_arrow(
-        &self,
-        operand: Operand<'_>,
-        len: usize,
-        ctx: &EvalContext<'_>,
-    ) -> Result<Option<ChargedColumn>> {
-        let target = match &self.target {
-            CastTarget::Logical(LogicalType::Scalar(target)) => target.clone(),
-            CastTarget::SqlInteger(integer) => integer.scalar_type(),
-            CastTarget::SqlText => ScalarType::Utf8,
-            _ => return Ok(None),
-        };
-        let Operand::Column { field, .. } = operand else {
-            return Ok(None);
-        };
-        if !field.metadata().is_empty() {
-            return Ok(None);
+    fn arrow_int_kind(target: &ScalarType) -> ArrowIntCastKind {
+        match target {
+            ScalarType::I8 => cast_step::classify_arrow_int_cast(8, true),
+            ScalarType::I16 => cast_step::classify_arrow_int_cast(16, true),
+            ScalarType::I32 => cast_step::classify_arrow_int_cast(32, true),
+            ScalarType::I64 => cast_step::classify_arrow_int_cast(64, true),
+            _ => cast_step::classify_arrow_int_cast(0, false),
         }
-        use ScalarType as S;
-        if target == S::Utf8 {
-            return match self.target {
-                CastTarget::SqlText => sql_text_column(operand, len, ctx),
-                _ => numeric_text_column(operand, len, ctx),
-            };
-        }
-        if target == S::F64 {
-            return NumericInput::new(operand).map(|input| {
-                primitive_column::<Float64Type>(len, ctx, |row| Ok(input.get(row)))
-            }).transpose();
-        }
-        let Some(input) = SignedInput::new(operand) else {
-            return Ok(None);
-        };
+    }
+
+    fn try_apply_arrow_signed(target: &ScalarType, operand: Operand<'_>, len: usize, ctx: &EvalContext<'_>) -> Result<Option<ChargedColumn>> {
+        let Some(input) = SignedInput::new(operand) else { return Ok(None); };
         macro_rules! checked {
             ($arrow:ty, $native:ty, $width:expr) => {
                 primitive_column::<$arrow>(len, ctx, |row| {
@@ -198,14 +183,50 @@ impl CastPlan {
                 })
             };
         }
-        let column = match target {
-            S::I8 => checked!(Int8Type, i8, Width::W8),
-            S::I16 => checked!(Int16Type, i16, Width::W16),
-            S::I32 => checked!(Int32Type, i32, Width::W32),
-            S::I64 => primitive_column::<Int64Type>(len, ctx, |row| Ok(input.get(row))),
-            _ => return Ok(None),
+        match Self::arrow_int_kind(target) {
+            ArrowIntCastKind::I8 => checked!(Int8Type, i8, Width::W8).map(Some),
+            ArrowIntCastKind::I16 => checked!(Int16Type, i16, Width::W16).map(Some),
+            ArrowIntCastKind::I32 => checked!(Int32Type, i32, Width::W32).map(Some),
+            ArrowIntCastKind::I64 => primitive_column::<Int64Type>(len, ctx, |row| Ok(input.get(row))).map(Some),
+            ArrowIntCastKind::Unsupported => Ok(None),
+        }
+    }
+
+    fn arrow_scalar_target(&self) -> Option<ScalarType> {
+        match &self.target {
+            CastTarget::Logical(LogicalType::Scalar(target)) => Some(target.clone()),
+            CastTarget::SqlInteger(integer) => Some(integer.scalar_type()),
+            CastTarget::SqlText => Some(ScalarType::Utf8),
+            _ => None,
+        }
+    }
+
+    /// Applies a direct Arrow cast where the physical source and SQL cast agree.
+    pub fn try_apply_arrow(
+        &self,
+        operand: Operand<'_>,
+        len: usize,
+        ctx: &EvalContext<'_>,
+    ) -> Result<Option<ChargedColumn>> {
+        let target_opt = self.arrow_scalar_target();
+        let (is_col, meta_empty) = match operand {
+            Operand::Column { field, .. } => (true, field.metadata().is_empty()),
+            _ => (false, false),
         };
-        column.map(Some)
+        if !cast_step::arrow_cast_eligible(target_opt.is_some(), is_col, meta_empty) {
+            return Ok(None);
+        }
+        let Some(target) = target_opt else { return Ok(None); };
+        if target == ScalarType::Utf8 {
+            return match self.target {
+                CastTarget::SqlText => sql_text_column(operand, len, ctx),
+                _ => numeric_text_column(operand, len, ctx),
+            };
+        }
+        if target == ScalarType::F64 {
+            return NumericInput::new(operand).map(|input| primitive_column::<Float64Type>(len, ctx, |row| Ok(input.get(row)))).transpose();
+        }
+        Self::try_apply_arrow_signed(&target, operand, len, ctx)
     }
 
 }
@@ -274,65 +295,101 @@ fn numeric_text_column(operand: Operand<'_>, len: usize, ctx: &EvalContext<'_>) 
     }).transpose()
 }
 
-/// The kind of a scalar type in the table of casts.
-fn kind_of(scalar: &ScalarType) -> Kind {
+fn kind_of_numeric(scalar: &ScalarType) -> Option<Kind> {
+    use ScalarType as S;
+    Some(match scalar {
+        S::I8 => Kind::Signed(Width::W8), S::I16 => Kind::Signed(Width::W16),
+        S::I32 => Kind::Signed(Width::W32), S::I64 => Kind::Signed(Width::W64),
+        S::U8 => Kind::Unsigned(Width::W8), S::U16 => Kind::Unsigned(Width::W16),
+        S::U32 => Kind::Unsigned(Width::W32), S::U64 => Kind::Unsigned(Width::W64),
+        _ => return None,
+    })
+}
+
+fn kind_of_id_or_object(scalar: &ScalarType) -> Kind {
+    match scalar {
+        ScalarType::Keyword => Kind::Keyword,
+        ScalarType::Uuid => Kind::Uuid,
+        ScalarType::Uri => Kind::Uri,
+        _ => Kind::Object,
+    }
+}
+
+fn kind_of_non_numeric(scalar: &ScalarType) -> Kind {
     use ScalarType as S;
     match scalar {
-        S::Bool => Kind::Bool,
-        S::I8 => Kind::Signed(Width::W8),
-        S::I16 => Kind::Signed(Width::W16),
-        S::I32 => Kind::Signed(Width::W32),
-        S::I64 => Kind::Signed(Width::W64),
-        S::U8 => Kind::Unsigned(Width::W8),
-        S::U16 => Kind::Unsigned(Width::W16),
-        S::U32 => Kind::Unsigned(Width::W32),
-        S::U64 => Kind::Unsigned(Width::W64),
-        S::F16 => Kind::HalfFloat,
-        S::F32 | S::F64 => Kind::Float,
-        S::Decimal { .. } => Kind::Decimal,
-        S::Utf8 => Kind::Text,
-        S::Binary => Kind::Binary,
-        S::FixedSizeBinary(_) => Kind::FixedBinary,
         S::DateDay | S::DateMilli => Kind::Date,
         S::Timestamp { .. } => Kind::Timestamp,
         S::Time { .. } => Kind::Time,
         S::Duration(_) => Kind::Duration,
         S::Interval(_) | S::IntervalMonthDayMicro => Kind::Interval,
-        S::Keyword => Kind::Keyword,
-        S::Uuid => Kind::Uuid,
-        S::Uri => Kind::Uri,
-        S::Oid | S::RegClass | S::RegProc => Kind::Object,
+        other => kind_of_id_or_object(other),
     }
 }
 
-/// The kind of a value, as [`kind_of`] gives it for the type of the value. A list or a record has none.
-fn kind_of_value(value: &Value) -> Option<Kind> {
+/// The kind of a scalar type in the table of casts.
+fn kind_of(scalar: &ScalarType) -> Kind {
+    if let Some(kind) = kind_of_numeric(scalar) { return kind; }
+    use ScalarType as S;
+    match scalar {
+        S::Bool => Kind::Bool, S::F16 => Kind::HalfFloat, S::F32 | S::F64 => Kind::Float,
+        S::Decimal { .. } => Kind::Decimal, S::Utf8 => Kind::Text,
+        S::Binary => Kind::Binary, S::FixedSizeBinary(_) => Kind::FixedBinary,
+        other => kind_of_non_numeric(other),
+    }
+}
+
+fn kind_of_numeric_value(value: &Value) -> Option<Kind> {
     Some(match value {
-        Value::Bool(_) => Kind::Bool,
-        Value::I8(_) => Kind::Signed(Width::W8),
-        Value::I16(_) => Kind::Signed(Width::W16),
-        Value::I32(_) => Kind::Signed(Width::W32),
-        Value::I64(_) => Kind::Signed(Width::W64),
-        Value::U8(_) => Kind::Unsigned(Width::W8),
-        Value::U16(_) => Kind::Unsigned(Width::W16),
-        Value::U32(_) => Kind::Unsigned(Width::W32),
-        Value::U64(_) => Kind::Unsigned(Width::W64),
-        Value::F16(_) => Kind::HalfFloat,
-        Value::F32(_) | Value::F64(_) => Kind::Float,
-        Value::Decimal(_) => Kind::Decimal,
-        Value::Utf8(_) => Kind::Text,
-        Value::Binary(_) => Kind::Binary,
-        Value::FixedSizeBinary(_) => Kind::FixedBinary,
+        Value::I8(_) => Kind::Signed(Width::W8), Value::I16(_) => Kind::Signed(Width::W16),
+        Value::I32(_) => Kind::Signed(Width::W32), Value::I64(_) => Kind::Signed(Width::W64),
+        Value::U8(_) => Kind::Unsigned(Width::W8), Value::U16(_) => Kind::Unsigned(Width::W16),
+        Value::U32(_) => Kind::Unsigned(Width::W32), Value::U64(_) => Kind::Unsigned(Width::W64),
+        _ => return None,
+    })
+}
+
+fn kind_of_id_value(value: &Value) -> Option<Kind> {
+    Some(match value {
+        Value::Keyword(_) => Kind::Keyword,
+        Value::Uuid(_) => Kind::Uuid,
+        Value::Uri(_) => Kind::Uri,
+        Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_) => Kind::Object,
+        _ => return None,
+    })
+}
+
+fn kind_of_temporal_or_id_value(value: &Value) -> Option<Kind> {
+    Some(match value {
         Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => Kind::Date,
         Value::Timestamp { .. } => Kind::Timestamp,
         Value::Time { .. } => Kind::Time,
         Value::Duration { .. } => Kind::Duration,
         Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. } | Value::IntervalMonthDayNano { .. }
         | Value::IntervalMonthDayMicro { .. } => Kind::Interval,
-        Value::Keyword(_) => Kind::Keyword,
-        Value::Uuid(_) => Kind::Uuid,
-        Value::Uri(_) => Kind::Uri,
-        Value::Oid(_) | Value::RegClass(_) | Value::RegProc(_) => Kind::Object,
+        other => return kind_of_id_value(other),
+    })
+}
+
+/// The kind of a value, as [`kind_of`] gives it for the type of the value. A list or a record has none.
+fn kind_of_value(value: &Value) -> Option<Kind> {
+    if let Some(kind) = kind_of_numeric_value(value) { return Some(kind); }
+    Some(match value {
+        Value::Bool(_) => Kind::Bool, Value::F16(_) => Kind::HalfFloat,
+        Value::F32(_) | Value::F64(_) => Kind::Float, Value::Decimal(_) => Kind::Decimal,
+        Value::Utf8(_) => Kind::Text, Value::Binary(_) => Kind::Binary,
+        Value::FixedSizeBinary(_) => Kind::FixedBinary,
+        other => return kind_of_temporal_or_id_value(other),
+    })
+}
+
+fn kind_of_temporal_target(target: &CastTarget) -> Option<Kind> {
+    Some(match target {
+        CastTarget::Timestamp { .. } => Kind::Timestamp,
+        CastTarget::Time { .. } => Kind::Time,
+        CastTarget::Duration { .. } => Kind::Duration,
+        CastTarget::IntervalDefault | CastTarget::Interval(_) | CastTarget::DeferredInterval(_) => Kind::Interval,
+        CastTarget::RegClass | CastTarget::RegProc | CastTarget::Oid => Kind::Object,
         _ => return None,
     })
 }
@@ -346,12 +403,7 @@ fn kind_of_target(target: &CastTarget) -> Option<Kind> {
         CastTarget::SqlReal => Kind::Float,
         CastTarget::SqlText => Kind::Text,
         CastTarget::DecimalDefault | CastTarget::Decimal { .. } => Kind::Decimal,
-        CastTarget::Timestamp { .. } => Kind::Timestamp,
-        CastTarget::Time { .. } => Kind::Time,
-        CastTarget::Duration { .. } => Kind::Duration,
-        CastTarget::IntervalDefault | CastTarget::Interval(_) | CastTarget::DeferredInterval(_) => Kind::Interval,
-        CastTarget::RegClass | CastTarget::RegProc | CastTarget::Oid => Kind::Object,
-        CastTarget::Logical(_) | CastTarget::ExplicitLogical(_) | CastTarget::List(_) | CastTarget::WithTemporalPrecision { .. } | CastTarget::SqlTemporal { .. } => return None,
+        other => return kind_of_temporal_target(other),
     })
 }
 
@@ -371,6 +423,19 @@ fn check_cast(value: &Value, to: Kind, table: impl Fn(Kind) -> Cast) -> Result<(
     }
 }
 
+fn no_cast_temporal_or_id(to: Kind) -> &'static str {
+    match to {
+        Kind::Date => "Cannot cast value to date",
+        Kind::Timestamp => "Cannot cast value to timestamp",
+        Kind::Time => "Cannot cast value to time",
+        Kind::Duration => "Cannot cast this value to a duration",
+        Kind::Interval => "Cannot cast this value to an interval",
+        Kind::Keyword => "Cannot cast value to keyword",
+        Kind::Uuid => "Cannot cast value to UUID",
+        _ => "Cannot cast value to URI",
+    }
+}
+
 fn no_cast(to: Kind) -> Anomaly {
     cast_err(match to {
         Kind::Bool => "Cannot cast value to boolean",
@@ -379,83 +444,57 @@ fn no_cast(to: Kind) -> Anomaly {
         Kind::Decimal => "Cannot cast value to decimal",
         Kind::Text => "Cannot cast value to text",
         Kind::Binary | Kind::FixedBinary => "Cannot cast value to binary",
-        Kind::Date => "Cannot cast value to date",
-        Kind::Timestamp => "Cannot cast value to timestamp",
-        Kind::Time => "Cannot cast value to time",
-        Kind::Duration => "Cannot cast this value to a duration",
-        Kind::Interval => "Cannot cast this value to an interval",
-        Kind::Keyword => "Cannot cast value to keyword",
-        Kind::Uuid => "Cannot cast value to UUID",
-        Kind::Uri => "Cannot cast value to URI",
+        other => no_cast_temporal_or_id(other),
     })
 }
 
-fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatility> {
-    if let CastTarget::WithTemporalPrecision { target, .. } = target {
-        return leg_cast_volatility(leg, target);
+fn list_leg_volatility(leg: &LogicalType, inner: &CastTarget) -> Result<Volatility> {
+    let inner_src = match leg {
+        LogicalType::List { element, .. } => element.as_ref(),
+        LogicalType::Scalar(ScalarType::Utf8) => &LogicalType::Scalar(ScalarType::Utf8),
+        _ => return Ok(Volatility::Immutable),
+    };
+    let mut vol = Volatility::Immutable;
+    for sub in inner_src.legs() {
+        if sub != LogicalType::Null { vol = vol.combine(leg_cast_volatility(&sub, inner)?); }
     }
-    if matches!(target, CastTarget::RegClass | CastTarget::RegProc)
-        || target.reads_session_zone()
-    {
+    Ok(vol)
+}
+
+fn pair_cast_volatility(leg: &LogicalType, target_ty: &LogicalType) -> Result<Volatility> {
+    if leg == target_ty { return Ok(Volatility::Immutable); }
+    let is_reg_to_utf8 = matches!((leg, target_ty), (LogicalType::Scalar(ScalarType::RegClass | ScalarType::RegProc), LogicalType::Scalar(ScalarType::Utf8)));
+    let is_local_to_ts = matches!((leg, target_ty), (LogicalType::Scalar(ScalarType::Utf8 | ScalarType::DateDay | ScalarType::DateMilli | ScalarType::Time { .. } | ScalarType::Timestamp { timezone: None, .. }), LogicalType::Scalar(ScalarType::Timestamp { .. })));
+    let is_zoned_to_local_or_text = matches!((leg, target_ty), (LogicalType::Scalar(ScalarType::Timestamp { timezone: Some(_), .. }), LogicalType::Scalar(ScalarType::DateDay | ScalarType::DateMilli | ScalarType::Timestamp { timezone: None, .. } | ScalarType::Time { .. } | ScalarType::Utf8)));
+    if cast_step::leg_volatility_is_stable(false, is_reg_to_utf8, is_local_to_ts, is_zoned_to_local_or_text) {
         return Ok(Volatility::Stable);
     }
-    if let CastTarget::List(inner) = target {
-        let inner_src = match leg {
-            LogicalType::List { element, .. } => element.as_ref(),
-            LogicalType::Scalar(ScalarType::Utf8) => &LogicalType::Scalar(ScalarType::Utf8),
-            _ => return Ok(Volatility::Immutable),
-        };
-        let mut vol = Volatility::Immutable;
-        for sub in inner_src.legs() {
-            if sub != LogicalType::Null {
-                vol = vol.combine(leg_cast_volatility(&sub, inner)?);
-            }
-        }
-        return Ok(vol);
-    }
-    let declared = target.logical_type();
-    let mut target_ty = &declared;
-    // Volatility is determined by the cast of the non-null value.
-    while let LogicalType::Maybe(inner) = target_ty {
-        target_ty = inner;
-    }
-    if leg == target_ty {
-        return Ok(Volatility::Immutable);
-    }
-
     match (leg, target_ty) {
-        (LogicalType::Scalar(ScalarType::RegClass | ScalarType::RegProc), LogicalType::Scalar(ScalarType::Utf8)) => {
-            return Ok(Volatility::Stable);
-        }
-        (
-            LogicalType::Scalar(
-                ScalarType::Utf8
-                | ScalarType::DateDay
-                | ScalarType::DateMilli
-                | ScalarType::Time { .. }
-                | ScalarType::Timestamp { timezone: None, .. },
-            ),
-            LogicalType::Scalar(ScalarType::Timestamp { .. }),
-        )
-        | (
-            LogicalType::Scalar(ScalarType::Timestamp { timezone: Some(_), .. }),
-            LogicalType::Scalar(
-                ScalarType::DateDay
-                | ScalarType::DateMilli
-                | ScalarType::Timestamp { timezone: None, .. }
-                | ScalarType::Time { .. }
-                | ScalarType::Utf8,
-            ),
-        ) => return Ok(Volatility::Stable),
-        _ => {}
-    }
-
-    match (leg, target_ty) {
-        (_, LogicalType::Scalar(ScalarType::Utf8)) => Ok(Volatility::Immutable),
-        (LogicalType::Scalar(_), LogicalType::Scalar(_)) => Ok(Volatility::Immutable),
-        (LogicalType::List { .. }, LogicalType::List { .. }) => Ok(Volatility::Immutable),
+        (_, LogicalType::Scalar(ScalarType::Utf8)) | (LogicalType::Scalar(_), LogicalType::Scalar(_)) | (LogicalType::List { .. }, LogicalType::List { .. }) => Ok(Volatility::Immutable),
         _ => Err(Anomaly::from_code(crate::errors::CAST_ERROR, format!("Cannot cast {leg:?} to {target_ty:?}"))),
     }
+}
+
+fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatility> {
+    if let CastTarget::WithTemporalPrecision { target, .. } = target { return leg_cast_volatility(leg, target); }
+    if cast_step::cast_plan_forces_stable(matches!(target, CastTarget::RegClass | CastTarget::RegProc), target.reads_session_zone()) {
+        return Ok(Volatility::Stable);
+    }
+    if let CastTarget::List(inner) = target { return list_leg_volatility(leg, inner); }
+    let declared = target.logical_type();
+    let mut target_ty = &declared;
+    while let LogicalType::Maybe(inner) = target_ty { target_ty = inner; }
+    pair_cast_volatility(leg, target_ty)
+}
+
+fn short_signed_common_value(value: &Value, target: &LogicalType, actual: &LogicalType) -> Option<Value> {
+    if let LogicalType::Scalar(short) = target
+        && crate::is_signed_integer(target) && crate::is_signed_integer(actual)
+        && let Some(number) = rtdb_value::numeric::integer(value)
+    {
+        return Some(rtdb_value::numeric::integer_value(number, short).unwrap_or_else(|_| value.clone()));
+    }
+    None
 }
 
 /// `value` in the common type of the arguments that it was picked from. A value that this type holds already, or a type
@@ -464,136 +503,150 @@ fn leg_cast_volatility(leg: &LogicalType, target: &CastTarget) -> Result<Volatil
 pub(crate) fn in_common_type(value: &Value, common: &LogicalType, ctx: &EvalContext<'_>) -> Result<Value> {
     let common = common.unencoded();
     let actual = value.logical_type();
-    if common == LogicalType::Nothing || common == actual || common.join(&actual) == common {
+    if cast_step::in_common_type_identity(common == LogicalType::Nothing, common == actual, common.join(&actual) == common) {
         return Ok(value.clone());
     }
-    let target = match common {
-        LogicalType::Maybe(inner) => *inner,
-        common => common,
-    };
-    if let LogicalType::Scalar(short) = &target
-        && crate::is_signed_integer(&target) && crate::is_signed_integer(&actual)
-        && let Some(number) = rtdb_value::numeric::integer(value)
-    {
-        return Ok(rtdb_value::numeric::integer_value(number, short).unwrap_or_else(|_| value.clone()));
-    }
+    let target = match common { LogicalType::Maybe(inner) => *inner, common => common };
+    if let Some(short) = short_signed_common_value(value, &target, &actual) { return Ok(short); }
     apply_cast_value(value, &CastTarget::fixed(target), ctx)
 }
 
-fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -> Result<Value> {
-    if matches!(value, Value::Null | Value::Undefined) {
-        return Ok(Value::Null);
+fn cast_to_duration_value(value: &Value, unit: TimeUnit, precision: Option<i64>) -> Result<Value> {
+    let (nanos, precision) = match value {
+        Value::Duration { value, unit } => (temporal_text::nanos(*value, *unit), None),
+        Value::F32(seconds) => (duration_seconds(*seconds)?, None),
+        Value::F64(seconds) => (duration_seconds(*seconds)?, None),
+        Value::Utf8(text) => (duration_text(text)?, precision),
+        _ => return Err(no_cast(Kind::Duration)),
+    };
+    let quantum = match precision {
+        Some(precision) => 10i128.pow(9 - crate::fractional_precision(precision, false)?),
+        None => 1,
+    };
+    let nanos_per_tick = 1_000_000_000 / i128::from(unit.units_per_second());
+    let ticks = nanos / quantum * quantum / nanos_per_tick;
+    Ok(Value::Duration { value: i64::try_from(ticks).map_err(|_| overflow())?, unit })
+}
+
+fn duration_to_default_interval(ticks: i64, unit: TimeUnit) -> Result<Value> {
+    let nanos = i64::try_from(rtdb_value::temporal_text::nanos(ticks, unit)).map_err(|_| overflow())?;
+    if matches!(unit, TimeUnit::Nanosecond) {
+        Ok(Value::IntervalMonthDayNano { months: 0, days: 0, nanoseconds: nanos })
+    } else {
+        Ok(Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: nanos })
     }
-    if let Some(to) = kind_of_target(target) {
-        check_cast(value, to, |from| cast_to_target(from, to, target))?;
+}
+
+fn cast_to_interval_default(value: &Value, ctx: &EvalContext<'_>) -> Result<Value> {
+    match value {
+        Value::IntervalYearMonth(_) | Value::IntervalDayTime { .. } | Value::IntervalMonthDayMicro { .. } | Value::IntervalMonthDayNano { .. } => Ok(value.clone()),
+        Value::Utf8(s) => rtdb_value::temporal_text::parse_interval_literal(s).map_err(|error| {
+            if error.is_overflow() { overflow() } else { cast_err(error.message().unwrap_or("Invalid interval literal")) }
+        }),
+        Value::Duration { value: ticks, unit } => duration_to_default_interval(*ticks, *unit),
+        _ => cast_to_scalar(value, &ScalarType::IntervalMonthDayMicro, ctx),
     }
+}
+
+fn cast_to_list_target(value: &Value, target: &CastTarget, element: &CastTarget, ctx: &EvalContext<'_>) -> Result<Value> {
+    let mut items = Vec::new();
+    if let Value::Utf8(text) = value {
+        target.validate_source(&value.logical_type())?;
+        rtdb_pg_codec::visit_array(text, |item| {
+            let item = item.map_or(Value::Null, |text| Value::Utf8(text.into_owned()));
+            items.push(apply_cast_value(&item, element, ctx)?);
+            Ok(())
+        })?;
+    } else {
+        let Some(view) = value.list_view() else { return Err(cast_err("Expected list value for list cast")); };
+        items.reserve(view.len());
+        for item in view.iter() { items.push(apply_cast_value(item.as_ref(), element, ctx)?); }
+    }
+    Ok(Value::list(items))
+}
+
+fn cast_timestamp_target(value: &Value, unit: TimeUnit, timezone: &CastTimezone, precision: Option<i64>, ctx: &EvalContext<'_>) -> Result<Value> {
+    let zone_owned: Option<String> = match timezone {
+        CastTimezone::Local => None,
+        CastTimezone::Session => Some(ctx.timezone.to_string()),
+        CastTimezone::Explicit(z) => Some(z.clone()),
+    };
+    cast_to_timestamp(value, unit, zone_owned.as_deref(), precision, ctx)
+}
+
+fn apply_temporal_or_interval_cast(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -> Result<Value> {
+    match target {
+        CastTarget::Timestamp { unit, timezone, precision } => cast_timestamp_target(value, *unit, timezone, *precision, ctx),
+        CastTarget::Time { unit, precision } => cast_to_time(value, *unit, *precision, ctx),
+        CastTarget::Duration { unit, precision } => cast_to_duration_value(value, *unit, *precision),
+        CastTarget::Interval(qualifier) => crate::interval_cast::cast(value, qualifier, ctx),
+        CastTarget::DeferredInterval(qualifier) => crate::interval_cast::cast(value, &qualifier.resolve(&value.logical_type())?, ctx),
+        CastTarget::IntervalDefault => cast_to_interval_default(value, ctx),
+        other => apply_logical_or_sql_cast(value, other, ctx),
+    }
+}
+
+fn apply_with_temporal_precision(value: &Value, target: &CastTarget, precision: &crate::DeferredPrecision, ctx: &EvalContext<'_>) -> Result<Value> {
+    let source = value.logical_type();
+    target.validate_source(&source)?;
+    if target.consumes_temporal_precision(&source) {
+        crate::fractional_precision(precision.planning()?, false)?;
+        let digits = cast_step::temporal_precision_clamped(precision.execution()?);
+        apply_cast_value(value, &target.with_precision(digits)?, ctx)
+    } else {
+        apply_cast_value(value, target, ctx)
+    }
+}
+
+fn apply_sql_target_cast(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -> Result<Value> {
+    match target {
+        CastTarget::SqlInteger(integer) => cast_to_sql_integer(value, *integer),
+        CastTarget::SqlReal => rtdb_value::numeric::sql_real(value).map(Value::F32),
+        CastTarget::SqlText => sql_infinity_text(value).map_or_else(|| cast_to_text(value, ctx).map(Value::Utf8), |t| Ok(Value::Utf8(t))),
+        CastTarget::SqlTemporal { target, digits } => cut_fraction(apply_cast_value(value, target, ctx)?, *digits),
+        CastTarget::WithTemporalPrecision { target, precision } => apply_with_temporal_precision(value, target, precision, ctx),
+        _ => Err(cast_err("Unsupported cast target")),
+    }
+}
+
+fn apply_logical_or_sql_cast(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -> Result<Value> {
+    match target {
+        CastTarget::List(element) => cast_to_list_target(value, target, element, ctx),
+        CastTarget::Logical(ty) => cast_to_logical(value, ty, ctx),
+        CastTarget::ExplicitLogical(ty) => { target.validate_source(&value.logical_type())?; cast_to_logical(value, &ty.unencoded(), ctx) }
+        other => apply_sql_target_cast(value, other, ctx),
+    }
+}
+
+fn apply_decimal_default(value: &Value) -> Result<Value> {
+    match value {
+        Value::Decimal(_) => Ok(value.clone()),
+        _ => cast_to_decimal(value, DecimalShape { precision: 64, scale: 9, bit_width: 256 }),
+    }
+}
+
+fn apply_oid_or_decimal_cast(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -> Result<Value> {
     match target {
         CastTarget::RegClass => cast_to_regclass(value, ctx),
         CastTarget::RegProc => cast_to_regproc(value, ctx),
         CastTarget::Oid => cast_to_oid(value),
-        CastTarget::DecimalDefault => match value {
-            Value::Decimal(_) => Ok(value.clone()),
-            _ => cast_to_decimal(value, DecimalShape { precision: 64, scale: 9, bit_width: 256 }),
-        },
-        CastTarget::Decimal { precision, scale, bit_width } => {
-            cast_to_decimal(value, DecimalShape { precision: *precision, scale: *scale, bit_width: *bit_width })
-        }
-        CastTarget::Timestamp { unit, timezone, precision } => {
-            let zone_owned: Option<String> = match timezone {
-                CastTimezone::Local => None,
-                CastTimezone::Session => Some(ctx.timezone.to_string()),
-                CastTimezone::Explicit(z) => Some(z.clone()),
-            };
-            cast_to_timestamp(value, *unit, zone_owned.as_deref(), *precision, ctx)
-        }
-        CastTarget::Time { unit, precision } => cast_to_time(value, *unit, *precision, ctx),
-        CastTarget::Duration { unit, precision } => {
-            let (nanos, precision) = match value {
-                Value::Duration { value, unit } => (temporal_text::nanos(*value, *unit), None),
-                Value::F32(seconds) => (duration_seconds(*seconds)?, None),
-                Value::F64(seconds) => (duration_seconds(*seconds)?, None),
-                Value::Utf8(text) => (duration_text(text)?, *precision),
-                _ => return Err(no_cast(Kind::Duration)),
-            };
-            let quantum = match precision {
-                Some(precision) => 10i128.pow(9 - crate::fractional_precision(precision, false)?),
-                None => 1,
-            };
-            let nanos_per_tick = 1_000_000_000 / i128::from(unit.units_per_second());
-            let ticks = nanos / quantum * quantum / nanos_per_tick;
-            Ok(Value::Duration { value: i64::try_from(ticks).map_err(|_| overflow())?, unit: *unit })
-        }
-        CastTarget::Interval(qualifier) => crate::interval_cast::cast(value, qualifier, ctx),
-        CastTarget::DeferredInterval(qualifier) => crate::interval_cast::cast(value, &qualifier.resolve(&value.logical_type())?, ctx),
-        CastTarget::IntervalDefault => match value {
-            Value::IntervalYearMonth(_)
-            | Value::IntervalDayTime { .. }
-            | Value::IntervalMonthDayMicro { .. }
-            | Value::IntervalMonthDayNano { .. } => Ok(value.clone()),
-            Value::Utf8(s) => rtdb_value::temporal_text::parse_interval_literal(s).map_err(|error| {
-                if error.is_overflow() {
-                    overflow()
-                } else {
-                    cast_err(error.message().unwrap_or("Invalid interval literal"))
-                }
-            }),
-            Value::Duration { value: ticks, unit } => {
-                let nanos = i64::try_from(rtdb_value::temporal_text::nanos(*ticks, *unit))
-                    .map_err(|_| overflow())?;
-                if matches!(unit, TimeUnit::Nanosecond) {
-                    Ok(Value::IntervalMonthDayNano { months: 0, days: 0, nanoseconds: nanos })
-                } else {
-                    Ok(Value::IntervalMonthDayMicro { months: 0, days: 0, nanoseconds: nanos })
-                }
-            }
-            _ => cast_to_scalar(value, &ScalarType::IntervalMonthDayMicro, ctx),
-        },
-        CastTarget::List(element) => {
-            let mut items = Vec::new();
-            if let Value::Utf8(text) = value {
-                target.validate_source(&value.logical_type())?;
-                rtdb_pg_codec::visit_array(text, |item| {
-                    let item = item.map_or(Value::Null, |text| Value::Utf8(text.into_owned()));
-                    items.push(apply_cast_value(&item, element, ctx)?);
-                    Ok(())
-                })?;
-            } else {
-                let Some(view) = value.list_view() else {
-                    return Err(cast_err("Expected list value for list cast"));
-                };
-                items.reserve(view.len());
-                for item in view.iter() {
-                    items.push(apply_cast_value(item.as_ref(), element, ctx)?);
-                }
-            }
-            Ok(Value::list(items))
-        }
-        CastTarget::Logical(ty) => cast_to_logical(value, ty, ctx),
-        CastTarget::SqlInteger(integer) => cast_to_sql_integer(value, *integer),
-        CastTarget::SqlReal => rtdb_value::numeric::sql_real(value).map(Value::F32),
-        CastTarget::SqlText => match sql_infinity_text(value) {
-            Some(text) => Ok(Value::Utf8(text)),
-            None => cast_to_text(value, ctx).map(Value::Utf8),
-        },
-        CastTarget::SqlTemporal { target, digits } => cut_fraction(apply_cast_value(value, target, ctx)?, *digits),
-        CastTarget::WithTemporalPrecision { target, precision } => {
-            let source = value.logical_type();
-            target.validate_source(&source)?;
-            if target.consumes_temporal_precision(&source) {
-                crate::fractional_precision(precision.planning()?, false)?;
-                // The checked numeric coercion can round across a boundary
-                // at which the nanosecond representation already saturates.
-                let digits = precision.execution()?.clamp(0, 9);
-                apply_cast_value(value, &target.with_precision(digits)?, ctx)
-            } else {
-                apply_cast_value(value, target, ctx)
-            }
-        },
-        CastTarget::ExplicitLogical(ty) => {
-            target.validate_source(&value.logical_type())?;
-            cast_to_logical(value, &ty.unencoded(), ctx)
-        }
+        CastTarget::DecimalDefault => apply_decimal_default(value),
+        CastTarget::Decimal { precision, scale, bit_width } => cast_to_decimal(value, DecimalShape { precision: *precision, scale: *scale, bit_width: *bit_width }),
+        other => apply_temporal_or_interval_cast(value, other, ctx),
     }
+}
+
+fn apply_cast_value(value: &Value, target: &CastTarget, ctx: &EvalContext<'_>) -> Result<Value> {
+    if matches!(value, Value::Null | Value::Undefined) { return Ok(Value::Null); }
+    if let Some(to) = kind_of_target(target) { check_cast(value, to, |from| cast_to_target(from, to, target))?; }
+    apply_oid_or_decimal_cast(value, target, ctx)
+}
+
+fn cast_to_list_logical(value: &Value, element: &LogicalType, ctx: &EvalContext<'_>) -> Result<Value> {
+    let Some(view) = value.list_view() else { return Err(cast_err("Expected list value for list cast")); };
+    let mut items = Vec::with_capacity(view.len());
+    for item in view.iter() { items.push(cast_to_logical(item.as_ref(), element, ctx)?); }
+    Ok(Value::list(items))
 }
 
 fn cast_to_logical(value: &Value, ty: &LogicalType, ctx: &EvalContext<'_>) -> Result<Value> {
@@ -605,17 +658,7 @@ fn cast_to_logical(value: &Value, ty: &LogicalType, ctx: &EvalContext<'_>) -> Re
             check_cast(value, to, |from| cast_of(from, to))?;
             cast_to_scalar(value, scalar, ctx)
         }
-        LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } => {
-            let Some(view) = value.list_view() else {
-                return Err(cast_err("Expected list value for list cast"));
-            };
-            let mut items = Vec::with_capacity(view.len());
-            for item in view.iter() {
-                items.push(cast_to_logical(item.as_ref(), element, ctx)?);
-            }
-            Ok(Value::list(items))
-        }
-        // Composite identities preserve the value and its concrete representation.
+        LogicalType::List { kind: rtdb_value::logical::ListKind::List, element } => cast_to_list_logical(value, element, ctx),
         LogicalType::Struct(_) | LogicalType::List { .. } if value.logical_type() == *ty => Ok(value.clone()),
         other => Err(cast_err(format!("Unsupported cast target {other:?}"))),
     }
@@ -624,7 +667,7 @@ fn cast_to_logical(value: &Value, ty: &LogicalType, ctx: &EvalContext<'_>) -> Re
 fn cast_hex(text: &str) -> Result<Vec<u8>> {
     let error = |message: String| cast_err(message);
     let len = text.encode_utf16().count();
-    if len % 2 != 0 {
+    if !cast_step::hex_length_valid(len) {
         return Err(error(format!("Odd number of characters {len}.")));
     }
     let digit = |(index, unit): (usize, u16)| {
@@ -637,64 +680,102 @@ fn cast_hex(text: &str) -> Result<Vec<u8>> {
     while let Some(high) = units.next() {
         let high = digit(high)?;
         let low = digit(units.next().ok_or_else(|| error(format!("Odd number of characters {len}.")))?)?;
-        bytes.push((high << 4) | low);
+        bytes.push(cast_step::hex_byte_from_nibbles(high, low));
     }
     Ok(bytes)
 }
 
-fn cast_to_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> Result<Value> {
+fn cast_to_binary(value: &Value) -> Result<Value> {
+    match value {
+        Value::Binary(b) | Value::FixedSizeBinary(b) => Ok(Value::Binary(b.clone())),
+        Value::Utf8(s) => cast_hex(s).map(Value::Binary),
+        Value::Uuid(u) => Ok(Value::Binary(u.to_vec())),
+        _ => Err(no_cast(Kind::Binary)),
+    }
+}
+
+fn cast_to_uuid(value: &Value) -> Result<Value> {
+    match value {
+        Value::Uuid(u) => Ok(Value::Uuid(*u)),
+        Value::Utf8(s) => uuid::Uuid::parse_str(s.trim()).map(|u| Value::Uuid(*u.as_bytes())).map_err(|_| cast_err(format!("Invalid UUID text: {s}"))),
+        Value::Binary(b) | Value::FixedSizeBinary(b) => uuid::Uuid::from_slice(b).map(|u| Value::Uuid(*u.as_bytes())).map_err(|_| cast_err("Cannot cast value to UUID")),
+        _ => Err(no_cast(Kind::Uuid)),
+    }
+}
+
+fn cast_to_uri_or_keyword(value: &Value, is_uri: bool) -> Result<Value> {
+    if is_uri {
+        match value {
+            Value::Uri(u) => Ok(Value::Uri(u.clone())),
+            Value::Utf8(s) => { rtdb_value::uri::UriParts::parse(s)?; Ok(Value::Uri(s.clone())) }
+            _ => Err(no_cast(Kind::Uri)),
+        }
+    } else {
+        match value {
+            Value::Keyword(k) => Ok(Value::Keyword(k.clone())),
+            Value::Utf8(s) => Keyword::parse(s).map(Value::Keyword),
+            _ => Err(no_cast(Kind::Keyword)),
+        }
+    }
+}
+
+fn cast_to_unsigned_scalar(value: &Value, scalar: &ScalarType) -> Option<Result<Value>> {
     use ScalarType as S;
-    match scalar {
-        S::Bool => cast_to_bool(value),
-        S::I8 | S::I16 | S::I32 | S::I64 => rtdb_value::numeric::integer_value(cast_to_i128(value)?, scalar),
+    Some(match scalar {
         S::U8 => cast_to_i128(value).and_then(|v| u8::try_from(v).map(Value::U8).map_err(|_| overflow())),
         S::U16 => cast_to_i128(value).and_then(|v| u16::try_from(v).map(Value::U16).map_err(|_| overflow())),
         S::U32 => cast_to_i128(value).and_then(|v| u32::try_from(v).map(Value::U32).map_err(|_| overflow())),
         S::U64 => cast_to_i128(value).and_then(|v| u64::try_from(v).map(Value::U64).map_err(|_| overflow())),
-        S::F32 | S::F64 if matches!(value, Value::Utf8(_)) => rtdb_value::numeric::cast_number(value, scalar),
-        S::F32 => real(value).map(Value::F32).ok_or_else(|| no_cast(Kind::Float)),
-        S::F64 => cast_to_f64(value).map(Value::F64),
-        S::Decimal { precision, scale, bit_width } => cast_to_decimal(value, DecimalShape { precision: *precision, scale: *scale, bit_width: *bit_width }),
-        S::Utf8 => cast_to_text(value, ctx).map(Value::Utf8),
-        S::Binary => match value {
-            Value::Binary(b) | Value::FixedSizeBinary(b) => Ok(Value::Binary(b.clone())),
-            Value::Utf8(s) => cast_hex(s).map(Value::Binary),
-            Value::Uuid(u) => Ok(Value::Binary(u.to_vec())),
-            _ => Err(no_cast(Kind::Binary)),
-        },
-        S::DateDay | S::DateMilli => cast_to_date(value, matches!(scalar, S::DateMilli), ctx),
-        S::Timestamp { unit, timezone } => cast_to_timestamp(value, *unit, timezone.as_deref(), None, ctx),
-        S::Time { unit, .. } => cast_to_time(value, *unit, None, ctx),
-        S::Uuid => match value {
-            Value::Uuid(u) => Ok(Value::Uuid(*u)),
-            Value::Utf8(s) => uuid::Uuid::parse_str(s.trim())
-                .map(|u| Value::Uuid(*u.as_bytes()))
-                .map_err(|_| cast_err(format!("Invalid UUID text: {s}"))),
-            Value::Binary(b) | Value::FixedSizeBinary(b) => uuid::Uuid::from_slice(b)
-                .map(|u| Value::Uuid(*u.as_bytes()))
-                .map_err(|_| cast_err("Cannot cast value to UUID")),
-            _ => Err(no_cast(Kind::Uuid)),
-        },
-        S::Uri => match value {
-            Value::Uri(u) => Ok(Value::Uri(u.clone())),
-            Value::Utf8(s) => {
-                rtdb_value::uri::UriParts::parse(s)?;
-                Ok(Value::Uri(s.clone()))
-            }
-            _ => Err(no_cast(Kind::Uri)),
-        },
-        S::Keyword => match value {
-            Value::Keyword(k) => Ok(Value::Keyword(k.clone())),
-            Value::Utf8(s) => Keyword::parse(s).map(Value::Keyword),
-            _ => Err(no_cast(Kind::Keyword)),
-        },
+        _ => return None,
+    })
+}
+
+fn cast_to_id_or_other_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> Result<Value> {
+    use ScalarType as S;
+    match scalar {
         S::Oid => cast_to_oid(value),
         S::RegClass => cast_to_regclass(value, ctx),
         S::RegProc => cast_to_regproc(value, ctx),
         S::Duration(unit) => apply_cast_value(value, &CastTarget::Duration { unit: *unit, precision: None }, ctx),
-        // A value of an interval, a half float or a binary of one length is of its type already, and nothing else becomes one here.
         other if value.logical_type() == LogicalType::Scalar(other.clone()) => Ok(value.clone()),
         other => Err(cast_err(format!("Unsupported scalar cast target {other:?}"))),
+    }
+}
+
+fn cast_to_temporal_or_id_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> Result<Value> {
+    use ScalarType as S;
+    match scalar {
+        S::DateDay | S::DateMilli => cast_to_date(value, matches!(scalar, S::DateMilli), ctx),
+        S::Timestamp { unit, timezone } => cast_to_timestamp(value, *unit, timezone.as_deref(), None, ctx),
+        S::Time { unit, .. } => cast_to_time(value, *unit, None, ctx),
+        S::Uuid => cast_to_uuid(value),
+        S::Uri => cast_to_uri_or_keyword(value, true),
+        S::Keyword => cast_to_uri_or_keyword(value, false),
+        other => cast_to_id_or_other_scalar(value, other, ctx),
+    }
+}
+
+fn cast_to_float_or_decimal(value: &Value, scalar: &ScalarType) -> Option<Result<Value>> {
+    use ScalarType as S;
+    Some(match scalar {
+        S::F32 | S::F64 if matches!(value, Value::Utf8(_)) => rtdb_value::numeric::cast_number(value, scalar),
+        S::F32 => real(value).map(Value::F32).ok_or_else(|| no_cast(Kind::Float)),
+        S::F64 => cast_to_f64(value).map(Value::F64),
+        S::Decimal { precision, scale, bit_width } => cast_to_decimal(value, DecimalShape { precision: *precision, scale: *scale, bit_width: *bit_width }),
+        _ => return None,
+    })
+}
+
+fn cast_to_scalar(value: &Value, scalar: &ScalarType, ctx: &EvalContext<'_>) -> Result<Value> {
+    if let Some(res) = cast_to_unsigned_scalar(value, scalar) { return res; }
+    if let Some(res) = cast_to_float_or_decimal(value, scalar) { return res; }
+    use ScalarType as S;
+    match scalar {
+        S::Bool => cast_to_bool(value),
+        S::I8 | S::I16 | S::I32 | S::I64 => rtdb_value::numeric::integer_value(cast_to_i128(value)?, scalar),
+        S::Utf8 => cast_to_text(value, ctx).map(Value::Utf8),
+        S::Binary => cast_to_binary(value),
+        other => cast_to_temporal_or_id_scalar(value, other, ctx),
     }
 }
 
@@ -751,20 +832,25 @@ fn cast_to_f64(value: &Value) -> Result<f64> {
     }
 }
 
-/// The nearest decimal of the type, a half away from zero, or an overflow where the type does not hold it.
-fn cast_to_decimal(value: &Value, shape: DecimalShape) -> Result<Value> {
-    if shape.precision <= 0 { return Err(cast_err("Decimal cast precision must be positive")); }
+fn cast_scalar_to_decimal(value: &Value, shape: DecimalShape) -> Result<rtdb_value::decimal_text::DecimalValue> {
     match value {
-        Value::Decimal(d) if (d.precision, d.scale, d.bit_width) == (shape.precision, shape.scale, shape.bit_width) => {
-            return Ok(value.clone());
-        }
         Value::Decimal(d) => decimal_at(&d.unscaled, d.scale, shape),
         Value::Utf8(s) => decimal_from_text(s.trim(), shape),
         Value::F32(f) if f.is_finite() => decimal_from_text(&f.to_string(), shape),
         Value::F64(f) if f.is_finite() => decimal_from_text(&f.to_string(), shape),
         _ => decimal_at(&integer(value).ok_or_else(|| no_cast(Kind::Decimal))?.to_be_bytes(), 0, shape),
     }
-    .map(Value::Decimal)
+}
+
+/// The nearest decimal of the type, a half away from zero, or an overflow where the type does not hold it.
+fn cast_to_decimal(value: &Value, shape: DecimalShape) -> Result<Value> {
+    if !cast_step::decimal_precision_valid(shape.precision) { return Err(cast_err("Decimal cast precision must be positive")); }
+    if let Value::Decimal(d) = value
+        && cast_step::decimal_shape_matches(d.precision, d.scale, d.bit_width, shape.precision, shape.scale, shape.bit_width)
+    {
+        return Ok(value.clone());
+    }
+    cast_scalar_to_decimal(value, shape).map(Value::Decimal)
 }
 
 /// The coefficient and scale of the shortest decimal that reads back as a finite float.
@@ -794,15 +880,8 @@ pub(crate) fn cast_to_text(value: &Value, ctx: &EvalContext<'_>) -> Result<Strin
     text_form(value, ctx)?.ok_or_else(|| no_cast(Kind::Text))
 }
 
-/// The text of a kind whose every value has one. They are the kinds with a total cast to text ([`cast_of`]).
-fn plain_text(value: &Value) -> Option<String> {
+fn plain_unsigned_text(value: &Value) -> Option<String> {
     Some(match value {
-        Value::Utf8(text) => text.clone(),
-        Value::Bool(value) => value.to_string(),
-        Value::I8(value) => value.to_string(),
-        Value::I16(value) => value.to_string(),
-        Value::I32(value) => value.to_string(),
-        Value::I64(value) => value.to_string(),
         Value::U8(value) => value.to_string(),
         Value::U16(value) => value.to_string(),
         Value::U32(value) => value.to_string(),
@@ -812,32 +891,32 @@ fn plain_text(value: &Value) -> Option<String> {
     })
 }
 
-/// The text a value is cast to, or `None` for a kind that no cast takes to text.
-pub(crate) fn text_form(value: &Value, ctx: &EvalContext<'_>) -> Result<Option<String>> {
-    if let Some(text) = plain_text(value) { return Ok(Some(text)); }
+/// The text of a kind whose every value has one. They are the kinds with a total cast to text ([`cast_of`]).
+fn plain_text(value: &Value) -> Option<String> {
+    Some(match value {
+        Value::Utf8(text) => text.clone(),
+        Value::Bool(value) => value.to_string(),
+        Value::I8(value) => value.to_string(),
+        Value::I16(value) => value.to_string(),
+        Value::I32(value) => value.to_string(),
+        Value::I64(value) => value.to_string(),
+        other => return plain_unsigned_text(other),
+    })
+}
+
+fn catalog_name_text(value: &Value, ctx: &EvalContext<'_>) -> Result<Option<String>> {
+    match value {
+        Value::RegClass(oid) => Ok(Some(ctx.names.format_regclass(*oid)?.unwrap_or_else(|| oid.to_string()))),
+        Value::RegProc(oid) => Ok(Some(ctx.names.format_regproc(*oid)?.unwrap_or_else(|| oid.to_string()))),
+        _ => Ok(None),
+    }
+}
+
+fn temporal_or_catalog_text(value: &Value, ctx: &EvalContext<'_>) -> Result<Option<String>> {
+    if let Some(text) = catalog_name_text(value, ctx)? { return Ok(Some(text)); }
     Ok(Some(match value {
-        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => {
-            let mut text = String::from(r"\x");
-            text.push_str(&rtdb_value::ordered_hex::hex_bytes(bytes));
-            text
-        }
-        Value::F32(v) => v.to_string(),
-        Value::F64(v) => v.to_string(),
-        Value::Decimal(d) => decimal_text(d),
-        Value::Uri(u) => u.clone(),
-        Value::Keyword(k) => k.as_str().to_owned(),
-        Value::Oid(o) => o.to_string(),
-        Value::RegClass(oid) => ctx
-            .names
-            .format_regclass(*oid)?
-            .unwrap_or_else(|| oid.to_string()),
-        Value::RegProc(oid) => ctx
-            .names
-            .format_regproc(*oid)?
-            .unwrap_or_else(|| oid.to_string()),
         Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
-            let days = value.date_days().ok_or_else(|| cast_err("Date has no epoch day"))?;
-            temporal_text::date(days)?
+            temporal_text::date(value.date_days().ok_or_else(|| cast_err("Date has no epoch day"))?)?
         }
         Value::Timestamp { value, unit, timezone, .. } => {
             let zone_str = timezone.as_ref().map(|_| ctx.timezone.to_string());
@@ -845,6 +924,18 @@ pub(crate) fn text_form(value: &Value, ctx: &EvalContext<'_>) -> Result<Option<S
         }
         Value::Time { value, unit, .. } => temporal_text::time(temporal_text::nanos(*value, *unit))?,
         _ => return Ok(None),
+    }))
+}
+
+/// The text a value is cast to, or `None` for a kind that no cast takes to text.
+pub(crate) fn text_form(value: &Value, ctx: &EvalContext<'_>) -> Result<Option<String>> {
+    if let Some(text) = plain_text(value) { return Ok(Some(text)); }
+    Ok(Some(match value {
+        Value::Binary(bytes) | Value::FixedSizeBinary(bytes) => format!(r"\x{}", rtdb_value::ordered_hex::hex_bytes(bytes)),
+        Value::F32(v) => v.to_string(), Value::F64(v) => v.to_string(),
+        Value::Decimal(d) => decimal_text(d), Value::Uri(u) => u.clone(),
+        Value::Keyword(k) => k.as_str().to_owned(), Value::Oid(o) => o.to_string(),
+        other => return temporal_or_catalog_text(other, ctx),
     }))
 }
 
@@ -869,7 +960,7 @@ fn cast_to_date(value: &Value, millis: bool, ctx: &EvalContext<'_>) -> Result<Va
         _ => return Err(no_cast(Kind::Date)),
     };
     if millis {
-        Ok(Value::DateMilli(day.checked_mul(MILLIS_PER_DAY).ok_or_else(overflow)?))
+        Ok(Value::DateMilli(cast_step::date_millis_checked(day, MILLIS_PER_DAY).ok_or_else(overflow)?))
     } else {
         Ok(Value::calendar_date(CivilDate::from_epoch_day(day)?, DateUnit::Day))
     }
@@ -885,7 +976,17 @@ pub(crate) fn date_timestamp_ticks(days: i64, unit: TimeUnit, zone: Option<&Zone
 
 /// The tick of `to` that holds a tick of `from`, before the epoch too.
 pub(crate) fn timestamp_ticks(ticks: i64, from: TimeUnit, to: TimeUnit) -> Result<i64> {
-    if to < from { Ok(ticks.div_euclid(from.units_per_second() / to.units_per_second())) } else { from.rescale_ticks(ticks, to) }
+    let rank = |unit: TimeUnit| match unit {
+        TimeUnit::Second => 0u8,
+        TimeUnit::Millisecond => 1,
+        TimeUnit::Microsecond => 2,
+        TimeUnit::Nanosecond => 3,
+    };
+    if cast_step::timestamp_rescale_coarsens(rank(to), rank(from)) {
+        Ok(ticks.div_euclid(from.units_per_second() / to.units_per_second()))
+    } else {
+        from.rescale_ticks(ticks, to)
+    }
 }
 
 /// The tick of `to` at which `zone` reads the local time that `ticks` of `from` state.
@@ -899,7 +1000,7 @@ pub(crate) fn local_timestamp_ticks(ticks: i64, from: TimeUnit, to: TimeUnit, zo
 fn instant_timestamp_ticks(instant: Instant, unit: TimeUnit) -> Result<i64> {
     let per_sec = unit.units_per_second();
     let sub = i64::from(instant.nanos()) / (1_000_000_000 / per_sec);
-    instant.seconds().checked_mul(per_sec).and_then(|seconds| seconds.checked_add(sub)).ok_or_else(overflow)
+    cast_step::instant_ticks_checked(instant.seconds(), per_sec, sub).ok_or_else(overflow)
 }
 
 pub(crate) fn text_timestamp_ticks(text: &str, unit: TimeUnit, zone: Option<&ZoneId>) -> Result<i64> {
@@ -936,17 +1037,13 @@ fn cast_to_timestamp(
             let sp = src_unit.units_per_second();
             let secs = v.div_euclid(sp);
             let nanos = (v.rem_euclid(sp) * (1_000_000_000 / sp)) as u32;
-            match (src_tz.is_some(), target_tz.is_some()) {
-                (true, true) | (false, false) => timestamp_ticks(*v, *src_unit, unit)?,
-                (false, true) => local_timestamp_ticks(*v, *src_unit, unit, &ctx.timezone)?,
-                (true, false) => {
+            match cast_step::classify_timestamp_zone_cast(src_tz.is_some(), target_tz.is_some()) {
+                TimestampZoneStep::Rescale => timestamp_ticks(*v, *src_unit, unit)?,
+                TimestampZoneStep::LocalToZoned => local_timestamp_ticks(*v, *src_unit, unit, &ctx.timezone)?,
+                TimestampZoneStep::ZonedToLocal => {
                     let local = ctx.timezone.local_datetime(Instant::new(secs, nanos)?)?;
                     let sub = i64::from(local.nano()) / (1_000_000_000 / per_sec);
-                    local
-                        .epoch_second()
-                        .checked_mul(per_sec)
-                        .and_then(|s| s.checked_add(sub))
-                        .ok_or_else(overflow)?
+                    cast_step::instant_ticks_checked(local.epoch_second(), per_sec, sub).ok_or_else(overflow)?
                 }
             }
         }
@@ -967,7 +1064,8 @@ fn truncate_fraction(ticks: i64, unit: TimeUnit, precision: Option<i64>) -> Resu
 
 /// The ticks of `unit` in one step of a fraction with `digits` digits, 1 where the unit is no finer than the step.
 fn tick(unit: TimeUnit, digits: i64) -> Result<i64> {
-    Ok((unit.units_per_second() / 10i64.pow(crate::fractional_precision(digits, false)?)).max(1))
+    let divisor = 10i64.pow(crate::fractional_precision(digits, false)?);
+    Ok(cast_step::tick_step_size(unit.units_per_second(), divisor))
 }
 
 /// Cuts a temporal value off at `digits` digits of a second: an instant and a time to the tick before, a duration toward zero.
@@ -983,7 +1081,7 @@ fn cut_fraction(value: Value, digits: u32) -> Result<Value> {
 }
 
 fn cast_to_time(value: &Value, unit: TimeUnit, precision: Option<i64>, ctx: &EvalContext<'_>) -> Result<Value> {
-    let bit_width = if matches!(unit, TimeUnit::Second | TimeUnit::Millisecond) { 32 } else { 64 };
+    let bit_width = cast_step::time_unit_bit_width(matches!(unit, TimeUnit::Second | TimeUnit::Millisecond));
     let ticks = match value {
         Value::Time { value: v, unit: src_unit, .. } => src_unit.rescale_ticks(*v, unit)?,
         Value::Timestamp { value: v, unit: src_unit, timezone, .. } => {

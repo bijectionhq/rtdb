@@ -82,6 +82,8 @@ mod slot_table;
 mod take_once;
 mod flat_keys;
 mod group_table;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod group_table_step;
 pub mod vectorized_filter;
 pub mod trace;
 pub mod join_filters;
@@ -136,7 +138,11 @@ fn admit_matches(single: bool, held: usize, more: usize) -> rtdb_value::error::R
 
 pub mod grouped;
 mod reduction;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod reduction_step;
 pub(crate) mod vectorized_agg;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod vectorized_agg_step;
 
 pub use reduction::{
     AggregateTypes, NumericCell, ScalarAccumulator, ScalarState, SumFactory,

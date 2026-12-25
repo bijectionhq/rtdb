@@ -12,6 +12,8 @@ use crate::{FundedColumn, arrow_relayout_bound, execution_type, from_field, rela
 use rtdb_value::{column_type::ColumnKind, scalar_table::{has_scalar, signed_kind}};
 
 mod batch;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod batch_step;
 pub mod canonical;
 mod floats;
 mod shape;

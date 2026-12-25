@@ -17,6 +17,7 @@ mod codec;
 mod gate;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pay_run;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod permanent;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod send_run;

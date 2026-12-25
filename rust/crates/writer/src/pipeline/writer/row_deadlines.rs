@@ -1,5 +1,7 @@
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod append_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod row_deadline_step;
 pub mod reactions;
 
 use std::{collections::{BTreeMap, BTreeSet}, sync::Arc};
@@ -83,20 +85,36 @@ impl LaneCursors for OwnerLaneEdit {
         let through_version = through.version();
         self.predecessor.check_not_undone(through_version.0)?;
         // The firing gate judged the statement, so an advance that gives up its whole range names no change.
-        if self.commit.lost().is_none_or(|lost| lost.through < through_version) {
+        let lost = self.commit.lost();
+        if row_deadline_step::lane_cursor_needs_retained_check(lost.is_some(), lost.map_or(0, |l| l.through.0), through_version.0) {
             self.predecessor.check_retained_version(through_version)?;
         }
-        let table = &self.address.row().table;
         if matches!(self.commit, LaneCommit::CheckFiring { .. }) {
-            let oldest = lane.retained_after().version();
-            self.predecessor.check_not_undone(oldest.0)?;
-            self.predecessor.check_retained_version(oldest)?;
-            if lane.is_retired(through)
-                || !self.receipts.contains_keyed_firing_cursor(table, self.place_digest, key, lane, through)
-            {
-                return Err(reaction_edit_refused("The firing cursor does not bind an unconsumed reaction prefix"));
-            }
-        } else if let Some(receipt) = through.receipt()
+            self.check_firing_cursor(key, lane, through)
+        } else {
+            self.check_retained_receipt(key, lane, through)
+        }
+    }
+}
+
+impl OwnerLaneEdit {
+    fn check_firing_cursor(&self, key: &KeySelector, lane: &Lane<WriterChangeCursor>, through: WriterChangeCursor) -> Result<()> {
+        let table = &self.address.row().table;
+        let oldest = lane.retained_after().version();
+        self.predecessor.check_not_undone(oldest.0)?;
+        self.predecessor.check_retained_version(oldest)?;
+        if lane.is_retired(through)
+            || !self.receipts.contains_keyed_firing_cursor(table, self.place_digest, key, lane, through)
+        {
+            return Err(reaction_edit_refused("The firing cursor does not bind an unconsumed reaction prefix"));
+        }
+        Ok(())
+    }
+
+    fn check_retained_receipt(&self, key: &KeySelector, lane: &Lane<WriterChangeCursor>, through: WriterChangeCursor) -> Result<()> {
+        let table = &self.address.row().table;
+        let through_version = through.version();
+        if let Some(receipt) = through.receipt()
             && !self.receipts.keyed_row_addresses(
                 table, self.place_digest, lane.range(), key, std::ops::Bound::Included((through_version, receipt)), through_version,
             ).any(|(at, posting)| at == through_version && posting.writer_receipt == receipt)
@@ -111,12 +129,13 @@ impl DeadlineEdits {
     /// Every transaction's removals count, however it was decided: a typed or SQL delete, erase or drop, the expired-row
     /// sweep, or an erase resolution ([`rtdb_tx::transact::db_writer::row_removals`]).
     fn from_append(write: &Append, restore: u64, reactions: Option<&OwnerReactions>, has_index: bool) -> Result<Option<Self>> {
-        if write.skip_deadline_decode
-            && !write.reaction_edits
-            && write.automatic_expiries.is_empty()
-            && write.head_removals.is_empty()
-            && reactions.is_none_or(|owner| owner.registry.is_empty())
-        {
+        if row_deadline_step::can_skip_deadline_decode(
+            write.skip_deadline_decode,
+            write.reaction_edits,
+            write.automatic_expiries.is_empty(),
+            write.head_removals.is_empty(),
+            reactions.is_none_or(|owner| owner.registry.is_empty()),
+        ) {
             return Ok(None);
         }
         let decoded_tx;
@@ -124,28 +143,66 @@ impl DeadlineEdits {
             staged
         } else {
             let Some(EntryBatch::Application(tx)) = EntryBatch::read(&write.entry.sections)? else {
-                let restores = write.entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_some();
-                let rewind = write.rewind.clone();
-                if has_index && restores != rewind.is_some() { return Err(invalid_frame()); }
-                let woken = match reactions {
-                    Some(owner) if rewind.is_none() && !write.masked.is_empty() =>
-                        Some((write.masked.decide(&owner.registry, write.version, owner.head.snapshot().lineage_keys())?, owner)),
-                    _ => None,
-                };
-                let taken = reactions.filter(|_| rewind.is_some() && !write.masked.is_empty())
-                    .map(|owner| (write.masked.clone(), owner.head.snapshot().lineage_keys().clone()));
-                let control = (rewind.is_some() || !write.head_removals.is_empty()).then(|| Self {
-                    taken,
-                    removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, rewind,
-                    automatic: AutomaticExpiryEdits { removals: write.head_removals.clone(), ..Default::default() },
-                    ..Self::transaction(RowRemovals::default(), Vec::new())
-                });
-                let Some(((decision, keyed), owner)) = woken else { return Ok(control); };
-                return Ok(Self::with_keyed(Self::with_reactions(control, decision), keyed, owner));
+                return Self::from_control_append(write, reactions, has_index);
             };
             decoded_tx = tx;
             &decoded_tx
         };
+        Self::from_resolved_tx(tx, write, restore, reactions)
+    }
+
+    fn control_edits_from_write(write: &Append, reactions: Option<&OwnerReactions>) -> Option<Self> {
+        let rewind = write.rewind.clone();
+        let taken = reactions.filter(|_| rewind.is_some() && !write.masked.is_empty())
+            .map(|owner| (write.masked.clone(), owner.head.snapshot().lineage_keys().clone()));
+        row_deadline_step::control_edits_needed(rewind.is_some(), write.head_removals.is_empty()).then(|| Self {
+            taken,
+            removals: write.head_removals.clone(), transition: DeadlineTransition::LineageMask, rewind,
+            automatic: AutomaticExpiryEdits { removals: write.head_removals.clone(), ..Default::default() },
+            ..Self::transaction(RowRemovals::default(), Vec::new())
+        })
+    }
+
+    fn from_control_append(write: &Append, reactions: Option<&OwnerReactions>, has_index: bool) -> Result<Option<Self>> {
+        let restores = write.entry.sections.section(<rtdb_history::lineage::Restored as rtdb_value::schema::Schema>::NAME).is_some();
+        let rewind = write.rewind.clone();
+        if !row_deadline_step::control_restore_consistent(has_index, restores, rewind.is_some()) { return Err(invalid_frame()); }
+        let woken = match reactions {
+            Some(owner) if rewind.is_none() && !write.masked.is_empty() =>
+                Some((write.masked.decide(&owner.registry, write.version, owner.head.snapshot().lineage_keys())?, owner)),
+            _ => None,
+        };
+        let control = Self::control_edits_from_write(write, reactions);
+        let Some(((decision, keyed), owner)) = woken else { return Ok(control); };
+        return Ok(Self::with_keyed(Self::with_reactions(control, decision), keyed, owner));
+    }
+
+    fn apply_owner_reactions(
+        mut application: Option<Self>,
+        tx: &rtdb_tx::transact::ResolvedTransact,
+        write: &Append,
+        owner: &OwnerReactions,
+    ) -> Result<Option<Self>> {
+        let decision = owner.decide(tx, write.reaction_edits, &write.erased_series)?;
+        let registry = decision.registry().unwrap_or(&owner.registry);
+        let keyed = KeyedObservations::of(registry.enrollments(), decision.version(), tx, owner.head.snapshot().lineage_keys());
+        for (address, principal, edit) in decision.lane_edits() {
+            owner.require_keyed_custody()?;
+            if !owner.can_arm { return Err(timer_unavailable()); }
+            let receipts = write.reaction_receipts.as_ref().ok_or_else(invalid_frame)?;
+            let place_digest = owner.head.snapshot().lineage_keys().change_place(&address.row().table, &edit.place);
+            application = Some(Self::with_reaction_lane(application, OwnerLaneEdit {
+                address: address.clone(), principal: *principal, commit: edit.commit, at: decision.version(),
+                place_digest, receipts: Arc::clone(receipts), predecessor: Arc::clone(&owner.head.meta),
+            }));
+        }
+        application = Self::with_reactions(application, decision);
+        Ok(Self::with_keyed(application, keyed, owner))
+    }
+
+    fn from_resolved_tx(
+        tx: &rtdb_tx::transact::ResolvedTransact, write: &Append, restore: u64, reactions: Option<&OwnerReactions>,
+    ) -> Result<Option<Self>> {
         if let Some(retired) = tx.reaction_retirements() {
             // The refused firing's only owner edits: no row, deadline, reaction observation or lane advance applies.
             let owner = reactions.ok_or_else(timer_unavailable)?;
@@ -157,21 +214,7 @@ impl DeadlineEdits {
         }
         let mut application = Self::of_transaction(tx)?;
         if let Some(owner) = reactions {
-            let decision = owner.decide(tx, write.reaction_edits, &write.erased_series)?;
-            let registry = decision.registry().unwrap_or(&owner.registry);
-            let keyed = KeyedObservations::of(registry.enrollments(), decision.version(), tx, owner.head.snapshot().lineage_keys());
-            for (address, principal, edit) in decision.lane_edits() {
-                owner.require_keyed_custody()?;
-                if !owner.can_arm { return Err(timer_unavailable()); }
-                let receipts = write.reaction_receipts.as_ref().ok_or_else(invalid_frame)?;
-                let place_digest = owner.head.snapshot().lineage_keys().change_place(&address.row().table, &edit.place);
-                application = Some(Self::with_reaction_lane(application, OwnerLaneEdit {
-                    address: address.clone(), principal: *principal, commit: edit.commit, at: decision.version(),
-                    place_digest, receipts: Arc::clone(receipts), predecessor: Arc::clone(&owner.head.meta),
-                }));
-            }
-            application = Self::with_reactions(application, decision);
-            application = Self::with_keyed(application, keyed, owner);
+            application = Self::apply_owner_reactions(application, tx, write, owner)?;
         } else if write.reaction_edits {
             return Err(timer_unavailable());
         }
@@ -247,15 +290,25 @@ pub struct AutomaticExpiryEdits {
 }
 
 impl AutomaticExpiryEdits {
-    pub fn is_empty(&self) -> bool { self.removals.is_empty() && self.entries.is_empty() }
+    pub fn is_empty(&self) -> bool {
+        row_deadline_step::automatic_expiry_is_empty(self.removals.is_empty(), self.entries.is_empty())
+    }
 
     /// Stages these edits over `roots`, the removals first, covering an index they first arm.
     pub async fn stage(&self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots) -> Result<RowDeadlineRoots> {
         let next = index.stage_automatic_expiry(roots, &self.removals, self.entries.clone()).await?;
-        if self.entries.values().any(|armed| *armed) && index.automatic_expiry_coverage(next).await?.is_none() {
+        let has_armed = self.entries.values().any(|armed| *armed);
+        if has_armed && row_deadline_step::needs_automatic_expiry_coverage(true, index.automatic_expiry_coverage(next).await?.is_some()) {
             return index.cover_automatic_expiry(next, self.restore).await;
         }
         Ok(next)
+    }
+
+    fn sweep_entries_of(tx: &rtdb_tx::transact::ResolvedTransact) -> Result<Option<Vec<rtdb_typed::submit::ExpiryEntry>>> {
+        let Some(request) = tx.recorded_request() else { return Ok(None) };
+        let Some(frame) = tx.adapter_frame().map(SubmitFrame::decode).transpose()? else { return Ok(None) };
+        if !matches!(frame.outcome(), BatchOutcome::Writes { .. }) { return Ok(None); }
+        Ok(request.decode()?.submission().and_then(|s| s.sole()?.sweep_entries()).map(<[_]>::to_vec))
     }
 
     fn of_transaction(
@@ -266,13 +319,9 @@ impl AutomaticExpiryEdits {
             entries,
             restore,
         };
-        if let Some(request) = tx.recorded_request()
-            && let Some(frame) = tx.adapter_frame().map(SubmitFrame::decode).transpose()?
-            && matches!(frame.outcome(), BatchOutcome::Writes { .. })
-            && let Some(entries) = request.decode()?.submission().and_then(|submission| submission.sole()?.sweep_entries())
-        {
+        if let Some(entries) = Self::sweep_entries_of(tx)? {
             for entry in entries {
-                let row = RowAddress { table: entry.table.table_ref(), row_key: entry.key.clone() };
+                let row = RowAddress { table: entry.table.table_ref(), row_key: entry.key };
                 edits.entries.insert(ExpiryDeadline::row(row, entry.expires), false);
             }
         }
@@ -284,22 +333,28 @@ impl AutomaticExpiryEdits {
 pub struct DeadlineBatch(Vec<Option<DeadlineEdits>>);
 
 impl DeadlineBatch {
+    fn needs_store(edits: &[Option<DeadlineEdits>]) -> bool {
+        edits.iter().flatten().any(|e| row_deadline_step::edits_require_deadline_store(
+            e.edits.is_empty(), e.automatic.entries.is_empty(), e.reactions.is_some(), e.keyed.is_some(), e.lanes.is_empty(),
+        ))
+    }
+
+    fn record_armed_expiries(frames: &mut [Frame<Append>], edits: &[Option<DeadlineEdits>]) {
+        for (Frame { write, .. }, edits) in frames.iter_mut().zip(edits) {
+            write.armed_expiry_micros = edits.iter().flat_map(|edits| &edits.automatic.entries)
+                .filter_map(|(deadline, armed)| armed.then_some(deadline.at_micros)).min();
+        }
+    }
+
     pub(super) fn from_writes(
         frames: &mut [Frame<Append>], objects: Option<&DeadlineStore>, restore: u64, reactions: Option<&OwnerReactions>,
     ) -> Result<Option<Self>> {
         let edits = frames.iter().map(|frame| DeadlineEdits::from_append(&frame.write, restore, reactions, objects.is_some())).collect::<Result<Vec<_>>>()?;
         if objects.is_none() {
-            if edits.iter().flatten().any(|edits| !edits.edits.is_empty() || !edits.automatic.entries.is_empty()
-                || edits.reactions.is_some() || edits.keyed.is_some() || !edits.lanes.is_empty())
-            {
-                return Err(timer_unavailable());
-            }
+            if Self::needs_store(&edits) { return Err(timer_unavailable()); }
             return Ok(None);
         }
-        for (Frame { write, .. }, edits) in frames.iter_mut().zip(&edits) {
-            write.armed_expiry_micros = edits.iter().flat_map(|edits| &edits.automatic.entries)
-                .filter_map(|(deadline, armed)| armed.then_some(deadline.at_micros)).min();
-        }
+        Self::record_armed_expiries(frames, &edits);
         Ok(edits.iter().any(Option::is_some).then_some(Self(edits)))
     }
 }
@@ -372,26 +427,52 @@ impl WriterCore {
     pub(in crate::pipeline) async fn trim_row_deadline_history(
         &self, log: &DatabaseLog, mut observed: Versioned<Head>,
     ) -> Result<Versioned<Head>> {
-        use rtdb_log::restorable_floor::RestorableFloor;
-
         let Some(objects) = &self.options().row_deadline_store else { return Ok(observed); };
         let Some(loss_start) = self.loss_start().await? else { return Ok(observed); };
         let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()));
         for _ in 0..8 {
-            let floor = Version(RestorableFloor::from_head(&observed).map_err(rtdb_log::log_error)?.position).min(loss_start);
-            if floor == Version(0) || matches!(observed.value, Head::End { .. }) { return Ok(observed); }
-            let annex = log.read_annex(&observed).await.map_err(rtdb_log::log_error)?;
-            if annex.has_pending_row_deadline_append() { return Ok(observed); }
-            let roots = annex.row_deadlines;
-            let next = index.trim_reaction_cuts_below(roots, floor).await?;
-            if next == roots { return Ok(observed); }
-            let compared = log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?.step(roots, next)).await;
-            match after_head_compare(&compared, false) {
-                AfterCompare::Done | AfterCompare::Fail => return compared.map_err(rtdb_log::write_error),
-                AfterCompare::Again => observed = log.observe_head().await.map_err(rtdb_log::log_error)?.head,
+            if let Some(done) = self.trim_row_deadline_step(log, &index, observed, loss_start).await? {
+                return Ok(done);
             }
+            observed = log.observe_head().await.map_err(rtdb_log::log_error)?.head;
         }
         Err(rtdb_log::log_error(Refusal::Busy))
+    }
+
+    async fn trim_row_deadline_step(
+        &self, log: &DatabaseLog, index: &RowDeadlineIndex<'_>, observed: Versioned<Head>, loss_start: Version,
+    ) -> Result<Option<Versioned<Head>>> {
+        use rtdb_log::restorable_floor::RestorableFloor;
+
+        let floor = Version(RestorableFloor::from_head(&observed).map_err(rtdb_log::log_error)?.position).min(loss_start);
+        if row_deadline_step::trim_should_stop(floor.0, matches!(observed.value, Head::End { .. })) { return Ok(Some(observed)); }
+        let annex = log.read_annex(&observed).await.map_err(rtdb_log::log_error)?;
+        if annex.has_pending_row_deadline_append() { return Ok(Some(observed)); }
+        let roots = annex.row_deadlines;
+        let next = index.trim_reaction_cuts_below(roots, floor).await?;
+        if next == roots { return Ok(Some(observed)); }
+        let compared = log.publish_head_roots(HeadRoots::of(observed).map_err(rtdb_log::log_error)?.step(roots, next)).await;
+        match after_head_compare(&compared, false) {
+            AfterCompare::Done | AfterCompare::Fail => compared.map(Some).map_err(rtdb_log::write_error),
+            AfterCompare::Again => Ok(None),
+        }
+    }
+
+    async fn upgrade_reaction_debt_step(
+        log: &DatabaseLog, index: &RowDeadlineIndex<'_>, observed: rtdb_log::scoped_head::HeadObservation, authority: AppendAuthority,
+    ) -> Result<bool> {
+        if !row_deadline_step::head_epoch_matches(observed.writer_epoch.0, authority.epoch.0) {
+            return Err(rtdb_log::no_writer());
+        }
+        let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(rtdb_log::log_error)?
+            else { return Ok(true); };
+        let next = index.stage_reaction_debt_upgrade(roots).await?;
+        if next == roots { return Ok(true); }
+        let compared = log.publish_head_roots(HeadRoots::of(observed.head).map_err(rtdb_log::log_error)?.step(roots, next)).await;
+        match after_head_compare(&compared, false) {
+            AfterCompare::Done | AfterCompare::Fail => compared.map(|_| true).map_err(rtdb_log::write_error),
+            AfterCompare::Again => Ok(false),
+        }
     }
 
     pub(in crate::pipeline) async fn upgrade_reaction_debt(&self, log: &DatabaseLog, authority: AppendAuthority) -> Result<()> {
@@ -399,16 +480,10 @@ impl WriterCore {
         let index = RowDeadlineIndex::new(objects, &self.options().memory, log.db.cell.as_str(), Db(log.database()));
         let mut observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
         for _ in 0..8 {
-            if observed.writer_epoch != authority.epoch { return Err(rtdb_log::no_writer()); }
-            let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(rtdb_log::log_error)?
-                else { return Ok(()); };
-            let next = index.stage_reaction_debt_upgrade(roots).await?;
-            if next == roots { return Ok(()); }
-            let compared = log.publish_head_roots(HeadRoots::of(observed.head).map_err(rtdb_log::log_error)?.step(roots, next)).await;
-            match after_head_compare(&compared, false) {
-                AfterCompare::Done | AfterCompare::Fail => return compared.map(drop).map_err(rtdb_log::write_error),
-                AfterCompare::Again => observed = log.observe_head().await.map_err(rtdb_log::log_error)?,
+            if Self::upgrade_reaction_debt_step(log, &index, observed, authority).await? {
+                return Ok(());
             }
+            observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
         }
         Err(rtdb_log::log_error(Refusal::Busy))
     }
@@ -443,7 +518,7 @@ impl WriterCore {
     pub(super) async fn lookup_reaction_layout(&self, id: Uuid, principal: [u8; 32]) -> Result<rtdb_tx::transact::LayoutRead> {
         let ReactionHead { log, index, roots, at } = self.keyed_read_head().await?;
         let layout = index.reaction_layout(roots, id, principal).await?;
-        if layout.generation > at { return Err(invalid_frame()); }
+        if !row_deadline_step::reaction_layout_valid(layout.generation.0, at.0) { return Err(invalid_frame()); }
         let head = self.applied_head()?;
         let cut = head.cut();
         let incarnation = head.meta.incarnation_at(at.0);
@@ -474,7 +549,7 @@ impl WriterCore {
         let seat = self.segment_log().seat().ok_or_else(rtdb_log::no_writer)?;
         let log = &seat.log;
         let observed = log.observe_head().await.map_err(rtdb_log::log_error)?;
-        if observed.writer_epoch != authority.epoch {
+        if !row_deadline_step::head_epoch_matches(observed.writer_epoch.0, authority.epoch.0) {
             return Err(rtdb_log::no_writer());
         }
         let RowDeadlineHead::Open(roots) = log.read_row_deadline_head(&observed.head).await.map_err(rtdb_log::log_error)?
@@ -538,10 +613,28 @@ impl OwnerReactions {
     fn require_keyed_custody(&self) -> Result<()> {
         use rtdb_fold_persisted::sections::RowAddresses;
         use rtdb_value::schema::Schema;
-        if self.head.meta.placed() || !self.head.meta.admitted_schemas().schemas()
-            .any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID)
-        {
+        let has_schema = self.head.meta.admitted_schemas().schemas()
+            .any(|(family, id)| family == RowAddresses::NAME && id == RowAddresses::ID);
+        if !row_deadline_step::keyed_custody_admitted(self.head.meta.placed(), has_schema) {
             return Err(keyed_custody_unavailable());
+        }
+        Ok(())
+    }
+
+    fn enrollment_needs_custody(edit: &EnrollmentEdit) -> bool {
+        match edit {
+            EnrollmentEdit::Enroll { interest, .. } => interest.keyed().is_some(),
+            EnrollmentEdit::Repartition { .. } => true,
+            EnrollmentEdit::Withdraw { .. } => false,
+        }
+    }
+
+    fn check_enrollment_custody(&self, decision: &ReactionDecision) -> Result<()> {
+        if decision.enrollments().iter().any(Self::enrollment_needs_custody) {
+            self.require_keyed_custody()?;
+        }
+        if !self.can_arm && decision.enrollments().iter().any(|edit| matches!(edit, EnrollmentEdit::Enroll { .. } | EnrollmentEdit::Repartition { .. })) {
+            return Err(timer_unavailable());
         }
         Ok(())
     }
@@ -564,16 +657,7 @@ impl OwnerReactions {
             reactions::observe(interests, tx, self.head.snapshot().lineage_keys(), decision)?;
             interests.observe_places(decision, erased_series.iter().map(|(table, place)| (table, place.as_slice())))
         })?;
-        if decision.enrollments().iter().any(|edit| match edit {
-            EnrollmentEdit::Enroll { interest, .. } => interest.keyed().is_some(),
-            EnrollmentEdit::Repartition { .. } => true,
-            EnrollmentEdit::Withdraw { .. } => false,
-        }) {
-            self.require_keyed_custody()?;
-        }
-        if !self.can_arm && decision.enrollments().iter().any(|edit| matches!(edit, EnrollmentEdit::Enroll { .. } | EnrollmentEdit::Repartition { .. })) {
-            return Err(timer_unavailable());
-        }
+        self.check_enrollment_custody(&decision)?;
         Ok(decision)
     }
 }
@@ -710,70 +794,123 @@ impl DeadlineWriter {
         }
     }
 
-    async fn reserve<'a>(
-        &self, decisions: impl Iterator<Item = &'a DeadlineEdits> + Clone + Send,
-        bind: impl Fn(RowDeadlineRoots) -> Option<RowDeadlineAppend> + Send, segment: SegmentId,
-    ) -> std::result::Result<Option<ReservedRowDeadlines>, DeadlineAppendFailure> {
-        if decisions.clone().next().is_none() { return Ok(None); }
-        let conversions: Vec<_> = decisions.clone().filter_map(|edits| edits.reactions.as_ref()).flat_map(|reaction| {
+    fn collect_conversions<'a>(decisions: impl Iterator<Item = &'a DeadlineEdits>) -> Vec<(Uuid, Version)> {
+        decisions.filter_map(|edits| edits.reactions.as_ref()).flat_map(|reaction| {
             reaction.enrollments().iter().filter_map(|edit| match edit {
                 EnrollmentEdit::Repartition { id, .. } => Some((*id, reaction.version())),
                 _ => None,
             })
-        }).collect();
+        }).collect()
+    }
+
+    async fn arm_reserved_conversions(
+        &self, reporter: &Arc<dyn DueReporter>, reserved: ReservedRowDeadlines, conversions: &[(Uuid, Version)],
+    ) -> std::result::Result<ReservedRowDeadlines, DeadlineAppendFailure> {
+        for &(id, generation) in conversions {
+            if let Err(error) = reporter.arm_reaction_conversion(self.reported.0, id, generation).await {
+                reserved.cancel().await?;
+                return Err(before_append(error));
+            }
+        }
+        Ok(reserved)
+    }
+
+    async fn arm_reserved_refired(
+        &self, reporter: &Arc<dyn DueReporter>, reserved: ReservedRowDeadlines, refired: &[RowDeadlineDue],
+    ) -> std::result::Result<ReservedRowDeadlines, DeadlineAppendFailure> {
+        for due in refired {
+            if let Err(error) = reporter.record_fired_row_deadline(self.reported.0, due).await {
+                reserved.cancel().await?;
+                return Err(before_append(error));
+            }
+        }
+        Ok(reserved)
+    }
+
+    async fn arm_reserved_timers(
+        &self, reporter: &Arc<dyn DueReporter>, reserved: ReservedRowDeadlines, timers: &Timers,
+    ) -> std::result::Result<ReservedRowDeadlines, DeadlineAppendFailure> {
+        for timer in timers.values() {
+            if let Err(error) = reporter.arm_row_deadline(self.reported.0, timer).await {
+                reserved.cancel().await?;
+                return Err(before_append(error));
+            }
+        }
+        Ok(reserved)
+    }
+
+    async fn arm_reserved_dues(
+        &self,
+        reserved: ReservedRowDeadlines,
+        conversions: &[(Uuid, Version)],
+        refired: &[RowDeadlineDue],
+        timers: &Timers,
+    ) -> std::result::Result<ReservedRowDeadlines, DeadlineAppendFailure> {
+        let Some(reporter) = &self.reporter else { return Ok(reserved) };
+        let reserved = self.arm_reserved_conversions(reporter, reserved, conversions).await?;
+        let reserved = self.arm_reserved_refired(reporter, reserved, refired).await?;
+        self.arm_reserved_timers(reporter, reserved, timers).await
+    }
+
+    fn open_roots_for_reserve(
+        observed: &Versioned<Head>, segment: SegmentId,
+    ) -> std::result::Result<RowDeadlineRoots, DeadlineAppendFailure> {
+        if observed.value.segment().is_none_or(|current| current.id != segment) {
+            return Err(before_append(rtdb_log::no_writer()));
+        }
+        let RowDeadlineHead::Open(before) = RowDeadlineHead::from_head(observed).map_err(read_failure)? else {
+            return Err(before_append(rtdb_log::no_writer()));
+        };
+        Ok(before)
+    }
+
+    async fn reserve_once<'a>(
+        &self,
+        observed: Versioned<Head>,
+        decisions: impl Iterator<Item = &'a DeadlineEdits> + Clone,
+        conversions: &[(Uuid, Version)],
+        bind: &(impl Fn(RowDeadlineRoots) -> Option<RowDeadlineAppend> + Sync),
+        segment: SegmentId,
+    ) -> std::result::Result<std::result::Result<Option<ReservedRowDeadlines>, Versioned<Head>>, DeadlineAppendFailure> {
         let log = &self.seat.log;
-        let db = self.db;
-        let mut observed = log.head().await.map_err(read_failure)?;
+        let before = Self::open_roots_for_reserve(&observed, segment)?;
+        let index = RowDeadlineIndex::new(&self.objects, &self.memory, log.db.cell.as_str(), self.db)
+            .with_lineage(&self.lineage_keys).over(log, observed.version);
+        let mut roots = before;
+        let mut timers = BTreeMap::new();
+        let (mut ended, mut refired) = (Vec::new(), Vec::new());
+        for edits in decisions.clone() {
+            roots = edits.stage(&index, roots, &mut timers, &mut refired, &mut ended).await.map_err(before_append)?;
+        }
+        if roots == before { return Ok(Ok(None)); }
+        if row_deadline_step::reserve_missing_reporter(self.reporter.is_some(), timers.is_empty(), conversions.is_empty()) {
+            return Err(before_append(timer_unavailable()));
+        }
+        let append = bind(roots).ok_or_else(|| before_append(invalid_frame()))?;
+        match log.reserve_row_deadline_append(observed, append).await {
+            Ok(observed) => {
+                let reserved = ReservedRowDeadlines {
+                    log: log.clone(), observed, append, reported: self.reported, ended, reporter: self.reporter.clone(),
+                    armed: timers.values().chain(&refired).cloned().collect(), objects: self.objects.clone(), memory: Arc::clone(&self.memory),
+                };
+                Ok(Ok(Some(self.arm_reserved_dues(reserved, conversions, &refired, &timers).await?)))
+            }
+            Err(WriteError::Definite(Refusal::HeadMoved { current })) => Ok(Err(*current)),
+            Err(error) => Err(reservation_failure(error)),
+        }
+    }
+
+    async fn reserve<'a>(
+        &self, decisions: impl Iterator<Item = &'a DeadlineEdits> + Clone + Send,
+        bind: impl Fn(RowDeadlineRoots) -> Option<RowDeadlineAppend> + Send + Sync, segment: SegmentId,
+    ) -> std::result::Result<Option<ReservedRowDeadlines>, DeadlineAppendFailure> {
+        if decisions.clone().next().is_none() { return Ok(None); }
+        let conversions = Self::collect_conversions(decisions.clone());
+        let mut observed = self.seat.log.head().await.map_err(read_failure)?;
         for _ in 0..8 {
-            if observed.value.segment().is_none_or(|current| current.id != segment) {
-                return Err(before_append(rtdb_log::no_writer()));
-            }
-            let RowDeadlineHead::Open(before) = RowDeadlineHead::from_head(&observed).map_err(read_failure)? else {
-                return Err(before_append(rtdb_log::no_writer()));
-            };
-            let index = RowDeadlineIndex::new(&self.objects, &self.memory, log.db.cell.as_str(), db)
-                .with_lineage(&self.lineage_keys).over(log, observed.version);
-            let mut roots = before;
-            let mut timers = BTreeMap::new();
-            let (mut ended, mut refired) = (Vec::new(), Vec::new());
-            for edits in decisions.clone() {
-                roots = edits.stage(&index, roots, &mut timers, &mut refired, &mut ended).await.map_err(before_append)?;
-            }
-            if roots == before { return Ok(None); }
-            if self.reporter.is_none() && (!timers.is_empty() || !conversions.is_empty()) {
-                return Err(before_append(timer_unavailable()));
-            }
-            let append = bind(roots).ok_or_else(|| before_append(invalid_frame()))?;
-            match log.reserve_row_deadline_append(observed, append).await {
-                Ok(observed) => {
-                    let reserved = ReservedRowDeadlines {
-                        log: log.clone(), observed, append, reported: self.reported, ended, reporter: self.reporter.clone(),
-                        armed: timers.values().chain(&refired).cloned().collect(), objects: self.objects.clone(), memory: Arc::clone(&self.memory),
-                    };
-                    if let Some(reporter) = &self.reporter {
-                        for &(id, generation) in &conversions {
-                            if let Err(error) = reporter.arm_reaction_conversion(self.reported.0, id, generation).await {
-                                reserved.cancel().await?;
-                                return Err(before_append(error));
-                            }
-                        }
-                        for due in &refired {
-                            if let Err(error) = reporter.record_fired_row_deadline(self.reported.0, due).await {
-                                reserved.cancel().await?;
-                                return Err(before_append(error));
-                            }
-                        }
-                        for timer in timers.values() {
-                            if let Err(error) = reporter.arm_row_deadline(self.reported.0, timer).await {
-                                reserved.cancel().await?;
-                                return Err(before_append(error));
-                            }
-                        }
-                    }
-                    return Ok(Some(reserved));
-                }
-                Err(WriteError::Definite(Refusal::HeadMoved { current })) => observed = *current,
-                Err(error) => return Err(reservation_failure(error)),
+            match self.reserve_once(observed, decisions.clone(), &conversions, &bind, segment).await? {
+                Ok(reserved) => return Ok(reserved),
+                Err(current) => observed = current,
             }
         }
         Err(read_failure(Refusal::Busy))
@@ -804,138 +941,232 @@ impl DeadlineEdits {
         Ok(RestoredRoots { roots, armed: timers.into_values().collect(), refired })
     }
 
+    fn stage_rewind_timers(
+        held: BTreeMap<RowAddress, Slots>,
+        restored: BTreeMap<RowAddress, Slots>,
+        timers: &mut Timers,
+        refired: &mut Vec<RowDeadlineDue>,
+    ) {
+        for arm in rtdb_row_deadlines::rearmed_timers(&held, &restored) {
+            let row = RowAddress { table: arm.table.clone(), row_key: arm.row_key.clone() };
+            timers.insert((row, arm.role.clone()), RowDeadlineDue::from(&arm));
+        }
+        refired.extend(rtdb_row_deadlines::refired_timers(&held, &restored).iter().map(RowDeadlineDue::from));
+    }
+
+    async fn stage_rewind_and_wakes(
+        &self,
+        index: &RowDeadlineIndex<'_>,
+        mut roots: RowDeadlineRoots,
+        timers: &mut Timers,
+        refired: &mut Vec<RowDeadlineDue>,
+    ) -> Result<(RowDeadlineRoots, Option<(ReactionDecision, Option<KeyedObservations>)>)> {
+        let mut woken = None;
+        let Some(rewind) = self.rewind.as_deref()
+            .filter(|rewind| row_deadline_step::rewind_applicable(roots == RowDeadlineRoots::default(), rewind.folded.rows.is_empty()))
+        else {
+            return Ok((roots, None));
+        };
+        let held = index.all_slots(roots).await?;
+        let (next, restored) = index.stage_rewind(roots, rewind.clone()).await?;
+        Self::stage_rewind_timers(held, restored, timers, refired);
+        roots = next;
+        if let Some((taken, keys)) = &self.taken {
+            let registry = ReactionRegistry::from_enrollments(index.reaction_enrollments(roots).await?.into_iter().map(Into::into))?;
+            woken = Some(taken.decide(&registry, rewind.marker, keys)?).filter(|(wakes, keyed)| !wakes.slots().is_empty() || keyed.is_some());
+        }
+        Ok((roots, woken))
+    }
+
+    async fn stage_withdraw_enrollment(
+        &self,
+        index: &RowDeadlineIndex<'_>,
+        roots: RowDeadlineRoots,
+        principal: Digest,
+        id: Uuid,
+        owed: &rtdb_typed::submit::reaction::OwedSlots,
+        rows: &mut BTreeMap<RowAddress, Slots>,
+        cancelled: &mut Vec<rtdb_row_deadlines::RowDeadlineTimer>,
+    ) -> Result<RowDeadlineRoots> {
+        let (next, withdrawn) = index.stage_reaction_withdraw(roots, principal, id).await?;
+        if let Some(withdrawn) = withdrawn {
+            let slots = index.reaction_slots(roots, &withdrawn).await?;
+            owed.admit(!slots.is_empty())?;
+            for (address, slot) in slots {
+                cancelled.extend(slot.armed().map(|(role, armed)| rtdb_row_deadlines::RowDeadlineTimer {
+                    table: address.table.clone(), row_key: address.row_key.clone(), role: role.to_owned(),
+                    at_micros: armed.at_micros, event_id: armed.event_id, target: self.target,
+                }));
+                rows.insert(address, Slots::default());
+            }
+        }
+        Ok(next)
+    }
+
+    async fn stage_enrollments(
+        &self,
+        index: &RowDeadlineIndex<'_>,
+        mut roots: RowDeadlineRoots,
+        reactions: &ReactionDecision,
+        rows: &mut BTreeMap<RowAddress, Slots>,
+        cancelled: &mut Vec<rtdb_row_deadlines::RowDeadlineTimer>,
+    ) -> Result<RowDeadlineRoots> {
+        for edit in reactions.enrollments() {
+            match edit {
+                EnrollmentEdit::Enroll { principal, interest } => {
+                    roots = index.stage_reaction_enroll(roots, *principal, interest.clone(), reactions.version()).await?;
+                }
+                EnrollmentEdit::Repartition { principal, id, expected_generation, lane_count } => {
+                    roots = index.stage_repartition(roots, *principal, *id, *expected_generation, *lane_count, reactions.version()).await?;
+                }
+                EnrollmentEdit::Withdraw { principal, id, owed } => {
+                    roots = self.stage_withdraw_enrollment(index, roots, *principal, *id, owed, rows, cancelled).await?;
+                }
+            }
+        }
+        Ok(roots)
+    }
+
+    async fn stage_one_row_edit(
+        &self,
+        index: &RowDeadlineIndex<'_>,
+        roots: RowDeadlineRoots,
+        edit: &RowDeadlineEdit,
+        receipt: &RowDeadlineEdited,
+        rows: &mut BTreeMap<RowAddress, Slots>,
+        timers: &mut Timers,
+        ended: &mut Vec<RowDeadlineDue>,
+    ) -> Result<()> {
+        let key = &edit.address.key;
+        let row = RowAddress { table: key.table.clone(), row_key: key.bytes.to_vec() };
+        let slots = match rows.entry(row.clone()) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => entry.insert(index.slots(roots, &row).await?),
+        };
+        let role = &edit.address.role;
+        let before = slots.get(role);
+        *slots = edit.preview_slots(std::mem::take(slots), receipt).map_err(|error| match error {
+            DeadlinePreviewError::ReceiptMismatch => invalid_frame(),
+            DeadlinePreviewError::Refused(cause) => refused(receipt.mutation_ordinal, cause),
+        })?;
+        let target = self.target;
+        let timer = |armed: Armed| RowDeadlineDue {
+                target,
+                table: key.table.clone(), row_key: key.bytes.to_vec(), role: role.to_owned(),
+                at_micros: armed.at_micros, event_id: armed.event_id,
+            };
+        let timer_key = (row, role.clone());
+        if let Some(Slot::Armed(previous)) = before && timers.remove(&timer_key).is_none() {
+            ended.push(timer(previous));
+        }
+        if let Some(armed) = receipt.armed {
+            timers.insert(timer_key, timer(armed));
+        }
+        Ok(())
+    }
+
     async fn stage(
         &self, index: &RowDeadlineIndex<'_>, roots: RowDeadlineRoots, timers: &mut Timers,
         refired: &mut Vec<RowDeadlineDue>, ended: &mut Vec<RowDeadlineDue>,
     ) -> Result<RowDeadlineRoots> {
         let predecessor = roots;
-        let mut roots = roots;
-        let mut woken = None;
-        if let Some(rewind) = self.rewind.as_deref().filter(|rewind| roots != RowDeadlineRoots::default() || !rewind.folded.rows.is_empty()) {
-            let held = index.all_slots(roots).await?;
-            let (next, restored) = index.stage_rewind(roots, rewind.clone()).await?;
-            for arm in rtdb_row_deadlines::rearmed_timers(&held, &restored) {
-                let row = RowAddress { table: arm.table.clone(), row_key: arm.row_key.clone() };
-                timers.insert((row, arm.role.clone()), RowDeadlineDue::from(&arm));
-            }
-            refired.extend(rtdb_row_deadlines::refired_timers(&held, &restored).iter().map(RowDeadlineDue::from));
-            roots = next;
-            if let Some((taken, keys)) = &self.taken {
-                let registry = ReactionRegistry::from_enrollments(index.reaction_enrollments(roots).await?.into_iter().map(Into::into))?;
-                woken = Some(taken.decide(&registry, rewind.marker, keys)?).filter(|(wakes, keyed)| !wakes.slots().is_empty() || keyed.is_some());
-            }
-        }
+        let (mut roots, woken) = self.stage_rewind_and_wakes(index, roots, timers, refired).await?;
         let (mut rows, mut cancelled) = index.removed(roots, &self.removals).await?;
         let reactions = self.reactions.as_ref().or(woken.as_ref().map(|(wakes, _)| wakes));
         if let Some(reactions) = reactions {
-            for edit in reactions.enrollments() {
-                match edit {
-                    EnrollmentEdit::Enroll { principal, interest } => {
-                        roots = index.stage_reaction_enroll(roots, *principal, interest.clone(), reactions.version()).await?;
-                    }
-                    EnrollmentEdit::Repartition { principal, id, expected_generation, lane_count } => {
-                        roots = index.stage_repartition(roots, *principal, *id, *expected_generation, *lane_count, reactions.version()).await?;
-                    }
-                    EnrollmentEdit::Withdraw { principal, id, owed } => {
-                        let (next, withdrawn) = index.stage_reaction_withdraw(roots, *principal, *id).await?;
-                        if let Some(withdrawn) = withdrawn {
-                            let slots = index.reaction_slots(roots, &withdrawn).await?;
-                            owed.admit(!slots.is_empty())?;
-                            for (address, slot) in slots {
-                                cancelled.extend(slot.armed().map(|(role, armed)| rtdb_row_deadlines::RowDeadlineTimer {
-                                    table: address.table.clone(), row_key: address.row_key.clone(), role: role.to_owned(),
-                                    at_micros: armed.at_micros, event_id: armed.event_id, target: self.target,
-                                }));
-                                rows.insert(address, Slots::default());
-                            }
-                        }
-                        roots = next;
-                    }
-                }
-            }
+            roots = self.stage_enrollments(index, roots, reactions, &mut rows, &mut cancelled).await?;
         }
-        for cancelled in &cancelled {
-            let row = RowAddress { table: cancelled.table.clone(), row_key: cancelled.row_key.clone() };
-            timers.remove(&(row, cancelled.role.clone()));
+        for c in &cancelled {
+            timers.remove(&(RowAddress { table: c.table.clone(), row_key: c.row_key.clone() }, c.role.clone()));
         }
         for (edit, receipt) in &self.edits {
-            let key = &edit.address.key;
-            let row = RowAddress { table: key.table.clone(), row_key: key.bytes.to_vec() };
-            let slots = match rows.entry(row.clone()) {
-                std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                std::collections::btree_map::Entry::Vacant(entry) => entry.insert(index.slots(roots, &row).await?),
-            };
-            let role = &edit.address.role;
-            let before = slots.get(role);
-            *slots = edit.preview_slots(std::mem::take(slots), receipt).map_err(|error| match error {
-                DeadlinePreviewError::ReceiptMismatch => invalid_frame(),
-                DeadlinePreviewError::Refused(cause) => refused(receipt.mutation_ordinal, cause),
-            })?;
-            let target = self.target;
-            let timer = |armed: Armed| RowDeadlineDue {
-                target,
-                table: key.table.clone(), row_key: key.bytes.to_vec(), role: role.to_owned(),
-                at_micros: armed.at_micros, event_id: armed.event_id,
-            };
-            let timer_key = (row, role.clone());
-            if let Some(Slot::Armed(previous)) = before
-                && timers.remove(&timer_key).is_none()
-            {
-                ended.push(timer(previous));
-            }
-            if let Some(armed) = receipt.armed {
-                timers.insert(timer_key, timer(armed));
-            }
+            self.stage_one_row_edit(index, roots, edit, receipt, &mut rows, timers, ended).await?;
         }
-        let observations = self.keyed.as_ref().map(|(observations, _)| observations).or(woken.as_ref().and_then(|(_, keyed)| keyed.as_ref()));
+        let observations = self.keyed.as_ref().map(|(o, _)| o).or(woken.as_ref().and_then(|(_, k)| k.as_ref()));
         let keyed = match observations {
-            Some(observations) => {
-                let (next, keyed) = observations.stage(index, roots).await?;
-                roots = next;
-                Some(keyed)
-            }
+            Some(obs) => { let (next, keyed) = obs.stage(index, roots).await?; roots = next; Some(keyed) }
             None => None,
         };
         let mut idle = BTreeMap::<ReactionAddress, BTreeSet<u32>>::new();
         for reactions in reactions.into_iter().chain(keyed.as_ref()) {
             for (address, edit) in reactions.slots() {
-                let row = address.row();
-                let slots = match rows.entry(row.clone()) {
-                    std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
-                    std::collections::btree_map::Entry::Vacant(entry) => entry.insert(index.slots(roots, row).await?),
-                };
-                let vacant = slots.get(REACTION_PURPOSE).is_none();
-                let armed = edit.apply(reactions.version(), slots)?;
-                if ReactionAddress::is_of_enrollment(&row.row_key) {
-                    // It holds a loss and no change, so nothing is consumed and no progress stands.
-                } else if ReactionAddress::lane_parts(&row.row_key).is_none() {
-                    // A non-keyed reaction's member progress is reaction-cut state: every consume passes it in the
-                    // consuming commit, and a slot created fresh starts it at the commit that created it.
-                    let stored = index.member_progress(roots, address).await?;
-                    let progress = match (edit.consumed(), stored) {
-                        (Some((_, through)), Some(stored)) => Some(stored.consume(through)),
-                        (Some((_, through)), None) => Some(MemberProgress::through(through)),
-                        (None, None) if vacant && edit.observed() => Some(MemberProgress::fresh(reactions.version())),
-                        (None, _) => None,
-                    };
-                    if let Some(progress) = progress.filter(|progress| Some(*progress) != stored) {
-                        roots = index.write_member_progress(roots, address, progress).await?;
-                    }
-                } else if vacant && let Some((place, id, _, start)) = ReactionAddress::lane_parts(&row.row_key) {
-                    let place = ReactionAddress::new(row.table.clone(), place, id).ok_or_else(invalid_frame)?;
-                    idle.entry(place).or_default().insert(start);
-                }
-                if let Some(armed) = armed {
-                    timers.insert((row.clone(), REACTION_PURPOSE.to_owned()), RowDeadlineDue {
-                        target: self.target, table: row.table.clone(), row_key: row.row_key.clone(), role: REACTION_PURPOSE.to_owned(),
-                        at_micros: armed.at_micros, event_id: armed.event_id,
-                    });
-                }
+                roots = self.stage_one_reaction_slot(index, roots, reactions, address, edit, &mut rows, &mut idle, timers).await?;
             }
         }
+        let next = self.stage_idle_and_ending(index, predecessor, roots, rows, &cancelled, &idle, reactions.or(keyed.as_ref()), ended).await?;
+        self.stage_reaction_lanes_and_retirements(index, next, timers, ended).await
+    }
+
+    async fn stage_member_slot_progress(
+        index: &RowDeadlineIndex<'_>,
+        roots: RowDeadlineRoots,
+        reactions: &ReactionDecision,
+        address: &ReactionAddress,
+        edit: &rtdb_typed::submit::reaction::ReactionSlotEdit,
+        vacant: bool,
+    ) -> Result<RowDeadlineRoots> {
+        let stored = index.member_progress(roots, address).await?;
+        let progress = match (edit.consumed(), stored) {
+            (Some((_, through)), Some(stored)) => Some(stored.consume(through)),
+            (Some((_, through)), None) => Some(MemberProgress::through(through)),
+            (None, None) if vacant && edit.observed() => Some(MemberProgress::fresh(reactions.version())),
+            (None, _) => None,
+        };
+        if let Some(progress) = progress.filter(|progress| Some(*progress) != stored) {
+            return index.write_member_progress(roots, address, progress).await;
+        }
+        Ok(roots)
+    }
+
+    async fn stage_one_reaction_slot(
+        &self,
+        index: &RowDeadlineIndex<'_>,
+        mut roots: RowDeadlineRoots,
+        reactions: &ReactionDecision,
+        address: &ReactionAddress,
+        edit: &rtdb_typed::submit::reaction::ReactionSlotEdit,
+        rows: &mut BTreeMap<RowAddress, Slots>,
+        idle: &mut BTreeMap<ReactionAddress, BTreeSet<u32>>,
+        timers: &mut Timers,
+    ) -> Result<RowDeadlineRoots> {
+        let row = address.row();
+        let slots = match rows.entry(row.clone()) {
+            std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
+            std::collections::btree_map::Entry::Vacant(entry) => entry.insert(index.slots(roots, row).await?),
+        };
+        let vacant = slots.get(REACTION_PURPOSE).is_none();
+        let armed = edit.apply(reactions.version(), slots)?;
+        if ReactionAddress::is_of_enrollment(&row.row_key) {
+            // It holds a loss and no change, so nothing is consumed and no progress stands.
+        } else if ReactionAddress::lane_parts(&row.row_key).is_none() {
+            roots = Self::stage_member_slot_progress(index, roots, reactions, address, edit, vacant).await?;
+        } else if vacant && let Some((place, id, _, start)) = ReactionAddress::lane_parts(&row.row_key) {
+            let place = ReactionAddress::new(row.table.clone(), place, id).ok_or_else(invalid_frame)?;
+            idle.entry(place).or_default().insert(start);
+        }
+        if let Some(armed) = armed {
+            timers.insert((row.clone(), REACTION_PURPOSE.to_owned()), RowDeadlineDue {
+                target: self.target, table: row.table.clone(), row_key: row.row_key.clone(), role: REACTION_PURPOSE.to_owned(),
+                at_micros: armed.at_micros, event_id: armed.event_id,
+            });
+        }
+        Ok(roots)
+    }
+
+    async fn stage_idle_and_ending(
+        &self,
+        index: &RowDeadlineIndex<'_>,
+        predecessor: RowDeadlineRoots,
+        mut roots: RowDeadlineRoots,
+        rows: BTreeMap<RowAddress, Slots>,
+        cancelled: &[rtdb_row_deadlines::RowDeadlineTimer],
+        idle: &BTreeMap<ReactionAddress, BTreeSet<u32>>,
+        reactions: Option<&ReactionDecision>,
+        ended: &mut Vec<RowDeadlineDue>,
+    ) -> Result<RowDeadlineRoots> {
         // A lane that a restore wakes stays at its frontier: what lies between it and the restore was undone.
         if let Some((observations, head)) = &self.keyed {
-            for (place, starts) in &idle {
+            for (place, starts) in idle {
                 roots = index.stage_idle_lanes(roots, place, starts, observations.at(),
                     |after| head.idle_lane_goes_on_from(&place.row().table, after, observations.at())).await?;
             }
@@ -946,28 +1177,52 @@ impl DeadlineEdits {
             table: fired.row.table, row_key: fired.row.row_key, role: fired.role,
             at_micros: fired.slot.armed.at_micros, event_id: fired.slot.armed.event_id,
         }).chain(cancelled.iter().map(RowDeadlineDue::from)));
-        let next = if let Some(reactions) = reactions.or(keyed.as_ref()) && next != predecessor {
+        let next = if let Some(reactions) = reactions && next != predecessor {
             index.record_reaction_cut(next, reactions.version()).await?
         } else {
             next
         };
-        let mut next = self.automatic.stage(index, next).await?;
+        self.automatic.stage(index, next).await
+    }
+
+    fn record_staged_ended_timers(
+        staged_ended: &[rtdb_row_deadlines::RowDeadlineTimer],
+        timers: &mut Timers,
+        ended: &mut Vec<RowDeadlineDue>,
+    ) {
+        for timer in staged_ended {
+            let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
+            if timers.remove(&(row, timer.role.clone())).is_none() {
+                ended.push(RowDeadlineDue::from(timer));
+            }
+        }
+    }
+
+    fn record_staged_armed_timers(
+        staged_armed: &[rtdb_row_deadlines::RowDeadlineTimer],
+        timers: &mut Timers,
+    ) {
+        for timer in staged_armed {
+            let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
+            timers.insert((row, timer.role.clone()), RowDeadlineDue::from(timer));
+        }
+    }
+
+    async fn stage_reaction_lanes_and_retirements(
+        &self,
+        index: &RowDeadlineIndex<'_>,
+        mut next: RowDeadlineRoots,
+        timers: &mut Timers,
+        ended: &mut Vec<RowDeadlineDue>,
+    ) -> Result<RowDeadlineRoots> {
         for keyed in &self.retirements {
             next = index.stage_reaction_retirement(next, &keyed.address, &keyed.retirement, self.retired_at).await?;
         }
         for lane in &self.lanes {
             let staged = index.stage_reaction_lane(next, &lane.address, lane.principal,
                 lane.commit, lane.at, self.target, lane).await?;
-            for timer in staged.ended {
-                let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
-                if timers.remove(&(row, timer.role.clone())).is_none() {
-                    ended.push(RowDeadlineDue::from(&timer));
-                }
-            }
-            for timer in staged.armed {
-                let row = RowAddress { table: timer.table.clone(), row_key: timer.row_key.clone() };
-                timers.insert((row, timer.role.clone()), RowDeadlineDue::from(&timer));
-            }
+            Self::record_staged_ended_timers(&staged.ended, timers, ended);
+            Self::record_staged_armed_timers(&staged.armed, timers);
             next = staged.roots;
         }
         Ok(next)
@@ -1057,24 +1312,36 @@ fn after_head_compare<T>(answer: &std::result::Result<T, WriteError>, end_settle
     after_compare(answer, end_settles)
 }
 
+async fn settle_acknowledged_reservation(
+    log: &DatabaseLog, seat: &SeatedLog, head: Versioned<Head>, append: RowDeadlineAppend,
+) -> Result<std::result::Result<Versioned<Head>, WriteError>> {
+    seat.require_current().map_err(super::super::segment_log_error)?;
+    if head.value.segment().is_none_or(|segment| segment.id != seat.segment().id) {
+        return Err(rtdb_log::no_writer());
+    }
+    Ok(log.settle_acknowledged_row_deadline_append(head, append).await)
+}
+
+async fn settle_reservation_step(
+    log: &DatabaseLog, acknowledged: Option<(&SeatedLog, RowDeadlineAppend)>,
+) -> Result<bool> {
+    let head = log.head().await.map_err(rtdb_log::log_error)?;
+    let settled = match acknowledged {
+        Some((seat, append)) => settle_acknowledged_reservation(log, seat, head, append).await?,
+        None if matches!(head.value, Head::End { .. }) => return Ok(true),
+        None => log.settle_row_deadline_append(head).await,
+    };
+    match after_head_compare(&settled, acknowledged.is_none()) {
+        AfterCompare::Done => Ok(true),
+        AfterCompare::Again => Ok(false),
+        AfterCompare::Fail => settled.map(|_| true).map_err(rtdb_log::write_error),
+    }
+}
+
 async fn settle_reservation(log: &DatabaseLog, acknowledged: Option<(&SeatedLog, RowDeadlineAppend)>) -> Result<()> {
     for _ in 0..8 {
-        let head = log.head().await.map_err(rtdb_log::log_error)?;
-        let settled = match acknowledged {
-            Some((seat, append)) => {
-                seat.require_current().map_err(super::super::segment_log_error)?;
-                if head.value.segment().is_none_or(|segment| segment.id != seat.segment().id) {
-                    return Err(rtdb_log::no_writer());
-                }
-                log.settle_acknowledged_row_deadline_append(head, append).await
-            }
-            None if matches!(head.value, Head::End { .. }) => return Ok(()),
-            None => log.settle_row_deadline_append(head).await,
-        };
-        match after_head_compare(&settled, acknowledged.is_none()) {
-            AfterCompare::Done => return Ok(()),
-            AfterCompare::Again => {}
-            AfterCompare::Fail => return settled.map(|_| ()).map_err(rtdb_log::write_error),
+        if settle_reservation_step(log, acknowledged).await? {
+            return Ok(());
         }
     }
     Err(rtdb_log::log_error(Refusal::Busy))

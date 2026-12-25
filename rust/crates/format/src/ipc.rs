@@ -5,6 +5,8 @@ use arrow_data::ArrayData;
 use rtdb_value::error::{Anomaly, Result};
 
 pub mod admission;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod admission_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod allocation;

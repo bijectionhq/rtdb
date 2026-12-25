@@ -45,6 +45,8 @@ use sha2::{Digest as _, Sha256};
 
 use crate::{Admission, CatalogTrie, ForkCap, RunsThrough, TrieCatalog};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cold_manifest_step;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod recorded_sections;
@@ -93,17 +95,28 @@ impl ColdSource {
     /// is no patch's: while `followed` still resolves to the view it was derived through, it is read from the descriptor,
     /// for each key the patch does not carry. A later successor folds it into its own patch, since its erase reads the run
     /// through this same view, so a section is never read from a view it was not derived through.
+    fn merge_backfills(
+        original: crate::proto::publication::File,
+        followed: &crate::proto::publication::File,
+        trie: &CatalogTrie,
+    ) -> Arc<crate::proto::publication::File> {
+        let carried: BTreeSet<([u8; 32], u64)> = trie.index_sections().sections.iter().map(|(key, _)| *key).collect();
+        let mut file = followed.clone();
+        file.index_backfills.extend(original.index_backfills.into_iter()
+            .filter(|backfill| backfill.key().is_ok_and(|key| !carried.contains(&key))));
+        Arc::new(file)
+    }
+
     pub fn read_through(&self, followed: Arc<crate::proto::publication::File>) -> Result<Arc<crate::proto::publication::File>> {
         let Some(view) = &self.sections_view else { return Ok(followed) };
         let original = self.file()?;
-        if followed.metadata == original.metadata { return Ok(followed); }
-        let trie = CatalogTrie::published(&followed)?;
-        if &trie.metadata_key() != view { return Ok(followed); }
-        let carried: BTreeSet<([u8; 32], u64)> = trie.index_sections().sections.iter().map(|(key, _)| *key).collect();
-        let mut file = followed.as_ref().clone();
-        file.index_backfills.extend(original.index_backfills.into_iter()
-            .filter(|backfill| backfill.key().is_ok_and(|key| !carried.contains(&key))));
-        Ok(Arc::new(file))
+        let same_metadata = followed.metadata == original.metadata;
+        let trie = if same_metadata { None } else { Some(CatalogTrie::published(&followed)?) };
+        let view_matches = trie.as_ref().is_some_and(|t| &t.metadata_key() == view);
+        match (cold_manifest_step::read_through_action(true, same_metadata, view_matches), trie) {
+            (cold_manifest_step::ReadThroughAction::MergeBackfills, Some(trie)) => Ok(Self::merge_backfills(original, &followed, &trie)),
+            _ => Ok(followed),
+        }
     }
 
     fn objects(&self) -> Result<Vec<ObjectKey>> {
@@ -151,18 +164,24 @@ impl ColdRunEntry {
             let file = source.file()?;
             let trie = CatalogTrie::published(&file)?;
             source.objects()?;
-            if self.first.is_none() || trie.key != self.trie_key || trie.metadata_key() != self.meta_key
-                || trie.data.view.as_ref().map_or(&trie.data.key, PageView::base) != &self.data_key
-                || file.cold_compartment()? != self.compartment_unit
-            {
+            let data_key_eq = trie.data.view.as_ref().map_or(&trie.data.key, PageView::base) == &self.data_key;
+            if !cold_manifest_step::source_matches_entry(
+                self.first.is_some(),
+                trie.key == self.trie_key,
+                trie.metadata_key() == self.meta_key,
+                data_key_eq,
+                file.cold_compartment()? == self.compartment_unit,
+            ) {
                 return Err(corrupt("cold run differs from its erasure source"));
             }
         }
-        if self.min_system_from > self.max_system_from {
-            return Err(corrupt("min_system_from exceeds max_system_from"));
-        }
-        if self.min_recency > self.max_recency {
-            return Err(corrupt("min_recency exceeds max_recency"));
+        if !cold_manifest_step::time_bounds_valid(
+            self.min_system_from.0,
+            self.max_system_from.0,
+            self.min_recency.0,
+            self.max_recency.0,
+        ) {
+            return Err(corrupt("cold run timestamps are out of order"));
         }
         Ok(())
     }
@@ -199,7 +218,9 @@ impl ColdRunEntry {
         let mut keys = Vec::with_capacity(2);
         if let Some(source) = &self.source {
             for object in source.objects()? {
-                if object != self.data_key && object != self.meta_key { keys.push(object); }
+                if cold_manifest_step::extra_referenced_object(object == self.data_key, object == self.meta_key) {
+                    keys.push(object);
+                }
             }
         }
         keys.push(self.data_key.clone());
@@ -232,7 +253,10 @@ impl ColdRunEntry {
 
     /// Advances this run's settled physical-erasure watermark monotonically.
     pub fn with_erase_settled_through(mut self, version: Version) -> Self {
-        self.erase_settled_through = self.erase_settled_through.max(version);
+        self.erase_settled_through = Version(cold_manifest_step::advance_settled_version(
+            self.erase_settled_through.0,
+            version.0,
+        ));
         self
     }
 
@@ -322,12 +346,9 @@ impl ColdManifest {
     /// Constructs a canonical [`ColdManifest`], enforcing `1..=MAX_COLD_MANIFEST_RUNS`,
     /// per-entry invariants, canonical sort order, and unique `(trie_key, data_key)` pairs.
     pub fn new(mut entries: Vec<ColdRunEntry>) -> Result<Self> {
-        if entries.is_empty() {
-            return Err(corrupt("a cold manifest must contain at least one run"));
-        }
-        if entries.len() > MAX_COLD_MANIFEST_RUNS {
+        if !cold_manifest_step::entry_count_valid(entries.len() as u64, MAX_COLD_MANIFEST_RUNS as u64) {
             return Err(corrupt(format!(
-                "a cold manifest holds at most {MAX_COLD_MANIFEST_RUNS} runs, got {}",
+                "a cold manifest holds 1..={MAX_COLD_MANIFEST_RUNS} runs, got {}",
                 entries.len(),
             )));
         }
@@ -348,7 +369,7 @@ impl ColdManifest {
 
     /// Encodes this manifest in canonical `rtdb.cold-manifest.v3` wire form.
     pub fn encode(&self) -> Result<Vec<u8>> {
-        if self.entries.is_empty() || self.entries.len() > MAX_COLD_MANIFEST_RUNS {
+        if !cold_manifest_step::entry_count_valid(self.entries.len() as u64, MAX_COLD_MANIFEST_RUNS as u64) {
             return Err(corrupt("cold manifest entry count is outside 1..=256"));
         }
         for entry in &self.entries {
@@ -375,11 +396,11 @@ impl ColdManifest {
             .ok_or_else(|| corrupt("missing RCM1 magic"))?;
         let (&version, tail) = rest.split_first().ok_or_else(|| corrupt("missing version tag"))?;
         rest = tail;
-        if version != COLD_MANIFEST_VERSION {
+        if !cold_manifest_step::manifest_version_valid(version, COLD_MANIFEST_VERSION) {
             return Err(corrupt(format!("unsupported version tag {version}")));
         }
         let count = varint::read(&mut rest, corrupt)?;
-        if count == 0 || count > MAX_COLD_MANIFEST_RUNS as u64 {
+        if !cold_manifest_step::entry_count_valid(count, MAX_COLD_MANIFEST_RUNS as u64) {
             return Err(corrupt(format!("entry count {count} is outside 1..={MAX_COLD_MANIFEST_RUNS}")));
         }
         let count = usize::try_from(count).map_err(|_| corrupt("entry count overflow"))?;
@@ -412,7 +433,7 @@ impl ColdManifest {
 
         for entry in &self.entries {
             entry.validate()?;
-            byte_len = byte_len.saturating_add(entry.byte_len);
+            byte_len = cold_manifest_step::saturating_byte_total(byte_len, entry.byte_len);
             if entry.compartment_unit != compartment {
                 compartment = None;
             }
@@ -520,13 +541,15 @@ impl ColdManifestSummary {
 
     /// Checks structural invariants of this summary.
     pub fn validate(&self) -> Result<()> {
-        if self.min_system_from > self.max_system_from {
-            return Err(corrupt("summary min_system_from exceeds max_system_from"));
+        if !cold_manifest_step::time_bounds_valid(
+            self.min_system_from.0,
+            self.max_system_from.0,
+            self.min_recency.0,
+            self.max_recency.0,
+        ) {
+            return Err(corrupt("summary timestamps are out of order"));
         }
-        if self.min_recency > self.max_recency {
-            return Err(corrupt("summary min_recency exceeds max_recency"));
-        }
-        if self.run_count == 0 || self.run_count as usize > MAX_COLD_MANIFEST_RUNS {
+        if !cold_manifest_step::entry_count_valid(u64::from(self.run_count), MAX_COLD_MANIFEST_RUNS as u64) {
             return Err(corrupt(format!(
                 "summary run_count {} is outside 1..={MAX_COLD_MANIFEST_RUNS}",
                 self.run_count,
@@ -549,7 +572,7 @@ impl ColdManifestSummary {
     /// Whether this manifest's erase settlement lags `last_erase`, its table's latest erase: until a successor settles
     /// it, no section or backfill over its runs plans (`spec/erasure.allium` `SettleColdErasure`).
     pub fn needs_erasure_settlement(&self, last_erase: Version) -> bool {
-        self.erase_settled_through < last_erase
+        cold_manifest_step::needs_erasure_settlement(self.erase_settled_through.0, last_erase.0)
     }
 
     /// Whether a run of this manifest may hold rows of a table generation starting at `generation`: its newest run's
@@ -599,7 +622,9 @@ impl ColdArchiveRoot {
     }
 
     pub fn total_bytes(&self) -> u64 {
-        self.manifests.iter().fold(0u64, |total, summary| total.saturating_add(summary.byte_len))
+        self.manifests.iter().fold(0u64, |total, summary| {
+            cold_manifest_step::saturating_byte_total(total, summary.byte_len)
+        })
     }
 
     pub fn max_recency(&self) -> Option<Timestamp> {
@@ -647,23 +672,30 @@ impl ColdArchiveRoot {
         replacement: ColdManifestSummary,
     ) -> Result<()> {
         replacement.validate()?;
-        let (mut replaced, mut collides) = (None, false);
-        for existing in &mut self.manifests {
-            if replaced.is_none() && &existing.manifest_key == old_manifest_key {
-                replaced = Some(existing);
+        let (mut replaced_idx, mut collides) = (None, false);
+        for (idx, existing) in self.manifests.iter().enumerate() {
+            if replaced_idx.is_none() && &existing.manifest_key == old_manifest_key {
+                replaced_idx = Some(idx);
             } else {
                 collides |= existing.manifest_key == replacement.manifest_key;
             }
         }
-        let replaced = replaced
-            .ok_or_else(|| corrupt(format!("cold archive does not hold manifest {old_manifest_key}")))?;
-        if collides {
-            return Err(corrupt(format!(
-                "replacement cold manifest key {} collides with an existing entry",
-                replacement.manifest_key,
-            )));
+        match cold_manifest_step::replace_summary_verdict(replaced_idx.is_some(), collides) {
+            cold_manifest_step::ReplaceSummaryVerdict::MissingOld => {
+                return Err(corrupt(format!("cold archive does not hold manifest {old_manifest_key}")));
+            }
+            cold_manifest_step::ReplaceSummaryVerdict::DuplicateNew => {
+                return Err(corrupt(format!(
+                    "replacement cold manifest key {} collides with an existing entry",
+                    replacement.manifest_key,
+                )));
+            }
+            cold_manifest_step::ReplaceSummaryVerdict::Apply => {
+                if let Some(slot) = replaced_idx.and_then(|idx| self.manifests.get_mut(idx)) {
+                    *slot = replacement;
+                }
+            }
         }
-        *replaced = replacement;
         self.sort();
         Ok(())
     }
@@ -762,6 +794,54 @@ fn encode_entry(out: &mut Vec<u8>, entry: &ColdRunEntry) -> Result<()> {
     Ok(())
 }
 
+fn decode_entry_iids(rest: &mut &[u8]) -> Result<Option<IidPrefixRange>> {
+    let tag = read_u8(rest)?;
+    match cold_manifest_step::option_tag_kind(tag) {
+        cold_manifest_step::OptionTagKind::None => Ok(None),
+        cold_manifest_step::OptionTagKind::Some => {
+            let first = read_fixed::<IID_PREFIX_BYTES>(rest)?;
+            let last = read_fixed::<IID_PREFIX_BYTES>(rest)?;
+            let range = IidPrefixRange::from_prefixes(first, last)
+                .ok_or_else(|| corrupt("iid prefix range first exceeds last"))?;
+            Ok(Some(range))
+        }
+        cold_manifest_step::OptionTagKind::Invalid => {
+            Err(corrupt(format!("invalid iid range option tag {tag}")))
+        }
+    }
+}
+
+fn decode_entry_source(rest: &mut &[u8]) -> Result<Option<ColdSource>> {
+    let tag = read_u8(rest)?;
+    match cold_manifest_step::option_tag_kind(tag) {
+        cold_manifest_step::OptionTagKind::None => Ok(None),
+        cold_manifest_step::OptionTagKind::Some => {
+            let source_catalog = rtdb_value::coord::SpaceId(read_fixed(rest)?);
+            let producer = rtdb_value::coord::SpaceId(read_fixed(rest)?);
+            let admitted = Version(read_u64(rest)?);
+            let len = usize::try_from(varint::read(rest, corrupt)?).map_err(corrupt)?;
+            let (body, tail) = rest.split_at_checked(len).ok_or_else(|| corrupt("truncated source"))?;
+            *rest = tail;
+            let sections_view = decode_sections_view(rest)?;
+            Ok(Some(ColdSource { descriptor: body.to_vec(), source_catalog, producer, admitted, sections_view }))
+        }
+        cold_manifest_step::OptionTagKind::Invalid => Err(corrupt("invalid source tag")),
+    }
+}
+
+fn decode_sections_view(rest: &mut &[u8]) -> Result<Option<ObjectKey>> {
+    let tag = read_u8(rest)?;
+    match cold_manifest_step::option_tag_kind(tag) {
+        cold_manifest_step::OptionTagKind::None => Ok(None),
+        cold_manifest_step::OptionTagKind::Some => {
+            ObjectKey::new(read_str(rest)?).map(Some).map_err(|error| corrupt(format!("invalid sections view: {error}")))
+        }
+        cold_manifest_step::OptionTagKind::Invalid => {
+            Err(corrupt(format!("invalid sections view option tag {tag}")))
+        }
+    }
+}
+
 fn decode_entry(rest: &mut &[u8]) -> Result<ColdRunEntry> {
     let trie_raw = read_str(rest)?;
     let trie_key: TrieKey = trie_raw.parse().map_err(|error| corrupt(format!("invalid trie_key {trie_raw:?}: {error}")))?;
@@ -778,36 +858,8 @@ fn decode_entry(rest: &mut &[u8]) -> Result<ColdRunEntry> {
     let first = read_opt_u64(rest)?.map(Version);
     let compartment_unit = read_opt_bytes32(rest)?.map(UnitDigest);
     let erase_settled_through = Version(read_u64(rest)?);
-    let iids = match read_u8(rest)? {
-        0 => None,
-        1 => {
-            let first = read_fixed::<IID_PREFIX_BYTES>(rest)?;
-            let last = read_fixed::<IID_PREFIX_BYTES>(rest)?;
-            Some(
-                IidPrefixRange::from_prefixes(first, last)
-                    .ok_or_else(|| corrupt("iid prefix range first exceeds last"))?,
-            )
-        }
-        tag => return Err(corrupt(format!("invalid iid range option tag {tag}"))),
-    };
-    let source = match read_u8(rest)? {
-        0 => None,
-        1 => {
-            let source_catalog = rtdb_value::coord::SpaceId(read_fixed(rest)?);
-            let producer = rtdb_value::coord::SpaceId(read_fixed(rest)?);
-            let admitted = Version(read_u64(rest)?);
-            let len = usize::try_from(varint::read(rest, corrupt)?).map_err(corrupt)?;
-            let (body, tail) = rest.split_at_checked(len).ok_or_else(|| corrupt("truncated source"))?;
-            *rest = tail;
-            let sections_view = match read_u8(rest)? {
-                0 => None,
-                1 => Some(ObjectKey::new(read_str(rest)?).map_err(|error| corrupt(format!("invalid sections view: {error}")))?),
-                tag => return Err(corrupt(format!("invalid sections view option tag {tag}"))),
-            };
-            Some(ColdSource { descriptor: body.to_vec(), source_catalog, producer, admitted, sections_view })
-        }
-        _ => return Err(corrupt("invalid source tag")),
-    };
+    let iids = decode_entry_iids(rest)?;
+    let source = decode_entry_source(rest)?;
     Ok(ColdRunEntry {
         source,
         trie_key,
@@ -836,7 +888,7 @@ fn write_str(out: &mut Vec<u8>, value: &str) {
 fn read_str<'a>(rest: &mut &'a [u8]) -> Result<&'a str> {
     let len = varint::read(rest, corrupt)?;
     let len = usize::try_from(len).map_err(|_| corrupt("string length overflow"))?;
-    if len > rest.len() {
+    if !cold_manifest_step::str_len_fits(len, rest.len()) {
         return Err(corrupt("truncated string"));
     }
     let (bytes, tail) = rest.split_at(len);
@@ -875,10 +927,11 @@ fn write_opt_u64(out: &mut Vec<u8>, value: Option<u64>) {
 }
 
 fn read_opt_u64(rest: &mut &[u8]) -> Result<Option<u64>> {
-    match read_u8(rest)? {
-        0 => Ok(None),
-        1 => read_u64(rest).map(Some),
-        tag => Err(corrupt(format!("invalid optional u64 tag {tag}"))),
+    let tag = read_u8(rest)?;
+    match cold_manifest_step::option_tag_kind(tag) {
+        cold_manifest_step::OptionTagKind::None => Ok(None),
+        cold_manifest_step::OptionTagKind::Some => read_u64(rest).map(Some),
+        cold_manifest_step::OptionTagKind::Invalid => Err(corrupt(format!("invalid optional u64 tag {tag}"))),
     }
 }
 
@@ -893,10 +946,11 @@ fn write_opt_bytes32(out: &mut Vec<u8>, value: Option<[u8; 32]>) {
 }
 
 fn read_opt_bytes32(rest: &mut &[u8]) -> Result<Option<[u8; 32]>> {
-    match read_u8(rest)? {
-        0 => Ok(None),
-        1 => read_fixed::<32>(rest).map(Some),
-        tag => Err(corrupt(format!("invalid optional 32-byte tag {tag}"))),
+    let tag = read_u8(rest)?;
+    match cold_manifest_step::option_tag_kind(tag) {
+        cold_manifest_step::OptionTagKind::None => Ok(None),
+        cold_manifest_step::OptionTagKind::Some => read_fixed::<32>(rest).map(Some),
+        cold_manifest_step::OptionTagKind::Invalid => Err(corrupt(format!("invalid optional 32-byte tag {tag}"))),
     }
 }
 

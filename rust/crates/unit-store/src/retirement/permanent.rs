@@ -7,8 +7,10 @@ use crate::unit_name::KeyFamily;
 
 #[cfg(verus_keep_ghost)]
 use vstd::{prelude::*, string::StringSliceAdditionalSpecFns};
-#[cfg(verus_keep_ghost)]
+#[cfg(all(verus_keep_ghost, not(feature = "verus")))]
 use crate::path::{child, private_root};
+#[cfg(all(verus_keep_ghost, feature = "verus"))]
+use rtdb_blob::key::{child, private_root};
 
 pub(super) const ADMISSION: &str = "collection/object-admission";
 pub(crate) const FLOOR: &str = "collection/held-answer-floor";

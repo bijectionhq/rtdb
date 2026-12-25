@@ -6,6 +6,8 @@
 
 mod ast;
 mod bind;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod bind_step;
 mod cast;
 mod edn;
 mod literal;

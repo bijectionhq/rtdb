@@ -54,6 +54,8 @@ use summaries::read_summaries;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod summary;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod zone_map_step;
 
 const _: () = assert!(entry::EPOCH == FLAG_HAS_ALL_ERASED_BEFORE_EPOCH);
 const _: () = assert!(entry::EMPTY == FLAG_EMPTY_PAGE);
@@ -235,7 +237,7 @@ impl ZoneMapQuery {
     }
 
     pub fn with_closed_units(mut self, digests: Vec<[u8; 32]>) -> Self {
-        self.prune_closed_units = !digests.is_empty();
+        self.prune_closed_units = zone_map_step::closed_units_enabled(digests.is_empty());
         self.closed_unit_digests = digests;
         self
     }
@@ -251,7 +253,8 @@ impl ZoneMapQuery {
     }
 
     fn compile_with(&self, salt: &[u8; 32], lattice: Option<&CompiledLabelLattice>) -> CompiledZoneMapQuery {
-        let closed_unit_bloom = if self.prune_closed_units { unit_mask(salt, self.closed_unit_digests.iter()) } else { 0 };
+        let mask = if self.prune_closed_units { unit_mask(salt, self.closed_unit_digests.iter()) } else { 0 };
+        let closed_unit_bloom = zone_map_step::compile_closed_unit_bloom(self.prune_closed_units, mask);
         compiled::compiled(
             self, lattice, *salt, |label| label_stem(salt, label), |unit| salted_unit_tag(salt, unit), closed_unit_bloom,
         )
@@ -267,8 +270,11 @@ impl CompiledZoneMapQuery {
     /// Whether the labels alone decide on this page. A read then leaves out its own test of the page's visibility, which can
     /// only make it open more pages.
     pub fn covers_labels(&self, zm: &PageZoneMap) -> bool {
-        self.clearance.as_ref().is_some_and(|c| c.clause.is_some() && c.domain.matches_flags(zm.flags))
-            && zm.flags & FLAG_HAS_UNLABELED_OR_CONTROL == 0
+        let (has_clause, domain_matches) = match self.clearance.as_ref() {
+            Some(c) => (c.clause.is_some(), c.domain.matches_flags(zm.flags)),
+            None => (false, false),
+        };
+        zone_map_step::covers_labels_valid(has_clause, domain_matches, zm.flags, FLAG_HAS_UNLABELED_OR_CONTROL)
     }
 
     /// Evaluates a standalone page using the conservative salted Bloom summary.
@@ -278,18 +284,19 @@ impl CompiledZoneMapQuery {
 
     /// The slots of this question are those of `lattice` only where both share the dictionary itself.
     fn shares_slots(&self, lattice: &CompiledLabelLattice) -> bool {
-        match (lattice, self.clearance.as_ref().and_then(|clearance| clearance.clause.as_ref())) {
+        let (both_compact, same_stems) = match (lattice, self.clearance.as_ref().and_then(|clearance| clearance.clause.as_ref())) {
             (CompiledLabelLattice::Compact { stems, .. }, Some(LabelClauseMask::Compact { stems: dictionary, .. })) =>
-                Arc::ptr_eq(stems, dictionary),
-            _ => true,
-        }
+                (true, Arc::ptr_eq(stems, dictionary)),
+            _ => (false, false),
+        };
+        zone_map_step::shares_compact_slots(both_compact, same_stems)
     }
 }
 
 impl ZoneMapDecision {
     #[inline]
-    pub const fn may_match(self) -> bool {
-        matches!(self, Self::MayMatch)
+    pub fn may_match(self) -> bool {
+        zone_map_step::decision_may_match(matches!(self, Self::MayMatch))
     }
 }
 
@@ -357,7 +364,7 @@ impl PageZoneMap {
         zone_map_salt: &[u8; 32],
         label_column: Option<&str>,
     ) -> Self {
-        if events.is_empty() {
+        if zone_map_step::stored_events_is_empty(events.len()) {
             return Self::empty();
         }
         let mut builder = PageZoneMapBuilder::new(zone_map_salt);
@@ -373,12 +380,15 @@ impl PageZoneMap {
     /// with zero false negatives. A page that names no unit but states that its rows have one contradicts itself, so it
     /// is read.
     pub fn may_contain_any_erasure_unit(&self, zone_map_salt: &[u8; 32], units: &[[u8; 32]]) -> bool {
-        !units.is_empty() && summary::may_hold(self, unit_mask(zone_map_salt, units.iter()))
+        zone_map_step::may_contain_units_check(
+            units.is_empty(),
+            summary::may_hold(self, unit_mask(zone_map_salt, units.iter())),
+        )
     }
 
     #[inline]
-    pub const fn is_empty(&self) -> bool {
-        (self.flags & FLAG_EMPTY_PAGE) != 0
+    pub fn is_empty(&self) -> bool {
+        zone_map_step::page_is_empty(self.flags, FLAG_EMPTY_PAGE)
     }
 
     /// Refuses a stored summary that no writer makes: with an unknown flag, with a flag that says other than its field, or
@@ -572,12 +582,13 @@ impl PageZoneMapBuilder {
             self.erasure_unit_bloom, units, |unit| unit_bit(&self.zone_map_salt, unit),
         );
         let units = units.unwrap_or_default();
-        let label = label.filter(|label| !label.is_empty() && self.label_column.as_deref() == label_column)
+        let same_col = self.label_column.as_deref() == label_column;
+        let label = label.filter(|label| zone_map_step::observe_label_valid(label.is_empty(), same_col))
             .map(|label| label_stem(&self.zone_map_salt, label));
-        let seen = match header.op {
-            EventOp::Put => Seen::Put { label: label.as_ref(), units },
-            EventOp::Delete | EventOp::Redacted => Seen::Control,
-            EventOp::Erase => Seen::Erase,
+        let seen = match zone_map_step::observe_op_kind(header.op == EventOp::Put, header.op == EventOp::Erase) {
+            zone_map_step::ObserveOpKind::Put => Seen::Put { label: label.as_ref(), units },
+            zone_map_step::ObserveOpKind::Control => Seen::Control,
+            zone_map_step::ObserveOpKind::Erase => Seen::Erase,
         };
         self.fold.observe(header.valid_time.lower().0, header.valid_time.upper().0, seen);
     }
@@ -596,17 +607,13 @@ impl PageZoneMapBuilder {
 
 fn place_of(raw_key: &[u8]) -> Option<&[u8]> {
     let (place, _) = rtdb_value::place::split_key(raw_key)?;
-    (!place.is_empty()).then_some(place)
+    zone_map_step::place_bytes_valid(place.is_empty()).then_some(place)
 }
 
-fn arrow_cell_as_label_bytes<'a>(cell: rtdb_columnar::ArrowCell<'a>) -> Option<&'a [u8]> {
+fn read_cell_label_bytes<'a>(cell: rtdb_columnar::ArrowCell<'a>) -> Option<&'a [u8]> {
     use arrow_array::cast::AsArray;
     use arrow_schema::DataType;
 
-    let cell = cell.physical().ok()?;
-    if cell.is_null().unwrap_or(true) || cell.is_undefined().unwrap_or(true) {
-        return None;
-    }
     match cell.field.data_type() {
         DataType::Binary => Some(cell.array.as_binary::<i32>().value(cell.row)),
         DataType::LargeBinary => Some(cell.array.as_binary::<i64>().value(cell.row)),
@@ -615,6 +622,16 @@ fn arrow_cell_as_label_bytes<'a>(cell: rtdb_columnar::ArrowCell<'a>) -> Option<&
         DataType::LargeUtf8 => Some(cell.array.as_string::<i64>().value(cell.row).as_bytes()),
         _ => None,
     }
+}
+
+fn arrow_cell_as_label_bytes<'a>(cell: rtdb_columnar::ArrowCell<'a>) -> Option<&'a [u8]> {
+    let Ok(cell) = cell.physical() else { return None };
+    let Ok(is_null) = cell.is_null() else { return None };
+    let Ok(is_undef) = cell.is_undefined() else { return None };
+    if !zone_map_step::cell_label_present(is_null, is_undef) {
+        return None;
+    }
+    read_cell_label_bytes(cell)
 }
 
 fn value_as_label_bytes(value: &Value) -> Option<&[u8]> {

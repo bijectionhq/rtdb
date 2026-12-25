@@ -1,0 +1,2282 @@
+{
+  "summary": "Pure Verus-verified state machines and decision steps carved out of plan (rules, expr, relation), lang (cast, functions/comparison), sql (bind/query), xtql (bind), and flight-sql (service).",
+  "caller_sources": [
+    "rust/crates/plan/src/rules.rs",
+    "rust/crates/plan/src/expr.rs",
+    "rust/crates/plan/src/relation.rs",
+    "rust/crates/lang/src/cast.rs",
+    "rust/crates/lang/src/functions/comparison.rs",
+    "rust/crates/sql/src/bind/query.rs",
+    "rust/crates/xtql/src/bind.rs",
+    "rust/crates/flight-sql/src/service.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::rules_step::rewrite_identity_matches": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::selection_movable": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::classify_projection": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::reads_only_side": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::constant_predicate_outcome": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::split_selection_eligible": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::select_below_projection_eligible": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::constants_below_join_eligible": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::condition_below_join_further_eligible": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::scan_predicate_holds_test": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::scan_test_reads_one": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::mark_predicate_matches_output": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::joins_reordered_admissible": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::reorderable_join_eligible": "rust/crates/plan/src/rules_step.rs",
+    "proof::rules_step::encode_filter_in_join_run": "rust/crates/plan/src/rules_step.rs",
+    "proof::expr_step::like_regex_needs_empty_flags": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::series_index_rewrite": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::clock_time_bit_width": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::extract_epoch_on_date_refused": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::extract_casts_to_i32": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::decimal_round_needs_target": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::exact_integer_decimal_precision": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::between_inline_eligible": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::any_of_split_left": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::binary_comparison_result_nullability": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::not_result_nullability": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::parameter_count_after": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::visit_push_action": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::visit_pop_action": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::concat_all_refused": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::arithmetic_check_refused": "rust/crates/plan/src/expr_step.rs",
+    "proof::expr_step::shifted_operand_needs_cast": "rust/crates/plan/src/expr_step.rs",
+    "proof::relation_step::classify_apply_schema": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::apply_single_dependent_column_valid": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::window_offset_valid": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::iid_scan_confinement_allowed": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::relation_parameter_count": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::row_count_bound_valid": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::cross_join_condition_valid": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::join_requires_disjoint_columns": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::scan_volatility_valid": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::count_star_argument_valid": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::aggregate_distinct_allowed": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::percentile_modifiers_valid": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::set_widths_match": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::patch_gap_columns_distinct": "rust/crates/plan/src/relation_step.rs",
+    "proof::relation_step::window_expressions_nonempty": "rust/crates/plan/src/relation_step.rs",
+    "proof::cast_step::cast_plan_forces_stable": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::arrow_cast_eligible": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::classify_arrow_int_cast": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::hex_length_valid": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::hex_byte_from_nibbles": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::decimal_precision_valid": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::decimal_shape_matches": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::in_common_type_identity": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::temporal_precision_clamped": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::time_unit_bit_width": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::classify_timestamp_zone_cast": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::timestamp_rescale_coarsens": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::tick_step_size": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::instant_ticks_checked": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::date_millis_checked": "rust/crates/lang/src/cast_step.rs",
+    "proof::cast_step::leg_volatility_is_stable": "rust/crates/lang/src/cast_step.rs",
+    "proof::comparison_step::binary_arity_valid": "rust/crates/lang/src/comparison_step.rs",
+    "proof::comparison_step::strict_eq_result": "rust/crates/lang/src/comparison_step.rs",
+    "proof::comparison_step::same_value_result": "rust/crates/lang/src/comparison_step.rs",
+    "proof::comparison_step::distinct_from_result": "rust/crates/lang/src/comparison_step.rs",
+    "proof::comparison_step::cmp_short_circuits_null": "rust/crates/lang/src/comparison_step.rs",
+    "proof::comparison_step::arrow_types_comparable": "rust/crates/lang/src/comparison_step.rs",
+    "proof::comparison_step::arrow_column_metadata_eligible": "rust/crates/lang/src/comparison_step.rs",
+    "proof::comparison_step::ordering_to_signum": "rust/crates/lang/src/comparison_step.rs",
+    "proof::comparison_step::boolean_truth_value": "rust/crates/lang/src/comparison_step.rs",
+    "proof::comparison_step::not_operand_admissible": "rust/crates/lang/src/comparison_step.rs",
+    "proof::comparison_step::truth_column_scratch_bytes": "rust/crates/lang/src/comparison_step.rs",
+    "proof::comparison_step::id_eq_any_start": "rust/crates/lang/src/comparison_step.rs",
+    "proof::comparison_step::id_eq_any_fold_step": "rust/crates/lang/src/comparison_step.rs",
+    "proof::comparison_step::truth_test_is_true_mode": "rust/crates/lang/src/comparison_step.rs",
+    "proof::query_bind_step::cte_requires_materialization": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::cte_let_emitted": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::fetch_clause_valid": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::row_count_digits_valid": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::set_op_widths_match": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::pipeline_split_boundary": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::returning_outer_valid": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::select_inferred_group_scope": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::select_needs_having_count_star": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::distinct_order_mode": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::unqualified_wildcard_valid": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::lateral_join_kind_allowed": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::temporal_clause_admitted": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::base_table_name_allowed": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::ranked_table_allowed": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::hybrid_weights_count_valid": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::table_alias_width_valid": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::query_bind_step::rename_unnamed_preserved": "rust/crates/sql/src/query_bind_step.rs",
+    "proof::bind_step::fn_arity_valid": "rust/crates/xtql/src/bind_step.rs",
+    "proof::bind_step::compile_query_arity_valid": "rust/crates/xtql/src/bind_step.rs",
+    "proof::bind_step::subquery_arity_valid": "rust/crates/xtql/src/bind_step.rs",
+    "proof::bind_step::limit_offset_bound_valid": "rust/crates/xtql/src/bind_step.rs",
+    "proof::bind_step::unify_clause_priority": "rust/crates/xtql/src/bind_step.rs",
+    "proof::bind_step::join_dependent_wins": "rust/crates/xtql/src/bind_step.rs",
+    "proof::bind_step::scalar_subquery_width_valid": "rust/crates/xtql/src/bind_step.rs",
+    "proof::bind_step::scalar_argument_demand": "rust/crates/xtql/src/bind_step.rs",
+    "proof::bind_step::sleep_demand_action": "rust/crates/xtql/src/bind_step.rs",
+    "proof::bind_step::count_star_args_valid": "rust/crates/xtql/src/bind_step.rs",
+    "proof::bind_step::unary_aggregate_args_valid": "rust/crates/xtql/src/bind_step.rs",
+    "proof::bind_step::truth_folds_to_true": "rust/crates/xtql/src/bind_step.rs",
+    "proof::bind_step::meets_short_integer_pair": "rust/crates/xtql/src/bind_step.rs",
+    "proof::bind_step::planned_real_needs_round": "rust/crates/xtql/src/bind_step.rs",
+    "proof::bind_step::sort_nulls_first_default": "rust/crates/xtql/src/bind_step.rs",
+    "proof::service_step::active_calls_count_clamped": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::service_step::response_cookie_action": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::service_step::status_counts_changed": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::service_step::is_stateless_analytical_effective": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::service_step::admit_chain_conflicts": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::service_step::existing_session_closed_refused": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::service_step::session_retire_on_revalidate_error": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::service_step::stateless_placement_eligible": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::service_step::session_memory_capacity": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::service_step::routed_delivery_enabled": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::service_step::action_stream_step": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::service_step::session_error_kind": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::service_step::query_ticket_value_bound": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::service_step::query_ticket_charge_bytes": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::service_step::stateless_tx_refused": "rust/crates/flight-sql/src/service_step.rs",
+    "proof::laws::rules_volatility_and_reads_sound": "verification/verus/w10_plsx_steps/laws.rs",
+    "proof::laws::expr_any_of_and_visit_bounds_sound": "verification/verus/w10_plsx_steps/laws.rs",
+    "proof::laws::relation_cross_and_patch_gaps_sound": "verification/verus/w10_plsx_steps/laws.rs",
+    "proof::laws::cast_hex_and_precision_bounds_sound": "verification/verus/w10_plsx_steps/laws.rs",
+    "proof::laws::comparison_scratch_and_signum_sound": "verification/verus/w10_plsx_steps/laws.rs",
+    "proof::laws::query_bind_pipeline_and_returning_sound": "verification/verus/w10_plsx_steps/laws.rs",
+    "proof::laws::xtql_unify_priority_and_truth_fold_sound": "verification/verus/w10_plsx_steps/laws.rs",
+    "proof::laws::flight_service_ticket_and_closed_session_sound": "verification/verus/w10_plsx_steps/laws.rs"
+  },
+  "controls": {
+    "w10_rules_rewrite_identity_always_true": {
+      "defect": "Rewrite identity check always returns true regardless of pointer equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "pub(crate) fn rewrite_identity_matches(same_ptr: bool) -> bool {\n    same_ptr\n}",
+          "replace": "pub(crate) fn rewrite_identity_matches(same_ptr: bool) -> bool {\n    let _ = same_ptr;\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "rewrite_identity_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rules_selection_movable_ignores_volatile": {
+      "defect": "Selection movability check ignores predicate volatility.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    is_filter && !is_volatile\n}",
+          "replace": "    is_filter\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "selection_movable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rules_classify_projection_confuses_extend": {
+      "defect": "Projection classification maps Extend to Replacing instead of Extending.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    } else if is_extend {\n        ProjectionShape::Extending",
+          "replace": "    } else if is_extend {\n        ProjectionShape::Replacing"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "classify_projection",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rules_reads_only_side_allows_empty": {
+      "defect": "reads_only_side allows predicates referencing zero columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    ref_count > 0 && all_in_side\n}",
+          "replace": "    all_in_side\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "reads_only_side",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rules_constant_pred_null_true": {
+      "defect": "Constant predicate evaluation maps Null literal to Some(true) instead of Some(false).",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    } else if is_null {\n        Some(false)",
+          "replace": "    } else if is_null {\n        Some(true)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "constant_predicate_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rules_split_selection_allows_single_conjunct": {
+      "defect": "Split selection eligibility admits a single conjunct.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    !is_volatile && conjunct_count >= 2 && total_count > 0\n}",
+          "replace": "    !is_volatile && conjunct_count >= 1 && total_count > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "split_selection_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rules_select_below_proj_ignores_copying": {
+      "defect": "Select below projection ignores whether projection copies rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    !is_volatile && is_copying\n}",
+          "replace": "    !is_volatile\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "select_below_projection_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rules_constants_below_join_ignores_fixed": {
+      "defect": "Constants below join ignores input_fixed.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    is_inner && !pred_volatile && !cond_volatile && compares_constant && pred_decides && input_fixed\n}",
+          "replace": "    is_inner && !pred_volatile && !cond_volatile && compares_constant && pred_decides\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "constants_below_join_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rules_cond_below_join_ignores_right_fixed": {
+      "defect": "Condition below join further-equalities ignores right_fixed.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    is_steady && is_inner && left_fixed && right_fixed\n}",
+          "replace": "    is_steady && is_inner && left_fixed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "condition_below_join_further_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rules_scan_pred_holds_ignores_contains": {
+      "defect": "Scan predicate containment ignores contains_predicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    same_columns && contains_predicate\n}",
+          "replace": "    same_columns\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "scan_predicate_holds_test",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rules_scan_test_reads_one_allows_zero": {
+      "defect": "Scan single-column test allows zero columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    col_count == 1\n}",
+          "replace": "    col_count <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "scan_test_reads_one",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rules_mark_pred_ignores_args": {
+      "defect": "Mark predicate check ignores whether dependent arguments are empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    args_empty && col_id == output_id\n}",
+          "replace": "    col_id == output_id\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "mark_predicate_matches_output",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rules_joins_reordered_ignores_schema": {
+      "defect": "Joins reordered admissibility ignores output schema equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    !any_volatile && all_further_implied && schema_equal\n}",
+          "replace": "    !any_volatile && all_further_implied\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "joins_reordered_admissible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rules_reorderable_join_ignores_decides": {
+      "defect": "Reorderable join eligibility ignores whether condition is total.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    is_inner_or_cross && !cond_volatile && cond_decides\n}",
+          "replace": "    is_inner_or_cross && !cond_volatile\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "reorderable_join_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rules_encode_filter_ignores_decides": {
+      "defect": "Join-run filter encoding ignores whether predicate is total.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "find": "    !is_volatile && pred_decides\n}",
+          "replace": "    !is_volatile\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/rules_step.rs",
+          "function": "encode_filter_in_join_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_like_regex_ignores_arity": {
+      "defect": "LIKE_REGEX padding check ignores arg_count == 2.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    is_like_regex && arg_count == 2 && any_null_or_undef\n}",
+          "replace": "    is_like_regex && any_null_or_undef\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "like_regex_needs_empty_flags",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_series_rewrite_confuses_nth": {
+      "defect": "Series index rewrite maps Nth to Cardinality.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    } else if !is_cardinality && is_nth && arg_count == 2 && is_i64_series && !is_nothing_type {\n        SeriesIndexRewrite::Nth",
+          "replace": "    } else if !is_cardinality && is_nth && arg_count == 2 && is_i64_series && !is_nothing_type {\n        SeriesIndexRewrite::Cardinality"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "series_index_rewrite",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_clock_time_width_always_64": {
+      "defect": "Clock time bit width always returns 64 even for Second/Millisecond.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    if is_second_or_milli { 32 } else { 64 }\n}",
+          "replace": "    let _ = is_second_or_milli; 64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "clock_time_bit_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_extract_epoch_ignores_date": {
+      "defect": "EXTRACT EPOCH refusal check ignores whether source has a date leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    is_epoch && has_date_leg\n}",
+          "replace": "    is_epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "extract_epoch_on_date_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_extract_casts_ignores_nanosecond": {
+      "defect": "EXTRACT I32 cast check ignores NANOSECOND field.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    !is_epoch && !is_nanosecond\n}",
+          "replace": "    !is_epoch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "extract_casts_to_i32",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_decimal_round_allows_empty": {
+      "defect": "Decimal round target check ignores shape_count > 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    shape_count > 0 && !(arg_count == 1 && decimal_count == shape_count)\n}",
+          "replace": "    !(arg_count == 1 && decimal_count == shape_count)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "decimal_round_needs_target",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_exact_int_precision_u64_wrong": {
+      "defect": "Exact integer decimal precision returns 19 for unsigned 64-bit integers.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "        if signed { Some(19) } else { Some(20) }",
+          "replace": "        let _ = signed; Some(19)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "exact_integer_decimal_precision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_between_inline_ignores_high": {
+      "defect": "BETWEEN inline check ignores whether high bound is inline.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    operand_inline && low_inline && high_inline\n}",
+          "replace": "    operand_inline && low_inline\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "between_inline_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_any_of_split_zero": {
+      "defect": "any_of_split_left returns 0 instead of count / 2.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "pub(crate) fn any_of_split_left(count: usize) -> usize {\n    count / 2\n}",
+          "replace": "pub(crate) fn any_of_split_left(count: usize) -> usize {\n    let _ = count;\n    0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "any_of_split_left",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_binary_cmp_null_returns_bool": {
+      "defect": "Binary comparison typing returns Bool instead of NullOnly on null-only operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    if left_null_only || right_null_only {\n        NullabilityOutcome::NullOnly",
+          "replace": "    if left_null_only || right_null_only {\n        NullabilityOutcome::Bool { nullable }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "binary_comparison_result_nullability",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_not_null_returns_bool": {
+      "defect": "NOT typing returns Bool instead of NullOnly on null-only operand.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    if is_null_only {\n        NullabilityOutcome::NullOnly",
+          "replace": "    if is_null_only {\n        NullabilityOutcome::Bool { nullable }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "not_result_nullability",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_param_count_drops_plus_one": {
+      "defect": "Parameter count update omits +1 for zero-based index.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    let needed = param_index.saturating_add(1);",
+          "replace": "    let needed = param_index;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "parameter_count_after",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_visit_push_ignores_cap": {
+      "defect": "Visit stack push always spills even when inline capacity is available.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    if spill_empty && inline_len < inline_cap {\n        VisitStackPush::Inline { next_len: inline_len + 1 }",
+          "replace": "    if spill_empty && inline_len < inline_cap {\n        VisitStackPush::Spill"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "visit_push_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_visit_pop_ignores_spill": {
+      "defect": "Visit stack pop returns Done even when spill is non-empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    if !spill_empty {\n        VisitStackPop::FromSpill",
+          "replace": "    if !spill_empty {\n        VisitStackPop::Done"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "visit_pop_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_concat_refused_ignores_all_null": {
+      "defect": "Concat refusal check ignores whether all output types are Null.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    has_refused && all_types_null\n}",
+          "replace": "    has_refused\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "concat_all_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_arith_refused_ignores_computed": {
+      "defect": "Arithmetic check refuses even when another leg pair computed.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    has_refused && !any_computed\n}",
+          "replace": "    has_refused\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "arithmetic_check_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_expr_shifted_operand_ignores_narrow": {
+      "defect": "Shifted operand cast check ignores narrow signed type check.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "find": "    !is_literal_param_or_cast && non_null_leg_count == 1 && is_narrow_signed\n}",
+          "replace": "    !is_literal_param_or_cast && non_null_leg_count == 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/expr_step.rs",
+          "function": "shifted_operand_needs_cast",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_apply_schema_ignores_unexpected_output": {
+      "defect": "Apply schema classification allows scalar output on Inner apply.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "        ApplyKindTag::Inner => {\n            if has_output { ApplySchemaMode::UnexpectedOutput } else { ApplySchemaMode::RelationalConcat }\n        }",
+          "replace": "        ApplyKindTag::Inner => {\n            let _ = has_output; ApplySchemaMode::RelationalConcat\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "classify_apply_schema",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_apply_dep_col_allows_zero": {
+      "defect": "Mark/Scalar dependent column check allows zero columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    dep_col_count == 1\n}",
+          "replace": "    dep_col_count <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "apply_single_dependent_column_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_window_offset_always_true": {
+      "defect": "Window offset validation accepts values exceeding i64::MAX.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    offset <= i64::MAX as u64\n}",
+          "replace": "    let _ = offset; true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "window_offset_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_iid_confinement_ignores_row_numbers": {
+      "defect": "IID scan confinement ignores row-numbering expressions.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    !has_row_numbers && (is_stored_scan || (is_passthrough_unary && child_allowed))\n}",
+          "replace": "    is_stored_scan || (is_passthrough_unary && child_allowed)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "iid_scan_confinement_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_param_count_none_one": {
+      "defect": "Relation parameter count returns 1 when no parameters exist.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "        None => 0,\n    }",
+          "replace": "        None => 1,\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "relation_parameter_count",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_row_count_allows_negative": {
+      "defect": "Row count bound check allows negative signed integer literals.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    is_param || (is_signed_int_literal && int_val >= 0)\n}",
+          "replace": "    is_param || is_signed_int_literal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "row_count_bound_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_cross_join_allows_condition": {
+      "defect": "Cross join validation permits a join condition.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    !(is_cross && has_condition)\n}",
+          "replace": "    let _ = (is_cross, has_condition); true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "cross_join_condition_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_join_disjoint_inverted": {
+      "defect": "Join disjoint-column check is inverted.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "pub(crate) fn join_requires_disjoint_columns(is_semi_or_anti: bool) -> bool {\n    is_semi_or_anti\n}",
+          "replace": "pub(crate) fn join_requires_disjoint_columns(is_semi_or_anti: bool) -> bool {\n    !is_semi_or_anti\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "join_requires_disjoint_columns",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_scan_volatility_ignores_preds": {
+      "defect": "Scan volatility check ignores volatile scan predicates.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    !valid_drawn && !system_drawn && !any_pred_volatile\n}",
+          "replace": "    !valid_drawn && !system_drawn\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "scan_volatility_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_count_star_arg_inverted": {
+      "defect": "COUNT(*) argument check accepts argument on COUNT(*).",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    is_count_star == !has_argument\n}",
+          "replace": "    is_count_star == has_argument\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "count_star_argument_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_agg_distinct_always_allowed": {
+      "defect": "Aggregate DISTINCT check allows unsupported aggregates.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    !distinct || supports_distinct\n}",
+          "replace": "    let _ = (distinct, supports_distinct); true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "aggregate_distinct_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_percentile_allows_order_by": {
+      "defect": "Percentile modifier validation ignores non-empty ORDER BY.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    !is_percentile || (!distinct && order_by_empty)\n}",
+          "replace": "    !is_percentile || !distinct\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "percentile_modifiers_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_set_widths_ignores_right": {
+      "defect": "Set width validation ignores right input width.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    out_len == left_len && out_len == right_len\n}",
+          "replace": "    out_len == left_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "set_widths_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_patch_gaps_allows_dup_doc": {
+      "defect": "PatchGaps column distinctness omits valid_to != document.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "        && valid_from != document\n        && valid_to != document\n}",
+          "replace": "        && valid_from != document\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "patch_gap_columns_distinct",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_rel_window_exprs_allows_empty": {
+      "defect": "Window expressions check allows empty list.",
+      "mutate": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "find": "    count > 0\n}",
+          "replace": "    let _ = count; true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/plan/src/relation_step.rs",
+          "function": "window_expressions_nonempty",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_forces_stable_ignores_zone": {
+      "defect": "Cast volatility check ignores reads_session_zone.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    is_reg_target || reads_session_zone\n}",
+          "replace": "    is_reg_target\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "cast_plan_forces_stable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_arrow_eligible_ignores_metadata": {
+      "defect": "Direct Arrow cast eligibility ignores empty field metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    has_supported_target && is_column_operand && metadata_empty\n}",
+          "replace": "    has_supported_target && is_column_operand\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "arrow_cast_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_arrow_int_confuses_i32": {
+      "defect": "Arrow signed integer cast maps 32-bit target to I64.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    } else if bits == 32 {\n        ArrowIntCastKind::I32",
+          "replace": "    } else if bits == 32 {\n        ArrowIntCastKind::I64"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "classify_arrow_int_cast",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_hex_length_allows_odd": {
+      "defect": "Hex length validation accepts odd-length strings.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    utf16_len % 2 == 0\n}",
+          "replace": "    let _ = utf16_len; true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "hex_length_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_hex_nibble_drops_low": {
+      "defect": "Hex byte assembly drops low nibble.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    high * 16 + low\n}",
+          "replace": "    high * 16\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "hex_byte_from_nibbles",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_decimal_precision_allows_zero": {
+      "defect": "Decimal precision check allows zero precision.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    precision > 0\n}",
+          "replace": "    precision >= 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "decimal_precision_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_decimal_shape_ignores_width": {
+      "defect": "Decimal shape identity ignores bit_width equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    src_p == dst_p && src_s == dst_s && src_w == dst_w\n}",
+          "replace": "    src_p == dst_p && src_s == dst_s\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "decimal_shape_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_in_common_ignores_join": {
+      "defect": "in_common_type identity check ignores join_equals_common.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    is_nothing || same_type || join_equals_common\n}",
+          "replace": "    is_nothing || same_type\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "in_common_type_identity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_precision_unclamped_high": {
+      "defect": "Temporal precision clamping fails to cap values above 9.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    } else if raw > 9 {\n        9",
+          "replace": "    } else if raw > 9 {\n        raw"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "temporal_precision_clamped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_time_bit_width_always_64": {
+      "defect": "Time bit width returns 64 even for Second/Millisecond.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    if is_second_or_milli { 32 } else { 64 }\n}",
+          "replace": "    let _ = is_second_or_milli; 64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "time_unit_bit_width",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_ts_zone_confuses_local_to_zoned": {
+      "defect": "Timestamp zone cast maps LocalToZoned to Rescale.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    } else if !src_zoned {\n        TimestampZoneStep::LocalToZoned",
+          "replace": "    } else if !src_zoned {\n        TimestampZoneStep::Rescale"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "classify_timestamp_zone_cast",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_ts_rescale_allows_equal": {
+      "defect": "Timestamp coarsen check uses <= instead of <.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    to_rank < from_rank\n}",
+          "replace": "    to_rank <= from_rank\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "timestamp_rescale_coarsens",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_tick_step_allows_zero": {
+      "defect": "Tick step size returns 0 when divisor exceeds units_per_second.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    if q >= 1 { q } else { 1 }\n}",
+          "replace": "    q\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "tick_step_size",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_instant_ticks_drops_sub": {
+      "defect": "Instant ticks calculation drops sub-second ticks.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    scaled.checked_add(sub)\n}",
+          "replace": "    Some(scaled)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "instant_ticks_checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_date_millis_always_none": {
+      "defect": "Date millis calculation always returns None.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    days.checked_mul(millis_per_day)\n}",
+          "replace": "    let _ = (days, millis_per_day); None\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "date_millis_checked",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cast_leg_vol_ignores_same_type": {
+      "defect": "Leg cast volatility marks identical types as Stable.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "find": "    !same_type && (is_reg_to_utf8 || is_local_to_ts || is_zoned_to_local_or_text)\n}",
+          "replace": "    is_reg_to_utf8 || is_local_to_ts || is_zoned_to_local_or_text\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/cast_step.rs",
+          "function": "leg_volatility_is_stable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_binary_arity_allows_three": {
+      "defect": "Binary arity check allows >= 2 arguments.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "    arg_count == 2\n}",
+          "replace": "    arg_count >= 2\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "binary_arity_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_strict_eq_allows_sets": {
+      "defect": "Strict equality allows two sets to compare equal.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "    !both_sets && values_equal\n}",
+          "replace": "    values_equal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "strict_eq_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_same_value_ignores_null_pair": {
+      "defect": "Same-value equality ignores (null, null) pair.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "    (a_null && b_null) || is_same\n}",
+          "replace": "    is_same\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "same_value_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_distinct_from_not_negated": {
+      "defect": "IS DISTINCT FROM fails to negate not_distinct.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "    !not_distinct\n}",
+          "replace": "    not_distinct\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "distinct_from_result",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_short_circuit_requires_both_null": {
+      "defect": "Null short-circuit requires both operands null instead of either.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "    a_null || b_null\n}",
+          "replace": "    a_null && b_null\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "cmp_short_circuits_null",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_arrow_types_ignores_same": {
+      "defect": "Arrow type comparability ignores type equality.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "    left_present && right_present && same_type\n}",
+          "replace": "    left_present && right_present\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "arrow_types_comparable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_arrow_meta_always_true": {
+      "defect": "Arrow column metadata check always accepts non-empty metadata.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "pub(crate) fn arrow_column_metadata_eligible(metadata_empty: bool) -> bool {\n    metadata_empty\n}",
+          "replace": "pub(crate) fn arrow_column_metadata_eligible(metadata_empty: bool) -> bool {\n    let _ = metadata_empty;\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "arrow_column_metadata_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_signum_flips_greater": {
+      "defect": "Ordering signum returns -1 for Greater.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "    } else if is_greater {\n        1",
+          "replace": "    } else if is_greater {\n        -1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "ordering_to_signum",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_boolean_truth_inverted": {
+      "defect": "XTQL boolean truth value is inverted.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "    !is_missing_or_null_or_false\n}",
+          "replace": "    is_missing_or_null_or_false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "boolean_truth_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_not_operand_always_true": {
+      "defect": "NOT operand admissibility always returns true.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "pub(crate) fn not_operand_admissible(is_absent_null_or_bool: bool) -> bool {\n    is_absent_null_or_bool\n}",
+          "replace": "pub(crate) fn not_operand_admissible(is_absent_null_or_bool: bool) -> bool {\n    let _ = is_absent_null_or_bool;\n    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "not_operand_admissible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_truth_scratch_drops_ceil": {
+      "defect": "Truth column scratch byte computation omits ceiling remainder.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "    let ceil_bytes = if rem == 0 { whole } else { whole + 1 };",
+          "replace": "    let _ = rem; let ceil_bytes = whole;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "truth_column_scratch_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_id_eq_any_empty_scans": {
+      "defect": "id_eq_any_start scans empty list instead of returning EmptyList.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "    } else if items_empty {\n        IdEqAnyStart::EmptyList",
+          "replace": "    } else if items_empty {\n        IdEqAnyStart::Scan"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "id_eq_any_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_id_eq_any_fold_never_stops": {
+      "defect": "id_eq_any fold never sets stop_early even on Some(true).",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "    let stop_early = matches!(next_found, Some(true));",
+          "replace": "    let stop_early = false;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "id_eq_any_fold_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_cmp_truth_mode_inverted": {
+      "defect": "Truth test mode selection is inverted.",
+      "mutate": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "find": "pub(crate) fn truth_test_is_true_mode(expected: bool) -> bool {\n    expected\n}",
+          "replace": "pub(crate) fn truth_test_is_true_mode(expected: bool) -> bool {\n    !expected\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/lang/src/comparison_step.rs",
+          "function": "truth_test_is_true_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_cte_mat_ignores_volatile": {
+      "defect": "CTE materialization ignores query volatility.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    asked_materialized || is_volatile\n}",
+          "replace": "    asked_materialized\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "cte_requires_materialization",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_cte_let_ignores_referenced": {
+      "defect": "CTE Let emission ignores whether binding was referenced.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    asked_materialized || was_referenced\n}",
+          "replace": "    asked_materialized\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "cte_let_emitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_fetch_allows_with_ties": {
+      "defect": "FETCH validation permits WITH TIES.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    !with_ties && !has_limit\n}",
+          "replace": "    !has_limit\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "fetch_clause_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_row_count_allows_empty_digits": {
+      "defect": "Row count validation allows empty numeric string.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    is_param || (is_number && nonempty && all_ascii_digits)\n}",
+          "replace": "    is_param || (is_number && all_ascii_digits)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "row_count_digits_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_set_widths_always_true": {
+      "defect": "Set operation width check always returns true.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    left_len == right_len\n}",
+          "replace": "    let _ = (left_len, right_len); true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "set_op_widths_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_pipeline_split_allows_end": {
+      "defect": "Pipeline split allows boundary == tail_count.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    if boundary < tail_count {\n        Some(boundary)",
+          "replace": "    if boundary <= tail_count {\n        Some(boundary)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "pipeline_split_boundary",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_returning_allows_windows": {
+      "defect": "RETURNING validation ignores outer window functions.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    agg_count == 0 && win_count == 0\n}",
+          "replace": "    agg_count == 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "returning_outer_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_inferred_group_ignores_empty_set": {
+      "defect": "Inferred group scope ignores empty grouping set.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    groups_empty && !empty_grouping_set && (has_aggregates || has_having)\n}",
+          "replace": "    groups_empty && (has_aggregates || has_having)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "select_inferred_group_scope",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_having_count_star_ignores_empty": {
+      "defect": "Synthetic HAVING COUNT(*) ignores whether aggregates are empty.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    has_inferred_scope && aggregates_empty\n}",
+          "replace": "    has_inferred_scope\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "select_needs_having_count_star",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_distinct_order_always_after": {
+      "defect": "DISTINCT/ORDER BY mode always chooses SortBeforeDistinct.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    if distinct && order_uses_projection {\n        DistinctOrderMode::DistinctBeforeSort",
+          "replace": "    if distinct && order_uses_projection {\n        DistinctOrderMode::SortBeforeDistinct"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "distinct_order_mode",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_wildcard_allows_middle": {
+      "defect": "Unqualified wildcard validation ignores position at start or end.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    wildcard_count == 1\n        && (first_index == 0 || (first_index < projection_len && first_index + 1 == projection_len))\n}",
+          "replace": "    wildcard_count == 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "unqualified_wildcard_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_lateral_allows_right_full": {
+      "defect": "Lateral join validation allows RIGHT/FULL OUTER with captures.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    !(has_captures && is_right_or_full)\n}",
+          "replace": "    let _ = (has_captures, is_right_or_full); true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "lateral_join_kind_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_temporal_clause_allows_portion_in_query": {
+      "defect": "Temporal clause check allows FOR PORTION OF outside DML.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    (!portion || allow_dml_forms) && (!open_ended_from_to || allow_dml_forms)\n}",
+          "replace": "    !open_ended_from_to || allow_dml_forms\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "temporal_clause_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_base_table_allows_three_part_dml": {
+      "defect": "Base table name check allows 3-part DML names.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    is_query || part_count <= 2\n}",
+          "replace": "    is_query || part_count <= 3\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "base_table_name_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_ranked_table_allows_ordinality": {
+      "defect": "Ranked table check permits WITH ORDINALITY.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    is_query && !with_ordinality\n}",
+          "replace": "    is_query\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "ranked_table_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_hybrid_weights_allows_three": {
+      "defect": "Hybrid weights count allows 3 weights.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    weight_count <= 2\n}",
+          "replace": "    weight_count <= 3\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "hybrid_weights_count_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_table_alias_width_ignores_ord": {
+      "defect": "Table alias width ignores WITH ORDINALITY column.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    let expected: usize = if with_ordinality { 2 } else { 1 };",
+          "replace": "    let _ = with_ordinality; let expected: usize = 1;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "table_alias_width_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_sql_rename_unnamed_ignores_hidden": {
+      "defect": "Rename unnamed preservation ignores hidden status.",
+      "mutate": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "find": "    was_unnamed && (is_hidden || !has_column_renames)\n}",
+          "replace": "    was_unnamed && !has_column_renames\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/sql/src/query_bind_step.rs",
+          "function": "rename_unnamed_preserved",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_fn_arity_ignores_indices": {
+      "defect": "XTQL function arity check ignores parameter_indices length.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "        Some(n) => n == param_count,",
+          "replace": "        Some(_) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "fn_arity_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_compile_query_arity_always_true": {
+      "defect": "compile_query_in arity check always returns true.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    param_count == arg_count\n}",
+          "replace": "    let _ = (param_count, arg_count); true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "compile_query_arity_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_subquery_arity_allows_nonfn_args": {
+      "defect": "Subquery arity allows arguments for non-function query.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "        Some(n) => if is_fn { n == param_count } else { n == 0 },",
+          "replace": "        Some(n) => if is_fn { n == param_count } else { true },"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "subquery_arity_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_limit_offset_allows_negative": {
+      "defect": "XTQL LIMIT/OFFSET bound check permits negative literals.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    is_param || (is_i64_literal && value >= 0)\n}",
+          "replace": "    is_param || is_i64_literal\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "limit_offset_bound_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_unify_priority_unclamped": {
+      "defect": "Unify clause priority fails to clamp tag >= 4 to 4.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    if tag < 4 { tag } else { 4 }\n}",
+          "replace": "    tag\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "unify_clause_priority",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_join_dep_wins_ignores_outer": {
+      "defect": "Dependent-wins check ignores outer flag.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    outer && has_apply_args\n}",
+          "replace": "    has_apply_args\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "join_dependent_wins",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_scalar_subquery_allows_zero": {
+      "defect": "Scalar subquery width check allows zero columns.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    col_count == 1\n}",
+          "replace": "    col_count <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "scalar_subquery_width_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_scalar_demand_unreachable_value": {
+      "defect": "Scalar argument demand returns Value instead of NullOnly when unreachable.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    if !reachable || is_null_only_fn {\n        ArgDemandKind::NullOnly",
+          "replace": "    if !reachable || is_null_only_fn {\n        ArgDemandKind::Value"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "scalar_argument_demand",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_sleep_demand_ignores_null_fold": {
+      "defect": "Sleep demand action falls back instead of folding null under NullOnly/Coalesce.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "        ArgDemandKind::NullOnly | ArgDemandKind::Coalesce if result_is_null => {\n            SleepDemandAction::FoldNull\n        }",
+          "replace": "        ArgDemandKind::NullOnly | ArgDemandKind::Coalesce if result_is_null => {\n            SleepDemandAction::FallbackCall\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "sleep_demand_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_count_star_allows_arg": {
+      "defect": "row-count argument check permits one argument.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    arg_count == 0\n}",
+          "replace": "    arg_count <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "count_star_args_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_unary_agg_allows_zero": {
+      "defect": "Unary aggregate argument check permits zero arguments.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    arg_count == 1\n}",
+          "replace": "    arg_count <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "unary_aggregate_args_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_truth_folds_nullable": {
+      "defect": "truth_folds_to_true folds nullable expressions to true.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    !demand_payload && !selects_payload && !is_nothing && !nullable && !has_bool_leg\n}",
+          "replace": "    !demand_payload && !selects_payload && !is_nothing && !has_bool_leg\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "truth_folds_to_true",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_meets_short_int_asymmetric": {
+      "defect": "Short integer real pair check ignores (left_short && right_real).",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    (left_real && right_short) || (left_short && right_real)\n}",
+          "replace": "    left_real && right_short\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "meets_short_integer_pair",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_planned_real_ignores_f64": {
+      "defect": "Planned real rounding check ignores presence of F64 leg.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "    rounds && has_f32 && !has_f64\n}",
+          "replace": "    rounds && has_f32\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "planned_real_needs_round",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_xtql_sort_nulls_first_ignores_explicit": {
+      "defect": "Sort nulls_first default ignores explicit override.",
+      "mutate": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "find": "        Some(v) => v,",
+          "replace": "        Some(_) => descending,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/xtql/src/bind_step.rs",
+          "function": "sort_nulls_first_default",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_active_calls_returns_zero": {
+      "defect": "Active calls count clamp always returns 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    if inside <= (usize::MAX as u64) {\n        inside as usize\n    } else {\n        usize::MAX\n    }",
+          "replace": "    let _ = inside;\n    0"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "active_calls_count_clamped",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_cookie_action_skips_clear": {
+      "defect": "Closed non-minted session skips clearing cookie.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "        if !minted {\n            ResponseCookieAction::ClearCookie",
+          "replace": "        if !minted {\n            ResponseCookieAction::None"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "response_cookie_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_status_counts_ignores_prepared": {
+      "defect": "Status change check ignores prepared_statements count.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    old_sessions != new_sessions || old_txs != new_txs || old_prepared != new_prepared\n}",
+          "replace": "    old_sessions != new_sessions || old_txs != new_txs\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "status_counts_changed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_stateless_ignores_node": {
+      "defect": "Stateless analytical check ignores node stateless mode.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    transport_stateless || node_stateless\n}",
+          "replace": "    transport_stateless\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "is_stateless_analytical_effective",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_chain_conflicts_ignores_forwarded": {
+      "defect": "Capability chain conflict check ignores forwarded_peer.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    has_chain && (has_cookie || has_bearer || has_forwarded_peer)\n}",
+          "replace": "    has_chain && (has_cookie || has_bearer)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "admit_chain_conflicts",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_closed_session_allows_ordinary": {
+      "defect": "Closed session refusal check never refuses ordinary routes.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    session_closed && !is_session_close_route\n}",
+          "replace": "    let _ = (session_closed, is_session_close_route); false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "existing_session_closed_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_retire_on_revalidate_inverted": {
+      "defect": "Session retirement on revalidation error is inverted.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    !leaves_unjudged\n}",
+          "replace": "    leaves_unjudged\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "session_retire_on_revalidate_error",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_stateless_placement_ignores_verified": {
+      "defect": "Stateless placement check ignores verified forwarded attachment.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    is_stateless_analytical && !has_verified_attachment && catalog_missing && has_stateless_port\n}",
+          "replace": "    is_stateless_analytical && catalog_missing && has_stateless_port\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "stateless_placement_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_session_mem_drops_base": {
+      "defect": "Session memory capacity drops 1024-byte base.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    1024usize.checked_add(name_len)\n}",
+          "replace": "    0usize.checked_add(name_len)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "session_memory_capacity",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_routed_delivery_ignores_forward": {
+      "defect": "Routed delivery check ignores gateway forward header.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    is_isolated_watch || is_forward\n}",
+          "replace": "    is_isolated_watch\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "routed_delivery_enabled",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_action_stream_continues_on_err": {
+      "defect": "Action stream continues after an error instead of stopping.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    } else if next_is_err {\n        ActionStreamStep::YieldThenStop",
+          "replace": "    } else if next_is_err {\n        ActionStreamStep::YieldContinue"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "action_stream_step",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_session_error_swaps_kind": {
+      "defect": "Session error classification maps bearer to NotFound.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    if has_bearer {\n        SessionErrorKind::Unauthenticated",
+          "replace": "    if has_bearer {\n        SessionErrorKind::NotFound"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "session_error_kind",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_ticket_value_bound_drops_value": {
+      "defect": "Query ticket value bound drops value_len.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    prefix.checked_add(value_len)\n}",
+          "replace": "    Some(prefix)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "query_ticket_value_bound",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_ticket_charge_drops_headroom": {
+      "defect": "Query ticket charge omits 128-byte headroom.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    let charge = match bound.checked_add(128) {",
+          "replace": "    let charge = match bound.checked_add(0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "query_ticket_charge_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_flight_stateless_tx_allows_tx": {
+      "defect": "Stateless transaction refusal check ignores has_transaction_id.",
+      "mutate": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "find": "    is_stateless_placement && has_transaction_id\n}",
+          "replace": "    let _ = (is_stateless_placement, has_transaction_id); false\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/flight-sql/src/service_step.rs",
+          "function": "stateless_tx_refused",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

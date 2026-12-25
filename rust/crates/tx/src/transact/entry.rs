@@ -28,6 +28,9 @@ use rtdb_format::event::{DecisionBinding, EventAdmission};
 use rtdb_typed::generation_floor::GenerationFloors;
 use rtdb_value::{coord::{HOME_OWNER, Version}, error::{Anomaly, Result}, id::TableRef, timestamp::Timestamp};
 
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod entry_step;
+
 use super::{BranchTable, ResolvedTransact, TransactionRecord, stated};
 use crate::record_effect::Effect;
 use crate::errors::invalid_record;
@@ -64,21 +67,33 @@ impl Metadata {
     pub fn defines(&self) -> &[(TableRef, BranchTable)] { &self.defines }
 
     pub fn is_empty(&self) -> bool {
-        !self.has_stored_edits() && self.generation_floors.is_none()
+        entry_step::metadata_is_empty(self.has_stored_edits(), self.generation_floors.is_some())
     }
 
     // The applied branch and request bind the raises even when there are no owner sections.
     fn has_stored_edits(&self) -> bool {
-        self.has_non_staging_edits() || self.staging.is_some() || self.custody_edep.is_some()
+        entry_step::metadata_has_stored_edits(
+            self.has_non_staging_edits(),
+            self.staging.is_some(),
+            self.custody_edep.is_some(),
+        )
     }
 
     pub(crate) fn has_non_staging_edits(&self) -> bool {
-        !self.defines.is_empty() || self.hold.is_some() || self.fence_edits.is_some()
-            || self.set_globals.is_some() || self.instant_series.is_some() || self.owner_counter_edit.is_some()
+        entry_step::metadata_has_non_staging(
+            self.defines.is_empty(),
+            self.hold.is_some(),
+            self.fence_edits.is_some(),
+            self.set_globals.is_some(),
+            self.instant_series.is_some(),
+            self.owner_counter_edit.is_some(),
+        )
     }
 
     pub(super) fn set_custody_edep(&mut self, cover: Option<u64>, effects: &[Effect]) {
-        self.custody_edep = cover.filter(|_| writes_edep(effects) || !self.instant_edits().is_empty()).map(CustodyEdep);
+        self.custody_edep = cover
+            .filter(|_| entry_step::custody_edep_applicable(writes_edep(effects), self.instant_edits().is_empty()))
+            .map(CustodyEdep);
     }
 
     pub fn generation_floors(&self) -> Option<&GenerationFloors> {
@@ -122,7 +137,7 @@ impl Metadata {
                 _ => {}
             }
         }
-        self.instant_series = (!registrations.is_empty() || !edits.is_empty())
+        self.instant_series = entry_step::instant_series_delta_non_empty(registrations.is_empty(), edits.is_empty())
             .then_some(InstantSeriesDelta { version, registrations, edits });
     }
 
@@ -408,19 +423,29 @@ impl MetadataSections {
         })
     }
 
-    fn encode(&self) -> Result<Vec<Section>> {
-        let mut sections = Vec::new();
+    fn encode_primary_sections(&self, sections: &mut Vec<Section>) -> Result<()> {
         if let Some(definitions) = &self.definitions { sections.push(Framed::encode(definitions)?); }
         if let Some(hold) = &self.hold { sections.push(Framed::encode(hold)?); }
         if let Some(staging) = &self.staging { sections.push(Framed::encode(staging)?); }
         if let Some(edits) = &self.fence_edits { sections.push(Framed::encode(edits)?); }
         if let Some(delta) = &self.instant_series { sections.push(Framed::encode(delta)?); }
         if let Some(changes) = &self.set_globals { sections.push(Framed::encode(changes)?); }
+        Ok(())
+    }
+
+    fn encode_aux_sections(&self, sections: &mut Vec<Section>) -> Result<()> {
         if let Some(edit) = &self.owner_counter_edit { sections.push(Framed::encode(edit)?); }
         if let Some(stamp) = &self.custody_edep { sections.push(Framed::encode(stamp)?); }
         if let Some(erase) = &self.text_erase { sections.push(Framed::encode(erase)?); }
         if let Some(writes) = &self.text_writes { sections.push(Framed::encode(writes)?); }
         if let Some(addresses) = &self.row_addresses { sections.push(Framed::encode(addresses)?); }
+        Ok(())
+    }
+
+    fn encode(&self) -> Result<Vec<Section>> {
+        let mut sections = Vec::new();
+        self.encode_primary_sections(&mut sections)?;
+        self.encode_aux_sections(&mut sections)?;
         Ok(sections)
     }
 
@@ -451,36 +476,46 @@ fn writes_edep(effects: &[Effect]) -> bool {
 
 
 impl ResolvedTransact {
-    /// Checks every owner section the record carries beside its batch against the decision it records.
-    pub(super) fn check_owner_sections(&self) -> Result<()> {
+    fn check_erasure_marker_effects(&self) -> Result<()> {
         // Only a selected adapter erase writes local markers. A family resolution
         // authenticates the issuer, position and exact digest list in its own ticket.
-        if self.adapter_frame.is_none() && self.effects.iter().any(|effect| matches!(effect,
+        let has_marker = self.effects.iter().any(|effect| matches!(effect,
             Effect::Put { table, .. } if *table == crate::erased_units::marker_table()
-        )) {
+        ));
+        if !entry_step::marker_put_admitted(self.adapter_frame.is_some(), has_marker) {
             return Err(invalid_record());
         }
-        if self.effects.iter().any(|effect| matches!(effect, Effect::FamilyErase { .. }))
-            && !self.is_family_erase_resolution()
-        {
+        let has_family = self.effects.iter().any(|effect| matches!(effect, Effect::FamilyErase { .. }));
+        if !entry_step::family_erase_admitted(has_family, self.is_family_erase_resolution()) {
             return Err(invalid_record());
         }
+        Ok(())
+    }
+
+    fn check_held_and_owed_effects(&self) -> Result<()> {
         // Copies go ahead of their erase, and leave without it, in the writer's own records alone. The erase that keeps them
         // closes the units, and its replay checks that it names all of them.
         let steps: Vec<_> = self.effects.iter().filter_map(|effect| match effect { Effect::HeldCopies { step, .. } => Some(*step), _ => None }).collect();
-        let owned = match steps.as_slice() {
-            [] => true,
-            [HeldCopiesStep::Finished { .. }] => self.adapter_frame.is_some() && !crate::record_effect::closed_by(&self.effects).is_empty(),
-            _ => self.is_held_copies_record(),
-        };
-        if !owned { return Err(invalid_record()); }
+        let single_finished = matches!(steps.as_slice(), [HeldCopiesStep::Finished { .. }]);
+        let closed_empty = crate::record_effect::closed_by(&self.effects).is_empty();
+        if !entry_step::held_copies_steps_admitted(
+            steps.len(), single_finished, self.adapter_frame.is_some(), closed_empty, self.is_held_copies_record(),
+        ) {
+            return Err(invalid_record());
+        }
         // Only an adapter batch that closes a unit leaves rows to later records. Its replay checks which of them it names
         // itself ([`rtdb_typed::erase::parts::names_only_changed`]).
         let owed = self.effects.iter().filter(|effect| matches!(effect, Effect::RowsOwed { .. })).count();
-        if owed > 1 || owed == 1 && (self.adapter_frame.is_none() || crate::record_effect::closed_by(&self.effects).is_empty())
-        {
+        if !entry_step::rows_owed_admitted(owed, self.adapter_frame.is_some(), closed_empty) {
             return Err(invalid_record());
         }
+        Ok(())
+    }
+
+    /// Checks every owner section the record carries beside its batch against the decision it records.
+    pub(super) fn check_owner_sections(&self) -> Result<()> {
+        self.check_erasure_marker_effects()?;
+        self.check_held_and_owed_effects()?;
         if let Some(delta) = &self.metadata.instant_series {
             delta.require_cut(self.receipt.timed_cut())?;
             if self.adapter_frame.is_none() || matches!(self.receipt.outcome, super::Outcome::Refused { .. }) {
@@ -570,10 +605,15 @@ impl ResolvedTransact {
 
     pub(super) fn check_custody_edep(&self) -> Result<()> {
         let own_order = [crate::request::resolution_namespace(), crate::request::held_copies_namespace()].map(Some).contains(&self.receipt_namespace);
-        if self.custody_edep().is_some()
-            && (!writes_edep(&self.effects) && self.metadata.instant_edits().is_empty() || matches!(self.receipt.outcome, super::Outcome::Refused { .. })
-                || (self.adapter_frame.is_none() && !own_order))
-        {
+        let valid = entry_step::custody_edep_valid(
+            self.custody_edep().is_some(),
+            writes_edep(&self.effects),
+            self.metadata.instant_edits().is_empty(),
+            matches!(self.receipt.outcome, super::Outcome::Refused { .. }),
+            self.adapter_frame.is_some(),
+            own_order,
+        );
+        if !valid {
             return Err(invalid_record());
         }
         Ok(())
@@ -727,31 +767,24 @@ impl EntryBatch {
         Self::read_with_trust_admission(entry, || Ok(()))
     }
 
-    pub(crate) fn read_with_trust_admission(
-        entry: &Entry, admit_trust: impl FnOnce() -> Result<()>,
-    ) -> Result<Option<Self>> {
-        if entry.section(GenerationFloorSection::NAME).is_some() { return Err(invalid_record()); }
-        if entry.section("rtdb.fold.AnchorAttempts").is_some() {
-            return Err(rtdb_format::log_record::extension_unsupported());
+    fn check_no_orphan_qualifiers(entry: &Entry) -> Result<()> {
+        let orphan = entry_step::orphan_qualifier_without_batch(
+            entry.section(CustodyEdep::NAME).is_some(),
+            entry.section(rtdb_history::lineage::Restored::NAME).is_some(),
+            entry.section(EdepHeadRestore::NAME).is_some(),
+            entry.section(InstantSeriesDelta::NAME).is_some(),
+            entry.section(OwnerCounterEdit::NAME).is_some(),
+            entry.section(EventAdmission::NAME).is_some(),
+            entry.section(DecisionBinding::NAME).is_some(),
+            entry.section(ReactionRetirements::NAME).is_some(),
+        );
+        if orphan {
+            return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An owner qualifier section requires its transaction batch"));
         }
-        let Some(batch) = entry.decode_section::<TxBatch>()? else {
-            if (entry.section(CustodyEdep::NAME).is_some() && entry.section(rtdb_history::lineage::Restored::NAME).is_none()
-                    && entry.section(EdepHeadRestore::NAME).is_none())
-                || entry.section(InstantSeriesDelta::NAME).is_some()
-                || entry.section(OwnerCounterEdit::NAME).is_some() || entry.section(EventAdmission::NAME).is_some()
-                || entry.section(DecisionBinding::NAME).is_some() || entry.section(ReactionRetirements::NAME).is_some()
-            {
-                return Err(Anomaly::from_code(crate::errors::ENTRY_METADATA, "An owner qualifier section requires its transaction batch"));
-            }
-            return Ok(None);
-        };
-        if entry.section(rtdb_history::lineage::Restored::NAME).is_some() {
-            return Err(invalid_record());
-        }
-        if has_trust_authority(&batch) {
-            admit_trust()?;
-            return Ok(Some(Self::Trust(open_trust_batch(entry, &batch)?)));
-        }
+        Ok(())
+    }
+
+    fn open_application_batch(entry: &Entry, batch: &TxBatch) -> Result<ResolvedTransact> {
         let TransactionRecord::Tx(mut tx) = TransactionRecord::decode(&batch.payload)?;
         if tx.metadata.has_stored_edits() {
             return Err(invalid_record());
@@ -769,7 +802,32 @@ impl EntryBatch {
         tx.check_custody_edep()?;
         tx.check_custody_edep_binding()?;
         tx.appended = Some(sections);
-        Ok(Some(Self::Application(tx)))
+        Ok(tx)
+    }
+
+    pub(crate) fn read_with_trust_admission(
+        entry: &Entry, admit_trust: impl FnOnce() -> Result<()>,
+    ) -> Result<Option<Self>> {
+        match entry_step::entry_section_gate(
+            entry.section(GenerationFloorSection::NAME).is_some(),
+            entry.section("rtdb.fold.AnchorAttempts").is_some(),
+        ) {
+            entry_step::EntrySectionGate::InvalidRecord => return Err(invalid_record()),
+            entry_step::EntrySectionGate::ExtensionUnsupported => return Err(rtdb_format::log_record::extension_unsupported()),
+            entry_step::EntrySectionGate::Ok => {}
+        }
+        let Some(batch) = entry.decode_section::<TxBatch>()? else {
+            Self::check_no_orphan_qualifiers(entry)?;
+            return Ok(None);
+        };
+        if entry.section(rtdb_history::lineage::Restored::NAME).is_some() {
+            return Err(invalid_record());
+        }
+        if has_trust_authority(&batch) {
+            admit_trust()?;
+            return Ok(Some(Self::Trust(open_trust_batch(entry, &batch)?)));
+        }
+        Ok(Some(Self::Application(Self::open_application_batch(entry, &batch)?)))
     }
 }
 
@@ -800,7 +858,7 @@ pub fn is_trust_only_entry(entry: &Entry) -> Result<bool> {
 fn has_trust_authority(batch: &TxBatch) -> bool {
     // All application transactions begin with an admitted fingerprint (field 1).
     // Only the trust-only carrier starts with its sole field, TransactionAuthority (field 12).
-    batch.payload.first() == Some(&0x62)
+    entry_step::is_trust_authority_tag(batch.payload.first().copied())
 }
 
 fn open_trust_batch(entry: &Entry, batch: &TxBatch) -> Result<TrustRevocations> {

@@ -41,6 +41,7 @@ pub(crate) use relied::{Relied, Uncounted, relied_on};
 use runs::{Cover, Span, cover, is_due, joined_from, reaches};
 
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod pages;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]

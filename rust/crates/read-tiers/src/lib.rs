@@ -14,6 +14,8 @@ pub mod cache;
 pub mod cache_step;
 pub mod decoded_cache;
 pub mod disk_cache;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod disk_cache_step;
 pub mod peer_cache;
 pub mod read_tiers;
 

@@ -30,21 +30,23 @@ use tokio::{
 };
 
 use crate::cache_step::outlives;
+use crate::disk_cache_step::{
+    CHECKSUM_BYTES, EvictAction, MAX_KEY_BYTES, MAXIMUM_REGION_BYTES, RECORD_HEADER_BYTES,
+    advance_recovered_seq, block_storage_len, cached_range_bounds, evict_step, fit_geometry,
+    invalidate_key_admitted, keep_buffered_matches, keep_fits_cache, open_capacity_valid,
+    record_block_offset, recovered_entry_replaces, should_seal_active, stage_capacity_next,
+    valid_recovered_header, valid_tombstone_key_len,
+};
 use crate::peer_cache::{PeerBytes, PeerFetch};
 
 const REGIONS: &str = "regions";
 const TOMBSTONES: &str = "tombstones";
 const STAGING: &str = "tmp";
 const LOCK: &str = ".lock";
-const MAXIMUM_REGION_BYTES: u64 = 64 << 20;
-const MINIMUM_REGION_BYTES: u64 = 4 << 10;
 const WRITER_QUEUE: usize = 256;
 // The checksummed header is followed by data blocks, each ending with its own CRC32.
 const RECORD_MAGIC: &[u8; 4] = b"RDC2";
-const RECORD_HEADER_BYTES: usize = 32;
-const MAX_KEY_BYTES: usize = 4096;
 const COPY_BYTES: usize = 64 << 10;
-const CHECKSUM_BYTES: u64 = size_of::<u32>() as u64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Geometry {
@@ -63,20 +65,9 @@ impl Default for Geometry {
 
 impl Geometry {
     fn fitted(self, capacity: u64) -> Option<(Self, u64)> {
-        let region = (capacity / 16).min(MAXIMUM_REGION_BYTES);
-        if region < MINIMUM_REGION_BYTES {
-            return None;
-        }
-        let block_bytes = self.block_bytes.clamp(1, region / 4);
-        let extent_bytes =
-            self.extent_bytes.clamp(block_bytes, region / 4) / block_bytes * block_bytes;
-        Some((
-            Self {
-                block_bytes,
-                extent_bytes,
-            },
-            region,
-        ))
+        let (block_bytes, extent_bytes, region) =
+            fit_geometry(capacity, self.block_bytes, self.extent_bytes)?;
+        Some((Self { block_bytes, extent_bytes }, region))
     }
 }
 
@@ -176,28 +167,23 @@ impl IndexState {
     fn evict_to_fit(&mut self, max_bytes: u64, active_id: Option<u64>) -> Vec<PathBuf> {
         let mut removed = Vec::new();
         while self.disk_bytes > max_bytes {
-            let Some(candidate) = self.fifo.pop_front() else {
-                break;
-            };
-            if Some(candidate) == active_id {
-                self.fifo.push_back(candidate);
-                if self.fifo.len() == 1 {
-                    break;
+            let Some(candidate) = self.fifo.pop_front() else { break };
+            let (exists, is_hot) = self.regions.get(&candidate).map_or((false, false), |r| (true, r.hot));
+            match evict_step(Some(candidate) == active_id, self.fifo.len(), exists, is_hot) {
+                EvictAction::Stop => { self.fifo.push_back(candidate); break; }
+                EvictAction::RequeueActive => self.fifo.push_back(candidate),
+                EvictAction::SkipMissing => {}
+                EvictAction::CoolHot => {
+                    if let Some(region) = self.regions.get_mut(&candidate) { region.hot = false; }
+                    self.fifo.push_back(candidate);
                 }
-                continue;
-            }
-            let Some(region) = self.regions.get_mut(&candidate) else {
-                continue;
-            };
-            if region.hot {
-                region.hot = false;
-                self.fifo.push_back(candidate);
-                continue;
-            }
-            if let Some(region) = self.regions.remove(&candidate) {
-                self.disk_bytes -= region.size;
-                self.stored.retain(|_, loc| loc.region_id != candidate);
-                removed.push(region.path);
+                EvictAction::Evict => {
+                    if let Some(region) = self.regions.remove(&candidate) {
+                        self.disk_bytes -= region.size;
+                        self.stored.retain(|_, loc| loc.region_id != candidate);
+                        removed.push(region.path);
+                    }
+                }
             }
         }
         removed
@@ -330,11 +316,8 @@ impl DiskWriter {
                     &mut bytes.as_ref(),
                 );
                 let mut state = shared.state.lock();
-                if state
-                    .buffered
-                    .get(&key)
-                    .is_some_and(|entry| entry.seq == seq)
-                {
+                let entry_seq = state.buffered.get(&key).map(|entry| entry.seq);
+                if keep_buffered_matches(entry_seq.is_some(), entry_seq.unwrap_or(0), seq) {
                     state.buffered.remove(&key);
                 }
                 if !matches!(result, Ok(true)) {
@@ -409,7 +392,7 @@ impl DiskWriter {
         };
         if active
             .as_ref()
-            .is_some_and(|region| region.size + record_bytes > shared.region_bytes)
+            .is_some_and(|region| should_seal_active(region.size, record_bytes, shared.region_bytes))
         {
             Self::seal(active);
         }
@@ -567,7 +550,7 @@ impl DiskCache {
         geometry: Geometry,
         monotonic: Arc<dyn Monotonic>,
     ) -> Result<Arc<Self>> {
-        if maximum_bytes == 0 {
+        if !open_capacity_valid(maximum_bytes) {
             return Err(Error::Task("Disk cache capacity must be positive".into()));
         }
         let root = root.as_ref();
@@ -773,11 +756,11 @@ impl DiskCache {
             return false;
         };
         let key_length = key.as_str().len();
-        let header_bytes = (RECORD_HEADER_BYTES + key_length) as u64;
-        if key_length > MAX_KEY_BYTES
-            || block_storage_bytes(bytes.len() as u64, shared.block_bytes)
-                .is_none_or(|blocks| blocks > shared.maximum_bytes - header_bytes)
-        {
+        if !keep_fits_cache(
+            key_length,
+            block_storage_bytes(bytes.len() as u64, shared.block_bytes),
+            shared.maximum_bytes,
+        ) {
             return false;
         }
         let Ok(sender) = writer.sender() else {
@@ -817,9 +800,7 @@ impl DiskCache {
         if self
             .staged
             .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-                current
-                    .checked_add(length)
-                    .filter(|&total| total <= self.maximum_bytes)
+                stage_capacity_next(current, length, self.maximum_bytes)
             })
             .is_err()
         {
@@ -883,7 +864,7 @@ impl DiskCache {
         let Some((shared, writer)) = &self.keeping else {
             return Ok(());
         };
-        if key.as_str().len() > MAX_KEY_BYTES {
+        if !invalidate_key_admitted(key.as_str().len()) {
             return Ok(());
         }
         let permit = writer
@@ -928,13 +909,17 @@ fn lock_file(path: &Path) -> Result<File> {
 }
 
 fn cached_range(range: Option<Range<u64>>, length: u64, maximum_bytes: u64) -> Option<Range<u64>> {
-    let range = range.unwrap_or(0..length);
-    (range.start <= range.end && range.end <= length && range.end - range.start <= maximum_bytes)
-        .then_some(range)
+    let (has_range, start, end) = match range {
+        Some(r) => (true, r.start, r.end),
+        None => (false, 0, 0),
+    };
+    let (s, e) = cached_range_bounds(has_range, start, end, length, maximum_bytes)?;
+    Some(s..e)
 }
 
 fn block_storage_bytes(length: u64, block_bytes: u64) -> Option<u64> {
-    length.checked_add(length.div_ceil(block_bytes).checked_mul(CHECKSUM_BYTES)?)
+    if block_bytes == 0 { return None; }
+    block_storage_len(length, block_bytes)
 }
 
 fn record_header(key: &ObjectKey, seq: u64, length: u64, block_bytes: u64) -> Result<Vec<u8>> {
@@ -981,8 +966,7 @@ fn read_verified_record(path: &Path, loc: &StoredLocation, range: Range<u64>) ->
         return Some(Bytes::new());
     }
     let mut file = File::open(path).ok()?;
-    let first_block = range.start / loc.block_bytes;
-    let offset = loc.offset + first_block * (loc.block_bytes + CHECKSUM_BYTES);
+    let (first_block, offset) = record_block_offset(loc.offset, range.start, loc.block_bytes)?;
     file.seek(SeekFrom::Start(offset)).ok()?;
     let mut output = vec![0; usize::try_from(range.end - range.start).ok()?];
     let mut unread = output.as_mut_slice();
@@ -1077,7 +1061,7 @@ fn take_tombstone(bytes: &[u8]) -> Option<(u64, &[u8], &[u8])> {
     let mut fields = bytes;
     let seq = u64::from_le_bytes(take(&mut fields)?);
     let key_len = u32::from_le_bytes(take(&mut fields)?) as usize;
-    if key_len == 0 || key_len > MAX_KEY_BYTES {
+    if !valid_tombstone_key_len(key_len) {
         return None;
     }
     let (key, mut rest) = fields.split_at_checked(key_len)?;
@@ -1152,12 +1136,7 @@ fn recover_regions(dir: &Path, state: &mut IndexState) -> Result<()> {
             let key_len = u32::from_le_bytes(key_len) as usize;
             let length = u64::from_le_bytes(length);
             let block_bytes = u32::from_le_bytes(block_bytes) as u64;
-            if seq == u64::MAX
-                || key_len == 0
-                || key_len > MAX_KEY_BYTES
-                || block_bytes == 0
-                || block_bytes > MAXIMUM_REGION_BYTES / 4
-            {
+            if !valid_recovered_header(seq, key_len, block_bytes) {
                 break;
             }
             let offset = at + RECORD_HEADER_BYTES as u64 + key_len as u64;
@@ -1184,9 +1163,9 @@ fn recover_regions(dir: &Path, state: &mut IndexState) -> Result<()> {
                 break;
             };
             let Ok(key) = ObjectKey::new(key) else { break };
-            state.next_seq = state.next_seq.max(seq + 1);
-            if state.is_live(&key, seq) && state.stored.get(&key).is_none_or(|prev| seq > prev.seq)
-            {
+            state.next_seq = advance_recovered_seq(state.next_seq, seq);
+            let prev_seq = state.stored.get(&key).map(|prev| prev.seq);
+            if recovered_entry_replaces(state.is_live(&key, seq), prev_seq.is_some(), prev_seq.unwrap_or(0), seq) {
                 state.stored.insert(
                     key,
                     StoredLocation {

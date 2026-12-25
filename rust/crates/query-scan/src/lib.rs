@@ -58,6 +58,8 @@ pub mod visibility;
 pub use visibility::{RowVisibility, check_dropped_types, expiry_instant, index_holds_shown_rows};
 
 mod partition;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod partition_step;
 pub use partition::{IidProbe, MetadataVisit, Page, PageSource, PartitionFilter, TextPredicate, PartitionNarrowing, PartitionRead, PartitionScan, ScanEvaluator, ScanPolicy,
     cold_archive_overlaps_scan, point_resolver};
 

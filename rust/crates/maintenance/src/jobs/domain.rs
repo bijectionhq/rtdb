@@ -44,8 +44,18 @@ use super::section_step::{Step, Verdict, verdict};
 use super::{ColdOffloadRecord, JobBuilder, JobKind, JobReply, JobRequest, JobRoot, offered_compaction_with_cold};
 
 mod cold_erasure;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod domain_step;
 mod index_planning;
 pub use cold_erasure::ErasureCoverage;
+use domain_step::{
+    CapturedOutcome, ColdOffloadGate, ExecuteFinalize, RefusalAction, RemovalReportKind,
+    RemovalStageKind, captured_take_outcome, classify_job_refusal, classify_removal_report,
+    cold_offload_gate, cold_offload_oldest_admitted, cold_offload_table_within_limit,
+    finalize_job_execution, measured_rate_is_slow, offload_run_masked, owed_read_within_budget,
+    pick_cold_offload_stop, root_is_registered, root_missing_is_collected,
+    section_failure_already_recorded, should_read_owed_before_judging,
+};
 use crate::compact::cold_tier::{
     ColdTierPolicy, publish_cold_manifest_offload, select_offloadable_cold_runs, table_cold_profile,
 };
@@ -238,7 +248,8 @@ async fn section_outcome(
             };
             tracing::warn!(table = %key.table, trie = %input.key, projection = ?key.identity, code = %error.code.name, row = ?row,
                 "Building an index section failed");
-            if input.index_sections().failure(key).is_some_and(|held| held.row.is_some() || row.is_none()) { return Ok(None); }
+            let held = input.index_sections().failure(key);
+            if section_failure_already_recorded(held.is_some(), held.is_some_and(|h| h.row.is_some()), row.is_some()) { return Ok(None); }
             let Ok(marker) = put_section_object(store, names, Section::default()).await else { return Err(error) };
             Ok(Some(Outcome::Failure(publication::IndexBuildFailure {
                 marker: Some(marker), error_code: Some(error.code.name.to_owned()), row: row.map(|row| row.0.to_vec()),
@@ -282,10 +293,12 @@ impl Captured {
 
     /// The captured publication, whatever the builder made of its interruption after it.
     fn take(self, built: Result<()>) -> Result<Option<PublishRecord>> {
-        match (self.record.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner), built) {
-            (Some(record), _) => Ok(Some(record)),
-            (None, Ok(())) => Ok(None),
-            (None, Err(error)) => Err(error),
+        let record = self.record.into_inner().unwrap_or_else(std::sync::PoisonError::into_inner);
+        match (captured_take_outcome(record.is_some(), built.is_ok()), record, built) {
+            (CapturedOutcome::Recorded, Some(record), _) => Ok(Some(record)),
+            (CapturedOutcome::EmptyOk, _, _) => Ok(None),
+            (CapturedOutcome::EmptyErr, _, Err(error)) => Err(error),
+            (_, record, _) => Ok(record),
         }
     }
 }
@@ -343,36 +356,40 @@ impl DomainJobs {
     /// Every caller that asks for a job to be built hands its error here.
     pub fn note_refusal(&self, request: &JobRequest, error: &Anomaly) {
         let database = Uuid::from_bytes(request.database_id);
-        if !matches!(request.job, JobKind::Compaction { .. }) && error.code == crate::errors::UNUSABLE_REPLY {
-            self.observer.refused(&self.refusals.note_job(database, &request.job, self.monotonic.now()));
-            return;
-        }
-        if error.is_memory_exhausted() {
-            self.observer.refused(&self.refusals.note_starved(database, &request.job, self.monotonic.now()));
-            return;
-        }
-        if error.code == crate::errors::JOB_LATE {
-            self.observer.refused(&self.refusals.note_late(database, &request.job, self.monotonic.now()));
-            return;
-        }
-        if let JobKind::Sections { trie: file, .. } | JobKind::ColdSections { manifest: file, .. } = &request.job {
-            if error.category() != AnomalyCategory::Interrupted { self.note_unbuilt(database, request.job.table(), Some(file), error.code.name); }
-            return;
-        }
-        if crate::RefusedGraduation::refused_by(error) {
-            for file in &request.held.taken {
-                let Ok(name) = file.name() else { continue };
-                let refused = crate::RefusedGraduation {
-                    database, table: request.job.table().clone(), file: file.file.clone(), trie: file.trie.clone(),
-                };
-                self.observer.refused(&self.refusals.note_warm(name, refused, self.monotonic.now()));
+        let section_file = match &request.job {
+            JobKind::Sections { trie: file, .. } | JobKind::ColdSections { manifest: file, .. } => Some(file.as_str()),
+            _ => None,
+        };
+        match classify_job_refusal(
+            matches!(request.job, JobKind::Compaction { .. }),
+            error.code == crate::errors::UNUSABLE_REPLY,
+            error.is_memory_exhausted(),
+            error.code == crate::errors::JOB_LATE,
+            section_file.is_some(),
+            error.category() == AnomalyCategory::Interrupted,
+            crate::RefusedGraduation::refused_by(error),
+        ) {
+            RefusalAction::NoteJob => self.observer.refused(&self.refusals.note_job(database, &request.job, self.monotonic.now())),
+            RefusalAction::NoteStarved => self.observer.refused(&self.refusals.note_starved(database, &request.job, self.monotonic.now())),
+            RefusalAction::NoteLate => self.observer.refused(&self.refusals.note_late(database, &request.job, self.monotonic.now())),
+            RefusalAction::NoteUnbuilt => self.note_unbuilt(database, request.job.table(), section_file, error.code.name),
+            RefusalAction::IgnoreInterrupted => {}
+            RefusalAction::NoteWarm => {
+                for file in &request.held.taken {
+                    let Ok(name) = file.name() else { continue };
+                    let refused = crate::RefusedGraduation {
+                        database, table: request.job.table().clone(), file: file.file.clone(), trie: file.trie.clone(),
+                    };
+                    self.observer.refused(&self.refusals.note_warm(name, refused, self.monotonic.now()));
+                }
             }
-            return;
+            RefusalAction::NoteFiles => {
+                let files = request.refused(error).into_iter().filter_map(|file| {
+                    Some((file.name().ok()?, crate::RefusedFile { database, table: request.job.table().clone(), file }))
+                }).collect();
+                for refused in self.refusals.note(database, request.root.through, files, self.monotonic.now()) { self.observer.refused(&refused); }
+            }
         }
-        let files = request.refused(error).into_iter().filter_map(|file| {
-            Some((file.name().ok()?, crate::RefusedFile { database, table: request.job.table().clone(), file }))
-        }).collect();
-        for refused in self.refusals.note(database, request.root.through, files, self.monotonic.now()) { self.observer.refused(&refused); }
     }
 
     /// Remembers that index sections of `table` could not be built or planned, for the reason `code`, and reports it once that has
@@ -500,15 +517,24 @@ impl DomainJobs {
                 Ok(Some(Arc::new(catalog.with_successors(successors))))
             }
             // Collection withdraws a root from the register before it takes an object of the root.
-            Err(error) if error.category() == AnomalyCategory::NotFound && !self.root_registered(db_id, root).await? => Ok(None),
-            Err(error) => Err(error),
+            Err(error) => {
+                let is_not_found = error.category() == AnomalyCategory::NotFound;
+                let still_registered = if is_not_found { self.root_registered(db_id, root).await? } else { true };
+                if root_missing_is_collected(is_not_found, still_registered) { Ok(None) } else { Err(error) }
+            }
         }
     }
 
     async fn root_registered(&self, db_id: Uuid, root: JobRoot) -> Result<bool> {
         let records = CollectionRecords::new(self.store.as_ref());
-        Ok(!records.is_disposed(db_id).await? && records.read_root_register(db_id).await?
-            .is_some_and(|cut| cut.root_published().any(|id| id == (root.through, root.digest))))
+        let disposed = records.is_disposed(db_id).await?;
+        let named = if disposed {
+            false
+        } else {
+            records.read_root_register(db_id).await?
+                .is_some_and(|cut| cut.root_published().any(|id| id == (root.through, root.digest)))
+        };
+        Ok(root_is_registered(disposed, named))
     }
 
     /// The compactions `root` of `db_id` offers, as requests a worker can build, each recording the erase ledgers of
@@ -558,7 +584,8 @@ impl DomainJobs {
         let scan = self.removal.purge.scan(catalog, erased, &self.store, &self.memory, witnessed).await;
         // A file that is set aside stays owed and is told by name. It is still planned for its trials, and holds up nothing else.
         let mut owed = scan.hits.without(&self.refusals.aside(database));
-        if evaluate && let Some(now) = witnessed && !owed.finish_within(now, self.removal.purge.policy()) {
+        let finishes = witnessed.is_some_and(|now| owed.finish_within(now, self.removal.purge.policy()));
+        if should_read_owed_before_judging(evaluate, witnessed.is_some(), finishes) {
             // Without an answer the files count as before, so the deadline is never judged too kindly.
             if let Err(error) = self.read_owed(database, catalog, erased, &owed).await {
                 tracing::warn!(database = %database, code = %error.code.name, "The files that owe a removal could not be read before their deadline is judged");
@@ -596,9 +623,9 @@ impl DomainJobs {
         files.sort();
         let mut bytes = 0u64;
         let within = files.iter().take_while(|(_, size, ..)| {
-            let first = bytes == 0;
-            bytes = bytes.saturating_add(*size);
-            first || bytes <= OWED_READ_BYTES
+            let (keep, next) = owed_read_within_budget(bytes, *size, OWED_READ_BYTES);
+            bytes = next;
+            keep
         }).count();
         files.truncate(within);
         let tables: Vec<_> = files.iter().map(|(_, _, table, _)| table.clone()).collect::<BTreeSet<_>>().into_iter().collect();
@@ -647,20 +674,31 @@ impl DomainJobs {
         // Without a witnessed time the scan names every closed unit, also those that are not due. A file of an unread table is
         // missing from it without having been removed.
         let measured = witnessed.filter(|_| scan.unread.is_empty()).and_then(|time| {
-            self.removal.paces.note(database, hits, now)
-                .filter(|rate| *rate < policy.rewrite_throughput)
-                .filter(|rate| !hits.finish_within(time, &ErasurePolicy { rewrite_throughput: *rate, ..*policy }))
+            self.removal.paces.note(database, hits, now).filter(|rate| {
+                let finishes = hits.finish_within(time, &ErasurePolicy { rewrite_throughput: *rate, ..*policy });
+                measured_rate_is_slow(*rate, policy.rewrite_throughput, finishes)
+            })
         });
         let refusing = behind.refused_alone();
-        let state = match behind.stage() {
-            ErasureStage::Throttled => Some(RemovalState::WritesRefused),
-            ErasureStage::Reprioritized if !refusing.is_empty() => Some(RemovalState::TablesRefused),
-            ErasureStage::Reprioritized if !scan.unread.is_empty() && witnessed.is_some_and(|time| hits.finish_within(time, policy)) => {
-                Some(RemovalState::Unread)
-            }
-            ErasureStage::Reprioritized => Some(RemovalState::Late),
-            ErasureStage::OnTrack if !scan.unread.is_empty() => Some(RemovalState::Unread),
-            ErasureStage::OnTrack => measured.map(|measured| RemovalState::Slow { measured }),
+        let stage_kind = match behind.stage() {
+            ErasureStage::OnTrack => RemovalStageKind::OnTrack,
+            ErasureStage::Reprioritized => RemovalStageKind::Reprioritized,
+            ErasureStage::Throttled => RemovalStageKind::Throttled,
+        };
+        let witnessed_finishes = witnessed.is_some_and(|time| hits.finish_within(time, policy));
+        let state = match classify_removal_report(
+            stage_kind,
+            !refusing.is_empty(),
+            !scan.unread.is_empty(),
+            witnessed_finishes,
+            measured.is_some(),
+        ) {
+            RemovalReportKind::WritesRefused => Some(RemovalState::WritesRefused),
+            RemovalReportKind::TablesRefused => Some(RemovalState::TablesRefused),
+            RemovalReportKind::Unread => Some(RemovalState::Unread),
+            RemovalReportKind::Late => Some(RemovalState::Late),
+            RemovalReportKind::Slow => measured.map(|measured| RemovalState::Slow { measured }),
+            RemovalReportKind::None => None,
         };
         if !self.removal.paces.tells(database, state, now) { return; }
         let Some(state) = state else { return };
@@ -731,7 +769,7 @@ impl DomainJobs {
         let head = head_of(&catalog, self.head_codec, Some(&[]), self.lineage_keys(db_id).await?, Arc::clone(&erased)).await?;
         let (head, ledger, erased) = (&head, &ledger, &erased);
         Ok(JobPlan::of(each(catalog.tables(), move |table| async move {
-            if table.schema.len().saturating_add(table.table.len()).saturating_add(ledger.0.len().saturating_mul(40)) > 256 * 1024 {
+            if !cold_offload_table_within_limit(table.schema.len(), table.table.len(), ledger.0.len()) {
                 return Ok(None);
             }
             let hits = self.removal.purge.scan_table(head.catalog(), table, erased, &self.store, &self.memory).await.whole()?;
@@ -813,8 +851,11 @@ impl DomainJobs {
                 asked: answered.is_some_and(|(after, through)| answers_for(file.admitted.0, after.0, through.0, erase_settled_through.0)),
                 closed_unit: hits.get(&file.meta.object.name).is_some(),
                 dropped: hidden.is_some_and(|below| file.first < below),
-                masked: head.meta.inherited_file_cap(table, file.capped_at).is_some()
-                    || (head.meta.fork_edge().is_some() && file.admitted == rtdb_value::coord::Version(0)),
+                masked: offload_run_masked(
+                    head.meta.inherited_file_cap(table, file.capped_at).is_some(),
+                    head.meta.fork_edge().is_some(),
+                    file.admitted.0,
+                ),
                 below_floor: raised.is_some_and(|raised| !starts.is_some_and(|start| rtdb_catalog::holds_none_below(start, raised.time.0))),
                 lapsing: super::file_horizon(file).is_some(),
                 owes_section: file.descriptor.trie_key.as_deref().is_some_and(|trie| owing.contains(trie)),
@@ -853,12 +894,13 @@ impl DomainJobs {
                     continue;
                 }
             };
-            if file.tainted { oldest = Some(oldest.map_or(file.admitted, |oldest| oldest.min(file.admitted))); }
+            oldest = cold_offload_oldest_admitted(oldest.is_some(), oldest.map_or(0, |v| v.0), file.admitted.0, file.tainted)
+                .map(rtdb_value::coord::Version);
             inputs.push(file.meta.object.name);
             runs.push(run);
             // Alternate packing with a single-run attempt so a bad companion cannot
             // make a healthy run depend on the same failed group on every retry.
-            if turn % 2 == 1 || runs.len() == rtdb_catalog::MAX_COLD_MANIFEST_RUNS { break; }
+            if pick_cold_offload_stop(turn, runs.len(), rtdb_catalog::MAX_COLD_MANIFEST_RUNS) { break; }
         }
         if runs.is_empty() { return failed.map_or(Ok(None), Err); }
         Ok(Some(Picked { runs, inputs, oldest, asked: None }))
@@ -928,9 +970,15 @@ impl DomainJobs {
         cancellation: &CancellationToken,
     ) -> Result<Option<ColdOffloadRecord>> {
         let table = request.job.table();
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
-        let Some(policy) = self.merge_config.cold_tier else { return Ok(None); };
-        let Some(now) = self.cold_promotion_now(Some(&head.meta)) else { return Ok(None); };
+        let policy = self.merge_config.cold_tier;
+        let now = self.cold_promotion_now(Some(&head.meta));
+        match cold_offload_gate(cancellation.is_cancelled(), policy.is_some(), now.is_some()) {
+            ColdOffloadGate::Cancelled => return Err(crate::closed()),
+            ColdOffloadGate::Disabled => return Ok(None),
+            ColdOffloadGate::Proceed => {}
+        }
+        let Some(policy) = policy else { return Ok(None); };
+        let Some(now) = now else { return Ok(None); };
         let catalog = head.catalog();
         let Some(entry) = catalog.table_catalog().entry(table) else { return Ok(None); };
         let hits = self.removal.purge.scan_table(catalog, table, &erased, &self.store, &self.memory).await.whole()?;
@@ -1180,9 +1228,10 @@ impl DomainJobs {
             JobKind::ColdErasure { table, manifest } => self.build_cold_erasure(db_id, root, &head, table, manifest, store, cancellation).await?
                 .map_or(JobReply::NotOffered, JobReply::Built),
         };
-        if cancellation.is_cancelled() { return Err(crate::closed()); }
-        if !matches!(reply, JobReply::NotOffered) {
-            publication.keys.publish().await?;
+        match finalize_job_execution(cancellation.is_cancelled(), !matches!(reply, JobReply::NotOffered)) {
+            ExecuteFinalize::Cancelled => return Err(crate::closed()),
+            ExecuteFinalize::Publish => publication.keys.publish().await?,
+            ExecuteFinalize::Skip => {}
         }
         Ok(reply)
     }

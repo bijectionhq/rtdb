@@ -69,6 +69,8 @@ pub mod row_deadlines;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 pub(crate) mod row_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod runner_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tenure;
 
 /// What a control replica answered a node's register disposal.
@@ -82,12 +84,12 @@ pub enum Disposal {
 }
 
 pub fn drop_deadline_retained_through(record: &rtdb_cell_records::records::DropRecord) -> i64 {
-    let retry_micros = i64::try_from(rtdb_cell_records::timing::RETRY_FOR.as_micros()).unwrap_or(i64::MAX);
-    record.unreadable_by_micros.saturating_add(retry_micros)
+    let retry_micros = runner_step::clamp_micros_i64(rtdb_cell_records::timing::RETRY_FOR.as_micros());
+    runner_step::drop_retained_through(record.unreadable_by_micros, retry_micros)
 }
 
 pub fn drop_expiry_at(record: &rtdb_cell_records::records::DropRecord) -> rtdb_store::register::Millis {
-    drop_deadline_retained_through(record).div_euclid(1_000).saturating_add(1)
+    runner_step::drop_expiry_millis(drop_deadline_retained_through(record))
 }
 
 /// The shortest wait the writer tick schedules, so failing chores never spin.
@@ -113,7 +115,8 @@ impl TimerFailureCounters {
     #[allow(clippy::indexing_slicing, reason = "A kind numbers its place in `DueKind::ALL`, which the build checks, and there are as many phases as buckets.")]
     pub(crate) fn record(&self, kind: crate::due_queue::DueKind, attempt: u8, overdue: bool) {
         let bucket = crate::backoff::failure_phase(attempt, overdue);
-        self.totals[kind as usize * FAILURE_BUCKETS.len() + bucket].fetch_add(1, Ordering::Relaxed);
+        let idx = runner_step::failure_counter_index(kind as usize, FAILURE_BUCKETS.len(), bucket);
+        self.totals[idx].fetch_add(1, Ordering::Relaxed);
     }
 
     pub fn totals(&self) -> impl Iterator<Item = (&'static str, &'static str, u64)> + '_ {
@@ -179,11 +182,13 @@ impl<K> Default for Deadlines<K> {
 
 impl<K: Ord + Copy> Deadlines<K> {
     pub fn schedule(&mut self, key: K, slot: &mut Option<Instant>, at: Instant) -> bool {
-        if let Some(current) = *slot {
-            if current <= at {
-                return false;
+        let action = runner_step::deadline_schedule_action(slot.is_some(), slot.is_some_and(|current| current <= at));
+        match action {
+            runner_step::DeadlineScheduleAction::KeepCurrent => return false,
+            runner_step::DeadlineScheduleAction::Replace => {
+                if let Some(current) = *slot { self.order.remove(&(current, key)); }
             }
-            self.order.remove(&(current, key));
+            runner_step::DeadlineScheduleAction::Insert => {}
         }
         *slot = Some(at);
         self.order.insert((at, key));
@@ -241,10 +246,10 @@ impl DueRunnerConfig {
             return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_CONFIG, "DueRunner clock_bounds must be valid"));
         }
         Ok(Self {
-            max_attempts: max_attempts.max(1),
+            max_attempts: runner_step::clamp_min_one_u32(max_attempts),
             initial_backoff,
             escalation_ceiling,
-            max_wake_concurrency: max_wake_concurrency.max(1),
+            max_wake_concurrency: runner_step::clamp_min_one_usize(max_wake_concurrency),
             clock_bounds,
         })
     }
@@ -438,8 +443,8 @@ pub(crate) fn take_ready(
     use std::ops::Bound::{Excluded, Included, Unbounded};
     let suffix = deadlines.range::<String, _>((Excluded(&*after), Unbounded));
     let prefix = deadlines.range::<String, _>((Unbounded, Included(&*after)));
-    let keys: Vec<_> = suffix.take_while(|(_, work)| work.marker.at <= now)
-        .chain(prefix.take_while(|(_, work)| work.marker.at <= now))
+    let keys: Vec<_> = suffix.take_while(|(_, work)| runner_step::due_is_ready(work.marker.at, now))
+        .chain(prefix.take_while(|(_, work)| runner_step::due_is_ready(work.marker.at, now)))
         .take(FIRE_BATCH).map(|(key, _)| key.clone()).collect();
     if let Some(last) = keys.last() { after.clone_from(last); }
     keys.into_iter().filter_map(|key| deadlines.remove(&key)).collect()
@@ -477,7 +482,7 @@ async fn arm_after_erase(
     registers: &DueStore, cell: &Cell, pool: &Pool, issuer: Db, after: &crate::due::AfterErase, asker: Db, armed_by: &str,
 ) -> Result<()> {
     use crate::due::AfterErasePurpose;
-    if after.issuer() != issuer.0 {
+    if !runner_step::due_issuer_matches(issuer.0.as_u128(), after.issuer().as_u128()) {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The erase follow-up report names another issuer"));
     }
     let due = [DatabaseDue::follow_up(pool, after, armed_by)?];
@@ -499,7 +504,8 @@ async fn arm_scope_job(
     registers: &DueStore, cell: &Cell, pool: &Pool, issuer: Db, scope: &crate::due::ScopeJobDue, at_micros: i64, asker: Db, armed_by: &str,
 ) -> Result<()> {
     let due = DatabaseDue::close_hold(pool, at_micros, scope, armed_by)?;
-    if due.marker.db() != Some(issuer) {
+    let matches = due.marker.db().is_some_and(|db| runner_step::due_issuer_matches(issuer.0.as_u128(), db.0.as_u128()));
+    if !matches {
         return Err(Anomaly::from_code(rtdb_cell_records::errors::DUE_KEY, "The hold close issuer differs from its report database"));
     }
     registers.arm_database_dues(cell, asker, Some(pool), &[due]).await.map(drop)
@@ -661,13 +667,17 @@ struct DirectorDesk<'a> {
 }
 
 impl DirectorDesk<'_> {
+    fn read_news(&self) -> BoxFuture<'_, DirectorNews<DueBucket, Rotation, Slot>> {
+        self.read().map(|owned| {
+            if let Some(owned) = &owned { self.runner.late.listed(owned.iter().map(|(shard, _)| shard)); }
+            DirectorNews::Listed(owned)
+        }).boxed()
+    }
+
     /// The tokens change here, before the future is polled, so a revocation finds the grant of every earlier start.
     fn carry_out(&self, start: DirectorStart<DueBucket, Rotation, Slot>) -> BoxFuture<'_, DirectorNews<DueBucket, Rotation, Slot>> {
         match start {
-            DirectorStart::Read => self.read().map(|owned| {
-                if let Some(owned) = &owned { self.runner.late.listed(owned.iter().map(|(shard, _)| shard)); }
-                DirectorNews::Listed(owned)
-            }).boxed(),
+            DirectorStart::Read => self.read_news(),
             DirectorStart::Admit => {
                 let withdrawn = self.cancellation.child_token();
                 *self.waiting.lock() = withdrawn.clone();
@@ -695,6 +705,20 @@ impl DirectorDesk<'_> {
         }
     }
 
+    fn apply_range_revisions(&self, revisions: Result<RegisterRead<RangeRevisions>>) {
+        match revisions {
+            Ok(RegisterRead::Changed(observed)) => {
+                *self.range_tag.lock() = Some(observed.tag);
+                self.review_ranges.send_replace(observed.value);
+            }
+            Ok(RegisterRead::Missing) => {
+                if self.range_tag.lock().take().is_some() { self.review_ranges.send_replace(RangeRevisions::new()); }
+            }
+            Ok(RegisterRead::Unchanged) => {}
+            Err(error) => tracing::warn!(pool = %self.runner.pool, code = %error.code, "Could not read the due range directory"),
+        }
+    }
+
     /// Reads the range revisions and then the shards, and answers the shards that this node owns. A read that started goes
     /// on to its end through a cancellation.
     async fn read(&self) -> Option<Vec<(DueBucket, bool)>> {
@@ -709,17 +733,7 @@ impl DirectorDesk<'_> {
         let revisions = timers.range_revisions(&runner.pool, known.as_ref()).await;
         if self.cancellation.is_cancelled() { return None; }
         let shards = timers.buckets(&runner.pool).await;
-        match revisions {
-            Ok(RegisterRead::Changed(observed)) => {
-                *self.range_tag.lock() = Some(observed.tag);
-                self.review_ranges.send_replace(observed.value);
-            }
-            Ok(RegisterRead::Missing) => {
-                if self.range_tag.lock().take().is_some() { self.review_ranges.send_replace(RangeRevisions::new()); }
-            }
-            Ok(RegisterRead::Unchanged) => {}
-            Err(error) => tracing::warn!(pool = %runner.pool, code = %error.code, "Could not read the due range directory"),
-        }
+        self.apply_range_revisions(revisions);
         match shards {
             Ok(shards) => {
                 let now = rtdb_cell_records::timing::wall_millis(runner.wall.as_ref());
@@ -857,17 +871,17 @@ impl DueRunner {
         let mut now = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
         loop {
             let nap = crate::wait_step::nap(at, now, millis(NAP));
-            if nap == 0 { return; }
+            if !runner_step::until_wall_should_sleep(nap) { return; }
             self.monotonic.sleep(Duration::from_millis(nap.unsigned_abs())).await;
             let woke = rtdb_cell_records::timing::wall_millis(self.wall.as_ref());
-            if woke < now { return; }
+            if runner_step::wall_clock_went_backwards(woke, now) { return; }
             now = woke;
         }
     }
 }
 
 fn millis(duration: Duration) -> Millis {
-    Millis::try_from(duration.as_millis()).unwrap_or(Millis::MAX)
+    runner_step::clamp_millis(duration.as_millis())
 }
 
 /// Cell-side [`DueReporter`] in a node's writer ports (`cell::databases::pool_ports`).
@@ -890,6 +904,22 @@ impl CellDueReporter {
     /// Arms a due that `database`'s own code owes.
     async fn arm(&self, database: Uuid, due: DatabaseDue) -> Result<()> {
         self.registers.arm_database_dues(&self.cell, Db(database), Some(&self.pool), &[due]).await.map(drop)
+    }
+
+    async fn list_ended_row_deadlines(
+        &self, database: Uuid, ended: &[RowDeadlineDue],
+    ) -> Result<(Vec<(Uuid, crate::due_queue::ListedDeadline)>, Vec<(Uuid, crate::fired_dues::ListedFired)>)> {
+        let (timers, fired) = (self.registers.timers(), self.registers.fired_dues());
+        let (mut stored, mut recorded) = (Vec::new(), Vec::new());
+        let ended: Vec<_> = ended.iter().map(rtdb_row_deadlines::RowDeadlineTimer::from).collect();
+        let names = row_deadlines::event_timers(&self.registers, self.cell.as_str(), Db(database), &ended).await?;
+        for (due, timer) in ended.iter().zip(names) {
+            let marker = DueMarker::of_row_deadline(self.pool.clone(), Db(database), &timer);
+            for listed in timers.listed_deadlines_under(&self.pool, &marker.id).await? { stored.push((due.event_id, listed)); }
+            let listed = fired.listed(&self.pool, crate::fired_dues::FiredDue { db: Db(database), timer }).await?;
+            if listed.is_stored() { recorded.push((due.event_id, listed)); }
+        }
+        Ok((stored, recorded))
     }
 }
 
@@ -997,9 +1027,14 @@ impl DueReporter for CellDueReporter {
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         let owned = set.clone();
         Box::pin(async move {
-            match self.registers.control_records().apply_due_report(&self.cell, &self.pool, Db(database), position, owned).await? {
-                ApplyReportOutcome::Applied { .. } | ApplyReportOutcome::Ignored => Ok(()),
-                ApplyReportOutcome::Contended => Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Due report record CAS contended")),
+            let outcome = self.registers.control_records().apply_due_report(&self.cell, &self.pool, Db(database), position, owned).await?;
+            let verdict = runner_step::report_apply_verdict(
+                matches!(outcome, ApplyReportOutcome::Applied { .. }),
+                matches!(outcome, ApplyReportOutcome::Ignored),
+            );
+            match verdict {
+                runner_step::ReportApplyVerdict::Ok => Ok(()),
+                runner_step::ReportApplyVerdict::Contended => Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Due report record CAS contended")),
             }
         })
     }
@@ -1012,13 +1047,15 @@ impl DueReporter for CellDueReporter {
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         let owned = set.clone();
         Box::pin(async move {
-            match report_due(&self.registers, &self.cell, &self.pool, &self.armed_by, Db(database), position, owned).await? {
-                ApplyReportOutcome::Applied { .. } | ApplyReportOutcome::Ignored => {}
-                ApplyReportOutcome::Contended => {
-                    return Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Due report record CAS contended"));
-                }
+            let outcome = report_due(&self.registers, &self.cell, &self.pool, &self.armed_by, Db(database), position, owned).await?;
+            let verdict = runner_step::report_apply_verdict(
+                matches!(outcome, ApplyReportOutcome::Applied { .. }),
+                matches!(outcome, ApplyReportOutcome::Ignored),
+            );
+            match verdict {
+                runner_step::ReportApplyVerdict::Ok => Ok(()),
+                runner_step::ReportApplyVerdict::Contended => Err(Anomaly::from_code(rtdb_store::errors::CONTENDED, "Due report record CAS contended")),
             }
-            Ok(())
         })
     }
 
@@ -1070,16 +1107,8 @@ impl DueReporter for CellDueReporter {
     ) -> Pin<Box<dyn Future<Output = Result<()>> + Send + 'a>> {
         Box::pin(async move {
             let (timers, fired) = (self.registers.timers(), self.registers.fired_dues());
-            let (mut stored, mut recorded) = (Vec::new(), Vec::new());
-            let ended: Vec<_> = ended.iter().map(rtdb_row_deadlines::RowDeadlineTimer::from).collect();
-            let names = row_deadlines::event_timers(&self.registers, self.cell.as_str(), Db(database), &ended).await?;
-            for (due, timer) in ended.iter().zip(names) {
-                let marker = DueMarker::of_row_deadline(self.pool.clone(), Db(database), &timer);
-                for listed in timers.listed_deadlines_under(&self.pool, &marker.id).await? { stored.push((due.event_id, listed)); }
-                let listed = fired.listed(&self.pool, crate::fired_dues::FiredDue { db: Db(database), timer }).await?;
-                if listed.is_stored() { recorded.push((due.event_id, listed)); }
-            }
-            if stored.is_empty() && recorded.is_empty() { return Ok(()); }
+            let (stored, recorded) = self.list_ended_row_deadlines(database, ended).await?;
+            if !runner_step::row_deadlines_ended_has_work(stored.is_empty(), recorded.is_empty()) { return Ok(()); }
             let Some(named) = named.await? else { return Ok(()) };
             for (event, listed) in &stored {
                 if !named.contains(event) { timers.clear_listed(listed).await?; }

@@ -23,6 +23,7 @@ use rtdb_grpc::admission::{ActorShare, ActorShares, actor_shares};
 use rtdb_grpc::login;
 use rtdb_session::admission::ServiceAdmission;
 use rtdb_session::connection::{Caller, CallerOwner};
+use crate::service_step::{self, ActionStreamStep, ResponseCookieAction, SessionErrorKind};
 use crate::{AnalyticalEndpointRouter, FORWARDED_PEER_HEADER, FlightPeerVerifier, FlightPorts, FlightTransport, StaticAnalyticalRouter, auth::{self, Authentication}, sessions::{FlightClientSession, FlightSessionKeyring, SessionPlacement}, state::{ConnectionResource, Prepared, PreparedScope, Transaction}, ticket::FlightReadHints};
 
 pub(crate) const CLOSE_SESSION: &str = "CloseSession";
@@ -85,7 +86,7 @@ impl Calls {
     fn close(&self) { self.gate().close(); }
     /// Reports the count under the gate's lock, so that the reports keep the order of the changes.
     fn report(&self, gate: &DrainGate) {
-        self.status.send_modify(|status| status.active_calls = usize::try_from(gate.inside()).unwrap_or(usize::MAX));
+        self.status.send_modify(|status| status.active_calls = service_step::active_calls_count_clamped(gate.inside()));
     }
     /// Waits until the closed service has no call left.
     pub(crate) async fn drained(&self) {
@@ -187,11 +188,18 @@ impl Call {
 
     pub fn response<T>(&self, value: T) -> Result<Response<T>, Status> {
         let mut response = Response::new(value);
-        if self.session.closed() {
-            if !self.minted { response.metadata_mut().insert("set-cookie", format!("{}={}; Max-Age=0", auth::COOKIE, self.session.id).parse().map_err(arrow)?); }
-        } else if self.minted {
-            response.metadata_mut().insert("set-cookie", format!("{}={}", auth::COOKIE, self.session.id).parse().map_err(arrow)?);
-            if self.session.caller.mac.is_some() { response.metadata_mut().insert("authorization", format!("Bearer {}", self.session.id).parse().map_err(arrow)?); }
+        match service_step::response_cookie_action(self.session.closed(), self.minted, self.session.caller.mac.is_some()) {
+            ResponseCookieAction::ClearCookie => {
+                response.metadata_mut().insert("set-cookie", format!("{}={}; Max-Age=0", auth::COOKIE, self.session.id).parse().map_err(arrow)?);
+            }
+            ResponseCookieAction::SetCookieOnly => {
+                response.metadata_mut().insert("set-cookie", format!("{}={}", auth::COOKIE, self.session.id).parse().map_err(arrow)?);
+            }
+            ResponseCookieAction::SetCookieAndBearer => {
+                response.metadata_mut().insert("set-cookie", format!("{}={}", auth::COOKIE, self.session.id).parse().map_err(arrow)?);
+                response.metadata_mut().insert("authorization", format!("Bearer {}", self.session.id).parse().map_err(arrow)?);
+            }
+            ResponseCookieAction::None => {}
         }
         Ok(response)
     }
@@ -249,7 +257,10 @@ impl Service {
     }
     pub fn memory(&self) -> &Arc<MemoryBudget> { self.0.node.memory() }
     pub(crate) fn is_stateless_analytical(&self) -> bool {
-        self.0.transport.is_stateless_analytical() || self.0.node.is_stateless_analytical()
+        service_step::is_stateless_analytical_effective(
+            self.0.transport.is_stateless_analytical(),
+            self.0.node.is_stateless_analytical(),
+        )
     }
     pub(crate) fn require_writable(&self) -> Result<(), Status> {
         if self.is_stateless_analytical() {
@@ -265,8 +276,10 @@ impl Service {
         self.0.analytical_memory.clone().unwrap_or_else(|| self.memory().scope())
     }
     pub(crate) fn parallel_slice_count(&self) -> u32 {
-        let endpoints = u32::try_from(self.0.analytical_router.eligible_count()).unwrap_or(u32::MAX);
-        self.0.transport.parallel_slices.max(endpoints).max(1)
+        crate::flight_step::effective_parallel_slices(
+            self.0.transport.parallel_slices,
+            self.0.analytical_router.eligible_count(),
+        )
     }
     pub(crate) fn assign_slice_uris(
         &self,
@@ -315,7 +328,10 @@ impl Service {
     pub fn publish(&self) {
         let counts = (self.0.sessions.len(), self.0.transactions.len(), self.0.prepared.len());
         self.0.calls.status.send_if_modified(|status| {
-            let changed = (status.sessions, status.transactions, status.prepared_statements) != counts;
+            let changed = service_step::status_counts_changed(
+                status.sessions, status.transactions, status.prepared_statements,
+                counts.0, counts.1, counts.2,
+            );
             (status.sessions, status.transactions, status.prepared_statements) = counts;
             changed
         });
@@ -358,7 +374,7 @@ impl Service {
         // A capability chain opens its own session on a direct connection, admitted against the key that connection
         // proved (Pass N §2 `Admission`, Pass M §2); the session's later calls present its bearer on the same key.
         let chain = login::capability_chain(request.metadata().as_ref())?;
-        if chain.is_some() && (cookie.is_some() || bearer.is_some() || forwarded_peer.is_some()) {
+        if service_step::admit_chain_conflicts(chain.is_some(), cookie.is_some(), bearer.is_some(), forwarded_peer.is_some()) {
             return Err(login::unauthenticated("A capability chain opens its own Flight SQL session"));
         }
         if let (Some(cookie), Some(bearer)) = (cookie, bearer) { if !auth::equal(cookie.as_bytes(), bearer.as_bytes()) { return Err(login::unauthenticated("the session cookie and bearer token name different sessions")); } }
@@ -376,7 +392,7 @@ impl Service {
                 Lookup::Unknown => return Err(session_error(bearer.is_some(), "unknown session")),
             };
             let lease = AcquiredSession { service: self.clone(), session: Arc::clone(&session) };
-            if session.closed() && !route.session_close {
+            if service_step::existing_session_closed_refused(session.closed(), route.session_close) {
                 return Err(session_error(bearer.is_some(), "session closed"));
             }
             if let Some(capability) = session.caller.principal.capability()
@@ -396,7 +412,7 @@ impl Service {
             let place = place(&session.caller.principal)?;
             let verified = self.0.cancellation.run_until_cancelled(session.caller.principal.revalidate(self.0.node.now())).await.ok_or_else(cancelled)?;
             if let Err(error) = verified {
-                if !error.category().leaves_unjudged() { self.retire_session(&session); }
+                if service_step::session_retire_on_revalidate_error(error.category().leaves_unjudged()) { self.retire_session(&session); }
                 return Err(login::auth_error(error));
             }
             (session, false, Some(lease), place)
@@ -425,10 +441,17 @@ impl Service {
             let caller = self.0.cancellation.run_until_cancelled(self.0.logins.run(remote, logging_in))
                 .await.ok_or_else(cancelled)??;
             let place = place(&caller.principal)?;
-            let stateless_placement = if self.is_stateless_analytical()
-                && verified_attachment.is_none()
-                && self.0.node.catalog().database(placed_name()?).is_err()
-                && let Some(port) = self.0.node.stateless_analytical()
+            let (catalog_missing, stateless_port) = if self.is_stateless_analytical() && verified_attachment.is_none() {
+                (self.0.node.catalog().database(placed_name()?).is_err(), self.0.node.stateless_analytical())
+            } else {
+                (false, None)
+            };
+            let stateless_placement = if service_step::stateless_placement_eligible(
+                self.is_stateless_analytical(),
+                verified_attachment.is_some(),
+                catalog_missing,
+                stateless_port.is_some(),
+            ) && let Some(port) = stateless_port
             {
                 let name = placed_name()?;
                 let grant = port
@@ -454,7 +477,8 @@ impl Service {
                 };
                 placement
             };
-            let capacity = 1024 + placement.name().len();
+            let capacity = service_step::session_memory_capacity(placement.name().len())
+                .ok_or_else(|| Status::resource_exhausted("Flight session memory capacity overflow"))?;
             let session_id = Uuid::from_bytes(rtdb_effects::entropy::random_uuid_bytes()).to_string();
             let session = Arc::new(FlightClientSession::new(session_id, Arc::clone(&caller),
                 placement, forwarded_peer.is_some(), self.lease_place(&caller.principal)?,
@@ -493,7 +517,7 @@ impl Service {
         let call = Call { service: self.clone(), session, minted, database, cancellation: self.0.cancellation.child_token(),
             trace_parent, admission, _share: share, _lease: lease, _active_call: active_call, _reservation: reservation,
             egress,
-            routed_delivery: isolated_watch || delivery_route.is_some_and(|header| header == "forward"),
+            routed_delivery: service_step::routed_delivery_enabled(isolated_watch, delivery_route.is_some_and(|header| header == "forward")),
         };
         self.publish(); Ok(call)
     }
@@ -519,6 +543,12 @@ impl Service {
             mac: credentials.raw().map(|raw| self.0.auth.keyring.credential_mac(raw)),
         }))
     }
+    fn metadata_flight_info(&self, command: Command) -> Result<(wire::OwnedSchema, Vec<flight::FlightEndpoint>), Status> {
+        let schema = self.metadata_schema(&command)?;
+        let ticket: Bytes = command.into_any().encode_to_vec().into();
+        Ok((schema, vec![flight::FlightEndpoint { ticket: Some(flight::Ticket { ticket }), ..Default::default() }]))
+    }
+
     pub async fn connection(&self, call: &Call, database: &str) -> Result<Arc<ConnectionResource>, Status> {
         call.session.connection(database, &self.0.node)
     }
@@ -538,7 +568,12 @@ impl Service {
     }
 }
 pub(crate) fn found<V>(value: Lookup<V>, what: &str) -> Result<Arc<V>, Status> { match value { Lookup::Found(value) => Ok(value), Lookup::Expired(after) => Err(Status::not_found(format!("{what} expired after {} idle", lease_duration(after)))), Lookup::Unknown => Err(Status::not_found(format!("unknown {what}"))) } }
-fn session_error(bearer: bool, message: impl Into<String>) -> Status { if bearer { Status::unauthenticated(message) } else { Status::not_found(message) } }
+fn session_error(bearer: bool, message: impl Into<String>) -> Status {
+    match service_step::session_error_kind(bearer) {
+        SessionErrorKind::Unauthenticated => Status::unauthenticated(message),
+        SessionErrorKind::NotFound => Status::not_found(message),
+    }
+}
 pub(crate) fn command(bytes: &[u8]) -> Result<Command, Status> { Command::try_from(Any::decode(bytes).map_err(arrow)?).map_err(arrow) }
 pub(crate) fn result_stream<T: Send + 'static>(call: Call, values: Vec<Result<T, Status>>) -> Result<Response<Output<T>>, Status> {
     let headers = call.response(())?.metadata().clone();
@@ -556,10 +591,12 @@ pub(crate) fn action_result_stream(
     let stream: Output<flight::Result> = Box::pin(futures::stream::unfold(
         (call, values.into_iter(), false),
         move |(call, mut values, stopped)| async move {
-            if stopped { return None; }
-            let value = values.next()?;
-            let stop = value.is_err();
-            Some((value, (call, values, stop)))
+            let next = if stopped { None } else { values.next() };
+            match service_step::action_stream_step(stopped, next.is_some(), next.as_ref().is_some_and(Result::is_err)) {
+                ActionStreamStep::Stop => None,
+                ActionStreamStep::YieldContinue => next.map(|value| (value, (call, values, false))),
+                ActionStreamStep::YieldThenStop => next.map(|value| (value, (call, values, true))),
+            }
         },
     ));
     let mut response = Response::new(stream);
@@ -598,17 +635,13 @@ impl FlightService for Service {
         let descriptor = request.into_inner(); let cmd = command(&descriptor.cmd).map_err(|error| call.error(error))?;
         let work = async {
             let (schema, endpoints) = match cmd {
-                Command::CommandStatementQuery(command) => {
-                    if call.session.is_stateless_placement() {
-                        if command.transaction_id.is_some() {
-                            self.require_writable()?;
-                        }
-                        rtdb_budget::future::boxed(|| self.stateless_query_endpoints(&call, &command.query, None, None, &hints)).await?
-                    } else {
-                        let connection = self.tx_or_session(&call, command.transaction_id.as_ref()).await?;
-                        rtdb_budget::future::boxed(|| self.query_endpoints(&call, connection, command.transaction_id.as_ref(), &command.query, None, None, &hints)).await?
-                    }
-                }
+                Command::CommandStatementQuery(command) => if call.session.is_stateless_placement() {
+                    if service_step::stateless_tx_refused(true, command.transaction_id.is_some()) { self.require_writable()?; }
+                    rtdb_budget::future::boxed(|| self.stateless_query_endpoints(&call, &command.query, None, None, &hints)).await?
+                } else {
+                    let connection = self.tx_or_session(&call, command.transaction_id.as_ref()).await?;
+                    rtdb_budget::future::boxed(|| self.query_endpoints(&call, connection, command.transaction_id.as_ref(), &command.query, None, None, &hints)).await?
+                },
                 Command::CommandPreparedStatementQuery(command) => {
                     let prepared = self.prepared(&call, &command.prepared_statement_handle)?;
                     let params = prepared.params().clone();
@@ -616,21 +649,16 @@ impl FlightService for Service {
                         rtdb_budget::future::boxed(|| self.stateless_query_endpoints(&call, &prepared.sql, prepared.plan.as_ref(), params, &hints)).await?
                     } else {
                         let connection = self.scoped(&call, &prepared.scope).await?;
-                        let transaction = match &prepared.scope { PreparedScope::Transaction(handle) => Some(handle), PreparedScope::Session(_) => None };
-                        rtdb_budget::future::boxed(|| self.query_endpoints(&call, connection, transaction, &prepared.sql, prepared.plan.as_ref(), params, &hints)).await?
+                        let tx = match &prepared.scope { PreparedScope::Transaction(h) => Some(h), PreparedScope::Session(_) => None };
+                        rtdb_budget::future::boxed(|| self.query_endpoints(&call, connection, tx, &prepared.sql, prepared.plan.as_ref(), params, &hints)).await?
                     }
                 }
-                command => {
-                    let schema = self.metadata_schema(&command)?;
-                    let ticket: Bytes = command.into_any().encode_to_vec().into();
-                    (schema, vec![flight::FlightEndpoint { ticket: Some(flight::Ticket { ticket }), ..Default::default() }])
-                }
+                command => self.metadata_flight_info(command)?,
             };
             Ok::<_, Status>(flight::FlightInfo { schema: wire::schema_message(&schema, self.memory())?, flight_descriptor: Some(descriptor), endpoint: endpoints, total_records: -1, total_bytes: -1, ordered: false, app_metadata: Bytes::new() })
         };
-        let mut result = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|result| result).map_err(|error| call.error(error))?;
-        result.schema = wire::retain(result.schema, Arc::clone(&call._reservation));
-        call.response(result)
+        let mut result = call.cancellation.run_until_cancelled(work).await.ok_or_else(cancelled).and_then(|r| r).map_err(|e| call.error(e))?;
+        result.schema = wire::retain(result.schema, Arc::clone(&call._reservation)); call.response(result)
     }
     async fn get_schema(&self, request: Request<flight::FlightDescriptor>) -> Result<Response<flight::SchemaResult>, Status> {
         let call = self.call(&request, request.get_ref().encoded_len()).await?;
@@ -640,7 +668,7 @@ impl FlightService for Service {
             let schema = match command {
                 Command::CommandStatementQuery(command) => {
                     if call.session.is_stateless_placement() {
-                        if command.transaction_id.is_some() {
+                        if service_step::stateless_tx_refused(true, command.transaction_id.is_some()) {
                             self.require_writable()?;
                         }
                         self.describe_stateless(&call, &command.query, &hints).await?.0
@@ -690,11 +718,15 @@ pub(crate) fn query_ticket(ticket: Bytes, memory: &Arc<MemoryBudget>) -> Result<
     let type_url = Bytes::from_static(TicketStatementQuery::type_url().as_bytes());
     let value_len = query.encoded_len();
     let type_len = protobuf::bytes::encoded_len(1, &type_url);
-    let value_bound = if value_len == 0 { 0 } else {
-        wire::add(protobuf::key_len(2) + protobuf::length_delimiter_len(value_len), value_len)?
-    };
-    let bound = wire::add(type_len, value_bound)?;
-    let charge = memory.reserve(wire::add(bound, 128)?).map_err(status)?;
+    let value_bound = service_step::query_ticket_value_bound(
+        value_len,
+        protobuf::key_len(2),
+        protobuf::length_delimiter_len(value_len),
+    )
+    .ok_or_else(|| Status::resource_exhausted("Flight ticket size overflow"))?;
+    let (bound, charge_bytes) = service_step::query_ticket_charge_bytes(type_len, value_bound)
+        .ok_or_else(|| Status::resource_exhausted("Flight ticket size overflow"))?;
+    let charge = memory.reserve(charge_bytes).map_err(status)?;
     let mut bytes = Vec::with_capacity(bound);
     protobuf::bytes::encode(1, &type_url, &mut bytes);
     if value_len != 0 {

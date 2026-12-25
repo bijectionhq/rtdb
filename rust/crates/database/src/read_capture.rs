@@ -13,6 +13,11 @@ use super::read_selector::{ReadPoint, ReadSelector};
 use rtdb_fold_persisted::{HeadState, persisted::basis_ahead};
 use rtdb_fold_persisted::persisted::{BasisRequest, open_basis};
 use super::read_files::DatabaseFiles;
+use crate::read_capture_step::{
+    FloorAction, erasure_digest_matches, feed_hold_same_bound, floor_check_action,
+    needs_left_rows_reload, needs_residency_load, pin_above_floor, pin_precedes_time,
+    residency_within_budget,
+};
 use rtdb_value::{cut_selection::FloorHeld, error::{Anomaly, AnomalyCategory, Result}, ordered::StructFields, id::TableRef, coord::{Cut as Basis, TimedCut as Cut, Version}};
 
 /// A held head from which statements load their tables at the selected cut.
@@ -58,7 +63,7 @@ impl CapturedHead {
     ) -> Result<(std::borrow::Cow<'_, Self>, Option<rtdb_fold_persisted::snapshot::LeftRows>)> {
         let mut left = self.0.tables_left_since(Version(from));
         left.retain(|table| asked(table));
-        if left.is_empty() { return Ok((std::borrow::Cow::Borrowed(self), None)); }
+        if !needs_left_rows_reload(left.len()) { return Ok((std::borrow::Cow::Borrowed(self), None)); }
         let (whole, rows) = self.0.whole(&left, storage.engine_files().read_memory()).await?;
         Ok((std::borrow::Cow::Owned(Self(whole.into_owned())), rows))
     }
@@ -81,7 +86,7 @@ fn resolve_feed_hold(
 ) -> FeedHold {
     let live = pin.filter(|pin| pin.holds(Some(witnessed)));
     let hold = rtdb_typed::place_census::named_hold(name.to_owned(), live, Version(floor)).ok();
-    let same = bound.is_none_or(|bound| hold.as_ref() == Some(bound));
+    let same = feed_hold_same_bound(bound.is_some(), hold.as_ref() == bound);
     match (held(after, floor, hold.as_ref().map(|hold| hold.from.0), same), hold) {
         (Held::Live, Some(hold)) => FeedHold::Live(hold),
         (Held::Before { floor }, _) => FeedHold::Before { floor },
@@ -252,7 +257,7 @@ impl HeadAt<'_> {
 
     /// The same read with the files of `tables` open.
     pub(crate) async fn resident(self, tables: &BTreeSet<TableRef>) -> Result<Self> {
-        if self.fold().unresident(tables).is_empty() { return Ok(self); }
+        if !needs_residency_load(self.fold().unresident(tables).len()) { return Ok(self); }
         let tables: Vec<_> = tables.iter().cloned().collect();
         let head = CapturedHead(self.fold().make_resident(&tables).await?);
         Ok(Self { head: std::borrow::Cow::Owned(head), cut: self.cut })
@@ -327,7 +332,7 @@ impl CapturedHead {
 
     /// How many pins (this database's backups) still hold history from before `time`, by the folded witness.
     pub fn pins_before(&self, time: rtdb_value::timestamp::Timestamp) -> u64 {
-        self.0.meta.pins().filter(|(_, pin)| pin.time < time).count() as u64
+        self.0.meta.pins().filter(|(_, pin)| pin_precedes_time(pin.time.0, time.0)).count() as u64
     }
 
     /// The pin register (R45 `ReadPinRegister`): each class's budget and its live members, and each asked quota account's,
@@ -344,7 +349,8 @@ impl CapturedHead {
     pub fn named_feed_hold(
         &self, name: &str, after: u64, witnessed: rtdb_value::lapse::WitnessedLower, bound: Option<&PlaceCensusHold>,
     ) -> FeedHold {
-        let pin = self.0.meta.pin(name).filter(|pin| pin.time >= self.history_floor());
+        let floor = self.history_floor();
+        let pin = self.0.meta.pin(name).filter(|pin| pin_above_floor(pin.time.0, floor.0));
         resolve_feed_hold(name, pin, after, witnessed, self.floor_version().0, bound)
     }
 
@@ -509,7 +515,7 @@ fn all_tables(head: &HeadState) -> Result<Vec<TableRef>> {
 }
 
 fn within_residency(loading: usize, budget: usize) -> Result<()> {
-    if loading <= budget { return Ok(()); }
+    if residency_within_budget(loading, budget) { return Ok(()); }
     Err(rtdb_value::error::Anomaly::overloaded(rtdb_value::error::Overload::AwakeState,
         format!("A read that names no tables would load {loading} tables, over its residency budget of {budget}")))
 }
@@ -540,15 +546,31 @@ async fn open<'a>(
         request, Version(0), head.history_floor(), None, head.fold(),
     ).await?;
     if let Some(floor) = selector.floor {
-        head.fold().meta.require_database_id(floor)?;
-        match head.fold().meta.floor_held(head.fold().applied_version().0, opened.cut().position(), floor.position()) {
-            FloorHeld::Held => {}
-            FloorHeld::Undone(undone) => return Err(undone),
-            FloorHeld::HeadBehind => return Err(basis_ahead()),
-            FloorHeld::AskedBefore => return Err(snapshot_before_floor(opened.cut(), floor)),
-        }
+        check_selector_floor(head, opened.cut(), floor)?;
     }
     Ok(opened)
+}
+
+fn floor_held_flags(checked: FloorHeld) -> (bool, bool, bool, Option<Anomaly>) {
+    match checked {
+        FloorHeld::Held => (true, false, false, None),
+        FloorHeld::Undone(err) => (false, true, false, Some(err)),
+        FloorHeld::HeadBehind => (false, false, true, None),
+        FloorHeld::AskedBefore => (false, false, false, None),
+    }
+}
+
+fn check_selector_floor(head: &CapturedHead, cut: Basis, floor: Basis) -> Result<()> {
+    head.fold().meta.require_database_id(floor)?;
+    let (held, undone, behind, err) = floor_held_flags(
+        head.fold().meta.floor_held(head.fold().applied_version().0, cut.position(), floor.position()),
+    );
+    match (floor_check_action(held, undone, behind), err) {
+        (FloorAction::Allow, _) => Ok(()),
+        (FloorAction::ReturnUndone, Some(err)) => Err(err),
+        (FloorAction::ReturnBasisAhead, _) => Err(basis_ahead()),
+        _ => Err(snapshot_before_floor(cut, floor)),
+    }
 }
 
 /// The read asked for `asked`, before the `floor` that its session must see. Both are in the coordinates of the caller.
@@ -577,7 +599,7 @@ pub async fn read(head: &HeadState, cut: Cut, tables: &[TableRef]) -> Result<Dat
 /// Checks that `actual` equals the ticket's committed `expected` erasure mask digest,
 /// refusing `rtdb/erased-since-basis` on mismatch.
 pub fn require_erasure_digest(actual: Option<[u8; 32]>, expected: [u8; 32]) -> Result<()> {
-    if actual != Some(expected) {
+    if !erasure_digest_matches(actual.is_some(), actual == Some(expected)) {
         return Err(Anomaly::from_code(
             rtdb_fold_core::errors::ERASED_SINCE_BASIS,
             "An erasure committed since this analytical query's ticket was issued; re-open the query",
@@ -652,7 +674,7 @@ impl StatelessAnalyticalReader {
 
     /// Refuses `rtdb/erased-since-basis` unless this reader's pinned erasure mask matches `expected`.
     pub fn require_erasure_digest(&self, expected: [u8; 32]) -> Result<()> {
-        if self.erase_mask_digest != expected {
+        if !erasure_digest_matches(true, self.erase_mask_digest == expected) {
             return Err(Anomaly::from_code(
                 rtdb_fold_core::errors::ERASED_SINCE_BASIS,
                 "The analytical reader's erasure state no longer matches the ticket's committed erasure mask; re-open the query",

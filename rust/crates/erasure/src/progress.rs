@@ -27,6 +27,8 @@ use uuid::Uuid;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod closing_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod progress_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reader_lease;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod work;
@@ -279,8 +281,10 @@ impl EraseEvidence {
 
     /// [`Self::owes_a_root`] for `database` alone.
     pub(crate) fn database_owes_a_root(&self, database: Uuid) -> bool {
-        !self.disposed.contains_key(database.as_bytes())
-            && !crate::passes::erasure::joins::all_judged(&self.judged(database, &self.owed_of(database)))
+        progress_step::database_owes_root_flag(
+            self.disposed.contains_key(database.as_bytes()),
+            crate::passes::erasure::joins::all_judged(&self.judged(database, &self.owed_of(database))),
+        )
     }
 
     /// Whether an audit of the erase is owed: one failed, or a pass registered or did a rewrite, and no audit that passed
@@ -290,11 +294,13 @@ impl EraseEvidence {
     }
 
     /// Whether no receipt may be published before another audit: one is owed, or a relative owes a root that none judged.
-    pub fn waits_for_audit(&self) -> bool { self.audit_owed() || self.owes_a_root() }
+    pub fn waits_for_audit(&self) -> bool {
+        progress_step::waits_for_audit_flag(self.audit_owed(), self.owes_a_root())
+    }
 
     /// Whether an audit under the family mask `mask` passed after every rewrite and every failed audit of the erase.
     pub(crate) fn audited_under(&self, mask: &[u8; 32]) -> bool {
-        self.audits.passed_under(mask) && !self.audit_owed()
+        progress_step::audited_under_flag(self.audits.passed_under(mask), self.audit_owed())
     }
 
     /// The passes that registered a swap or recorded work.
@@ -325,22 +331,31 @@ impl EraseEvidence {
 
     /// Whether `database`'s frames at or before the erase are destroyed: by recorded covered drops, or by its settled disposal.
     pub fn frames_destroyed(&self, database: Uuid) -> bool {
-        self.destroyed_frames.contains_key(database.as_bytes()) || self.disposed.contains_key(database.as_bytes())
+        progress_step::frames_destroyed_flag(
+            self.destroyed_frames.contains_key(database.as_bytes()),
+            self.disposed.contains_key(database.as_bytes()),
+        )
     }
 
     /// When `database`'s frames at or before the erase were proved destroyed: its recorded destruction's time, or for a
     /// settled disposal the settlement the same pass recorded. `None` while owed or where no time was recorded.
     pub fn frames_destroyed_at(&self, database: Uuid) -> Option<i64> {
-        match self.destroyed_frames_at.get(database.as_bytes()) {
-            Some(at) => Some(*at),
-            None => self.audits.passed_at().filter(|_| self.disposed.contains_key(database.as_bytes())),
-        }
+        progress_step::frames_destroyed_time(
+            self.destroyed_frames_at.get(database.as_bytes()).copied(),
+            self.audits.passed_at(),
+            self.disposed.contains_key(database.as_bytes()),
+        )
     }
 
     /// What the last review found holding `database`'s frames, while [`Self::frames_destroyed_at`] has no time for their
     /// destruction: until then the receipt waits for them.
     pub fn frames_held(&self, database: Uuid) -> Option<(i64, rtdb_typed::purge::FramesHeld)> {
-        self.held_frames.get(database.as_bytes()).copied().filter(|_| self.frames_destroyed_at(database).is_none())
+        let held = self.held_frames.get(database.as_bytes()).copied();
+        if progress_step::frames_held_visible(held.is_some(), self.frames_destroyed_at(database).is_some()) {
+            held
+        } else {
+            None
+        }
     }
 
     /// Whether `database` stores no image or upload from before the erase: by recorded evidence, or by its settled disposal.
@@ -351,18 +366,21 @@ impl EraseEvidence {
     /// When `database` was proved to store no image or upload from before the erase, as [`Self::images_retired`] judges
     /// it. `None` while owed or where no time was recorded.
     pub fn images_retired_at(&self, database: Uuid) -> Option<i64> {
-        if self.disposed.contains_key(database.as_bytes()) {
-            return self.audits.passed_at();
-        }
+        let is_disposed = self.disposed.contains_key(database.as_bytes());
         let digest = self.keyrings_digest();
-        self.images_retired_for(database, digest).then(|| self.retired_images_at.get(&(*database.as_bytes(), digest)).copied()).flatten()
+        let retired = self.images_retired_for(database, digest);
+        match progress_step::images_retired_time_source(is_disposed, retired) {
+            progress_step::RetiredTimeSource::DisposedAudit => self.audits.passed_at(),
+            progress_step::RetiredTimeSource::Recorded => self.retired_images_at.get(&(*database.as_bytes(), digest)).copied(),
+            progress_step::RetiredTimeSource::None => None,
+        }
     }
 
     /// Use one digest computed from this fold across a whole membership check.
     pub(crate) fn images_retired_for(&self, database: Uuid, digest: [u8; 32]) -> bool {
-        self.disposed.contains_key(database.as_bytes()) || self.retired_images
-            .get(&(*database.as_bytes(), digest))
-            .is_some_and(|lower| self.expired_for(digest, *lower))
+        let retired = self.retired_images.get(&(*database.as_bytes(), digest)).copied();
+        let expired = retired.is_some_and(|lower| self.expired_for(digest, lower));
+        progress_step::images_retired_flag(self.disposed.contains_key(database.as_bytes()), retired.is_some(), expired)
     }
 
     /// A higher inclusive floor covers every earlier generation of this ring.
@@ -479,10 +497,7 @@ impl EraseEvidence {
         self.landed.is_subset(&self.judged)
     }
 
-    /// The SHA-256 digest of rings, pre-swap intents and completed puncturing passes: what a pass confirms the recovery region holds.
-    pub fn keyrings_digest(&self) -> [u8; 32] {
-        let mut hash = Sha256::new();
-        hash.update(b"rtdb.erase.keyrings.v3");
+    fn hash_attempts(&self, hash: &mut Sha256) {
         hash.update((self.attempts.len() as u64).to_be_bytes());
         for (attempt, intent) in &self.attempts {
             hash.update(attempt);
@@ -494,15 +509,27 @@ impl EraseEvidence {
                 hash.update(ring.keyring);
             }
         }
-        hash.update((self.swept_by_pass.values().filter(|work| work.punctured > 0).count() as u64).to_be_bytes());
+    }
+
+    fn hash_swept_and_rings(&self, hash: &mut Sha256) {
+        let count = self.swept_by_pass.values().filter(|work| progress_step::swept_has_punctures(work.punctured)).count();
+        hash.update((count as u64).to_be_bytes());
         for (pass, work) in &self.swept_by_pass {
-            if work.punctured > 0 { hash.update(pass); }
+            if progress_step::swept_has_punctures(work.punctured) { hash.update(pass); }
         }
         hash.update((self.keyrings.len() as u64).to_be_bytes());
         for ring in &self.keyrings {
             hash.update(ring.lineage.0);
             hash.update(ring.keyring);
         }
+    }
+
+    /// The SHA-256 digest of rings, pre-swap intents and completed puncturing passes: what a pass confirms the recovery region holds.
+    pub fn keyrings_digest(&self) -> [u8; 32] {
+        let mut hash = Sha256::new();
+        hash.update(b"rtdb.erase.keyrings.v3");
+        self.hash_attempts(&mut hash);
+        self.hash_swept_and_rings(&mut hash);
         hash.finalize().into()
     }
 
@@ -615,99 +642,152 @@ impl<'a> EraseProgressRecords<'a> {
         for record in self.read_all(issuer, position).await? {
             if let EraseProgress::Covered { db, through } = record {
                 let entry = out.entry(Uuid::from_bytes(db)).or_default();
-                *entry = (*entry).max(through);
+                *entry = progress_step::max_u64(*entry, through);
             }
         }
         Ok(out)
+    }
+
+    fn record_physical_review(out: &mut EraseEvidence, position: u64, digest: [u8; 32], record: &EraseProgress) {
+        if matches!(record, EraseProgress::FramesDestroyed { .. } | EraseProgress::ImagesRetired { .. }
+            | EraseProgress::Disposed { .. } | EraseProgress::RouterRetired { .. } | EraseProgress::RewriteClaimed { .. })
+        {
+            out.physical_reviews.insert((position, digest));
+        }
+    }
+
+    fn fold_work_record(out: &mut EraseEvidence, record: EraseProgress) -> Option<EraseProgress> {
+        match record {
+            EraseProgress::Covered { db, through } => {
+                let entry = out.covered.entry(Uuid::from_bytes(db)).or_default();
+                *entry = progress_step::max_u64(*entry, through);
+                let first = out.covered_from.entry(Uuid::from_bytes(db)).or_insert(through);
+                *first = progress_step::min_u64(*first, through);
+            }
+            EraseProgress::Audited { object } => { out.audited.insert(object); }
+            EraseProgress::AuditedBatch { objects } => { out.audited.extend(objects); }
+            EraseProgress::Landed { landing } => { out.landed.insert(landing); }
+            EraseProgress::Judged { landing } => { out.judged.insert(landing); }
+            EraseProgress::Swept { pass, patched, punctured, sketch_pages, index_sections, lost } => {
+                let work = RewriteWork { patched, punctured, sketch_pages, index_sections, lost };
+                let by_pass = out.swept_by_pass.entry(pass).or_default();
+                *by_pass = by_pass.add(work);
+                out.index_sections = progress_step::saturating_add_u64(out.index_sections, index_sections);
+                // Each pass names its own record, and a pass that writes it again writes the same unit, so every
+                // record read is one pass's distinct work.
+                out.patched = progress_step::saturating_add_u64(out.patched, patched);
+                out.punctured = progress_step::saturating_add_u64(out.punctured, punctured);
+                out.sketch_pages = progress_step::saturating_add_u64(out.sketch_pages, sketch_pages);
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    fn fold_ring_and_claim_record(out: &mut EraseEvidence, record: EraseProgress) -> Result<Option<EraseProgress>> {
+        match record {
+            EraseProgress::Settled { at_micros, family_mask_digest, answers } => {
+                out.audits.record_passed(at_micros, family_mask_digest, &answers.into_iter().collect::<Vec<_>>());
+            }
+            EraseProgress::SwapIntent { pass, attempt, send_until, rings } => {
+                if progress_step::swap_intent_rejected(rings.is_empty(), out.attempts.contains_key(&attempt)) {
+                    return Err(fault("Empty or conflicting erase swap intent"));
+                }
+                out.keyrings.extend(rings.iter().copied());
+                out.attempts.insert(attempt, SwapIntent { pass, send_until, rings });
+            }
+            EraseProgress::RecoveryInStep { keyrings, lease_until } => {
+                out.recovery_in_step.entry(keyrings).and_modify(|old| *old = progress_step::max_i64(*old, lease_until)).or_insert(lease_until);
+            }
+            other => return Ok(Self::fold_retirement_and_claim_record(out, other)),
+        }
+        Ok(None)
+    }
+
+    fn fold_retirement_and_claim_record(out: &mut EraseEvidence, record: EraseProgress) -> Option<EraseProgress> {
+        match record {
+            EraseProgress::RouterRetired { retirement, at_micros } => {
+                out.router_retirements.insert(retirement);
+                out.router_retired_at.entry(retirement).and_modify(|old| *old = progress_step::max_i64(*old, at_micros)).or_insert(at_micros);
+            }
+            EraseProgress::RewriteClaimed { pass, owners, clear, retired, staged } => {
+                out.rewrite_claims.entry(pass).or_default().extend(owners);
+                out.rewrite_clear.entry(pass).or_default().extend(clear);
+                out.rewrite_retired.extend(retired);
+                if !staged.is_empty() { out.rewrite_staged.entry(pass).or_default().extend(staged); }
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    fn fold_disposal_and_frame_record(out: &mut EraseEvidence, record: EraseProgress) -> Result<Option<EraseProgress>> {
+        match record {
+            EraseProgress::Disposed { db, end } => {
+                let prior = out.disposed.insert(db, end);
+                if progress_step::disposal_end_conflicts(prior.is_some(), prior.map_or(end, |v| v), end) {
+                    return Err(fault("One member has conflicting disposal ends"));
+                }
+            }
+            EraseProgress::FramesDestroyed { db, through, at_micros } => {
+                out.destroyed_frames.insert(db, through);
+                out.destroyed_frames_at.entry(db).and_modify(|old| *old = progress_step::max_i64(*old, at_micros)).or_insert(at_micros);
+            }
+            other => return Ok(Self::fold_held_and_retired_images(out, other)),
+        }
+        Ok(None)
+    }
+
+    fn fold_held_and_retired_images(out: &mut EraseEvidence, record: EraseProgress) -> Option<EraseProgress> {
+        match record {
+            EraseProgress::FramesHeld { db, held, since_micros } => {
+                let found = out.held_frames.entry(db).or_insert((since_micros, held));
+                *found = (*found).max((since_micros, held));
+            }
+            EraseProgress::ImagesRetired { db, keyrings, lower, at_micros, .. } => {
+                out.retired_images.entry((db, keyrings)).and_modify(|old| *old = progress_step::max_i64(*old, lower)).or_insert(lower);
+                out.retired_images_at.entry((db, keyrings)).and_modify(|old| *old = progress_step::max_i64(*old, at_micros)).or_insert(at_micros);
+            }
+            other => return Some(other),
+        }
+        None
+    }
+
+    fn fold_walk_and_audit_record(out: &mut EraseEvidence, record: EraseProgress) {
+        match record {
+            EraseProgress::Walked { db, newest, held, knew, answers } => {
+                out.walks.entry(Uuid::from_bytes(db)).or_default().insert(Walk { newest, held, knew, answers });
+            }
+            EraseProgress::RootOwed { db, at, root } => {
+                out.owed_roots.entry(Uuid::from_bytes(db)).or_default().insert((at, root));
+            }
+            EraseProgress::RootsJudged { db, roots, at_micros } => {
+                let judged = out.judged_roots.entry(Uuid::from_bytes(db)).or_default();
+                for root in roots {
+                    judged.entry(root).and_modify(|old| *old = progress_step::max_i64(*old, at_micros)).or_insert(at_micros);
+                }
+            }
+            EraseProgress::Searched { through } => { out.searched = out.searched.max(Some(through)); }
+            EraseProgress::NothingLeftToSearch { .. } => { out.nothing_left_to_search = true; }
+            EraseProgress::AuditFailed { pass, .. } => { out.audits.record_failed(pass); }
+            _ => {}
+        }
+    }
+
+    fn fold_evidence_record(out: &mut EraseEvidence, position: u64, digest: [u8; 32], record: EraseProgress) -> Result<()> {
+        Self::record_physical_review(out, position, digest, &record);
+        let Some(record) = Self::fold_work_record(out, record) else { return Ok(()) };
+        let Some(record) = Self::fold_ring_and_claim_record(out, record)? else { return Ok(()) };
+        let Some(record) = Self::fold_disposal_and_frame_record(out, record)? else { return Ok(()) };
+        Self::fold_walk_and_audit_record(out, record);
+        Ok(())
     }
 
     /// Every fact the erase job recorded for `(issuer, position)`, from one verified read.
     pub async fn evidence(&self, issuer: Uuid, position: u64) -> Result<EraseEvidence> {
         let mut out = EraseEvidence::default();
         for (digest, record) in self.open_records(issuer, position).await? {
-            if matches!(&record, EraseProgress::FramesDestroyed { .. } | EraseProgress::ImagesRetired { .. }
-                | EraseProgress::Disposed { .. } | EraseProgress::RouterRetired { .. } | EraseProgress::RewriteClaimed { .. })
-            {
-                out.physical_reviews.insert((position, digest));
-            }
-            match record {
-                EraseProgress::Covered { db, through } => {
-                    let entry = out.covered.entry(Uuid::from_bytes(db)).or_default();
-                    *entry = (*entry).max(through);
-                    let first = out.covered_from.entry(Uuid::from_bytes(db)).or_insert(through);
-                    *first = (*first).min(through);
-                }
-                EraseProgress::Audited { object } => { out.audited.insert(object); }
-                EraseProgress::AuditedBatch { objects } => { out.audited.extend(objects); }
-                EraseProgress::Landed { landing } => { out.landed.insert(landing); }
-                EraseProgress::Judged { landing } => { out.judged.insert(landing); }
-                EraseProgress::Swept { pass, patched, punctured, sketch_pages, index_sections, lost } => {
-                    let work = RewriteWork { patched, punctured, sketch_pages, index_sections, lost };
-                    let by_pass = out.swept_by_pass.entry(pass).or_default();
-                    *by_pass = by_pass.add(work);
-                    out.index_sections = out.index_sections.saturating_add(index_sections);
-                    // Each pass names its own record, and a pass that writes it again writes the same unit, so every
-                    // record read is one pass's distinct work.
-                    out.patched = out.patched.saturating_add(patched);
-                    out.punctured = out.punctured.saturating_add(punctured);
-                    out.sketch_pages = out.sketch_pages.saturating_add(sketch_pages);
-                }
-                EraseProgress::Settled { at_micros, family_mask_digest, answers } => {
-                    out.audits.record_passed(at_micros, family_mask_digest, &answers.into_iter().collect::<Vec<_>>());
-                }
-                EraseProgress::SwapIntent { pass, attempt, send_until, rings } => {
-                    if rings.is_empty() || out.attempts.contains_key(&attempt) {
-                        return Err(fault("Empty or conflicting erase swap intent"));
-                    }
-                    out.keyrings.extend(rings.iter().copied());
-                    out.attempts.insert(attempt, SwapIntent { pass, send_until, rings });
-                }
-                EraseProgress::RecoveryInStep { keyrings, lease_until } => {
-                    out.recovery_in_step.entry(keyrings).and_modify(|old| *old = (*old).max(lease_until)).or_insert(lease_until);
-                }
-                EraseProgress::RouterRetired { retirement, at_micros } => {
-                    out.router_retirements.insert(retirement);
-                    out.router_retired_at.entry(retirement).and_modify(|old| *old = (*old).max(at_micros)).or_insert(at_micros);
-                }
-                EraseProgress::RewriteClaimed { pass, owners, clear, retired, staged } => {
-                    out.rewrite_claims.entry(pass).or_default().extend(owners);
-                    out.rewrite_clear.entry(pass).or_default().extend(clear);
-                    out.rewrite_retired.extend(retired);
-                    if !staged.is_empty() { out.rewrite_staged.entry(pass).or_default().extend(staged); }
-                }
-                EraseProgress::Disposed { db, end } => {
-                    if out.disposed.insert(db, end).is_some_and(|prior| prior != end) {
-                        return Err(fault("One member has conflicting disposal ends"));
-                    }
-                }
-                EraseProgress::FramesDestroyed { db, through, at_micros } => {
-                    out.destroyed_frames.insert(db, through);
-                    out.destroyed_frames_at.entry(db).and_modify(|old| *old = (*old).max(at_micros)).or_insert(at_micros);
-                }
-                EraseProgress::FramesHeld { db, held, since_micros } => {
-                    let found = out.held_frames.entry(db).or_insert((since_micros, held));
-                    *found = (*found).max((since_micros, held));
-                }
-                EraseProgress::ImagesRetired { db, keyrings, lower, at_micros, .. } => {
-                    out.retired_images.entry((db, keyrings)).and_modify(|old| *old = (*old).max(lower)).or_insert(lower);
-                    out.retired_images_at.entry((db, keyrings)).and_modify(|old| *old = (*old).max(at_micros)).or_insert(at_micros);
-                }
-                EraseProgress::Walked { db, newest, held, knew, answers } => {
-                    out.walks.entry(Uuid::from_bytes(db)).or_default().insert(Walk { newest, held, knew, answers });
-                }
-                EraseProgress::RootOwed { db, at, root } => {
-                    out.owed_roots.entry(Uuid::from_bytes(db)).or_default().insert((at, root));
-                }
-                EraseProgress::RootsJudged { db, roots, at_micros } => {
-                    let judged = out.judged_roots.entry(Uuid::from_bytes(db)).or_default();
-                    for root in roots {
-                        judged.entry(root).and_modify(|old| *old = (*old).max(at_micros)).or_insert(at_micros);
-                    }
-                }
-                EraseProgress::Searched { through } => { out.searched = out.searched.max(Some(through)); }
-                EraseProgress::NothingLeftToSearch { .. } => { out.nothing_left_to_search = true; }
-                EraseProgress::AuditFailed { pass, .. } => { out.audits.record_failed(pass); }
-            }
+            Self::fold_evidence_record(&mut out, position, digest, record)?;
         }
         // The records come in the order of their digests, so the walks are judged after the last one.
         let to_answer: Vec<_> = out.to_answer().into_iter().collect();

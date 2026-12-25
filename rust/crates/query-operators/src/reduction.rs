@@ -26,6 +26,9 @@ use rtdb_value::{
 };
 
 use crate::aggregate_types::{IntegerResult, integer_result};
+use crate::reduction_step::{
+    self, FractionChargeAction, NumericOutTag, SumFactoryVerdict, SumInputClass, SumOutputClass,
+};
 use crate::variance_places;
 
 pub struct AggregateTypes { input: LogicalType, declared_output: LogicalType, output: LogicalType }
@@ -42,7 +45,9 @@ pub(crate) fn aggregate_types(expression: &AggregateExpr, input: LogicalType, gl
         AggregateFunction::ArrayAgg | AggregateFunction::VecAgg => declared.join(&input),
         _ => declared,
     };
-    let filtered = matches!(mode, EmissionMode::Execution) && expression.filter.is_some();
+    let filtered = reduction_step::is_filtered_execution(
+        matches!(mode, EmissionMode::Execution), expression.filter.is_some(),
+    );
     let output = rtdb_lang::aggregate::output_type_for(expression.function.id(), &typed, !global, filtered)?;
     let output = if matches!(expression.function, AggregateFunction::Sum | AggregateFunction::SqlSum) { with_digits(output, &expression.field.data_type) } else { output };
     Ok(AggregateTypes { input, output: mode.field_type(&output), declared_output: output })
@@ -51,7 +56,8 @@ pub(crate) fn aggregate_types(expression: &AggregateExpr, input: LogicalType, gl
 /// The type of a decimal SUM with the digits that its field in the plan declares. Scale and width follow the input.
 fn with_digits(output: LogicalType, declared: &LogicalType) -> LogicalType {
     match (decimal_type(&output), decimal_type(declared)) {
-        (Some((_, scale, bit_width)), Some((precision, places, width))) if (scale, bit_width) == (places, width) =>
+        (Some((_, scale, bit_width)), Some((precision, places, width)))
+            if reduction_step::with_digits_matches(scale, bit_width, places, width) =>
             LogicalType::Scalar(ScalarType::Decimal { precision, scale, bit_width }).maybe(),
         _ => output,
     }
@@ -126,8 +132,7 @@ pub enum ScalarState {
 
 impl ScalarState {
     pub fn retain(value: Value, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<Self> {
-        let charge = value.retained_bytes()?
-            .checked_add(size_of::<Value>() + 256)
+        let charge = reduction_step::retained_charge_bytes(value.retained_bytes()?, size_of::<Value>() + 256)
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Aggregate state exceeds addressable memory"))?;
         let reservation = memory.reserve(charge)?;
         Ok(Self::Retained(value, reservation))
@@ -149,10 +154,10 @@ impl ScalarState {
 fn charge_fraction(
     sum: &LinearSum, reservation: Option<Arc<rtdb_budget::memory::MemoryReservation>>, memory: &Arc<rtdb_budget::memory::MemoryBudget>,
 ) -> Result<Option<Arc<rtdb_budget::memory::MemoryReservation>>> {
-    match (sum.retained_bytes(), reservation) {
-        (0, reservation) => Ok(reservation),
-        (_, Some(reservation)) => Ok(Some(reservation)),
-        (bytes, None) => Ok(Some(memory.reserve(bytes)?)),
+    let bytes = sum.retained_bytes();
+    match reduction_step::fraction_charge_action(bytes, reservation.is_some()) {
+        FractionChargeAction::KeepExisting => Ok(reservation),
+        FractionChargeAction::ReserveNew => Ok(Some(memory.reserve(bytes)?)),
     }
 }
 
@@ -160,24 +165,28 @@ fn overflow() -> rtdb_value::error::Anomaly {
     rtdb_value::error::Anomaly::from_code(OVERFLOW_ERROR, "data exception - overflow error")
 }
 
+fn narrow_integer_sum(output: &ScalarType, sum: i128) -> Result<Value> {
+    match integer_result(output, sum).ok_or_else(sum_state)? {
+        IntegerResult::I64(sum) => Ok(Value::I64(sum)),
+        IntegerResult::I32(sum) => Ok(Value::I32(sum)),
+        IntegerResult::Float { wide: true } => Ok(Value::F64(sum as f64)),
+        IntegerResult::Float { wide: false } => Ok(Value::F32(sum as f32)),
+        IntegerResult::Overflow => Err(overflow()),
+    }
+}
+
 /// The SQL narrowing of a finished linear measure: an integer result column
 /// reports overflow when the exact sum is out of its range, and a floating
 /// one rounds the exact sum once to binary64 (then to binary32 for REAL).
 fn linear_value(sum: &LinearSum, output: &LogicalType) -> Result<Value> {
     // The verified once-narrowing (`integer_result`, Lean `Aggregates.sumNarrowed`): a value in range, else overflow.
-    Ok(match (sum.total(), without_nullability(output)) {
-        (Total::Empty, _) => Value::Null,
-        (Total::Integer(sum), LogicalType::Scalar(output)) => match integer_result(output, sum).ok_or_else(sum_state)? {
-            IntegerResult::I64(sum) => Value::I64(sum),
-            IntegerResult::I32(sum) => Value::I32(sum),
-            IntegerResult::Float { wide: true } => Value::F64(sum as f64),
-            IntegerResult::Float { wide: false } => Value::F32(sum as f32),
-            IntegerResult::Overflow => return Err(overflow()),
-        },
-        (Total::Float(sum), LogicalType::Scalar(ScalarType::F64)) => Value::F64(sum),
-        (Total::Float(sum), LogicalType::Scalar(ScalarType::F32)) => Value::F32(sum as f32),
-        _ => return Err(sum_state()),
-    })
+    match (sum.total(), without_nullability(output)) {
+        (Total::Empty, _) => Ok(Value::Null),
+        (Total::Integer(sum), LogicalType::Scalar(output)) => narrow_integer_sum(output, sum),
+        (Total::Float(sum), LogicalType::Scalar(ScalarType::F64)) => Ok(Value::F64(sum)),
+        (Total::Float(sum), LogicalType::Scalar(ScalarType::F32)) => Ok(Value::F32(sum as f32)),
+        _ => Err(sum_state()),
+    }
 }
 
 /// [`linear_value`] under the rule of SQL: an infinity comes only from one among the inputs, and a finite sum outside
@@ -190,6 +199,27 @@ fn sql_linear_value(sum: &LinearSum, output: &LogicalType) -> Result<Value> {
         _ => false,
     };
     if crate::part_merge::refuses(true, infinite, sum.is_special()) { Err(overflow()) } else { Ok(value) }
+}
+
+fn add_square_term(sum: &mut LinearSum, value: NumericCell) -> Result<()> {
+    if let NumericCell::Integer(value) = value {
+        let square = u128::from(value.unsigned_abs()) * u128::from(value.unsigned_abs());
+        if let Some(square) = reduction_step::integer_square_fits_i64(square) {
+            sum.add_integer(square, 1);
+        } else {
+            // Each part is an integer of at most 52 bits times a power of two, so it is a double exactly.
+            for part in <[u128; 3]>::from(variance_places::split_square(value.unsigned_abs())) {
+                sum.add_float(part as f64, 1);
+            }
+        }
+        return Ok(());
+    }
+    let value = value.as_f64();
+    let square = value * value;
+    if reduction_step::float_square_overflows(value.is_finite(), square.is_finite()) { return Err(overflow()); }
+    sum.add_float(square, 1);
+    if square.is_finite() { sum.add_float(value.mul_add(value, -square), 1); }
+    Ok(())
 }
 
 /// One aggregate's state. `squares` is the exact sum of squares a variance reads (`ScalarState::Linear`), empty
@@ -207,23 +237,7 @@ impl ScalarAccumulator {
             ScalarState::Linear(sum, reservation) => (sum, reservation),
             _ => return Err(sum_state()),
         };
-        if let NumericCell::Integer(value) = value {
-            let square = u128::from(value.unsigned_abs()) * u128::from(value.unsigned_abs());
-            if let Ok(square) = i64::try_from(square) {
-                sum.add_integer(square, 1);
-            } else {
-                // Each part is an integer of at most 52 bits times a power of two, so it is a double exactly.
-                for part in <[u128; 3]>::from(variance_places::split_square(value.unsigned_abs())) {
-                    sum.add_float(part as f64, 1);
-                }
-            }
-        } else {
-            let value = value.as_f64();
-            let square = value * value;
-            if value.is_finite() && !square.is_finite() { return Err(overflow()); }
-            sum.add_float(square, 1);
-            if square.is_finite() { sum.add_float(value.mul_add(value, -square), 1); }
-        }
+        add_square_term(&mut sum, value)?;
         let reservation = charge_fraction(&sum, reservation, memory)?;
         self.squares = ScalarState::Linear(sum, reservation);
         Ok(())
@@ -288,7 +302,7 @@ impl ScalarAccumulator {
     }
 
     fn retain_bytes(&mut self, len: usize, memory: &Arc<rtdb_budget::memory::MemoryBudget>, winner: impl FnOnce() -> Value) -> Result<()> {
-        let charge = len.checked_add(size_of::<Value>() + 256)
+        let charge = reduction_step::retained_charge_bytes(len, size_of::<Value>() + 256)
             .ok_or_else(|| invalid(crate::errors::AGGREGATE_SIZE, "Byte aggregate state exceeds addressable memory"))?;
         let reservation = memory.reserve(charge)?;
         self.accumulator = ScalarState::Retained(winner(), reservation);
@@ -326,7 +340,7 @@ impl ScalarAccumulator {
     pub fn add_duration(&mut self, value: i64, input: TimeUnit, output: TimeUnit) -> Result<()> {
         if input > output { return Err(sum_state()); }
         // An i64 times a unit ratio of at most 10^9 fits an i128.
-        let value = i128::from(value) * i128::from(output.units_per_second() / input.units_per_second());
+        let value = reduction_step::scale_duration_value(value, output.units_per_second() / input.units_per_second());
         let mut sum = match self.accumulator {
             ScalarState::Empty => CoefficientSum::zero(),
             ScalarState::Duration(previous, unit) if unit == output => previous,
@@ -354,11 +368,8 @@ impl ScalarAccumulator {
     /// batching and demotion cannot change the answer, and an integer result
     /// narrows once at [`Self::finish`].
     pub fn add_numeric(&mut self, value: NumericCell, output: &LogicalType, memory: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
-        use ScalarType as T;
-        match (output, value) {
-            (LogicalType::Scalar(T::I32 | T::I64), NumericCell::Integer(_))
-            | (LogicalType::Scalar(T::F32 | T::F64), _) => {}
-            _ => return Err(sum_state()),
+        if !reduction_step::numeric_sum_admitted(numeric_out_tag(output), matches!(value, NumericCell::Integer(_))) {
+            return Err(sum_state());
         }
         if matches!(self.accumulator, ScalarState::Empty) {
             self.accumulator = ScalarState::Linear(LinearSum::default(), None);
@@ -373,19 +384,23 @@ impl ScalarAccumulator {
         Ok(())
     }
 
-    pub fn numeric_extremum(&mut self, value: NumericCell, output: &LogicalType, minimum: bool) -> Result<()> {
+    fn compare_numeric_extremum(&self, value: NumericCell) -> Result<Option<rtdb_value::truth::Order>> {
         use ScalarState as S;
         // A column of integers and floats has one type, and each value is cast to it before: an integer 0 is 0.0 there. The
         // order of floats has -0.0 below 0.0.
-        let order = match (&self.accumulator, value) {
-            (S::Empty, _) => None,
-            (S::Integer(previous), NumericCell::Integer(value)) => Some(scalar_order::integers(value.into(), (*previous).into())),
+        match (&self.accumulator, value) {
+            (S::Empty, _) => Ok(None),
+            (S::Integer(previous), NumericCell::Integer(value)) => Ok(Some(scalar_order::integers(value.into(), (*previous).into()))),
             (S::F32(previous), NumericCell::Float32(value)) =>
-                Some(scalar_order::floats(f64::from(value).to_bits(), f64::from(*previous).to_bits())),
-            (S::F64(previous), NumericCell::Float64(value)) => Some(scalar_order::floats(value.to_bits(), previous.to_bits())),
-            _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a numeric extremum of the type of its input")),
-        };
-        if !replaces(order, minimum) {
+                Ok(Some(scalar_order::floats(f64::from(value).to_bits(), f64::from(*previous).to_bits()))),
+            (S::F64(previous), NumericCell::Float64(value)) => Ok(Some(scalar_order::floats(value.to_bits(), previous.to_bits()))),
+            _ => Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a numeric extremum of the type of its input")),
+        }
+    }
+
+    pub fn numeric_extremum(&mut self, value: NumericCell, output: &LogicalType, minimum: bool) -> Result<()> {
+        use ScalarState as S;
+        if !replaces(self.compare_numeric_extremum(value)?, minimum) {
             return Ok(());
         }
         self.accumulator = match (without_nullability(output), value) {
@@ -397,76 +412,72 @@ impl ScalarAccumulator {
         Ok(())
     }
 
+    fn try_fast_scalar_extremum(&mut self, value: &Value, output: &LogicalType, minimum: bool) -> Result<bool> {
+        if let Value::DateMilli(ticks) = value && rtdb_columnar::plain_scalar(output) == Some(&ScalarType::DateMilli) {
+            self.date_extremum(*ticks, true, minimum);
+            return Ok(true);
+        }
+        if rtdb_lang::is_signed_integer(&value.logical_type()) && rtdb_lang::is_signed_integer(without_nullability(output)) {
+            self.numeric_extremum(NumericCell::Integer(signed_integer(value)?), output, minimum)?;
+            return Ok(true);
+        }
+        Ok(false)
+    }
+
     pub fn scalar_extremum(&mut self, value: &Value, output: &LogicalType, minimum: bool, timezone: &str, memory: &Arc<rtdb_budget::memory::MemoryBudget>, state: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<()> {
         if matches!(value, Value::Null | Value::Undefined) { return Ok(()); }
         let _value = memory.reserve(value.retained_bytes()? - size_of::<Value>())?;
-        if let Value::DateMilli(ticks) = value
-            && rtdb_columnar::plain_scalar(output) == Some(&ScalarType::DateMilli)
-        {
-            self.date_extremum(*ticks, true, minimum);
-            return Ok(());
-        }
-        if rtdb_lang::is_signed_integer(&value.logical_type()) && rtdb_lang::is_signed_integer(without_nullability(output)) {
-            return self.numeric_extremum(NumericCell::Integer(signed_integer(value)?), output, minimum);
-        }
+        if self.try_fast_scalar_extremum(value, output, minimum)? { return Ok(()); }
         let value = rtdb_lang::cast(value, output, timezone)?;
-        let numeric = match value {
-            Value::I8(value) => Some(NumericCell::Integer(i64::from(value))),
-            Value::I16(value) => Some(NumericCell::Integer(i64::from(value))),
-            Value::I32(value) => Some(NumericCell::Integer(i64::from(value))),
-            Value::I64(value) => Some(NumericCell::Integer(value)),
-            Value::F32(value) => Some(NumericCell::Float32(value)),
-            Value::F64(value) => Some(NumericCell::Float64(value)),
-            _ => None,
-        };
-        if let Some(value) = numeric {
-            return self.numeric_extremum(value, output, minimum);
+        if let Some(numeric) = value_as_numeric_cell(&value) {
+            return self.numeric_extremum(numeric, output, minimum);
         }
-        match &value {
-            Value::DateDay(ticks) => return Ok(self.date_extremum(i64::from(*ticks), false, minimum)),
-            Value::DateMilli(ticks) => return Ok(self.date_extremum(*ticks, true, minimum)),
+        if self.try_date_or_temporal_extremum(&value, minimum, state)? { return Ok(()); }
+        self.decimal_or_retained_extremum(value, output, minimum, timezone, memory, state)
+    }
+
+    fn try_date_or_temporal_extremum(&mut self, value: &Value, minimum: bool, state: &Arc<rtdb_budget::memory::MemoryBudget>) -> Result<bool> {
+        match value {
+            Value::DateDay(ticks) => { self.date_extremum(i64::from(*ticks), false, minimum); Ok(true) }
+            Value::DateMilli(ticks) => { self.date_extremum(*ticks, true, minimum); Ok(true) }
             Value::Date(date) => {
                 let millis = date.unit() == rtdb_value::calendar::DateUnit::Millisecond;
                 if self.date_wins(date.date().epoch_day(), millis, minimum) {
-                    self.accumulator = ScalarState::retain(value, state)?;
+                    self.accumulator = ScalarState::retain(value.clone(), state)?;
                 }
-                return Ok(());
+                Ok(true)
             }
-            _ => {}
+            Value::Timestamp { value, .. } | Value::Time { value, .. } | Value::Duration { value, .. } => {
+                self.temporal_extremum(*value, minimum)?;
+                Ok(true)
+            }
+            _ => Ok(false),
         }
-        if let Value::Timestamp { value, .. } | Value::Time { value, .. } | Value::Duration { value, .. } = value {
-            return self.temporal_extremum(value, minimum);
-        }
+    }
+
+    fn decimal_or_retained_extremum(
+        &mut self, value: Value, output: &LogicalType, minimum: bool, timezone: &str,
+        memory: &Arc<rtdb_budget::memory::MemoryBudget>, state: &Arc<rtdb_budget::memory::MemoryBudget>,
+    ) -> Result<()> {
         let compact;
         let _compact_charge;
-        let previous = if let Value::Decimal(value) = &value
-            && let Some((precision, scale, 128)) = decimal_type(output)
-        {
-            if !matches!(self.accumulator, ScalarState::Retained(..))
-                && let Ok(bytes) = value.unscaled.as_slice().try_into()
-            {
+        let previous = if let Value::Decimal(dec) = &value && let Some((precision, scale, 128)) = decimal_type(output) {
+            if !matches!(self.accumulator, ScalarState::Retained(..)) && let Ok(bytes) = dec.unscaled.as_slice().try_into() {
                 return self.decimal_extremum(i128::from_be_bytes(bytes), minimum);
             }
             if let ScalarState::Decimal128(bytes) = self.accumulator {
                 _compact_charge = memory.reserve(16)?;
                 compact = Value::Decimal(decimal128_value(i128::from_ne_bytes(bytes), precision, scale)?);
                 Some(&compact)
-            } else {
-                self.accumulator.retained()
-            }
-        } else {
-            self.accumulator.retained()
-        };
-        let order = match previous {
-            Some(previous) => Some(compare_extremum_values(&value, previous, ZoneId::parse(timezone)?)?.into()),
-            None => None,
-        };
-        if !replaces(order, minimum) { return Ok(()); }
-        self.accumulator = ScalarState::retain(value, state)?;
+            } else { self.accumulator.retained() }
+        } else { self.accumulator.retained() };
+        let order = previous.map(|prev| compare_extremum_values(&value, prev, ZoneId::parse(timezone)?).map(Into::into)).transpose()?;
+        if replaces(order, minimum) { self.accumulator = ScalarState::retain(value, state)?; }
         Ok(())
     }
+
     pub fn average_double(&self) -> Option<f64> {
-        if self.count == 0 { return None; }
+        if !reduction_step::average_has_rows(self.count) { return None; }
         match &self.accumulator {
             ScalarState::Linear(sum, _) => sum.average(),
             _ => None,
@@ -480,85 +491,142 @@ impl ScalarAccumulator {
     pub fn variance_double(&self, function: &AggregateFunction) -> Option<f64> {
         use AggregateFunction as A;
         let sample = matches!(function, A::VarianceSample | A::StddevSample);
-        let rounded = |state: &ScalarState| {
-            let ScalarState::Linear(sum, _) = state else { return None; };
-            match sum.total() {
-                Total::Empty => None,
-                Total::Integer(sum) => Some(sum as f64),
-                Total::Float(sum) => Some(sum),
-            }
-        };
-        let sum = rounded(&self.accumulator)?;
-        let squares = rounded(&self.squares)?;
+        let sum = linear_as_f64(&self.accumulator)?;
+        let squares = linear_as_f64(&self.squares)?;
         if !crate::aggregate_rules::has_variance(self.count, sample) { return None; }
+        let divisor = reduction_step::variance_divisor(self.count, sample);
         let difference = match (dyadic(&self.accumulator), dyadic(&self.squares)) {
-            (Some(sum), Some(squares)) => spread(self.count, sum, squares, self.count - i64::from(sample))?,
-            _ => (squares - sum * sum / self.count as f64) / (self.count - i64::from(sample)) as f64,
+            (Some(sum), Some(squares)) => spread(self.count, sum, squares, divisor)?,
+            _ => (squares - sum * sum / self.count as f64) / divisor as f64,
         };
         // `NaN < 0.0` is false, so a NaN input stays NaN.
         let variance = if difference < 0.0 { 0.0 } else { difference };
         Some(if matches!(function, A::StddevPopulation | A::StddevSample) { variance.sqrt() } else { variance })
     }
 
-    pub fn finish(&self,aggregate: &AggregateExpr,ty: &LogicalType,output: &rtdb_budget::allocation::AllocationScope) -> Result<Value> {
+    fn finish_average(&self) -> Result<Value> {
+        if !reduction_step::average_has_rows(self.count) { return Ok(Value::Null); }
+        match self.accumulator {
+            // The exact sum over the count, truncated toward zero (verified `division::quotient`, Lean
+            // `Aggregates.averageQuotient`). A mean lies within its inputs' bounds (`averageQuotient_between`),
+            // so it narrows unless an input, converted to the output unit, already leaves the duration range.
+            ScalarState::Duration(sum, unit) => {
+                // With fewer than 2^64 rows, the mean of a sum of more than 128 bits is no duration of 64 bits.
+                let mean = division::quotient(sum.integer().ok_or_else(overflow)?, i128::from(self.count)).map_err(|_| overflow())?;
+                Ok(Value::Duration { value: duration_narrowed(mean)?, unit })
+            }
+            _ => Ok(self.average_double().map_or(Value::Null, Value::F64)),
+        }
+    }
+
+    fn finish_variance(&self, function: &AggregateFunction) -> Result<Value> {
+        match self.variance_double(function) {
+            // An infinite input gives NaN, so an infinite variance is one that finite inputs overflowed.
+            Some(variance) if variance.is_infinite() => Err(overflow()),
+            variance => Ok(variance.map_or(Value::Null, Value::F64)),
+        }
+    }
+
+    fn finish_state(&self, aggregate: &AggregateExpr, ty: &LogicalType, output: &rtdb_budget::allocation::AllocationScope) -> Result<Value> {
+        match &self.accumulator {
+            ScalarState::Empty => Ok(Value::Null),
+            ScalarState::Integer(value) => finish_integer_extremum(*value, ty),
+            ScalarState::F32(sum) => Ok(Value::F32(*sum)),
+            ScalarState::F64(sum) => Ok(Value::F64(*sum)),
+            ScalarState::Duration(sum, unit) => Ok(Value::Duration { value: duration_narrowed(sum.integer().ok_or_else(overflow)?)?, unit: *unit }),
+            ScalarState::TemporalExtremum(value) => finish_temporal_extremum(*value, ty, output),
+            ScalarState::Boolean(value) => Ok(Value::Bool(*value)),
+            state => finish_wide_state(state, aggregate, ty, output),
+        }
+    }
+
+    pub fn finish(&self, aggregate: &AggregateExpr, ty: &LogicalType, output: &rtdb_budget::allocation::AllocationScope) -> Result<Value> {
         use AggregateFunction as A;
         if let Some(value) = self.accumulator.retained() { output.reserve(value.retained_bytes()?)?; }
-        let value = match &aggregate.function {
-            A::Average if self.count == 0 => Value::Null,
-            A::Average => match self.accumulator {
-                // The exact sum over the count, truncated toward zero (verified `division::quotient`, Lean
-                // `Aggregates.averageQuotient`). A mean lies within its inputs' bounds (`averageQuotient_between`),
-                // so it narrows unless an input, converted to the output unit, already leaves the duration range.
-                ScalarState::Duration(sum, unit) => {
-                    // With fewer than 2^64 rows, the mean of a sum of more than 128 bits is no duration of 64 bits.
-                    let mean = division::quotient(sum.integer().ok_or_else(overflow)?, i128::from(self.count)).map_err(|_| overflow())?;
-                    Value::Duration { value: duration_narrowed(mean)?, unit }
-                }
-                _ => self.average_double().map_or(Value::Null, Value::F64),
-            },
+        match &aggregate.function {
+            A::Average => self.finish_average(),
             A::VariancePopulation | A::VarianceSample | A::StddevPopulation | A::StddevSample =>
-                match self.variance_double(&aggregate.function) {
-                    // An infinite input gives NaN, so an infinite variance is one that finite inputs overflowed.
-                    Some(variance) if variance.is_infinite() => return Err(overflow()),
-                    variance => variance.map_or(Value::Null, Value::F64),
-                },
-            _ => match &self.accumulator {
-                ScalarState::Empty => Value::Null,
-                ScalarState::Integer(value) => match without_nullability(ty) {
-                    LogicalType::Scalar(scalar) => rtdb_value::numeric::integer_value(i128::from(*value), scalar)?,
-                    _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected an integer extremum output type")),
-                },
-                ScalarState::F32(sum) => Value::F32(*sum),
-                ScalarState::F64(sum) => Value::F64(*sum),
-                ScalarState::Duration(sum, unit) => Value::Duration { value: duration_narrowed(sum.integer().ok_or_else(overflow)?)?, unit: *unit },
-                ScalarState::TemporalExtremum(value) => match without_nullability(ty) {
-                    LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => {
-                        if let Some(zone) = timezone { output.reserve(zone.len())?; }
-                        Value::timestamp(*value, *unit, timezone.clone())?
-                    }
-                    LogicalType::Scalar(ScalarType::Time { unit, bit_width }) => Value::Time { value: *value, unit: *unit, bit_width: *bit_width },
-                    LogicalType::Scalar(ScalarType::Duration(unit)) => Value::Duration { value: *value, unit: *unit },
-                    LogicalType::Scalar(ScalarType::DateDay) => Value::DateDay(*value as i32),
-                    LogicalType::Scalar(ScalarType::DateMilli) => Value::DateMilli(*value),
-                    _ => return Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a temporal extremum output type")),
-                },
-                ScalarState::Boolean(value) => Value::Bool(*value),
-                ScalarState::DecimalSum(sum) => {
-                    let Some((precision, scale, bit_width)) = decimal_type(ty) else { return Err(sum_state()); };
-                    output.reserve(usize::from(bit_width / 8))?;
-                    Value::Decimal(rtdb_lang::decimal_total(sum.narrowed().ok_or_else(overflow)?, precision, scale, bit_width)?)
-                }
-                ScalarState::Decimal128(coefficient) => {
-                    let Some((precision, scale, 128)) = decimal_type(ty) else { return Err(sum_state()); };
-                    output.reserve(16)?;
-                    Value::Decimal(decimal128_value(i128::from_ne_bytes(*coefficient), precision, scale)?)
-                }
-                ScalarState::Retained(value, _) => value.clone(),
-                ScalarState::Linear(sum, _) if aggregate.function == A::SqlSum => sql_linear_value(sum, ty)?,
-                ScalarState::Linear(sum, _) => linear_value(sum, ty)?,
-            },
-        };
-        Ok(value)
+                self.finish_variance(&aggregate.function),
+            _ => self.finish_state(aggregate, ty, output),
+        }
+    }
+}
+
+fn numeric_out_tag(output: &LogicalType) -> NumericOutTag {
+    match output {
+        LogicalType::Scalar(ScalarType::I32 | ScalarType::I64) => NumericOutTag::Int32Or64,
+        LogicalType::Scalar(ScalarType::F32 | ScalarType::F64) => NumericOutTag::Float32Or64,
+        _ => NumericOutTag::Other,
+    }
+}
+
+fn value_as_numeric_cell(value: &Value) -> Option<NumericCell> {
+    match *value {
+        Value::I8(v) => Some(NumericCell::Integer(i64::from(v))),
+        Value::I16(v) => Some(NumericCell::Integer(i64::from(v))),
+        Value::I32(v) => Some(NumericCell::Integer(i64::from(v))),
+        Value::I64(v) => Some(NumericCell::Integer(v)),
+        Value::F32(v) => Some(NumericCell::Float32(v)),
+        Value::F64(v) => Some(NumericCell::Float64(v)),
+        _ => None,
+    }
+}
+
+fn linear_as_f64(state: &ScalarState) -> Option<f64> {
+    let ScalarState::Linear(sum, _) = state else { return None };
+    match sum.total() {
+        Total::Empty => None,
+        Total::Integer(sum) => Some(sum as f64),
+        Total::Float(sum) => Some(sum),
+    }
+}
+
+fn finish_integer_extremum(value: i64, ty: &LogicalType) -> Result<Value> {
+    match without_nullability(ty) {
+        LogicalType::Scalar(scalar) => rtdb_value::numeric::integer_value(i128::from(value), scalar),
+        _ => Err(invalid(crate::errors::AGGREGATE_STATE, "Expected an integer extremum output type")),
+    }
+}
+
+fn finish_temporal_extremum(value: i64, ty: &LogicalType, output: &rtdb_budget::allocation::AllocationScope) -> Result<Value> {
+    match without_nullability(ty) {
+        LogicalType::Scalar(ScalarType::Timestamp { unit, timezone }) => {
+            if let Some(zone) = timezone { output.reserve(zone.len())?; }
+            Value::timestamp(value, *unit, timezone.clone())
+        }
+        LogicalType::Scalar(ScalarType::Time { unit, bit_width }) => Ok(Value::Time { value, unit: *unit, bit_width: *bit_width }),
+        LogicalType::Scalar(ScalarType::Duration(unit)) => Ok(Value::Duration { value, unit: *unit }),
+        LogicalType::Scalar(ScalarType::DateDay) => Ok(Value::DateDay(value as i32)),
+        LogicalType::Scalar(ScalarType::DateMilli) => Ok(Value::DateMilli(value)),
+        _ => Err(invalid(crate::errors::AGGREGATE_STATE, "Expected a temporal extremum output type")),
+    }
+}
+
+fn finish_decimal_state(state: &ScalarState, ty: &LogicalType, output: &rtdb_budget::allocation::AllocationScope) -> Result<Value> {
+    match state {
+        ScalarState::DecimalSum(sum) => {
+            let Some((precision, scale, bit_width)) = decimal_type(ty) else { return Err(sum_state()); };
+            output.reserve(usize::from(bit_width / 8))?;
+            Ok(Value::Decimal(rtdb_lang::decimal_total(sum.narrowed().ok_or_else(overflow)?, precision, scale, bit_width)?))
+        }
+        ScalarState::Decimal128(coefficient) => {
+            let Some((precision, scale, 128)) = decimal_type(ty) else { return Err(sum_state()); };
+            output.reserve(16)?;
+            Ok(Value::Decimal(decimal128_value(i128::from_ne_bytes(*coefficient), precision, scale)?))
+        }
+        _ => Err(sum_state()),
+    }
+}
+
+fn finish_wide_state(
+    state: &ScalarState, aggregate: &AggregateExpr, ty: &LogicalType, output: &rtdb_budget::allocation::AllocationScope,
+) -> Result<Value> {
+    match state {
+        ScalarState::DecimalSum(_) | ScalarState::Decimal128(_) => finish_decimal_state(state, ty, output),
+        ScalarState::Retained(value, _) => Ok(value.clone()),
+        ScalarState::Linear(sum, _) if aggregate.function == AggregateFunction::SqlSum => sql_linear_value(sum, ty),
+        ScalarState::Linear(sum, _) => linear_value(sum, ty),
+        _ => Err(sum_state()),
     }
 }
 
@@ -597,7 +665,7 @@ fn date_days(ticks: i64, millis: bool) -> i64 {
 /// (verified `percentile::power_below_one`).
 pub fn percentile_ranks(kind: PercentileKind, fraction: f64, count: usize) -> Result<(u64, u64, f64)> {
     let rank = || rtdb_value::error::Anomaly::from_code(crate::errors::PERCENTILE_RANK, "A percentile reads a fraction in [0, 1] of at least one row");
-    if count == 0 || !(0.0..=1.0).contains(&fraction) {
+    if !reduction_step::percentile_request_valid(count, (0.0..=1.0).contains(&fraction)) {
         return Err(rank());
     }
     let count = u64::try_from(count).map_err(|_| rank())?;
@@ -606,7 +674,7 @@ pub fn percentile_ranks(kind: PercentileKind, fraction: f64, count: usize) -> Re
         let row = percentile::discrete(count, numerator, shift);
         return Ok((row, row, 0.0));
     }
-    let (low, high, rest) = percentile::continuous(count - 1, numerator, shift);
+    let (low, high, rest) = percentile::continuous(reduction_step::continuous_index_max(count), numerator, shift);
     Ok((low, high, rest as f64 * f64::from_bits(percentile::power_below_one(shift))))
 }
 
@@ -663,12 +731,16 @@ impl<'a> SumFactory<'a> {
             LogicalType::Scalar(S::F64) => state.add_numeric(NumericCell::contributor(value)?, self.output, memory),
             LogicalType::Scalar(S::Decimal { scale, .. }) =>
                 state.add_decimal(rtdb_lang::decimal_term(decimal_value(value)?, *scale)?),
-            LogicalType::Scalar(S::Duration(output)) => match value {
-                Value::Duration { value, unit } => state.add_duration(*value, *unit, *output),
-                _ => Err(sum_state()),
-            },
+            LogicalType::Scalar(S::Duration(output)) => add_duration_value(state, value, *output),
             _ => Err(sum_state()),
         }
+    }
+}
+
+fn add_duration_value(state: &mut ScalarAccumulator, value: &Value, output: TimeUnit) -> Result<()> {
+    match value {
+        Value::Duration { value, unit } => state.add_duration(*value, *unit, output),
+        _ => Err(sum_state()),
     }
 }
 
@@ -676,25 +748,62 @@ pub fn without_nullability(logical: &LogicalType) -> &LogicalType {
     if let LogicalType::Maybe(inner) = logical { without_nullability(inner) } else { logical }
 }
 
-fn validate_sum_factory(input: &LogicalType,output: &LogicalType) -> Result<()> {
+fn sum_input_class(input: &LogicalType) -> SumInputClass {
     use LogicalType as T;
     use ScalarType as S;
     match input {
-        T::Maybe(inner) => return validate_sum_factory(inner,output),
-        T::Union(legs) => { for leg in legs { validate_sum_factory(leg,output)?; }return Ok(()); }
-        T::Nothing | T::Null if !matches!(output,T::Union(_) | T::RunEndEncoded { .. }) => return Ok(()),
-        T::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64) => match output {
-            T::Scalar(S::I8 | S::I16) => return Err(rtdb_value::error::Anomaly::from_code(crate::errors::SMALL_INTEGER_SUM, "Reference SUM does not implement byte or short accumulators")),
-            T::Scalar(S::I32 | S::I64 | S::F32 | S::F64) => return Ok(()),
-            _ => (),
-        },
-        T::Scalar(S::F32 | S::F64) if matches!(output,T::Scalar(S::F32 | S::F64)) => return Ok(()),
-        T::Scalar(S::Decimal { .. }) if matches!(output,T::Scalar(S::F32 | S::F64 | S::Decimal { .. })) => return Ok(()),
-        T::Scalar(S::Duration(input)) if matches!(output,T::Scalar(S::Duration(output)) if input <= output) => return Ok(()),
-        _ => (),
+        T::Nothing | T::Null => SumInputClass::NullOrNothing,
+        T::Scalar(S::I8 | S::I16 | S::I32 | S::I64 | S::U8 | S::U16 | S::U32 | S::U64) => SumInputClass::Integer,
+        T::Scalar(S::F32 | S::F64) => SumInputClass::Float,
+        T::Scalar(S::Decimal { .. }) => SumInputClass::Decimal,
+        T::Scalar(S::Duration(_)) => SumInputClass::Duration,
+        _ => SumInputClass::Other,
     }
-    let code = if decimal_type(output).is_some() { crate::errors::DECIMAL_SUM_INPUT } else { crate::errors::SUM_INPUT };
-    Err(rtdb_value::error::Anomaly::from_code(code,"Reference vector does not implement SUM into this output vector"))
+}
+
+fn sum_output_class(output: &LogicalType) -> SumOutputClass {
+    use LogicalType as T;
+    use ScalarType as S;
+    if decimal_type(output).is_some() { return SumOutputClass::Decimal; }
+    match output {
+        T::Scalar(S::I8 | S::I16) => SumOutputClass::SmallInt,
+        T::Scalar(S::I32 | S::I64) => SumOutputClass::WideInt,
+        T::Scalar(S::F32 | S::F64) => SumOutputClass::Float,
+        T::Scalar(S::Duration(_)) => SumOutputClass::Duration,
+        T::Union(_) | T::RunEndEncoded { .. } => SumOutputClass::UnionOrRee,
+        _ => SumOutputClass::Other,
+    }
+}
+
+fn sum_factory_verdict_result(verdict: SumFactoryVerdict) -> Result<()> {
+    match verdict {
+        SumFactoryVerdict::Admit => Ok(()),
+        SumFactoryVerdict::SmallIntUnsupported => Err(rtdb_value::error::Anomaly::from_code(
+            crate::errors::SMALL_INTEGER_SUM, "Reference SUM does not implement byte or short accumulators",
+        )),
+        SumFactoryVerdict::UnsupportedDecimalInput => Err(rtdb_value::error::Anomaly::from_code(
+            crate::errors::DECIMAL_SUM_INPUT, "Reference vector does not implement SUM into this output vector",
+        )),
+        SumFactoryVerdict::UnsupportedInput => Err(rtdb_value::error::Anomaly::from_code(
+            crate::errors::SUM_INPUT, "Reference vector does not implement SUM into this output vector",
+        )),
+    }
+}
+
+fn validate_sum_factory(input: &LogicalType, output: &LogicalType) -> Result<()> {
+    match input {
+        LogicalType::Maybe(inner) => return validate_sum_factory(inner, output),
+        LogicalType::Union(legs) => {
+            for leg in legs { validate_sum_factory(leg, output)?; }
+            return Ok(());
+        }
+        _ => {}
+    }
+    let duration_order_ok = match (input, output) {
+        (LogicalType::Scalar(ScalarType::Duration(i)), LogicalType::Scalar(ScalarType::Duration(o))) => i <= o,
+        _ => false,
+    };
+    sum_factory_verdict_result(reduction_step::judge_sum_factory(sum_input_class(input), sum_output_class(output), duration_order_ok))
 }
 
 fn signed_integer(value: &Value) -> Result<i64> {

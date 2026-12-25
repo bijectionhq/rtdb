@@ -39,6 +39,8 @@ pub mod ipc;
 mod ipc_decimal;
 pub mod parquet;
 pub mod table_keys;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+pub(crate) mod table_keys_step;
 pub use event_file::EventFile;
 pub use table_keys::DataFormat;
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]

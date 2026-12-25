@@ -1,3 +1,4 @@
+use crate::relation_step::{self, ApplyKindTag, ApplySchemaMode};
 use crate::{ColumnId, Expr, Field, Schema, TableBinding};
 use rtdb_value::{error::{Anomaly, Result}, id::Iid, logical::{LogicalType, ScalarType}, value::Value};
 use serde::{Deserialize, Serialize};
@@ -149,38 +150,71 @@ impl JoinKind {
 
 pub use crate::apply_push::ApplyKind;
 
+fn apply_kind_tag(kind: ApplyKind) -> ApplyKindTag {
+    match kind {
+        ApplyKind::Inner => ApplyKindTag::Inner,
+        ApplyKind::Left => ApplyKindTag::Left,
+        ApplyKind::LeftUnnest => ApplyKindTag::LeftUnnest,
+        ApplyKind::Single => ApplyKindTag::Single,
+        ApplyKind::Semi => ApplyKindTag::Semi,
+        ApplyKind::Anti => ApplyKindTag::Anti,
+        other => apply_scalar_kind_tag(other),
+    }
+}
+
+fn apply_scalar_kind_tag(kind: ApplyKind) -> ApplyKindTag {
+    match kind {
+        ApplyKind::Mark => ApplyKindTag::Mark,
+        ApplyKind::Scalar => ApplyKindTag::Scalar,
+        ApplyKind::Exists => ApplyKindTag::Exists,
+        ApplyKind::Pull => ApplyKindTag::Pull,
+        _ => ApplyKindTag::PullMany,
+    }
+}
+
+fn apply_mark_or_scalar_type(is_mark: bool, dependent: &Schema) -> Result<LogicalType> {
+    let invalid = |message| Anomaly::from_code(crate::errors::INVALID_RELATION, message);
+    if !relation_step::apply_single_dependent_column_valid(dependent.fields().len()) {
+        return Err(invalid("Mark and scalar apply require one dependent column"));
+    }
+    let [field] = dependent.fields() else {
+        return Err(invalid("Mark and scalar apply require one dependent column"));
+    };
+    if is_mark {
+        if !field.data_type.all_legs_match(|ty| matches!(ty, LogicalType::Null | LogicalType::Nothing | LogicalType::Scalar(ScalarType::Bool))) {
+            return Err(invalid("Mark apply requires a Boolean or null dependent column"));
+        }
+        return Ok(LogicalType::Scalar(ScalarType::Bool).maybe());
+    }
+    Ok(field.data_type.clone().maybe())
+}
+
+fn apply_scalar_data_type(mode: ApplySchemaMode, dependent: &Schema) -> Result<LogicalType> {
+    let invalid = |message| Anomaly::from_code(crate::errors::INVALID_RELATION, message);
+    match mode {
+        ApplySchemaMode::ScalarMark => apply_mark_or_scalar_type(true, dependent),
+        ApplySchemaMode::ScalarSingle => apply_mark_or_scalar_type(false, dependent),
+        ApplySchemaMode::ScalarExists => Ok(LogicalType::Scalar(ScalarType::Bool)),
+        ApplySchemaMode::ScalarPull | ApplySchemaMode::ScalarPullMany => {
+            let document = LogicalType::Struct(dependent.fields().iter().map(|field| (field.name.clone(), field.data_type.clone())).collect());
+            Ok(if matches!(mode, ApplySchemaMode::ScalarPullMany) { LogicalType::list(document).maybe() } else { document.maybe() })
+        }
+        _ => Err(invalid("Relational apply cannot declare a scalar output")),
+    }
+}
+
 impl ApplyKind {
     pub fn result_schema(self, input: &Schema, dependent: &Schema, output: Option<&Field>) -> Result<Schema> {
         let invalid = |message| Anomaly::from_code(crate::errors::INVALID_RELATION, message);
-        match self {
-            Self::Inner | Self::Left | Self::LeftUnnest | Self::Single | Self::Semi | Self::Anti => {
-                if output.is_some() { return Err(invalid("Relational apply cannot declare a scalar output")); }
-                match self {
-                    Self::Inner => input.concat(dependent),
-                    Self::Left | Self::LeftUnnest | Self::Single => input.concat(&dependent.nullable()?),
-                    _ => Ok(input.clone()),
-                }
-            }
-            _ => {
+        match relation_step::classify_apply_schema(apply_kind_tag(self), output.is_some()) {
+            ApplySchemaMode::UnexpectedOutput => Err(invalid("Relational apply cannot declare a scalar output")),
+            ApplySchemaMode::MissingOutput => Err(invalid("Scalar apply requires an output field")),
+            ApplySchemaMode::RelationalConcat => input.concat(dependent),
+            ApplySchemaMode::RelationalNullableRight => input.concat(&dependent.nullable()?),
+            ApplySchemaMode::RelationalInputOnly => Ok(input.clone()),
+            mode => {
                 let mut output = output.cloned().ok_or_else(|| invalid("Scalar apply requires an output field"))?;
-                output.data_type = match self {
-                    Self::Mark | Self::Scalar => {
-                        let [field] = dependent.fields() else { return Err(invalid("Mark and scalar apply require one dependent column")); };
-                        if self == Self::Mark {
-                            if !field.data_type.all_legs_match(|ty| matches!(ty, LogicalType::Null | LogicalType::Nothing | LogicalType::Scalar(ScalarType::Bool))) {
-                                return Err(invalid("Mark apply requires a Boolean or null dependent column"));
-                            }
-                            LogicalType::Scalar(ScalarType::Bool).maybe()
-                        } else { field.data_type.clone().maybe() }
-                    }
-                    Self::Exists => LogicalType::Scalar(ScalarType::Bool),
-                    Self::Pull | Self::PullMany => {
-                        let document = LogicalType::Struct(dependent.fields().iter().map(|field| (field.name.clone(), field.data_type.clone())).collect());
-                        if self == Self::PullMany { LogicalType::list(document).maybe() } else { document.maybe() }
-                    }
-                    Self::Inner | Self::Left | Self::LeftUnnest | Self::Single | Self::Semi | Self::Anti =>
-                        return Err(invalid("Relational apply cannot declare a scalar output")),
-                };
+                output.data_type = apply_scalar_data_type(mode, dependent)?;
                 input.concat(&Schema::new(vec![output])?)
             }
         }
@@ -225,6 +259,27 @@ impl AggregateFunction {
     pub fn retained_bytes(&self) -> Result<usize> {
         Ok(std::mem::size_of::<Self>())
     }
+    fn stats_id(&self) -> rtdb_lang::AggregateId {
+        use rtdb_lang::AggregateId as I;
+        match self {
+            Self::VariancePopulation => I::VarPop,
+            Self::VarianceSample => I::VarSamp,
+            Self::StddevPopulation => I::StddevPop,
+            Self::StddevSample => I::StddevSamp,
+            Self::Every => I::BoolAnd,
+            Self::Any => I::BoolOr,
+            Self::ArrayAgg => I::ArrayAgg,
+            _ => self.collection_or_percentile_id(),
+        }
+    }
+    fn collection_or_percentile_id(&self) -> rtdb_lang::AggregateId {
+        use rtdb_lang::AggregateId as I;
+        match self {
+            Self::VecAgg => I::VecAgg,
+            Self::Percentile { kind: PercentileKind::Continuous, .. } => I::PercentileCont,
+            _ => I::PercentileDisc,
+        }
+    }
     /// Returns the catalog identity whose `AggregateDef` owns this aggregate's typing.
     pub fn id(&self) -> rtdb_lang::AggregateId {
         use rtdb_lang::AggregateId as I;
@@ -235,25 +290,28 @@ impl AggregateFunction {
             Self::Average => I::Avg,
             Self::Min => I::Min,
             Self::Max => I::Max,
-            Self::VariancePopulation => I::VarPop,
-            Self::VarianceSample => I::VarSamp,
-            Self::StddevPopulation => I::StddevPop,
-            Self::StddevSample => I::StddevSamp,
-            Self::Every => I::BoolAnd,
-            Self::Any => I::BoolOr,
-            Self::ArrayAgg => I::ArrayAgg,
-            Self::VecAgg => I::VecAgg,
-            Self::Percentile { kind: PercentileKind::Continuous, .. } => I::PercentileCont,
-            Self::Percentile { kind: PercentileKind::Discrete, .. } => I::PercentileDisc,
+            other => other.stats_id(),
+        }
+    }
+    fn stats_name(&self) -> &str {
+        match self {
+            Self::ArrayAgg => "array-agg", Self::VecAgg => "vec_agg", Self::Every => "every", Self::Any => "bool_or",
+            Self::VariancePopulation => "var_pop", Self::VarianceSample => "var_samp",
+            Self::StddevPopulation => "stddev_pop", Self::StddevSample => "stddev_samp",
+            _ => self.percentile_name(),
+        }
+    }
+    fn percentile_name(&self) -> &str {
+        match self {
+            Self::Percentile { kind: PercentileKind::Continuous, .. } => "percentile_cont",
+            _ => "percentile_disc",
         }
     }
     /// Returns the canonical factory symbol used by plan descriptions.
     pub fn name(&self) -> &str {
         match self {
             Self::Count => "count", Self::CountStar => "row-count", Self::Sum | Self::SqlSum => "sum", Self::Average => "avg", Self::Min => "min", Self::Max => "max",
-            Self::ArrayAgg => "array-agg", Self::VecAgg => "vec_agg", Self::Every => "every", Self::Any => "bool_or",
-            Self::VariancePopulation => "var_pop", Self::VarianceSample => "var_samp", Self::StddevPopulation => "stddev_pop", Self::StddevSample => "stddev_samp",
-            Self::Percentile { kind: PercentileKind::Continuous, .. } => "percentile_cont", Self::Percentile { .. } => "percentile_disc",
+            other => other.stats_name(),
         }
     }
 }
@@ -282,7 +340,7 @@ impl WindowFunction {
         match self {
             Self::RowNumber => Ok(LogicalType::Scalar(ScalarType::I64)),
             Self::Lead { column, offset } | Self::Lag { column, offset } => {
-                if *offset > i64::MAX as u64 { return Err(Anomaly::from_code(crate::errors::WINDOW_OFFSET, "Window offset exceeds signed 64 bits")); }
+                if !relation_step::window_offset_valid(*offset) { return Err(Anomaly::from_code(crate::errors::WINDOW_OFFSET, "Window offset exceeds signed 64 bits")); }
                 input.get(*column).map(|field| field.data_type.clone().maybe()).ok_or_else(|| Anomaly::from_code(crate::errors::WINDOW_COLUMN, "Window input column is absent"))
             }
         }
@@ -451,17 +509,18 @@ impl Relation {
     pub fn supports_iid_scan_confinement(&self) -> bool {
         let mut numbers = false;
         self.for_each_expression(|expression| numbers |= crate::rules::numbers_rows(expression));
-        if numbers { return false; }
-        match &self.node {
-            RelationNode::Scan(scan) => scan.table.source() == crate::TableSource::Stored,
+        if numbers { return relation_step::iid_scan_confinement_allowed(true, false, false, false); }
+        let (is_stored_scan, is_passthrough_unary, child_allowed) = match &self.node {
+            RelationNode::Scan(scan) => (scan.table.source() == crate::TableSource::Stored, false, false),
             RelationNode::Filter { input, .. }
             | RelationNode::Project { input, .. }
             | RelationNode::Extend { input, .. }
             | RelationNode::Rename { input, .. }
             | RelationNode::Unnest { input, .. }
-            | RelationNode::Effect { input, .. } => input.supports_iid_scan_confinement(),
-            _ => false,
-        }
+            | RelationNode::Effect { input, .. } => (false, true, input.supports_iid_scan_confinement()),
+            _ => (false, false, false),
+        };
+        relation_step::iid_scan_confinement_allowed(false, is_stored_scan, is_passthrough_unary, child_allowed)
     }
 
     /// The one list of the inputs of each operator, in their written order.
@@ -478,51 +537,71 @@ impl Relation {
         }
     }
 
+    fn for_each_scan_expr<'a>(scan: &'a Scan, f: &mut impl FnMut(&'a Expr)) {
+        for expr in scan.valid_time.expressions() { f(expr); }
+        for expr in scan.system_time.expressions() { f(expr); }
+        for expr in &scan.predicates { f(expr); }
+    }
+
+    fn for_each_aggregate_expr<'a>(groups: &'a [NamedExpr], aggregates: &'a [AggregateExpr], f: &mut impl FnMut(&'a Expr)) {
+        for expr in groups { f(&expr.expr); }
+        for agg in aggregates {
+            if let Some(expr) = &agg.argument { f(expr); }
+            if let Some(expr) = &agg.filter { f(expr); }
+            for order in &agg.order_by { f(&order.expr); }
+        }
+    }
+
+    fn for_each_mark_expr<'a>(arguments: &'a [(usize, Expr)], condition: &'a Option<Expr>, comparison: &'a Expr, f: &mut impl FnMut(&'a Expr)) {
+        for (_, expr) in arguments { f(expr); }
+        if let Some(expr) = condition { f(expr); }
+        f(comparison);
+    }
+
+    fn for_each_limit_or_effect_expr<'a>(&'a self, f: &mut impl FnMut(&'a Expr)) {
+        match &self.node {
+            RelationNode::Limit { offset, fetch, .. } => { for expr in offset.iter().chain(fetch) { f(expr); } }
+            RelationNode::Unnest { expr, .. } | RelationNode::List { expr, .. } | RelationNode::ColumnTable { expr, .. } => f(expr),
+            RelationNode::Effect { args, .. } => { for expr in args { f(expr); } }
+            _ => {}
+        }
+    }
+
+    fn for_each_ordering_or_limit_expr<'a>(&'a self, f: &mut impl FnMut(&'a Expr)) {
+        match &self.node {
+            RelationNode::Sort { order_by, .. } | RelationNode::Window { order_by, .. } => {
+                for order in order_by { f(&order.expr); }
+            }
+            RelationNode::SortLimit { order_by, offset, fetch, .. } => {
+                for order in order_by { f(&order.expr); }
+                for expr in offset.iter().chain(fetch) { f(expr); }
+            }
+            _ => self.for_each_limit_or_effect_expr(f),
+        }
+    }
+
+    fn for_each_relational_expr<'a>(&'a self, f: &mut impl FnMut(&'a Expr)) {
+        match &self.node {
+            RelationNode::Filter { predicate, .. } => f(predicate),
+            RelationNode::Join { condition, .. } => { if let Some(expr) = condition { f(expr); } }
+            RelationNode::Apply { arguments, .. } => { for (_, expr) in arguments { f(expr); } }
+            RelationNode::Mark { arguments, condition, comparison, .. } => Self::for_each_mark_expr(arguments, condition, comparison, f),
+            RelationNode::Aggregate { groups, aggregates, .. } => Self::for_each_aggregate_expr(groups, aggregates, f),
+            _ => self.for_each_ordering_or_limit_expr(f),
+        }
+    }
+
     /// The one list of the expressions that each operator evaluates. The columns that a plan keeps for an operator, and the
     /// check that its inputs show them, both read it.
     pub fn for_each_expression<'a>(&'a self, mut f: impl FnMut(&'a Expr)) {
         match &self.node {
-            RelationNode::Values { rows } => { for row in rows { for expr in row { f(expr); } } }
-            RelationNode::LiteralPages { pages } => { for page in pages { for row in page { for expr in row { f(expr); } } } }
-            RelationNode::ArrowLiteralPages { .. } => {}
-            RelationNode::Scan(scan) => {
-                for expr in scan.valid_time.expressions() { f(expr); }
-                for expr in scan.system_time.expressions() { f(expr); }
-                for expr in &scan.predicates { f(expr); }
-            }
+            RelationNode::Values { rows } => { for expr in rows.iter().flatten() { f(expr); } }
+            RelationNode::LiteralPages { pages } => { for expr in pages.iter().flatten().flatten() { f(expr); } }
+            RelationNode::Scan(scan) => Self::for_each_scan_expr(scan, &mut f),
             RelationNode::Project { expressions, .. } | RelationNode::Extend { expressions, .. } | RelationNode::Rename { expressions, .. } => {
                 for expr in expressions { f(&expr.expr); }
             }
-            RelationNode::Filter { predicate, .. } => f(predicate),
-            RelationNode::Join { condition, .. } => { if let Some(expr) = condition { f(expr); } }
-            RelationNode::Apply { arguments, .. } => { for (_, expr) in arguments { f(expr); } }
-            RelationNode::Mark { arguments, condition, comparison, .. } => {
-                for (_, expr) in arguments { f(expr); }
-                if let Some(expr) = condition { f(expr); }
-                f(comparison);
-            }
-            RelationNode::Aggregate { groups, aggregates, .. } => {
-                for expr in groups { f(&expr.expr); }
-                for agg in aggregates {
-                    if let Some(expr) = &agg.argument { f(expr); }
-                    if let Some(expr) = &agg.filter { f(expr); }
-                    for order in &agg.order_by { f(&order.expr); }
-                }
-            }
-            RelationNode::Sort { order_by, .. } => { for order in order_by { f(&order.expr); } }
-            RelationNode::SortLimit { order_by, offset, fetch, .. } => {
-                for order in order_by { f(&order.expr); }
-                if let Some(expr) = offset { f(expr); }
-                if let Some(expr) = fetch { f(expr); }
-            }
-            RelationNode::Window { order_by, .. } => { for order in order_by { f(&order.expr); } }
-            RelationNode::Limit { offset, fetch, .. } => {
-                if let Some(expr) = offset { f(expr); }
-                if let Some(expr) = fetch { f(expr); }
-            }
-            RelationNode::Unnest { expr, .. } | RelationNode::List { expr, .. } | RelationNode::ColumnTable { expr, .. } => f(expr),
-            RelationNode::Effect { args, .. } => { for expr in args { f(expr); } }
-            RelationNode::PatchGaps { .. } | RelationNode::Distinct { .. } | RelationNode::Set { .. } | RelationNode::Let { .. } | RelationNode::Reference { .. } | RelationNode::Ordinality { .. } => {}
+            _ => self.for_each_relational_expr(&mut f),
         }
     }
 
@@ -542,11 +621,10 @@ impl Relation {
     }
 
     pub fn parameter_count(&self) -> usize {
-        self.parameter_indices().last().map_or(0, |index| index.saturating_add(1))
+        relation_step::relation_parameter_count(self.parameter_indices().last().copied())
     }
 
-    pub fn parameter_indices(&self) -> BTreeSet<usize> {
-        let mut indices = BTreeSet::new();
+    fn collect_node_special_parameters(&self, indices: &mut BTreeSet<usize>) {
         if let RelationNode::Aggregate { aggregates, .. } = &self.node {
             for aggregate in aggregates {
                 if let AggregateFunction::Percentile { fraction: PercentileFraction::Parameter { index }, .. } = &aggregate.function { indices.insert(*index); }
@@ -557,9 +635,18 @@ impl Relation {
                 if let crate::PatchEndpoint::Parameter(index) = endpoint { indices.insert(index.0); }
             }
         }
+    }
+
+    fn collect_direct_parameter_indices(&self, indices: &mut BTreeSet<usize>) {
+        self.collect_node_special_parameters(indices);
         for expr in self.expressions() {
             expr.visit(&mut |expr| { if let Expr::Parameter { index, .. } = expr { indices.insert(*index); } });
         }
+    }
+
+    pub fn parameter_indices(&self) -> BTreeSet<usize> {
+        let mut indices = BTreeSet::new();
+        self.collect_direct_parameter_indices(&mut indices);
         if let RelationNode::Apply { input, dependent, arguments, .. } | RelationNode::Mark { input, dependent, arguments, .. } = &self.node {
             indices.extend(input.parameter_indices());
             let bound: BTreeSet<_> = arguments.iter().map(|(index, _)| *index).collect();
@@ -583,179 +670,306 @@ impl Relation {
         found
     }
 
-    pub fn validate(&self) -> Result<()> {
-        if let RelationNode::Limit { offset,fetch,.. } | RelationNode::SortLimit { offset,fetch,.. } = &self.node {
-            for expression in offset.iter().chain(fetch) {
-                let valid = match expression {
-                    Expr::Parameter { .. } => true,
-                    Expr::Literal(Value::I8(value)) => *value >= 0,Expr::Literal(Value::I16(value)) => *value >= 0,
-                    Expr::Literal(Value::I32(value)) => *value >= 0,Expr::Literal(Value::I64(value)) => *value >= 0,
-                    _ => false,
-                };
-                if !valid { return Err(Anomaly::from_code(crate::errors::INVALID_ROW_COUNT, "LIMIT and OFFSET require a non-negative integer literal or parameter")); }
+    fn invalid_relation(message: &'static str) -> Result<()> {
+        Err(Anomaly::from_code(crate::errors::INVALID_RELATION, message))
+    }
+
+    fn reads_apart(left: &Self, right: &Self) -> Result<()> {
+        match right.schema.fields().iter().find(|field| left.schema.get(field.id).is_some()) {
+            Some(field) => Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Column {} is on both sides", field.id.0))),
+            None => Ok(()),
+        }
+    }
+
+    fn row_count_expr_valid(expression: &Expr) -> bool {
+        match expression {
+            Expr::Parameter { .. } => relation_step::row_count_bound_valid(true, false, 0),
+            Expr::Literal(Value::I8(value)) => relation_step::row_count_bound_valid(false, true, i64::from(*value)),
+            Expr::Literal(Value::I16(value)) => relation_step::row_count_bound_valid(false, true, i64::from(*value)),
+            Expr::Literal(Value::I32(value)) => relation_step::row_count_bound_valid(false, true, i64::from(*value)),
+            Expr::Literal(Value::I64(value)) => relation_step::row_count_bound_valid(false, true, *value),
+            _ => relation_step::row_count_bound_valid(false, false, 0),
+        }
+    }
+
+    fn validate_limit_bounds(&self) -> Result<()> {
+        let (RelationNode::Limit { offset, fetch, .. } | RelationNode::SortLimit { offset, fetch, .. }) = &self.node else { return Ok(()); };
+        for expression in offset.iter().chain(fetch) {
+            if !Self::row_count_expr_valid(expression) {
+                return Err(Anomaly::from_code(crate::errors::INVALID_ROW_COUNT, "LIMIT and OFFSET require a non-negative integer literal or parameter"));
             }
         }
+        Ok(())
+    }
+
+    fn validate_input_columns(&self) -> Result<()> {
         let has_input = |id: ColumnId| {
             if matches!(self.node, RelationNode::Scan(_)) {
                 self.schema.get(id).is_some()
             } else {
                 let mut found = false;
                 self.for_each_child(|child| {
-                    if !found && child.schema.get(id).is_some() {
-                        found = true;
-                    }
+                    if !found && child.schema.get(id).is_some() { found = true; }
                 });
                 found
             }
         };
         let mut expr_err = None;
         self.for_each_expression(|expr| {
-            if expr_err.is_none()
-                && let Err(error) = expr.validate_columns_with(&has_input)
-            {
+            if expr_err.is_none() && let Err(error) = expr.validate_columns_with(&has_input) {
                 expr_err = Some(error);
             }
         });
-        if let Some(error) = expr_err {
-            return Err(error);
+        expr_err.map_or(Ok(()), Err)
+    }
+
+    fn validate_scan(&self, scan: &Scan) -> Result<()> {
+        if self.schema.fields() != scan.columns { return Self::invalid_relation("Scan columns differ from output schema"); }
+        for expression in scan.valid_time.expressions().into_iter().chain(scan.system_time.expressions()) {
+            expression.validate_columns_with(|_| false)?;
         }
-        let invalid = |message| Err(Anomaly::from_code(crate::errors::INVALID_RELATION, message));
-        // A condition over both sides names a column by its id alone. With one id on both, it would compare a side with itself.
-        let reads_apart = |left: &Self, right: &Self| match right.schema.fields().iter().find(|field| left.schema.get(field.id).is_some()) {
-            Some(field) => Err(Anomaly::from_code(crate::errors::DUPLICATE_COLUMN_ID, format!("Column {} is on both sides", field.id.0))),
-            None => Ok(()),
-        };
-        match &self.node {
-            RelationNode::Values { rows } => {
-                if rows.iter().any(|row| row.len() != self.schema.len()) { return invalid("VALUES row width differs from schema"); }
+        if !relation_step::scan_volatility_valid(scan.valid_time.is_drawn(), scan.system_time.is_drawn(), scan.predicates.iter().any(Expr::is_volatile)) {
+            return Self::invalid_relation("A scan has a volatile bound or predicate");
+        }
+        Ok(())
+    }
+
+    fn validate_bound_arguments(input: &Self, arguments: &[(usize, Expr)], msg: &'static str) -> Result<()> {
+        let mut parameters = BTreeSet::new();
+        for (index, expr) in arguments {
+            if !parameters.insert(index) { return Self::invalid_relation(msg); }
+            expr.validate_columns_with(|id| input.schema.get(id).is_some())?;
+        }
+        Ok(())
+    }
+
+    fn validate_mark(&self, input: &Self, dependent: &Self, arguments: &[(usize, Expr)], condition: &Option<Expr>, comparison: &Expr, output: &Field) -> Result<()> {
+        Self::reads_apart(input, dependent)?;
+        Self::validate_bound_arguments(input, arguments, "Mark parameter is bound more than once")?;
+        for predicate in condition.iter().chain([comparison]) {
+            if !predicate.data_type().all_legs_match(|ty| matches!(ty, LogicalType::Null | LogicalType::Nothing | LogicalType::Scalar(ScalarType::Bool))) {
+                return Self::invalid_relation("Mark predicates must be Boolean or null");
             }
-            RelationNode::LiteralPages { pages } => {
-                if pages.iter().flatten().any(|row| row.len() != self.schema.len()) { return invalid("Literal page row width differs from schema"); }
-            }
-            RelationNode::ArrowLiteralPages { pages } => {
-                if pages.pages().iter().any(|page| page.as_record_batch().num_columns() != self.schema.len()) {
-                    return invalid("Literal page row width differs from schema");
-                }
-            }
-            RelationNode::Scan(scan) => {
-                if self.schema.fields() != scan.columns { return invalid("Scan columns differ from output schema"); }
-                for expression in scan.valid_time.expressions().into_iter().chain(scan.system_time.expressions()) { expression.validate_columns_with(|_| false)?; }
-                // Each partition evaluates the bounds, and a page that is read again evaluates the predicates again.
-                if scan.valid_time.is_drawn() || scan.system_time.is_drawn() || scan.predicates.iter().any(Expr::is_volatile) {
-                    return invalid("A scan has a volatile bound or predicate");
-                }
-            }
-            RelationNode::Project { expressions, .. } | RelationNode::Rename { expressions, .. } => {
-                if !self.schema.fields().iter().eq(expressions.iter().map(|expr| &expr.field)) { return invalid("Projection fields differ from output schema"); }
-            }
-            RelationNode::Extend { input, expressions } => {
-                let expected = input.schema().fields().iter().chain(expressions.iter().map(|expr| &expr.field));
-                if !self.schema.fields().iter().eq(expected) { return invalid("Extension schema differs from its input and appended fields"); }
-            }
-            RelationNode::Let { binding, body } => {
-                if binding.name.is_empty() { return invalid("Materialized binding name is empty"); }
-                if self.schema != body.schema { return invalid("Let output differs from its body schema"); }
-            }
-            RelationNode::Reference { binding } => {
-                if self.schema != binding.relation.schema { return invalid("Reference differs from its bound relation schema"); }
-            }
-            RelationNode::Filter { input, .. } | RelationNode::Sort { input, .. } | RelationNode::SortLimit { input, .. }
-            | RelationNode::Limit { input, .. } | RelationNode::Distinct { input } => {
-                if self.schema != input.schema { return invalid("Pass-through operator changes its schema"); }
-            }
-            RelationNode::Join { left, right, kind, condition } => {
-                if *kind == JoinKind::Cross && condition.is_some() { return invalid("Cross join cannot declare a condition"); }
-                let expected = kind.result_schema(left.schema(), right.schema())?;
-                // The other kinds show both sides, and a schema holds no column twice.
-                if matches!(kind, JoinKind::Semi | JoinKind::Anti) { reads_apart(left, right)?; }
-                if self.schema != expected { return invalid("Join schema does not describe its output"); }
-            }
-            RelationNode::Mark { input, dependent, arguments, condition, comparison, output } => {
-                reads_apart(input, dependent)?;
-                let mut parameters = BTreeSet::new();
-                for (index, expr) in arguments {
-                    if !parameters.insert(index) { return invalid("Mark parameter is bound more than once"); }
-                    expr.validate_columns_with(|id| input.schema.get(id).is_some())?;
-                }
-                for predicate in condition.iter().chain([comparison]) {
-                    if !predicate.data_type().all_legs_match(|ty| matches!(ty, LogicalType::Null | LogicalType::Nothing | LogicalType::Scalar(ScalarType::Bool))) { return invalid("Mark predicates must be Boolean or null"); }
-                }
-                if output.data_type != LogicalType::Scalar(ScalarType::Bool).maybe() { return invalid("Mark output must be nullable Boolean"); }
-                if self.schema != input.schema.concat(&Schema::new(vec![output.clone()])?)? { return invalid("Mark schema does not describe its output"); }
-            }
-            RelationNode::Apply { input, dependent, arguments, kind, output } => {
-                let mut parameters = BTreeSet::new();
-                for (index, expr) in arguments {
-                    if !parameters.insert(index) { return invalid("Apply parameter is bound more than once"); }
-                    expr.validate_columns_with(|id| input.schema.get(id).is_some())?;
-                }
-                let expected = kind.result_schema(input.schema(), dependent.schema(), output.as_ref())?;
-                if output.as_ref().is_some_and(|field| expected.get(field.id) != Some(field)) { return invalid("Scalar apply output type differs from its result"); }
-                if self.schema != expected { return invalid("Apply schema does not describe its output"); }
-            }
-            RelationNode::Aggregate { groups, aggregates, .. } => {
-                if !self.schema.fields().iter().eq(groups.iter().map(|group| &group.field).chain(aggregates.iter().map(|agg| &agg.field))) {
-                    return invalid("Aggregate schema does not describe its output");
-                }
-                for aggregate in aggregates {
-                    if (aggregate.function == AggregateFunction::CountStar) != aggregate.argument.is_none() {
-                        return invalid("Only COUNT(*) omits its input expression");
-                    }
-                    if aggregate.argument.as_ref().is_some_and(|argument| !matches!(argument, Expr::Column { .. })) || aggregate.order_by.iter().any(|order| !matches!(order.expr, Expr::Column { .. })) {
-                        return invalid("Aggregate inputs and ordering expressions must be projected to columns before filtering");
-                    }
-                    if aggregate.distinct && !matches!(aggregate.function, AggregateFunction::Count | AggregateFunction::Sum | AggregateFunction::SqlSum | AggregateFunction::Average | AggregateFunction::Min | AggregateFunction::Max | AggregateFunction::ArrayAgg) {
-                        return invalid("The aggregate factory does not support DISTINCT");
-                    }
-                    if matches!(aggregate.function, AggregateFunction::Percentile { .. }) && (aggregate.distinct || !aggregate.order_by.is_empty()) {
-                        return invalid("Percentiles use their single input and direction, without DISTINCT or additional ordering");
-                    }
-                }
-            }
-            RelationNode::Window { input, partition_by, expressions, .. } => {
-                if partition_by.iter().any(|id| input.schema.get(*id).is_none()) { return invalid("Window partition column is absent from input"); }
-                if expressions.is_empty() { return invalid("Window requires at least one result"); }
-                if !self.schema.fields().iter().eq(input.schema.fields().iter().chain(expressions.iter().map(|expression| &expression.field))) { return invalid("Window schema differs from its input and results"); }
-                for expression in expressions {
-                    if expression.field.data_type != expression.function.result_type(&input.schema)? { return invalid("Window result type differs from its function"); }
-                }
-            }
-            RelationNode::Set { left, right, .. } => {
-                if self.schema.len() != left.schema.len() || self.schema.len() != right.schema.len() { return invalid("Set inputs have different widths"); }
-                for ((output, left), right) in self.schema.fields().iter().zip(left.schema.fields()).zip(right.schema.fields()) {
-                    if output.data_type != left.data_type.join(&right.data_type) { return invalid("Set output type is not the join of its inputs"); }
-                }
-            }
-            RelationNode::List { element, .. } | RelationNode::ColumnTable { element, .. } => {
-                if self.schema.fields() != [element.clone()] { return invalid("List schema differs from its element"); }
-            }
-            RelationNode::Ordinality { input, field, .. } => {
-                if field.data_type != LogicalType::Scalar(ScalarType::I64) { return invalid("Ordinality requires an I64 result"); }
-                if !self.schema.fields().iter().eq(input.schema.fields().iter().chain([field])) { return invalid("Ordinality schema differs from its input and result"); }
-            }
-            RelationNode::Unnest { input, element, ordinality, .. } => {
-                if !self.schema.fields().iter().eq(input.schema.fields().iter().chain([element]).chain(ordinality.iter())) {
-                    return invalid("Unnest fields differ from output schema");
-                }
-            }
-            RelationNode::PatchGaps { input, iid, valid_from, valid_to, document, .. } => {
-                if [*iid, *valid_from, *valid_to, *document].into_iter().collect::<BTreeSet<_>>().len() != 4 { return invalid("Patch gap columns must be distinct"); }
-                for id in [iid, valid_from, valid_to, document] {
-                    if input.schema.get(*id).is_none() { return invalid("Patch gap column is absent from input"); }
-                }
-                let fields = input.schema.fields().iter().cloned().map(|mut field| {
-                    if field.id == *document { field.data_type = field.data_type.maybe(); }
-                    field
-                }).collect();
-                if self.schema != Schema::new(fields)? { return invalid("Patch gap schema must make only its document nullable"); }
-            }
-            RelationNode::Effect { input, output, .. } => {
-                if !self.schema.fields().iter().eq(input.schema.fields().iter().chain([output])) {
-                    return invalid("Effect schema differs from its input and output");
-                }
+        }
+        if output.data_type != LogicalType::Scalar(ScalarType::Bool).maybe() { return Self::invalid_relation("Mark output must be nullable Boolean"); }
+        if self.schema != input.schema.concat(&Schema::new(vec![output.clone()])?)? { return Self::invalid_relation("Mark schema does not describe its output"); }
+        Ok(())
+    }
+
+    fn validate_apply(&self, input: &Self, dependent: &Self, arguments: &[(usize, Expr)], kind: ApplyKind, output: &Option<Field>) -> Result<()> {
+        Self::validate_bound_arguments(input, arguments, "Apply parameter is bound more than once")?;
+        let expected = kind.result_schema(input.schema(), dependent.schema(), output.as_ref())?;
+        if output.as_ref().is_some_and(|field| expected.get(field.id) != Some(field)) {
+            return Self::invalid_relation("Scalar apply output type differs from its result");
+        }
+        if self.schema != expected { return Self::invalid_relation("Apply schema does not describe its output"); }
+        Ok(())
+    }
+
+    fn aggregate_supports_distinct(function: &AggregateFunction) -> bool {
+        matches!(function, AggregateFunction::Count | AggregateFunction::Sum | AggregateFunction::SqlSum | AggregateFunction::Average | AggregateFunction::Min | AggregateFunction::Max | AggregateFunction::ArrayAgg)
+    }
+
+    fn validate_aggregate_columns(aggregate: &AggregateExpr) -> Result<()> {
+        if !relation_step::count_star_argument_valid(aggregate.function == AggregateFunction::CountStar, aggregate.argument.is_some()) {
+            return Self::invalid_relation("Only COUNT(*) omits its input expression");
+        }
+        if aggregate.argument.as_ref().is_some_and(|argument| !matches!(argument, Expr::Column { .. }))
+            || aggregate.order_by.iter().any(|order| !matches!(order.expr, Expr::Column { .. }))
+        {
+            return Self::invalid_relation("Aggregate inputs and ordering expressions must be projected to columns before filtering");
+        }
+        Ok(())
+    }
+
+    fn validate_aggregate_item(aggregate: &AggregateExpr) -> Result<()> {
+        Self::validate_aggregate_columns(aggregate)?;
+        if !relation_step::aggregate_distinct_allowed(aggregate.distinct, Self::aggregate_supports_distinct(&aggregate.function)) {
+            return Self::invalid_relation("The aggregate factory does not support DISTINCT");
+        }
+        if !relation_step::percentile_modifiers_valid(matches!(aggregate.function, AggregateFunction::Percentile { .. }), aggregate.distinct, aggregate.order_by.is_empty()) {
+            return Self::invalid_relation("Percentiles use their single input and direction, without DISTINCT or additional ordering");
+        }
+        Ok(())
+    }
+
+    fn validate_window(&self, input: &Self, partition_by: &[ColumnId], expressions: &[WindowExpr]) -> Result<()> {
+        if partition_by.iter().any(|id| input.schema.get(*id).is_none()) { return Self::invalid_relation("Window partition column is absent from input"); }
+        if !relation_step::window_expressions_nonempty(expressions.len()) { return Self::invalid_relation("Window requires at least one result"); }
+        if !self.schema.fields().iter().eq(input.schema.fields().iter().chain(expressions.iter().map(|expression| &expression.field))) {
+            return Self::invalid_relation("Window schema differs from its input and results");
+        }
+        for expression in expressions {
+            if expression.field.data_type != expression.function.result_type(&input.schema)? {
+                return Self::invalid_relation("Window result type differs from its function");
             }
         }
         Ok(())
+    }
+
+    fn validate_patch_gaps(&self, input: &Self, iid: ColumnId, valid_from: ColumnId, valid_to: ColumnId, document: ColumnId) -> Result<()> {
+        if !relation_step::patch_gap_columns_distinct(iid.0, valid_from.0, valid_to.0, document.0) {
+            return Self::invalid_relation("Patch gap columns must be distinct");
+        }
+        for id in [iid, valid_from, valid_to, document] {
+            if input.schema.get(id).is_none() { return Self::invalid_relation("Patch gap column is absent from input"); }
+        }
+        let fields = input.schema.fields().iter().cloned().map(|mut field| {
+            if field.id == document { field.data_type = field.data_type.maybe(); }
+            field
+        }).collect();
+        if self.schema != Schema::new(fields)? { return Self::invalid_relation("Patch gap schema must make only its document nullable"); }
+        Ok(())
+    }
+
+    fn validate_join(&self, left: &Self, right: &Self, kind: JoinKind, condition: &Option<Expr>) -> Result<()> {
+        if !relation_step::cross_join_condition_valid(kind == JoinKind::Cross, condition.is_some()) {
+            return Self::invalid_relation("Cross join cannot declare a condition");
+        }
+        let expected = kind.result_schema(left.schema(), right.schema())?;
+        if relation_step::join_requires_disjoint_columns(matches!(kind, JoinKind::Semi | JoinKind::Anti)) { Self::reads_apart(left, right)?; }
+        if self.schema != expected { return Self::invalid_relation("Join schema does not describe its output"); }
+        Ok(())
+    }
+
+    fn validate_aggregate_node(&self, groups: &[NamedExpr], aggregates: &[AggregateExpr]) -> Result<()> {
+        if !self.schema.fields().iter().eq(groups.iter().map(|group| &group.field).chain(aggregates.iter().map(|agg| &agg.field))) {
+            return Self::invalid_relation("Aggregate schema does not describe its output");
+        }
+        for aggregate in aggregates { Self::validate_aggregate_item(aggregate)?; }
+        Ok(())
+    }
+
+    fn validate_node_join_and_agg(&self) -> Result<()> {
+        match &self.node {
+            RelationNode::Join { left, right, kind, condition } => self.validate_join(left, right, *kind, condition),
+            RelationNode::Mark { input, dependent, arguments, condition, comparison, output } => {
+                self.validate_mark(input, dependent, arguments, condition, comparison, output)
+            }
+            RelationNode::Apply { input, dependent, arguments, kind, output } => {
+                self.validate_apply(input, dependent, arguments, *kind, output)
+            }
+            RelationNode::Aggregate { groups, aggregates, .. } => self.validate_aggregate_node(groups, aggregates),
+            RelationNode::Window { input, partition_by, expressions, .. } => self.validate_window(input, partition_by, expressions),
+            _ => self.validate_node_misc(),
+        }
+    }
+
+    fn validate_set(&self, left: &Self, right: &Self) -> Result<()> {
+        if !relation_step::set_widths_match(self.schema.len(), left.schema.len(), right.schema.len()) {
+            return Self::invalid_relation("Set inputs have different widths");
+        }
+        for ((output, left), right) in self.schema.fields().iter().zip(left.schema.fields()).zip(right.schema.fields()) {
+            if output.data_type != left.data_type.join(&right.data_type) { return Self::invalid_relation("Set output type is not the join of its inputs"); }
+        }
+        Ok(())
+    }
+
+    fn validate_node_misc_tail(&self) -> Result<()> {
+        match &self.node {
+            RelationNode::Unnest { input, element, ordinality, .. } => {
+                if !self.schema.fields().iter().eq(input.schema.fields().iter().chain([element]).chain(ordinality.iter())) {
+                    return Self::invalid_relation("Unnest fields differ from output schema");
+                }
+                Ok(())
+            }
+            RelationNode::PatchGaps { input, iid, valid_from, valid_to, document, .. } => {
+                self.validate_patch_gaps(input, *iid, *valid_from, *valid_to, *document)
+            }
+            RelationNode::Effect { input, output, .. } => {
+                if !self.schema.fields().iter().eq(input.schema.fields().iter().chain([output])) {
+                    return Self::invalid_relation("Effect schema differs from its input and output");
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    fn validate_node_misc(&self) -> Result<()> {
+        match &self.node {
+            RelationNode::Set { left, right, .. } => self.validate_set(left, right),
+            RelationNode::List { element, .. } | RelationNode::ColumnTable { element, .. } => {
+                if self.schema.fields() != [element.clone()] { return Self::invalid_relation("List schema differs from its element"); }
+                Ok(())
+            }
+            RelationNode::Ordinality { input, field, .. } => {
+                if field.data_type != LogicalType::Scalar(ScalarType::I64) { return Self::invalid_relation("Ordinality requires an I64 result"); }
+                if !self.schema.fields().iter().eq(input.schema.fields().iter().chain([field])) { return Self::invalid_relation("Ordinality schema differs from its input and result"); }
+                Ok(())
+            }
+            _ => self.validate_node_misc_tail(),
+        }
+    }
+
+    fn validate_node_let_and_passthrough(&self) -> Result<()> {
+        match &self.node {
+            RelationNode::Let { binding, body } => {
+                if binding.name.is_empty() { return Self::invalid_relation("Materialized binding name is empty"); }
+                if self.schema != body.schema { return Self::invalid_relation("Let output differs from its body schema"); }
+                Ok(())
+            }
+            RelationNode::Reference { binding } => {
+                if self.schema != binding.relation.schema { return Self::invalid_relation("Reference differs from its bound relation schema"); }
+                Ok(())
+            }
+            RelationNode::Filter { input, .. } | RelationNode::Sort { input, .. } | RelationNode::SortLimit { input, .. }
+            | RelationNode::Limit { input, .. } | RelationNode::Distinct { input } => {
+                if self.schema != input.schema { return Self::invalid_relation("Pass-through operator changes its schema"); }
+                Ok(())
+            }
+            _ => self.validate_node_join_and_agg(),
+        }
+    }
+
+    fn validate_node_projection_and_let(&self) -> Result<()> {
+        match &self.node {
+            RelationNode::Project { expressions, .. } | RelationNode::Rename { expressions, .. } => {
+                if !self.schema.fields().iter().eq(expressions.iter().map(|expr| &expr.field)) {
+                    return Self::invalid_relation("Projection fields differ from output schema");
+                }
+                Ok(())
+            }
+            RelationNode::Extend { input, expressions } => {
+                let expected = input.schema().fields().iter().chain(expressions.iter().map(|expr| &expr.field));
+                if !self.schema.fields().iter().eq(expected) {
+                    return Self::invalid_relation("Extension schema differs from its input and appended fields");
+                }
+                Ok(())
+            }
+            _ => self.validate_node_let_and_passthrough(),
+        }
+    }
+
+    fn validate_literal_pages(&self, pages: &LiteralArrowPages) -> Result<()> {
+        if pages.pages().iter().any(|page| page.as_record_batch().num_columns() != self.schema.len()) {
+            return Self::invalid_relation("Literal page row width differs from schema");
+        }
+        Ok(())
+    }
+
+    fn validate_inline_values(&self, rows: &[Vec<Expr>]) -> Result<()> {
+        if rows.iter().any(|row| row.len() != self.schema.len()) { return Self::invalid_relation("VALUES row width differs from schema"); }
+        Ok(())
+    }
+
+    fn validate_values_node(&self) -> Result<()> {
+        match &self.node {
+            RelationNode::Values { rows } => self.validate_inline_values(rows),
+            RelationNode::LiteralPages { pages } => {
+                if pages.iter().flatten().any(|row| row.len() != self.schema.len()) { return Self::invalid_relation("Literal page row width differs from schema"); }
+                Ok(())
+            }
+            RelationNode::ArrowLiteralPages { pages } => self.validate_literal_pages(pages),
+            RelationNode::Scan(scan) => self.validate_scan(scan),
+            _ => self.validate_node_projection_and_let(),
+        }
+    }
+
+    pub fn validate(&self) -> Result<()> {
+        self.validate_limit_bounds()?;
+        self.validate_input_columns()?;
+        self.validate_values_node()
     }
 }
 

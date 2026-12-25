@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 use rtdb_catalog::ForkCap;
 use rtdb_history::lineage::fork_pins::PinnedRoot;
 
+use super::fold_meta_step;
 use crate::side_index_stage::SideIndexStage;
 use crate::history::{
     Absence, Addresses, DbHead, DefinitionLine, Definitions, Erasure, Head, HostRegisters, IndexHead, Lineage, Restore,
@@ -74,20 +75,26 @@ pub struct CountRange {
 }
 
 impl CountRange {
-    pub fn unbounded(&self) -> bool { self.lower.is_none() && self.upper.is_none() }
+    pub fn unbounded(&self) -> bool {
+        fold_meta_step::count_range_unbounded(self.lower.is_some(), self.upper.is_some())
+    }
 
     pub fn check(&self, index: &IndexDefinition, schema: &TableSchema) -> Result<()> {
-        if self.lower.as_ref().zip(self.upper.as_ref()).is_some_and(|(lower, upper)| lower > upper) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_RANGE, "Index lower bound exceeds its upper bound"));
+        let lower_gt_upper = self.lower.as_ref().zip(self.upper.as_ref()).is_some_and(|(lower, upper)| lower > upper);
+        let unbounded = self.unbounded();
+        let uses_bytes = !unbounded && !index.is_compound() && index.uses_byte_keys(schema);
+        match fold_meta_step::count_range_check_verdict(lower_gt_upper, unbounded, index.is_compound(), uses_bytes) {
+            fold_meta_step::CountRangeVerdict::Ok => Ok(()),
+            fold_meta_step::CountRangeVerdict::InvalidBounds => {
+                Err(Anomaly::from_code(crate::errors::INVALID_RANGE, "Index lower bound exceeds its upper bound"))
+            }
+            fold_meta_step::CountRangeVerdict::CompoundRange => {
+                Err(Anomaly::from_code(crate::errors::COMPOUND_INDEX_RANGE, "A compound index count needs an unbounded range"))
+            }
+            fold_meta_step::CountRangeVerdict::NonByteIndex => {
+                Err(Anomaly::from_code(crate::errors::INVALID_RANGE, "Byte bounds require a binary or text index"))
+            }
         }
-        if self.unbounded() { return Ok(()); }
-        if index.is_compound() {
-            return Err(Anomaly::from_code(crate::errors::COMPOUND_INDEX_RANGE, "A compound index count needs an unbounded range"));
-        }
-        if !index.uses_byte_keys(schema) {
-            return Err(Anomaly::from_code(crate::errors::INVALID_RANGE, "Byte bounds require a binary or text index"));
-        }
-        Ok(())
     }
 
     /// Whether a visible row's cells count towards this range of `index`.
@@ -124,10 +131,13 @@ impl GroupedCount {
     pub fn sighted<'a>(&self, cells: &'a StructFields<Value>, lacks: &BTreeSet<String>) -> Result<Sighting<'a>> {
         let needed = lacks.contains(rtdb_format::SystemColumn::WrittenBasis.name())
             || self.equals.keys().chain([&self.column]).any(|column| lacks.contains(column));
-        if !needed { return Ok(self.group(cells)?.map_or(Sighting::Outside, Sighting::In)); }
-        let outside = self.equals.iter().any(|(column, expected)|
+        let outside = needed && self.equals.iter().any(|(column, expected)|
             !lacks.contains(column) && binary_cell(cells.get(column)) != Some(expected.as_slice()));
-        Ok(if outside { Sighting::Outside } else { Sighting::Unread })
+        match fold_meta_step::sighting_decision(needed, outside) {
+            fold_meta_step::SightingMode::ReadGroup => Ok(self.group(cells)?.map_or(Sighting::Outside, Sighting::In)),
+            fold_meta_step::SightingMode::Outside => Ok(Sighting::Outside),
+            fold_meta_step::SightingMode::Unread => Ok(Sighting::Unread),
+        }
     }
 
     /// The group a visible row counts towards, or `None` when the row does not qualify.
@@ -223,7 +233,9 @@ pub(crate) struct Carried {
 }
 
 impl Carried {
-    fn is_empty(&self) -> bool { self.index_since.is_empty() && self.count_epochs.is_empty() }
+    fn is_empty(&self) -> bool {
+        fold_meta_step::carried_is_empty(self.index_since.is_empty(), self.count_epochs.is_empty())
+    }
 }
 
 impl Defined {
@@ -237,24 +249,43 @@ impl Defined {
 
     /// Whether a read at `basis` has this definition or a later one behind it.
     pub(crate) fn reached_by(&self, basis: Basis) -> bool {
-        self.basis.database_id() == basis.database_id() && self.line().reached_by(basis.position())
+        fold_meta_step::defined_reached_by(
+            self.basis.database_id() == basis.database_id(),
+            self.line().reached_by(basis.position()),
+        )
+    }
+
+    fn carry_indexes(&self, current: &BranchTable, carried: &mut Carried) {
+        let previous = &self.definition;
+        for (name, index) in &current.indexes {
+            if fold_meta_step::defined_carry_index(previous.dropped, current.dropped, previous.indexes.get(name) == Some(index)) {
+                let since = match self.carried.index_since.get(name) {
+                    Some(&basis) => basis,
+                    None => self.basis,
+                };
+                carried.index_since.insert(name.clone(), since);
+            }
+        }
+    }
+
+    fn carry_count_epochs(&self, current: &BranchTable, carried: &mut Carried) {
+        let previous = &self.definition;
+        for constraint in current.grouped_constraints.keys() {
+            if keeps_group_counts(Some(previous), current, constraint) {
+                let epoch = match self.carried.count_epochs.get(constraint) {
+                    Some(&pos) => pos,
+                    None => self.basis.position(),
+                };
+                carried.count_epochs.insert(constraint.clone(), epoch);
+            }
+        }
     }
 
     /// The runs `next` continues from this definition, which is being evicted.
     pub(crate) fn carry_into(&self, next: &mut Self) {
-        let (previous, current) = (&self.definition, &next.definition);
         let mut carried = Carried::default();
-        for (name, index) in &current.indexes {
-            if !previous.dropped && !current.dropped && previous.indexes.get(name) == Some(index) {
-                carried.index_since.insert(name.clone(), self.carried.index_since.get(name).copied().unwrap_or(self.basis));
-            }
-        }
-        for constraint in current.grouped_constraints.keys() {
-            if keeps_group_counts(Some(previous), current, constraint) {
-                let epoch = self.carried.count_epochs.get(constraint).copied().unwrap_or(self.basis.position());
-                carried.count_epochs.insert(constraint.clone(), epoch);
-            }
-        }
+        self.carry_indexes(&next.definition, &mut carried);
+        self.carry_count_epochs(&next.definition, &mut carried);
         next.carried = carried;
     }
 }
@@ -279,10 +310,10 @@ impl From<DefinedWire> for Defined {
 
 impl From<Defined> for DefinedWire {
     fn from(defined: Defined) -> Self {
-        match defined.system_time {
-            Some(time) if !defined.carried.is_empty() => Self::Carrying(defined.basis, defined.definition, time, defined.carried),
-            Some(time) => Self::Timed(defined.basis, defined.definition, time),
-            None => Self::Untimed(defined.basis, defined.definition),
+        match (fold_meta_step::defined_wire_kind(defined.system_time.is_some(), defined.carried.is_empty()), defined.system_time) {
+            (fold_meta_step::DefinedWireKind::Carrying, Some(time)) => Self::Carrying(defined.basis, defined.definition, time, defined.carried),
+            (fold_meta_step::DefinedWireKind::Timed, Some(time)) => Self::Timed(defined.basis, defined.definition, time),
+            _ => Self::Untimed(defined.basis, defined.definition),
         }
     }
 }
@@ -348,7 +379,10 @@ impl DbHead {
     /// The least census moment that a writer grants to the next batch: the one of the last batch, and the time that the log
     /// has witnessed since.
     pub fn census_floor(&self) -> Timestamp {
-        self.witnessed_lo().map_or(self.census_fold().moment_time(), |lo| lo.max(self.census_fold().moment_time()))
+        Timestamp(fold_meta_step::census_floor_timestamp(
+            self.witnessed_lo().map(|lo| lo.0),
+            self.census_fold().moment_time().0,
+        ))
     }
 
     /// Typed already-widened true-time lower bound (`WitnessedLower`) carried by this fold.
@@ -630,7 +664,31 @@ impl DbHead {
     /// Whether the erase that masks left in the ledger can take effect on this history at `from` or later. One that this
     /// history has not reflected yet can.
     pub fn left_erase_since(&self, left: rtdb_fold_core::erasure::LeftInLedger, from: Version) -> bool {
-        self.erase_on_history(left.issuer, left.position).is_none_or(|at| at >= from)
+        fold_meta_step::left_erase_effective(
+            self.erase_on_history(left.issuer, left.position).map(|at| at.0),
+            from.0,
+        )
+    }
+
+    fn closing_names_table(
+        &self,
+        masks: &rtdb_fold_core::erasure::LineageErasures,
+        table: &TableRef,
+        at: u64,
+        last: u64,
+    ) -> bool {
+        let of_it = |issuer, position| {
+            fold_meta_step::closing_in_resolved_window(
+                self.erase_on_history(issuer, position).map(|named| named.0),
+                at,
+                last,
+            )
+        };
+        match masks.named_rows(table, |left| of_it(left.issuer, left.position)) {
+            Ok(rows) => rows.into_iter().flat_map(|entries| entries.values()).flat_map(|boundaries| boundaries.iter())
+                .any(|boundary| of_it(boundary.issuer, boundary.version.0)),
+            Err(_) => true,
+        }
     }
 
     /// The version of each erase that `asked` takes, if it closed its units there and left its rows to later records, and can
@@ -642,14 +700,7 @@ impl DbHead {
         masks.closings().filter_map(move |(issuer, at, resolved)| {
             // On another line the rows are named by the record that reflects the erase, and it has no version before that.
             if !self.contains_origin(Basis::new(issuer, at)) || !asked(at) { return None; }
-            let names = resolved.is_some_and(|last| {
-                let of_it = |issuer, position| self.erase_on_history(issuer, position).is_some_and(|named| at < named.0 && named <= last);
-                match masks.named_rows(table, |left| of_it(left.issuer, left.position)) {
-                    Ok(rows) => rows.into_iter().flat_map(|entries| entries.values()).flat_map(|boundaries| boundaries.iter())
-                        .any(|boundary| of_it(boundary.issuer, boundary.version.0)),
-                    Err(_) => true,
-                }
-            });
+            let names = resolved.is_some_and(|last| self.closing_names_table(masks, table, at, last));
             rtdb_typed::changes::reaches_table(resolved.is_some(), names).then_some(at)
         })
     }
@@ -697,9 +748,11 @@ impl DbHead {
     }
 
     pub(crate) fn same_erase_history(&self, other: &Self) -> bool {
-        self.head().basis.database_id() == other.head().basis.database_id()
-            && self.ancestors() == other.ancestors()
-            && self.index.erasure.applied_lineage_erases == other.index.erasure.applied_lineage_erases
+        fold_meta_step::same_erase_history_check(
+            self.head().basis.database_id() == other.head().basis.database_id(),
+            self.ancestors() == other.ancestors(),
+            self.index.erasure.applied_lineage_erases == other.index.erasure.applied_lineage_erases,
+        )
     }
 
     /// The common version prefix with the named ancestor, bounded by every intervening fork.
@@ -853,16 +906,21 @@ impl DbHead {
 
     /// The version of the first definition of `table` after `after`, a drop included.
     pub fn defined_after(&self, table: &TableRef, after: rtdb_value::coord::Version) -> Option<rtdb_value::coord::Version> {
+        let own = self.head().basis.database_id();
         self.index.definitions.tables.get(table)?.iter()
-            .filter(|defined| defined.basis.database_id() == self.head().basis.database_id())
-            .map(|defined| defined.basis.version()).find(|version| *version > after)
+            .find(|defined| fold_meta_step::definition_strictly_after(defined.basis.database_id() == own, defined.basis.position(), after.0))
+            .map(|defined| defined.basis.version())
     }
 
     /// An ordered definition edit can interrupt a retained projection without changing the table generation.
     pub fn definition_changed_between(&self, table: &TableRef, after: rtdb_value::coord::Version, through: Basis) -> bool {
         self.index.definitions.tables.get(table).is_some_and(|history| history.iter().rev().any(|defined| {
-            defined.basis.database_id() == through.database_id()
-                && after.0 < defined.basis.position() && defined.basis.position() <= through.position()
+            fold_meta_step::definition_in_window(
+                defined.basis.database_id() == through.database_id(),
+                after.0,
+                defined.basis.position(),
+                through.position(),
+            )
         }))
     }
 
@@ -977,11 +1035,13 @@ impl DbHead {
 
     /// The newest own erase, open or closed.
     pub fn newest_own_erase(&self) -> Option<Version> {
-        Some(self.index.erasure.last_erase()).filter(|&at| at > self.born()).map(Version)
+        Some(self.index.erasure.last_erase()).filter(|&at| fold_meta_step::erase_after_birth(at, self.born())).map(Version)
     }
 
     /// The last own erase that closed. Its legal deadline and those of the ones before it have passed, whether they settled or not.
-    pub fn closed_own_erase(&self) -> Option<Version> { self.index.erasure.closed_erase().filter(|at| at.0 > self.born()) }
+    pub fn closed_own_erase(&self) -> Option<Version> {
+        self.index.erasure.closed_erase().filter(|at| fold_meta_step::erase_after_birth(at.0, self.born()))
+    }
 
     fn born(&self) -> u64 { self.index.lineage.ancestors.first().map_or(0, |parent| parent.forked_at) }
 
@@ -993,8 +1053,8 @@ impl DbHead {
 /// after the record's effect, so a refusal leaves the previous head standing.
 pub(crate) fn require_limits(limits: &HeadLimits, definitions: &Definitions, retention: &Retention) -> Result<()> {
     let full = [
-        ("tables", definitions.tables.len() > limits.tables),
-        ("scoped-holds", retention.scoped.len() > limits.scoped_holds),
+        ("tables", fold_meta_step::register_limit_exceeded(definitions.tables.len(), limits.tables)),
+        ("scoped-holds", fold_meta_step::register_limit_exceeded(retention.scoped.len(), limits.scoped_holds)),
     ];
     match full.into_iter().find(|(_, full)| *full) {
         Some((map, _)) => Err(Anomaly::from_code(crate::errors::FOLD_META_FULL, format!("The database's {map} budget is full"))

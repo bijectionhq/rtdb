@@ -44,6 +44,8 @@ mod placed;
 mod settled;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod number;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod order_step;
 #[cfg_attr(not(feature = "arrow"), allow(dead_code, reason = "Only a value shows its zeros."))]
 #[allow(clippy::indexing_slicing, reason = "Verus proves every index in bounds.")]
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -127,7 +129,7 @@ impl<'a> DecimalCoeff<'a> {
     pub fn to_bigint(&self) -> BigInt {
         match self {
             Self::I128(v) => BigInt::from(*v),
-            Self::Bytes(bytes) if bytes.is_empty() => BigInt::zero(),
+            Self::Bytes(bytes) if order_step::decimal_bytes_empty(bytes.len()) => BigInt::zero(),
             Self::Bytes(bytes) => BigInt::from_signed_bytes_be(bytes),
         }
     }
@@ -142,50 +144,118 @@ fn found(reading: Instant, zone: ZoneId) -> Result<placed::Found> {
 pub type OwnedOrderKey = OrderKey<'static>;
 
 impl<'a> OrderKey<'a> {
-    pub fn into_owned(self) -> OwnedOrderKey {
+    fn into_owned_temporal(self) -> OwnedOrderKey {
         match self {
-            Self::Null => OrderKey::Null,
-            Self::Bool(b) => OrderKey::Bool(b),
-            Self::Int(i) => OrderKey::Int(i),
-            Self::Decimal { unscaled, scale } => OrderKey::Decimal {
-                unscaled: unscaled.into_owned(),
-                scale,
-            },
-            Self::Float(f) => OrderKey::Float(f),
             Self::Day(d) => OrderKey::Day(d),
             Self::Local(local) => OrderKey::Local(local),
             Self::Instant(i) => OrderKey::Instant(i),
             Self::TimeNanos(t) => OrderKey::TimeNanos(t),
             Self::DurationNanos(d) => OrderKey::DurationNanos(d),
+            other => other.into_owned_interval(),
+        }
+    }
+
+    fn into_owned_interval(self) -> OwnedOrderKey {
+        match self {
             Self::IntervalYearMonth(m) => OrderKey::IntervalYearMonth(m),
             Self::IntervalDayNanos(n) => OrderKey::IntervalDayNanos(n),
             Self::IntervalDayTime { days, millis } => OrderKey::IntervalDayTime { days, millis },
-            Self::IntervalMonthDayNano { months, days, nanos } => {
-                OrderKey::IntervalMonthDayNano { months, days, nanos }
-            }
+            Self::IntervalMonthDayNano { months, days, nanos } => OrderKey::IntervalMonthDayNano { months, days, nanos },
+            other => other.into_owned_bytes_or_oid(),
+        }
+    }
+
+    fn into_owned_bytes_or_oid(self) -> OwnedOrderKey {
+        match self {
             Self::Text(s) => OrderKey::Text(Cow::Owned(s.into_owned())),
             Self::Binary(b) => OrderKey::Binary(Cow::Owned(b.into_owned())),
             Self::Uuid(u) => OrderKey::Uuid(u),
             Self::Keyword(k) => OrderKey::Keyword(Cow::Owned(k.into_owned())),
             Self::Uri(u) => OrderKey::Uri(Cow::Owned(u.into_owned())),
+            other => other.into_owned_oid_or_collection(),
+        }
+    }
+
+    fn into_owned_oid_or_collection(self) -> OwnedOrderKey {
+        match self {
             Self::Oid(o) => OrderKey::Oid(o),
             Self::RegClass(r) => OrderKey::RegClass(r),
             Self::RegProc(r) => OrderKey::RegProc(r),
             Self::TimestampTzRange { lower, upper } => OrderKey::TimestampTzRange { lower, upper },
+            other => other.into_owned_collection(),
+        }
+    }
+
+    fn into_owned_collection(self) -> OwnedOrderKey {
+        match self {
             Self::List(items) => OrderKey::List(items.into_iter().map(OrderKey::into_owned).collect()),
             Self::Set(items) => OrderKey::Set(items.into_iter().map(OrderKey::into_owned).collect()),
-            Self::Map(entries) => OrderKey::Map(
-                entries
-                    .into_iter()
-                    .map(|(k, v)| (k.into_owned(), v.into_owned()))
-                    .collect(),
-            ),
-            Self::Struct(fields) => OrderKey::Struct(
-                fields
-                    .into_iter()
-                    .map(|(k, v)| (Cow::Owned(k.into_owned()), v.into_owned()))
-                    .collect(),
-            ),
+            Self::Map(entries) => OrderKey::Map(entries.into_iter().map(|(k, v)| (k.into_owned(), v.into_owned())).collect()),
+            Self::Struct(fields) => OrderKey::Struct(fields.into_iter().map(|(k, v)| (Cow::Owned(k.into_owned()), v.into_owned())).collect()),
+            _ => OrderKey::Null,
+        }
+    }
+
+    pub fn into_owned(self) -> OwnedOrderKey {
+        match self {
+            Self::Null => OrderKey::Null,
+            Self::Bool(b) => OrderKey::Bool(b),
+            Self::Int(i) => OrderKey::Int(i),
+            Self::Decimal { unscaled, scale } => OrderKey::Decimal { unscaled: unscaled.into_owned(), scale },
+            Self::Float(f) => OrderKey::Float(f),
+            other => other.into_owned_temporal(),
+        }
+    }
+
+    fn as_borrowed_temporal(&self) -> OrderKey<'_> {
+        match self {
+            Self::Day(d) => OrderKey::Day(*d),
+            Self::Local(local) => OrderKey::Local(*local),
+            Self::Instant(i) => OrderKey::Instant(*i),
+            Self::TimeNanos(t) => OrderKey::TimeNanos(*t),
+            Self::DurationNanos(d) => OrderKey::DurationNanos(*d),
+            other => other.as_borrowed_interval(),
+        }
+    }
+
+    fn as_borrowed_interval(&self) -> OrderKey<'_> {
+        match self {
+            Self::IntervalYearMonth(m) => OrderKey::IntervalYearMonth(*m),
+            Self::IntervalDayNanos(n) => OrderKey::IntervalDayNanos(*n),
+            Self::IntervalDayTime { days, millis } => OrderKey::IntervalDayTime { days: *days, millis: *millis },
+            Self::IntervalMonthDayNano { months, days, nanos } => OrderKey::IntervalMonthDayNano { months: *months, days: *days, nanos: *nanos },
+            other => other.as_borrowed_bytes_or_oid(),
+        }
+    }
+
+    fn as_borrowed_bytes_or_oid(&self) -> OrderKey<'_> {
+        match self {
+            Self::Text(s) => OrderKey::Text(Cow::Borrowed(s.as_ref())),
+            Self::Binary(b) => OrderKey::Binary(Cow::Borrowed(b.as_ref())),
+            Self::Uuid(u) => OrderKey::Uuid(*u),
+            Self::Keyword(k) => OrderKey::Keyword(Cow::Borrowed(k.as_ref())),
+            Self::Uri(u) => OrderKey::Uri(Cow::Borrowed(u.as_ref())),
+            other => other.as_borrowed_oid_or_collection(),
+        }
+    }
+
+    fn as_borrowed_oid_or_collection(&self) -> OrderKey<'_> {
+        match self {
+            Self::Oid(o) => OrderKey::Oid(*o),
+            Self::RegClass(r) => OrderKey::RegClass(*r),
+            Self::RegProc(r) => OrderKey::RegProc(*r),
+            Self::TimestampTzRange { lower, upper } => OrderKey::TimestampTzRange { lower: *lower, upper: *upper },
+            other => other.as_borrowed_collection(),
+        }
+    }
+
+    fn as_borrowed_collection(&self) -> OrderKey<'_> {
+        match self {
+            Self::List(items) => OrderKey::List(items.iter().map(OrderKey::as_borrowed).collect()),
+            Self::Set(items) => OrderKey::Set(items.iter().map(OrderKey::as_borrowed).collect()),
+            Self::Map(entries) => OrderKey::Map(entries.iter().map(|(k, v)| (k.as_borrowed(), v.as_borrowed())).collect()),
+            Self::Struct(fields) => OrderKey::Struct(fields.iter().map(|(k, v)| (Cow::Borrowed(k.as_ref()), v.as_borrowed())).collect()),
+            _ => OrderKey::Null,
         }
     }
 
@@ -194,53 +264,9 @@ impl<'a> OrderKey<'a> {
             Self::Null => OrderKey::Null,
             Self::Bool(b) => OrderKey::Bool(*b),
             Self::Int(i) => OrderKey::Int(*i),
-            Self::Decimal { unscaled, scale } => OrderKey::Decimal {
-                unscaled: unscaled.as_borrowed(),
-                scale: *scale,
-            },
+            Self::Decimal { unscaled, scale } => OrderKey::Decimal { unscaled: unscaled.as_borrowed(), scale: *scale },
             Self::Float(f) => OrderKey::Float(*f),
-            Self::Day(d) => OrderKey::Day(*d),
-            Self::Local(local) => OrderKey::Local(*local),
-            Self::Instant(i) => OrderKey::Instant(*i),
-            Self::TimeNanos(t) => OrderKey::TimeNanos(*t),
-            Self::DurationNanos(d) => OrderKey::DurationNanos(*d),
-            Self::IntervalYearMonth(m) => OrderKey::IntervalYearMonth(*m),
-            Self::IntervalDayNanos(n) => OrderKey::IntervalDayNanos(*n),
-            Self::IntervalDayTime { days, millis } => OrderKey::IntervalDayTime {
-                days: *days,
-                millis: *millis,
-            },
-            Self::IntervalMonthDayNano { months, days, nanos } => OrderKey::IntervalMonthDayNano {
-                months: *months,
-                days: *days,
-                nanos: *nanos,
-            },
-            Self::Text(s) => OrderKey::Text(Cow::Borrowed(s.as_ref())),
-            Self::Binary(b) => OrderKey::Binary(Cow::Borrowed(b.as_ref())),
-            Self::Uuid(u) => OrderKey::Uuid(*u),
-            Self::Keyword(k) => OrderKey::Keyword(Cow::Borrowed(k.as_ref())),
-            Self::Uri(u) => OrderKey::Uri(Cow::Borrowed(u.as_ref())),
-            Self::Oid(o) => OrderKey::Oid(*o),
-            Self::RegClass(r) => OrderKey::RegClass(*r),
-            Self::RegProc(r) => OrderKey::RegProc(*r),
-            Self::TimestampTzRange { lower, upper } => OrderKey::TimestampTzRange {
-                lower: *lower,
-                upper: *upper,
-            },
-            Self::List(items) => OrderKey::List(items.iter().map(OrderKey::as_borrowed).collect()),
-            Self::Set(items) => OrderKey::Set(items.iter().map(OrderKey::as_borrowed).collect()),
-            Self::Map(entries) => OrderKey::Map(
-                entries
-                    .iter()
-                    .map(|(k, v)| (k.as_borrowed(), v.as_borrowed()))
-                    .collect(),
-            ),
-            Self::Struct(fields) => OrderKey::Struct(
-                fields
-                    .iter()
-                    .map(|(k, v)| (Cow::Borrowed(k.as_ref()), v.as_borrowed()))
-                    .collect(),
-            ),
+            other => other.as_borrowed_temporal(),
         }
     }
 
@@ -467,7 +493,7 @@ impl OrderBound {
 
     /// Returns `true` if `(key, iid)` falls strictly before this bound in `self.direction`.
     pub fn precedes(&self, key: &OrderKey<'_>, iid: Iid) -> bool {
-        self.compare_row(key, iid) == Ordering::Less
+        order_step::bound_precedes(self.compare_row(key, iid) == Ordering::Less)
     }
 }
 
@@ -503,7 +529,7 @@ impl<'a> OrderKey<'a> {
     /// Under UTC this produces [`OrderKey::Day`]; elsewhere it is the reading of the day's midnight, placed at the
     /// first instant of the day.
     pub fn from_day(epoch_day: i64, zone: ZoneId) -> Result<Self> {
-        if zone.fixed_offset() == Some(crate::zone::FixedOffset::UTC) {
+        if order_step::day_uses_utc_fast_path(zone.fixed_offset() == Some(crate::zone::FixedOffset::UTC)) {
             return Ok(placed::utc_day(epoch_day));
         }
         let midnight = CivilDateTime::midnight(CivilDate::from_epoch_day(epoch_day)?);
@@ -518,7 +544,7 @@ impl<'a> OrderKey<'a> {
         let rem = value.rem_euclid(per_sec);
         let nanos = (rem * (1_000_000_000 / per_sec)) as u32;
         // Only a local time must lie in the calendar.
-        if !zoned { CivilDateTime::from_epoch_second(secs, nanos)?; }
+        if order_step::timestamp_needs_calendar_check(zoned) { CivilDateTime::from_epoch_second(secs, nanos)?; }
         placed::timestamp(Instant::new(secs, nanos)?, zoned, |reading| found(reading, zone))
     }
 
@@ -578,7 +604,7 @@ mod arrow_support {
     /// other zero ([`zeros::by_zeros`]). In two collections that tie, the first zero that differs decides.
     pub fn compare_extremum_values(left: &Value, right: &Value, zone: ZoneId) -> Result<Ordering> {
         let order = compare_values(left, right, Direction::ASC_NULLS_LAST, zone)?;
-        if order.is_ne() { return Ok(order); }
+        if !order_step::extremum_needs_zeros(order.is_eq()) { return Ok(order); }
         Ok(zeros::by_zeros(order.into(), &zeros_of(left, zone)?, &zeros_of(right, zone)?).into())
     }
 
@@ -604,9 +630,9 @@ mod arrow_support {
 
     fn negative_zero(value: &Value) -> bool {
         match value {
-            Value::F16(bits) => *bits == 1 << 15,
-            Value::F32(value) => value.to_bits() == 1 << 31,
-            Value::F64(value) => value.to_bits() == 1 << 63,
+            Value::F16(bits) => order_step::is_negative_zero_f16(*bits),
+            Value::F32(value) => order_step::is_negative_zero_f32(value.to_bits()),
+            Value::F64(value) => order_step::is_negative_zero_f64(value.to_bits()),
             _ => false,
         }
     }
@@ -618,12 +644,12 @@ mod arrow_support {
         let left = OrderKey::from_value(left, zone)?;
         let right = OrderKey::from_value(right, zone)?;
         // A pair with an absent operand is no predicate's: it is placed as every sort places it.
-        if left.is_null() || right.is_null() {
+        if order_step::predicate_pair_has_null(left.is_null(), right.is_null()) {
             return Ok(Direction::ASC_NULLS_LAST.compare_key(&left, &right));
         }
         Ok(left.predicate(&right, &|left: &OrderKey<'_>, right: &OrderKey<'_>| {
             let (one, other) = left.byte_buffer().zip(right.byte_buffer())?;
-            (left.family_rank() != right.family_rank())
+            order_step::cross_family_bytes(left.family_rank(), right.family_rank())
                 .then(|| one.iter().map(|&byte| byte as i8).cmp(other.iter().map(|&byte| byte as i8)))
         })?)
     }
@@ -708,403 +734,467 @@ mod arrow_support {
     }
 
     impl<'a> OrderKey<'a> {
-        /// Converts a [`Value`] into an [`OrderKey`] under an explicit timezone for temporals.
-        pub fn from_value(value: &'a Value, zone: ZoneId) -> Result<Self> {
-            Ok(match value {
-                Value::Null | Value::Undefined => Self::Null,
-                Value::Bool(b) => Self::Bool(*b),
-                Value::I8(v) => Self::Int(i128::from(*v)),
-                Value::I16(v) => Self::Int(i128::from(*v)),
-                Value::I32(v) => Self::Int(i128::from(*v)),
-                Value::I64(v) => Self::Int(i128::from(*v)),
-                Value::U8(v) => Self::Int(i128::from(*v)),
-                Value::U16(v) => Self::Int(i128::from(*v)),
-                Value::U32(v) => Self::Int(i128::from(*v)),
-                Value::U64(v) => Self::Int(i128::from(*v)),
-                Value::F16(bits) => Self::Float(TotalF64::new(half::f16::from_bits(*bits).to_f64())),
-                Value::F32(v) => Self::Float(TotalF64::new(f64::from(*v))),
-                Value::F64(v) => Self::Float(TotalF64::new(*v)),
-                Value::Decimal(d) => Self::Decimal {
+        fn from_value_signed_int(value: &'a Value) -> Option<Self> {
+            match value {
+                Value::I8(v) => Some(Self::Int(i128::from(*v))),
+                Value::I16(v) => Some(Self::Int(i128::from(*v))),
+                Value::I32(v) => Some(Self::Int(i128::from(*v))),
+                Value::I64(v) => Some(Self::Int(i128::from(*v))),
+                _ => None,
+            }
+        }
+
+        fn from_value_unsigned_int(value: &'a Value) -> Option<Self> {
+            match value {
+                Value::U8(v) => Some(Self::Int(i128::from(*v))),
+                Value::U16(v) => Some(Self::Int(i128::from(*v))),
+                Value::U32(v) => Some(Self::Int(i128::from(*v))),
+                Value::U64(v) => Some(Self::Int(i128::from(*v))),
+                _ => None,
+            }
+        }
+
+        fn from_value_float_decimal(value: &'a Value) -> Option<Self> {
+            match value {
+                Value::F16(bits) => Some(Self::Float(TotalF64::new(half::f16::from_bits(*bits).to_f64()))),
+                Value::F32(v) => Some(Self::Float(TotalF64::new(f64::from(*v)))),
+                Value::F64(v) => Some(Self::Float(TotalF64::new(*v))),
+                Value::Decimal(d) => Some(Self::Decimal {
                     unscaled: DecimalCoeff::Bytes(Cow::Borrowed(d.unscaled.as_slice())),
                     scale: d.scale,
-                },
+                }),
+                _ => None,
+            }
+        }
+
+        fn from_value_scalar(value: &'a Value) -> Option<Self> {
+            if let Some(int) = Self::from_value_signed_int(value) { return Some(int); }
+            if let Some(int) = Self::from_value_unsigned_int(value) { return Some(int); }
+            if let Some(fd) = Self::from_value_float_decimal(value) { return Some(fd); }
+            match value {
+                Value::Null | Value::Undefined => Some(Self::Null),
+                Value::Bool(b) => Some(Self::Bool(*b)),
+                _ => None,
+            }
+        }
+
+        fn from_value_temporal(value: &'a Value, zone: ZoneId) -> Result<Option<Self>> {
+            Ok(Some(match value {
                 Value::Date(_) | Value::DateDay(_) | Value::DateMilli(_) => {
-                    let days = value
-                        .date_days()
-                        .ok_or_else(|| format_err("Date value has no epoch day"))?;
+                    let days = value.date_days().ok_or_else(|| format_err("Date value has no epoch day"))?;
                     Self::from_day(days, zone)?
                 }
-                Value::Timestamp { value, unit, timezone } => {
-                    Self::from_timestamp(*value, *unit, timezone.is_some(), zone)?
-                }
+                Value::Timestamp { value, unit, timezone } => Self::from_timestamp(*value, *unit, timezone.is_some(), zone)?,
                 Value::Time { value, unit, .. } => Self::from_time(*value, *unit),
                 Value::Duration { value, unit } => Self::from_duration(*value, *unit),
                 Value::IntervalYearMonth(m) => Self::IntervalYearMonth(*m),
-                Value::IntervalDayTime { days, milliseconds } => Self::IntervalDayTime {
-                    days: *days,
-                    millis: *milliseconds,
-                },
+                Value::IntervalDayTime { days, milliseconds } => Self::IntervalDayTime { days: *days, millis: *milliseconds },
                 Value::IntervalMonthDayNano { months, days, nanoseconds }
                 | Value::IntervalMonthDayMicro { months, days, nanoseconds } => month_day_key(*months, *days, *nanoseconds),
-                Value::Utf8(s) => Self::Text(Cow::Borrowed(s.as_str())),
-                Value::Binary(b) | Value::FixedSizeBinary(b) => {
-                    Self::Binary(Cow::Borrowed(b.as_slice()))
-                }
-                Value::Uuid(u) => Self::Uuid(*u),
-                Value::Keyword(k) => Self::Keyword(Cow::Borrowed(k.as_str())),
-                Value::Uri(u) => Self::Uri(Cow::Borrowed(u.as_str())),
+                _ => return Ok(None),
+            }))
+        }
+
+        fn from_value_bytes_oid(value: &'a Value) -> Option<Self> {
+            match value {
+                Value::Utf8(s) => Some(Self::Text(Cow::Borrowed(s.as_str()))),
+                Value::Binary(b) | Value::FixedSizeBinary(b) => Some(Self::Binary(Cow::Borrowed(b.as_slice()))),
+                Value::Uuid(u) => Some(Self::Uuid(*u)),
+                Value::Keyword(k) => Some(Self::Keyword(Cow::Borrowed(k.as_str()))),
+                Value::Uri(u) => Some(Self::Uri(Cow::Borrowed(u.as_str()))),
+                _ => Self::from_value_oid_range(value),
+            }
+        }
+
+        fn from_value_oid_range(value: &'a Value) -> Option<Self> {
+            Some(match value {
                 Value::Oid(o) => Self::Oid(*o),
                 Value::RegClass(r) => Self::RegClass(*r),
                 Value::RegProc(r) => Self::RegProc(*r),
-                Value::TimestampTzRange(period) => Self::TimestampTzRange {
-                    lower: period.lower(),
-                    upper: period.upper(),
-                },
-                Value::List(_) | Value::FixedSizeList(_) => {
-                    let view = value
-                        .list_view()
-                        .ok_or_else(|| format_err("List value has no view"))?;
-                    let mut items = Vec::with_capacity(view.len());
-                    for item in view.iter() {
-                        items.push(OrderKey::from_value(item.as_ref(), zone)?.into_owned());
-                    }
-                    Self::List(items)
-                }
-                Value::Set(values) => {
-                    let mut items = Vec::with_capacity(values.len());
-                    for item in values {
-                        items.push(Self::from_value(item, zone)?);
-                    }
-                    items.sort_by(OrderKey::place);
-                    Self::Set(items)
-                }
-                Value::Map { entries, .. } => {
-                    let mut pairs = Vec::with_capacity(entries.len());
-                    for (k, v) in entries {
-                        pairs.push((Self::from_value(k, zone)?, Self::from_value(v, zone)?));
-                    }
-                    pairs.sort_by(|a, b| a.0.place(&b.0).then_with(|| a.1.place(&b.1)));
-                    Self::Map(pairs)
-                }
-                Value::Struct(fields) => {
-                    let mut sorted = Vec::with_capacity(fields.len());
-                    for (name, field_value) in fields.sorted() {
-                        sorted.push((
-                            Cow::Borrowed(name.as_str()),
-                            Self::from_value(field_value, zone)?,
-                        ));
-                    }
-                    Self::Struct(sorted)
-                }
+                Value::TimestampTzRange(period) => Self::TimestampTzRange { lower: period.lower(), upper: period.upper() },
+                _ => return None,
             })
         }
 
-        /// Converts one Arrow cell into an [`OrderKey`] under an explicit timezone for temporals.
-        pub fn from_arrow(field: &'a Field, array: &'a dyn Array, row: usize, zone: ZoneId) -> Result<Self> {
-            if row >= array.len() {
-                return Err(format_err("Row index exceeds Arrow array length"));
-            }
-            if let DataType::Union(fields, mode) = array.data_type() {
-                let union = downcast::<UnionArray>(array)?;
-                let type_id = union.type_id(row);
-                let child_field = fields
-                    .iter()
-                    .find_map(|(tag, child)| (tag == type_id).then_some(child))
-                    .ok_or_else(|| format_err("Union array references an unknown type id"))?;
-                let child_row = match mode {
-                    UnionMode::Dense => union.value_offset(row),
-                    UnionMode::Sparse => row,
-                };
-                return Self::from_arrow(child_field.as_ref(), union.child(type_id).as_ref(), child_row, zone);
-            }
-            if let DataType::RunEndEncoded(ends, values) = array.data_type() {
-                return match ends.data_type() {
-                    DataType::Int16 => {
-                        let runs = downcast::<RunArray<Int16Type>>(array)?;
-                        Self::from_arrow(values.as_ref(), runs.values().as_ref(), runs.get_physical_index(row), zone)
-                    }
-                    DataType::Int32 => {
-                        let runs = downcast::<RunArray<Int32Type>>(array)?;
-                        Self::from_arrow(values.as_ref(), runs.values().as_ref(), runs.get_physical_index(row), zone)
-                    }
-                    DataType::Int64 => {
-                        let runs = downcast::<RunArray<Int64Type>>(array)?;
-                        Self::from_arrow(values.as_ref(), runs.values().as_ref(), runs.get_physical_index(row), zone)
-                    }
-                    _ => Err(format_err("Unsupported run-end index type")),
-                };
-            }
-            if let DataType::Dictionary(key_type, value_type) = array.data_type() {
-                if array.is_null(row) {
-                    return Ok(Self::Null);
+        fn from_value_collection(value: &'a Value, zone: ZoneId) -> Result<Self> {
+            match value {
+                Value::List(_) | Value::FixedSizeList(_) => {
+                    let view = value.list_view().ok_or_else(|| format_err("List value has no view"))?;
+                    let items = view.iter().map(|item| Ok(OrderKey::from_value(item.as_ref(), zone)?.into_owned())).collect::<Result<_>>()?;
+                    Ok(Self::List(items))
                 }
-                let value_field = Field::new(field.name(), value_type.as_ref().clone(), field.is_nullable())
-                    .with_metadata(field.metadata().clone());
-                let key = match key_type.as_ref() {
-                    DataType::Int8 => dictionary_value::<Int8Type>(array, row)?,
-                    DataType::Int16 => dictionary_value::<Int16Type>(array, row)?,
-                    DataType::Int32 => dictionary_value::<Int32Type>(array, row)?,
-                    DataType::Int64 => dictionary_value::<Int64Type>(array, row)?,
-                    DataType::UInt8 => dictionary_value::<UInt8Type>(array, row)?,
-                    DataType::UInt16 => dictionary_value::<UInt16Type>(array, row)?,
-                    DataType::UInt32 => dictionary_value::<UInt32Type>(array, row)?,
-                    DataType::UInt64 => dictionary_value::<UInt64Type>(array, row)?,
-                    _ => return Err(format_err("Unsupported dictionary key type")),
-                };
-                return Ok(OrderKey::from_arrow(&value_field, key.0, key.1, zone)?.into_owned());
-            }
-
-            if array.is_null(row) || array.data_type() == &DataType::Null {
-                return Ok(Self::Null);
-            }
-
-            if let Some(ext_name) = field.metadata().get(EXTENSION_NAME_KEY) {
-                match ExtensionType::from_name(ext_name) {
-                    Some(ExtensionType::Uuid) => {
-                        let bytes = downcast::<FixedSizeBinaryArray>(array)?.value(row);
-                        let uuid: [u8; 16] = bytes
-                            .try_into()
-                            .map_err(|_| format_err("UUID extension column must have width 16"))?;
-                        return Ok(Self::Uuid(uuid));
-                    }
-                    Some(ExtensionType::Keyword) => {
-                        return Ok(Self::Keyword(Cow::Borrowed(downcast::<StringArray>(array)?.value(row))));
-                    }
-                    Some(ExtensionType::Uri) => {
-                        return Ok(Self::Uri(Cow::Borrowed(downcast::<StringArray>(array)?.value(row))));
-                    }
-                    Some(ExtensionType::Oid) => {
-                        return Ok(Self::Oid(downcast::<Int32Array>(array)?.value(row)));
-                    }
-                    Some(ExtensionType::RegClass) => {
-                        return Ok(Self::RegClass(downcast::<Int32Array>(array)?.value(row)));
-                    }
-                    Some(ExtensionType::RegProc) => {
-                        return Ok(Self::RegProc(downcast::<Int32Array>(array)?.value(row)));
-                    }
-                    Some(ExtensionType::TimestampTzRange) => {
-                        let fixed = downcast::<FixedSizeListArray>(array)?;
-                        let values = fixed.value(row);
-                        let ts = downcast::<TimestampMicrosecondArray>(values.as_ref())?;
-                        if ts.len() != 2 {
-                            return Err(format_err("TimestampTzRange must hold two timestamps"));
-                        }
-                        let period = Period::new(Some(ts.value(0)), Some(ts.value(1)))
-                            .ok_or_else(|| format_err("TimestampTzRange must start before it ends"))?;
-                        return Ok(Self::TimestampTzRange { lower: period.lower(), upper: period.upper() });
-                    }
-                    Some(ExtensionType::Set) => {
-                        let list = downcast::<ListArray>(array)?;
-                        let values = list.value(row);
-                        let DataType::List(child_field) = field.data_type() else {
-                            return Err(format_err("Set extension must wrap a List field"));
-                        };
-                        let mut items = Vec::with_capacity(values.len());
-                        for idx in 0..values.len() {
-                            items.push(
-                                OrderKey::from_arrow(child_field.as_ref(), values.as_ref(), idx, zone)?
-                                    .into_owned(),
-                            );
-                        }
-                        items.sort_by(OrderKey::place);
-                        return Ok(Self::Set(items));
-                    }
-                    Some(ExtensionType::Interval) => {}
-                    None => {
-                        return Err(Anomaly::from_code(crate::errors::UNKNOWN_ARROW_EXTENSION,
-                            format!("Unknown Arrow extension {ext_name}"),
-                        ));
-                    }
+                Value::Set(values) => {
+                    let mut items = values.iter().map(|item| Self::from_value(item, zone)).collect::<Result<Vec<_>>>()?;
+                    items.sort_by(OrderKey::place);
+                    Ok(Self::Set(items))
                 }
+                Value::Map { entries, .. } => {
+                    let mut pairs = entries.iter().map(|(k, v)| Ok((Self::from_value(k, zone)?, Self::from_value(v, zone)?))).collect::<Result<Vec<_>>>()?;
+                    pairs.sort_by(|a, b| a.0.place(&b.0).then_with(|| a.1.place(&b.1)));
+                    Ok(Self::Map(pairs))
+                }
+                Value::Struct(fields) => {
+                    let sorted = fields.sorted().into_iter().map(|(name, v)| Ok((Cow::Borrowed(name.as_str()), Self::from_value(v, zone)?))).collect::<Result<_>>()?;
+                    Ok(Self::Struct(sorted))
+                }
+                _ => Ok(Self::Null),
             }
+        }
 
-            Ok(match array.data_type() {
-                DataType::Boolean => Self::Bool(downcast::<BooleanArray>(array)?.value(row)),
+        /// Converts a [`Value`] into an [`OrderKey`] under an explicit timezone for temporals.
+        pub fn from_value(value: &'a Value, zone: ZoneId) -> Result<Self> {
+            if let Some(key) = Self::from_value_scalar(value) { return Ok(key); }
+            if let Some(key) = Self::from_value_temporal(value, zone)? { return Ok(key); }
+            if let Some(key) = Self::from_value_bytes_oid(value) { return Ok(key); }
+            Self::from_value_collection(value, zone)
+        }
+
+        fn from_arrow_union(
+            fields: &'a arrow_schema::UnionFields,
+            mode: UnionMode,
+            array: &'a dyn Array,
+            row: usize,
+            zone: ZoneId,
+        ) -> Result<Self> {
+            let union = downcast::<UnionArray>(array)?;
+            let type_id = union.type_id(row);
+            let child_field = fields.iter().find_map(|(tag, child)| (tag == type_id).then_some(child))
+                .ok_or_else(|| format_err("Union array references an unknown type id"))?;
+            let child_row = order_step::union_child_row(matches!(mode, UnionMode::Dense), union.value_offset(row), row);
+            Self::from_arrow(child_field.as_ref(), union.child(type_id).as_ref(), child_row, zone)
+        }
+
+        fn from_arrow_ree(
+            ends: &'a Field,
+            values: &'a Field,
+            array: &'a dyn Array,
+            row: usize,
+            zone: ZoneId,
+        ) -> Result<Self> {
+            match ends.data_type() {
+                DataType::Int16 => {
+                    let runs = downcast::<RunArray<Int16Type>>(array)?;
+                    Self::from_arrow(values, runs.values().as_ref(), runs.get_physical_index(row), zone)
+                }
+                DataType::Int32 => {
+                    let runs = downcast::<RunArray<Int32Type>>(array)?;
+                    Self::from_arrow(values, runs.values().as_ref(), runs.get_physical_index(row), zone)
+                }
+                DataType::Int64 => {
+                    let runs = downcast::<RunArray<Int64Type>>(array)?;
+                    Self::from_arrow(values, runs.values().as_ref(), runs.get_physical_index(row), zone)
+                }
+                _ => Err(format_err("Unsupported run-end index type")),
+            }
+        }
+
+        fn from_arrow_dict(
+            field: &'a Field,
+            key_type: &DataType,
+            value_type: &DataType,
+            array: &'a dyn Array,
+            row: usize,
+            zone: ZoneId,
+        ) -> Result<Self> {
+            if array.is_null(row) { return Ok(Self::Null); }
+            let value_field = Field::new(field.name(), value_type.clone(), field.is_nullable())
+                .with_metadata(field.metadata().clone());
+            let key = dictionary_lookup(key_type, array, row)?;
+            Ok(OrderKey::from_arrow(&value_field, key.0, key.1, zone)?.into_owned())
+        }
+
+        fn from_arrow_ext_scalar(ext: ExtensionType, array: &'a dyn Array, row: usize) -> Result<Option<Self>> {
+            match ext {
+                ExtensionType::Uuid => {
+                    let uuid: [u8; 16] = downcast::<FixedSizeBinaryArray>(array)?.value(row)
+                        .try_into().map_err(|_| format_err("UUID extension column must have width 16"))?;
+                    Ok(Some(Self::Uuid(uuid)))
+                }
+                ExtensionType::Keyword => Ok(Some(Self::Keyword(Cow::Borrowed(downcast::<StringArray>(array)?.value(row))))),
+                ExtensionType::Uri => Ok(Some(Self::Uri(Cow::Borrowed(downcast::<StringArray>(array)?.value(row))))),
+                ExtensionType::Oid => Ok(Some(Self::Oid(downcast::<Int32Array>(array)?.value(row)))),
+                ExtensionType::RegClass => Ok(Some(Self::RegClass(downcast::<Int32Array>(array)?.value(row)))),
+                ExtensionType::RegProc => Ok(Some(Self::RegProc(downcast::<Int32Array>(array)?.value(row)))),
+                _ => Ok(None),
+            }
+        }
+
+        fn from_arrow_extension(
+            ext_name: &str,
+            field: &'a Field,
+            array: &'a dyn Array,
+            row: usize,
+            zone: ZoneId,
+        ) -> Result<Option<Self>> {
+            let Some(ext) = ExtensionType::from_name(ext_name) else {
+                return Err(Anomaly::from_code(crate::errors::UNKNOWN_ARROW_EXTENSION, format!("Unknown Arrow extension {ext_name}")));
+            };
+            if let Some(key) = Self::from_arrow_ext_scalar(ext, array, row)? { return Ok(Some(key)); }
+            match ext {
+                ExtensionType::TimestampTzRange => Ok(Some(Self::from_arrow_ts_range(array, row)?)),
+                ExtensionType::Set => Ok(Some(Self::from_arrow_set(field, array, row, zone)?)),
+                _ => Ok(None),
+            }
+        }
+
+        fn from_arrow_ts_range(array: &'a dyn Array, row: usize) -> Result<Self> {
+            let fixed = downcast::<FixedSizeListArray>(array)?;
+            let values = fixed.value(row);
+            let ts = downcast::<TimestampMicrosecondArray>(values.as_ref())?;
+            if !order_step::ts_range_len_valid(ts.len()) {
+                return Err(format_err("TimestampTzRange must hold two timestamps"));
+            }
+            let period = Period::new(Some(ts.value(0)), Some(ts.value(1)))
+                .ok_or_else(|| format_err("TimestampTzRange must start before it ends"))?;
+            Ok(Self::TimestampTzRange { lower: period.lower(), upper: period.upper() })
+        }
+
+        fn from_arrow_set(field: &'a Field, array: &'a dyn Array, row: usize, zone: ZoneId) -> Result<Self> {
+            let list = downcast::<ListArray>(array)?;
+            let values = list.value(row);
+            let DataType::List(child_field) = field.data_type() else {
+                return Err(format_err("Set extension must wrap a List field"));
+            };
+            let mut items = Vec::with_capacity(values.len());
+            for idx in 0..values.len() {
+                items.push(OrderKey::from_arrow(child_field.as_ref(), values.as_ref(), idx, zone)?.into_owned());
+            }
+            items.sort_by(OrderKey::place);
+            Ok(Self::Set(items))
+        }
+
+        fn from_arrow_signed_int(array: &'a dyn Array, row: usize) -> Result<Option<Self>> {
+            Ok(Some(match array.data_type() {
                 DataType::Int8 => Self::Int(i128::from(downcast::<Int8Array>(array)?.value(row))),
                 DataType::Int16 => Self::Int(i128::from(downcast::<Int16Array>(array)?.value(row))),
                 DataType::Int32 => Self::Int(i128::from(downcast::<Int32Array>(array)?.value(row))),
                 DataType::Int64 => Self::Int(i128::from(downcast::<Int64Array>(array)?.value(row))),
+                _ => return Ok(None),
+            }))
+        }
+
+        fn from_arrow_unsigned_int(array: &'a dyn Array, row: usize) -> Result<Option<Self>> {
+            Ok(Some(match array.data_type() {
                 DataType::UInt8 => Self::Int(i128::from(downcast::<UInt8Array>(array)?.value(row))),
                 DataType::UInt16 => Self::Int(i128::from(downcast::<UInt16Array>(array)?.value(row))),
                 DataType::UInt32 => Self::Int(i128::from(downcast::<UInt32Array>(array)?.value(row))),
                 DataType::UInt64 => Self::Int(i128::from(downcast::<UInt64Array>(array)?.value(row))),
-                DataType::Float16 => {
-                    Self::Float(TotalF64::new(downcast::<Float16Array>(array)?.value(row).to_f64()))
-                }
-                DataType::Float32 => {
-                    Self::Float(TotalF64::new(f64::from(downcast::<Float32Array>(array)?.value(row))))
-                }
-                DataType::Float64 => {
-                    Self::Float(TotalF64::new(downcast::<Float64Array>(array)?.value(row)))
-                }
-                DataType::Decimal32(_, s) => {
-                    let scale = decimal_scale(field)?.unwrap_or(i32::from(*s));
-                    Self::Decimal {
-                        unscaled: DecimalCoeff::I128(i128::from(downcast::<Decimal32Array>(array)?.value(row))),
-                        scale,
-                    }
-                }
-                DataType::Decimal64(_, s) => {
-                    let scale = decimal_scale(field)?.unwrap_or(i32::from(*s));
-                    Self::Decimal {
-                        unscaled: DecimalCoeff::I128(i128::from(downcast::<Decimal64Array>(array)?.value(row))),
-                        scale,
-                    }
-                }
-                DataType::Decimal128(_, s) => {
-                    let scale = decimal_scale(field)?.unwrap_or(i32::from(*s));
-                    Self::Decimal {
-                        unscaled: DecimalCoeff::I128(downcast::<Decimal128Array>(array)?.value(row)),
-                        scale,
-                    }
-                }
-                DataType::Decimal256(_, s) => {
-                    let scale = decimal_scale(field)?.unwrap_or(i32::from(*s));
-                    let bytes = downcast::<Decimal256Array>(array)?.value(row).to_be_bytes();
-                    Self::Decimal {
-                        unscaled: DecimalCoeff::Bytes(Cow::Owned(bytes.to_vec())),
-                        scale,
-                    }
-                }
-                DataType::Date32 => {
-                    Self::from_day(i64::from(downcast::<Date32Array>(array)?.value(row)), zone)?
-                }
-                DataType::Date64 => {
-                    let millis = downcast::<Date64Array>(array)?.value(row);
-                    Self::from_day(millis.div_euclid(MILLIS_PER_DAY), zone)?
-                }
-                DataType::Timestamp(unit, tz) => {
-                    let ticks = match unit {
-                        ArrowTimeUnit::Second => downcast::<TimestampSecondArray>(array)?.value(row),
-                        ArrowTimeUnit::Millisecond => downcast::<TimestampMillisecondArray>(array)?.value(row),
-                        ArrowTimeUnit::Microsecond => downcast::<TimestampMicrosecondArray>(array)?.value(row),
-                        ArrowTimeUnit::Nanosecond => downcast::<TimestampNanosecondArray>(array)?.value(row),
-                    };
-                    Self::from_timestamp(ticks, arrow_unit(*unit), tz.is_some(), zone)?
-                }
-                DataType::Time32(unit) => {
-                    let ticks = match unit {
-                        ArrowTimeUnit::Second => i64::from(downcast::<Time32SecondArray>(array)?.value(row)),
-                        ArrowTimeUnit::Millisecond => i64::from(downcast::<Time32MillisecondArray>(array)?.value(row)),
-                        _ => return Err(format_err("Invalid Time32 unit")),
-                    };
-                    Self::from_time(ticks, arrow_unit(*unit))
-                }
-                DataType::Time64(unit) => {
-                    let ticks = match unit {
-                        ArrowTimeUnit::Microsecond => downcast::<Time64MicrosecondArray>(array)?.value(row),
-                        ArrowTimeUnit::Nanosecond => downcast::<Time64NanosecondArray>(array)?.value(row),
-                        _ => return Err(format_err("Invalid Time64 unit")),
-                    };
-                    Self::from_time(ticks, arrow_unit(*unit))
-                }
-                DataType::Duration(unit) => {
-                    let ticks = match unit {
-                        ArrowTimeUnit::Second => downcast::<DurationSecondArray>(array)?.value(row),
-                        ArrowTimeUnit::Millisecond => downcast::<DurationMillisecondArray>(array)?.value(row),
-                        ArrowTimeUnit::Microsecond => downcast::<DurationMicrosecondArray>(array)?.value(row),
-                        ArrowTimeUnit::Nanosecond => downcast::<DurationNanosecondArray>(array)?.value(row),
-                    };
-                    Self::from_duration(ticks, arrow_unit(*unit))
-                }
-                DataType::Interval(ArrowIntervalUnit::YearMonth) => {
-                    Self::IntervalYearMonth(downcast::<IntervalYearMonthArray>(array)?.value(row))
-                }
-                DataType::Interval(ArrowIntervalUnit::DayTime) => {
+                _ => return Ok(None),
+            }))
+        }
+
+        fn from_arrow_bool_float(array: &'a dyn Array, row: usize) -> Result<Option<Self>> {
+            Ok(Some(match array.data_type() {
+                DataType::Boolean => Self::Bool(downcast::<BooleanArray>(array)?.value(row)),
+                DataType::Float16 => Self::Float(TotalF64::new(downcast::<Float16Array>(array)?.value(row).to_f64())),
+                DataType::Float32 => Self::Float(TotalF64::new(f64::from(downcast::<Float32Array>(array)?.value(row)))),
+                DataType::Float64 => Self::Float(TotalF64::new(downcast::<Float64Array>(array)?.value(row))),
+                _ => return Ok(None),
+            }))
+        }
+
+        fn from_arrow_decimal(field: &'a Field, array: &'a dyn Array, row: usize) -> Result<Option<Self>> {
+            Ok(Some(match array.data_type() {
+                DataType::Decimal32(_, s) => Self::Decimal {
+                    unscaled: DecimalCoeff::I128(i128::from(downcast::<Decimal32Array>(array)?.value(row))),
+                    scale: decimal_scale_or(field, *s)?,
+                },
+                DataType::Decimal64(_, s) => Self::Decimal {
+                    unscaled: DecimalCoeff::I128(i128::from(downcast::<Decimal64Array>(array)?.value(row))),
+                    scale: decimal_scale_or(field, *s)?,
+                },
+                DataType::Decimal128(_, s) => Self::Decimal {
+                    unscaled: DecimalCoeff::I128(downcast::<Decimal128Array>(array)?.value(row)),
+                    scale: decimal_scale_or(field, *s)?,
+                },
+                DataType::Decimal256(_, s) => Self::Decimal {
+                    unscaled: DecimalCoeff::Bytes(Cow::Owned(downcast::<Decimal256Array>(array)?.value(row).to_be_bytes().to_vec())),
+                    scale: decimal_scale_or(field, *s)?,
+                },
+                _ => return Ok(None),
+            }))
+        }
+
+        fn from_arrow_temporal(array: &'a dyn Array, row: usize, zone: ZoneId) -> Result<Option<Self>> {
+            Ok(Some(match array.data_type() {
+                DataType::Date32 => Self::from_day(i64::from(downcast::<Date32Array>(array)?.value(row)), zone)?,
+                DataType::Date64 => Self::from_day(downcast::<Date64Array>(array)?.value(row).div_euclid(MILLIS_PER_DAY), zone)?,
+                DataType::Timestamp(unit, tz) => Self::from_timestamp(arrow_timestamp_ticks(*unit, array, row)?, arrow_unit(*unit), tz.is_some(), zone)?,
+                DataType::Time32(unit) => Self::from_time(arrow_time32_ticks(*unit, array, row)?, arrow_unit(*unit)),
+                DataType::Time64(unit) => Self::from_time(arrow_time64_ticks(*unit, array, row)?, arrow_unit(*unit)),
+                DataType::Duration(unit) => Self::from_duration(arrow_duration_ticks(*unit, array, row)?, arrow_unit(*unit)),
+                DataType::Interval(unit) => Self::from_arrow_interval(*unit, array, row)?,
+                _ => return Ok(None),
+            }))
+        }
+
+        fn from_arrow_interval(unit: ArrowIntervalUnit, array: &'a dyn Array, row: usize) -> Result<Self> {
+            Ok(match unit {
+                ArrowIntervalUnit::YearMonth => Self::IntervalYearMonth(downcast::<IntervalYearMonthArray>(array)?.value(row)),
+                ArrowIntervalUnit::DayTime => {
                     let v = downcast::<IntervalDayTimeArray>(array)?.value(row);
-                    Self::IntervalDayTime {
-                        days: v.days,
-                        millis: v.milliseconds,
-                    }
+                    Self::IntervalDayTime { days: v.days, millis: v.milliseconds }
                 }
-                DataType::Interval(ArrowIntervalUnit::MonthDayNano) => {
+                ArrowIntervalUnit::MonthDayNano => {
                     let v = downcast::<IntervalMonthDayNanoArray>(array)?.value(row);
                     month_day_key(v.months, v.days, v.nanoseconds)
                 }
+            })
+        }
+
+        fn from_arrow_bytes(array: &'a dyn Array, row: usize) -> Result<Option<Self>> {
+            Ok(Some(match array.data_type() {
                 DataType::Utf8 => Self::Text(Cow::Borrowed(downcast::<StringArray>(array)?.value(row))),
-                DataType::LargeUtf8 => {
-                    Self::Text(Cow::Borrowed(downcast::<LargeStringArray>(array)?.value(row)))
-                }
-                DataType::Binary => {
-                    Self::Binary(Cow::Borrowed(downcast::<BinaryArray>(array)?.value(row)))
-                }
-                DataType::LargeBinary => {
-                    Self::Binary(Cow::Borrowed(downcast::<LargeBinaryArray>(array)?.value(row)))
-                }
-                DataType::FixedSizeBinary(_) => {
-                    Self::Binary(Cow::Borrowed(downcast::<FixedSizeBinaryArray>(array)?.value(row)))
-                }
-                DataType::List(child_field) => {
-                    let list = downcast::<ListArray>(array)?;
-                    let values = list.value(row);
-                    let mut items = Vec::with_capacity(values.len());
-                    for idx in 0..values.len() {
-                        items.push(
-                            OrderKey::from_arrow(child_field.as_ref(), values.as_ref(), idx, zone)?
-                                .into_owned(),
-                        );
-                    }
-                    Self::List(items)
-                }
-                DataType::FixedSizeList(child_field, _) => {
-                    let list = downcast::<FixedSizeListArray>(array)?;
-                    let values = list.value(row);
-                    let mut items = Vec::with_capacity(values.len());
-                    for idx in 0..values.len() {
-                        items.push(
-                            OrderKey::from_arrow(child_field.as_ref(), values.as_ref(), idx, zone)?
-                                .into_owned(),
-                        );
-                    }
-                    Self::List(items)
-                }
+                DataType::LargeUtf8 => Self::Text(Cow::Borrowed(downcast::<LargeStringArray>(array)?.value(row))),
+                DataType::Binary => Self::Binary(Cow::Borrowed(downcast::<BinaryArray>(array)?.value(row))),
+                DataType::LargeBinary => Self::Binary(Cow::Borrowed(downcast::<LargeBinaryArray>(array)?.value(row))),
+                DataType::FixedSizeBinary(_) => Self::Binary(Cow::Borrowed(downcast::<FixedSizeBinaryArray>(array)?.value(row))),
+                _ => return Ok(None),
+            }))
+        }
+
+        fn from_arrow_list(child_field: &'a Field, values: &dyn Array, zone: ZoneId) -> Result<Self> {
+            let mut items = Vec::with_capacity(values.len());
+            for idx in 0..values.len() {
+                items.push(OrderKey::from_arrow(child_field, values, idx, zone)?.into_owned());
+            }
+            Ok(Self::List(items))
+        }
+
+        fn from_arrow_map(entries_field: &'a Field, array: &'a dyn Array, row: usize, zone: ZoneId) -> Result<Self> {
+            let map = downcast::<MapArray>(array)?;
+            let entries = map.value(row);
+            let DataType::Struct(entry_fields) = entries_field.data_type() else {
+                return Err(format_err("Map entries field must be a Struct"));
+            };
+            let [key_field, value_field] = &**entry_fields else {
+                return Err(format_err("Map entries struct must have key and value fields"));
+            };
+            let mut pairs = Vec::with_capacity(entries.len());
+            for idx in 0..entries.len() {
+                let k = OrderKey::from_arrow(key_field.as_ref(), entries.column(0).as_ref(), idx, zone)?.into_owned();
+                let v = OrderKey::from_arrow(value_field.as_ref(), entries.column(1).as_ref(), idx, zone)?.into_owned();
+                pairs.push((k, v));
+            }
+            pairs.sort_by(|a, b| a.0.place(&b.0).then_with(|| a.1.place(&b.1)));
+            Ok(Self::Map(pairs))
+        }
+
+        fn from_arrow_nested(array: &'a dyn Array, row: usize, zone: ZoneId) -> Result<Self> {
+            match array.data_type() {
+                DataType::List(child_field) => Self::from_arrow_list(child_field.as_ref(), downcast::<ListArray>(array)?.value(row).as_ref(), zone),
+                DataType::FixedSizeList(child_field, _) => Self::from_arrow_list(child_field.as_ref(), downcast::<FixedSizeListArray>(array)?.value(row).as_ref(), zone),
                 DataType::Struct(child_fields) => {
                     let strukt = downcast::<StructArray>(array)?;
                     let mut entries = Vec::with_capacity(child_fields.len());
                     for (idx, child_field) in child_fields.iter().enumerate() {
-                        let key = Self::from_arrow(
-                            child_field.as_ref(),
-                            strukt.column(idx).as_ref(),
-                            row,
-                            zone,
-                        )?;
+                        let key = Self::from_arrow(child_field.as_ref(), strukt.column(idx).as_ref(), row, zone)?;
                         entries.push((Cow::Borrowed(child_field.name().as_str()), key));
                     }
                     entries.sort_by(|(a, _), (b, _)| a.cmp(b));
-                    Self::Struct(entries)
+                    Ok(Self::Struct(entries))
                 }
-                DataType::Map(entries_field, _) => {
-                    let map = downcast::<MapArray>(array)?;
-                    let entries = map.value(row);
-                    let DataType::Struct(entry_fields) = entries_field.data_type() else {
-                        return Err(format_err("Map entries field must be a Struct"));
-                    };
-                    let [key_field, value_field] = &**entry_fields else {
-                        return Err(format_err("Map entries struct must have key and value fields"));
-                    };
-                    let mut pairs = Vec::with_capacity(entries.len());
-                    for idx in 0..entries.len() {
-                        let k = OrderKey::from_arrow(
-                            key_field.as_ref(),
-                            entries.column(0).as_ref(),
-                            idx,
-                            zone,
-                        )?
-                        .into_owned();
-                        let v = OrderKey::from_arrow(
-                            value_field.as_ref(),
-                            entries.column(1).as_ref(),
-                            idx,
-                            zone,
-                        )?
-                        .into_owned();
-                        pairs.push((k, v));
-                    }
-                    pairs.sort_by(|a, b| a.0.place(&b.0).then_with(|| a.1.place(&b.1)));
-                    Self::Map(pairs)
-                }
-                other => return Err(format_err(format!("Unsupported Arrow type for OrderKey: {other}"))),
-            })
+                DataType::Map(entries_field, _) => Self::from_arrow_map(entries_field.as_ref(), array, row, zone),
+                other => Err(format_err(format!("Unsupported Arrow type for OrderKey: {other}"))),
+            }
+        }
+
+        fn from_arrow_primitive(field: &'a Field, array: &'a dyn Array, row: usize) -> Result<Option<Self>> {
+            if let Some(key) = Self::from_arrow_signed_int(array, row)? { return Ok(Some(key)); }
+            if let Some(key) = Self::from_arrow_unsigned_int(array, row)? { return Ok(Some(key)); }
+            if let Some(key) = Self::from_arrow_bool_float(array, row)? { return Ok(Some(key)); }
+            Self::from_arrow_decimal(field, array, row)
+        }
+
+        fn from_arrow_value(field: &'a Field, array: &'a dyn Array, row: usize, zone: ZoneId) -> Result<Self> {
+            if let Some(ext_name) = field.metadata().get(EXTENSION_NAME_KEY)
+                && let Some(key) = Self::from_arrow_extension(ext_name, field, array, row, zone)?
+            {
+                return Ok(key);
+            }
+            if let Some(key) = Self::from_arrow_primitive(field, array, row)? { return Ok(key); }
+            if let Some(key) = Self::from_arrow_temporal(array, row, zone)? { return Ok(key); }
+            if let Some(key) = Self::from_arrow_bytes(array, row)? { return Ok(key); }
+            Self::from_arrow_nested(array, row, zone)
+        }
+
+        /// Converts one Arrow cell into an [`OrderKey`] under an explicit timezone for temporals.
+        pub fn from_arrow(field: &'a Field, array: &'a dyn Array, row: usize, zone: ZoneId) -> Result<Self> {
+            if !order_step::row_in_array_bounds(row, array.len()) {
+                return Err(format_err("Row index exceeds Arrow array length"));
+            }
+            match array.data_type() {
+                DataType::Union(fields, mode) => return Self::from_arrow_union(fields, *mode, array, row, zone),
+                DataType::RunEndEncoded(ends, values) => return Self::from_arrow_ree(ends.as_ref(), values.as_ref(), array, row, zone),
+                DataType::Dictionary(k, v) => return Self::from_arrow_dict(field, k.as_ref(), v.as_ref(), array, row, zone),
+                _ => {}
+            }
+            if order_step::arrow_cell_is_null(array.is_null(row), array.data_type() == &DataType::Null) {
+                return Ok(Self::Null);
+            }
+            Self::from_arrow_value(field, array, row, zone)
+        }
+    }
+
+    fn decimal_scale_or(field: &Field, fallback: i8) -> Result<i32> {
+        match decimal_scale(field)? {
+            Some(scale) => Ok(scale),
+            None => Ok(i32::from(fallback)),
+        }
+    }
+
+    fn arrow_timestamp_ticks(unit: ArrowTimeUnit, array: &dyn Array, row: usize) -> Result<i64> {
+        Ok(match unit {
+            ArrowTimeUnit::Second => downcast::<TimestampSecondArray>(array)?.value(row),
+            ArrowTimeUnit::Millisecond => downcast::<TimestampMillisecondArray>(array)?.value(row),
+            ArrowTimeUnit::Microsecond => downcast::<TimestampMicrosecondArray>(array)?.value(row),
+            ArrowTimeUnit::Nanosecond => downcast::<TimestampNanosecondArray>(array)?.value(row),
+        })
+    }
+
+    fn arrow_time32_ticks(unit: ArrowTimeUnit, array: &dyn Array, row: usize) -> Result<i64> {
+        match unit {
+            ArrowTimeUnit::Second => Ok(i64::from(downcast::<Time32SecondArray>(array)?.value(row))),
+            ArrowTimeUnit::Millisecond => Ok(i64::from(downcast::<Time32MillisecondArray>(array)?.value(row))),
+            _ => Err(format_err("Invalid Time32 unit")),
+        }
+    }
+
+    fn arrow_time64_ticks(unit: ArrowTimeUnit, array: &dyn Array, row: usize) -> Result<i64> {
+        match unit {
+            ArrowTimeUnit::Microsecond => Ok(downcast::<Time64MicrosecondArray>(array)?.value(row)),
+            ArrowTimeUnit::Nanosecond => Ok(downcast::<Time64NanosecondArray>(array)?.value(row)),
+            _ => Err(format_err("Invalid Time64 unit")),
+        }
+    }
+
+    fn arrow_duration_ticks(unit: ArrowTimeUnit, array: &dyn Array, row: usize) -> Result<i64> {
+        Ok(match unit {
+            ArrowTimeUnit::Second => downcast::<DurationSecondArray>(array)?.value(row),
+            ArrowTimeUnit::Millisecond => downcast::<DurationMillisecondArray>(array)?.value(row),
+            ArrowTimeUnit::Microsecond => downcast::<DurationMicrosecondArray>(array)?.value(row),
+            ArrowTimeUnit::Nanosecond => downcast::<DurationNanosecondArray>(array)?.value(row),
+        })
+    }
+
+    fn dictionary_lookup_signed<'a>(key_type: &DataType, array: &'a dyn Array, row: usize) -> Result<Option<(&'a dyn Array, usize)>> {
+        match key_type {
+            DataType::Int8 => dictionary_value::<Int8Type>(array, row).map(Some),
+            DataType::Int16 => dictionary_value::<Int16Type>(array, row).map(Some),
+            DataType::Int32 => dictionary_value::<Int32Type>(array, row).map(Some),
+            DataType::Int64 => dictionary_value::<Int64Type>(array, row).map(Some),
+            _ => Ok(None),
+        }
+    }
+
+    fn dictionary_lookup<'a>(key_type: &DataType, array: &'a dyn Array, row: usize) -> Result<(&'a dyn Array, usize)> {
+        if let Some(found) = dictionary_lookup_signed(key_type, array, row)? { return Ok(found); }
+        match key_type {
+            DataType::UInt8 => dictionary_value::<UInt8Type>(array, row),
+            DataType::UInt16 => dictionary_value::<UInt16Type>(array, row),
+            DataType::UInt32 => dictionary_value::<UInt32Type>(array, row),
+            DataType::UInt64 => dictionary_value::<UInt64Type>(array, row),
+            _ => Err(format_err("Unsupported dictionary key type")),
         }
     }
 

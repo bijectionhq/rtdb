@@ -1,0 +1,341 @@
+//! Pure Verus-verified job refusal, removal-standing, cold-offload, and execution decisions
+//! for `maintenance/src/jobs/domain.rs`.
+//!
+//! `verification/verus/w10_admr_steps` mounts this file and `rust/crates/maintenance` verifies it in place.
+
+#![allow(unexpected_cfgs)]
+
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
+/// Priority classification of a job execution error in `DomainJobs::note_refusal`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum RefusalAction {
+    NoteJob,
+    NoteStarved,
+    NoteLate,
+    NoteUnbuilt,
+    IgnoreInterrupted,
+    NoteWarm,
+    NoteFiles,
+}
+
+/// Erasure removal standing stage mirrored for pure classification.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum RemovalStageKind {
+    OnTrack,
+    Reprioritized,
+    Throttled,
+}
+
+/// Operator report state derived from `ErasureStage`, unread tables, and measured throughput.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum RemovalReportKind {
+    WritesRefused,
+    TablesRefused,
+    Unread,
+    Late,
+    Slow,
+    None,
+}
+
+/// Outcome of `Captured::take`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum CapturedOutcome {
+    Recorded,
+    EmptyOk,
+    EmptyErr,
+}
+
+/// Precondition gate for `DomainJobs::build_cold_offload`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ColdOffloadGate {
+    Cancelled,
+    Disabled,
+    Proceed,
+}
+
+/// Post-execution finalization step in `DomainJobs::execute_job`.
+#[derive(Clone, Copy)]
+#[cfg_attr(any(not(verus_keep_ghost), feature = "verus"), derive(Debug, PartialEq, Eq))]
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), vstd::prelude::verus_verify)]
+pub enum ExecuteFinalize {
+    Cancelled,
+    Publish,
+    Skip,
+}
+
+/// Priority dispatch for recording a failed job refusal.
+#[cfg_attr(verus_keep_ghost, verus_spec(action =>
+    ensures
+        action is NoteJob <==> (!is_compaction && unusable_reply),
+        action is NoteStarved <==> (!(!is_compaction && unusable_reply) && memory_exhausted),
+        action is NoteLate <==> (!(!is_compaction && unusable_reply) && !memory_exhausted && job_late),
+        action is NoteUnbuilt <==> (!(!is_compaction && unusable_reply) && !memory_exhausted && !job_late && is_sections && !interrupted),
+        action is IgnoreInterrupted <==> (!(!is_compaction && unusable_reply) && !memory_exhausted && !job_late && is_sections && interrupted),
+        action is NoteWarm <==> (!(!is_compaction && unusable_reply) && !memory_exhausted && !job_late && !is_sections && refused_graduation),
+        action is NoteFiles <==> (!(!is_compaction && unusable_reply) && !memory_exhausted && !job_late && !is_sections && !refused_graduation),
+))]
+pub fn classify_job_refusal(
+    is_compaction: bool,
+    unusable_reply: bool,
+    memory_exhausted: bool,
+    job_late: bool,
+    is_sections: bool,
+    interrupted: bool,
+    refused_graduation: bool,
+) -> RefusalAction {
+    if !is_compaction && unusable_reply {
+        RefusalAction::NoteJob
+    } else if memory_exhausted {
+        RefusalAction::NoteStarved
+    } else if job_late {
+        RefusalAction::NoteLate
+    } else if is_sections {
+        if !interrupted {
+            RefusalAction::NoteUnbuilt
+        } else {
+            RefusalAction::IgnoreInterrupted
+        }
+    } else if refused_graduation {
+        RefusalAction::NoteWarm
+    } else {
+        RefusalAction::NoteFiles
+    }
+}
+
+/// Classifies the removal-behind operator report state.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is WritesRefused <==> (stage is Throttled),
+        out is TablesRefused <==> (stage is Reprioritized && has_refusing),
+        out is Unread <==> (
+            (stage is Reprioritized && !has_refusing && has_unread && witnessed_finishes)
+            || (stage is OnTrack && has_unread)
+        ),
+        out is Late <==> (stage is Reprioritized && !has_refusing && !(has_unread && witnessed_finishes)),
+        out is Slow <==> (stage is OnTrack && !has_unread && has_measured),
+        out is None <==> (stage is OnTrack && !has_unread && !has_measured),
+))]
+pub fn classify_removal_report(
+    stage: RemovalStageKind,
+    has_refusing: bool,
+    has_unread: bool,
+    witnessed_finishes: bool,
+    has_measured: bool,
+) -> RemovalReportKind {
+    match stage {
+        RemovalStageKind::Throttled => RemovalReportKind::WritesRefused,
+        RemovalStageKind::Reprioritized => {
+            if has_refusing {
+                RemovalReportKind::TablesRefused
+            } else if has_unread && witnessed_finishes {
+                RemovalReportKind::Unread
+            } else {
+                RemovalReportKind::Late
+            }
+        }
+        RemovalStageKind::OnTrack => {
+            if has_unread {
+                RemovalReportKind::Unread
+            } else if has_measured {
+                RemovalReportKind::Slow
+            } else {
+                RemovalReportKind::None
+            }
+        }
+    }
+}
+
+/// Whether a measured rewrite rate is strictly slower than policy throughput and misses the deadline.
+#[cfg_attr(verus_keep_ghost, verus_spec(slow =>
+    ensures
+        slow == (measured_rate < policy_throughput && !finishes_at_measured),
+))]
+pub fn measured_rate_is_slow(
+    measured_rate: u64,
+    policy_throughput: u64,
+    finishes_at_measured: bool,
+) -> bool {
+    measured_rate < policy_throughput && !finishes_at_measured
+}
+
+/// Bounded owed-file scan budget step: always admits the first file, then keeps while cumulative bytes `<= budget`.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out.1 == if prior_bytes as int + file_size as int > u64::MAX as int { u64::MAX } else { (prior_bytes + file_size) as u64 },
+        out.0 <==> (prior_bytes == 0 || out.1 <= budget),
+))]
+pub fn owed_read_within_budget(prior_bytes: u64, file_size: u64, budget: u64) -> (bool, u64) {
+    let first = prior_bytes == 0;
+    let next = prior_bytes.saturating_add(file_size);
+    (first || next <= budget, next)
+}
+
+/// Whether `removal_standing` must inspect owed files before evaluating deadlines.
+#[cfg_attr(verus_keep_ghost, verus_spec(read =>
+    ensures
+        read == (evaluate && has_witnessed && !finishes_within),
+))]
+pub fn should_read_owed_before_judging(
+    evaluate: bool,
+    has_witnessed: bool,
+    finishes_within: bool,
+) -> bool {
+    evaluate && has_witnessed && !finishes_within
+}
+
+/// Whether a table's cold-offload request metadata stays within the 256 KiB bound.
+#[cfg_attr(verus_keep_ghost, verus_spec(within =>
+    ensures
+        within <==> (schema_len as int + table_len as int + ledger_len as int * 40 <= 256 * 1024),
+))]
+pub fn cold_offload_table_within_limit(
+    schema_len: usize,
+    table_len: usize,
+    ledger_len: usize,
+) -> bool {
+    let ledger_bytes = ledger_len.saturating_mul(40);
+    let total = schema_len.saturating_add(table_len).saturating_add(ledger_bytes);
+    total <= 256 * 1024
+}
+
+/// Whether `pick_cold_offload` stops packing after adding the current run (odd turn single-run or at cap).
+#[cfg_attr(verus_keep_ghost, verus_spec(stop =>
+    ensures
+        stop == (turn % 2 == 1 || run_count == max_runs),
+))]
+pub fn pick_cold_offload_stop(turn: u64, run_count: usize, max_runs: usize) -> bool {
+    turn % 2 == 1 || run_count == max_runs
+}
+
+/// Tracks the minimum admitted version across tainted runs selected for cold offload.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        !tainted ==> out == (if has_oldest { Some(current_oldest) } else { None }),
+        tainted ==> (
+            out matches Some(v)
+            && v <= admitted
+            && (has_oldest ==> (v <= current_oldest && (v == current_oldest || v == admitted)))
+            && (!has_oldest ==> v == admitted)
+        ),
+))]
+pub fn cold_offload_oldest_admitted(
+    has_oldest: bool,
+    current_oldest: u64,
+    admitted: u64,
+    tainted: bool,
+) -> Option<u64> {
+    if !tainted {
+        if has_oldest { Some(current_oldest) } else { None }
+    } else if has_oldest && current_oldest < admitted {
+        Some(current_oldest)
+    } else {
+        Some(admitted)
+    }
+}
+
+/// Whether a section build failure is already superseded or recorded on the input trie.
+#[cfg_attr(verus_keep_ghost, verus_spec(recorded =>
+    ensures
+        recorded == (has_held && (held_has_row || !new_has_row)),
+))]
+pub fn section_failure_already_recorded(
+    has_held: bool,
+    held_has_row: bool,
+    new_has_row: bool,
+) -> bool {
+    has_held && (held_has_row || !new_has_row)
+}
+
+/// Decides `Captured::take` from whether a publication was captured and whether the builder succeeded.
+#[cfg_attr(verus_keep_ghost, verus_spec(out =>
+    ensures
+        out is Recorded <==> has_record,
+        out is EmptyOk <==> (!has_record && built_ok),
+        out is EmptyErr <==> (!has_record && !built_ok),
+))]
+pub fn captured_take_outcome(has_record: bool, built_ok: bool) -> CapturedOutcome {
+    if has_record {
+        CapturedOutcome::Recorded
+    } else if built_ok {
+        CapturedOutcome::EmptyOk
+    } else {
+        CapturedOutcome::EmptyErr
+    }
+}
+
+/// Whether a job root is still live in collection records (not disposed and named by the root register).
+#[cfg_attr(verus_keep_ghost, verus_spec(live =>
+    ensures
+        live == (!disposed && register_names_root),
+))]
+pub fn root_is_registered(disposed: bool, register_names_root: bool) -> bool {
+    !disposed && register_names_root
+}
+
+/// Whether a missing root object is an expected collection withdrawal rather than a fault.
+#[cfg_attr(verus_keep_ghost, verus_spec(collected =>
+    ensures
+        collected == (is_not_found && !still_registered),
+))]
+pub fn root_missing_is_collected(is_not_found: bool, still_registered: bool) -> bool {
+    is_not_found && !still_registered
+}
+
+/// Precondition gate for `build_cold_offload`.
+#[cfg_attr(verus_keep_ghost, verus_spec(gate =>
+    ensures
+        gate is Cancelled <==> cancelled,
+        gate is Disabled <==> (!cancelled && (!has_policy || !has_now)),
+        gate is Proceed <==> (!cancelled && has_policy && has_now),
+))]
+pub fn cold_offload_gate(cancelled: bool, has_policy: bool, has_now: bool) -> ColdOffloadGate {
+    if cancelled {
+        ColdOffloadGate::Cancelled
+    } else if !has_policy || !has_now {
+        ColdOffloadGate::Disabled
+    } else {
+        ColdOffloadGate::Proceed
+    }
+}
+
+/// Finalization decision for `execute_job` after building a reply.
+#[cfg_attr(verus_keep_ghost, verus_spec(step =>
+    ensures
+        step is Cancelled <==> cancelled,
+        step is Publish <==> (!cancelled && is_offered),
+        step is Skip <==> (!cancelled && !is_offered),
+))]
+pub fn finalize_job_execution(cancelled: bool, is_offered: bool) -> ExecuteFinalize {
+    if cancelled {
+        ExecuteFinalize::Cancelled
+    } else if is_offered {
+        ExecuteFinalize::Publish
+    } else {
+        ExecuteFinalize::Skip
+    }
+}
+
+/// Whether a hot run is masked by an inherited fork cap or a pre-admission fork edge.
+#[cfg_attr(verus_keep_ghost, verus_spec(masked =>
+    ensures
+        masked == (has_inherited_cap || (has_fork_edge && admitted_version == 0)),
+))]
+pub fn offload_run_masked(
+    has_inherited_cap: bool,
+    has_fork_edge: bool,
+    admitted_version: u64,
+) -> bool {
+    has_inherited_cap || (has_fork_edge && admitted_version == 0)
+}

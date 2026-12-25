@@ -1,0 +1,1848 @@
+{
+  "summary": "Pure Verus state-machine decision steps carved from typed ({query/spatial, query/equijoin, judge/bounds}), query-operators ({group_table, reduction, vectorized_agg}), and query-scan (partition).",
+  "caller_sources": [
+    "rust/crates/typed/src/query/spatial.rs",
+    "rust/crates/typed/src/query/equijoin.rs",
+    "rust/crates/typed/src/judge/bounds.rs",
+    "rust/crates/query-operators/src/group_table.rs",
+    "rust/crates/query-operators/src/reduction.rs",
+    "rust/crates/query-operators/src/vectorized_agg.rs",
+    "rust/crates/query-scan/src/partition.rs"
+  ],
+  "flags": [
+    "--edition",
+    "2024",
+    "--no-external-by-default",
+    "--triggers-mode",
+    "silent"
+  ],
+  "required_functions": {
+    "proof::spatial_step::area_is_region": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::rank_cell_for_area": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::effective_leaf_cell": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::leaf_continuation_action": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::resumes_at_order": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::region_meets_here": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::classify_meet_before": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::resolve_meet_outcome": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::cell_in_leaf_range": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::split_entry_id_valid": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::map_geometry_refusal": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::prepare_within_valid": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::prepare_intersects_valid": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+    "proof::spatial_step::distance_score_decision": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+    "proof::equijoin_step::probes_count_valid": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::page_window_valid": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::reduction_limit_valid": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::decimal_sum_scale_valid": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::right_column_allowed": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::reduction_window_valid": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::on_match_emission": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::run_window_valid": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::run_matched_window_valid": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::unmatched_emits_at_end": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::materialized_keys_valid": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::step_key_run": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::materialized_page_valid": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::materialized_fold_valid": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::chunk_reaches_end": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::composite_window_valid": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::composite_run_finished": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::equijoin_step::measure_value_admitted": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+    "proof::bounds_step::block_row_identity_matches": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::stays_charged_applies": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::goes_uncounted_applicable": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::write_affects_total": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::seed_from_earlier_batch": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::debit_authority_admitted": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::close_precheck": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::reclaims_should_seed": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::account_lease_active": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::credit_update_action": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::group_ended_in_table": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+    "proof::bounds_step::timeline_denial_is_full": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+    "proof::group_table_step::text_offset_end": "rust/crates/query-operators/src/group_table_step.rs",
+    "proof::group_table_step::hashed_key_matches": "rust/crates/query-operators/src/group_table_step.rs",
+    "proof::group_table_step::bool_group_slot": "rust/crates/query-operators/src/group_table_step.rs",
+    "proof::group_table_step::slot_store_outcome": "rust/crates/query-operators/src/group_table_step.rs",
+    "proof::group_table_step::doubled_slots_bytes": "rust/crates/query-operators/src/group_table_step.rs",
+    "proof::group_table_step::key_store_supported": "rust/crates/query-operators/src/group_table_step.rs",
+    "proof::group_table_step::choose_group_layout": "rust/crates/query-operators/src/group_table_step.rs",
+    "proof::group_table_step::batch_positions_match": "rust/crates/query-operators/src/group_table_step.rs",
+    "proof::group_table_step::column_kind_compatible": "rust/crates/query-operators/src/group_table_step.rs",
+    "proof::group_table_step::has_any_nulls": "rust/crates/query-operators/src/group_table_step.rs",
+    "proof::group_table_step::retained_with_overhead": "rust/crates/query-operators/src/group_table_step.rs",
+    "proof::group_table_step::group_keys_header_bytes": "rust/crates/query-operators/src/group_table_step.rs",
+    "proof::reduction_step::is_filtered_execution": "rust/crates/query-operators/src/reduction_step.rs",
+    "proof::reduction_step::with_digits_matches": "rust/crates/query-operators/src/reduction_step.rs",
+    "proof::reduction_step::retained_charge_bytes": "rust/crates/query-operators/src/reduction_step.rs",
+    "proof::reduction_step::fraction_charge_action": "rust/crates/query-operators/src/reduction_step.rs",
+    "proof::reduction_step::float_square_overflows": "rust/crates/query-operators/src/reduction_step.rs",
+    "proof::reduction_step::integer_square_fits_i64": "rust/crates/query-operators/src/reduction_step.rs",
+    "proof::reduction_step::scale_duration_value": "rust/crates/query-operators/src/reduction_step.rs",
+    "proof::reduction_step::numeric_sum_admitted": "rust/crates/query-operators/src/reduction_step.rs",
+    "proof::reduction_step::average_has_rows": "rust/crates/query-operators/src/reduction_step.rs",
+    "proof::reduction_step::variance_divisor": "rust/crates/query-operators/src/reduction_step.rs",
+    "proof::reduction_step::percentile_request_valid": "rust/crates/query-operators/src/reduction_step.rs",
+    "proof::reduction_step::continuous_index_max": "rust/crates/query-operators/src/reduction_step.rs",
+    "proof::reduction_step::judge_sum_factory": "rust/crates/query-operators/src/reduction_step.rs",
+    "proof::vectorized_agg_step::flat_pair_bytes": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::flat_plus_extra_bytes": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::ensure_growth_needed": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::text_emit_nullability": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::text_emit_total_valid": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::text_emit_charge_bytes": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::fraction_growth": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::f64_answer_row": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::global_parallel_eligible": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::grouped_parallel_eligible": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::per_worker_spill_cap": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::worker_group_id_sequential": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::grouped_spill_exceeds_allowance": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::vectorized_agg_step::merge_reservation_bytes": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+    "proof::partition_step::text_row_admitted": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::file_descriptors_bytes": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::doubled_capacity_bytes": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::initialize_short_circuits": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::use_located_iids": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::trie_has_rows": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::selector_scratch_bytes": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::scan_files_pruned": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::leaf_match_precheck": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::scan_ahead_allowed": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::published_rows_mismatch": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::parallel_scan_allowed": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::resolve_task_scratch_bytes": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::resolved_group_next_cap": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::cold_read_window_start": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::cold_read_window_end": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::cold_floor_refine": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::partition_step::cold_second_pass_needed": "rust/crates/query-scan/src/partition_step.rs",
+    "proof::laws::spatial_step_invariants_hold": "verification/verus/w10_qqt_steps/laws.rs",
+    "proof::laws::equijoin_step_invariants_hold": "verification/verus/w10_qqt_steps/laws.rs",
+    "proof::laws::bounds_step_invariants_hold": "verification/verus/w10_qqt_steps/laws.rs",
+    "proof::laws::group_table_step_invariants_hold": "verification/verus/w10_qqt_steps/laws.rs",
+    "proof::laws::reduction_step_invariants_hold": "verification/verus/w10_qqt_steps/laws.rs",
+    "proof::laws::vectorized_agg_step_invariants_hold": "verification/verus/w10_qqt_steps/laws.rs",
+    "proof::laws::partition_step_invariants_hold": "verification/verus/w10_qqt_steps/laws.rs"
+  },
+  "controls": {
+    "w10_spatial_area_is_region_marks_distance": {
+      "defect": "Treats Distance area as a region.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "find": "        AreaKind::Distance => false,",
+          "replace": "        AreaKind::Distance => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "function": "area_is_region",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_spatial_rank_cell_keeps_distance_cell": {
+      "defect": "Keeps non-zero leaf cell for Distance rank.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "find": "        AreaKind::Distance => 0,",
+          "replace": "        AreaKind::Distance => leaf_cell,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "function": "rank_cell_for_area",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_spatial_effective_leaf_ignores_floor": {
+      "defect": "Returns leaf cell even when below floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "find": "    if leaf >= floor {\n        leaf\n    } else {\n        floor\n    }",
+          "replace": "    if leaf >= floor {\n        leaf\n    } else {\n        leaf\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "function": "effective_leaf_cell",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_spatial_leaf_cont_skips_advance": {
+      "defect": "Keeps at id instead of advancing successor at u64::MAX version.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "find": "        LeafContinuationAction::AdvanceSuccessor",
+          "replace": "        LeafContinuationAction::KeepAtId"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "function": "leaf_continuation_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_spatial_resumes_at_order_allows_max": {
+      "defect": "Allows resuming at equal order when after_version == u64::MAX.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "find": "        OrderCmp::Equal => after_version != u64::MAX,",
+          "replace": "        OrderCmp::Equal => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "function": "resumes_at_order",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_spatial_region_meets_ignores_resumes": {
+      "defect": "Meets region even when resumes is false.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "find": "    match meeting {\n        Some(cell) => cell == order_cell && resumes,\n        None => false,\n    }\n}",
+          "replace": "    match meeting {\n        Some(cell) => cell == order_cell,\n        None => false,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "function": "region_meets_here",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_spatial_classify_meet_before_swaps_itself": {
+      "defect": "Classifies same_leaf as Another instead of Itself.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "find": "        MeetBeforeKind::Itself",
+          "replace": "        MeetBeforeKind::Another"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "function": "classify_meet_before",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_spatial_resolve_meet_outcome_leaves_without_last": {
+      "defect": "Returns Left on Leave even when has_last is false.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "find": "            if has_last {\n                MeetOutcome::Left\n            } else {\n                MeetOutcome::Taken\n            }",
+          "replace": "            if has_last {\n                MeetOutcome::Left\n            } else {\n                MeetOutcome::Left\n            }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "function": "resolve_meet_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_spatial_cell_in_leaf_range_drops_upper": {
+      "defect": "Omits upper leaf bound check.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "find": "    first <= cell && cell <= last\n}",
+          "replace": "    first <= cell\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "function": "cell_in_leaf_range",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_spatial_split_entry_allows_trailing": {
+      "defect": "Admits entry with trailing bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "find": "    !id_empty && rest_empty\n}",
+          "replace": "    !id_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "function": "split_entry_id_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_spatial_map_refusal_hides_row_limit": {
+      "defect": "Maps bounded refusal to GeometryError instead of RowCountLimit.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "find": "        RefusalMapping::RowCountLimit",
+          "replace": "        RefusalMapping::GeometryError"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "function": "map_geometry_refusal",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_spatial_prepare_within_ignores_south_north": {
+      "defect": "Ignores south <= north ordering in Within box.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "find": "    west_ok && south_ok && east_ok && north_ok && south_le_north\n}",
+          "replace": "    west_ok && south_ok && east_ok && north_ok\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "function": "prepare_within_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_spatial_prepare_intersects_ignores_wkb_limit": {
+      "defect": "Ignores MAX_WKB_BYTES limit on WKB payload.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "find": "    wkb_len <= MAX_WKB_BYTES && (!has_distance || distance_valid)\n}",
+          "replace": "    !has_distance || distance_valid\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "function": "prepare_intersects_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_spatial_distance_score_accepts_negative": {
+      "defect": "Accepts negative measured distance instead of Invalid.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "find": "    if !is_finite || !non_negative {",
+          "replace": "    if !is_finite {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/spatial/spatial_step.rs",
+          "function": "distance_score_decision",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_probes_count_allows_over_limit": {
+      "defect": "Allows probes count strictly exceeding SIDE_LIMIT.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    len <= SIDE_LIMIT\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "probes_count_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_page_window_allows_zero_limit": {
+      "defect": "Allows page window with limit == 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    left_len <= SIDE_LIMIT && right_len <= SIDE_LIMIT && limit >= 1 && limit <= SIDE_LIMIT\n}",
+          "replace": "    left_len <= SIDE_LIMIT && right_len <= SIDE_LIMIT && limit <= SIDE_LIMIT\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "page_window_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_reduction_limit_allows_zero": {
+      "defect": "Allows reduction with group limit == 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    limit > 0\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "reduction_limit_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_decimal_scale_allows_over_38": {
+      "defect": "Allows decimal sum scale above MAX_DECIMAL_PRECISION.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    scale <= MAX_DECIMAL_PRECISION\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "decimal_sum_scale_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_right_column_allowed_in_semi": {
+      "defect": "Admits right-side column when shows_right is false.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    shows_right || !has_right_column\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "right_column_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_reduction_window_ignores_alignment": {
+      "defect": "Omits right key/row length equality check.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "        && left_keys_len == left_rows_len\n        && right_keys_len == right_rows_len\n}",
+          "replace": "        && left_keys_len == left_rows_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "reduction_window_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_on_match_emits_pair_in_semi": {
+      "defect": "Emits LeftAlone even when is_first_match is false.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    } else if is_first_match && left_alone_when_matched {",
+          "replace": "    } else if left_alone_when_matched {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "on_match_emission",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_run_window_allows_on_predicate": {
+      "defect": "Admits run window even when on_predicate is present.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    !has_on_predicate\n        && left_len <= SIDE_LIMIT",
+          "replace": "    left_len <= SIDE_LIMIT"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "run_window_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_run_matched_ignores_matched_len": {
+      "defect": "Omits matched_len == left_len check.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    left_len <= SIDE_LIMIT && partners_len <= SIDE_LIMIT && matched_len == left_len\n}",
+          "replace": "    left_len <= SIDE_LIMIT && partners_len <= SIDE_LIMIT\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "run_matched_window_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_unmatched_emits_before_end": {
+      "defect": "Emits unmatched left row before run ends.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    ended && !matched && left_alone_unmatched\n}",
+          "replace": "    !matched && left_alone_unmatched\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "unmatched_emits_at_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_materialized_keys_allows_zero": {
+      "defect": "Allows zero join keys in MaterializedRight.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    key_count >= 1 && key_count <= MAX_JOIN_KEYS && row_count <= max_rows\n}",
+          "replace": "    key_count <= MAX_JOIN_KEYS && row_count <= max_rows\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "materialized_keys_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_step_key_run_forgets_max_fanout": {
+      "defect": "Does not update max_fanout when next_run exceeds it.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    let next_max = if next_run > stats.max_fanout {\n        next_run\n    } else {\n        stats.max_fanout\n    };",
+          "replace": "    let next_max = stats.max_fanout;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "step_key_run",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_materialized_page_allows_zero_limit": {
+      "defect": "Allows page limit == 0 on materialized right.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    left_rows_len <= SIDE_LIMIT\n        && limit >= 1\n        && limit <= SIDE_LIMIT",
+          "replace": "    left_rows_len <= SIDE_LIMIT\n        && limit <= SIDE_LIMIT"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "materialized_page_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_materialized_fold_ignores_key_align": {
+      "defect": "Skips key/row alignment check for keyed materialized fold.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    left_rows_len <= SIDE_LIMIT && (unkeyed || left_keys_len == left_rows_len)\n}",
+          "replace": "    left_rows_len <= SIDE_LIMIT\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "materialized_fold_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_chunk_reaches_end_ignores_before": {
+      "defect": "Compares chunk_len against total_len instead of total_len - before.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    before <= total_len && chunk_len == total_len - before\n}",
+          "replace": "    before <= total_len && chunk_len == total_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "chunk_reaches_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_composite_window_allows_zero_width": {
+      "defect": "Allows composite key prefix width == 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    width >= 1 && width <= key_len && keys_len == rows_len && keys_len <= SIDE_LIMIT\n}",
+          "replace": "    width <= key_len && keys_len == rows_len && keys_len <= SIDE_LIMIT\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "composite_window_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_composite_run_ignores_done": {
+      "defect": "Ignores done flag in composite_run_finished.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    done || end < keys_len\n}",
+          "replace": "    end < keys_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "composite_run_finished",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_eqj_measure_value_admits_wrong_type": {
+      "defect": "Admits non-null mismatched type on typed sum measure.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "find": "    !is_typed_sum || value_is_null || type_matches\n}",
+          "replace": "    !is_typed_sum || value_is_null || true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/query/equijoin/equijoin_step.rs",
+          "function": "measure_value_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_bounds_block_identity_ignores_owner": {
+      "defect": "Ignores owner match on block row identity.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "find": "    bound_matches && owner_matches\n}",
+          "replace": "    bound_matches\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "function": "block_row_identity_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_bounds_stays_charged_ignores_keeps_erased": {
+      "defect": "Keeps bound charged even when keeps_erased is true.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "find": "    !keeps_erased && untold\n}",
+          "replace": "    untold\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "function": "stays_charged_applies",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_bounds_goes_uncounted_ignores_ended": {
+      "defect": "Marks bound uncounted even when row has not ended.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "find": "    !lacks_empty && def_expires && ended\n}",
+          "replace": "    !lacks_empty && def_expires\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "function": "goes_uncounted_applicable",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_bounds_write_affects_erased_kept": {
+      "defect": "Lets erase affect total that keeps erased rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "find": "    !(is_erase && keeps_erased)\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "function": "write_affects_total",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_bounds_seed_earlier_allows_current_batch": {
+      "defect": "Counts seed started in the current batch.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "find": "    has_seed && seed_gen != batch_position\n}",
+          "replace": "    has_seed\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "function": "seed_from_earlier_batch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_bounds_debit_authority_allows_unauth_debt": {
+      "defect": "Admits Owe disposition without Write authority.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "find": "    is_write_authority || !any_owe_debt\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "function": "debit_authority_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_bounds_close_precheck_marks_fresh_closed": {
+      "defect": "Marks fresh group AlreadyClosed instead of FreshUnclosable.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "find": "        ClosePrecheck::FreshUnclosable",
+          "replace": "        ClosePrecheck::AlreadyClosed"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "function": "close_precheck",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_bounds_reclaims_seeds_fresh_state": {
+      "defect": "Seeds fresh bound state from predecessor reclaim.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "find": "    !state_fresh && has_reclaim\n}",
+          "replace": "    has_reclaim\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "function": "reclaims_should_seed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_bounds_account_lease_blocks_for_good": {
+      "defect": "Treats lease as active even when removing for_good.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "find": "    !for_good && any_live_headroom\n}",
+          "replace": "    any_live_headroom\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "function": "account_lease_active",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_bounds_credit_update_sets_zero_instead_of_remove": {
+      "defect": "Sets zero credit instead of removing credit entry.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "find": "        CreditUpdateAction::RemoveCredit",
+          "replace": "        CreditUpdateAction::SetCredit(0)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "function": "credit_update_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_bounds_group_ended_ignores_table": {
+      "defect": "Matches ended index across different tables.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "find": "    same_table && in_ended\n}",
+          "replace": "    in_ended\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "function": "group_ended_in_table",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_bounds_timeline_denial_full_nonzero": {
+      "defect": "Reports denial full even with remaining headroom.",
+      "mutate": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "find": "    headroom == 0\n}",
+          "replace": "    headroom <= 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/typed/src/judge/bounds/bounds_step.rs",
+          "function": "timeline_denial_is_full",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_gt_text_offset_drops_i32_bound": {
+      "defect": "Rejects exact i32::MAX offset.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "find": "    if end <= i32::MAX as usize {\n        Some(end as i32)\n    } else {\n        None\n    }",
+          "replace": "    if end < i32::MAX as usize {\n        Some(end as i32)\n    } else {\n        None\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "function": "text_offset_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_gt_hashed_key_ignores_bytes": {
+      "defect": "Matches hashed slot on hash equality alone without comparing bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "find": "    cell_hash == key_hash && bytes_equal\n}",
+          "replace": "    cell_hash == key_hash\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "function": "hashed_key_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_gt_bool_slot_collides_true_none": {
+      "defect": "Maps None to slot 1 colliding with Some(true).",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "find": "        None => 2,",
+          "replace": "        None => 1,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "function": "bool_group_slot",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_gt_slot_store_skips_grow": {
+      "defect": "Returns Stored instead of StoredAndGrow when crowded.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "find": "        SlotStoreOutcome::StoredAndGrow",
+          "replace": "        SlotStoreOutcome::Stored"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "function": "slot_store_outcome",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_gt_doubled_slots_forgets_factor_two": {
+      "defect": "Uses single cell size instead of doubling slots.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "find": "    let doubled_cell = match cell_option_size.checked_mul(2) {",
+          "replace": "    let doubled_cell = match cell_option_size.checked_mul(1) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "function": "doubled_slots_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_gt_key_store_admits_binary": {
+      "defect": "Admits Binary in flat KeyStore.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "find": "        FlatKeyTag::Binary => false,",
+          "replace": "        FlatKeyTag::Binary => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "function": "key_store_supported",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_gt_choose_layout_uses_bools_for_multi": {
+      "defect": "Falls into single-column layouts even when width != 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "find": "    if width != 1 {\n        return GroupLayoutKind::Rows;\n    }",
+          "replace": "    if width == 0 {\n        return GroupLayoutKind::Rows;\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "function": "choose_group_layout",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_gt_batch_positions_allows_mismatch": {
+      "defect": "Allows more batch positions than key kinds.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "find": "    positions_len == kinds_len\n}",
+          "replace": "    positions_len >= kinds_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "function": "batch_positions_match",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_gt_column_kind_ignores_mismatch": {
+      "defect": "Admits incompatible declared column kind.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "find": "    !has_declared || kinds_equal\n}",
+          "replace": "    true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "function": "column_kind_compatible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_gt_has_any_nulls_ignores_one": {
+      "defect": "Treats single null as zero nulls.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "find": "    null_count > 0\n}",
+          "replace": "    null_count > 1\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "function": "has_any_nulls",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_gt_retained_overhead_drops_header": {
+      "defect": "Drops 256-byte overhead in retained_with_overhead.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "find": "    if inner <= usize::MAX - 256 {\n        inner + 256",
+          "replace": "    if inner <= usize::MAX - 256 {\n        inner"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "function": "retained_with_overhead",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_gt_header_bytes_drops_256": {
+      "defect": "Omits 256-byte header overhead in group_keys_header_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "find": "    if cols <= usize::MAX - 256 {\n        cols + 256",
+          "replace": "    if cols <= usize::MAX - 256 {\n        cols"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/group_table_step.rs",
+          "function": "group_keys_header_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_red_filtered_exec_applies_in_plan": {
+      "defect": "Applies FILTER outside Execution mode.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "find": "    is_execution_mode && has_filter\n}",
+          "replace": "    has_filter\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "function": "is_filtered_execution",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_red_with_digits_ignores_width": {
+      "defect": "Ignores bit-width equality on decimal SUM.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "find": "    output_scale == declared_scale && output_width == declared_width\n}",
+          "replace": "    output_scale == declared_scale\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "function": "with_digits_matches",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_red_retained_charge_drops_header": {
+      "defect": "Returns value_bytes without header_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "find": "    value_bytes.checked_add(header_bytes)\n}",
+          "replace": "    Some(value_bytes)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "function": "retained_charge_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_red_fraction_charge_reserves_zero": {
+      "defect": "Reserves memory even when retained_bytes == 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "find": "    if retained_bytes == 0 || has_reservation {",
+          "replace": "    if has_reservation {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "function": "fraction_charge_action",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_red_float_square_flags_nonfinite_input": {
+      "defect": "Flags overflow even when input was already non-finite.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "find": "    value_finite && !square_finite\n}",
+          "replace": "    !square_finite\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "function": "float_square_overflows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_red_int_square_rejects_i64_max": {
+      "defect": "Rejects exact i64::MAX square.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "find": "    if square <= i64::MAX as u128 {",
+          "replace": "    if square < i64::MAX as u128 {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "function": "integer_square_fits_i64",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_red_scale_duration_ignores_ratio": {
+      "defect": "Returns unscaled duration value.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "find": "    (value as i128) * (ratio as i128)\n}",
+          "replace": "    value as i128\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "function": "scale_duration_value",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_red_numeric_sum_admits_float_into_int": {
+      "defect": "Admits float input into integer SUM output.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "find": "        NumericOutTag::Int32Or64 => is_integer_input,",
+          "replace": "        NumericOutTag::Int32Or64 => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "function": "numeric_sum_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_red_average_has_rows_allows_zero": {
+      "defect": "Treats zero count as having rows.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "find": "    count != 0\n}",
+          "replace": "    count >= 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "function": "average_has_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_red_variance_divisor_ignores_sample": {
+      "defect": "Uses population divisor count for sample variance.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "find": "    if sample {\n        count - 1\n    } else {\n        count\n    }",
+          "replace": "    if sample {\n        count\n    } else {\n        count\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "function": "variance_divisor",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_red_percentile_allows_out_of_unit": {
+      "defect": "Admits percentile fraction outside [0.0, 1.0].",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "find": "    count > 0 && fraction_in_unit\n}",
+          "replace": "    count > 0\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "function": "percentile_request_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_red_continuous_index_off_by_one": {
+      "defect": "Returns count instead of count - 1.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "find": "    count - 1\n}",
+          "replace": "    count\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "function": "continuous_index_max",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_red_sum_factory_admits_smallint": {
+      "defect": "Admits Integer -> SmallInt SUM instead of SmallIntUnsupported.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "find": "        (SumInputClass::Integer, SumOutputClass::SmallInt) => {\n            SumFactoryVerdict::SmallIntUnsupported\n        }",
+          "replace": "        (SumInputClass::Integer, SumOutputClass::SmallInt) => {\n            SumFactoryVerdict::Admit\n        }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/reduction_step.rs",
+          "function": "judge_sum_factory",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_va_flat_pair_ignores_elem_bytes": {
+      "defect": "Returns count instead of count * elem_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "find": "    count.checked_mul(elem_bytes)\n}",
+          "replace": "    Some(count)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "function": "flat_pair_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_va_flat_plus_extra_drops_extra": {
+      "defect": "Drops extra_bytes in flat_plus_extra_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "find": "    base.checked_add(extra_bytes)\n}",
+          "replace": "    Some(base)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "function": "flat_plus_extra_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_va_ensure_growth_returns_target": {
+      "defect": "Returns target instead of target - current.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "find": "        Some(target - current)",
+          "replace": "        Some(target)"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "function": "ensure_growth_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_va_text_nullability_marks_partial_nonnull": {
+      "defect": "Marks partially null text column NonNull.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "find": "        TextNullability::Nullable",
+          "replace": "        TextNullability::NonNull"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "function": "text_emit_nullability",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_va_text_total_rejects_i32_max": {
+      "defect": "Rejects exact i32::MAX total UTF-8 bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "find": "    total_bytes <= i32::MAX as usize\n}",
+          "replace": "    total_bytes < i32::MAX as usize\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "function": "text_emit_total_valid",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_va_text_charge_drops_512": {
+      "defect": "Drops 512-byte charge overhead in text_emit_charge_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "find": "    match s2.checked_add(512) {",
+          "replace": "    match s2.checked_add(0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "function": "text_emit_charge_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_va_fraction_growth_returns_after": {
+      "defect": "Returns after instead of after - before.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "find": "    if after > before {\n        after - before\n    } else {\n        0\n    }",
+          "replace": "    if after > before {\n        after\n    } else {\n        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "function": "fraction_growth",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_va_f64_answer_row_swaps_sentinel": {
+      "defect": "Returns 0 for empty f64 group instead of usize::MAX.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "find": "    if is_valid {\n        0\n    } else {\n        usize::MAX\n    }",
+          "replace": "    if is_valid {\n        0\n    } else {\n        0\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "function": "f64_answer_row",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_va_global_parallel_ignores_suit": {
+      "defect": "Ignores all_suit check for global parallel aggregation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "find": "    targets_nonempty && should_parallelize && all_arrow && all_suit\n}",
+          "replace": "    targets_nonempty && should_parallelize && all_arrow\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "function": "global_parallel_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_va_grouped_parallel_allows_zero_spill": {
+      "defect": "Allows grouped parallel aggregation with Some(0) spill allowance.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "find": "    let spill_ok = match spill_allowance {\n        Some(0) => false,\n        _ => true,\n    };",
+          "replace": "    let spill_ok = true;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "function": "grouped_parallel_eligible",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_va_per_worker_cap_skips_halving": {
+      "defect": "Returns full allowance instead of allowance / 2.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "find": "        Some(a) => Some(a / 2),",
+          "replace": "        Some(a) => Some(a),"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "function": "per_worker_spill_cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_va_worker_group_id_allows_gap": {
+      "defect": "Admits skipped local group id.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "find": "    lgid == existing_len\n}",
+          "replace": "    lgid >= existing_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "function": "worker_group_id_sequential",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_va_grouped_spill_drops_key_bytes": {
+      "defect": "Ignores key_bytes in grouped spill check.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "find": "    let est_new = match groups_bytes.checked_add(key_bytes) {",
+          "replace": "    let est_new = match groups_bytes.checked_add(0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "function": "grouped_spill_exceeds_allowance",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_va_merge_reservation_drops_tie_bytes": {
+      "defect": "Omits tie_bytes from merge reservation.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "find": "    match s1.checked_add(tie_bytes) {",
+          "replace": "    match s1.checked_add(0) {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-operators/src/vectorized_agg_step.rs",
+          "function": "merge_reservation_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_text_row_ignores_put_id": {
+      "defect": "Admits non-put union event in compressed text predicate.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    row_handle == expected_handle && at < ops_len && type_id == put_id\n}",
+          "replace": "    row_handle == expected_handle && at < ops_len\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "text_row_admitted",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_file_descriptors_drops_256": {
+      "defect": "Drops 256-byte overhead in file_descriptors_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    scaled.checked_add(256)\n}",
+          "replace": "    Some(scaled)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "file_descriptors_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_doubled_cap_allows_zero": {
+      "defect": "Allows zero capacity when current_cap == 0.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    let cap = if doubled >= 1 { doubled } else { 1 };",
+          "replace": "    let cap = doubled;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "doubled_capacity_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_init_short_circuit_ignores_system": {
+      "defect": "Ignores empty system-time interval in initialize.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    scope_empty || valid_empty || system_empty\n}",
+          "replace": "    scope_empty || valid_empty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "initialize_short_circuits",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_use_located_iids_uses_le": {
+      "defect": "Uses <= instead of < for LOCATED_IID_FRACTION threshold.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "        Some(scaled) => scaled < leaf_len,",
+          "replace": "        Some(scaled) => scaled <= leaf_len,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "use_located_iids",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_trie_has_rows_admits_zero": {
+      "defect": "Admits zero-row trie as non-empty candidate.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "        Some(0) => false,",
+          "replace": "        Some(0) => true,"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "trie_has_rows",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_selector_scratch_drops_triple": {
+      "defect": "Multiplies scratch by 2 instead of 3 buffers.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    with_hdr.checked_mul(3)\n}",
+          "replace": "    with_hdr.checked_mul(2)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "selector_scratch_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_scan_files_pruned_returns_total": {
+      "defect": "Returns total_tries instead of total_tries - selected_files.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    (total_tries - selected_files) as u64\n}",
+          "replace": "    total_tries as u64\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "scan_files_pruned",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_leaf_precheck_prunes_visible_redacted": {
+      "defect": "Allows pruning leaf with visible redacted assertions.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "        LeafMatchVerdict::NeedsResolution",
+          "replace": "        LeafMatchVerdict::PrunedByZoneMap"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "leaf_match_precheck",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_scan_ahead_ignores_pushdowns": {
+      "defect": "Allows scan_ahead even with pushdowns present.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    read_any_rows && !has_confined && !has_iid_scope && !has_pushdowns\n}",
+          "replace": "    read_any_rows && !has_confined && !has_iid_scope\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "scan_ahead_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_published_rows_ignores_negative": {
+      "defect": "Ignores negative published row count.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    match published {\n        Some(p) => p < 0 || (p as u64) != (actual_rows as u64),\n        None => false,\n    }\n}",
+          "replace": "    match published {\n        Some(p) => (p as u64) != (actual_rows as u64),\n        None => false,\n    }\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "published_rows_mismatch",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_parallel_scan_ignores_headroom": {
+      "defect": "Allows parallel scan without minimum headroom.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "        && headroom >= MIN_PARALLEL_HEADROOM\n}",
+          "replace": "        && true\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "parallel_scan_allowed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_resolve_task_drops_4096": {
+      "defect": "Drops 4096-byte base scratch in resolve_task_scratch_bytes.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    pages.checked_add(4096)\n}",
+          "replace": "    Some(pages)\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "resolve_task_scratch_bytes",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_resolved_group_allows_below_64": {
+      "defect": "Drops 64-row minimum capacity floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    let cap = if doubled >= 64 { doubled } else { 64 };",
+          "replace": "    let cap = doubled;"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "resolved_group_next_cap",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_cold_start_ignores_bypass": {
+      "defect": "Ignores bypass_pruning in cold_read_window_start.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    if bypass_pruning || (projects_temporal && !clamp_valid_time) {",
+          "replace": "    if projects_temporal && !clamp_valid_time {"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "cold_read_window_start",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_cold_end_ignores_bypass": {
+      "defect": "Returns system_upper even when bypass_pruning is true.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    if bypass_pruning {\n        i64::MAX\n    } else {\n        system_upper\n    }",
+          "replace": "    if bypass_pruning {\n        system_upper\n    } else {\n        system_upper\n    }"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "cold_read_window_end",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_cold_floor_ignores_system_min": {
+      "defect": "Ignores min_system_from when refining cold floor.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    if m1 <= min_system_from {\n        m1\n    } else {\n        min_system_from\n    }",
+          "replace": "    m1"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "cold_floor_refine",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    },
+    "w10_part_cold_second_pass_at_i64_min": {
+      "defect": "Runs second cold pass even when floor == i64::MIN.",
+      "mutate": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "find": "    dependent_temporal && cold_nonempty && floor > i64::MIN\n}",
+          "replace": "    dependent_temporal && cold_nonempty\n}"
+        }
+      ],
+      "expect": [
+        {
+          "file": "rust/crates/query-scan/src/partition_step.rs",
+          "function": "cold_second_pass_needed",
+          "category": "postcondition not satisfied"
+        }
+      ]
+    }
+  }
+}

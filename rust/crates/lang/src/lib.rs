@@ -32,7 +32,11 @@ mod bits;
 mod calendar_fields;
 pub mod cast;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod cast_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod cast_table;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod comparison_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod integer_result;
 mod interval_cast;

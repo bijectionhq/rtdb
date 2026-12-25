@@ -32,6 +32,7 @@ use crate::key_sides::{Operand, Side, key_side, side_of};
 use crate::output_sources::{self, Drawn, Output};
 use crate::plan_shape::{Built, BuiltTest, OutputOrder, ScanTest, TestInfo};
 use crate::rule_shapes;
+use crate::rules_step::{self, ProjectionShape};
 use crate::can_fail::{Tests, decides, stage_expr, then};
 use equalities::{constant_equality, equality_constants, input_equalities};
 pub(crate) use equalities::EqualityClasses;
@@ -53,7 +54,7 @@ impl Rewrite {
     }
 
     fn of(self, query: &Arc<Relation>) -> Result<Arc<Relation>> {
-        if Arc::ptr_eq(&self.query, query) { Ok(self.plan) } else { Err(broken("A rewrite answers another query")) }
+        if rules_step::rewrite_identity_matches(Arc::ptr_eq(&self.query, query)) { Ok(self.plan) } else { Err(broken("A rewrite answers another query")) }
     }
 
     pub fn same(query: &Arc<Relation>) -> Self { Self::to(query, Arc::clone(query)) }
@@ -102,7 +103,7 @@ impl Rewrite {
 /// The input and predicate of a selection that may move. A volatile predicate runs once for each row where it stands.
 fn selection(query: &Relation) -> Option<(&Arc<Relation>, &Expr)> {
     match query.node() {
-        RelationNode::Filter { input, predicate } if !predicate.is_volatile() => Some((input, predicate)),
+        RelationNode::Filter { input, predicate } if rules_step::selection_movable(true, predicate.is_volatile()) => Some((input, predicate)),
         _ => None,
     }
 }
@@ -110,9 +111,22 @@ fn selection(query: &Relation) -> Option<(&Arc<Relation>, &Expr)> {
 /// The input and the expressions of a projection, and whether it also gives the input's columns.
 fn projection(relation: &Relation) -> Option<(&Arc<Relation>, &[NamedExpr], bool)> {
     match relation.node() {
-        RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => Some((input, expressions, false)),
-        RelationNode::Extend { input, expressions } => Some((input, expressions, true)),
-        _ => None,
+        RelationNode::Project { input, expressions } | RelationNode::Rename { input, expressions, .. } => {
+            match rules_step::classify_projection(true, false) {
+                ProjectionShape::Replacing => Some((input, expressions, false)),
+                _ => None,
+            }
+        }
+        RelationNode::Extend { input, expressions } => {
+            match rules_step::classify_projection(false, true) {
+                ProjectionShape::Extending => Some((input, expressions, true)),
+                _ => None,
+            }
+        }
+        _ => match rules_step::classify_projection(false, false) {
+            ProjectionShape::None => None,
+            _ => None,
+        },
     }
 }
 
@@ -125,7 +139,7 @@ pub(crate) fn selection_order(predicate: &Expr) -> (usize, usize) {
 
 fn reads_only(predicate: &Expr, side: &Relation) -> bool {
     let columns = predicate.referenced_columns();
-    !columns.is_empty() && columns.iter().all(|id| side.schema().get(*id).is_some())
+    rules_step::reads_only_side(columns.len(), columns.iter().all(|id| side.schema().get(*id).is_some()))
 }
 
 pub(super) fn test_info(
@@ -175,55 +189,85 @@ fn under_node(node: &Arc<Relation>, on: Option<Expr>) -> Result<Arc<Relation>> {
     Ok(Arc::new(Relation::new(node.schema().clone(), inner)?))
 }
 
+fn materialize_over_both(
+    node: &Arc<Relation>,
+    input_plan: Arc<Relation>,
+    input_test: Option<crate::test_stages::Stage<Expr>>,
+    dep_plan: Arc<Relation>,
+    dep_test: Option<crate::test_stages::Stage<Expr>>,
+    above: Option<crate::test_stages::Stage<Expr>>,
+) -> Result<Arc<Relation>> {
+    let new_input = match input_test {
+        Some(stage) => Arc::new(input_plan.filter(stage_expr(stage))?),
+        None => input_plan,
+    };
+    let new_dependent = match dep_test {
+        Some(stage) => Arc::new(dep_plan.filter(stage_expr(stage))?),
+        None => dep_plan,
+    };
+    let rebuilt = over_both_node(node, new_input, new_dependent)?;
+    match above {
+        Some(stage) => Ok(Arc::new(rebuilt.filter(stage_expr(stage))?)),
+        None => Ok(rebuilt),
+    }
+}
+
+fn materialize_over_select(node: &Arc<Relation>, input: Arc<Relation>, below: Expr, above: Option<Expr>) -> Result<Arc<Relation>> {
+    let selected = Arc::new(input.filter(below)?);
+    let rebuilt = with_children(node, |_| Ok(Arc::clone(&selected)))?;
+    match above {
+        Some(test) => Ok(Arc::new(rebuilt.filter(test)?)),
+        None => Ok(rebuilt),
+    }
+}
+
+fn materialize_scan(node: &Arc<Relation>, tests: Vec<crate::plan_shape::ScanEntry<Expr>>) -> Result<Arc<Relation>> {
+    let mut inner = node.node().clone();
+    if let RelationNode::Scan(scan) = &mut inner {
+        scan.predicates = tests.into_iter().map(|entry| build_test(entry.test)).collect();
+    }
+    Ok(Arc::new(Relation::new(node.schema().clone(), inner)?))
+}
+
+fn materialize_with_true_mark(mark: &Arc<Relation>, input: Arc<Relation>, member: Expr) -> Result<Arc<Relation>> {
+    let selected = Arc::new(input.filter(member)?);
+    let RelationNode::Mark { output, .. } = mark.node() else { return Err(broken("A mark lost its column")) };
+    let flag = NamedExpr { field: output.clone(), expr: Expr::Literal(Value::Bool(true)) };
+    Ok(Arc::new(selected.extend(vec![flag])?))
+}
+
+fn materialize_join(
+    kind: JoinKind,
+    on: Option<BuiltTest<Expr>>,
+    left: crate::plan_shape::Selected<Arc<Relation>, Expr>,
+    right: crate::plan_shape::Selected<Arc<Relation>, Expr>,
+) -> Result<Arc<Relation>> {
+    let left = apply_stack(left.input, left.tests)?;
+    let right = apply_stack(right.input, right.tests)?;
+    Ok(Arc::new(Relation::join(left, right, kind, on.map(build_test))?))
+}
+
+fn materialize_other(built: Built<Arc<Relation>, Expr, (), ()>) -> Result<Arc<Relation>> {
+    match built {
+        Built::OverBoth { node, input, dependent, above } => {
+            materialize_over_both(&node, input.input, input.test, dependent.input, dependent.test, above)
+        }
+        Built::OverSelect { node, input, below, above } => materialize_over_select(&node, input, below, above),
+        Built::Scan { node, tests } => materialize_scan(&node, tests),
+        Built::Under { node, on } => under_node(&node, on),
+        Built::WithTrueMark { mark, input, member } => materialize_with_true_mark(&mark, input, member),
+        _ => Err(broken("Unexpected plan shape")),
+    }
+}
+
 pub(super) fn materialize(built: Built<Arc<Relation>, Expr, (), ()>) -> Result<Arc<Relation>> {
     match built {
         Built::Keep(plan) => Ok(plan),
         Built::Empty { of } => Ok(Arc::new(Relation::empty(of.schema().clone()))),
         Built::Select { test, input } => Ok(Arc::new(input.filter(build_test(test))?)),
         Built::Stack(sel) => apply_stack(sel.input, sel.tests),
-        Built::Join { kind, on, left, right } => {
-            let left = apply_stack(left.input, left.tests)?;
-            let right = apply_stack(right.input, right.tests)?;
-            Ok(Arc::new(Relation::join(left, right, kind, on.map(build_test))?))
-        }
-        Built::OverBoth { node, input, dependent, above } => {
-            let new_input = match input.test {
-                Some(stage) => Arc::new(input.input.filter(stage_expr(stage))?),
-                None => input.input,
-            };
-            let new_dependent = match dependent.test {
-                Some(stage) => Arc::new(dependent.input.filter(stage_expr(stage))?),
-                None => dependent.input,
-            };
-            let rebuilt = over_both_node(&node, new_input, new_dependent)?;
-            match above {
-                Some(stage) => Ok(Arc::new(rebuilt.filter(stage_expr(stage))?)),
-                None => Ok(rebuilt),
-            }
-        }
-        Built::OverSelect { node, input, below, above } => {
-            let selected = Arc::new(input.filter(below)?);
-            let rebuilt = with_children(&node, |_| Ok(Arc::clone(&selected)))?;
-            match above {
-                Some(test) => Ok(Arc::new(rebuilt.filter(test)?)),
-                None => Ok(rebuilt),
-            }
-        }
-        Built::Scan { node, tests } => {
-            let mut inner = node.node().clone();
-            if let RelationNode::Scan(scan) = &mut inner {
-                scan.predicates = tests.into_iter().map(|entry| build_test(entry.test)).collect();
-            }
-            Ok(Arc::new(Relation::new(node.schema().clone(), inner)?))
-        }
-        Built::Under { node, on } => under_node(&node, on),
-        Built::WithTrueMark { mark, input, member } => {
-            let selected = Arc::new(input.filter(member)?);
-            let RelationNode::Mark { output, .. } = mark.node() else { return Err(broken("A mark lost its column")) };
-            let flag = NamedExpr { field: output.clone(), expr: Expr::Literal(Value::Bool(true)) };
-            Ok(Arc::new(selected.extend(vec![flag])?))
-        }
-        Built::OverSlice { .. } | Built::Page { .. } => Err(broken("Unexpected plan shape")),
+        Built::Join { kind, on, left, right } => materialize_join(kind, on, left, right),
+        other => materialize_other(other),
     }
 }
 
@@ -275,7 +319,7 @@ fn encode_join_run(root: &Arc<Relation>, exprs: &mut Vec<Expr>) -> (Vec<JoinNode
                     .into_iter().map(|expr| intern_expr(expr, exprs)).collect();
                 JoinNode::Join { left, right, tests }
             }
-            RelationNode::Filter { input, predicate } if !predicate.is_volatile() && decides(predicate) => {
+            RelationNode::Filter { input, predicate } if rules_step::encode_filter_in_join_run(predicate.is_volatile(), decides(predicate)) => {
                 let input = visit(input, exprs, nodes);
                 let tests = conjuncts(predicate.clone())
                     .into_iter().map(|expr| intern_expr(expr, exprs)).collect();
@@ -296,22 +340,26 @@ pub(crate) fn all_of(conjuncts: impl IntoIterator<Item = Expr>) -> Option<Expr> 
     conjuncts.into_iter().reduce(|first, second| Expr::binary(BinaryOp::And, first, second))
 }
 
-/// `Rule.selectAll`, `Rule.selectNone`: a constant predicate over any input, or over rows that cannot fail.
-pub(crate) fn select_constant(query: &Arc<Relation>) -> Option<Rewrite> {
-    let RelationNode::Filter { input, predicate } = query.node() else { return None };
-    let passes = match predicate {
-        Expr::Literal(Value::Bool(passes)) => Some(*passes),
-        Expr::Literal(Value::Null) => Some(false),
-        _ => None,
-    };
-    let (is_rows, rows_none, rows_known) = match input.node() {
+fn values_rows_info(input: &Relation) -> (bool, bool, bool) {
+    match input.node() {
         RelationNode::Values { rows } => (
             true,
             rows.is_empty(),
             rows.iter().flatten().all(|cell| matches!(cell, Expr::Literal(_))),
         ),
         _ => (false, false, false),
+    }
+}
+
+/// `Rule.selectAll`, `Rule.selectNone`: a constant predicate over any input, or over rows that cannot fail.
+pub(crate) fn select_constant(query: &Arc<Relation>) -> Option<Rewrite> {
+    let RelationNode::Filter { input, predicate } = query.node() else { return None };
+    let passes = match predicate {
+        Expr::Literal(Value::Bool(passes)) => rules_step::constant_predicate_outcome(true, *passes, false),
+        Expr::Literal(Value::Null) => rules_step::constant_predicate_outcome(false, false, true),
+        _ => rules_step::constant_predicate_outcome(false, false, false),
     };
+    let (is_rows, rows_none, rows_known) = values_rows_info(input);
     let built = rule_shapes::select_constant(rule_shapes::SelectConstant {
         passes,
         input: Arc::clone(input),
@@ -334,10 +382,10 @@ pub(crate) fn split_selection(query: &Arc<Relation>) -> Result<Option<Rewrite>> 
     let RelationNode::Filter { input, predicate } = query.node() else { return Ok(None) };
     let is_steady = !predicate.is_volatile();
     let conjunct_count = conjuncts(predicate.clone()).len();
-    if !is_steady || conjunct_count < 2 { return Ok(None); }
+    if !rules_step::split_selection_eligible(!is_steady, conjunct_count, 1) { return Ok(None); }
     let (partial_tests, total_tests) = Tests::of(predicate.clone()).split(|conjunct| !decides(conjunct));
     let total_exprs: Vec<Expr> = total_tests.each().cloned().collect();
-    if total_exprs.is_empty() { return Ok(None); }
+    if !rules_step::split_selection_eligible(!is_steady, conjunct_count, total_exprs.len()) { return Ok(None); }
     let consequences: Vec<TestInfo<Expr>> = equality_constants(&total_exprs, input.schema())
         .into_iter().map(|expr| test_info(expr, Some(input), None, Some(input))).collect();
     let total: Vec<TestInfo<Expr>> = total_exprs
@@ -382,7 +430,7 @@ pub(crate) fn select_below_projection(query: &Arc<Relation>) -> Result<Option<Re
     let RelationNode::Filter { input: proj, predicate } = query.node() else { return Ok(None) };
     let Some((input, expressions, _)) = projection(proj) else { return Ok(None) };
     let is_copying = passes_rows(expressions);
-    let below = if !predicate.is_volatile() && is_copying { beneath_projection(proj, predicate) } else { None };
+    let below = if rules_step::select_below_projection_eligible(predicate.is_volatile(), is_copying) { beneath_projection(proj, predicate) } else { None };
     let Some(built) = rule_shapes::select_below_projection(rule_shapes::SelectProject {
         is_steady: !predicate.is_volatile(),
         projection: Arc::clone(proj),
@@ -399,7 +447,7 @@ pub(crate) fn restrict_below_projection(query: &Arc<Relation>) -> Result<Option<
     let RelationNode::Filter { input: proj, predicate } = query.node() else { return Ok(None) };
     let Some((input, expressions, _)) = projection(proj) else { return Ok(None) };
     let is_copying = passes_rows(expressions);
-    let weaker = if !predicate.is_volatile() && is_copying {
+    let weaker = if rules_step::select_below_projection_eligible(predicate.is_volatile(), is_copying) {
         beneath_backfill(predicate, expressions).map(|expr| test_info(expr, Some(input), None, Some(input)))
     } else {
         None
@@ -422,9 +470,10 @@ pub(crate) fn select_constants_below_join(query: &Arc<Relation>) -> Result<Optio
     let Some(cond) = condition else { return Ok(None) };
     let compares_constant = constant_equality(predicate).is_some();
     let input_fixed = !has_volatile_input(input);
-    let further = if matches!(kind, JoinKind::Inner) && !predicate.is_volatile() && !cond.is_volatile()
-        && compares_constant && decides(predicate) && input_fixed
-    {
+    let further = if rules_step::constants_below_join_eligible(
+        matches!(kind, JoinKind::Inner), predicate.is_volatile(), cond.is_volatile(),
+        compares_constant, decides(predicate), input_fixed,
+    ) {
         let known = Some(Expr::binary(BinaryOp::And, cond.clone(), predicate.clone()));
         further_equalities(&known, left, right, false)?
             .into_iter().map(|expr| test_info(expr, Some(left), Some(right), Some(input))).collect()
@@ -502,13 +551,15 @@ pub(crate) fn select_in_scan(query: &Arc<Relation>) -> Result<Option<Rewrite>> {
     };
     let tests = scan.predicates.iter().map(|one| {
         let same_columns = one.referenced_columns() == test_cols;
-        let holds_test = same_columns && conjuncts(one.clone()).contains(predicate);
+        let holds_test = rules_step::scan_predicate_holds_test(
+            same_columns, same_columns && conjuncts(one.clone()).contains(predicate),
+        );
         ScanTest { expr: one.clone(), total: decides(one), same_columns, holds_test, column: col_of(one) }
     }).collect();
     let Some(built) = rule_shapes::select_in_scan(rule_shapes::SelectScan {
         test: predicate.clone(),
         is_steady: !predicate.is_volatile(),
-        test_reads_one: test_cols.len() == 1,
+        test_reads_one: rules_step::scan_test_reads_one(test_cols.len()),
         test_total: decides(predicate),
         test_column: col_of(predicate),
         scan: Arc::clone(scan_rel),
@@ -522,7 +573,7 @@ pub(crate) fn select_membership(query: &Arc<Relation>) -> Result<Option<Rewrite>
     let RelationNode::Filter { input: marked, predicate } = query.node() else { return Ok(None) };
     let RelationNode::Mark { input, dependent, arguments, condition: None, comparison, output } = marked.node() else { return Ok(None) };
     let member = match predicate {
-        Expr::Column { id, .. } if arguments.is_empty() && *id == output.id => {
+        Expr::Column { id, .. } if rules_step::mark_predicate_matches_output(arguments.is_empty(), id.0, output.id.0) => {
             membership::id_in_mark_disjunction(input, dependent, comparison)
                 .map(|expr| test_info(expr, Some(input), None, Some(input)))
         }
@@ -548,7 +599,7 @@ pub(crate) fn condition_below_join(query: &Arc<Relation>) -> Result<Option<Rewri
     let right_fixed = !has_volatile_input(right);
     let own = condition.clone().map_or_else(Vec::new, conjuncts)
         .into_iter().map(|expr| test_info(expr, Some(left), Some(right), Some(query))).collect();
-    let further = if is_steady && matches!(kind, JoinKind::Inner) && left_fixed && right_fixed {
+    let further = if rules_step::condition_below_join_further_eligible(is_steady, matches!(kind, JoinKind::Inner), left_fixed, right_fixed) {
         further_equalities(condition, left, right, true)?
             .into_iter().map(|expr| test_info(expr, Some(left), Some(right), Some(query))).collect()
     } else {
@@ -567,6 +618,13 @@ pub(crate) fn condition_below_join(query: &Arc<Relation>) -> Result<Option<Rewri
     Ok(Some(Rewrite::to(query, materialize(built)?)))
 }
 
+fn unwrap_column_order_projection(plan: &Arc<Relation>) -> &Arc<Relation> {
+    match plan.node() {
+        RelationNode::Project { input, expressions } if expressions.iter().all(|named| named.expr == named.field.expression()) => input,
+        _ => plan,
+    }
+}
+
 /// `Rule.joinComm`, `Rule.joinAssoc`: a run of inner joins in another order.
 ///
 /// The order comes from a search that this function does not trust. `further_tests` holds `plan` to the same inputs and the
@@ -575,20 +633,18 @@ pub(crate) fn condition_below_join(query: &Arc<Relation>) -> Result<Option<Rewri
 pub(crate) fn joins_reordered(query: &Arc<Relation>, plan: &Arc<Relation>) -> Result<Rewrite> {
     if Arc::ptr_eq(query, plan) { return Ok(Rewrite::same(query)); }
     let wrong = || broken("A join order lost an input or a condition");
-    // A projection that only puts the columns back in their order.
-    let joined = match plan.node() {
-        RelationNode::Project { input, expressions } if expressions.iter().all(|named| named.expr == named.field.expression()) => input,
-        _ => plan,
-    };
+    let joined = unwrap_column_order_projection(plan);
     let mut exprs = Vec::new();
     let (query_nodes, query_root) = encode_join_run(query, &mut exprs);
     let run = run_of(&query_nodes, query_root);
     let run_tests: Vec<Expr> = run.tests.iter().map(|&id| exprs.get(id).cloned().ok_or_else(wrong)).collect::<Result<_>>()?;
-    if run_tests.iter().any(Expr::is_volatile) { return Err(wrong()); }
+    let any_volatile = run_tests.iter().any(Expr::is_volatile);
+    if any_volatile { return Err(wrong()); }
     let classes = EqualityClasses::new(&run_tests, query.schema());
     let (plan_nodes, plan_root) = encode_join_run(joined, &mut exprs);
     let further = further_tests(run, &plan_nodes, plan_root).ok_or_else(wrong)?;
-    if !further.iter().all(|&id| exprs.get(id).is_some_and(|test| classes.imply(test))) || plan.schema() != query.schema() { return Err(wrong()); }
+    let all_implied = further.iter().all(|&id| exprs.get(id).is_some_and(|test| classes.imply(test)));
+    if !rules_step::joins_reordered_admissible(any_volatile, all_implied, plan.schema() == query.schema()) { return Err(wrong()); }
     Ok(Rewrite::to(query, Arc::clone(plan)))
 }
 
@@ -764,6 +820,10 @@ pub(crate) fn has_volatile_input(relation: &Relation) -> bool {
 
 /// A join whose condition can fail keeps its place: in another order it would be asked for pairs that a join leaves out.
 pub(crate) fn reorderable_join(relation: &Relation) -> bool {
-    matches!(relation.node(), RelationNode::Join { kind: JoinKind::Inner | JoinKind::Cross, condition, .. }
-        if !condition.as_ref().is_some_and(|expr| expr.is_volatile() || !decides(expr)))
+    matches!(relation.node(), RelationNode::Join { kind, condition, .. }
+        if rules_step::reorderable_join_eligible(
+            matches!(kind, JoinKind::Inner | JoinKind::Cross),
+            condition.as_ref().is_some_and(Expr::is_volatile),
+            condition.as_ref().is_none_or(decides),
+        ))
 }

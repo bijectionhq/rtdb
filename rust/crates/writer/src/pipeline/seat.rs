@@ -159,6 +159,8 @@ mod phase;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod roll_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod seat_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod serving;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod tenure_step;
@@ -457,6 +459,41 @@ impl WriterCore {
         Ok(())
     }
 
+    fn prepare_empty_loss_birth(
+        &mut self, lost: Uuid, terms: rtdb_typed::submit::ForkTerms,
+    ) -> Result<rtdb_tx::log_entry::GenesisAppend> {
+        use rtdb_history::lineage::{ForkOrigin, ForkedBirth, LossStart};
+        let child = self.options.database;
+        let birth = ForkedBirth::new(child.into(), ForkOrigin::SucceedsLoss {
+            lost: lost.into(), start: LossStart::Empty,
+        }, terms)?;
+        self.db_log.set_fork_birth(birth, None);
+        Ok(rtdb_tx::log_entry::GenesisAppend::EmptyLoss)
+    }
+
+    fn prepare_imported_birth(
+        &mut self, cold: &ColdRoot, imported: &rtdb_fold_persisted::durable_roots::ImportedRoot,
+    ) -> Result<rtdb_tx::log_entry::GenesisAppend> {
+        // A regional replacement succeeds its source's declared loss at the certified cut, in the source's
+        // version space; an in-Cell successor of a replacement that never flushed succeeds that replacement.
+        use rtdb_history::lineage::{ForkPoint, ForkedBirth};
+        use rtdb_value::coord::{Cut, TimedCut};
+        let predecessor = imported.predecessor();
+        let point = ForkPoint {
+            cut: TimedCut {
+                basis: Cut::new(predecessor.into_bytes(), imported.birth_version().0),
+                system_time: imported.root_publish.t_through,
+            },
+            filter: None,
+        };
+        let birth = ForkedBirth::imported(
+            self.options.database.into(), predecessor.into(), point, logkeeper_contract::root_digest(&cold.encode()?),
+            imported.terms,
+        )?;
+        self.db_log.set_fork_birth(birth, None);
+        Ok(rtdb_tx::log_entry::GenesisAppend::Imported)
+    }
+
     pub(super) async fn prepare_birth_append(
         &mut self, cold: &ColdRoot, unwritten: bool,
     ) -> Result<Option<rtdb_tx::log_entry::GenesisAppend>> {
@@ -470,41 +507,14 @@ impl WriterCore {
                 let child = self.options.database;
                 let staged = fork.filtered_child(fork.parent, child).map(|image| image.sealed_filter.clone());
                 let opening = self.options.record_keys.open_staged_fork_filter(child, fork).await?;
-                if opening.is_none() && staged.is_some() {
+                if !seat_step::birth_filter_consistent(opening.is_some(), staged.is_some()) {
                     return Err(rtdb_log::seal_pack::malformed());
                 }
                 self.db_log.set_fork_birth(origin, staged);
                 Some(rtdb_tx::log_entry::GenesisAppend::Forked { catalog, opening })
             }
-            ColdRoot::Empty { lost: Some(lost), terms, .. } => {
-                use rtdb_history::lineage::{ForkOrigin, ForkedBirth, LossStart};
-                let child = self.options.database;
-                let birth = ForkedBirth::new(child.into(), ForkOrigin::SucceedsLoss {
-                    lost: (*lost).into(), start: LossStart::Empty,
-                }, *terms)?;
-                self.db_log.set_fork_birth(birth, None);
-                Some(rtdb_tx::log_entry::GenesisAppend::EmptyLoss)
-            }
-            ColdRoot::Imported(imported) => {
-                // A regional replacement succeeds its source's declared loss at the certified cut, in the source's
-                // version space; an in-Cell successor of a replacement that never flushed succeeds that replacement.
-                use rtdb_history::lineage::{ForkPoint, ForkedBirth};
-                use rtdb_value::coord::{Cut, TimedCut};
-                let predecessor = imported.predecessor();
-                let point = ForkPoint {
-                    cut: TimedCut {
-                        basis: Cut::new(predecessor.into_bytes(), imported.birth_version().0),
-                        system_time: imported.root_publish.t_through,
-                    },
-                    filter: None,
-                };
-                let birth = ForkedBirth::imported(
-                    self.options.database.into(), predecessor.into(), point, logkeeper_contract::root_digest(&cold.encode()?),
-                    imported.terms,
-                )?;
-                self.db_log.set_fork_birth(birth, None);
-                Some(rtdb_tx::log_entry::GenesisAppend::Imported)
-            }
+            ColdRoot::Empty { lost: Some(lost), terms, .. } => Some(self.prepare_empty_loss_birth(*lost, *terms)?),
+            ColdRoot::Imported(imported) => Some(self.prepare_imported_birth(cold, imported)?),
             ColdRoot::Empty { lost: None, class, terms, .. } =>
                 Some(rtdb_tx::log_entry::GenesisAppend::Created { class: *class, terms: *terms }),
             ColdRoot::Root(_) => None,
@@ -553,6 +563,50 @@ impl WriterCore {
 }
 
 impl SeatLifecycle<'_> {
+    async fn reader_recorded_cut(log: &DatabaseLog, head: &Versioned<Head>) -> Result<Option<rtdb_value::coord::Cut>> {
+        if matches!(head.value, Head::Cold(_)) && let Some(registers) = &log.scoped_heads {
+            let observed = registers.observe_restore_basis(&log.db).await.map_err(log_anomaly)?;
+            if observed.head != *head {
+                return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The cold head changed before its recorded cut was opened"));
+            }
+            return Ok(Some(observed.cut));
+        }
+        Ok(None)
+    }
+
+    async fn resolve_reader_through(database: &WriterCore, read_head: ReadHead, recorded: Lsn) -> Result<Lsn> {
+        let seated = database.db_log.seat().map(|_| &database.db_log);
+        let heard = match (read_head, seated) {
+            (ReadHead::Latest, Some(log)) => Some(match log.head().await {
+                Ok(end) => EndHeard::At(end.0),
+                Err(rtdb_log::SegmentLogError::Fenced) => EndHeard::Replaced,
+                Err(error) => return Err(rtdb_log::segment_log::segment_log_error(error)),
+            }),
+            _ => None,
+        };
+        read_through(read_head == ReadHead::Recorded, seated.is_some(), recorded.0, heard).map(Lsn).ok_or_else(|| {
+            Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The segment was replaced while a reader opened on it; read the head again")
+        })
+    }
+
+    async fn finish_open_reader(&mut self, read_head: ReadHead, through: Lsn) -> Result<()> {
+        let database = &mut *self.database;
+        let (at_recorded, seated) = (read_head == ReadHead::Recorded, database.db_log.seat().is_some());
+        if reads_on(at_recorded, seated, database.require_prefix()?.head.0, through.0) {
+            database.catch_up(through).await?;
+        }
+        if !read_stands(at_recorded, database.require_prefix()?.head.0, through.0) {
+            return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The read prefix does not match the recorded head cut"));
+        }
+        if let Some(opening) = &database.seat.opening_root { database.leave_settled_rows(opening.root.root()).await?; }
+        if at_recorded || !seated {
+            database.erasure_work().refresh_ledgers_now().await?;
+        } else {
+            database.erasure_work().refresh_ledgers().await?;
+        }
+        Ok(())
+    }
+
     /// Opens a read-only seat from the checked Cold head or the root selected by the Hot predecessor walk. A reader of the
     /// latest head holds every commit that was acknowledged before it opened, or refuses `rtdb/head-moved` where its segment
     /// was replaced since `head` was read. The caller then reads the head again: this head can answer no more.
@@ -560,16 +614,8 @@ impl SeatLifecycle<'_> {
         &mut self, log: DatabaseLog, head: Versioned<Head>, store: &UnitStore,
         read_head: ReadHead,
     ) -> Result<()> {
+        let recorded_cut = Self::reader_recorded_cut(&log, &head).await?;
         let database = &mut *self.database;
-        let recorded_cut = if matches!(head.value, Head::Cold(_)) && let Some(registers) = &log.scoped_heads {
-            let observed = registers.observe_restore_basis(&log.db).await.map_err(log_anomaly)?;
-            if observed.head != head {
-                return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The cold head changed before its recorded cut was opened"));
-            }
-            Some(observed.cut)
-        } else {
-            None
-        };
         let (root, recorded) = match head.value {
             cold @ Head::Cold(..) => (ColdImage::of_cold_head(&cold).ok_or_else(rtdb_log::no_writer)?, cold.recorded()),
             Head::Hot { segment: id, writer, genesis } => {
@@ -594,36 +640,12 @@ impl SeatLifecycle<'_> {
         let observed = database.db_log.observe();
         let (opening, mut state) = database.hydrate_reader(log.database(), root).await?;
         state.set_recorded_cut(recorded_cut);
-        let seated = database.db_log.seat().map(|_| &database.db_log);
-        let heard = match (read_head, seated) {
-            (ReadHead::Latest, Some(log)) => Some(match log.head().await {
-                Ok(end) => EndHeard::At(end.0),
-                Err(rtdb_log::SegmentLogError::Fenced) => EndHeard::Replaced,
-                Err(error) => return Err(rtdb_log::segment_log::segment_log_error(error)),
-            }),
-            _ => None,
-        };
-        let through = read_through(read_head == ReadHead::Recorded, seated.is_some(), recorded.0, heard).map(Lsn).ok_or_else(|| {
-            Anomaly::from_code(rtdb_log::errors::HEAD_MOVED, "The segment was replaced while a reader opened on it; read the head again")
-        })?;
+        let through = Self::resolve_reader_through(database, read_head, recorded).await?;
         database.hold_birth_erases(opening.root.root())?;
         database.seat.opening_root = Some(opening);
         database.install_committed(state, observed).await?;
         database.seat_lifecycle().read_fresh(rtdb_log::FreshProbe::new(log.clone()));
-        let (at_recorded, seated) = (read_head == ReadHead::Recorded, database.db_log.seat().is_some());
-        if reads_on(at_recorded, seated, database.require_prefix()?.head.0, through.0) {
-            database.catch_up(through).await?;
-        }
-        if !read_stands(at_recorded, database.require_prefix()?.head.0, through.0) {
-            return Err(Anomaly::from_code(crate::errors::RECORDED_CUT, "The read prefix does not match the recorded head cut"));
-        }
-        if let Some(opening) = &database.seat.opening_root { database.leave_settled_rows(opening.root.root()).await?; }
-        if at_recorded || !seated {
-            database.erasure_work().refresh_ledgers_now().await?;
-        } else {
-            database.erasure_work().refresh_ledgers().await?;
-        }
-        Ok(())
+        self.finish_open_reader(read_head, through).await
     }
 
     /// Reads what a writer over `head` would open from, before a seal replaces `head`: this build decodes the root and
@@ -663,7 +685,7 @@ impl SeatLifecycle<'_> {
         database.hold_birth_erases(opening.root.root())?;
         database.seat.opening_root = Some(OpeningRoot { looked: true, ..opening });
         database.install_committed(state, observed).await?;
-        if database.require_prefix()?.head < through {
+        if seat_step::look_needs_catch_up(database.require_prefix()?.head.0, through.0) {
             database.catch_up(through).await?;
         }
         Ok(way)
@@ -829,7 +851,10 @@ impl SeatLifecycle<'_> {
             self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root,
         ).await?;
         let mut parked_checked: Option<Option<rtdb_log::SegmentRetirementProbe>> = None;
-        let needs_cold_put = matches!(cold, ColdRoot::Root(_)) && matches!(root.basis, RootBasis::Checkpoint(_));
+        let needs_cold_put = seat_step::open_writer_needs_cold_put(
+            matches!(cold, ColdRoot::Root(_)),
+            matches!(root.basis, RootBasis::Checkpoint(_)),
+        );
         let census_fence = census_fence(
             self.database.options.census_fence_reader.clone(),
             rtdb_store::register::Cell::new(log.db.cell.as_str()), rtdb_store::register::Db(self.database.options.database),
@@ -843,7 +868,7 @@ impl SeatLifecycle<'_> {
                 crate::ReservationPolicy::Controlled(reader) => Some(Arc::clone(reader)),
                 crate::ReservationPolicy::Fixed(_) => None,
             };
-            let preload_own_ledgers = cold.depth() == 0 && cold.lost().is_none();
+            let preload_own_ledgers = seat_step::preload_own_ledgers_eligible(cold.depth(), cold.lost().is_some());
             let store = Arc::clone(&self.database.store);
             let erasure_reader = Arc::clone(&self.database.erasure_reader);
             let stand = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
@@ -1000,11 +1025,11 @@ impl SeatLifecycle<'_> {
         let stand = self.database.db_log.seat().ok_or_else(rtdb_log::no_writer)?.stand();
         self.database.write_view().keep_rolled_evidence(writer_epoch, &stand).await?;
         let unwritten = self.database.require_prefix()?.head == opened;
-        if matches!(cold, ColdRoot::Empty { .. }) && unwritten {
+        if seat_step::empty_birth_needs_put(matches!(cold, ColdRoot::Empty { .. }), unwritten) {
             // An empty birth has no inherited catalog to register before it opens.
             rtdb_fold_persisted::durable_roots::put_birth_root(self.database.store.as_ref(), self.database.options.database, &root, None).await?;
         }
-        if !clean_cold && needs_cold_put {
+        if seat_step::fallback_cold_put_needed(clean_cold, needs_cold_put) {
             rtdb_fold_persisted::durable_roots::publication::put_cold_if_missing(self.database.store.as_ref(), self.database.options.database, writer_epoch.epoch.0, &root).await?;
         }
         let is_birth = !matches!(cold, ColdRoot::Root(_));
@@ -1053,13 +1078,14 @@ impl SeatLifecycle<'_> {
                     let older_outstanding = records.outstanding_segment_drops(log.database()).await?
                         .into_iter()
                         .any(|(_, record)| record.extent.end < segment.genesis.base.0);
-                    let current = !walked_unretired && !older_outstanding && {
+                    let (mut seal_selected, mut has_archive) = (false, false);
+                    if !walked_unretired && !older_outstanding {
                         // A park that stopped between its seal and its register write left this root pending.
                         self.database.flush_read().register_roots(writer_epoch, None).await?;
-                        records.read_root_register(log.database()).await?.is_some_and(|register| register.selects_seal(checkpoint))
-                            && self.database.write_view().archive_account(&log, &segment, checkpoint.through).await?.is_some()
-                    };
-                    if !current {
+                        seal_selected = records.read_root_register(log.database()).await?.is_some_and(|register| register.selects_seal(checkpoint));
+                        has_archive = seal_selected && self.database.write_view().archive_account(&log, &segment, checkpoint.through).await?.is_some();
+                    }
+                    if !seat_step::parked_drop_is_current(walked_unretired, older_outstanding, seal_selected, has_archive) {
                         // An older segment goes first. Once the register has moved past the park's own seal, the segment
                         // goes under the newest root in this writer's own drop pass, so it never keeps a successor out. Nor does a
                         // record that the archive lacks: the segment then stays and the drop pass reports it.
@@ -1100,6 +1126,22 @@ impl SeatLifecycle<'_> {
         Ok(version)
     }
 
+    async fn load_fork_parent_image(
+        &self,
+        fork: &rtdb_fold_persisted::durable_roots::ForkRoot,
+        parent: &logkeeper_contract::Checkpoint,
+    ) -> Result<ColdImage> {
+        match fork.checkpoint_image(parent)? {
+            Some(image) => Ok(image),
+            None => rtdb_fold_persisted::durable_roots::object_at(
+                self.database.store.as_ref(),
+                fork.parent,
+                parent.through,
+                rtdb_fold_persisted::durable_roots::RootNamed::Checkpoint(&parent.reference()),
+            ).await,
+        }
+    }
+
     /// What Logkeeper's check of `basis`, the basis `cold` was installed on, cannot see, with `cold`'s fold installed:
     /// - a fork child's `RootBasis::Fork` caps the parent checkpoint at its own `through`, and the parent root object
     ///   that checkpoint names holds the publication the child's `ForkRoot` inherits ([`FORK_ROOT_BASIS`]); the object, read
@@ -1107,16 +1149,16 @@ impl SeatLifecycle<'_> {
     async fn check_root_basis(&self, cold: &ColdRoot, basis: &RootBasis) -> Result<()> {
         match (cold, basis) {
             (ColdRoot::Fork(fork), RootBasis::Fork { parent, cap }) => {
-                if Uuid::from_u128(parent.db.db.0) != fork.parent || *cap != parent.through {
+                if !seat_step::fork_basis_matches(Uuid::from_u128(parent.db.db.0) == fork.parent, cap.0, parent.through.0) {
                     return Err(Anomaly::from_code(crate::errors::FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
-                let image = match fork.checkpoint_image(parent)? {
-                    Some(image) => image,
-                    None => rtdb_fold_persisted::durable_roots::object_at(self.database.store.as_ref(), fork.parent, parent.through, rtdb_fold_persisted::durable_roots::RootNamed::Checkpoint(&parent.reference())).await?,
+                let image = self.load_fork_parent_image(fork, parent).await?;
+                let inherited = match image.decode()? {
+                    ColdRoot::Root(root) => seat_step::fork_inherited_root_matches(
+                        root.root_publish.through.0, fork.at, root.root_publish.frontier.0, fork.frontier.0, root.root_publish.root == fork.root,
+                    ),
+                    _ => false,
                 };
-                let inherited = matches!(image.decode()?, ColdRoot::Root(root)
-                    if root.root_publish.through.0 == fork.at && root.root_publish.frontier == fork.frontier
-                        && root.root_publish.root == fork.root);
                 if !parent.names(&image.root) || !inherited {
                     return Err(Anomaly::from_code(crate::errors::FORK_BASIS, "A fork child's basis names another parent root than its ForkRoot"));
                 }
@@ -1157,6 +1199,104 @@ impl SeatLifecycle<'_> {
     /// boundary cut takes its rows at the head after the raise.
     pub(super) async fn roll_past_cut(&mut self) -> Result<Roll> { self.roll_for(RollCause::Raise).await }
 
+    async fn settle_roll_onward_error(
+        seat: &SeatedLog, segment_id: SegmentId, error: WriteError,
+    ) -> std::result::Result<Option<rtdb_log::seat::Recovered>, WriteError> {
+        match error {
+            error @ (WriteError::Definite(Refusal::Equivocated { .. })
+                | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } })) => Err(error),
+            WriteError::Unknown(_) if seat.stand().unknown_seen() => {
+                seat.writer.recover_append(&seat.log, segment_id, seat.epoch.0).await
+            }
+            error => Err(error),
+        }
+    }
+
+    async fn run_roll_attempt(
+        &mut self,
+        cause: RollCause,
+        writer_epoch: AppendAuthority,
+        seat: &SeatedLog,
+        segment: &logkeeper_contract::SegmentRef,
+    ) -> Result<Roll> {
+        let rolled = if seat.stand().unknown_seen() {
+            seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
+        } else {
+            match seat.writer.unfenced(seat.log.segments.as_ref()).await {
+                Ok(true) => {}
+                Err(refusal @ (Refusal::Unreachable | Refusal::Busy)) => return Err(rtdb_log::log_error(refusal)),
+                Ok(false) | Err(_) => return Ok(Roll::Fenced),
+            }
+            let published = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
+            match seat.writer.roll_onward(segment.id, published.map(|published| published.into_checkpoint())).await {
+                Ok(end) => Ok(Some(rtdb_log::seat::Recovered::Rolled { end })),
+                Err(error) => Self::settle_roll_onward_error(seat, segment.id, error).await,
+            }
+        };
+        self.finish_roll_attempt(cause, writer_epoch, seat, segment, rolled).await
+    }
+
+    async fn finish_roll_attempt(
+        &mut self,
+        cause: RollCause,
+        writer_epoch: AppendAuthority,
+        seat: &SeatedLog,
+        segment: &logkeeper_contract::SegmentRef,
+        rolled: std::result::Result<Option<rtdb_log::seat::Recovered>, WriteError>,
+    ) -> Result<Roll> {
+        match rolled {
+            Ok(Some(rtdb_log::seat::Recovered::Resumed { through })) => {
+                self.database.writes().recover_writer().await?;
+                Ok(Roll::Resumed(Lsn(through.end())))
+            }
+            Ok(Some(rtdb_log::seat::Recovered::Rolled { end })) => {
+                self.finish_rolled_in_place(cause, writer_epoch, seat, segment, Lsn(end.end())).await
+            }
+            Ok(None) => Ok(Roll::NotDue),
+            Err(error) => self.handle_roll_error(seat, error).await,
+        }
+    }
+
+    async fn finish_rolled_in_place(
+        &mut self,
+        cause: RollCause,
+        writer_epoch: AppendAuthority,
+        seat: &SeatedLog,
+        segment: &logkeeper_contract::SegmentRef,
+        end: Lsn,
+    ) -> Result<Roll> {
+        let opened = async {
+            self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, segment, end).await?;
+            // An interrupted append may have left this epoch recovering. Settle the durable prefix
+            // after the roll before reporting a serving writer that can cover the old segment.
+            self.database.writes().recover_writer().await?;
+            self.database.flush_writer().cut_owed_boundary(cause == RollCause::Segment).await?;
+            seat.log.quarantined().await.map_err(log_anomaly)
+        }.await;
+        match opened {
+            Ok(false) => Ok(Roll::InPlace(end)),
+            Ok(true) => { self.database.writes().withdraw_writer(); Ok(Roll::Lost) }
+            Err(error) => { self.database.writes().withdraw_writer(); Err(error) }
+        }
+    }
+
+    async fn handle_roll_error(&mut self, seat: &SeatedLog, error: WriteError) -> Result<Roll> {
+        if let WriteError::Definite(Refusal::Equivocated { held, sent })
+            | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } }) = error
+        {
+            return Err(self.database.writes().equivocated(held.map(|held| *held), *sent).await);
+        }
+        let quarantined = rtdb_log::refusal::refused_by_quarantine(&error);
+        // A fencer's seal won the head, or a call drained after the check was answered `Fenced` or `Unknown`.
+        let overtaken = matches!(error, WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Fenced));
+        match after_failure(seat.writer.holds().await, quarantined, overtaken) {
+            AfterFailure::Lost => Ok(Roll::Lost),
+            AfterFailure::Withdraw => { self.database.writes().withdraw_writer(); Ok(Roll::Lost) }
+            AfterFailure::TearDown => Ok(Roll::Fenced),
+            AfterFailure::Stay => Err(write_anomaly(error)),
+        }
+    }
+
     async fn roll_for(&mut self, cause: RollCause) -> Result<Roll> {
         let status = self.database.seat_status();
         let cut_pending = self.database.seat.phase.prefix().is_some_and(|state| state.cut.is_some());
@@ -1171,77 +1311,7 @@ impl SeatLifecycle<'_> {
         }
         let segment = seat.segment();
         let writer_epoch = self.database.seat.phase.epoch().ok_or_else(rtdb_log::no_writer)?;
-        let rolled = if seat.stand().unknown_seen() {
-            seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
-        } else {
-            match seat.writer.unfenced(seat.log.segments.as_ref()).await {
-                Ok(true) => {}
-                // No quorum answered, so the writer stays and its next tick asks again: tearing it down would end no
-                // fence, and its reseal needs the same quorum.
-                Err(refusal @ (Refusal::Unreachable | Refusal::Busy)) => return Err(rtdb_log::log_error(refusal)),
-                Ok(false) | Err(_) => return Ok(Roll::Fenced),
-            }
-            let published = rtdb_fold_persisted::durable_roots::publication::PublishedCheckpoint::newest_in(self.database.store.as_ref(), self.database.options.database, segment.id).await?;
-            match seat.writer.roll_onward(segment.id, published.map(|published| published.into_checkpoint())).await {
-                Err(error @ (WriteError::Definite(Refusal::Equivocated { .. })
-                    | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { .. } }))) => Err(error),
-                Err(WriteError::Unknown(_)) if seat.stand().unknown_seen() => {
-                    seat.writer.recover_append(&seat.log, segment.id, seat.epoch.0).await
-                }
-                outcome => outcome.map(|end| Some(rtdb_log::seat::Recovered::Rolled { end })),
-            }
-        };
-        match rolled {
-            Ok(Some(rtdb_log::seat::Recovered::Resumed { through })) => {
-                // No segment opened, so no boundary cut or rolled evidence is owed: only the recovering prefix settles.
-                self.database.writes().recover_writer().await?;
-                Ok(Roll::Resumed(Lsn(through.end())))
-            }
-            Ok(Some(rtdb_log::seat::Recovered::Rolled { end })) => {
-                let end = Lsn(end.end());
-                let opened = async {
-                    self.database.write_view().keep_segment_evidence(writer_epoch, &seat.log, &segment, end).await?;
-                    // An interrupted append may have left this epoch recovering. Settle the durable prefix
-                    // after the roll before reporting a serving writer that can cover the old segment.
-                    self.database.writes().recover_writer().await?;
-                    self.database.flush_writer().cut_owed_boundary(cause == RollCause::Segment).await?;
-                    seat.log.quarantined().await.map_err(log_anomaly)
-                }.await;
-                match opened {
-                    Ok(false) => Ok(Roll::InPlace(end)),
-                    Ok(true) => {
-                        self.database.writes().withdraw_writer();
-                        Ok(Roll::Lost)
-                    }
-                    Err(error) => {
-                        // The fresh continuing segment is already installed on the seat; withdraw so no
-                        // later append can open it without its boundary cut (`rtdb/multi-replay`).
-                        self.database.writes().withdraw_writer();
-                        Err(error)
-                    }
-                }
-            }
-            Ok(None) => Ok(Roll::NotDue),
-            // The fence of the segment read a fork. The act that rolled takes the report.
-            Err(WriteError::Definite(Refusal::Equivocated { held, sent })
-                | WriteError::Unknown(Unknown { cause: UnknownCause::Equivocated { held, sent } })) => {
-                Err(self.database.writes().equivocated(held.map(|held| *held), *sent).await)
-            }
-            Err(error) => {
-                let quarantined = rtdb_log::refusal::refused_by_quarantine(&error);
-                // A fencer's seal won the head, or a call drained after the check was answered `Fenced` or `Unknown`.
-                let overtaken = matches!(error, WriteError::Definite(Refusal::HeadMoved { .. } | Refusal::Fenced));
-                match after_failure(seat.writer.holds().await, quarantined, overtaken) {
-                    AfterFailure::Lost => Ok(Roll::Lost),
-                    AfterFailure::Withdraw => {
-                        self.database.writes().withdraw_writer();
-                        Ok(Roll::Lost)
-                    }
-                    AfterFailure::TearDown => Ok(Roll::Fenced),
-                    AfterFailure::Stay => Err(write_anomaly(error)),
-                }
-            }
-        }
+        self.run_roll_attempt(cause, writer_epoch, &seat, &segment).await
     }
 
     /// Withdraws the writer, as a fence of its segment does, and takes the capability to write the segment out of its
@@ -1270,13 +1340,19 @@ impl SeatStatus<'_> {
     /// must roll, in place ([`SeatLifecycle::roll`]) or by a self-seal ([`SeatLifecycle::withdraw`], then
     /// [`Withdrawn::reseal`]).
     pub fn needs_reseal(&self) -> bool {
-        self.database.seat.admission.quarantined || self.database.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal())
+        seat_step::needs_reseal_flags(
+            self.database.seat.admission.quarantined,
+            self.database.db_log.seat().is_some_and(|seat| seat.writer.needs_reseal()),
+        )
     }
 
     /// The writer must roll whatever it has in flight: quarantine, a lost or fencing member, or the segment's hard
     /// lifetime or record count. A roll the segment's age alone calls for is not forced.
     pub fn reseal_forced(&self) -> bool {
-        self.database.seat.admission.quarantined || self.database.db_log.seat().is_some_and(|seat| seat.writer.reseal_forced())
+        seat_step::needs_reseal_flags(
+            self.database.seat.admission.quarantined,
+            self.database.db_log.seat().is_some_and(|seat| seat.writer.reseal_forced()),
+        )
     }
 
     /// When this writer's segment comes due to roll by its age alone (`Seat::roll_due`); `None` with no seat.

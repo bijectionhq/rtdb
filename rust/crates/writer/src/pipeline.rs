@@ -31,6 +31,8 @@ mod log_budget;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod log_headroom;
 mod log_pressure;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod pipeline_step;
 pub mod flush;
 pub mod floor_raise;
 mod grant;
@@ -514,7 +516,7 @@ impl WriterCore {
         self.refresh().await?;
         let writer_epoch = self.authority()?;
         if self.history_window()? == window { return Ok(()); }
-        let micros = u64::try_from(window.as_micros()).unwrap_or(u64::MAX);
+        let micros = pipeline_step::saturating_duration_micros(window.as_micros());
         let section = rtdb_value::schema::Framed::encode(&rtdb_fold_persisted::sections::HistoryWindow { micros })?;
         let meta = &self.require_prefix()?.transactions.head().meta;
         meta.fold_control(&section, meta.head().basis.position())?;
@@ -700,6 +702,41 @@ impl WriterCore {
     #[track_caller]
     pub(crate) fn head(&self) -> HeadState { self.applied_head().expect("the test opened this database") }
 
+    async fn publish_scoped_birth_if_missing(&self, at: Lsn) -> Result<()> {
+        let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
+        let Some(registers) = &seat.log.scoped_heads else { return Ok(()); };
+        if registers.birth(&seat.log.db).await.map_err(rtdb_log::log_anomaly)?.is_some() { return Ok(()); }
+        let (segment, segment_end) = seat.log.segment_holding(at).await.map_err(rtdb_log::log_anomaly)?
+            .into_segment_or_loss()?
+            .ok_or_else(rtdb_log::seal_pack::malformed)?;
+        let frame = seat.log.acknowledged_frame(&segment, at, segment_end).await?
+            .into_option_or_loss()?
+            .ok_or_else(|| rtdb_log::log_anomaly(Refusal::Unreachable))?;
+        let birth = rtdb_log::sealed_frame::SealedBirth::from_frame(frame)?;
+        registers.publish_birth(&birth).await.map_err(rtdb_log::log_anomaly)
+    }
+
+    async fn settle_seated_start(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+        if let Some(seat) = self.db_log.seat() {
+            writer::row_deadlines::settle(&seat.log).await?;
+            self.upgrade_reaction_debt(&seat.log, writer_epoch).await?;
+            // An append arms the conversions it decides before its record; those a restore brings back follow its record.
+            if self.require_prefix()?.transactions.head().meta.last_restore_marker().is_some() {
+                self.arm_recovered_reaction_conversions(&seat.log).await?;
+            }
+        }
+        Ok(())
+    }
+
+    async fn admit_and_reclaim_start(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
+        if rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).any_writer_claim_before(self.options.database, writer_epoch.epoch.0).await? {
+            self.flush_read().collect_or_warn().await;
+        }
+        self.writes().admit_schemas(writer_epoch).await?;
+        self.writes().admit_revocation_schemas(writer_epoch).await?;
+        self.retire_staged_payload_keys().await
+    }
+
     /// Settles what a previous writer left pending, installs this database's writer at the head and appends `first` as
     /// its first record, then raises the format floor and finishes a pending erasure.
     /// Registering under the new writer epoch ends every earlier one, so it collects what an earlier writer epoch uploaded and left
@@ -723,37 +760,13 @@ impl WriterCore {
                 None => false,
             };
             if let Some(at) = birth_at {
-                let seat = self.db_log.seat().ok_or_else(rtdb_log::no_writer)?;
-                if let Some(registers) = &seat.log.scoped_heads
-                    && registers.birth(&seat.log.db).await.map_err(rtdb_log::log_anomaly)?.is_none()
-                {
-                    let (segment, segment_end) = seat.log.segment_holding(at).await.map_err(rtdb_log::log_anomaly)?
-                        .into_segment_or_loss()?
-                        .ok_or_else(rtdb_log::seal_pack::malformed)?;
-                    let frame = seat.log.acknowledged_frame(&segment, at, segment_end).await?
-                        .into_option_or_loss()?
-                        .ok_or_else(|| rtdb_log::log_anomaly(Refusal::Unreachable))?;
-                    let birth = rtdb_log::sealed_frame::SealedBirth::from_frame(frame)?;
-                    registers.publish_birth(&birth).await.map_err(rtdb_log::log_anomaly)?;
-                }
+                self.publish_scoped_birth_if_missing(at).await?;
             }
-            if let Some(seat) = self.db_log.seat() {
-                writer::row_deadlines::settle(&seat.log).await?;
-                self.upgrade_reaction_debt(&seat.log, writer_epoch).await?;
-                // An append arms the conversions it decides before its record; those a restore brings back follow its record.
-                if self.require_prefix()?.transactions.head().meta.last_restore_marker().is_some() {
-                    self.arm_recovered_reaction_conversions(&seat.log).await?;
-                }
-            }
+            self.settle_seated_start(writer_epoch).await?;
             // No root of this writer may cover, and so let go, a restore the head does not name yet.
             self.settle_last_restore(writer_epoch).await?;
             self.flush_read().register_roots(writer_epoch, None).await?;
-            if rtdb_reclaim_ledger::collection::CollectionRecords::new(self.store.as_ref()).any_writer_claim_before(self.options.database, writer_epoch.epoch.0).await? {
-                self.flush_read().collect_or_warn().await;
-            }
-            self.writes().admit_schemas(writer_epoch).await?;
-            self.writes().admit_revocation_schemas(writer_epoch).await?;
-            self.retire_staged_payload_keys().await?;
+            self.admit_and_reclaim_start(writer_epoch).await?;
             // H.19 G4: a stopped writer's hold is first made the publication its committed erase owes, or removed; only then
             // does the owed entry publish, through that one instance.
             self.settle_previous_family_hold(writer_epoch).await?;
@@ -780,19 +793,24 @@ impl WriterCore {
 
     /// No mirror stands while the ledgers read here lack an erase that the head folded: the cut would show the erased rows.
     fn publish_exact_mirror(&self) {
-        let next = self.seat.phase.ready().filter(|_| self.unread_erase().is_none()).and_then(|state| {
-            let applied = state.capture_basis(self.durable_transactions().ok()?.head().clone()).ok()?;
-            VerifiedExactState::capture(
-                self.database_id(), state.head, applied, &self.erasure_reader,
-                || self.erase_ledger(),
-            )
-        });
+        let ready = self.seat.phase.ready();
+        let next = if pipeline_step::exact_mirror_eligible(ready.is_some(), self.unread_erase().is_some()) {
+            ready.and_then(|state| {
+                let applied = state.capture_basis(self.durable_transactions().ok()?.head().clone()).ok()?;
+                VerifiedExactState::capture(
+                    self.database_id(), state.head, applied, &self.erasure_reader,
+                    || self.erase_ledger(),
+                )
+            })
+        } else {
+            None
+        };
         let previous = std::mem::replace(&mut *self.exact_mirror.write().unwrap_or_else(|e| e.into_inner()), next);
         drop(previous);
     }
 
     pub async fn assign_follower(&mut self, owner: &Arc<()>) -> Result<()> {
-        if self.seat.phase.writer().is_some() || self.seat.assigned_follower.strong_count() != 0 {
+        if !pipeline_step::follower_assign_admitted(self.seat.phase.writer().is_some(), self.seat.assigned_follower.strong_count()) {
             return Err(follower_unavailable());
         }
         self.refresh().await?;
@@ -824,7 +842,7 @@ impl WriterCore {
                 self.options.adapter_receipt_retention,
             ),
         };
-        if self.db_log.seat().is_some() && target_head > follower.position() {
+        if pipeline_step::follower_needs_catch_up(self.db_log.seat().is_some(), target_head.0, follower.position().0) {
             follower.catch_up_to(target_head).await?;
         }
         follower.set_recorded_cut(recorded_cut);
@@ -894,7 +912,7 @@ impl WriterCore {
     pub fn pin_read(&self, at: Version) -> Result<(read_pins::ReadPin, HeadState)> {
         let head = self.applied_head()?;
         let cut = head.meta.head();
-        if cut.basis.position() < at.0 {
+        if pipeline_step::pin_read_incomplete(cut.basis.position(), at.0) {
             return Err(Anomaly::from_code(crate::errors::INCOMPLETE, "The writer has not applied the version a pin names")
                 .with_context("version", at.0.into()));
         }
@@ -905,7 +923,10 @@ impl WriterCore {
 
     pub fn follower_state(&self, owner: &Arc<()>) -> Result<&Committed> {
         self.require_locally_clear()?;
-        if !self.seat.assigned_follower.ptr_eq(&Arc::downgrade(owner)) || self.seat.phase.writer().is_some() {
+        if !pipeline_step::follower_state_admitted(
+            self.seat.assigned_follower.ptr_eq(&Arc::downgrade(owner)),
+            self.seat.phase.writer().is_some(),
+        ) {
             return Err(follower_unavailable());
         }
         self.seat.phase.prefix().ok_or_else(follower_unavailable)
@@ -927,7 +948,7 @@ impl WriterCore {
         self.kept_evidence.floor_raised(head);
         if let Ok(floor) = rtdb_log::restorable_floor::RestorableFloor::from_head(head) {
             self.restorable_floor.send_if_modified(|seen| {
-                let raised = floor.position > *seen;
+                let raised = pipeline_step::restorable_floor_advances(floor.position, *seen);
                 if raised { *seen = floor.position; }
                 raised
             });
@@ -975,21 +996,22 @@ impl WriterCore {
     /// Returns the applied prefix, or `no_writer` / the sticky regression fault when none is loaded. A failed or
     /// cancelled apply and a failed replay leave none until the next replay, so every request can meet its absence.
     pub(crate) fn require_prefix(&self) -> Result<&Committed> {
-        if let Some(prefix) = self.seat.phase.prefix() {
-            return Ok(prefix);
+        match pipeline_step::prefix_status(self.seat.phase.prefix().is_some(), self.seat.phase.regressed().is_some()) {
+            pipeline_step::PrefixStatus::Ready => self.seat.phase.prefix().ok_or_else(rtdb_log::no_writer),
+            pipeline_step::PrefixStatus::Regressed => Err(self.seat.phase.regressed().cloned().unwrap_or_else(rtdb_log::no_writer)),
+            pipeline_step::PrefixStatus::Missing => Err(rtdb_log::no_writer()),
         }
-        if let Some(error) = self.seat.phase.regressed() {
-            return Err(error.clone());
-        }
-        Err(rtdb_log::no_writer())
     }
 
     pub fn durable_transactions(&self) -> Result<&TransactState> {
         let replay = &self.require_prefix()?.transactions;
-        Ok(self.seat.phase.writer()
-            .map(|writer| writer.pipeline.durable())
-            .filter(|durable| durable.head().cut() == replay.head().cut())
-            .unwrap_or(replay))
+        let writer_durable = self.seat.phase.writer().map(|writer| writer.pipeline.durable());
+        let same_cut = writer_durable.is_some_and(|durable| durable.head().cut() == replay.head().cut());
+        Ok(if pipeline_step::durable_uses_writer(writer_durable.is_some(), same_cut) {
+            writer_durable.unwrap_or(replay)
+        } else {
+            replay
+        })
     }
 
     #[track_caller]
@@ -1023,26 +1045,29 @@ impl WriterCore {
 
     /// An admitted operation continues only while the writer it was admitted under is still this database's writer.
     fn require_authority(&mut self, writer_epoch: AppendAuthority) -> Result<()> {
-        if self.seat.phase.writer().is_none_or(|writer| writer.writer_epoch.epoch != writer_epoch.epoch) {
+        let (has_writer, current_epoch) = match self.seat.phase.writer() {
+            Some(writer) => (true, writer.writer_epoch.epoch.0),
+            None => (false, 0),
+        };
+        if !pipeline_step::writer_authority_matches(has_writer, current_epoch, writer_epoch.epoch.0) {
             return Err(no_writer());
         }
         Ok(())
     }
 
     pub(super) fn keeper_time_source(&self) -> Option<rtdb_log::KeeperTime> {
-        if let Some(writer) = self.seat.phase.writer() {
-            return Some(writer.keeper_time.clone());
-        }
-        if let Some(seat) = self.db_log.seat() {
+        let writer = self.seat.phase.writer();
+        let seat = self.db_log.seat();
+        let has_installed = seat.is_some_and(|s| s.stand().installed_head.is_some());
+        match pipeline_step::keeper_time_source_kind(writer.is_some(), seat.is_some(), has_installed, self.seat.fresh.is_some()) {
+            pipeline_step::KeeperTimeSourceKind::Writer => writer.map(|w| w.keeper_time.clone()),
             // A read-only seat never held a writer capability. It can ask the cell
             // for time, but cannot consume a prepared writer challenge.
-            return Some(if seat.stand().installed_head.is_none() {
-                rtdb_log::KeeperTime::new(&seat.log)
-            } else {
-                rtdb_log::KeeperTime::seated(seat)
-            });
+            pipeline_step::KeeperTimeSourceKind::SeatUninstalled => seat.map(|s| rtdb_log::KeeperTime::new(&s.log)),
+            pipeline_step::KeeperTimeSourceKind::SeatInstalled => seat.map(rtdb_log::KeeperTime::seated),
+            pipeline_step::KeeperTimeSourceKind::Fresh => self.seat.fresh.as_ref().map(|fresh| rtdb_log::KeeperTime::new(fresh.log())),
+            pipeline_step::KeeperTimeSourceKind::None => None,
         }
-        self.seat.fresh.as_ref().map(|fresh| rtdb_log::KeeperTime::new(fresh.log()))
     }
 
     /// The time that a deadline stored here counts from: this host's wall clock, held to the keepers' time

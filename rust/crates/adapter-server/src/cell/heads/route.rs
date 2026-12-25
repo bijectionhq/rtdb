@@ -31,6 +31,13 @@ use rtdb_domain::names::RootId;
 use rtdb_trust::{authorization::DirectoryRead, trust_roots::AdmittedCapability};
 
 use reach_step::{CellHeld, CellRead, cell_reach, in_pool, stands_without_epoch};
+use route_step::{
+    CapableBindingStep, SeenOutcome, ServedKind, SubscribeGate, WireDbClass,
+    birth_generation_unchanged, capability_name_matches, capable_binding_step, classify_confirmed,
+    confirmed_or_end_checks_capability, fork_birth_is_imported, grant_roots_capacity,
+    map_database_class, opened_scope_audience_salt_present, renewed_wall_micros,
+    served_outcome_kind, subscribe_feed_gate, trust_root_lookup_admitted,
+};
 use super::{address_step::{Confirmed, NameGrant, PoolTold, asks_elsewhere, names, pool_told}, basis_bytes};
 
 mod pool_envelope;
@@ -39,6 +46,10 @@ pub use pool_watch::PoolWatch;
 use super::collaborators::CellHeadsCollaborators;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod reach_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod route_step;
+#[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
+mod owner_feed_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
 mod page_step;
 #[cfg_attr(all(verus_keep_ghost, feature = "verus"), verifier::verify)]
@@ -120,7 +131,7 @@ impl NodeHeads {
             return Err(Reason::Forbidden(Empty {}));
         }
         let held = watch.roots.observed().map_err(|error| refusal(&error))?;
-        let mut roots = Vec::with_capacity(held.roots().roots().len() + usize::from(held.pool_signer().is_some()));
+        let mut roots = Vec::with_capacity(grant_roots_capacity(held.roots().roots().len(), held.pool_signer().is_some()));
         if let Some(slot) = held.pool_signer() {
             let ceiling = held.pool_signer_ceiling().ok_or(Reason::Unavailable(Empty {}))?;
             roots.push(proto::GrantRoot {
@@ -170,7 +181,7 @@ impl NodeHeads {
             // A grant names a database by its id, so the id stands for the published name. No other name does.
             let name = match name {
                 None => None,
-                Some(name) if Some(name) == published || name == db.to_string() => Some(published.ok_or(Reason::Unavailable(Empty {}))?),
+                Some(name) if capability_name_matches(Some(name) == published, name == db.to_string()) => Some(published.ok_or(Reason::Unavailable(Empty {}))?),
                 Some(other) => return Err(self.unnamed(other, published, pool, db).await),
             };
             let named = match name {
@@ -187,9 +198,12 @@ impl NodeHeads {
             }
             // Only a database restored from another region has a head that the pool seals. Every other birth answers unsealed.
             let imported = match reply.birth.as_ref().and_then(|birth| birth.birth.as_ref()) {
-                Some(proto::birth_evidence::Birth::Forked(frame)) => crate::protocol::seal_evidence::verify_fork_birth(frame)
-                    .map_err(|_| Reason::Unavailable(Empty {}))?.imported_root().is_some(),
-                _ => false,
+                Some(proto::birth_evidence::Birth::Forked(frame)) => {
+                    let has_root = crate::protocol::seal_evidence::verify_fork_birth(frame)
+                        .map_err(|_| Reason::Unavailable(Empty {}))?.imported_root().is_some();
+                    fork_birth_is_imported(true, has_root)
+                }
+                _ => fork_birth_is_imported(false, false),
             };
             if imported {
                 let signer = capability.pool_signer().ok_or(Reason::Unavailable(Empty {}))?;
@@ -225,10 +239,12 @@ impl NodeHeads {
         &self, watch: &PoolWatch, principal: &Principal, capability: &AdmittedCapability, db: uuid::Uuid,
     ) -> Reply<Binding> {
         self.confirmed_or_end(watch, principal, db, watch.confirm_interval(self, principal, db).await).await?;
-        match self.access.binding(db, principal.tenant_member(), |_| Ok(true)).await.map_err(|error| refusal(&error))? {
-            Ok(binding) if in_pool(&binding.pool, watch.serving_pool()) => Ok(binding),
-            Ok(_) => Err(Reason::Unavailable(Empty {})),
-            Err(_) => Err(self.end_or_unknown(principal, capability, db, watch.wall.now()).await),
+        let found = self.access.binding(db, principal.tenant_member(), |_| Ok(true)).await.map_err(|error| refusal(&error))?;
+        let in_serving = found.as_ref().is_ok_and(|b| in_pool(&b.pool, watch.serving_pool()));
+        match (capable_binding_step(found.is_ok(), in_serving), found) {
+            (CapableBindingStep::Admitted, Ok(binding)) => Ok(binding),
+            (CapableBindingStep::WrongPool, _) | (CapableBindingStep::Admitted, Err(_)) => Err(Reason::Unavailable(Empty {})),
+            (CapableBindingStep::Unbound, _) => Err(self.end_or_unknown(principal, capability, db, watch.wall.now()).await),
         }
     }
 
@@ -245,7 +261,8 @@ impl NodeHeads {
     async fn incarnation(
         &self, reply: &proto::HeadEvidence, name: &str, birth: std::num::NonZeroU64, published: Option<&str>, pool: &str, db: uuid::Uuid,
     ) -> Reply<Bytes> {
-        if self.name_birth(name, published, pool, db).await? != birth { return Err(self.unnamed(name, published, pool, db).await); }
+        let rechecked = self.name_birth(name, published, pool, db).await?;
+        if !birth_generation_unchanged(birth.get(), rechecked.get()) { return Err(self.unnamed(name, published, pool, db).await); }
         let marker = match reply.last_restore.as_ref().and_then(|restore| restore.marker.as_ref()) {
             Some(marker) => marker.told().map_err(|_| Reason::Internal(Empty {}))?.position,
             None => 0,
@@ -285,8 +302,10 @@ impl NodeHeads {
             Err(error) => error,
         };
         let now = watch.wall.now();
-        match principal.capability() {
-            Some(capability) if elsewhere && capability.cell().as_str() == self.access.cell() => match capability.check(now) {
+        let cap = principal.capability();
+        let same_cell = cap.is_some_and(|c| c.cell().as_str() == self.access.cell());
+        match cap {
+            Some(capability) if confirmed_or_end_checks_capability(true, elsewhere, same_cell) => match capability.check(now) {
                 Ok(()) => Err(self.end_or_unknown(principal, capability, db, now).await),
                 Err(ended) => Err(refusal(&ended)),
             },
@@ -316,7 +335,8 @@ impl NodeHeads {
 
     /// The rights that `principal` has now. A node without a pool feed has no clock for a chain, and admits none.
     async fn renewed<'a>(&self, principal: &'a Principal) -> Reply<Renewed<'a>> {
-        let now = self.pool_watch.as_ref().map_or(WallTime::from_micros(i64::MAX), |watch| watch.wall.now());
+        let watch_now = self.pool_watch.as_ref().map(|watch| watch.wall.now().as_micros());
+        let now = WallTime::from_micros(renewed_wall_micros(watch_now.is_some(), watch_now.unwrap_or(0)));
         Renewed::once(principal, now).await.map_err(|error| refusal(&error))
     }
 
@@ -571,8 +591,10 @@ impl BoundHeads {
     }
 
     pub async fn subscribe(&self, request: proto::SubscribeRequest, memory: Arc<rtdb_budget::memory::MemoryBudget>) -> Result<crate::protocol::Subscription> {
-        if !stands_without_epoch(self.writer_epoch) {
-            return Err(Anomaly::from_code(crate::protocol::errors::SUBSCRIPTION_EPOCH, "Subscriptions bind a feed grant"));
+        match subscribe_feed_gate(stands_without_epoch(self.writer_epoch), self.heads.pool_watch.is_some()) {
+            SubscribeGate::BadEpoch => return Err(Anomaly::from_code(crate::protocol::errors::SUBSCRIPTION_EPOCH, "Subscriptions bind a feed grant")),
+            SubscribeGate::NoFeed => return Err(Anomaly::from_code(crate::protocol::errors::SUBSCRIPTION_FEED, "The pool change feed is unavailable")),
+            SubscribeGate::Ready => {}
         }
         let watch = self.heads.pool_watch.as_ref().ok_or_else(|| Anomaly::from_code(crate::protocol::errors::SUBSCRIPTION_FEED, "The pool change feed is unavailable"))?;
         watch.subscribe(Arc::clone(&self.heads), Arc::clone(&self.principal), request, memory).await
@@ -641,7 +663,9 @@ impl BoundHeads {
         let (admitted, scope) = self.admitted_scope(database).await?;
         let (binding, birth) = self.heads.access.signed_binding(&scope.pool, admitted).await.map_err(|error| refusal(&error))?;
         let birth = birth.as_ref().map(crate::protocol::seal_evidence::birth_evidence).transpose().map_err(|error| refusal(&error))?;
-        let audience_salt = birth.as_ref().and(binding.birth.audience_seed).map(|seed| Bytes::copy_from_slice(&seed.salt().bytes()));
+        let audience_salt = opened_scope_audience_salt_present(birth.is_some(), binding.birth.audience_seed.is_some())
+            .then(|| binding.birth.audience_seed.map(|seed| Bytes::copy_from_slice(&seed.salt().bytes())))
+            .flatten();
         Ok(OpenedScope { scope, class: class_wire(binding.birth.class), birth, audience_salt })
     }
 
@@ -750,10 +774,15 @@ fn outside_ceiling() -> Reason {
 
 /// What a head that serves answered, or why it does not serve here.
 fn served<T>(read: Result<Served<T>>) -> Reply<T> {
-    match read.map_err(|error| refusal(&error))? {
-        Served::Current(answer) => Ok(answer),
-        Served::Moved { pool, route_generation } => Err(super::moved(pool, route_generation)),
-        Served::Gone(state) => Err(super::name_gone(state)),
+    let served = read.map_err(|error| refusal(&error))?;
+    let kind = served_outcome_kind(matches!(served, Served::Current(_)), matches!(served, Served::Moved { .. }));
+    match (kind, served) {
+        (ServedKind::Current, Served::Current(answer)) => Ok(answer),
+        (ServedKind::Moved, Served::Moved { pool, route_generation }) => Err(super::moved(pool, route_generation)),
+        (ServedKind::Gone, Served::Gone(state)) => Err(super::name_gone(state)),
+        (_, Served::Current(answer)) => Ok(answer),
+        (_, Served::Moved { pool, route_generation }) => Err(super::moved(pool, route_generation)),
+        (_, Served::Gone(state)) => Err(super::name_gone(state)),
     }
 }
 
@@ -765,18 +794,19 @@ fn admitted_here<T>(confirmed: Result<T>) -> Result<Option<T>> {
 }
 
 fn seen<T>(confirmed: &Result<T>) -> Confirmed {
-    match confirmed {
-        Ok(_) => Confirmed::Admitted,
-        Err(error) if error.category() == AnomalyCategory::Forbidden => Confirmed::Refused,
-        Err(_) => Confirmed::Unread,
+    let is_forbidden = matches!(confirmed, Err(error) if error.category() == AnomalyCategory::Forbidden);
+    match classify_confirmed(confirmed.is_ok(), is_forbidden) {
+        SeenOutcome::Admitted => Confirmed::Admitted,
+        SeenOutcome::Refused => Confirmed::Refused,
+        SeenOutcome::Unread => Confirmed::Unread,
     }
 }
 
 fn class_wire(class: rtdb_history::lineage::DatabaseClass) -> proto::DatabaseClass {
     use rtdb_history::lineage::DatabaseClass;
-    match class {
-        DatabaseClass::Data => proto::DatabaseClass::Data,
-        DatabaseClass::Ledger => proto::DatabaseClass::Ledger,
+    match map_database_class(matches!(class, DatabaseClass::Ledger)) {
+        WireDbClass::Data => proto::DatabaseClass::Data,
+        WireDbClass::Ledger => proto::DatabaseClass::Ledger,
     }
 }
 
@@ -787,7 +817,7 @@ impl TrustRootLookup for NodeHeads {
     async fn roots_for(
         &self, cell: &str, versions: rtdb_trust::capability::RootVersions,
     ) -> Result<Arc<rtdb_trust::trust_roots::TrustRootFreshness>> {
-        if cell != self.access.cell() {
+        if !trust_root_lookup_admitted(cell == self.access.cell(), self.pool_watch.is_some()) {
             return Err(rtdb_trust::trust_roots::unavailable());
         }
         let watch = self.pool_watch.as_ref().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
@@ -795,7 +825,7 @@ impl TrustRootLookup for NodeHeads {
     }
 
     fn configured_position(&self, cell: &str, digest: &[u8; 32]) -> Result<rtdb_domain::admission::AuthorityPosition> {
-        if cell != self.access.cell() {
+        if !trust_root_lookup_admitted(cell == self.access.cell(), self.pool_watch.is_some()) {
             return Err(rtdb_trust::trust_roots::unavailable());
         }
         let watch = self.pool_watch.as_ref().ok_or_else(rtdb_trust::trust_roots::unavailable)?;
